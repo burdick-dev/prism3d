@@ -162,6 +162,7 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         http: reqwest::Client::new(),
         sessions: Sessions::new(Duration::from_millis(50)),
         workshop_index: None,
+        web_root: std::path::PathBuf::from("web/dist"),
     };
     let key = state.session_key.clone();
     tokio::spawn(async move {
@@ -317,6 +318,7 @@ async fn a_failed_printer_query_is_not_an_empty_workshop() {
         http: reqwest::Client::new(),
         sessions: Sessions::default(),
         workshop_index: None,
+        web_root: std::path::PathBuf::from("web/dist"),
     };
     let key = state.session_key.clone();
     tokio::spawn(async move {

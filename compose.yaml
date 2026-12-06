@@ -4,7 +4,7 @@ services:
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: prism3d
-      POSTGRES_PASSWORD: prism3d
+      POSTGRES_HOST_AUTH_METHOD: trust
       POSTGRES_DB: prism3d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U prism3d -d prism3d"]
@@ -15,12 +15,11 @@ services:
   prism3d:
     build: .
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      DATABASE_URL: postgres://prism3d:prism3d@postgres/prism3d
-      PRISM3D_SESSION_KEY: cHJpc20zZC1sb2NhbC1zYW5kYm94LWtleS0zMmJ5dGU=
+      DATABASE_URL: postgres://prism3d@postgres/prism3d
       PRISM3D_PUBLIC_URL: http://127.0.0.1:8080
       PRISM3D_BIND: 0.0.0.0:8080
       PRISM3D_WEB_ROOT: /app/web/dist

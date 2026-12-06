@@ -2,8 +2,8 @@
 services:
   prism3d:
     ports:
-      - "8080:8080"
-      - "9090:9090"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
     environment:
       PRISM3D_PROVIDER_NAME: Sandbox
       PRISM3D_PROVIDER_PROTOCOL: oidc

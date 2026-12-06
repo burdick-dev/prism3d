@@ -21,3 +21,7 @@ Copy [the template](template.md). Status is `proposed` until the pull request th
 - [0005 Test owned infrastructure for real and other protocols from fixtures](0005-testing-trophy.md)
 - [0006 Run the same service with Helm or Docker Compose](0006-helm-and-compose.md)
 - [0007 Keep one Postgres schema and migrate it with SQLx](0007-schema-migrations.md)
+- [0008 Offer the workshop as frontends on one origin](0008-frontend-composition.md)
+- [0009 Hand a sliced file to the print workflow with an event](0009-sliced-file-event.md)
+- [0010 Run the workshop as separate services](0010-running-services.md)
+- [0011 Keep each setting in the service that acts on it](0011-settings.md)

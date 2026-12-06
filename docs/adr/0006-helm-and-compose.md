@@ -63,4 +63,16 @@ The packages themselves arrive with the issue that runs one configured copy of t
 
 ## Amendments
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-06
+
+These sentences are struck:
+
+~~Both packages run one replica of the service.~~
+
+~~Bad, because neither package may scale the printer connection beyond one replica.~~
+
+Both packages run the same processes. The printer service is one replica in either package. A second replica that also connects to printers is a mistake. The other processes are not under that limit. Postgres, object storage, the identity providers, and OpenTelemetry remain configuration. Compose remains the sandbox, and it is still not the database behind `cargo test`. [ADR 0010](0010-running-services.md) names the processes. A process the deployment can omit is a profile in both packages.

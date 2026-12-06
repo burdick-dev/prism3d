@@ -70,42 +70,57 @@ struct Moonraker {
     ok: bool,
     printing: bool,
     heaters: Arc<AtomicBool>,
+    auth: Arc<AtomicBool>,
+    trusted: Arc<AtomicBool>,
+}
+
+fn key_accepted(state: &Moonraker, headers: &HeaderMap) -> bool {
+    !state.auth.load(Ordering::Relaxed)
+        || state.trusted.load(Ordering::Relaxed)
+        || headers
+            .get("x-api-key")
+            .and_then(|value| value.to_str().ok())
+            == Some("printer-secret")
 }
 
 fn moonraker_router(state: Moonraker) -> axum::Router {
     axum::Router::new()
         .route(
             "/server/info",
-            get(
-                |State(state): State<Moonraker>, headers: HeaderMap| async move {
-                    if headers
-                        .get("x-api-key")
-                        .and_then(|value| value.to_str().ok())
-                        != Some("printer-secret")
-                        || !state.ok
-                    {
-                        return axum::http::StatusCode::UNAUTHORIZED.into_response();
-                    }
-                    axum::Json(serde_json::json!({"result": {"klippy_state": "ready"}}))
-                        .into_response()
-                },
-            ),
+            get(|State(state): State<Moonraker>| async move {
+                if !state.ok {
+                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                }
+                let components: &[&str] = if state.auth.load(Ordering::Relaxed) {
+                    &["database", "authorization"]
+                } else {
+                    &["database"]
+                };
+                axum::Json(serde_json::json!({
+                    "result": {"klippy_state": "ready", "components": components}
+                }))
+                .into_response()
+            }),
         )
         .route(
             "/printer/objects/query",
-            get(|State(state): State<Moonraker>, uri: Uri| async move {
-                if uri.query().unwrap_or("").contains("extruder")
-                    && !state.heaters.load(Ordering::Relaxed)
-                {
-                    return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
-                }
-                let filename = if state.printing { "bracket.gcode" } else { "" };
-                let job = if state.printing {
-                    "printing"
-                } else {
-                    "standby"
-                };
-                axum::Json(serde_json::json!({
+            get(
+                |State(state): State<Moonraker>, headers: HeaderMap, uri: Uri| async move {
+                    if !key_accepted(&state, &headers) {
+                        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                    }
+                    if uri.query().unwrap_or("").contains("extruder")
+                        && !state.heaters.load(Ordering::Relaxed)
+                    {
+                        return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+                    let filename = if state.printing { "bracket.gcode" } else { "" };
+                    let job = if state.printing {
+                        "printing"
+                    } else {
+                        "standby"
+                    };
+                    axum::Json(serde_json::json!({
                     "result": {
                         "status": {
                             "print_stats": {"state": job, "filename": filename},
@@ -116,7 +131,8 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
                     }
                 }))
                 .into_response()
-            }),
+                },
+            ),
         )
         .with_state(state)
 }
@@ -127,7 +143,11 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     let moonraker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let moonraker_port = moonraker_listener.local_addr().unwrap().port();
     let heaters = Arc::new(AtomicBool::new(true));
+    let auth = Arc::new(AtomicBool::new(true));
+    let trusted = Arc::new(AtomicBool::new(false));
     let reported = heaters.clone();
+    let auth_flag = auth.clone();
+    let trusted_flag = trusted.clone();
     tokio::spawn(async move {
         axum::serve(
             moonraker_listener,
@@ -135,6 +155,8 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
                 ok: true,
                 printing: true,
                 heaters: reported,
+                auth: auth_flag,
+                trusted: trusted_flag,
             }),
         )
         .await
@@ -242,6 +264,27 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
             .unwrap();
     assert_eq!(still_empty, 0);
 
+    let needs_key = client
+        .post(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .header("accept", "application/json")
+        .form(&[
+            ("name", "Snapmaker"),
+            ("address", &format!("127.0.0.1:{moonraker_port}")),
+            ("token", ""),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(needs_key.status(), 422);
+    assert_eq!(needs_key.text().await.unwrap(), "{\"error\":\"token\"}");
+    let still_empty: i64 =
+        sqlx::query_scalar("select count(*) from printers where address is not null")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(still_empty, 0);
+
     let saved = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
@@ -278,6 +321,49 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(saw_job);
+
+    auth.store(false, Ordering::Relaxed);
+    let open = client
+        .post(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .header("accept", "application/json")
+        .form(&[
+            ("name", "Open"),
+            ("address", &format!("127.0.0.1:{moonraker_port}")),
+            ("token", ""),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(open.status(), 201);
+    let stored: Option<String> =
+        sqlx::query_scalar("select access_token from printers where name = 'Open'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, None);
+
+    auth.store(true, Ordering::Relaxed);
+    trusted.store(true, Ordering::Relaxed);
+    let trusted_printer = client
+        .post(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .header("accept", "application/json")
+        .form(&[
+            ("name", "Trusted"),
+            ("address", &format!("127.0.0.1:{moonraker_port}")),
+            ("token", ""),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(trusted_printer.status(), 201);
+    let stored: Option<String> =
+        sqlx::query_scalar("select access_token from printers where name = 'Trusted'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, None);
 
     heaters.store(false, Ordering::Relaxed);
     tokio::time::sleep(Duration::from_millis(200)).await;

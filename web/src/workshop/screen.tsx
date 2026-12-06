@@ -8,13 +8,21 @@ import { Workshop } from "./workshop";
 type View = "workshop" | "add";
 
 const rejected = "The printer could not be reached. Nothing was saved.";
+const needsKey = "Moonraker authorization is on. Enter the API key.";
 const lost = "The connection was lost. Check the printer list before trying again.";
 const unread = "The printer list could not be read.";
 
+function openedNotice(): string | null {
+  const failed = new URLSearchParams(window.location.search).get("failed");
+  if (failed === "token") return needsKey;
+  if (failed) return rejected;
+  return null;
+}
+
 export function WorkshopScreen() {
-  const openedFailed = new URLSearchParams(window.location.search).has("failed");
+  const openedFailed = openedNotice() !== null;
   const [printers, setPrinters] = useState<Printer[] | null>(null);
-  const [notice, setNotice] = useState<string | null>(openedFailed ? rejected : null);
+  const [notice, setNotice] = useState<string | null>(openedNotice());
   const [view, setView] = useState<View>(openedFailed ? "add" : "workshop");
   const [query, setQuery] = useState("");
   const [hideOffline, setHideOffline] = useState(false);
@@ -67,7 +75,9 @@ export function WorkshopScreen() {
         credentials: "same-origin",
       });
       if (!response.ok) {
-        setNotice(rejected);
+        const body =
+          response.status === 422 ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+        setNotice(body?.error === "token" ? needsKey : rejected);
         setView("add");
         return;
       }

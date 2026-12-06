@@ -81,3 +81,13 @@ The clause "and leaves the cluster as the place the service runs" is struck.
 ~~and leaves the cluster as the place the service runs~~
 
 The service still has one connection owner. Helm and Docker Compose are both ways to run it. [ADR 0006](0006-helm-and-compose.md) records that packaging.
+
+### Amendment 2
+
+- Date: 2026-12-06
+
+The phrase "a WASM screen" is struck from the chosen option.
+
+~~a WASM screen~~
+
+The printer service is the only owner of printer connections. The workshop is more than one process. [ADR 0010](0010-running-services.md) records them. The UI is web frontends, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.

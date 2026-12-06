@@ -1,8 +1,11 @@
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::HeaderMap;
+use axum::http::Uri;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use prism3d::AppState;
@@ -66,6 +69,7 @@ async fn database() -> Database {
 struct Moonraker {
     ok: bool,
     printing: bool,
+    heaters: Arc<AtomicBool>,
 }
 
 fn moonraker_router(state: Moonraker) -> axum::Router {
@@ -89,7 +93,12 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
         )
         .route(
             "/printer/objects/query",
-            get(|State(state): State<Moonraker>| async move {
+            get(|State(state): State<Moonraker>, uri: Uri| async move {
+                if uri.query().unwrap_or("").contains("extruder")
+                    && !state.heaters.load(Ordering::Relaxed)
+                {
+                    return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                }
                 let filename = if state.printing { "bracket.gcode" } else { "" };
                 let job = if state.printing {
                     "printing"
@@ -106,6 +115,7 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
                         }
                     }
                 }))
+                .into_response()
             }),
         )
         .with_state(state)
@@ -116,12 +126,15 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     let db = database().await;
     let moonraker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let moonraker_port = moonraker_listener.local_addr().unwrap().port();
+    let heaters = Arc::new(AtomicBool::new(true));
+    let reported = heaters.clone();
     tokio::spawn(async move {
         axum::serve(
             moonraker_listener,
             moonraker_router(Moonraker {
                 ok: true,
                 printing: true,
+                heaters: reported,
             }),
         )
         .await
@@ -203,9 +216,30 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         .unwrap();
     assert_eq!(count, 0);
 
+    let json_rejected = client
+        .post(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .header("accept", "application/json")
+        .form(&[
+            ("name", "Snapmaker"),
+            ("address", "127.0.0.1:9"),
+            ("token", "nope"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(json_rejected.status(), 422);
+    let still_empty: i64 =
+        sqlx::query_scalar("select count(*) from printers where address is not null")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(still_empty, 0);
+
     let saved = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
+        .header("accept", "application/json")
         .form(&[
             ("name", "Snapmaker"),
             ("address", &format!("127.0.0.1:{moonraker_port}")),
@@ -214,10 +248,7 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         .send()
         .await
         .unwrap();
-    assert_eq!(
-        saved.headers().get("location").unwrap().to_str().unwrap(),
-        "/"
-    );
+    assert_eq!(saved.status(), 201);
 
     let mut saw_job = false;
     for _ in 0..20 {
@@ -241,6 +272,20 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(saw_job);
+
+    heaters.store(false, Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let kept = client
+        .get(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(kept.contains("210"));
+    assert!(kept.contains("60"));
 }
 
 #[tokio::test]
@@ -282,7 +327,7 @@ async fn a_failed_printer_query_is_not_an_empty_workshop() {
         prism3d::session_cookie(&key, provider, "user", "Ada")
     );
     let page = reqwest::Client::new()
-        .get(&public_url)
+        .get(format!("{public_url}/api/printers"))
         .header("cookie", cookie)
         .send()
         .await

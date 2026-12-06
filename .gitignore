@@ -4,4 +4,3 @@
 .delta/
 web/node_modules/
 web/dist/
-.env

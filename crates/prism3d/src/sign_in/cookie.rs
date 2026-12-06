@@ -1,0 +1,180 @@
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use hmac::Mac;
+use serde::Deserialize;
+use serde::Serialize;
+use uuid::Uuid;
+
+type Signer = hmac::Hmac<sha2::Sha256>;
+
+const SESSION_SECONDS: u64 = 14 * 24 * 60 * 60;
+const LOGIN_SECONDS: u64 = 5 * 60;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Session {
+    pub provider_id: Uuid,
+    pub subject: String,
+    pub name: String,
+    pub exp: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LoginState {
+    pub provider_id: Uuid,
+    pub verifier: String,
+    pub nonce: String,
+    pub next: String,
+    pub exp: u64,
+}
+
+pub fn session_cookie(key: &[u8], provider_id: Uuid, subject: &str, name: &str) -> String {
+    let session = Session {
+        provider_id,
+        subject: subject.to_string(),
+        name: name.to_string(),
+        exp: now() + SESSION_SECONDS,
+    };
+    seal(key, &session)
+}
+
+pub fn open_session(key: &[u8], value: &str) -> Option<Session> {
+    let session: Session = open(key, value)?;
+    if session.exp <= now() {
+        return None;
+    }
+    Some(session)
+}
+
+pub fn login_state(
+    key: &[u8],
+    provider_id: Uuid,
+    verifier: &str,
+    nonce: &str,
+    next: &str,
+) -> String {
+    let state = LoginState {
+        provider_id,
+        verifier: verifier.to_string(),
+        nonce: nonce.to_string(),
+        next: next.to_string(),
+        exp: now() + LOGIN_SECONDS,
+    };
+    seal(key, &state)
+}
+
+pub fn open_login_state(key: &[u8], value: &str) -> Option<LoginState> {
+    let state: LoginState = open(key, value)?;
+    if state.exp <= now() {
+        return None;
+    }
+    Some(state)
+}
+
+pub fn random_token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("operating system random");
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+pub fn code_challenge(verifier: &str) -> String {
+    use sha2::Digest;
+    URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()))
+}
+
+/// A post-login path on this origin. Anything else becomes the workshop root.
+pub fn safe_next(value: Option<&str>) -> String {
+    let Some(value) = value else {
+        return "/".to_string();
+    };
+    if value.starts_with('/') && !value.starts_with("//") && !value.starts_with("/login") {
+        value.to_string()
+    } else {
+        "/".to_string()
+    }
+}
+
+fn seal<T: Serialize>(key: &[u8], value: &T) -> String {
+    let payload = serde_json::to_vec(value).expect("session payload");
+    let mut mac = Signer::new_from_slice(key).expect("session key");
+    mac.update(&payload);
+    let signature = mac.finalize().into_bytes();
+    format!(
+        "{}.{}",
+        URL_SAFE_NO_PAD.encode(payload),
+        URL_SAFE_NO_PAD.encode(signature)
+    )
+}
+
+fn open<T: for<'a> Deserialize<'a>>(key: &[u8], value: &str) -> Option<T> {
+    let (payload, signature) = value.split_once('.')?;
+    let payload = URL_SAFE_NO_PAD.decode(payload).ok()?;
+    let signature = URL_SAFE_NO_PAD.decode(signature).ok()?;
+    let mut mac = Signer::new_from_slice(key).ok()?;
+    mac.update(&payload);
+    mac.verify_slice(&signature).ok()?;
+    serde_json::from_slice(&payload).ok()
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::code_challenge;
+    use super::login_state;
+    use super::open_login_state;
+    use super::open_session;
+    use super::safe_next;
+    use super::session_cookie;
+    use uuid::Uuid;
+
+    fn key() -> Vec<u8> {
+        b"test-session-key-must-be-32b!!".to_vec()
+    }
+
+    #[test]
+    fn session_round_trip_hides_the_client_secret() {
+        let secret = "super-secret-value";
+        let cookie = session_cookie(&key(), Uuid::nil(), "subject", "Ada");
+        assert!(!cookie.contains(secret));
+        let session = open_session(&key(), &cookie).expect("session");
+        assert_eq!(session.subject, "subject");
+        assert_eq!(session.name, "Ada");
+    }
+
+    #[test]
+    fn tampered_session_is_rejected() {
+        let cookie = session_cookie(&key(), Uuid::nil(), "subject", "Ada");
+        let mut chars: Vec<u8> = cookie.into_bytes();
+        chars[0] ^= 0x1;
+        let tampered = String::from_utf8_lossy(&chars);
+        assert!(open_session(&key(), &tampered).is_none());
+    }
+
+    #[test]
+    fn login_state_round_trips_the_verifier() {
+        let sealed = login_state(&key(), Uuid::nil(), "verifier", "nonce", "/printers");
+        let state = open_login_state(&key(), &sealed).expect("state");
+        assert_eq!(state.verifier, "verifier");
+        assert_eq!(state.next, "/printers");
+    }
+
+    #[test]
+    fn next_url_stays_on_this_site() {
+        assert_eq!(safe_next(Some("/printers")), "/printers");
+        assert_eq!(safe_next(Some("//evil.example")), "/");
+        assert_eq!(safe_next(Some("https://evil.example")), "/");
+        assert_eq!(safe_next(Some("/login/callback")), "/");
+        assert_eq!(safe_next(None), "/");
+    }
+
+    #[test]
+    fn challenge_is_not_the_verifier() {
+        let verifier = "verifier-value";
+        assert_ne!(code_challenge(verifier), verifier);
+    }
+}

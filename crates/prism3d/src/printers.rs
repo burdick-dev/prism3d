@@ -34,7 +34,7 @@ impl Sessions {
         pool: PgPool,
         id: Uuid,
         address: String,
-        token: String,
+        token: Option<String>,
     ) {
         let mut tasks = self.tasks.lock().expect("printer sessions");
         if tasks.contains_key(&id) {
@@ -43,7 +43,7 @@ impl Sessions {
         let every = self.every;
         let handle = tokio::spawn(async move {
             loop {
-                let update = match moonraker::status(&http, &address, &token).await {
+                let update = match moonraker::status(&http, &address, token.as_deref()).await {
                     Ok(status) => status,
                     Err(()) => moonraker::PrinterStatus {
                         state: "unavailable".to_string(),
@@ -109,7 +109,7 @@ pub async fn insert(
     pool: &PgPool,
     name: &str,
     address: &str,
-    token: &str,
+    token: Option<&str>,
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
@@ -130,12 +130,12 @@ pub async fn resume(
     http: &reqwest::Client,
     sessions: &Sessions,
 ) -> Result<(), sqlx::Error> {
-    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
-        "select id, address, access_token from printers where address is not null and access_token is not null",
-    )
-    .fetch_all(pool)
-    .await?;
+    let rows: Vec<(Uuid, String, Option<String>)> =
+        sqlx::query_as("select id, address, access_token from printers where address is not null")
+            .fetch_all(pool)
+            .await?;
     for (id, address, token) in rows {
+        let token = token.filter(|token| !token.trim().is_empty());
         sessions.watch(http.clone(), pool.clone(), id, address, token);
     }
     Ok(())

@@ -14,12 +14,18 @@ export function AddPrinter({
     <section className="add">
       <PageHeader
         title="Add printer"
-        detail="Connect a Moonraker printer. It is saved only if the printer accepts the address and token."
+        detail="Connect a Moonraker printer. It is saved only if the printer accepts the address."
       />
       <form onSubmit={onSubmit}>
         <Field label="Name" name="name" required placeholder="U1" />
         <Field label="Address" name="address" required placeholder="printer.local" />
-        <Field label="Token" name="token" required type="password" autoComplete="off" />
+        <Field
+          label="API key"
+          name="token"
+          type="password"
+          autoComplete="off"
+          hint="Only when Moonraker authorization is turned on."
+        />
         {notice ? <Banner>{notice}</Banner> : null}
         <div className="actions">
           <Button type="button" variant="secondary" onClick={onCancel}>

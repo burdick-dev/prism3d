@@ -96,3 +96,17 @@ The app stores no password. A signed-in user from an enabled provider may operat
 The first provider may be supplied by deployment configuration so the instance can start. Providers added after that are settings.
 
 Review rejects a local password store, a login implementation special-cased to one brand, and an API route that reads or changes a printer without a signed-in user. Review also rejects a change that makes the printer protocol itself wait on that sign-in.
+
+### Amendment 2
+
+- Date: 2026-12-06
+
+These sentences are struck:
+
+~~An unauthenticated request cannot watch or control a printer through Prism3D.~~
+
+~~Review rejects a local password store, a login implementation special-cased to one brand, and an API route that reads or changes a printer without a signed-in user.~~
+
+Sign-in is a switch stored by the printer service. It starts off. Providers can be saved while it is off, and the workshop stays open. Turning it on is refused until at least one provider is enabled. Turning it off leaves those providers in place and stops enforcing sign-in. While it is on, the last enabled provider cannot be turned off, and an unsigned request cannot read or change a printer. Deployment may still inject the first provider. It does not turn the switch on.
+
+Review rejects a local password store, a login implementation special-cased to one brand, and, while sign-in is required, an API route that reads or changes a printer without a signed-in user. Review also rejects a change that makes the printer protocol itself wait on that sign-in.

@@ -18,7 +18,45 @@ jobs:
       - name: Check shell scripts
         run: sh -n .agents/prepare .agents/setup
 
-  rust:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -eu
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --no-renames --name-only "$BASE" HEAD > "${RUNNER_TEMP}/changed"
+          rust=false
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              README.md|LICENSE|AGENTS.md|CONTRIBUTING.md|SECURITY.md|docs/*|*.md|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md|.github/CODEOWNERS)
+                ;;
+              *)
+                rust=true
+                ;;
+            esac
+          done < "${RUNNER_TEMP}/changed"
+          if [ ! -s "${RUNNER_TEMP}/changed" ]; then
+            rust=true
+          fi
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "Rust build required: $rust"
+
+  rust-build:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,3 +72,23 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
+
+  rust:
+    needs: [changes, rust-build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report the Rust result
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RESULT: ${{ needs.rust-build.result }}
+        run: |
+          set -eu
+          if [ "$CHANGES" != "success" ]; then
+            echo "Could not tell whether a Rust build was required." >&2
+            exit 1
+          fi
+          case "$RESULT" in
+            success|skipped) exit 0 ;;
+            *) echo "Rust build result: $RESULT" >&2; exit 1 ;;
+          esac

@@ -2,4 +2,4 @@ blank_issues_enabled: false
 contact_links:
   - name: Prism3D project
     url: https://github.com/orgs/burdick-dev/projects/1
-    about: Day-one work is already tracked on the project board.
+    about: Milestone 1 is the first usable deliverable. The board tracks the rest.

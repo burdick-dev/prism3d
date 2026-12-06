@@ -1,0 +1,30 @@
+# Playwright only. `docker compose up` does not use this file.
+services:
+  prism3d:
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    environment:
+      PRISM3D_PROVIDER_NAME: Sandbox
+      PRISM3D_PROVIDER_PROTOCOL: oidc
+      PRISM3D_PROVIDER_ISSUER: http://127.0.0.1:9090
+      PRISM3D_PROVIDER_CLIENT_ID: sandbox
+      PRISM3D_PROVIDER_CLIENT_SECRET: sandbox-secret
+      PRISM3D_PROVIDER_SCOPE: openid profile email
+      PRISM3D_PROVIDER_RESPONSE_MODE: query
+  mocks:
+    build: ./e2e/server
+    network_mode: service:prism3d
+    depends_on:
+      - prism3d
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:9090/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 20

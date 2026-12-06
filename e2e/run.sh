@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-docker compose up --build -d --wait
+docker compose -f compose.yaml -f e2e/compose.yaml up --build -d --wait
 status=0
 (
   cd e2e
@@ -9,5 +9,5 @@ status=0
   bunx playwright install chromium
   bunx playwright test
 ) || status=$?
-docker compose down -v
+docker compose -f compose.yaml -f e2e/compose.yaml down -v
 exit "$status"

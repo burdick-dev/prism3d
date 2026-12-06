@@ -83,3 +83,13 @@ The thin end-to-end layer includes the user experience of the workshop screen. T
 The ephemeral end-to-end tests run the Compose sandbox, not the Testcontainers harness. Postgres and the printer service are the real processes. Playwright drives the browser against that sandbox.
 
 An external protocol is mocked. A request the browser would send off this origin may be answered by a service worker. A request the printer service sends itself, including Moonraker and the identity issuer, is answered by a fake on the sandbox network. A service worker cannot see that request. The fake is not a product process, and `cargo test` still does not start a container for the protocol.
+
+### Amendment 3
+
+- Date: 2026-12-06
+
+These sentences are struck:
+
+~~A request the printer service sends itself, including Moonraker and the identity issuer, is answered by a fake on the sandbox network. A service worker cannot see that request.~~
+
+Mock Service Worker handlers are the mock for an external HTTP API. In the browser those handlers run as a service worker and only see the page's requests. For Moonraker and the identity issuer, the same handlers are served as an HTTP server on the sandbox network, and the printer service calls that server. The in-browser worker still does not see the printer service's request. That server is not a product process, and `cargo test` still does not start a container for the protocol.

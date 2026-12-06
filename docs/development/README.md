@@ -14,7 +14,7 @@ From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves 
 
 A Moonraker printer is reached from the container, not from the host's loopback. Use the printer's own address, or `host.docker.internal` when the printer is on this machine. `docker compose down -v` deletes the database. This sandbox is not the Postgres behind `cargo test`, and it does not run Helm, the filament service, object storage, or a collector.
 
-The same sandbox is the runtime for the ephemeral browser tests, which are not written yet. A service worker may stand in for a request the browser sends off this origin. It cannot stand in for Moonraker or the identity issuer, because the printer service makes those calls. Those are fakes on the sandbox network.
+The same sandbox is the runtime for the ephemeral browser tests, which are not written yet. Mock Service Worker handlers describe the external APIs. The browser runs them as a service worker. Moonraker and the identity issuer are those handlers served as an HTTP server, because the printer service calls them.
 
 ## Authority
 

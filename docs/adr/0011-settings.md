@@ -67,4 +67,14 @@ Review rejects a settings process, a notify process, and a deployment value such
 
 ## Amendments
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-06
+
+This sentence is struck:
+
+~~Bad, because PrintBuddy's settings experience would have no equivalent, and a signed-in person could not add a provider.~~
+
+Bad, because a signed-in person could not add a provider. Whether someone runs another workshop program has no bearing on this.

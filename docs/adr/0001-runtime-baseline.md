@@ -1,23 +1,73 @@
-# 0001. Runtime baseline
+# One Rust service owns printer connections
 
-- Status: Accepted
+- Status: accepted
+- Deciders: coffeehorn
+- Date: 2026-12-06
 
-## Decision
+## Context and Problem Statement
 
-Prism3D is one Rust service that owns every printer connection, plus a WASM screen. Go is not part of the service unless a later ADR says a piece cannot live here.
+How should Prism3D run, store the workshop, and learn that a print has started?
 
-Workshop records live in Postgres. Files live in S3-compatible object storage. The service may emit OpenTelemetry for its own health. The workshop screen does not read that telemetry.
+## Decision Drivers
 
-A desktop slicer starts a print by sending it to a printer. Prism3D observes that print. It is not required to originate one.
+- One process must own a printer session. Two owners will fight.
+- Workshop records must stay queryable without using the cluster as the database.
+- Desktop slicers already start prints.
+- Service health is not part of the workshop screen.
 
-Kubernetes runs the service. Printers, jobs, and spools are rows in the application database, not Kubernetes objects.
+## Considered Options
 
-## Why
+- One Rust service, a WASM screen, Postgres for records, and object storage for files
+- Split the server between Rust and Go before a boundary exists
+- Store printers, jobs, and spools as Kubernetes objects
+- Require Prism3D to originate every print
 
-Two processes must not both hold a session to the same printer. The cluster is a place to run the service, not a second database. The slicers people already use are the way a print starts until Prism3D has a reason to start one itself.
+## Decision Outcome
 
-## Consequences
+Chosen option: "One Rust service, a WASM screen, Postgres for records, and object storage for files", because it keeps a single session owner and leaves the cluster as the place the service runs.
 
-The first crate is a Rust workspace with a single connection owner. A second replica that also connects to printers is a bug.
+A desktop slicer starts a print by sending it to a printer. Prism3D observes that print. The service may emit OpenTelemetry for its own health. The workshop screen does not read that telemetry. Go is not part of the service.
 
-Do not add virtual printers, a browser slicer, or a community-site integration in order to satisfy this baseline. Do not copy PrintBuddy source in. Learn the behavior, then implement it here.
+### Consequences
+
+- Good, because one deployment is the only thing allowed to hold printer connections.
+- Good, because records, files, and service telemetry stay in different stores.
+- Bad, because a second replica that also connects to printers is a bug, so the service cannot scale out naively.
+- Bad, because the screen cannot start a print until a later decision says it must.
+
+### Confirmation
+
+Review rejects a change that adds a second printer-connection owner, stores workshop rows as Kubernetes objects, or makes the workshop screen query the telemetry store.
+
+## Pros and Cons of the Options
+
+### One Rust service, a WASM screen, Postgres for records, and object storage for files
+
+- Good, because the session owner is obvious.
+- Good, because the screen and the server can share Rust types where that helps.
+- Bad, because every printer protocol is implemented in this service until a later decision splits one out.
+
+### Split the server between Rust and Go before a boundary exists
+
+- Good, because a later piece could use a Go ecosystem if it had to.
+- Bad, because the split would be a network hop with nothing yet that needs it.
+
+### Store printers, jobs, and spools as Kubernetes objects
+
+- Good, because the cluster would show the workshop objects directly.
+- Bad, because the cluster's own database would become the workshop database.
+
+### Require Prism3D to originate every print
+
+- Good, because one queue would own the start.
+- Bad, because the slicers already used would not be enough to print.
+
+## More Information
+
+Virtual printers, a browser slicer, and community-site integrations are not required by this decision. Do not copy PrintBuddy or Bambuddy source in. Learn the behavior, then implement it here.
+
+A piece that cannot live in the Rust service needs its own ADR before Go is introduced.
+
+## Amendments
+
+None.

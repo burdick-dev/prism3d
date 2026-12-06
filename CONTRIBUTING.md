@@ -16,4 +16,4 @@ Do not send printer access codes, tokens, passwords, or a copy of a private work
 
 ## License
 
-By contributing, you agree that your contribution is licensed under the [MIT License](LICENSE).
+By contributing, you agree that your contribution is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE).

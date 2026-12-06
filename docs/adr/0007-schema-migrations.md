@@ -1,0 +1,67 @@
+# Keep one Postgres schema and migrate it with SQLx
+
+- Status: accepted
+- Deciders: coffeehorn
+- Date: 2026-12-06
+
+## Context and Problem Statement
+
+How should Prism3D store its workshop records, and how should that schema change?
+
+## Decision Drivers
+
+- An AMS update and the spool screen must share one row.
+- A migration that has shipped must not be rewritten.
+- Helm and Docker Compose must run the same process.
+- The integration test must run the same SQL as startup.
+- A dryer is a place, not a second inventory.
+
+## Considered Options
+
+- SQLx migrations: ordered SQL files, applied by the server before it listens
+- Flyway, as a separate migration command or container
+- An ORM that generates and rewrites the schema
+
+## Decision Outcome
+
+Chosen option: "SQLx migrations: ordered SQL files, applied by the server before it listens", because it is versioned SQL with a history and checksums, and it does not add a second runtime.
+
+There is one Postgres database, owned by the server. The filament crate does not have its own database. A shipped migration file is never edited. A change is a new file. The server applies pending migrations before it accepts connections, and it refuses to start if a migration fails. Tests apply those same files to a disposable Postgres.
+
+Identifiers are UUIDs. A place is one table, and its kind distinguishes a shelf, a printer, a dryer, and a used-up bin. A drying entry records when, how hot, how long, and which spools were in that place. Moving a spool there changes its place and does not by itself record drying. A spool stores its price, seller, place, and remaining weight. It may point at an Open Filament Database identity. The catalog snapshot is not part of this schema. A job keeps started, paused, failed, finished, and filament-used as event rows. A printer row is the workshop's record of a machine. Raw protocol payloads are not stored as the history.
+
+### Consequences
+
+- Good, because Helm and Compose do not need a separate migration job.
+- Good, because a bad statement fails in the same way in tests and at startup.
+- Bad, because a correction to a shipped migration requires a new migration instead of an edit.
+- Bad, because the catalog import cannot arrive inside the first migration. The spool's catalog pointer stays empty until that import exists.
+
+### Confirmation
+
+Review rejects Flyway or a second migration runner, an edited migration that has already shipped, a dryer table that is not a place, a mock in place of the disposable Postgres, and a schema that stores raw printer or Home Assistant payloads as the workshop history.
+
+## Pros and Cons of the Options
+
+### SQLx migrations
+
+- Good, because the SQL stays in the repository and runs inside the service.
+- Bad, because SQLx is less widely known than Flyway.
+
+### Flyway
+
+- Good, because its versioned SQL and checksum history are proven.
+- Bad, because it adds a JVM tool or an init container to a Rust service, and the tests must call that second runner.
+
+### An ORM that generates and rewrites the schema
+
+- Good, because the tables could be derived from Rust structs.
+- Bad, because the generated schema can change without a reviewed SQL file, which hides the mistake the integration test is meant to catch.
+
+## More Information
+
+The first migrations are the workshop-records issue. This decision does not choose a hosting provider for Postgres. Compose and Helm both supply a connection string.
+
+## Amendments
+
+None.

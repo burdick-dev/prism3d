@@ -2,6 +2,8 @@
 
 Filament 3D printing. Print, slice, model, and manage.
 
+[![repowise: Ask this codebase](https://api.repowise.dev/badge/wiki/burdick-dev/prism3d.svg?label=ask)](https://repowise.dev/repo/burdick-dev/prism3d?src=badge_ask)
+
 Copyright (C) 2026 coffeehorn.
 
 Prism3D is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).

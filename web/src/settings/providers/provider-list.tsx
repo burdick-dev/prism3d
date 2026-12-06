@@ -1,4 +1,4 @@
-import { Banner, Button, PageHeader } from "../ui";
+import { Banner, Button, PageHeader } from "../../ui";
 import { protocolLabel, turnOffLocked, type Provider } from "./providers";
 
 export function ProviderList({

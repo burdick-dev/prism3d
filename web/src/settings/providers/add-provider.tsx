@@ -1,5 +1,5 @@
 import type { FormEvent, InputHTMLAttributes } from "react";
-import { Banner, Button, Field, PageHeader, Select } from "../ui";
+import { Banner, Button, Field, PageHeader, Select } from "../../ui";
 import { type Preset, type ProviderDraft } from "./providers";
 
 export function AddProvider({

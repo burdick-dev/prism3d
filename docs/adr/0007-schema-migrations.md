@@ -64,4 +64,14 @@ The first migrations are the workshop-records issue. This decision does not choo
 
 ## Amendments
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-06
+
+This sentence is struck:
+
+~~There is one Postgres database, owned by the server. The filament crate does not have its own database.~~
+
+There is one Postgres server, not one database server per service. The printer service owns printers, jobs, and job events. The filament service owns places, spools, and drying entries, and it is the only writer of those rows. Each service applies its own pending migrations before it listens and refuses to start if one fails. A shipped migration is still never edited. The migration that already created the spool tables is not rewritten. Later spool changes are new filament-service migrations. The shared event log lives in this same server. Tests apply a service's migrations to a disposable Postgres.

@@ -404,6 +404,18 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .unwrap();
     assert_eq!(printers.status(), 204);
 
+    let blocked = client
+        .post(format!(
+            "{public_url}/api/identity-providers/{}",
+            provider_id(&db.pool).await
+        ))
+        .header("cookie", cookie)
+        .json(&serde_json::json!({"enabled": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), 409);
+
     let created = client
         .post(format!("{public_url}/api/identity-providers"))
         .header("cookie", cookie)

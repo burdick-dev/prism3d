@@ -36,7 +36,7 @@ use super::provider::consume_login_state;
 use super::provider::enabled_providers;
 use super::provider::insert_provider;
 use super::provider::provider;
-use super::provider::update_provider;
+use super::provider::save_provider;
 
 const SESSION_COOKIE: &str = "prism3d_session";
 const LOGIN_COOKIE: &str = "prism3d_login";
@@ -276,14 +276,25 @@ async fn change_provider(
     if !signed_in(&state, &headers).await {
         return StatusCode::UNAUTHORIZED;
     }
-    if body
-        .name
-        .as_deref()
-        .is_some_and(|name| name.trim().is_empty())
-    {
-        return StatusCode::BAD_REQUEST;
-    }
-    if body.client_secret.as_deref().is_some_and(str::is_empty) {
+    let existing = match provider(&state.pool, id).await {
+        Ok(Some(provider)) => provider,
+        Ok(None) => return StatusCode::NOT_FOUND,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    let merged = NewProvider {
+        name: body.name.unwrap_or(existing.name),
+        protocol: body.protocol.unwrap_or(existing.protocol),
+        issuer_url: body.issuer_url.or(existing.issuer_url),
+        authorize_url: body.authorize_url.or(existing.authorize_url),
+        token_url: body.token_url.or(existing.token_url),
+        user_url: body.user_url.or(existing.user_url),
+        scope: body.scope.or(existing.scope),
+        response_mode: body.response_mode.unwrap_or(existing.response_mode),
+        client_id: body.client_id.unwrap_or(existing.client_id),
+        client_secret: body.client_secret.unwrap_or(existing.client_secret),
+        enabled: body.enabled.unwrap_or(existing.enabled),
+    };
+    if merged.validate().is_err() {
         return StatusCode::BAD_REQUEST;
     }
     if body.enabled == Some(false) {
@@ -299,15 +310,7 @@ async fn change_provider(
             Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
-    match update_provider(
-        &state.pool,
-        id,
-        body.name.as_deref(),
-        body.enabled,
-        body.client_secret.as_deref(),
-    )
-    .await
-    {
+    match save_provider(&state.pool, id, &merged).await {
         Ok(true) => StatusCode::NO_CONTENT,
         Ok(false) => StatusCode::NOT_FOUND,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -543,6 +546,14 @@ impl ProviderBody {
 #[derive(Deserialize)]
 struct ProviderChange {
     name: Option<String>,
+    protocol: Option<String>,
+    issuer_url: Option<String>,
+    authorize_url: Option<String>,
+    token_url: Option<String>,
+    user_url: Option<String>,
+    scope: Option<String>,
+    response_mode: Option<String>,
+    client_id: Option<String>,
     enabled: Option<bool>,
     client_secret: Option<String>,
 }

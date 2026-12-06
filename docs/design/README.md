@@ -1,0 +1,25 @@
+# Design mandates
+
+These are rules for how the workshop behaves. They are not a visual design. There is no color, type, or layout system until a screen exists to design.
+
+## The screen
+
+The workshop shows the printers, the job that is running, and the spool. It does not embed or query the service telemetry store. A person debugging the process uses that store separately.
+
+A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second.
+
+## Starting a print
+
+A person starts a print from a desktop slicer, which sends the job to the printer. Prism3D shows that print and offers the simple controls, such as lights. The screen is not the thing that has to originate the job.
+
+## Filament
+
+The catalog and the spool are different objects. The catalog is a local copy of the Open Filament Database: brand, material, color, temperatures, weights, a barcode when one exists, and a store link. The spool is the physical roll: what was paid, where it was bought, where it sits, and what remains.
+
+A spool code opens that spool in Prism3D. A location code files the spool in that place. Scanning does not open another site.
+
+A dryer is a place. Putting a spool there only changes where it sits. Drying is a separate entry: when, how hot, how long, and which spools were inside. A person can type that entry. An AMS writes the same kind of entry for the spools loaded in it, and a finished print reduces what remains. A live sale price is not part of this screen.
+
+## Not on the screen yet
+
+Virtual printers, Manyfold, MakerWorld, Printables, in-browser slicing, and tag placement are out until a later mandate adds them.

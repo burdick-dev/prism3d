@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+
+# Fast checkout hook. No toolchain install, credentials, or network.
+:

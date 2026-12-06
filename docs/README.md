@@ -1,0 +1,8 @@
+# Prism3D docs
+
+These documents tell a developer how to work in the repository. They are not a product requirements write-up. Work items belong on the [Prism3D GitHub Project](https://github.com/orgs/burdick-dev/projects/1).
+
+- [Development](development/README.md) covers branches, review, and what this repository refuses to store.
+- [Testing](development/testing.md) covers the checks that exist today and the ones that start with the first crate.
+- [ADRs](adr/README.md) record a decision that later code has to follow.
+- [Design mandates](design/README.md) record how the workshop must behave. They are not a visual design.

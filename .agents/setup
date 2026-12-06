@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+command -v cargo >/dev/null 2>&1 || {
+    printf '%s\n' 'Setup requires cargo on PATH. Install the toolchain in rust-toolchain.toml.' >&2
+    exit 1
+}
+
+cargo --version
+rustc --version
+printf '%s\n' 'No crates exist yet. Setup does not fetch dependencies or contact a workshop.'

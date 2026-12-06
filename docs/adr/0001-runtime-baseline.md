@@ -81,3 +81,13 @@ The clause "and leaves the cluster as the place the service runs" is struck.
 ~~and leaves the cluster as the place the service runs~~
 
 The service still has one connection owner. Helm and Docker Compose are both ways to run it. [ADR 0006](0006-helm-and-compose.md) records that packaging.
+
+### Amendment 2
+
+- Date: 2026-12-06
+
+The phrase "a WASM screen" is struck from the chosen option.
+
+~~a WASM screen~~
+
+The service is still the one Rust process. The workshop UI is a web frontend, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.

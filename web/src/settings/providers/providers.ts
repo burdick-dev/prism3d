@@ -57,6 +57,10 @@ export function blankDraft(): ProviderDraft {
   };
 }
 
+export function clearedDraft(): { selected: string; draft: ProviderDraft } {
+  return { selected: "Custom", draft: blankDraft() };
+}
+
 export function applyPreset(preset: Preset): ProviderDraft {
   return {
     name: preset.name,

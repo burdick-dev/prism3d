@@ -5,7 +5,8 @@ import { shouldSkipSignIn, signInError, signInStart, type SignInChoice } from ".
 export function SignIn() {
   const params = new URLSearchParams(window.location.search);
   const next = params.get("next") ?? "/";
-  const error = signInError(params.get("error"));
+  const queryError = params.get("error");
+  const error = signInError(queryError);
   const stay = params.has("stay");
   const [providers, setProviders] = useState<SignInChoice[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -21,7 +22,7 @@ export function SignIn() {
         }
         const body = (await response.json()) as SignInChoice[];
         if (stop) return;
-        if (shouldSkipSignIn(body.length, error, stay)) {
+        if (shouldSkipSignIn(body.length, queryError, stay)) {
           window.location.assign(signInStart(body[0].id, next));
           return;
         }
@@ -34,7 +35,7 @@ export function SignIn() {
     return () => {
       stop = true;
     };
-  }, [error, next, stay]);
+  }, [queryError, next, stay]);
 
   return <SignInCard providers={providers} error={error} failed={failed} next={next} />;
 }

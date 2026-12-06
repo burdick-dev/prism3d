@@ -357,7 +357,7 @@ button.switch {
   width: 2.6rem;
   height: 1.5rem;
   border-radius: 999px;
-  background: var(--line);
+  background: var(--muted);
   padding: 0;
   position: relative;
   flex: 0 0 auto;

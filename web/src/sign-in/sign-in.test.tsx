@@ -17,7 +17,8 @@ describe("sign-in", () => {
 
   test("skips the page only when one provider can be used immediately", () => {
     expect(shouldSkipSignIn(1, null, false)).toBe(true);
-    expect(shouldSkipSignIn(1, signInError("denied"), false)).toBe(false);
+    expect(shouldSkipSignIn(1, "denied", false)).toBe(false);
+    expect(shouldSkipSignIn(1, "nope", false)).toBe(false);
     expect(shouldSkipSignIn(1, null, true)).toBe(false);
     expect(shouldSkipSignIn(2, null, false)).toBe(false);
     expect(shouldSkipSignIn(0, null, false)).toBe(false);

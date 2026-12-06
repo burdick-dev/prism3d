@@ -5,6 +5,7 @@ import { ProviderList } from "./provider-list";
 import {
   applyPreset,
   blankDraft,
+  clearedDraft,
   providerBody,
   saveResult,
   toggleResult,
@@ -69,6 +70,14 @@ describe("provider settings", () => {
     expect(body.authorize_url).toBeNull();
     expect(body.token_url).toBeNull();
     expect(body.user_url).toBeNull();
+  });
+
+  test("cancelling the form forgets the secret", () => {
+    const cleared = clearedDraft();
+    expect(cleared.selected).toBe("Custom");
+    expect(cleared.draft.client_secret).toBe("");
+    expect(cleared.draft.client_id).toBe("");
+    expect(cleared.draft.name).toBe("");
   });
 
   test("the last enabled provider cannot be turned off", () => {

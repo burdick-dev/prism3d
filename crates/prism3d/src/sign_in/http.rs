@@ -53,6 +53,7 @@ pub struct AppState {
     pub public_url: String,
     pub http: reqwest::Client,
     pub sessions: Sessions,
+    pub workshop_index: Option<String>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -121,7 +122,7 @@ async fn login(
             None,
         );
     }
-    if let Some(index) = workshop_index() {
+    if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
     }
     let names: Vec<(Uuid, String)> = providers
@@ -152,23 +153,23 @@ async fn settings(State(state): State<AppState>, headers: HeaderMap) -> Response
     if !signed_in(&state, &headers).await {
         return see_other("/login?next=/settings", None);
     }
-    if let Some(index) = workshop_index() {
+    if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
     }
     Html(settings_page()).into_response()
 }
 
 async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -> Response {
+    let next = safe_next(query.next.as_deref());
     let Some(provider) = provider(&state.pool, query.provider).await.ok().flatten() else {
-        return see_other("/login?error=unavailable", None);
+        return see_other(&login_error("unavailable", &next), None);
     };
     if !provider.enabled {
-        return see_other("/login?error=unavailable", None);
+        return see_other(&login_error("unavailable", &next), None);
     }
     let verifier = random_token();
     let nonce = random_token();
     let bind = random_token();
-    let next = safe_next(query.next.as_deref());
     let state_value = login_state(
         &state.session_key,
         provider.id,
@@ -190,7 +191,7 @@ async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -
         Ok(location) => see_other(&location, Some(set_login(&bind, &state.public_url))),
         Err(error) => {
             eprintln!("sign-in failed: {error:?}");
-            see_other("/login?error=unavailable", None)
+            see_other(&login_error("unavailable", &next), None)
         }
     }
 }
@@ -219,20 +220,20 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
         return see_other("/login?error=denied", None);
     };
     if login_cookie(headers).as_deref() != Some(login.bind.as_str()) {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     }
     if !consume_login(&state, &state_value).await {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     }
     let Some(provider) = provider(&state.pool, login.provider_id)
         .await
         .ok()
         .flatten()
     else {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     };
     if !provider.enabled {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     }
     let identity = flow::exchange(
         &state.http,
@@ -244,7 +245,7 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
     )
     .await;
     let Ok(identity) = identity else {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     };
     let cookie = session_cookie(
         &state.session_key,
@@ -267,7 +268,7 @@ async fn home(
     if !signed_in(&state, &headers).await {
         return see_other("/login?next=/", None);
     }
-    if let Some(index) = workshop_index() {
+    if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
     }
     let printers = match printers::list(&state.pool).await {
@@ -277,9 +278,13 @@ async fn home(
     Html(workshop_page(&printers, query.failed.is_some())).into_response()
 }
 
-fn workshop_index() -> Option<String> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist/index.html");
-    std::fs::read_to_string(path).ok()
+fn login_error(kind: &str, next: &str) -> String {
+    let next = safe_next(Some(next));
+    if next == "/" {
+        format!("/login?error={kind}")
+    } else {
+        format!("/login?error={kind}&next={}", urlencoding::encode(&next))
+    }
 }
 
 async fn printers(State(state): State<AppState>) -> Result<Json<Vec<PrinterView>>, StatusCode> {

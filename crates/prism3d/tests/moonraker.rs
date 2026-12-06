@@ -176,6 +176,10 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     .execute(&db.pool)
     .await
     .unwrap();
+    sqlx::query("update sign_in_policy set required = true")
+        .execute(&db.pool)
+        .await
+        .unwrap();
 
     let state = AppState {
         pool: db.pool.clone(),

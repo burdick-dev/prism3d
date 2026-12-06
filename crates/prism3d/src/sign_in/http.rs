@@ -93,6 +93,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/identity-presets", get(identity_presets))
         .route("/api/identity-providers/{id}", post(change_provider))
+        .route(
+            "/api/sign-in-policy",
+            get(sign_in_policy).post(change_sign_in_policy),
+        )
         .route("/api/printers", get(printers).post(connect_printer))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -106,7 +110,7 @@ async fn require_session(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    if !signed_in(&state, request.headers()).await {
+    if !admitted(&state, request.headers()).await? {
         return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(next.run(request).await)
@@ -121,8 +125,10 @@ async fn login(
     headers: HeaderMap,
     Query(query): Query<LoginQuery>,
 ) -> Response {
-    if signed_in(&state, &headers).await {
-        return see_other(&safe_next(query.next.as_deref()), None);
+    match admitted(&state, &headers).await {
+        Ok(true) => return see_other(&safe_next(query.next.as_deref()), None),
+        Ok(false) => {}
+        Err(status) => return status.into_response(),
     }
     let providers = match enabled_providers(&state.pool).await {
         Ok(providers) => providers,
@@ -168,8 +174,10 @@ async fn sign_in_choices(
 }
 
 async fn settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if !signed_in(&state, &headers).await {
-        return see_other("/login?next=/settings", None);
+    match admitted(&state, &headers).await {
+        Ok(true) => {}
+        Ok(false) => return see_other("/login?next=/settings", None),
+        Err(status) => return status.into_response(),
     }
     if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
@@ -283,8 +291,10 @@ async fn home(
     headers: HeaderMap,
     Query(query): Query<HomeQuery>,
 ) -> Response {
-    if !signed_in(&state, &headers).await {
-        return see_other("/login?next=/", None);
+    match admitted(&state, &headers).await {
+        Ok(true) => {}
+        Ok(false) => return see_other("/login?next=/", None),
+        Err(status) => return status.into_response(),
     }
     if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
@@ -490,7 +500,7 @@ async fn identity_presets(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<PresetView>>, StatusCode> {
-    if !signed_in(&state, &headers).await {
+    if !admitted(&state, &headers).await? {
         return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(Json(presets().iter().map(PresetView::from).collect()))
@@ -500,7 +510,7 @@ async fn list_providers(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<ProviderView>>, StatusCode> {
-    if !signed_in(&state, &headers).await {
+    if !admitted(&state, &headers).await? {
         return Err(StatusCode::UNAUTHORIZED);
     }
     let providers = all_providers(&state.pool)
@@ -516,7 +526,7 @@ async fn create_provider(
     headers: HeaderMap,
     Json(body): Json<ProviderBody>,
 ) -> Result<(StatusCode, Json<Created>), StatusCode> {
-    if !signed_in(&state, &headers).await {
+    if !admitted(&state, &headers).await? {
         return Err(StatusCode::UNAUTHORIZED);
     }
     let provider = body.into_new().map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -532,8 +542,10 @@ async fn change_provider(
     Path(id): Path<Uuid>,
     Json(body): Json<ProviderChange>,
 ) -> StatusCode {
-    if !signed_in(&state, &headers).await {
-        return StatusCode::UNAUTHORIZED;
+    match admitted(&state, &headers).await {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::UNAUTHORIZED,
+        Err(status) => return status,
     }
     let existing = match provider(&state.pool, id).await {
         Ok(Some(provider)) => provider,
@@ -557,6 +569,13 @@ async fn change_provider(
         return StatusCode::BAD_REQUEST;
     }
     if body.enabled == Some(false) {
+        let required = match super::policy::required(&state.pool).await {
+            Ok(required) => required,
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        if !required {
+            return save_changed(&state, id, &merged).await;
+        }
         let others: Result<i64, sqlx::Error> = sqlx::query_scalar(
             "select count(*) from identity_providers where enabled and id <> $1",
         )
@@ -569,11 +588,62 @@ async fn change_provider(
             Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
-    match save_provider(&state.pool, id, &merged).await {
+    save_changed(&state, id, &merged).await
+}
+
+async fn save_changed(state: &AppState, id: Uuid, provider: &NewProvider) -> StatusCode {
+    match save_provider(&state.pool, id, provider).await {
         Ok(true) => StatusCode::NO_CONTENT,
         Ok(false) => StatusCode::NOT_FOUND,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
+}
+
+async fn sign_in_policy(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<SignInPolicy>, StatusCode> {
+    if !admitted(&state, &headers).await? {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let required = super::policy::required(&state.pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(SignInPolicy { required }))
+}
+
+async fn change_sign_in_policy(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<SignInPolicyChange>,
+) -> StatusCode {
+    match admitted(&state, &headers).await {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::UNAUTHORIZED,
+        Err(status) => return status,
+    }
+    if body.required {
+        let enabled: Result<i64, sqlx::Error> =
+            sqlx::query_scalar("select count(*) from identity_providers where enabled")
+                .fetch_one(&state.pool)
+                .await;
+        match enabled {
+            Ok(0) => return StatusCode::CONFLICT,
+            Ok(_) => {}
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+    match super::policy::set_required(&state.pool, body.required).await {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, StatusCode> {
+    let required = super::policy::required(&state.pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(!required || signed_in(state, headers).await)
 }
 
 async fn signed_in(state: &AppState, headers: &HeaderMap) -> bool {
@@ -836,6 +906,16 @@ impl ProviderBody {
         provider.validate()?;
         Ok(provider)
     }
+}
+
+#[derive(Serialize)]
+struct SignInPolicy {
+    required: bool,
+}
+
+#[derive(Deserialize)]
+struct SignInPolicyChange {
+    required: bool,
 }
 
 #[derive(Deserialize)]

@@ -80,10 +80,7 @@ async fn main() -> ExitCode {
             .build()
             .expect("http client"),
         sessions: prism3d::Sessions::default(),
-        workshop_index: std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist/index.html"),
-        )
-        .ok(),
+        workshop_index: prism3d::load_workshop_index(),
     };
     if let Err(error) = prism3d::resume(&state.pool, &state.http, &state.sessions).await {
         eprintln!("printer sessions failed to resume: {error}");
@@ -112,20 +109,27 @@ fn bootstrap_from_env() -> Result<Option<NewProvider>, &'static str> {
     let Ok(client_id) = env::var("PRISM3D_PROVIDER_CLIENT_ID") else {
         return Ok(None);
     };
+    if client_id.trim().is_empty() {
+        return Ok(None);
+    }
     let provider = NewProvider {
-        name: env::var("PRISM3D_PROVIDER_NAME").unwrap_or_else(|_| "Sign in".to_string()),
-        protocol: env::var("PRISM3D_PROVIDER_PROTOCOL").unwrap_or_else(|_| "oidc".to_string()),
-        issuer_url: env::var("PRISM3D_PROVIDER_ISSUER").ok(),
-        authorize_url: env::var("PRISM3D_PROVIDER_AUTHORIZE_URL").ok(),
-        token_url: env::var("PRISM3D_PROVIDER_TOKEN_URL").ok(),
-        user_url: env::var("PRISM3D_PROVIDER_USER_URL").ok(),
-        scope: env::var("PRISM3D_PROVIDER_SCOPE").ok(),
-        response_mode: env::var("PRISM3D_PROVIDER_RESPONSE_MODE")
-            .unwrap_or_else(|_| "query".to_string()),
+        name: nonempty("PRISM3D_PROVIDER_NAME").unwrap_or_else(|| "Sign in".to_string()),
+        protocol: nonempty("PRISM3D_PROVIDER_PROTOCOL").unwrap_or_else(|| "oidc".to_string()),
+        issuer_url: nonempty("PRISM3D_PROVIDER_ISSUER"),
+        authorize_url: nonempty("PRISM3D_PROVIDER_AUTHORIZE_URL"),
+        token_url: nonempty("PRISM3D_PROVIDER_TOKEN_URL"),
+        user_url: nonempty("PRISM3D_PROVIDER_USER_URL"),
+        scope: nonempty("PRISM3D_PROVIDER_SCOPE"),
+        response_mode: nonempty("PRISM3D_PROVIDER_RESPONSE_MODE")
+            .unwrap_or_else(|| "query".to_string()),
         client_id,
         client_secret: env::var("PRISM3D_PROVIDER_CLIENT_SECRET").unwrap_or_default(),
         enabled: true,
     };
     provider.validate()?;
     Ok(Some(provider))
+}
+
+fn nonempty(name: &str) -> Option<String> {
+    env::var(name).ok().filter(|value| !value.trim().is_empty())
 }

@@ -1,0 +1,66 @@
+# Disposable local workshop. Postgres stays on the compose network.
+# `docker compose down -v` throws the database away.
+services:
+  postgres:
+    image: postgres:17-alpine
+    volumes:
+      - login:/run/workshop
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -s /run/workshop/password ]; then
+          od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]' > /run/workshop/password
+        fi
+        test "$$(wc -c < /run/workshop/password)" -eq 64
+        exec docker-entrypoint.sh postgres
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/workshop/password
+      POSTGRES_USER: prism3d
+      POSTGRES_DB: prism3d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prism3d -d prism3d"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  prism3d:
+    build: .
+    volumes:
+      - login:/run/workshop:ro
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        password=$$(cat /run/workshop/password)
+        test "$${#password}" -eq 64
+        export DATABASE_URL="postgres://prism3d:$${password}@postgres/prism3d"
+        key=$$(head -c 32 /dev/urandom | base64)
+        test "$${#key}" -eq 44
+        export PRISM3D_SESSION_KEY="$$key"
+        exec prism3d
+    ports:
+      - "8080:8080"
+    environment:
+      PRISM3D_PUBLIC_URL: http://127.0.0.1:8080
+      PRISM3D_BIND: 0.0.0.0:8080
+      PRISM3D_WEB_ROOT: /app/web/dist
+      PRISM3D_PROVIDER_NAME: ${PRISM3D_PROVIDER_NAME:-}
+      PRISM3D_PROVIDER_PROTOCOL: ${PRISM3D_PROVIDER_PROTOCOL:-}
+      PRISM3D_PROVIDER_ISSUER: ${PRISM3D_PROVIDER_ISSUER:-}
+      PRISM3D_PROVIDER_AUTHORIZE_URL: ${PRISM3D_PROVIDER_AUTHORIZE_URL:-}
+      PRISM3D_PROVIDER_TOKEN_URL: ${PRISM3D_PROVIDER_TOKEN_URL:-}
+      PRISM3D_PROVIDER_USER_URL: ${PRISM3D_PROVIDER_USER_URL:-}
+      PRISM3D_PROVIDER_SCOPE: ${PRISM3D_PROVIDER_SCOPE:-}
+      PRISM3D_PROVIDER_RESPONSE_MODE: ${PRISM3D_PROVIDER_RESPONSE_MODE:-}
+      PRISM3D_PROVIDER_CLIENT_ID: ${PRISM3D_PROVIDER_CLIENT_ID:-}
+      PRISM3D_PROVIDER_CLIENT_SECRET: ${PRISM3D_PROVIDER_CLIENT_SECRET:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+
+volumes:
+  login:

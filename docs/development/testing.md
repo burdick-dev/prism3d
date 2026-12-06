@@ -38,7 +38,7 @@ A test must not talk to a live workshop.
 - Unit tests cover a decision that does not touch I/O, such as a weight calculation or a QR payload.
 - Integration tests run migrations and queries against a disposable Postgres started by Testcontainers. Object storage gets the same treatment when file records exist. `cargo test` starts those containers. A missing Docker daemon fails the run. It is not a skip.
 - Printers, Home Assistant, ntfy, Obico, and the identity issuer use recorded fixtures and fakes. They do not get containers.
-- End-to-end tests stay few. Once the HTTP service exists, a test may perform one operation against the disposable Postgres. It does not drive a browser. Playwright is not part of this trophy. The workshop screen's decisions are the Bun unit tests.
+- End-to-end tests stay few. Once the HTTP service exists, a test may perform one operation against the disposable Postgres. The user experience of the workshop screen is also part of that layer, driven in a browser with Playwright. That suite is not built yet. Until it exists, a record or protocol change is not blocked for lack of a browser test, and the screen's decisions are the Bun unit tests.
 
 The workshop-records issue introduces the shared Postgres harness. It does not build a container for every future dependency.
 

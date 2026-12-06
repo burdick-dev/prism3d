@@ -10,10 +10,11 @@ The repository workflow runs on pull requests and on `main`:
 - `cargo fmt --check`
 - `cargo clippy --all-targets -- -D warnings`
 - `cargo test`
+- From `web/`: `bun install --frozen-lockfile`, `bun test src`, and `bunx tsc --noEmit`
 
-`main` requires the `scripts` and `rust` checks. Do not weaken either check to land a change.
+`main` requires the `scripts`, `rust`, and `web` checks. Do not weaken any of them to land a change.
 
-A change that only touches documentation does not install the Rust toolchain or run `cargo fmt`, Clippy, or `cargo test`. The `rust` check still reports success, so the pull request can merge. Any other file, including a workflow, runs the Rust job. An empty diff runs it too.
+A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. Any other file runs Rust. A workflow change runs both. An empty diff runs both.
 
 Locally:
 
@@ -23,6 +24,7 @@ sh -n .agents/prepare .agents/setup
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 ```
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
@@ -36,7 +38,7 @@ A test must not talk to a live workshop.
 - Unit tests cover a decision that does not touch I/O, such as a weight calculation or a QR payload.
 - Integration tests run migrations and queries against a disposable Postgres started by Testcontainers. Object storage gets the same treatment when file records exist. `cargo test` starts those containers. A missing Docker daemon fails the run. It is not a skip.
 - Printers, Home Assistant, ntfy, Obico, and the identity issuer use recorded fixtures and fakes. They do not get containers.
-- End-to-end tests stay few. Once the HTTP service exists, a test may perform one operation against the disposable Postgres. It does not drive a browser.
+- End-to-end tests stay few. Once the HTTP service exists, a test may perform one operation against the disposable Postgres. The user experience of the workshop screen is also part of that layer, driven in a browser with Playwright. That suite is not built yet. Until it exists, a record or protocol change is not blocked for lack of a browser test, and the screen's decisions are the Bun unit tests.
 
 The workshop-records issue introduces the shared Postgres harness. It does not build a container for every future dependency.
 

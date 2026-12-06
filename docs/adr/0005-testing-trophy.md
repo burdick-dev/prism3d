@@ -64,4 +64,14 @@ The first use of the Postgres harness is the workshop-records issue. It does not
 
 ## Amendments
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-06
+
+This sentence is struck:
+
+~~They do not drive a browser.~~
+
+The thin end-to-end layer includes the user experience of the workshop screen. Those tests drive a browser with Playwright. They are not in the suite yet. Until that layer exists, a record or protocol change is not blocked because a browser test is missing. The Bun tests cover the screen's decisions in the meantime. Playwright does not replace the Postgres integration tests or the fixtures for external protocols.

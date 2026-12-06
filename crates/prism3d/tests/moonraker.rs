@@ -237,3 +237,52 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     }
     assert!(saw_job);
 }
+
+#[tokio::test]
+async fn a_failed_printer_query_is_not_an_empty_workshop() {
+    let db = database().await;
+    let app_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let app_port = app_listener.local_addr().unwrap().port();
+    let public_url = format!("http://127.0.0.1:{app_port}");
+    let provider = Uuid::new_v4();
+    sqlx::query(
+        "insert into identity_providers
+         (id, name, protocol, enabled, issuer_url, response_mode, client_id, client_secret)
+         values ($1, 'Test', 'oidc', true, 'http://127.0.0.1', 'query', 'id', 'secret')",
+    )
+    .bind(provider)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::query("alter table printers drop column address")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    let state = AppState {
+        pool: db.pool.clone(),
+        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
+        public_url: public_url.clone(),
+        http: reqwest::Client::new(),
+        sessions: Sessions::default(),
+    };
+    let key = state.session_key.clone();
+    tokio::spawn(async move {
+        axum::serve(app_listener, prism3d::router(state))
+            .await
+            .unwrap();
+    });
+    let cookie = format!(
+        "prism3d_session={}",
+        prism3d::session_cookie(&key, provider, "user", "Ada")
+    );
+    let page = reqwest::Client::new()
+        .get(&public_url)
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.status(), 500);
+    let body = page.text().await.unwrap();
+    assert!(!body.contains("No printers connected"));
+}

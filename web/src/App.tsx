@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AddPrinter } from "./add-printer";
 import type { Printer } from "./printers";
+import { Settings } from "./settings";
 import { Shell } from "./shell";
+import { SignIn } from "./sign-in";
 import { Banner } from "./ui";
 import { Workshop } from "./workshop";
 
@@ -11,6 +13,18 @@ const rejected = "The printer could not be reached. Nothing was saved.";
 const lost = "The connection was lost. Check the printer list before trying again.";
 
 export function App() {
+  if (window.location.pathname === "/login") return <SignIn />;
+  if (window.location.pathname === "/settings") {
+    return (
+      <Shell current="Settings">
+        <Settings />
+      </Shell>
+    );
+  }
+  return <WorkshopScreen />;
+}
+
+function WorkshopScreen() {
   const openedFailed = new URLSearchParams(window.location.search).has("failed");
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [notice, setNotice] = useState<string | null>(openedFailed ? rejected : null);
@@ -81,7 +95,7 @@ export function App() {
   }
 
   return (
-    <Shell>
+    <Shell current="Printers">
       {error ? <Banner>{error}</Banner> : null}
       {view === "add" ? (
         <AddPrinter notice={notice} onCancel={() => setView("workshop")} onSubmit={connect} />

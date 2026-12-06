@@ -1,6 +1,6 @@
 # Development
 
-[`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main`. Open a pull request for review. Do not push the change directly to `main`.
+[`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main` and open a pull request. `main` requires that pull request and a passing `scripts` check. It rejects a direct push, a force-push, and deletion. A second approving review is not required.
 
 There is no application crate yet. Do not add one, and do not add a Cargo dependabot entry, until the port approach is agreed. The current checks are in [testing](testing.md).
 
@@ -8,7 +8,7 @@ There is no application crate yet. Do not add one, and do not add a Cargo depend
 
 Reading and editing this checkout is not permission to contact a live printer, Home Assistant, RustFS, CloudNativePG, or the Aurora cluster. Those actions need an explicit target and an explicit yes.
 
-Do not commit credentials, access codes, tokens, or a dump of a private workshop. Do not copy PrintBuddy or Bambuddy source into this tree. PrintBuddy is AGPL. Use it to learn behavior, then write Prism3D's own code.
+Do not commit credentials, access codes, tokens, or a dump of a private workshop. Do not copy PrintBuddy or Bambuddy source into this tree. Use those programs to learn behavior, then write Prism3D's own code. The license is the [GNU AGPL v3 or later](../../LICENSE), recorded in [ADR 0002](../adr/0002-agpl.md).
 
 ## Decisions
 

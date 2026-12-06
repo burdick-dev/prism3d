@@ -1,9 +1,20 @@
 # Architecture decision records
 
-An ADR records one decision that later code has to follow. It is not a product brief and not a ticket. Number files `0001-short-title.md` and do not renumber an accepted record. A replacement gets a new number and marks the old one superseded.
+An ADR records one decision that later code has to follow. It is not a product brief and not a ticket. Prism3D uses [MADR](https://adr.github.io/madr/) sections, with the status written in the document rather than in front matter, so a later change can strike a line.
 
-Copy [the template](template.md). Status is `Proposed` until it is accepted in the pull request that adds it, then `Accepted`.
+Number files `0001-short-title.md`. Do not renumber an accepted record.
+
+## Immutable once accepted
+
+After a record is accepted, do not edit its context, options, outcome, or consequences. A change is an amendment appended to that same record. The amendment quotes the sentence it changes, strikes that sentence, and writes the replacement under it. The struck text stays. This is a constitution, not a rewrite.
+
+A new numbered record is only for a new decision. It may cite an amendment. It does not replace the old text by deletion.
+
+Copy [the template](template.md). Status is `proposed` until the pull request that adds it is accepted, then `accepted`.
 
 ## Records
 
-- [0001 Runtime baseline](0001-runtime-baseline.md)
+- [0001 One Rust service owns printer connections](0001-runtime-baseline.md)
+- [0002 License the workshop under the AGPL](0002-agpl.md)
+- [0003 Compose the app from crates, not federated sites](0003-compile-time-crates.md)
+- [0004 The web app signs in through one OIDC issuer](0004-oidc-sign-in.md)

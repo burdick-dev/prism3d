@@ -10,6 +10,8 @@ The Snapmaker speaks Moonraker: an address and a token. The Prusa does not. It s
 
 The spool and power appear on this same screen when those parts exist. The screen does not embed or query the service telemetry store. A person debugging the process uses that store separately.
 
+The workshop screen is one web frontend. Filament and a later slicer are other frontends on the same origin and the same sign-in, mounted by route. They are not separate sites. WebAssembly is for a computation such as the slicer engine, not for the page.
+
 A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second.
 
 ## Starting a print

@@ -69,4 +69,22 @@ The slicer is not part of this decision's implementation. When it is added, a mo
 
 ## Amendments
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-06
+
+These sentences are struck:
+
+~~The screen is Rust compiled to WASM.~~
+
+~~One Cargo workspace, library crates, one server, and one WASM screen~~
+
+~~Filament is a library crate and a route in that screen.~~
+
+~~Bad, because the slicer, when it exists, joins by a crate or a WASM worker boundary rather than by module federation.~~
+
+~~Review rejects a second frontend deployment, a JavaScript module-federation host, or a runtime plugin loader as part of the day-one app.~~
+
+The Cargo workspace, the filament library crate, and the one connection owner stay. The screen is no longer a WASM page, and a later frontend may be a separate build. [ADR 0008](0008-frontend-composition.md) records how those frontends are composed. A runtime plugin loader is still rejected. Module federation and a second filament site on day one are still rejected.

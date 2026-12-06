@@ -37,6 +37,9 @@ use super::provider::enabled_providers;
 use super::provider::insert_provider;
 use super::provider::provider;
 use super::provider::save_provider;
+use crate::moonraker;
+use crate::printers;
+use crate::printers::Sessions;
 
 const SESSION_COOKIE: &str = "prism3d_session";
 const LOGIN_COOKIE: &str = "prism3d_login";
@@ -48,6 +51,7 @@ pub struct AppState {
     pub session_key: Arc<Vec<u8>>,
     pub public_url: String,
     pub http: reqwest::Client,
+    pub sessions: Sessions,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -64,7 +68,7 @@ pub fn router(state: AppState) -> Router {
             get(list_providers).post(create_provider),
         )
         .route("/api/identity-providers/{id}", post(change_provider))
-        .route("/api/printers", get(printers))
+        .route("/api/printers", get(printers).post(connect_printer))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_session,
@@ -219,21 +223,161 @@ async fn logout(State(state): State<AppState>) -> Response {
     see_other("/login?stay=1", Some(clear_session(&state.public_url)))
 }
 
-async fn home(State(state): State<AppState>, headers: HeaderMap) -> Response {
+async fn home(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HomeQuery>,
+) -> Response {
     if !signed_in(&state, &headers).await {
         return see_other("/login?next=/", None);
     }
-    Html(
-        r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Prism3D</title></head><body><main><h1>Prism3D</h1><p>Signed in.</p></main></body></html>"#,
-    )
-    .into_response()
+    let printers = match printers::list(&state.pool).await {
+        Ok(printers) => printers,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    Html(workshop_page(&printers, query.failed.is_some())).into_response()
 }
 
-async fn printers(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
-    if signed_in(&state, &headers).await {
-        StatusCode::NO_CONTENT
+async fn printers(State(state): State<AppState>) -> Result<Json<Vec<PrinterView>>, StatusCode> {
+    let printers = printers::list(&state.pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(printers.into_iter().map(PrinterView::from).collect()))
+}
+
+async fn connect_printer(State(state): State<AppState>, Form(form): Form<ConnectForm>) -> Response {
+    let Ok(address) = moonraker::normalize_address(&form.address) else {
+        return see_other("/?failed=1", None);
+    };
+    if form.name.trim().is_empty() || form.token.trim().is_empty() {
+        return see_other("/?failed=1", None);
+    }
+    if moonraker::probe(&state.http, &address, form.token.trim())
+        .await
+        .is_err()
+    {
+        return see_other("/?failed=1", None);
+    }
+    let Ok(id) = printers::insert(&state.pool, form.name.trim(), &address, form.token.trim()).await
+    else {
+        return see_other("/?failed=1", None);
+    };
+    state.sessions.watch(
+        state.http.clone(),
+        state.pool.clone(),
+        id,
+        address,
+        form.token.trim().to_string(),
+    );
+    see_other("/", None)
+}
+
+fn workshop_page(printers: &[crate::printers::Printer], failed: bool) -> String {
+    let message = if failed {
+        "<p class=\"error\">The printer could not be reached.</p>"
     } else {
-        StatusCode::UNAUTHORIZED
+        ""
+    };
+    let cards = if printers.is_empty() {
+        "<p>No printers connected.</p>".to_string()
+    } else {
+        printers
+            .iter()
+            .map(|printer| {
+                let status = printer.status.as_deref().unwrap_or("unknown");
+                let job = match (&printer.job_name, &printer.job_state) {
+                    (Some(name), Some(state)) if !name.is_empty() => {
+                        format!("{name} ({state})")
+                    }
+                    _ => "No job".to_string(),
+                };
+                format!(
+                    "<article><h2>{}</h2><p>{}</p><p>{}</p></article>",
+                    escape(&printer.name),
+                    escape(&printer.address),
+                    escape(&format!("{status} · {job}"))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    };
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism3D</title>
+<style>
+  :root {{ color-scheme: light dark; }}
+  body {{ margin: 0; min-height: 100vh; font: 16px/1.45 ui-sans-serif, system-ui, sans-serif;
+    background: #f3f0e8; color: #1d1a16; }}
+  main {{ width: min(36rem, calc(100% - 2rem)); margin: 2rem auto; }}
+  h1 {{ font-size: 1.5rem; margin: 0 0 0.5rem; }}
+  form {{ display: grid; gap: 0.5rem; margin: 1rem 0 1.5rem; }}
+  input {{ padding: 0.6rem 0.7rem; border-radius: 0.5rem; border: 1px solid #c8c1b4; }}
+  button {{ padding: 0.7rem 1rem; border: 0; border-radius: 0.7rem; background: #1d1a16; color: #f7f4ee; }}
+  article {{ padding: 0.8rem 0; border-top: 1px solid #ddd6c8; }}
+  .error {{ color: #8d2f2a; }}
+  @media (prefers-color-scheme: dark) {{
+    body {{ background: #161411; color: #f3f0e8; }}
+    input {{ background: #221f1b; color: #f3f0e8; border-color: #3a342c; }}
+    button {{ background: #f3f0e8; color: #161411; }}
+    .error {{ color: #ffb4ab; }}
+  }}
+</style>
+</head>
+<body>
+<main>
+  <h1>Prism3D</h1>
+  {message}
+  <form method="post" action="/api/printers">
+    <input name="name" placeholder="Name" required>
+    <input name="address" placeholder="Moonraker address" required>
+    <input name="token" placeholder="Token" type="password" required>
+    <button type="submit">Connect</button>
+  </form>
+  {cards}
+</main>
+</body>
+</html>"#
+    )
+}
+
+#[derive(Deserialize)]
+struct HomeQuery {
+    failed: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ConnectForm {
+    name: String,
+    address: String,
+    token: String,
+}
+
+#[derive(Serialize)]
+struct PrinterView {
+    id: Uuid,
+    name: String,
+    address: String,
+    status: Option<String>,
+    job_state: Option<String>,
+    job_name: Option<String>,
+    job_progress: Option<f64>,
+}
+
+impl From<crate::printers::Printer> for PrinterView {
+    fn from(printer: crate::printers::Printer) -> Self {
+        Self {
+            id: printer.id,
+            name: printer.name,
+            address: printer.address,
+            status: printer.status,
+            job_state: printer.job_state,
+            job_name: printer.job_name,
+            job_progress: printer.job_progress,
+        }
     }
 }
 

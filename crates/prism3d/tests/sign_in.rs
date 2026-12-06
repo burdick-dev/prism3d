@@ -290,6 +290,7 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
         public_url: public_url.clone(),
         http: reqwest::Client::new(),
+        sessions: prism3d::Sessions::default(),
     };
     tokio::spawn(async move {
         axum::serve(app_listener, prism3d::router(state))
@@ -402,7 +403,7 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .send()
         .await
         .unwrap();
-    assert_eq!(printers.status(), 204);
+    assert_eq!(printers.status(), 200);
 
     let blocked = client
         .post(format!(

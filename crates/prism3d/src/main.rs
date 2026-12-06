@@ -79,7 +79,12 @@ async fn main() -> ExitCode {
             .timeout(std::time::Duration::from_secs(10))
             .build()
             .expect("http client"),
+        sessions: prism3d::Sessions::default(),
     };
+    if let Err(error) = prism3d::resume(&state.pool, &state.http, &state.sessions).await {
+        eprintln!("printer sessions failed to resume: {error}");
+        return ExitCode::from(1);
+    }
     let listener = match tokio::net::TcpListener::bind(bind).await {
         Ok(listener) => listener,
         Err(error) => {

@@ -22,7 +22,7 @@ test("a person adds a printer", async ({ page }) => {
   await page.getByRole("button", { name: "Add printer" }).first().click();
   await page.getByLabel("Name").fill("U1");
   await page.getByLabel("Address").fill("127.0.0.1:9090");
-  await page.getByLabel("Token").fill("sandbox-token");
+  await page.getByLabel("API key").fill("sandbox-token");
   await page.getByRole("button", { name: "Connect" }).click();
   await expect(page.getByRole("heading", { name: "U1" })).toBeVisible();
 });

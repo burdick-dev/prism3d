@@ -303,7 +303,7 @@ async fn home(
         Ok(printers) => printers,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    Html(workshop_page(&printers, query.failed.is_some())).into_response()
+    Html(workshop_page(&printers, query.failed.as_deref())).into_response()
 }
 
 fn login_error(kind: &str, next: &str) -> String {
@@ -339,17 +339,30 @@ async fn connect_printer(
     let Ok(address) = moonraker::normalize_address(&form.address) else {
         return failure;
     };
-    if form.name.trim().is_empty() || form.token.trim().is_empty() {
+    if form.name.trim().is_empty() {
         return failure;
     }
-    if moonraker::probe(&state.http, &address, form.token.trim())
-        .await
-        .is_err()
-    {
-        return failure;
+    let token = form
+        .token
+        .as_deref()
+        .map(str::trim)
+        .filter(|token| !token.is_empty());
+    match moonraker::probe(&state.http, &address, token).await {
+        Ok(()) => {}
+        Err(moonraker::ProbeError::NeedsToken) => {
+            return if json {
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(serde_json::json!({ "error": "token" })),
+                )
+                    .into_response()
+            } else {
+                see_other("/?failed=token", None)
+            };
+        }
+        Err(moonraker::ProbeError::Unreachable) => return failure,
     }
-    let Ok(id) = printers::insert(&state.pool, form.name.trim(), &address, form.token.trim()).await
-    else {
+    let Ok(id) = printers::insert(&state.pool, form.name.trim(), &address, token).await else {
         return if json {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         } else {
@@ -361,7 +374,7 @@ async fn connect_printer(
         state.pool.clone(),
         id,
         address,
-        form.token.trim().to_string(),
+        token.map(str::to_string),
     );
     if json {
         (StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response()
@@ -370,11 +383,11 @@ async fn connect_printer(
     }
 }
 
-fn workshop_page(printers: &[crate::printers::Printer], failed: bool) -> String {
-    let message = if failed {
-        "<p class=\"error\">The printer could not be reached.</p>"
-    } else {
-        ""
+fn workshop_page(printers: &[crate::printers::Printer], failed: Option<&str>) -> String {
+    let message = match failed {
+        Some("token") => "<p class=\"error\">Moonraker authorization is on. Enter the API key.</p>",
+        Some(_) => "<p class=\"error\">The printer could not be reached.</p>",
+        None => "",
     };
     let cards = if printers.is_empty() {
         "<p>No printers connected.</p>".to_string()
@@ -432,7 +445,7 @@ fn workshop_page(printers: &[crate::printers::Printer], failed: bool) -> String 
   <form method="post" action="/api/printers">
     <input name="name" placeholder="Name" required>
     <input name="address" placeholder="Moonraker address" required>
-    <input name="token" placeholder="Token" type="password" required>
+    <input name="token" placeholder="API key, if authorization is on" type="password">
     <button type="submit">Connect</button>
   </form>
   {cards}
@@ -451,7 +464,7 @@ struct HomeQuery {
 struct ConnectForm {
     name: String,
     address: String,
-    token: String,
+    token: Option<String>,
 }
 
 #[derive(Serialize)]

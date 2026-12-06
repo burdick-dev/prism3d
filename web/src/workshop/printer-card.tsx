@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { jobTitle, progressPercent, reach, type Printer, type Reach } from "./printers";
-import { Button } from "./ui";
+import { Button } from "../ui";
 
 export function PrinterCard({ printer }: { printer: Printer }) {
   const state = reach(printer);

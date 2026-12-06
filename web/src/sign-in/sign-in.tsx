@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { signInError, signInStart, type SignInChoice } from "./providers";
-import { Banner } from "./ui";
+import { Banner } from "../ui";
+import { shouldSkipSignIn, signInError, signInStart, type SignInChoice } from "./flow";
 
 export function SignIn() {
   const params = new URLSearchParams(window.location.search);
@@ -21,7 +21,7 @@ export function SignIn() {
         }
         const body = (await response.json()) as SignInChoice[];
         if (stop) return;
-        if (body.length === 1 && error === null && !stay) {
+        if (shouldSkipSignIn(body.length, error, stay)) {
           window.location.assign(signInStart(body[0].id, next));
           return;
         }
@@ -36,6 +36,20 @@ export function SignIn() {
     };
   }, [error, next, stay]);
 
+  return <SignInCard providers={providers} error={error} failed={failed} next={next} />;
+}
+
+export function SignInCard({
+  providers,
+  error,
+  failed,
+  next,
+}: {
+  providers: SignInChoice[] | null;
+  error: string | null;
+  failed: boolean;
+  next: string;
+}) {
   return (
     <div className="gate">
       <main className="gate-card">

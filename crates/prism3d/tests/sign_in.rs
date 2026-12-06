@@ -310,19 +310,45 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .unwrap();
     assert_eq!(unsigned.status(), 401);
 
+    let settings = client
+        .get(format!("{public_url}/settings"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(settings.status(), 303);
+    assert_eq!(
+        settings
+            .headers()
+            .get("location")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "/login?next=/settings"
+    );
+
+    let choices = client
+        .get(format!("{public_url}/api/sign-in"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(choices.status(), 200);
+    let choices = choices.text().await.unwrap();
+    assert!(choices.contains("Workshop"));
+    assert!(!choices.contains(secret));
+    assert!(!choices.contains("client_secret"));
+    assert!(!choices.contains("client_id"));
+
     let errored = client
         .get(format!("{public_url}/login?error=unavailable"))
         .send()
         .await
         .unwrap();
     assert_eq!(errored.status(), 200);
-    assert!(
-        errored
-            .text()
-            .await
-            .unwrap()
-            .contains("could not be reached")
-    );
+    let errored = errored.text().await.unwrap();
+    assert!(!errored.contains(secret));
+    if !errored.contains("id=\"root\"") {
+        assert!(errored.contains("could not be reached"));
+    }
 
     let cancelled = client
         .get(format!("{public_url}/login/callback?error=access_denied"))
@@ -443,10 +469,55 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .unwrap();
     assert_eq!(page.status(), 200);
     let html = page.text().await.unwrap();
-    assert!(html.contains("Workshop"));
-    assert!(html.contains("&lt;Forge&gt;"));
-    assert!(html.contains("next=%2Fprinters"));
+    if !html.contains("id=\"root\"") {
+        assert!(html.contains("Workshop"));
+        assert!(html.contains("&lt;Forge&gt;"));
+        assert!(html.contains("next=%2Fprinters"));
+    }
     assert!(!html.contains(secret));
+
+    let listed = client
+        .get(format!("{public_url}/api/identity-providers"))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(listed.status(), 200);
+    let listed = listed.text().await.unwrap();
+    assert!(listed.contains("Workshop"));
+    assert!(listed.contains("<Forge>"));
+    assert!(!listed.contains(secret));
+    assert!(!listed.contains("client_secret"));
+
+    let presets = client
+        .get(format!("{public_url}/api/identity-presets"))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(presets.status(), 200);
+    let presets = presets.text().await.unwrap();
+    assert!(presets.contains("Google"));
+    assert!(presets.contains("Apple"));
+    assert!(presets.contains("GitHub"));
+    assert!(presets.contains("https://accounts.google.com"));
+    assert!(!presets.contains(secret));
+    assert!(!presets.contains("client_secret"));
+    let hidden = client
+        .get(format!("{public_url}/api/identity-presets"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(hidden.status(), 401);
+
+    let screen = client
+        .get(format!("{public_url}/settings"))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(screen.status(), 200);
+    assert!(!screen.text().await.unwrap().contains(secret));
 
     let disabled = client
         .post(format!(

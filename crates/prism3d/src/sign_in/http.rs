@@ -30,6 +30,7 @@ use super::cookie::random_token;
 use super::cookie::safe_next;
 use super::cookie::session_cookie;
 use super::flow;
+use super::preset::presets;
 use super::provider::NewProvider;
 use super::provider::all_providers;
 use super::provider::consume_login_state;
@@ -63,12 +64,15 @@ pub fn router(state: AppState) -> Router {
         .route("/login/start", get(start))
         .route("/login/callback", get(callback_query).post(callback_form))
         .route("/logout", post(logout))
+        .route("/settings", get(settings))
+        .route("/api/sign-in", get(sign_in_choices))
         .nest_service("/assets", tower_http::services::ServeDir::new(assets));
     let signed_in = Router::new()
         .route(
             "/api/identity-providers",
             get(list_providers).post(create_provider),
         )
+        .route("/api/identity-presets", get(identity_presets))
         .route("/api/identity-providers/{id}", post(change_provider))
         .route("/api/printers", get(printers).post(connect_printer))
         .route_layer(middleware::from_fn_with_state(
@@ -117,11 +121,41 @@ async fn login(
             None,
         );
     }
+    if let Some(index) = workshop_index() {
+        return Html(index).into_response();
+    }
     let names: Vec<(Uuid, String)> = providers
         .into_iter()
         .map(|provider| (provider.id, provider.name))
         .collect();
     Html(login_page(&names, query.error.as_deref(), &next)).into_response()
+}
+
+async fn sign_in_choices(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<SignInChoice>>, StatusCode> {
+    let providers = enabled_providers(&state.pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(
+        providers
+            .into_iter()
+            .map(|provider| SignInChoice {
+                id: provider.id,
+                name: provider.name,
+            })
+            .collect(),
+    ))
+}
+
+async fn settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !signed_in(&state, &headers).await {
+        return see_other("/login?next=/settings", None);
+    }
+    if let Some(index) = workshop_index() {
+        return Html(index).into_response();
+    }
+    Html(settings_page()).into_response()
 }
 
 async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -> Response {
@@ -416,6 +450,16 @@ impl From<crate::printers::Printer> for PrinterView {
     }
 }
 
+async fn identity_presets(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<PresetView>>, StatusCode> {
+    if !signed_in(&state, &headers).await {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(Json(presets().iter().map(PresetView::from).collect()))
+}
+
 async fn list_providers(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -585,6 +629,24 @@ fn callback_url(public_url: &str) -> String {
     format!("{}/login/callback", public_url.trim_end_matches('/'))
 }
 
+fn settings_page() -> String {
+    r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Prism3D</title>
+</head>
+<body>
+<main>
+<h1>Settings</h1>
+<p>Sign-in providers are edited from the workshop screen.</p>
+</main>
+</body>
+</html>"#
+        .to_string()
+}
+
 fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str) -> String {
     let next = urlencoding::encode(next);
     let message = match error {
@@ -740,6 +802,39 @@ struct ProviderChange {
 #[derive(Serialize)]
 struct Created {
     id: Uuid,
+}
+
+#[derive(Serialize)]
+struct SignInChoice {
+    id: Uuid,
+    name: String,
+}
+
+#[derive(Serialize)]
+struct PresetView {
+    name: String,
+    protocol: String,
+    issuer_url: Option<String>,
+    authorize_url: Option<String>,
+    token_url: Option<String>,
+    user_url: Option<String>,
+    scope: Option<String>,
+    response_mode: String,
+}
+
+impl From<&super::preset::Preset> for PresetView {
+    fn from(preset: &super::preset::Preset) -> Self {
+        Self {
+            name: preset.name.to_string(),
+            protocol: preset.protocol.to_string(),
+            issuer_url: preset.issuer_url.map(str::to_string),
+            authorize_url: preset.authorize_url.map(str::to_string),
+            token_url: preset.token_url.map(str::to_string),
+            user_url: preset.user_url.map(str::to_string),
+            scope: preset.scope.map(str::to_string),
+            response_mode: preset.response_mode.to_string(),
+        }
+    }
 }
 
 #[derive(Serialize)]

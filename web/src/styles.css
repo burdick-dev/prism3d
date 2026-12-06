@@ -22,7 +22,7 @@ body {
   background: var(--bg);
 }
 
-button, input {
+button, input, select {
   font: inherit;
 }
 
@@ -265,6 +265,127 @@ form label {
   background: #f8ebe7;
   border-radius: 0.7rem;
   padding: 0.7rem 0.8rem;
+}
+
+.hint { font-size: 0.8rem; }
+
+.gate {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.gate-card {
+  width: min(27.5rem, 100%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 2rem;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.gate-card h1 { font-size: 2rem; }
+
+.brand-name {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.gate-card > p:not(.banner):not(.brand-name) { color: var(--muted); }
+
+.continues { display: grid; gap: 0.6rem; }
+
+.continue {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  background: var(--sunken);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+}
+
+.section-head { margin: 1.2rem 0 0.8rem; }
+
+.section-head h2 { font-size: 1.15rem; font-weight: 620; }
+
+.section-head p, .provider p:not(.provider-name) {
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+
+.providers { display: grid; gap: 0.7rem; }
+
+.provider {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  padding: 0.9rem 1rem;
+}
+
+.provider-name { color: var(--ink); font-weight: 620; }
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+button.chip {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+button.chip.current {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+
+button.switch {
+  width: 2.6rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: var(--line);
+  padding: 0;
+  position: relative;
+  flex: 0 0 auto;
+}
+
+button.switch[aria-checked="true"] { background: var(--accent); }
+
+button.switch::after {
+  content: "";
+  position: absolute;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  background: var(--surface);
+  top: 0.2rem;
+  left: 0.2rem;
+}
+
+button.switch[aria-checked="true"]::after { left: 1.3rem; }
+
+button.switch:disabled { cursor: default; }
+
+form select {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 0.7rem;
+  padding: 0.65rem 0.75rem;
 }
 
 @media (max-width: 720px) {

@@ -1,0 +1,61 @@
+import { useEffect, useState } from "react";
+import { signInError, signInStart, type SignInChoice } from "./providers";
+import { Banner } from "./ui";
+
+export function SignIn() {
+  const params = new URLSearchParams(window.location.search);
+  const next = params.get("next") ?? "/";
+  const error = signInError(params.get("error"));
+  const stay = params.has("stay");
+  const [providers, setProviders] = useState<SignInChoice[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let stop = false;
+    async function load() {
+      try {
+        const response = await fetch("/api/sign-in", { credentials: "same-origin" });
+        if (!response.ok) {
+          if (!stop) setFailed(true);
+          return;
+        }
+        const body = (await response.json()) as SignInChoice[];
+        if (stop) return;
+        if (body.length === 1 && error === null && !stay) {
+          window.location.assign(signInStart(body[0].id, next));
+          return;
+        }
+        setProviders(body);
+      } catch {
+        if (!stop) setFailed(true);
+      }
+    }
+    void load();
+    return () => {
+      stop = true;
+    };
+  }, [error, next, stay]);
+
+  return (
+    <div className="gate">
+      <main className="gate-card">
+        <p className="brand-name">Prism3D</p>
+        <h1>Sign in</h1>
+        <p>
+          Use an account this workshop already accepts. Prism3D does not keep a password. A new
+          account is created at that provider.
+        </p>
+        {error ? <Banner>{error}</Banner> : null}
+        {failed ? <Banner>The sign-in providers could not be read.</Banner> : null}
+        {providers?.length === 0 ? <p>No identity providers are enabled.</p> : null}
+        <div className="continues">
+          {providers?.map((provider) => (
+            <a key={provider.id} className="continue" href={signInStart(provider.id, next)}>
+              Continue with {provider.name}
+            </a>
+          ))}
+        </div>
+      </main>
+    </div>
+  );
+}

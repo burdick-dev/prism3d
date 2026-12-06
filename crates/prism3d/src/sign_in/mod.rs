@@ -4,6 +4,7 @@ mod http;
 mod preset;
 mod provider;
 
+pub use cookie::session_cookie;
 pub use http::AppState;
 pub use http::router;
 pub use preset::presets;

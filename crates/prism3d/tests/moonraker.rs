@@ -1,0 +1,239 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::response::IntoResponse;
+use axum::routing::get;
+use prism3d::AppState;
+use prism3d::Sessions;
+use sqlx::PgPool;
+use testcontainers::ContainerAsync;
+use testcontainers::GenericImage;
+use testcontainers::ImageExt;
+use testcontainers::core::IntoContainerPort;
+use testcontainers::core::WaitFor;
+use testcontainers::runners::AsyncRunner;
+use uuid::Uuid;
+
+struct Database {
+    _container: ContainerAsync<GenericImage>,
+    pool: PgPool,
+}
+
+async fn database() -> Database {
+    let container = GenericImage::new("postgres", "17-alpine")
+        .with_exposed_port(5432.tcp())
+        .with_wait_for(WaitFor::message_on_stderr(
+            "database system is ready to accept connections",
+        ))
+        .with_env_var("POSTGRES_USER", "postgres")
+        .with_env_var("POSTGRES_PASSWORD", "postgres")
+        .with_env_var("POSTGRES_DB", "postgres")
+        .start()
+        .await
+        .expect("start disposable postgres");
+    let port = container
+        .get_host_port_ipv4(5432)
+        .await
+        .expect("postgres port");
+    let url = format!("postgres://postgres:postgres@127.0.0.1:{port}/postgres");
+    let mut last_error = None;
+    let pool = {
+        let mut connected = None;
+        for _ in 0..20 {
+            match PgPool::connect(&url).await {
+                Ok(pool) => {
+                    connected = Some(pool);
+                    break;
+                }
+                Err(error) => {
+                    last_error = Some(error);
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
+        }
+        connected.unwrap_or_else(|| panic!("postgres did not accept connections: {last_error:?}"))
+    };
+    prism3d::migrate(&pool).await.expect("migrate");
+    Database {
+        _container: container,
+        pool,
+    }
+}
+
+#[derive(Clone)]
+struct Moonraker {
+    ok: bool,
+    printing: bool,
+}
+
+fn moonraker_router(state: Moonraker) -> axum::Router {
+    axum::Router::new()
+        .route(
+            "/server/info",
+            get(
+                |State(state): State<Moonraker>, headers: HeaderMap| async move {
+                    if headers
+                        .get("x-api-key")
+                        .and_then(|value| value.to_str().ok())
+                        != Some("printer-secret")
+                        || !state.ok
+                    {
+                        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                    }
+                    axum::Json(serde_json::json!({"result": {"klippy_state": "ready"}}))
+                        .into_response()
+                },
+            ),
+        )
+        .route(
+            "/printer/objects/query",
+            get(|State(state): State<Moonraker>| async move {
+                let filename = if state.printing { "bracket.gcode" } else { "" };
+                let job = if state.printing {
+                    "printing"
+                } else {
+                    "standby"
+                };
+                axum::Json(serde_json::json!({
+                    "result": {
+                        "status": {
+                            "print_stats": {"state": job, "filename": filename},
+                            "virtual_sdcard": {"progress": if state.printing { 0.4 } else { 0.0 }}
+                        }
+                    }
+                }))
+            }),
+        )
+        .with_state(state)
+}
+
+#[tokio::test]
+async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
+    let db = database().await;
+    let moonraker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let moonraker_port = moonraker_listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        axum::serve(
+            moonraker_listener,
+            moonraker_router(Moonraker {
+                ok: true,
+                printing: true,
+            }),
+        )
+        .await
+        .unwrap();
+    });
+
+    let app_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let app_port = app_listener.local_addr().unwrap().port();
+    let public_url = format!("http://127.0.0.1:{app_port}");
+    let provider = Uuid::new_v4();
+    sqlx::query(
+        "insert into identity_providers
+         (id, name, protocol, enabled, issuer_url, response_mode, client_id, client_secret)
+         values ($1, 'Test', 'oidc', true, 'http://127.0.0.1', 'query', 'id', 'secret')",
+    )
+    .bind(provider)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    let state = AppState {
+        pool: db.pool.clone(),
+        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
+        public_url: public_url.clone(),
+        http: reqwest::Client::new(),
+        sessions: Sessions::new(Duration::from_millis(50)),
+    };
+    let key = state.session_key.clone();
+    tokio::spawn(async move {
+        axum::serve(app_listener, prism3d::router(state))
+            .await
+            .unwrap();
+    });
+    let cookie = format!(
+        "prism3d_session={}",
+        prism3d::session_cookie(&key, provider, "user", "Ada")
+    );
+
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let unsigned = client
+        .post(format!("{public_url}/api/printers"))
+        .form(&[
+            ("name", "Snapmaker"),
+            ("address", "printer.local"),
+            ("token", "printer-secret"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsigned.status(), 401);
+
+    let rejected = client
+        .post(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .form(&[
+            ("name", "Snapmaker"),
+            ("address", "127.0.0.1:9"),
+            ("token", "nope"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), 303);
+    assert_eq!(
+        rejected
+            .headers()
+            .get("location")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "/?failed=1"
+    );
+    let count: i64 = sqlx::query_scalar("select count(*) from printers where address is not null")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+
+    let saved = client
+        .post(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .form(&[
+            ("name", "Snapmaker"),
+            ("address", &format!("127.0.0.1:{moonraker_port}")),
+            ("token", "printer-secret"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        saved.headers().get("location").unwrap().to_str().unwrap(),
+        "/"
+    );
+
+    let mut saw_job = false;
+    for _ in 0..20 {
+        let page = client
+            .get(&public_url)
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(!page.contains("printer-secret"));
+        if page.contains("bracket.gcode") && page.contains("Snapmaker") {
+            saw_job = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(saw_job);
+}

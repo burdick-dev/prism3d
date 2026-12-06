@@ -14,6 +14,7 @@ pub use sign_in::presets;
 pub use sign_in::public_origin;
 pub use sign_in::router;
 pub use sign_in::session_cookie;
+pub use sign_in::web_root;
 
 /// Applies pending SQL migrations. A failure here must stop startup.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {

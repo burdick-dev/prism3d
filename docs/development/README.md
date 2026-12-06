@@ -6,7 +6,13 @@ The workspace members are `crates/prism3d` and `crates/filament`. The workshop s
 
 ## Workshop screen
 
-From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `bun run dev` proxies `/api`, `/login/start`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` and `/login` stay the plain pages, and `/settings` is only a placeholder.
+From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` and `/login` stay the plain pages, and `/settings` is only a placeholder.
+
+## Walkthrough
+
+`docker compose up --build` starts a disposable Postgres and the printer service at <http://127.0.0.1:8080>. `docker compose down -v` removes the containers and the database. Nothing is mocked. A printer is reached at the address you type. Use `host.docker.internal` when that printer is on this machine. To sign in, export the provider variables before starting Compose, including the authorize, token, and user URLs when the provider is OAuth. There is no environment file. This stack is not the Postgres behind `cargo test`, and it does not run Helm, the filament service, object storage, or a collector.
+
+`e2e/run.sh` starts the same Compose file with `e2e/compose.yaml` added, under the project name `prism3d-e2e`, so it does not reuse or delete a workshop you already started. That extra file is only for Playwright. It serves the Mock Service Worker handlers, and the scenarios sign in and add a printer through the real service. Add the next scenario beside those as the product grows.
 
 ## Authority
 

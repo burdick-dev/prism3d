@@ -292,6 +292,7 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         http: reqwest::Client::new(),
         sessions: prism3d::Sessions::default(),
         workshop_index: None,
+        web_root: std::path::PathBuf::from("web/dist"),
     };
     tokio::spawn(async move {
         axum::serve(app_listener, prism3d::router(state))
@@ -582,6 +583,7 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         http: reqwest::Client::new(),
         sessions: prism3d::Sessions::default(),
         workshop_index: Some("<html><body><div id=\"root\"></div></body></html>".to_string()),
+        web_root: std::path::PathBuf::from("web/dist"),
     };
     tokio::spawn(async move {
         axum::serve(built_listener, prism3d::router(built_state))
@@ -747,4 +749,45 @@ async fn bootstrap_inserts_one_provider_when_two_starts_overlap() {
         .await
         .unwrap();
     assert_eq!(count, 1);
+}
+
+#[tokio::test]
+async fn a_configured_web_root_serves_its_page_and_asset() {
+    let db = database().await;
+    let root = std::env::temp_dir().join(format!("prism3d-web-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::write(
+        root.join("index.html"),
+        "<div id=\"configured-root\"></div>",
+    )
+    .unwrap();
+    std::fs::write(root.join("assets/mark.js"), "configured-asset").unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let state = AppState {
+        pool: db.pool.clone(),
+        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
+        public_url: format!("http://127.0.0.1:{port}"),
+        http: reqwest::Client::new(),
+        sessions: prism3d::Sessions::default(),
+        workshop_index: std::fs::read_to_string(root.join("index.html")).ok(),
+        web_root: root.clone(),
+    };
+    tokio::spawn(async move {
+        axum::serve(listener, prism3d::router(state)).await.unwrap();
+    });
+    let client = reqwest::Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+    let page = client.get(format!("{base}/login")).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    assert!(page.text().await.unwrap().contains("configured-root"));
+    let asset = client
+        .get(format!("{base}/assets/mark.js"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(asset.status(), 200);
+    assert_eq!(asset.text().await.unwrap(), "configured-asset");
+    let _ = std::fs::remove_dir_all(&root);
 }

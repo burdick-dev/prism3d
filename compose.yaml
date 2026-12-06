@@ -1,0 +1,44 @@
+# Throwaway workshop. `docker compose down -v` removes the containers and the database.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: prism3d
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: prism3d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prism3d -d prism3d"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  prism3d:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DATABASE_URL: postgres://prism3d@postgres/prism3d
+      PRISM3D_PUBLIC_URL: http://127.0.0.1:8080
+      PRISM3D_BIND: 0.0.0.0:8080
+      PRISM3D_WEB_ROOT: /app/web/dist
+      PRISM3D_PROVIDER_NAME: ${PRISM3D_PROVIDER_NAME:-}
+      PRISM3D_PROVIDER_PROTOCOL: ${PRISM3D_PROVIDER_PROTOCOL:-}
+      PRISM3D_PROVIDER_ISSUER: ${PRISM3D_PROVIDER_ISSUER:-}
+      PRISM3D_PROVIDER_AUTHORIZE_URL: ${PRISM3D_PROVIDER_AUTHORIZE_URL:-}
+      PRISM3D_PROVIDER_TOKEN_URL: ${PRISM3D_PROVIDER_TOKEN_URL:-}
+      PRISM3D_PROVIDER_USER_URL: ${PRISM3D_PROVIDER_USER_URL:-}
+      PRISM3D_PROVIDER_CLIENT_ID: ${PRISM3D_PROVIDER_CLIENT_ID:-}
+      PRISM3D_PROVIDER_CLIENT_SECRET: ${PRISM3D_PROVIDER_CLIENT_SECRET:-}
+      PRISM3D_PROVIDER_SCOPE: ${PRISM3D_PROVIDER_SCOPE:-}
+      PRISM3D_PROVIDER_RESPONSE_MODE: ${PRISM3D_PROVIDER_RESPONSE_MODE:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: on-failure

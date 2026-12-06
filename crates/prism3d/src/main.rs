@@ -1,29 +1,122 @@
 use std::env;
+use std::net::SocketAddr;
 use std::process::ExitCode;
+use std::sync::Arc;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use prism3d::AppState;
+use prism3d::NewProvider;
+use prism3d::bootstrap_provider;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let url = match env::var("DATABASE_URL") {
+    let database_url = match env::var("DATABASE_URL") {
         Ok(url) => url,
         Err(_) => {
             eprintln!("DATABASE_URL is required");
             return ExitCode::from(1);
         }
     };
+    let session_key = match env::var("PRISM3D_SESSION_KEY").ok().and_then(decode_key) {
+        Some(key) => key,
+        None => {
+            eprintln!("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes");
+            return ExitCode::from(1);
+        }
+    };
+    let public_url = match env::var("PRISM3D_PUBLIC_URL")
+        .ok()
+        .and_then(|url| prism3d::public_origin(&url))
+    {
+        Some(url) => url,
+        None => {
+            eprintln!("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost");
+            return ExitCode::from(1);
+        }
+    };
+    let bind = match env::var("PRISM3D_BIND") {
+        Ok(value) => match value.parse::<SocketAddr>() {
+            Ok(address) => address,
+            Err(_) => {
+                eprintln!("PRISM3D_BIND must be an ip:port address");
+                return ExitCode::from(1);
+            }
+        },
+        Err(_) => SocketAddr::from(([0, 0, 0, 0], 8080)),
+    };
+    let bootstrap = match bootstrap_from_env() {
+        Ok(provider) => provider,
+        Err(error) => {
+            eprintln!("identity provider configuration is invalid: {error}");
+            return ExitCode::from(1);
+        }
+    };
 
-    let pool = match sqlx::PgPool::connect(&url).await {
+    let pool = match sqlx::PgPool::connect(&database_url).await {
         Ok(pool) => pool,
         Err(error) => {
             eprintln!("database connection failed: {error}");
             return ExitCode::from(1);
         }
     };
-
     if let Err(error) = prism3d::migrate(&pool).await {
         eprintln!("database migration failed: {error}");
         return ExitCode::from(1);
     }
+    if let Some(provider) = &bootstrap
+        && let Err(error) = bootstrap_provider(&pool, provider).await
+    {
+        eprintln!("identity provider bootstrap failed: {error}");
+        return ExitCode::from(1);
+    }
 
-    prism3d::idle_until_listener().await;
+    let state = AppState {
+        pool,
+        session_key: Arc::new(session_key),
+        public_url,
+        http: reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .expect("http client"),
+    };
+    let listener = match tokio::net::TcpListener::bind(bind).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("bind failed: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    if let Err(error) = axum::serve(listener, prism3d::router(state)).await {
+        eprintln!("server failed: {error}");
+        return ExitCode::from(1);
+    }
     ExitCode::SUCCESS
+}
+
+fn decode_key(value: String) -> Option<Vec<u8>> {
+    let key = STANDARD.decode(value.trim()).ok()?;
+    if key.len() < 32 { None } else { Some(key) }
+}
+
+fn bootstrap_from_env() -> Result<Option<NewProvider>, &'static str> {
+    let Ok(client_id) = env::var("PRISM3D_PROVIDER_CLIENT_ID") else {
+        return Ok(None);
+    };
+    let provider = NewProvider {
+        name: env::var("PRISM3D_PROVIDER_NAME").unwrap_or_else(|_| "Sign in".to_string()),
+        protocol: env::var("PRISM3D_PROVIDER_PROTOCOL").unwrap_or_else(|_| "oidc".to_string()),
+        issuer_url: env::var("PRISM3D_PROVIDER_ISSUER").ok(),
+        authorize_url: env::var("PRISM3D_PROVIDER_AUTHORIZE_URL").ok(),
+        token_url: env::var("PRISM3D_PROVIDER_TOKEN_URL").ok(),
+        user_url: env::var("PRISM3D_PROVIDER_USER_URL").ok(),
+        scope: env::var("PRISM3D_PROVIDER_SCOPE").ok(),
+        response_mode: env::var("PRISM3D_PROVIDER_RESPONSE_MODE")
+            .unwrap_or_else(|_| "query".to_string()),
+        client_id,
+        client_secret: env::var("PRISM3D_PROVIDER_CLIENT_SECRET").unwrap_or_default(),
+        enabled: true,
+    };
+    provider.validate()?;
+    Ok(Some(provider))
 }

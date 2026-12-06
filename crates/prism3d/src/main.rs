@@ -25,12 +25,13 @@ async fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let public_url = match env::var("PRISM3D_PUBLIC_URL") {
-        Ok(url) if url.starts_with("http://") || url.starts_with("https://") => {
-            url.trim_end_matches('/').to_string()
-        }
-        _ => {
-            eprintln!("PRISM3D_PUBLIC_URL must be an http or https origin");
+    let public_url = match env::var("PRISM3D_PUBLIC_URL")
+        .ok()
+        .and_then(|url| prism3d::public_origin(&url))
+    {
+        Some(url) => url,
+        None => {
+            eprintln!("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost");
             return ExitCode::from(1);
         }
     };

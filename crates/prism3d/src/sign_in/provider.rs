@@ -1,3 +1,4 @@
+use base64::Engine;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -46,8 +47,8 @@ impl NewProvider {
                 let Some(issuer) = self.issuer_url.as_deref() else {
                     return Err("an OIDC provider needs an issuer URL");
                 };
-                if !is_http_url(issuer) {
-                    return Err("issuer URL must be http or https");
+                if !acceptable_url(issuer) {
+                    return Err("issuer URL must be https, or http on localhost");
                 }
             }
             "oauth2" => {
@@ -59,8 +60,8 @@ impl NewProvider {
                     let Some(url) = url else {
                         return Err("an OAuth provider needs authorize, token, and user URLs");
                     };
-                    if !is_http_url(url) {
-                        return Err("provider URLs must be http or https");
+                    if !acceptable_url(url) {
+                        return Err("provider URLs must be https, or http on localhost");
                     }
                 }
             }
@@ -70,14 +71,46 @@ impl NewProvider {
     }
 }
 
-fn is_http_url(value: &str) -> bool {
-    let Some(rest) = value
-        .strip_prefix("https://")
-        .or_else(|| value.strip_prefix("http://"))
-    else {
+/// An https URL, or http only when the host is loopback. No userinfo, fragment, or backslash.
+pub fn acceptable_url(value: &str) -> bool {
+    let (https, rest) = if let Some(rest) = value.strip_prefix("https://") {
+        (true, rest)
+    } else if let Some(rest) = value.strip_prefix("http://") {
+        (false, rest)
+    } else {
         return false;
     };
-    !rest.is_empty() && !value.contains(' ')
+    if rest.is_empty() || rest.contains(['#', ' ', '\\', '@']) {
+        return false;
+    }
+    let host = if let Some(rest) = rest.strip_prefix('[') {
+        let Some(end) = rest.find(']') else {
+            return false;
+        };
+        &rest[..end]
+    } else {
+        rest.split([':', '/', '?']).next().unwrap_or("")
+    };
+    if host.is_empty() {
+        return false;
+    }
+    let loopback = host == "localhost" || host == "127.0.0.1" || host == "::1";
+    https || loopback
+}
+
+/// A credential-free origin. Http is allowed only for loopback.
+pub fn public_origin(value: &str) -> Option<String> {
+    let trimmed = value.trim().trim_end_matches('/');
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))?;
+    if rest.is_empty() || rest.contains(['/', '?', '#', '\\', '@']) {
+        return None;
+    }
+    if !acceptable_url(trimmed) {
+        return None;
+    }
+    Some(trimmed.to_string())
 }
 
 pub async fn insert_provider(pool: &PgPool, provider: &NewProvider) -> Result<Uuid, sqlx::Error> {
@@ -163,6 +196,26 @@ pub async fn provider(pool: &PgPool, id: Uuid) -> Result<Option<Provider>, sqlx:
     .await
 }
 
+pub async fn consume_login_state(pool: &PgPool, state: &str) -> Result<bool, sqlx::Error> {
+    use sha2::Digest;
+    let hash = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(state.as_bytes()));
+    let mut tx = pool.begin().await?;
+    sqlx::query("delete from login_attempts where expires_at < now()")
+        .execute(&mut *tx)
+        .await?;
+    let inserted = sqlx::query(
+        "insert into login_attempts (state_hash, expires_at)
+         values ($1, now() + interval '5 minutes')
+         on conflict do nothing",
+    )
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(inserted.rows_affected() == 1)
+}
+
 pub async fn update_provider(
     pool: &PgPool,
     id: Uuid,
@@ -184,4 +237,25 @@ pub async fn update_provider(
     .execute(pool)
     .await?;
     Ok(result.rows_affected() == 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::acceptable_url;
+    use super::public_origin;
+
+    #[test]
+    fn urls_are_https_or_loopback() {
+        assert!(acceptable_url("https://accounts.google.com"));
+        assert!(acceptable_url("http://127.0.0.1:8080/token"));
+        assert!(!acceptable_url("http://issuer.example/token"));
+        assert!(!acceptable_url("https://#invalid"));
+        assert_eq!(
+            public_origin("https://workshop.example/"),
+            Some("https://workshop.example".to_string())
+        );
+        assert!(public_origin("http://workshop.example").is_none());
+        assert!(public_origin("https://workshop.example/app").is_none());
+        assert!(public_origin("http://127.0.0.1:8080").is_some());
+    }
 }

@@ -7,4 +7,4 @@
 - Never commit credentials, printer access codes, tokens, or estate data.
 - Follow [development](docs/development/README.md), [testing](docs/development/testing.md), [ADRs](docs/adr/README.md), and [design mandates](docs/design/README.md).
 - PrintBuddy and Bambuddy are behavior references. Their source is not vendored here. Do not copy it in.
-- No application crate exists yet. Do not add one until the port approach is agreed.
+- The workspace has the `prism3d` server and the `filament` library. Do not add a printer-protocol crate except in the issue for that protocol.

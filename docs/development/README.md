@@ -2,7 +2,7 @@
 
 [`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main` and open a pull request. `main` requires that pull request and a passing `scripts` check. It rejects a direct push, a force-push, and deletion. A second approving review is not required.
 
-There is no application crate yet. Do not add one, and do not add a Cargo dependabot entry, until the port approach is agreed. The current checks are in [testing](testing.md).
+The workspace members are `crates/prism3d` and `crates/filament`. A printer-protocol crate waits for its own issue. The checks are in [testing](testing.md).
 
 ## Authority
 

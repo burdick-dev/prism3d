@@ -8,4 +8,4 @@ command -v cargo >/dev/null 2>&1 || {
 
 cargo --version
 rustc --version
-printf '%s\n' 'No crates exist yet. Setup does not fetch dependencies or contact a workshop.'
+printf '%s\n' 'Toolchain is available. Setup does not fetch crates or contact a workshop.'

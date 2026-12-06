@@ -24,6 +24,7 @@ pub struct LoginState {
     pub verifier: String,
     pub nonce: String,
     pub next: String,
+    pub bind: String,
     pub exp: u64,
 }
 
@@ -51,12 +52,14 @@ pub fn login_state(
     verifier: &str,
     nonce: &str,
     next: &str,
+    bind: &str,
 ) -> String {
     let state = LoginState {
         provider_id,
         verifier: verifier.to_string(),
         nonce: nonce.to_string(),
         next: next.to_string(),
+        bind: bind.to_string(),
         exp: now() + LOGIN_SECONDS,
     };
     seal(key, &state)
@@ -86,7 +89,12 @@ pub fn safe_next(value: Option<&str>) -> String {
     let Some(value) = value else {
         return "/".to_string();
     };
-    if value.starts_with('/') && !value.starts_with("//") && !value.starts_with("/login") {
+    let safe = value.starts_with('/')
+        && !value.starts_with("//")
+        && !value.starts_with("/login")
+        && !value.contains(['\\', '\u{007f}'])
+        && !value.chars().any(|character| character.is_control());
+    if safe {
         value.to_string()
     } else {
         "/".to_string()
@@ -162,7 +170,7 @@ mod tests {
     #[test]
     fn login_state_round_trips_the_verifier() {
         let verifier = "pkce-verifier-not-in-the-url";
-        let sealed = login_state(&key(), Uuid::nil(), verifier, "nonce", "/printers");
+        let sealed = login_state(&key(), Uuid::nil(), verifier, "nonce", "/printers", "bind");
         assert!(!sealed.contains(verifier));
         let state = open_login_state(&key(), &sealed).expect("state");
         assert_eq!(state.verifier, verifier);
@@ -175,6 +183,8 @@ mod tests {
         assert_eq!(safe_next(Some("//evil.example")), "/");
         assert_eq!(safe_next(Some("https://evil.example")), "/");
         assert_eq!(safe_next(Some("/login/callback")), "/");
+        assert_eq!(safe_next(Some("/\\evil.example")), "/");
+        assert_eq!(safe_next(Some("/printers\n")), "/");
         assert_eq!(safe_next(None), "/");
     }
 

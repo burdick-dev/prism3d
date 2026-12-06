@@ -32,12 +32,14 @@ use super::cookie::session_cookie;
 use super::flow;
 use super::provider::NewProvider;
 use super::provider::all_providers;
+use super::provider::consume_login_state;
 use super::provider::enabled_providers;
 use super::provider::insert_provider;
 use super::provider::provider;
 use super::provider::update_provider;
 
 const SESSION_COOKIE: &str = "prism3d_session";
+const LOGIN_COOKIE: &str = "prism3d_login";
 const SESSION_MAX_AGE: u64 = 14 * 24 * 60 * 60;
 
 #[derive(Clone)]
@@ -50,6 +52,7 @@ pub struct AppState {
 
 pub fn router(state: AppState) -> Router {
     let open = Router::new()
+        .route("/", get(home))
         .route("/health", get(health))
         .route("/login", get(login))
         .route("/login/start", get(start))
@@ -97,7 +100,7 @@ async fn login(
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let next = safe_next(query.next.as_deref());
-    if providers.len() == 1 && query.error.is_none() {
+    if providers.len() == 1 && query.error.is_none() && query.stay.is_none() {
         let provider = &providers[0];
         return see_other(
             &format!(
@@ -124,8 +127,16 @@ async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -
     }
     let verifier = random_token();
     let nonce = random_token();
+    let bind = random_token();
     let next = safe_next(query.next.as_deref());
-    let state_value = login_state(&state.session_key, provider.id, &verifier, &nonce, &next);
+    let state_value = login_state(
+        &state.session_key,
+        provider.id,
+        &verifier,
+        &nonce,
+        &next,
+        &bind,
+    );
     let redirect = flow::authorize_redirect(
         &state.http,
         &provider,
@@ -136,32 +147,43 @@ async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -
     )
     .await;
     match redirect {
-        Ok(location) => see_other(&location, None),
-        Err(()) => see_other("/login?error=unavailable", None),
+        Ok(location) => see_other(&location, Some(set_login(&bind, &state.public_url))),
+        Err(error) => {
+            eprintln!("sign-in failed: {error:?}");
+            see_other("/login?error=unavailable", None)
+        }
     }
 }
 
 async fn callback_query(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(params): Query<CallbackParams>,
 ) -> Response {
-    finish(state, params).await
+    finish(state, &headers, params).await
 }
 
 async fn callback_form(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Form(params): Form<CallbackParams>,
 ) -> Response {
-    finish(state, params).await
+    finish(state, &headers, params).await
 }
 
-async fn finish(state: AppState, params: CallbackParams) -> Response {
+async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) -> Response {
     let (Some(code), Some(state_value)) = (params.code, params.state) else {
         return see_other("/login?error=denied", None);
     };
     let Some(login) = open_login_state(&state.session_key, &state_value) else {
         return see_other("/login?error=denied", None);
     };
+    if login_cookie(headers).as_deref() != Some(login.bind.as_str()) {
+        return see_other("/login?error=denied", None);
+    }
+    if !consume_login(&state, &state_value).await {
+        return see_other("/login?error=denied", None);
+    }
     let Some(provider) = provider(&state.pool, login.provider_id)
         .await
         .ok()
@@ -194,7 +216,17 @@ async fn finish(state: AppState, params: CallbackParams) -> Response {
 }
 
 async fn logout(State(state): State<AppState>) -> Response {
-    see_other("/login", Some(clear_session(&state.public_url)))
+    see_other("/login?stay=1", Some(clear_session(&state.public_url)))
+}
+
+async fn home(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !signed_in(&state, &headers).await {
+        return see_other("/login?next=/", None);
+    }
+    Html(
+        r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Prism3D</title></head><body><main><h1>Prism3D</h1><p>Signed in.</p></main></body></html>"#,
+    )
+    .into_response()
 }
 
 async fn printers(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
@@ -254,6 +286,19 @@ async fn change_provider(
     if body.client_secret.as_deref().is_some_and(str::is_empty) {
         return StatusCode::BAD_REQUEST;
     }
+    if body.enabled == Some(false) {
+        let others: Result<i64, sqlx::Error> = sqlx::query_scalar(
+            "select count(*) from identity_providers where enabled and id <> $1",
+        )
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await;
+        match others {
+            Ok(0) => return StatusCode::CONFLICT,
+            Ok(_) => {}
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
     match update_provider(
         &state.pool,
         id,
@@ -283,16 +328,34 @@ async fn signed_in(state: &AppState, headers: &HeaderMap) -> bool {
 }
 
 fn cookie(headers: &HeaderMap) -> Option<String> {
-    let header = headers.get(header::COOKIE)?.to_str().ok()?;
-    for part in header.split(';') {
-        let Some((name, value)) = part.trim().split_once('=') else {
+    named_cookie(headers, SESSION_COOKIE)
+}
+
+fn login_cookie(headers: &HeaderMap) -> Option<String> {
+    named_cookie(headers, LOGIN_COOKIE)
+}
+
+fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
+    for value in headers.get_all(header::COOKIE) {
+        let Ok(header) = value.to_str() else {
             continue;
         };
-        if name == SESSION_COOKIE {
-            return Some(value.to_string());
+        for part in header.split(';') {
+            let Some((name, value)) = part.trim().split_once('=') else {
+                continue;
+            };
+            if name == cookie_name {
+                return Some(value.to_string());
+            }
         }
     }
     None
+}
+
+async fn consume_login(state: &AppState, value: &str) -> bool {
+    consume_login_state(&state.pool, value)
+        .await
+        .unwrap_or(false)
 }
 
 fn see_other(location: &str, set_cookie: Option<String>) -> Response {
@@ -303,6 +366,15 @@ fn see_other(location: &str, set_cookie: Option<String>) -> Response {
         builder = builder.header(header::SET_COOKIE, cookie);
     }
     builder.body(Body::empty()).expect("redirect")
+}
+
+fn set_login(value: &str, public_url: &str) -> String {
+    let same_site = if public_url.starts_with("https://") {
+        "; Secure; SameSite=None"
+    } else {
+        "; SameSite=Lax"
+    };
+    format!("{LOGIN_COOKIE}={value}; HttpOnly; Path=/; Max-Age=300{same_site}")
 }
 
 fn set_session(value: &str, public_url: &str) -> String {
@@ -372,6 +444,7 @@ fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str) -> 
   @media (prefers-color-scheme: dark) {{
     body {{ background: #161411; color: #f3f0e8; }}
     .lede {{ color: #b7b0a4; }}
+    .error {{ color: #ffb4ab; }}
     a {{ background: #f3f0e8; color: #161411; }}
   }}
 </style>
@@ -400,6 +473,7 @@ fn escape(value: &str) -> String {
 struct LoginQuery {
     next: Option<String>,
     error: Option<String>,
+    stay: Option<String>,
 }
 
 #[derive(Deserialize)]

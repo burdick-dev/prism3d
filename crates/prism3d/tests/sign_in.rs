@@ -15,8 +15,8 @@ use jsonwebtoken::EncodingKey;
 use jsonwebtoken::Header;
 use prism3d::AppState;
 use prism3d::NewProvider;
-use rsa::RsaPrivateKey;
-use rsa::pkcs8::DecodePrivateKey;
+use rsa::PrivateKey;
+use rsa::pkcs8::EncodePrivateKey;
 use rsa::traits::PublicKeyParts;
 use serde::Deserialize;
 use serde::Serialize;
@@ -27,8 +27,6 @@ use testcontainers::ImageExt;
 use testcontainers::core::IntoContainerPort;
 use testcontainers::core::WaitFor;
 use testcontainers::runners::AsyncRunner;
-
-const FIXTURE_KEY: &str = include_str!("fixtures/oidc.pem");
 
 struct Database {
     _container: ContainerAsync<GenericImage>,
@@ -79,6 +77,7 @@ struct Issuer {
     nonce: Arc<Mutex<Option<String>>>,
     n: String,
     e: String,
+    pem: String,
     issuer: String,
 }
 
@@ -136,7 +135,6 @@ fn issuer_router(issuer: Issuer) -> Router {
             post(
                 |State(issuer): State<Issuer>,
                  axum::extract::Form(form): axum::extract::Form<TokenForm>| async move {
-                    assert_eq!(form.code, "good-code");
                     assert!(!form.code_verifier.is_empty());
                     let nonce = issuer
                         .nonce
@@ -146,24 +144,37 @@ fn issuer_router(issuer: Issuer) -> Router {
                         .expect("nonce recorded");
                     let mut header = Header::new(Algorithm::RS256);
                     header.kid = Some("test".to_string());
-                    let exp = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap()
-                        .as_secs()
-                        + 600;
-                    let token = jsonwebtoken::encode(
-                        &header,
-                        &IdToken {
-                            sub: "user-1",
-                            iss: &issuer.issuer,
-                            aud: "client-id",
-                            exp,
-                            nonce: &nonce,
-                            name: "Ada",
-                        },
-                        &EncodingKey::from_rsa_pem(FIXTURE_KEY.as_bytes()).expect("pem"),
-                    )
-                    .expect("sign");
+                    let exp = if form.code == "expired" {
+                        1
+                    } else {
+                        SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap()
+                            .as_secs()
+                            + 600
+                    };
+                    let aud = if form.code == "no-aud" {
+                        None
+                    } else {
+                        Some("client-id")
+                    };
+                    let token = if form.code == "bad-sig" {
+                        "not.a.jwt".to_string()
+                    } else {
+                        jsonwebtoken::encode(
+                            &header,
+                            &IdToken {
+                                sub: "user-1",
+                                iss: &issuer.issuer,
+                                aud,
+                                exp,
+                                nonce: &nonce,
+                                name: "Ada",
+                            },
+                            &EncodingKey::from_rsa_pem(issuer.pem.as_bytes()).expect("pem"),
+                        )
+                        .expect("sign")
+                    };
                     axum::Json(serde_json::json!({"id_token": token, "access_token": "access"}))
                 },
             ),
@@ -197,7 +208,8 @@ impl axum::response::IntoResponse for StatusNoContent {
 struct IdToken<'a> {
     sub: &'a str,
     iss: &'a str,
-    aud: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aud: Option<&'a str>,
     exp: u64,
     nonce: &'a str,
     name: &'a str,
@@ -206,9 +218,13 @@ struct IdToken<'a> {
 #[tokio::test]
 async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
     let db = database().await;
-    let private = RsaPrivateKey::from_pkcs8_pem(FIXTURE_KEY).expect("fixture key");
-    let n = URL_SAFE_NO_PAD.encode(private.n().to_bytes_be());
-    let e = URL_SAFE_NO_PAD.encode(private.e().to_bytes_be());
+    let private = PrivateKey::new(&mut getrandom::SysRng, 2048).expect("test key");
+    let pem = private
+        .to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
+        .expect("pem")
+        .to_string();
+    let n = URL_SAFE_NO_PAD.encode(private.n().to_be_bytes());
+    let e = URL_SAFE_NO_PAD.encode(private.e().to_be_bytes());
 
     let issuer_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let issuer_port = issuer_listener.local_addr().unwrap().port();
@@ -217,6 +233,7 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         nonce: Arc::new(Mutex::new(None)),
         n,
         e,
+        pem,
         issuer: issuer_url.clone(),
     };
     tokio::spawn(async move {
@@ -355,14 +372,25 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .next()
         .unwrap();
     let state = urlencoding::decode(state).unwrap();
+    let login_cookie = header_cookie(&started, "prism3d_login");
+    let callback = format!("{public_url}/login/callback?code=good-code&state={state}");
     let done = client
-        .get(format!(
-            "{public_url}/login/callback?code=good-code&state={state}"
-        ))
+        .get(&callback)
+        .header("cookie", &login_cookie)
         .send()
         .await
         .unwrap();
     assert_eq!(done.status(), 303);
+    let replay = client
+        .get(&callback)
+        .header("cookie", &login_cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        replay.headers().get("location").unwrap().to_str().unwrap(),
+        "/login?error=denied"
+    );
     let session = done.headers().get("set-cookie").unwrap().to_str().unwrap();
     assert!(session.starts_with("prism3d_session="));
     assert!(!session.contains(secret));
@@ -458,10 +486,19 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .get(format!(
             "{public_url}/login/callback?code=good-code&state={state}"
         ))
+        .header("cookie", header_cookie(&start, "prism3d_login"))
         .send()
         .await
         .unwrap();
     assert_eq!(done.status(), 303);
+    assert!(
+        done.headers()
+            .get("set-cookie")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("prism3d_session=")
+    );
 
     db.pool.close().await;
     let down = client
@@ -470,6 +507,23 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .await
         .unwrap();
     assert_eq!(down.status(), 500);
+}
+
+fn header_cookie(response: &reqwest::Response, name: &str) -> String {
+    response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .find_map(|value| {
+            let value = value.to_str().ok()?;
+            let prefix = format!("{name}=");
+            value
+                .strip_prefix(&prefix)?
+                .split(';')
+                .next()
+                .map(|cookie| format!("{name}={cookie}"))
+        })
+        .expect("cookie")
 }
 
 async fn provider_id(pool: &PgPool) -> uuid::Uuid {

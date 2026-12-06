@@ -22,3 +22,4 @@ Copy [the template](template.md). Status is `proposed` until the pull request th
 - [0006 Run the same service with Helm or Docker Compose](0006-helm-and-compose.md)
 - [0007 Keep one Postgres schema and migrate it with SQLx](0007-schema-migrations.md)
 - [0008 Compose the workshop UI by route, and use WASM for compute](0008-frontend-composition.md)
+- [0009 Hand a sliced file to the print workflow with an event](0009-sliced-file-event.md)

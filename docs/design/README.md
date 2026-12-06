@@ -10,13 +10,15 @@ The Snapmaker speaks Moonraker: an address and a token. The Prusa does not. It s
 
 The spool and power appear on this same screen when those parts exist. The screen does not embed or query the service telemetry store. A person debugging the process uses that store separately.
 
-The workshop screen is one web frontend. Filament and a later slicer are other frontends on the same origin and the same sign-in, mounted by route. They are not separate sites. WebAssembly is for a computation such as the slicer engine, not for the page.
+The workshop screen is one web frontend. Filament is another frontend on the same origin and the same sign-in, mounted by route. The slicer, when it exists, is a module-federation remote on that same origin. None of these is a separate site. WebAssembly is the slicer engine, not the page.
 
 A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second.
 
 ## Starting a print
 
 A person starts a print from a desktop slicer, which sends the job to the printer. Prism3D shows that print and offers the simple controls, such as lights. The screen is not the thing that has to originate the job.
+
+An in-app slicer may also produce a file. It stores that file through Prism3D, and the service places the stored file on a print workflow. That path is not available on day one. The browser does not send the file straight to the printer.
 
 ## Filament
 

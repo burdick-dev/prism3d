@@ -10,9 +10,9 @@ From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves 
 
 ## Walkthrough
 
-`docker compose up --build` starts a disposable Postgres and one printer service at <http://127.0.0.1:8080>. No environment file is required. The same container serves Mock Service Worker handlers at `http://127.0.0.1:9090`: an identity issuer, so sign-in completes, and Moonraker, so a printer address of `127.0.0.1:9090` with the token `sandbox-token` connects. `docker compose down -v` deletes the database. This sandbox is not the Postgres behind `cargo test`, and it does not run Helm, the filament service, object storage, or a collector.
+`docker compose up --build` starts a disposable Postgres and the printer service at <http://127.0.0.1:8080>. `docker compose down -v` removes the containers and the database. Nothing is mocked. A printer is reached at the address you type. Use `host.docker.internal` when that printer is on this machine. To sign in, export the provider variables before starting Compose. There is no environment file. This stack is not the Postgres behind `cargo test`, and it does not run Helm, the filament service, object storage, or a collector.
 
-`e2e/run.sh` starts that stack, runs the Playwright scenarios, and removes it. The scenarios are a person signing in and a person adding a printer. Add the next scenario beside those as the product grows.
+`e2e/run.sh` starts the same Compose file with `e2e/compose.yaml` added. That extra file is only for Playwright. It serves the Mock Service Worker handlers, and the scenarios sign in and add a printer through the real service. Add the next scenario beside those as the product grows.
 
 ## Authority
 

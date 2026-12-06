@@ -29,7 +29,7 @@ cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
 
-`docker compose up` is the throwaway workshop and the runtime for the behavioral tests in `e2e/`. `e2e/run.sh` starts it, runs Playwright, and removes it. It is not a substitute for `cargo test`, and `cargo test` does not use that database. Mock Service Worker handlers describe the external HTTP APIs and are served as an HTTP server beside the printer service. The browser signs in and adds a printer through the real service.
+`docker compose up` is the throwaway workshop. It is the real printer service and Postgres, with no mocks. `e2e/run.sh` starts that same file plus `e2e/compose.yaml`, runs Playwright, and removes it. The extra file serves the Mock Service Worker handlers. It is not a substitute for `cargo test`, and `cargo test` does not use that database.
 
 A test must not talk to a live workshop.
 

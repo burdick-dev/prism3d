@@ -10,7 +10,7 @@ From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves 
 
 ## Walkthrough
 
-`docker compose up --build` starts a disposable Postgres and one printer service at <http://127.0.0.1:8080>. Copy [`.env.example`](../../.env.example) to `.env` and set a provider before expecting sign-in to finish. The provider's callback is `http://127.0.0.1:8080/login/callback`. With no client id, the screen opens and says no provider is enabled.
+`docker compose up --build` starts a disposable Postgres and one printer service at <http://127.0.0.1:8080>. No environment file is required. The screen opens with no identity provider until the sandbox serves one.
 
 A Moonraker printer is reached from the container, not from the host's loopback. Use the printer's own address, or `host.docker.internal` when the printer is on this machine. `docker compose down -v` deletes the database. This sandbox is not the Postgres behind `cargo test`, and it does not run Helm, the filament service, object storage, or a collector.
 

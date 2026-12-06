@@ -291,6 +291,7 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         public_url: public_url.clone(),
         http: reqwest::Client::new(),
         sessions: prism3d::Sessions::default(),
+        workshop_index: None,
     };
     tokio::spawn(async move {
         axum::serve(app_listener, prism3d::router(state))
@@ -310,19 +311,44 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .unwrap();
     assert_eq!(unsigned.status(), 401);
 
+    let settings = client
+        .get(format!("{public_url}/settings"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(settings.status(), 303);
+    assert_eq!(
+        settings
+            .headers()
+            .get("location")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "/login?next=/settings"
+    );
+
+    let choices = client
+        .get(format!("{public_url}/api/sign-in"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(choices.status(), 200);
+    let choices = choices.text().await.unwrap();
+    assert!(choices.contains("Workshop"));
+    assert!(!choices.contains(secret));
+    assert!(!choices.contains("client_secret"));
+    assert!(!choices.contains("client_id"));
+
     let errored = client
         .get(format!("{public_url}/login?error=unavailable"))
         .send()
         .await
         .unwrap();
     assert_eq!(errored.status(), 200);
-    assert!(
-        errored
-            .text()
-            .await
-            .unwrap()
-            .contains("could not be reached")
-    );
+    let errored = errored.text().await.unwrap();
+    assert!(!errored.contains(secret));
+    assert!(errored.contains("could not be reached"));
+    assert!(!errored.contains("id=\"root\""));
 
     let cancelled = client
         .get(format!("{public_url}/login/callback?error=access_denied"))
@@ -397,6 +423,57 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
     assert!(!session.contains(secret));
     let cookie = session.split(';').next().unwrap();
 
+    let missing = client
+        .get(format!(
+            "{public_url}/login/start?provider={}&next=/settings",
+            uuid::Uuid::nil()
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 303);
+    assert_eq!(
+        missing.headers().get("location").unwrap().to_str().unwrap(),
+        "/login?error=unavailable&next=%2Fsettings"
+    );
+    let retry = client
+        .get(format!(
+            "{public_url}/login/start?provider={}&next=/settings",
+            provider_id(&db.pool).await
+        ))
+        .send()
+        .await
+        .unwrap();
+    let authorize = retry
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    client.get(&authorize).send().await.unwrap();
+    let state = authorize
+        .split("state=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap();
+    let state = urlencoding::decode(state).unwrap();
+    let denied = client
+        .get(format!(
+            "{public_url}/login/callback?code=bad-sig&state={state}"
+        ))
+        .header("cookie", header_cookie(&retry, "prism3d_login"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 303);
+    assert_eq!(
+        denied.headers().get("location").unwrap().to_str().unwrap(),
+        "/login?error=denied&next=%2Fsettings"
+    );
+
     let printers = client
         .get(format!("{public_url}/api/printers"))
         .header("cookie", cookie)
@@ -446,7 +523,92 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
     assert!(html.contains("Workshop"));
     assert!(html.contains("&lt;Forge&gt;"));
     assert!(html.contains("next=%2Fprinters"));
+    assert!(!html.contains("id=\"root\""));
     assert!(!html.contains(secret));
+
+    let listed = client
+        .get(format!("{public_url}/api/identity-providers"))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(listed.status(), 200);
+    let listed = listed.text().await.unwrap();
+    assert!(listed.contains("Workshop"));
+    assert!(listed.contains("<Forge>"));
+    assert!(!listed.contains(secret));
+    assert!(!listed.contains("client_secret"));
+
+    let presets = client
+        .get(format!("{public_url}/api/identity-presets"))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(presets.status(), 200);
+    let presets = presets.text().await.unwrap();
+    assert!(presets.contains("Google"));
+    assert!(presets.contains("Apple"));
+    assert!(presets.contains("GitHub"));
+    assert!(presets.contains("https://accounts.google.com"));
+    assert!(!presets.contains(secret));
+    assert!(!presets.contains("client_secret"));
+    let hidden = client
+        .get(format!("{public_url}/api/identity-presets"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(hidden.status(), 401);
+
+    let screen = client
+        .get(format!("{public_url}/settings"))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(screen.status(), 200);
+    let screen = screen.text().await.unwrap();
+    assert!(screen.contains("Sign-in providers are edited"));
+    assert!(!screen.contains("id=\"root\""));
+    assert!(!screen.contains(secret));
+
+    let built_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let built_port = built_listener.local_addr().unwrap().port();
+    let built_url = format!("http://127.0.0.1:{built_port}");
+    let built_state = AppState {
+        pool: db.pool.clone(),
+        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
+        public_url: built_url.clone(),
+        http: reqwest::Client::new(),
+        sessions: prism3d::Sessions::default(),
+        workshop_index: Some("<html><body><div id=\"root\"></div></body></html>".to_string()),
+    };
+    tokio::spawn(async move {
+        axum::serve(built_listener, prism3d::router(built_state))
+            .await
+            .unwrap();
+    });
+    let built_login = client
+        .get(format!("{built_url}/login?error=unavailable"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(built_login.status(), 200);
+    let built_login = built_login.text().await.unwrap();
+    assert!(built_login.contains("id=\"root\""));
+    assert!(!built_login.contains("could not be reached"));
+    assert!(!built_login.contains(secret));
+    let built_settings = client
+        .get(format!("{built_url}/settings"))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(built_settings.status(), 200);
+    let built_settings = built_settings.text().await.unwrap();
+    assert!(built_settings.contains("id=\"root\""));
+    assert!(!built_settings.contains("Sign-in providers are edited"));
+    assert!(!built_settings.contains(secret));
 
     let disabled = client
         .post(format!(
@@ -459,6 +621,20 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .await
         .unwrap();
     assert_eq!(disabled.status(), 204);
+    let choices = client
+        .get(format!("{public_url}/api/sign-in"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(choices.status(), 200);
+    let choices: serde_json::Value = choices.json().await.unwrap();
+    let names: Vec<&str> = choices
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|provider| provider["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["<Forge>"]);
     let rejected = client
         .get(format!("{public_url}/api/printers"))
         .header("cookie", cookie)

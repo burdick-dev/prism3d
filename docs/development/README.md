@@ -6,7 +6,7 @@ The workspace members are `crates/prism3d` and `crates/filament`. The workshop s
 
 ## Workshop screen
 
-From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/` when that build exists. `bun run dev` proxies `/api` and `/login` to the service on port 8080. Without a build, `/` stays the plain page.
+From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `bun run dev` proxies `/api`, `/login/start`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` and `/login` stay the plain pages, and `/settings` is only a placeholder.
 
 ## Authority
 

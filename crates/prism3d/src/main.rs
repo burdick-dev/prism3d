@@ -80,6 +80,10 @@ async fn main() -> ExitCode {
             .build()
             .expect("http client"),
         sessions: prism3d::Sessions::default(),
+        workshop_index: std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist/index.html"),
+        )
+        .ok(),
     };
     if let Err(error) = prism3d::resume(&state.pool, &state.http, &state.sessions).await {
         eprintln!("printer sessions failed to resume: {error}");

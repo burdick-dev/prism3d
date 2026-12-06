@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 
 export function Button({
   variant = "primary",
@@ -11,12 +11,27 @@ export function Button({
 
 export function Field({
   label,
+  hint,
   ...props
-}: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+}: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label>
       {label}
       <input {...props} />
+      {hint ? <span className="hint">{hint}</span> : null}
+    </label>
+  );
+}
+
+export function Select({
+  label,
+  children,
+  ...props
+}: { label: string } & SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <label>
+      {label}
+      <select {...props}>{children}</select>
     </label>
   );
 }
@@ -31,14 +46,14 @@ export function PageHeader({
   action,
 }: {
   title: string;
-  detail: string;
+  detail?: string;
   action?: ReactNode;
 }) {
   return (
     <header className="heading">
       <div>
         <h1>{title}</h1>
-        <p>{detail}</p>
+        {detail ? <p>{detail}</p> : null}
       </div>
       {action}
     </header>

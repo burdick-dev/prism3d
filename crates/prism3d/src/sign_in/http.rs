@@ -30,6 +30,7 @@ use super::cookie::random_token;
 use super::cookie::safe_next;
 use super::cookie::session_cookie;
 use super::flow;
+use super::preset::presets;
 use super::provider::NewProvider;
 use super::provider::all_providers;
 use super::provider::consume_login_state;
@@ -52,6 +53,7 @@ pub struct AppState {
     pub public_url: String,
     pub http: reqwest::Client,
     pub sessions: Sessions,
+    pub workshop_index: Option<String>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -63,12 +65,15 @@ pub fn router(state: AppState) -> Router {
         .route("/login/start", get(start))
         .route("/login/callback", get(callback_query).post(callback_form))
         .route("/logout", post(logout))
+        .route("/settings", get(settings))
+        .route("/api/sign-in", get(sign_in_choices))
         .nest_service("/assets", tower_http::services::ServeDir::new(assets));
     let signed_in = Router::new()
         .route(
             "/api/identity-providers",
             get(list_providers).post(create_provider),
         )
+        .route("/api/identity-presets", get(identity_presets))
         .route("/api/identity-providers/{id}", post(change_provider))
         .route("/api/printers", get(printers).post(connect_printer))
         .route_layer(middleware::from_fn_with_state(
@@ -117,6 +122,9 @@ async fn login(
             None,
         );
     }
+    if let Some(index) = state.workshop_index.clone() {
+        return Html(index).into_response();
+    }
     let names: Vec<(Uuid, String)> = providers
         .into_iter()
         .map(|provider| (provider.id, provider.name))
@@ -124,17 +132,44 @@ async fn login(
     Html(login_page(&names, query.error.as_deref(), &next)).into_response()
 }
 
+async fn sign_in_choices(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<SignInChoice>>, StatusCode> {
+    let providers = enabled_providers(&state.pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(
+        providers
+            .into_iter()
+            .map(|provider| SignInChoice {
+                id: provider.id,
+                name: provider.name,
+            })
+            .collect(),
+    ))
+}
+
+async fn settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !signed_in(&state, &headers).await {
+        return see_other("/login?next=/settings", None);
+    }
+    if let Some(index) = state.workshop_index.clone() {
+        return Html(index).into_response();
+    }
+    Html(settings_page()).into_response()
+}
+
 async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -> Response {
+    let next = safe_next(query.next.as_deref());
     let Some(provider) = provider(&state.pool, query.provider).await.ok().flatten() else {
-        return see_other("/login?error=unavailable", None);
+        return see_other(&login_error("unavailable", &next), None);
     };
     if !provider.enabled {
-        return see_other("/login?error=unavailable", None);
+        return see_other(&login_error("unavailable", &next), None);
     }
     let verifier = random_token();
     let nonce = random_token();
     let bind = random_token();
-    let next = safe_next(query.next.as_deref());
     let state_value = login_state(
         &state.session_key,
         provider.id,
@@ -156,7 +191,7 @@ async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -
         Ok(location) => see_other(&location, Some(set_login(&bind, &state.public_url))),
         Err(error) => {
             eprintln!("sign-in failed: {error:?}");
-            see_other("/login?error=unavailable", None)
+            see_other(&login_error("unavailable", &next), None)
         }
     }
 }
@@ -185,20 +220,20 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
         return see_other("/login?error=denied", None);
     };
     if login_cookie(headers).as_deref() != Some(login.bind.as_str()) {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     }
     if !consume_login(&state, &state_value).await {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     }
     let Some(provider) = provider(&state.pool, login.provider_id)
         .await
         .ok()
         .flatten()
     else {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     };
     if !provider.enabled {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     }
     let identity = flow::exchange(
         &state.http,
@@ -210,7 +245,7 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
     )
     .await;
     let Ok(identity) = identity else {
-        return see_other("/login?error=denied", None);
+        return see_other(&login_error("denied", &login.next), None);
     };
     let cookie = session_cookie(
         &state.session_key,
@@ -233,7 +268,7 @@ async fn home(
     if !signed_in(&state, &headers).await {
         return see_other("/login?next=/", None);
     }
-    if let Some(index) = workshop_index() {
+    if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
     }
     let printers = match printers::list(&state.pool).await {
@@ -243,9 +278,13 @@ async fn home(
     Html(workshop_page(&printers, query.failed.is_some())).into_response()
 }
 
-fn workshop_index() -> Option<String> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist/index.html");
-    std::fs::read_to_string(path).ok()
+fn login_error(kind: &str, next: &str) -> String {
+    let next = safe_next(Some(next));
+    if next == "/" {
+        format!("/login?error={kind}")
+    } else {
+        format!("/login?error={kind}&next={}", urlencoding::encode(&next))
+    }
 }
 
 async fn printers(State(state): State<AppState>) -> Result<Json<Vec<PrinterView>>, StatusCode> {
@@ -414,6 +453,16 @@ impl From<crate::printers::Printer> for PrinterView {
             bed_temp: printer.bed_temp,
         }
     }
+}
+
+async fn identity_presets(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<PresetView>>, StatusCode> {
+    if !signed_in(&state, &headers).await {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(Json(presets().iter().map(PresetView::from).collect()))
 }
 
 async fn list_providers(
@@ -585,6 +634,24 @@ fn callback_url(public_url: &str) -> String {
     format!("{}/login/callback", public_url.trim_end_matches('/'))
 }
 
+fn settings_page() -> String {
+    r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Prism3D</title>
+</head>
+<body>
+<main>
+<h1>Settings</h1>
+<p>Sign-in providers are edited from the workshop screen.</p>
+</main>
+</body>
+</html>"#
+        .to_string()
+}
+
 fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str) -> String {
     let next = urlencoding::encode(next);
     let message = match error {
@@ -740,6 +807,39 @@ struct ProviderChange {
 #[derive(Serialize)]
 struct Created {
     id: Uuid,
+}
+
+#[derive(Serialize)]
+struct SignInChoice {
+    id: Uuid,
+    name: String,
+}
+
+#[derive(Serialize)]
+struct PresetView {
+    name: String,
+    protocol: String,
+    issuer_url: Option<String>,
+    authorize_url: Option<String>,
+    token_url: Option<String>,
+    user_url: Option<String>,
+    scope: Option<String>,
+    response_mode: String,
+}
+
+impl From<&super::preset::Preset> for PresetView {
+    fn from(preset: &super::preset::Preset) -> Self {
+        Self {
+            name: preset.name.to_string(),
+            protocol: preset.protocol.to_string(),
+            issuer_url: preset.issuer_url.map(str::to_string),
+            authorize_url: preset.authorize_url.map(str::to_string),
+            token_url: preset.token_url.map(str::to_string),
+            user_url: preset.user_url.map(str::to_string),
+            scope: preset.scope.map(str::to_string),
+            response_mode: preset.response_mode.to_string(),
+        }
+    }
 }
 
 #[derive(Serialize)]

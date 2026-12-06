@@ -24,5 +24,6 @@ async fn main() -> ExitCode {
         return ExitCode::from(1);
     }
 
+    prism3d::idle_until_listener().await;
     ExitCode::SUCCESS
 }

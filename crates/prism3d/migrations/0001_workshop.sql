@@ -27,7 +27,11 @@ create table spools (
     constraint spools_price_nonnegative check (price is null or price >= 0),
     constraint spools_price_currency check (
         (price is null and currency is null)
-        or (price is not null and currency ~ '^[A-Z]{3}$')
+        or (
+            price is not null
+            and currency is not null
+            and currency ~ '^[A-Z]{3}$'
+        )
     )
 );
 

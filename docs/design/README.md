@@ -4,7 +4,11 @@ These are rules for how the workshop behaves. They are not a visual design. Ther
 
 ## The screen
 
-The workshop shows the printers, the job that is running, and the spool. It does not embed or query the service telemetry store. A person debugging the process uses that store separately.
+The first screen lets a signed-in person connect a printer and watch it. Prism3D tries the connection before saving the printer, so a bad address does not leave an empty card. The screen then shows that printer and the job it is running.
+
+The Snapmaker speaks Moonraker: an address and a token. The Prusa does not. It speaks PrusaLink on the local network, and Prusa Connect when the cloud account is used. Bambu keeps its own address, serial, and access code. Each protocol arrives with its own connection, and the screen gains that connect form when support for that protocol exists.
+
+The spool and power appear on this same screen when those parts exist. The screen does not embed or query the service telemetry store. A person debugging the process uses that store separately.
 
 A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second.
 

@@ -16,3 +16,4 @@ Copy [the template](template.md). Status is `proposed` until the pull request th
 
 - [0001 One Rust service owns printer connections](0001-runtime-baseline.md)
 - [0002 License the workshop under the AGPL](0002-agpl.md)
+- [0003 Compose the app from crates, not federated sites](0003-compile-time-crates.md)

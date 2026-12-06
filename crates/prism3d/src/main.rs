@@ -71,6 +71,7 @@ async fn main() -> ExitCode {
         return ExitCode::from(1);
     }
 
+    let web_root = prism3d::web_root();
     let state = AppState {
         pool,
         session_key: Arc::new(session_key),
@@ -80,7 +81,8 @@ async fn main() -> ExitCode {
             .build()
             .expect("http client"),
         sessions: prism3d::Sessions::default(),
-        workshop_index: prism3d::load_workshop_index(),
+        workshop_index: std::fs::read_to_string(web_root.join("index.html")).ok(),
+        web_root,
     };
     if let Err(error) = prism3d::resume(&state.pool, &state.http, &state.sessions).await {
         eprintln!("printer sessions failed to resume: {error}");

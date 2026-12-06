@@ -2,20 +2,9 @@
 services:
   postgres:
     image: postgres:17-alpine
-    volumes:
-      - login:/run/workshop
-    entrypoint:
-      - /bin/sh
-      - -ec
-      - |
-        if [ ! -s /run/workshop/password ]; then
-          od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]' > /run/workshop/password
-        fi
-        test "$$(wc -c < /run/workshop/password)" -eq 64
-        exec docker-entrypoint.sh postgres
     environment:
-      POSTGRES_PASSWORD_FILE: /run/workshop/password
       POSTGRES_USER: prism3d
+      POSTGRES_HOST_AUTH_METHOD: trust
       POSTGRES_DB: prism3d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U prism3d -d prism3d"]
@@ -25,24 +14,12 @@ services:
 
   prism3d:
     build: .
-    volumes:
-      - login:/run/workshop:ro
-    entrypoint:
-      - /bin/sh
-      - -ec
-      - |
-        password=$$(cat /run/workshop/password)
-        test "$${#password}" -eq 64
-        export DATABASE_URL="postgres://prism3d:$${password}@postgres/prism3d"
-        key=$$(head -c 32 /dev/urandom | base64)
-        test "$${#key}" -eq 44
-        export PRISM3D_SESSION_KEY="$$key"
-        exec prism3d
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
+      DATABASE_URL: postgres://prism3d@postgres/prism3d
       PRISM3D_PUBLIC_URL: http://127.0.0.1:8080
       PRISM3D_BIND: 0.0.0.0:8080
       PRISM3D_WEB_ROOT: /app/web/dist
@@ -62,6 +39,3 @@ services:
       timeout: 5s
       retries: 30
     restart: on-failure
-
-volumes:
-  login:

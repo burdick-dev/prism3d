@@ -54,6 +54,7 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub sessions: Sessions,
     pub workshop_index: Option<String>,
+    pub web_root: std::path::PathBuf,
 }
 
 pub fn web_root() -> std::path::PathBuf {
@@ -73,12 +74,8 @@ fn resolve_web_root(configured: Option<&str>, compiled: &std::path::Path) -> std
     std::path::PathBuf::from("web/dist")
 }
 
-pub fn load_workshop_index() -> Option<String> {
-    std::fs::read_to_string(web_root().join("index.html")).ok()
-}
-
 pub fn router(state: AppState) -> Router {
-    let assets = web_root().join("assets");
+    let assets = state.web_root.join("assets");
     let open = Router::new()
         .route("/", get(home))
         .route("/health", get(health))

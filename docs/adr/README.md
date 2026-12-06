@@ -19,3 +19,4 @@ Copy [the template](template.md). Status is `proposed` until the pull request th
 - [0003 Compose the app from crates, not federated sites](0003-compile-time-crates.md)
 - [0004 The web app signs in through one OIDC issuer](0004-oidc-sign-in.md)
 - [0005 Test owned infrastructure for real and other protocols from fixtures](0005-testing-trophy.md)
+- [0006 Run the same service with Helm or Docker Compose](0006-helm-and-compose.md)

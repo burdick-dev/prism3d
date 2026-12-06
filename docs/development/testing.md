@@ -48,5 +48,6 @@ A review of a change looks at the tests before the prose. Reject the change when
 - A new behavior has no test at the layer above that can reject a mistake.
 - A test connects to a live printer, Home Assistant, RustFS, CloudNativePG, or identity issuer.
 - A record or protocol change is blocked for lack of a browser test.
+- The Compose sandbox is treated as the integration database. `cargo test` uses the disposable Postgres from [ADR 0005](../adr/0005-testing-trophy.md).
 
 Do not ask for a Testcontainers harness beyond the shared Postgres one until object storage needs it. Do not treat a green unit test of a pure function as coverage of the database.

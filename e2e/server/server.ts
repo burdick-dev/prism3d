@@ -57,10 +57,11 @@ const server = createServer(
       .sign(privateKey);
     return HttpResponse.json({ id_token: idToken, access_token: "access" });
   }),
-  http.get("/server/info", ({ request }) => {
-    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
-    return HttpResponse.json({ result: { klippy_state: "ready" } });
-  }),
+  http.get("/server/info", () =>
+    HttpResponse.json({
+      result: { klippy_state: "ready", components: ["database", "authorization"] },
+    }),
+  ),
   http.get("/printer/objects/query", ({ request }) => {
     if (!allowed(request)) return new HttpResponse(null, { status: 401 });
     const url = new URL(request.url);

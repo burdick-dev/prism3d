@@ -48,37 +48,73 @@ pub fn normalize_address(input: &str) -> Result<String, &'static str> {
     }
 }
 
-pub async fn probe(http: &reqwest::Client, address: &str, token: &str) -> Result<(), ()> {
-    let response = http
-        .get(format!("{address}/server/info"))
-        .header("X-Api-Key", token)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeError {
+    Unreachable,
+    /// Authorization is on, and this caller was refused without an API key.
+    NeedsToken,
+}
+
+/// `/server/info` is open even when Moonraker authorization is on. A key is
+/// required only when that component is loaded and a protected request is refused.
+pub async fn probe(
+    http: &reqwest::Client,
+    address: &str,
+    token: Option<&str>,
+) -> Result<(), ProbeError> {
+    let response = request(http, &format!("{address}/server/info"), None)
         .send()
         .await
-        .map_err(|_| ())?;
+        .map_err(|_| ProbeError::Unreachable)?;
     if !response.status().is_success() {
-        return Err(());
+        return Err(ProbeError::Unreachable);
     }
-    let body: serde_json::Value = response.json().await.map_err(|_| ())?;
-    if body.get("result").is_some() {
-        Ok(())
-    } else {
-        Err(())
+    let body: serde_json::Value = response.json().await.map_err(|_| ProbeError::Unreachable)?;
+    let Some(result) = body.get("result") else {
+        return Err(ProbeError::Unreachable);
+    };
+    let authorization = result
+        .get("components")
+        .and_then(|components| components.as_array())
+        .is_some_and(|components| {
+            components
+                .iter()
+                .any(|component| component.as_str() == Some("authorization"))
+        });
+    if !authorization {
+        return Ok(());
     }
+    let key = token.map(str::trim).filter(|token| !token.is_empty());
+    let protected = request(
+        http,
+        &format!("{address}/printer/objects/query?print_stats"),
+        key,
+    )
+    .send()
+    .await
+    .map_err(|_| ProbeError::Unreachable)?;
+    if protected.status().is_success() {
+        return Ok(());
+    }
+    if protected.status().as_u16() == 401 && key.is_none() {
+        return Err(ProbeError::NeedsToken);
+    }
+    Err(ProbeError::Unreachable)
 }
 
 pub async fn status(
     http: &reqwest::Client,
     address: &str,
-    token: &str,
+    token: Option<&str>,
 ) -> Result<PrinterStatus, ()> {
-    let response = http
-        .get(format!(
-            "{address}/printer/objects/query?print_stats&virtual_sdcard"
-        ))
-        .header("X-Api-Key", token)
-        .send()
-        .await
-        .map_err(|_| ())?;
+    let response = request(
+        http,
+        &format!("{address}/printer/objects/query?print_stats&virtual_sdcard"),
+        token,
+    )
+    .send()
+    .await
+    .map_err(|_| ())?;
     if !response.status().is_success() {
         return Err(());
     }
@@ -98,16 +134,28 @@ pub async fn status(
     })
 }
 
+fn request(http: &reqwest::Client, url: &str, token: Option<&str>) -> reqwest::RequestBuilder {
+    let request = http.get(url);
+    match token.map(str::trim).filter(|token| !token.is_empty()) {
+        Some(token) => request.header("X-Api-Key", token),
+        None => request,
+    }
+}
+
 /// `None` when the heater query failed. A missing object in a successful body is a real reading.
-async fn heaters(http: &reqwest::Client, address: &str, token: &str) -> Option<Temperatures> {
-    let response = http
-        .get(format!(
-            "{address}/printer/objects/query?extruder&heater_bed"
-        ))
-        .header("X-Api-Key", token)
-        .send()
-        .await
-        .ok()?;
+async fn heaters(
+    http: &reqwest::Client,
+    address: &str,
+    token: Option<&str>,
+) -> Option<Temperatures> {
+    let response = request(
+        http,
+        &format!("{address}/printer/objects/query?extruder&heater_bed"),
+        token,
+    )
+    .send()
+    .await
+    .ok()?;
     if !response.status().is_success() {
         return None;
     }

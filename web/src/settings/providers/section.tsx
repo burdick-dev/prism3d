@@ -5,6 +5,7 @@ import { ProviderList } from "./provider-list";
 import {
   applyPreset,
   blankDraft,
+  clearedDraft,
   lastOne,
   lost,
   providerBody,
@@ -103,10 +104,16 @@ export function IdentityProviders() {
       setNotice(lost);
       return;
     }
-    setAdding(false);
-    setDraft(blankDraft());
-    setSelected("Custom");
+    discard();
     await load().catch(() => setError(unread));
+  }
+
+  function discard() {
+    const cleared = clearedDraft();
+    setAdding(false);
+    setDraft(cleared.draft);
+    setSelected(cleared.selected);
+    setNotice(null);
   }
 
   if (adding) {
@@ -118,7 +125,7 @@ export function IdentityProviders() {
         notice={notice}
         onSelect={choose}
         onChange={(field, value) => setDraft((current) => ({ ...current, [field]: value }))}
-        onCancel={() => setAdding(false)}
+        onCancel={discard}
         onSubmit={save}
       />
     );

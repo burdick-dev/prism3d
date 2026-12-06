@@ -231,7 +231,10 @@ async fn home(
     if !signed_in(&state, &headers).await {
         return see_other("/login?next=/", None);
     }
-    let printers = printers::list(&state.pool).await.unwrap_or_default();
+    let printers = match printers::list(&state.pool).await {
+        Ok(printers) => printers,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
     Html(workshop_page(&printers, query.failed.is_some())).into_response()
 }
 

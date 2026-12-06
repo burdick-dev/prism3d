@@ -75,4 +75,16 @@ This amends the screen clauses of [ADR 0001](0001-runtime-baseline.md) and [ADR 
 
 ## Amendments
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-06
+
+This sentence is struck:
+
+~~The UI framework is chosen against the workshop screen. This decision does not name one.~~
+
+The workshop screen is React. Bun installs dependencies, runs the scripts, and runs the tests. Vite builds the bundle, so the shell can later load the filament app, the slicer, and CAD as module-federation remotes. The shell is still not a remote. WebAssembly is still the slicer engine and the CAD kernel, not the page.
+
+This names the toolchain. It does not choose the layout, type, or color. Review rejects a workshop page compiled to WebAssembly, a second UI framework for this screen, and Bun's bundler in place of Vite.

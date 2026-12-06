@@ -216,24 +216,38 @@ pub async fn consume_login_state(pool: &PgPool, state: &str) -> Result<bool, sql
     Ok(inserted.rows_affected() == 1)
 }
 
-pub async fn update_provider(
+pub async fn save_provider(
     pool: &PgPool,
     id: Uuid,
-    name: Option<&str>,
-    enabled: Option<bool>,
-    client_secret: Option<&str>,
+    provider: &NewProvider,
 ) -> Result<bool, sqlx::Error> {
     let result = sqlx::query(
         "update identity_providers
-         set name = coalesce($2, name),
-             enabled = coalesce($3, enabled),
-             client_secret = coalesce($4, client_secret)
+         set name = $2,
+             protocol = $3,
+             enabled = $4,
+             issuer_url = $5,
+             authorize_url = $6,
+             token_url = $7,
+             user_url = $8,
+             scope = $9,
+             response_mode = $10,
+             client_id = $11,
+             client_secret = $12
          where id = $1",
     )
     .bind(id)
-    .bind(name.map(str::trim))
-    .bind(enabled)
-    .bind(client_secret)
+    .bind(provider.name.trim())
+    .bind(&provider.protocol)
+    .bind(provider.enabled)
+    .bind(&provider.issuer_url)
+    .bind(&provider.authorize_url)
+    .bind(&provider.token_url)
+    .bind(&provider.user_url)
+    .bind(&provider.scope)
+    .bind(&provider.response_mode)
+    .bind(&provider.client_id)
+    .bind(&provider.client_secret)
     .execute(pool)
     .await?;
     Ok(result.rows_affected() == 1)

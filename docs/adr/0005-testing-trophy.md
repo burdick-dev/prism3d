@@ -93,3 +93,13 @@ These sentences are struck:
 ~~A request the printer service sends itself, including Moonraker and the identity issuer, is answered by a fake on the sandbox network. A service worker cannot see that request.~~
 
 Mock Service Worker handlers are the mock for an external HTTP API. In the browser those handlers run as a service worker and only see the page's requests. For Moonraker and the identity issuer, the same handlers are served as an HTTP server on the sandbox network, and the printer service calls that server. The in-browser worker still does not see the printer service's request. That server is not a product process, and `cargo test` still does not start a container for the protocol.
+
+### Amendment 4
+
+- Date: 2026-12-06
+
+This sentence is struck:
+
+~~They are not in the suite yet.~~
+
+The behavioral scenarios are the Playwright tests in `e2e/`. They run against the Compose sandbox. A record or protocol change is still not blocked only because a browser scenario does not cover it yet.

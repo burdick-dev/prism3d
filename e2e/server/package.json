@@ -1,0 +1,10 @@
+{
+  "name": "prism3d-sandbox",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@msw/serve": "^0.11.0",
+    "jose": "^6.3.0",
+    "msw": "^3.0.9"
+  }
+}

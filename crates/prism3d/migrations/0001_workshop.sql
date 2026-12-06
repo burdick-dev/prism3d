@@ -4,7 +4,8 @@ create table places (
     id uuid primary key,
     kind text not null check (kind in ('shelf', 'printer', 'dryer', 'used')),
     name text not null check (length(btrim(name)) > 0),
-    created_at timestamptz not null default now()
+    created_at timestamptz not null default now(),
+    constraint places_id_kind_key unique (id, kind)
 );
 
 create table printers (
@@ -37,7 +38,8 @@ create table spools (
 
 create table drying_entries (
     id uuid primary key,
-    place_id uuid not null references places (id),
+    place_id uuid not null,
+    place_kind text not null default 'dryer' check (place_kind = 'dryer'),
     started_at timestamptz not null,
     temperature_celsius integer,
     duration_seconds bigint not null,
@@ -45,7 +47,8 @@ create table drying_entries (
     constraint drying_entries_temperature_positive check (
         temperature_celsius is null or temperature_celsius > 0
     ),
-    constraint drying_entries_duration_positive check (duration_seconds > 0)
+    constraint drying_entries_duration_positive check (duration_seconds > 0),
+    constraint drying_entries_place_is_dryer foreign key (place_id, place_kind) references places (id, kind)
 );
 
 create table drying_entry_spools (

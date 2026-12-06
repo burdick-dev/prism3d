@@ -1,8 +1,3 @@
-export type SignInChoice = {
-  id: string;
-  name: string;
-};
-
 export type Provider = {
   id: string;
   name: string;
@@ -40,19 +35,6 @@ export type ProviderDraft = {
   client_id: string;
   client_secret: string;
 };
-
-const failed =
-  "Sign-in did not finish. Nothing was saved. Try again.";
-
-export function signInError(error: string | null): string | null {
-  if (error === "denied" || error === "unavailable") return failed;
-  return null;
-}
-
-export function signInStart(id: string, next: string): string {
-  const params = new URLSearchParams({ provider: id, next });
-  return `/login/start?${params.toString()}`;
-}
 
 export function protocolLabel(protocol: string): string {
   if (protocol === "oidc") return "OIDC";
@@ -102,17 +84,47 @@ function optional(value: string): string | null {
 }
 
 export function providerBody(draft: ProviderDraft) {
+  const oauth = draft.protocol === "oauth2";
   return {
     name: draft.name.trim(),
     protocol: draft.protocol,
-    issuer_url: optional(draft.issuer_url),
-    authorize_url: optional(draft.authorize_url),
-    token_url: optional(draft.token_url),
-    user_url: optional(draft.user_url),
+    issuer_url: oauth ? null : optional(draft.issuer_url),
+    authorize_url: oauth ? optional(draft.authorize_url) : null,
+    token_url: oauth ? optional(draft.token_url) : null,
+    user_url: oauth ? optional(draft.user_url) : null,
     scope: optional(draft.scope),
     response_mode: draft.response_mode,
     client_id: draft.client_id,
     client_secret: draft.client_secret,
     enabled: true,
   };
+}
+
+export const unread = "The sign-in providers could not be read.";
+export const rejected =
+  "The provider was not saved. Check the addresses, the client ID, and the secret.";
+export const lost = "The connection was lost. Check the provider list before trying again.";
+export const unchanged = "The provider could not be changed.";
+export const lastOne = "The last sign-in provider has to stay on.";
+
+export type SaveResult =
+  | { kind: "saved" }
+  | { kind: "unauthorized" }
+  | { kind: "rejected" }
+  | { kind: "lost" };
+
+export type ToggleResult = { kind: "saved" } | { kind: "unauthorized" } | { kind: "conflict" } | { kind: "failed" };
+
+export function saveResult(status: number | null): SaveResult {
+  if (status === null) return { kind: "lost" };
+  if (status === 401) return { kind: "unauthorized" };
+  if (status === 201) return { kind: "saved" };
+  return { kind: "rejected" };
+}
+
+export function toggleResult(status: number | null): ToggleResult {
+  if (status === 204) return { kind: "saved" };
+  if (status === 401) return { kind: "unauthorized" };
+  if (status === 409) return { kind: "conflict" };
+  return { kind: "failed" };
 }

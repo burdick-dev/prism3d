@@ -1,0 +1,148 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { loginPath } from "../sign-in/flow";
+import { AddProvider } from "./add-provider";
+import { ProviderList } from "./provider-list";
+import {
+  applyPreset,
+  blankDraft,
+  lastOne,
+  lost,
+  providerBody,
+  rejected,
+  saveResult,
+  toggleResult,
+  turnOffLocked,
+  unchanged,
+  unread,
+  type Preset,
+  type Provider,
+  type ProviderDraft,
+} from "./providers";
+
+const json = { Accept: "application/json", "Content-Type": "application/json" };
+
+export function Settings() {
+  const [providers, setProviders] = useState<Provider[] | null>(null);
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [selected, setSelected] = useState("Custom");
+  const [draft, setDraft] = useState<ProviderDraft>(blankDraft);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    const [providersResponse, presetsResponse] = await Promise.all([
+      fetch("/api/identity-providers", { credentials: "same-origin" }),
+      fetch("/api/identity-presets", { credentials: "same-origin" }),
+    ]);
+    if (providersResponse.status === 401 || presetsResponse.status === 401) {
+      window.location.assign(loginPath("/settings"));
+      return;
+    }
+    if (!providersResponse.ok || !presetsResponse.ok) {
+      setError(unread);
+      return;
+    }
+    setProviders((await providersResponse.json()) as Provider[]);
+    setPresets((await presetsResponse.json()) as Preset[]);
+    setError(null);
+  }
+
+  useEffect(() => {
+    let stop = false;
+    void load().catch(() => {
+      if (!stop) setError(unread);
+    });
+    return () => {
+      stop = true;
+    };
+  }, []);
+
+  function choose(preset: Preset | null) {
+    setSelected(preset?.name ?? "Custom");
+    setDraft(preset ? applyPreset(preset) : blankDraft());
+    setNotice(null);
+  }
+
+  async function toggle(provider: Provider) {
+    if (turnOffLocked(providers ?? [], provider.id)) return;
+    setNotice(null);
+    const result = await post(`/api/identity-providers/${provider.id}`, {
+      enabled: !provider.enabled,
+    }).then(toggleResult, () => toggleResult(null));
+    if (result.kind === "unauthorized") {
+      window.location.assign(loginPath("/settings"));
+      return;
+    }
+    if (result.kind === "conflict") {
+      setNotice(lastOne);
+      return;
+    }
+    if (result.kind === "failed") {
+      setNotice(unchanged);
+      return;
+    }
+    await load().catch(() => setError(unread));
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNotice(null);
+    const result = await post("/api/identity-providers", providerBody(draft)).then(saveResult, () =>
+      saveResult(null),
+    );
+    if (result.kind === "unauthorized") {
+      window.location.assign(loginPath("/settings"));
+      return;
+    }
+    if (result.kind === "rejected") {
+      setNotice(rejected);
+      return;
+    }
+    if (result.kind === "lost") {
+      setNotice(lost);
+      return;
+    }
+    setAdding(false);
+    setDraft(blankDraft());
+    setSelected("Custom");
+    await load().catch(() => setError(unread));
+  }
+
+  if (adding) {
+    return (
+      <AddProvider
+        presets={presets}
+        selected={selected}
+        draft={draft}
+        notice={notice}
+        onSelect={choose}
+        onChange={(field, value) => setDraft((current) => ({ ...current, [field]: value }))}
+        onCancel={() => setAdding(false)}
+        onSubmit={save}
+      />
+    );
+  }
+
+  return (
+    <ProviderList
+      providers={providers}
+      notice={notice}
+      error={error}
+      onAdd={() => {
+        setNotice(null);
+        setAdding(true);
+      }}
+      onToggle={(provider) => void toggle(provider)}
+    />
+  );
+}
+
+function post(path: string, body: unknown): Promise<number> {
+  return fetch(path, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+  }).then((response) => response.status);
+}

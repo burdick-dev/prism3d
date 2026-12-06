@@ -255,22 +255,39 @@ async fn printers(State(state): State<AppState>) -> Result<Json<Vec<PrinterView>
     Ok(Json(printers.into_iter().map(PrinterView::from).collect()))
 }
 
-async fn connect_printer(State(state): State<AppState>, Form(form): Form<ConnectForm>) -> Response {
+async fn connect_printer(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<ConnectForm>,
+) -> Response {
+    let json = headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("application/json"));
+    let failure = if json {
+        StatusCode::UNPROCESSABLE_ENTITY.into_response()
+    } else {
+        see_other("/?failed=1", None)
+    };
     let Ok(address) = moonraker::normalize_address(&form.address) else {
-        return see_other("/?failed=1", None);
+        return failure;
     };
     if form.name.trim().is_empty() || form.token.trim().is_empty() {
-        return see_other("/?failed=1", None);
+        return failure;
     }
     if moonraker::probe(&state.http, &address, form.token.trim())
         .await
         .is_err()
     {
-        return see_other("/?failed=1", None);
+        return failure;
     }
     let Ok(id) = printers::insert(&state.pool, form.name.trim(), &address, form.token.trim()).await
     else {
-        return see_other("/?failed=1", None);
+        return if json {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        } else {
+            see_other("/?failed=1", None)
+        };
     };
     state.sessions.watch(
         state.http.clone(),
@@ -279,7 +296,11 @@ async fn connect_printer(State(state): State<AppState>, Form(form): Form<Connect
         address,
         form.token.trim().to_string(),
     );
-    see_other("/", None)
+    if json {
+        (StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response()
+    } else {
+        see_other("/", None)
+    }
 }
 
 fn workshop_page(printers: &[crate::printers::Printer], failed: bool) -> String {

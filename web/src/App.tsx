@@ -7,10 +7,14 @@ import { Workshop } from "./workshop";
 
 type View = "workshop" | "add";
 
+const rejected = "The printer could not be reached. Nothing was saved.";
+const lost = "The connection was lost. Check the printer list before trying again.";
+
 export function App() {
+  const openedFailed = new URLSearchParams(window.location.search).has("failed");
   const [printers, setPrinters] = useState<Printer[] | null>(null);
-  const [failed, setFailed] = useState(new URLSearchParams(window.location.search).has("failed"));
-  const [view, setView] = useState<View>(failed ? "add" : "workshop");
+  const [notice, setNotice] = useState<string | null>(openedFailed ? rejected : null);
+  const [view, setView] = useState<View>(openedFailed ? "add" : "workshop");
   const [query, setQuery] = useState("");
   const [hideOffline, setHideOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -18,19 +22,23 @@ export function App() {
   useEffect(() => {
     let stop = false;
     async function load() {
-      const response = await fetch("/api/printers", { credentials: "same-origin" });
-      if (response.status === 401) {
-        window.location.assign("/login?next=/");
-        return;
-      }
-      if (!response.ok) {
+      try {
+        const response = await fetch("/api/printers", { credentials: "same-origin" });
+        if (response.status === 401) {
+          window.location.assign("/login?next=/");
+          return;
+        }
+        if (!response.ok) {
+          if (!stop) setError("The printer list could not be read.");
+          return;
+        }
+        const body = (await response.json()) as Printer[];
+        if (!stop) {
+          setPrinters(body);
+          setError(null);
+        }
+      } catch {
         if (!stop) setError("The printer list could not be read.");
-        return;
-      }
-      const body = (await response.json()) as Printer[];
-      if (!stop) {
-        setPrinters(body);
-        setError(null);
       }
     }
     void load();
@@ -43,19 +51,31 @@ export function App() {
 
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const response = await fetch("/api/printers", {
-      method: "POST",
-      body: new FormData(event.currentTarget),
-      credentials: "same-origin",
-      redirect: "manual",
-    });
-    const location = response.headers.get("location") ?? "";
-    if (location.includes("failed=1") || response.status >= 400) {
-      setFailed(true);
+    const body = new URLSearchParams();
+    for (const [key, value] of new FormData(event.currentTarget)) {
+      body.set(key, String(value));
+    }
+    try {
+      const response = await fetch("/api/printers", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body,
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setNotice(rejected);
+        setView("add");
+        return;
+      }
+    } catch {
+      setNotice(lost);
       setView("add");
       return;
     }
-    setFailed(false);
+    setNotice(null);
     setView("workshop");
     window.history.replaceState(null, "", "/");
   }
@@ -64,7 +84,7 @@ export function App() {
     <Shell>
       {error ? <Banner>{error}</Banner> : null}
       {view === "add" ? (
-        <AddPrinter failed={failed} onCancel={() => setView("workshop")} onSubmit={connect} />
+        <AddPrinter notice={notice} onCancel={() => setView("workshop")} onSubmit={connect} />
       ) : (
         <Workshop
           printers={printers}
@@ -73,7 +93,7 @@ export function App() {
           onQuery={setQuery}
           onHideOffline={setHideOffline}
           onAdd={() => {
-            setFailed(false);
+            setNotice(null);
             setView("add");
           }}
         />

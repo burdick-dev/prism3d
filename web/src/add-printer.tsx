@@ -2,11 +2,11 @@ import type { FormEvent } from "react";
 import { Banner, Button, Field, PageHeader } from "./ui";
 
 export function AddPrinter({
-  failed,
+  notice,
   onCancel,
   onSubmit,
 }: {
-  failed: boolean;
+  notice: string | null;
   onCancel: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -20,7 +20,7 @@ export function AddPrinter({
         <Field label="Name" name="name" required placeholder="U1" />
         <Field label="Address" name="address" required placeholder="printer.local" />
         <Field label="Token" name="token" required type="password" autoComplete="off" />
-        {failed ? <Banner>The printer could not be reached. Nothing was saved.</Banner> : null}
+        {notice ? <Banner>{notice}</Banner> : null}
         <div className="actions">
           <Button type="button" variant="secondary" onClick={onCancel}>
             Cancel

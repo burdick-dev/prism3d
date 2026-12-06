@@ -50,14 +50,17 @@ impl Sessions {
                         job_state: None,
                         job_name: None,
                         job_progress: None,
-                        nozzle_temp: None,
-                        bed_temp: None,
+                        temperatures: Some(moonraker::Temperatures {
+                            nozzle: None,
+                            bed: None,
+                        }),
                     },
                 };
                 let _ = sqlx::query(
                     "update printers
                      set status = $2, job_state = $3, job_name = $4, job_progress = $5,
-                         nozzle_temp = $6, bed_temp = $7
+                         nozzle_temp = CASE WHEN $6 THEN $7 ELSE nozzle_temp END,
+                         bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END
                      where id = $1",
                 )
                 .bind(id)
@@ -65,8 +68,9 @@ impl Sessions {
                 .bind(&update.job_state)
                 .bind(&update.job_name)
                 .bind(update.job_progress)
-                .bind(update.nozzle_temp)
-                .bind(update.bed_temp)
+                .bind(update.temperatures.is_some())
+                .bind(update.temperatures.as_ref().and_then(|temps| temps.nozzle))
+                .bind(update.temperatures.as_ref().and_then(|temps| temps.bed))
                 .execute(&pool)
                 .await;
                 tokio::time::sleep(every).await;

@@ -6,8 +6,14 @@ pub struct PrinterStatus {
     pub job_state: Option<String>,
     pub job_name: Option<String>,
     pub job_progress: Option<f64>,
-    pub nozzle_temp: Option<f64>,
-    pub bed_temp: Option<f64>,
+    /// `None` means this poll did not read temperatures, so the stored values stay.
+    pub temperatures: Option<Temperatures>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Temperatures {
+    pub nozzle: Option<f64>,
+    pub bed: Option<f64>,
 }
 
 /// Accepts a host or an origin. A missing port uses Moonraker's 7125.
@@ -83,50 +89,30 @@ pub async fn status(
         .status
         .virtual_sdcard
         .and_then(|card| card.progress);
-    let heaters = heaters(http, address, token).await;
     Ok(PrinterStatus {
         state: "connected".to_string(),
         job_state: stats.as_ref().and_then(|stats| stats.state.clone()),
         job_name: stats.as_ref().and_then(|stats| stats.filename.clone()),
         job_progress: progress,
-        nozzle_temp: heaters.nozzle,
-        bed_temp: heaters.bed,
+        temperatures: heaters(http, address, token).await,
     })
 }
 
-struct Heaters {
-    nozzle: Option<f64>,
-    bed: Option<f64>,
-}
-
-/// Temperatures are optional. A printer that does not report them stays connected.
-async fn heaters(http: &reqwest::Client, address: &str, token: &str) -> Heaters {
-    let Ok(response) = http
+/// `None` when the heater query failed. A missing object in a successful body is a real reading.
+async fn heaters(http: &reqwest::Client, address: &str, token: &str) -> Option<Temperatures> {
+    let response = http
         .get(format!(
             "{address}/printer/objects/query?extruder&heater_bed"
         ))
         .header("X-Api-Key", token)
         .send()
         .await
-    else {
-        return Heaters {
-            nozzle: None,
-            bed: None,
-        };
-    };
+        .ok()?;
     if !response.status().is_success() {
-        return Heaters {
-            nozzle: None,
-            bed: None,
-        };
+        return None;
     }
-    let Ok(body) = response.json::<QueryResponse>().await else {
-        return Heaters {
-            nozzle: None,
-            bed: None,
-        };
-    };
-    Heaters {
+    let body = response.json::<QueryResponse>().await.ok()?;
+    Some(Temperatures {
         nozzle: body
             .result
             .status
@@ -137,7 +123,7 @@ async fn heaters(http: &reqwest::Client, address: &str, token: &str) -> Heaters 
             .status
             .heater_bed
             .and_then(|heater| heater.temperature),
-    }
+    })
 }
 
 #[derive(Deserialize)]

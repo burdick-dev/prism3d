@@ -12,3 +12,10 @@ path = "src/main.rs"
 
 [dependencies]
 filament = { path = "../filament" }
+rust_decimal = { version = "1.43.0", features = ["db-postgres"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "migrate", "uuid", "chrono", "rust_decimal"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[dev-dependencies]
+testcontainers = "0.27.0"

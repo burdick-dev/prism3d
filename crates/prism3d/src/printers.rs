@@ -50,11 +50,14 @@ impl Sessions {
                         job_state: None,
                         job_name: None,
                         job_progress: None,
+                        nozzle_temp: None,
+                        bed_temp: None,
                     },
                 };
                 let _ = sqlx::query(
                     "update printers
-                     set status = $2, job_state = $3, job_name = $4, job_progress = $5
+                     set status = $2, job_state = $3, job_name = $4, job_progress = $5,
+                         nozzle_temp = $6, bed_temp = $7
                      where id = $1",
                 )
                 .bind(id)
@@ -62,6 +65,8 @@ impl Sessions {
                 .bind(&update.job_state)
                 .bind(&update.job_name)
                 .bind(update.job_progress)
+                .bind(update.nozzle_temp)
+                .bind(update.bed_temp)
                 .execute(&pool)
                 .await;
                 tokio::time::sleep(every).await;
@@ -80,11 +85,14 @@ pub struct Printer {
     pub job_state: Option<String>,
     pub job_name: Option<String>,
     pub job_progress: Option<f64>,
+    pub nozzle_temp: Option<f64>,
+    pub bed_temp: Option<f64>,
 }
 
 pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
-        "select id, name, address, status, job_state, job_name, job_progress
+        "select id, name, address, status, job_state, job_name, job_progress,
+                nozzle_temp, bed_temp
          from printers
          where address is not null
          order by name",

@@ -100,7 +100,9 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
                     "result": {
                         "status": {
                             "print_stats": {"state": job, "filename": filename},
-                            "virtual_sdcard": {"progress": if state.printing { 0.4 } else { 0.0 }}
+                            "virtual_sdcard": {"progress": if state.printing { 0.4 } else { 0.0 }},
+                            "extruder": {"temperature": if state.printing { 210.0 } else { 23.0 }},
+                            "heater_bed": {"temperature": 60.0}
                         }
                     }
                 }))
@@ -219,8 +221,8 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
 
     let mut saw_job = false;
     for _ in 0..20 {
-        let page = client
-            .get(&public_url)
+        let printers = client
+            .get(format!("{public_url}/api/printers"))
             .header("cookie", &cookie)
             .send()
             .await
@@ -228,8 +230,11 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
             .text()
             .await
             .unwrap();
-        assert!(!page.contains("printer-secret"));
-        if page.contains("bracket.gcode") && page.contains("Snapmaker") {
+        assert!(!printers.contains("printer-secret"));
+        if printers.contains("bracket.gcode")
+            && printers.contains("Snapmaker")
+            && printers.contains("210")
+        {
             saw_job = true;
             break;
         }

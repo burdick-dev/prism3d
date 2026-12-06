@@ -55,13 +55,15 @@ pub struct AppState {
 }
 
 pub fn router(state: AppState) -> Router {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist/assets");
     let open = Router::new()
         .route("/", get(home))
         .route("/health", get(health))
         .route("/login", get(login))
         .route("/login/start", get(start))
         .route("/login/callback", get(callback_query).post(callback_form))
-        .route("/logout", post(logout));
+        .route("/logout", post(logout))
+        .nest_service("/assets", tower_http::services::ServeDir::new(assets));
     let signed_in = Router::new()
         .route(
             "/api/identity-providers",
@@ -231,11 +233,19 @@ async fn home(
     if !signed_in(&state, &headers).await {
         return see_other("/login?next=/", None);
     }
+    if let Some(index) = workshop_index() {
+        return Html(index).into_response();
+    }
     let printers = match printers::list(&state.pool).await {
         Ok(printers) => printers,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     Html(workshop_page(&printers, query.failed.is_some())).into_response()
+}
+
+fn workshop_index() -> Option<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist/index.html");
+    std::fs::read_to_string(path).ok()
 }
 
 async fn printers(State(state): State<AppState>) -> Result<Json<Vec<PrinterView>>, StatusCode> {
@@ -365,6 +375,8 @@ struct PrinterView {
     job_state: Option<String>,
     job_name: Option<String>,
     job_progress: Option<f64>,
+    nozzle_temp: Option<f64>,
+    bed_temp: Option<f64>,
 }
 
 impl From<crate::printers::Printer> for PrinterView {
@@ -377,6 +389,8 @@ impl From<crate::printers::Printer> for PrinterView {
             job_state: printer.job_state,
             job_name: printer.job_name,
             job_progress: printer.job_progress,
+            nozzle_temp: printer.nozzle_temp,
+            bed_temp: printer.bed_temp,
         }
     }
 }

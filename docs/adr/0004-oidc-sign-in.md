@@ -69,4 +69,30 @@ A group check, or a second issuer, is a later decision. It is not required for t
 
 ## Amendments
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-06
+
+These sentences are struck:
+
+~~The day-one issuer is Kanidm. The code speaks OIDC and does not special-case Kanidm. A signed-in user from that issuer may use the workshop. The app stores no password.~~
+
+~~Good, because one issuer covers the workshop, and social accounts can be attached there later without a change to Prism3D.~~
+
+~~Bad, because day one has no role split. Every signed-in user of this issuer can operate the workshop.~~
+
+~~Review rejects a local password store, a hard-coded social provider, and an API route that reads or changes a printer without a signed-in user.~~
+
+~~A group check, or a second issuer, is a later decision. It is not required for the first signed-in screen.~~
+
+Sign-in is a list of identity providers, edited in settings. An OIDC provider is an issuer URL, a client id, and a client secret. Any issuer works. The code does not name Kanidm or any other brand.
+
+Apple and Google speak OIDC, so they are providers of that kind. GitHub's sign-in is OAuth 2.0, not OIDC, so it is a provider of that kind. The settings screen may offer those three as presets that fill the protocol fields. A preset is not a separate login implementation. The login screen shows the providers that are enabled.
+
+The app stores no password. A signed-in user from an enabled provider may operate the workshop. There is still no role split.
+
+The first provider may be supplied by deployment configuration so the instance can start. Providers added after that are settings.
+
+Review rejects a local password store, a login implementation special-cased to one brand, and an API route that reads or changes a printer without a signed-in user. Review also rejects a change that makes the printer protocol itself wait on that sign-in.

@@ -1,0 +1,88 @@
+import { createServer } from "@msw/serve";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { http, HttpResponse } from "msw/http";
+
+const issuer = "http://127.0.0.1:9090";
+const clientSecret = "sandbox-secret";
+const printerToken = "sandbox-token";
+const { publicKey, privateKey } = await generateKeyPair("RS256");
+const jwk = await exportJWK(publicKey);
+jwk.kid = "sandbox";
+jwk.alg = "RS256";
+jwk.use = "sig";
+
+const nonces = new Map<string, string>();
+
+function allowed(request: Request): boolean {
+  return request.headers.get("x-api-key") === printerToken;
+}
+
+const server = createServer(
+  http.get("/health", () => HttpResponse.text("ok")),
+  http.get("/.well-known/openid-configuration", () =>
+    HttpResponse.json({
+      issuer,
+      authorization_endpoint: `${issuer}/authorize`,
+      token_endpoint: `${issuer}/token`,
+      jwks_uri: `${issuer}/jwks`,
+      token_endpoint_auth_methods_supported: ["client_secret_post"],
+    }),
+  ),
+  http.get("/jwks", () => HttpResponse.json({ keys: [jwk] })),
+  http.get("/authorize", ({ request }) => {
+    const url = new URL(request.url);
+    const redirect = url.searchParams.get("redirect_uri");
+    const state = url.searchParams.get("state");
+    const nonce = url.searchParams.get("nonce");
+    if (!redirect || !state || !nonce) return new HttpResponse(null, { status: 400 });
+    const code = crypto.randomUUID();
+    nonces.set(code, nonce);
+    const back = new URL(redirect);
+    back.searchParams.set("code", code);
+    back.searchParams.set("state", state);
+    return HttpResponse.redirect(back, 302);
+  }),
+  http.post("/token", async ({ request }) => {
+    const body = await request.formData();
+    if (body.get("client_secret") !== clientSecret) return new HttpResponse(null, { status: 401 });
+    const code = body.get("code");
+    const nonce = typeof code === "string" ? nonces.get(code) : undefined;
+    if (!nonce) return new HttpResponse(null, { status: 400 });
+    const idToken = await new SignJWT({ nonce, name: "Ada" })
+      .setProtectedHeader({ alg: "RS256", kid: "sandbox" })
+      .setIssuer(issuer)
+      .setAudience("sandbox")
+      .setSubject("user-1")
+      .setExpirationTime("10m")
+      .sign(privateKey);
+    return HttpResponse.json({ id_token: idToken, access_token: "access" });
+  }),
+  http.get("/server/info", ({ request }) => {
+    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
+    return HttpResponse.json({ result: { klippy_state: "ready" } });
+  }),
+  http.get("/printer/objects/query", ({ request }) => {
+    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
+    const url = new URL(request.url);
+    if (url.searchParams.has("extruder")) {
+      return HttpResponse.json({
+        result: {
+          status: {
+            extruder: { temperature: 25 },
+            heater_bed: { temperature: 24 },
+          },
+        },
+      });
+    }
+    return HttpResponse.json({
+      result: {
+        status: {
+          print_stats: { state: "standby" },
+          virtual_sdcard: { progress: 0 },
+        },
+      },
+    });
+  }),
+);
+
+server.listen(9090, "0.0.0.0");

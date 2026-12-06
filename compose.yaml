@@ -17,15 +17,32 @@ services:
     build: .
     ports:
       - "8080:8080"
+      - "9090:9090"
     environment:
       DATABASE_URL: postgres://prism3d:prism3d@postgres/prism3d
       PRISM3D_SESSION_KEY: cHJpc20zZC1sb2NhbC1zYW5kYm94LWtleS0zMmJ5dGU=
       PRISM3D_PUBLIC_URL: http://127.0.0.1:8080
       PRISM3D_BIND: 0.0.0.0:8080
       PRISM3D_WEB_ROOT: /app/web/dist
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      PRISM3D_PROVIDER_NAME: Sandbox
+      PRISM3D_PROVIDER_PROTOCOL: oidc
+      PRISM3D_PROVIDER_ISSUER: http://127.0.0.1:9090
+      PRISM3D_PROVIDER_CLIENT_ID: sandbox
+      PRISM3D_PROVIDER_CLIENT_SECRET: sandbox-secret
+      PRISM3D_PROVIDER_SCOPE: openid profile email
+      PRISM3D_PROVIDER_RESPONSE_MODE: query
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:8080/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
     restart: on-failure

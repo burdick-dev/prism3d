@@ -10,11 +10,9 @@ From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves 
 
 ## Walkthrough
 
-`docker compose up --build` starts a disposable Postgres and one printer service at <http://127.0.0.1:8080>. No environment file is required. The screen opens with no identity provider until the sandbox serves one.
+`docker compose up --build` starts a disposable Postgres and one printer service at <http://127.0.0.1:8080>. No environment file is required. The same container serves Mock Service Worker handlers at `http://127.0.0.1:9090`: an identity issuer, so sign-in completes, and Moonraker, so a printer address of `127.0.0.1:9090` with the token `sandbox-token` connects. `docker compose down -v` deletes the database. This sandbox is not the Postgres behind `cargo test`, and it does not run Helm, the filament service, object storage, or a collector.
 
-A Moonraker printer is reached from the container, not from the host's loopback. Use the printer's own address, or `host.docker.internal` when the printer is on this machine. `docker compose down -v` deletes the database. This sandbox is not the Postgres behind `cargo test`, and it does not run Helm, the filament service, object storage, or a collector.
-
-The same sandbox is the runtime for the ephemeral browser tests, which are not written yet. Mock Service Worker handlers describe the external APIs. The browser runs them as a service worker. Moonraker and the identity issuer are those handlers served as an HTTP server, because the printer service calls them.
+`e2e/run.sh` starts that stack, runs the Playwright scenarios, and removes it. The scenarios are a person signing in and a person adding a printer. Add the next scenario beside those as the product grows.
 
 ## Authority
 

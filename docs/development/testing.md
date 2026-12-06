@@ -29,7 +29,7 @@ cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
 
-`docker compose up` is the local walkthrough and the runtime for the ephemeral end-to-end tests. It is not a substitute for `cargo test`, and `cargo test` does not use that database. Those browser tests are not in the suite yet. When they are, Mock Service Worker handlers describe the external HTTP APIs. The browser runs those handlers as a service worker. Moonraker and the identity issuer are the same handlers served as an HTTP server on the sandbox network, because the printer service calls them itself.
+`docker compose up` is the throwaway workshop and the runtime for the behavioral tests in `e2e/`. `e2e/run.sh` starts it, runs Playwright, and removes it. It is not a substitute for `cargo test`, and `cargo test` does not use that database. Mock Service Worker handlers describe the external HTTP APIs and are served as an HTTP server beside the printer service. The browser signs in and adds a printer through the real service.
 
 A test must not talk to a live workshop.
 
@@ -40,7 +40,7 @@ A test must not talk to a live workshop.
 - Unit tests cover a decision that does not touch I/O, such as a weight calculation or a QR payload.
 - Integration tests run migrations and queries against a disposable Postgres started by Testcontainers. Object storage gets the same treatment when file records exist. `cargo test` starts those containers. A missing Docker daemon fails the run. It is not a skip.
 - Printers, Home Assistant, ntfy, Obico, and the identity issuer use recorded fixtures and fakes. They do not get containers.
-- End-to-end tests stay few. Once the HTTP service exists, a test may perform one operation against the disposable Postgres. The user experience of the workshop screen is also part of that layer. Playwright drives a browser against the Compose sandbox. Mock Service Worker handlers describe the external APIs. The browser runs them as a service worker. The printer service calls the same handlers served as an HTTP server on that network. That suite is not built yet. Until it exists, a record or protocol change is not blocked for lack of a browser test, and the screen's decisions are the Bun unit tests.
+- End-to-end tests stay few. Once the HTTP service exists, a test may perform one operation against the disposable Postgres. The user experience of the workshop screen is the Playwright suite in `e2e/`, driven against the Compose sandbox. Mock Service Worker handlers describe the external APIs and are served as an HTTP server the printer service calls. The screen's decisions remain the Bun unit tests. A record or protocol change is not blocked only because a browser scenario does not exist yet.
 
 The workshop-records issue introduces the shared Postgres harness. It does not build a container for every future dependency.
 

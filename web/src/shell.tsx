@@ -4,10 +4,10 @@ const destinations = [
   { label: "Printers", href: "/" },
   { label: "Filament" },
   { label: "Projects" },
-  { label: "Settings" },
+  { label: "Settings", href: "/settings" },
 ];
 
-export function Shell({ children }: { children: ReactNode }) {
+export function Shell({ current, children }: { current: string; children: ReactNode }) {
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -18,7 +18,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav>
           {destinations.map((item) =>
             item.href ? (
-              <a key={item.label} className="current" href={item.href}>
+              <a key={item.label} className={item.label === current ? "current" : undefined} href={item.href}>
                 {item.label}
               </a>
             ) : (

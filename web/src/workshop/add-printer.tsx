@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import { Banner, Button, Field, PageHeader } from "./ui";
+import { Banner, Button, Field, PageHeader } from "../ui";
 
 export function AddPrinter({
   notice,

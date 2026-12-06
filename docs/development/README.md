@@ -1,6 +1,6 @@
 # Development
 
-[`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main`. Open a pull request for review. Do not push the change directly to `main`.
+[`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main` and open a pull request. `main` requires that pull request and a passing `scripts` check. It rejects a direct push, a force-push, and deletion. A second approving review is not required.
 
 There is no application crate yet. Do not add one, and do not add a Cargo dependabot entry, until the port approach is agreed. The current checks are in [testing](testing.md).
 

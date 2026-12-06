@@ -3,7 +3,7 @@
 - Verify this checkout and branch before editing. Read the nearest `AGENTS.md` and the docs it points at.
 - GitHub [`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Start new work on a branch from `origin/main`.
 - Work items live on the [Prism3D GitHub Project](https://github.com/orgs/burdick-dev/projects/1). This repository does not use BMad and does not keep a second planning store.
-- Do not push to `main`, publish a release, or contact a live printer, Home Assistant, or cluster without explicit authorization. Repository access is not permission to operate a workshop.
+- `main` is protected. Land changes by pull request. Do not force-push or delete it. Do not publish a release, or contact a live printer, Home Assistant, or cluster, without explicit authorization. Repository access is not permission to operate a workshop.
 - Never commit credentials, printer access codes, tokens, or estate data.
 - Follow [development](docs/development/README.md), [testing](docs/development/testing.md), [ADRs](docs/adr/README.md), and [design mandates](docs/design/README.md).
 - PrintBuddy and Bambuddy are behavior references. Their source is not vendored here. Do not copy it in.

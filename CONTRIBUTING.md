@@ -4,9 +4,9 @@ Prism3D is the filament workshop: print, slice, model, and manage. The [developm
 
 ## Changes
 
-Open an issue before changing behavior. A pull request for a behavior change links that issue. Typo-only and formatting-only edits do not need an issue.
+Open an issue before changing behavior. Use the issue templates. A pull request for a behavior change links that issue. Typo-only and formatting-only edits do not need an issue.
 
-Fork the repository, branch from `main`, and open a pull request. Do not push to `main`.
+Fork the repository, branch from `main`, and open a pull request. `main` does not accept a direct push. The `scripts` check must pass. Force-pushes and branch deletion are blocked.
 
 Include how you checked the change. If nothing could be run, say so. Update the docs in the same pull request when the change affects setup, testing, an ADR, or a design mandate.
 

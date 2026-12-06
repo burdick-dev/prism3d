@@ -3,15 +3,19 @@ import { protocolLabel, turnOffLocked, type Provider } from "./providers";
 
 export function ProviderList({
   providers,
+  required,
   notice,
   error,
   onAdd,
+  onRequire,
   onToggle,
 }: {
   providers: Provider[] | null;
+  required: boolean;
   notice: string | null;
   error: string | null;
   onAdd: () => void;
+  onRequire: () => void;
   onToggle: (provider: Provider) => void;
 }) {
   return (
@@ -19,20 +23,34 @@ export function ProviderList({
       <PageHeader title="Settings" action={<Button type="button" onClick={onAdd}>Add provider</Button>} />
       <div className="section-head">
         <h2>Sign-in</h2>
-        <p>Providers a person can use. A saved client secret is not shown again.</p>
+        <p>Turn this on to require a provider. Providers can be saved while it is off, and a saved secret is not shown again.</p>
       </div>
       {error ? <Banner>{error}</Banner> : null}
       {notice ? <Banner>{notice}</Banner> : null}
       <div className="providers">
+        <article className="provider">
+          <div>
+            <p className="provider-name">Require sign-in</p>
+            <p>The workshop stays open until this is on.</p>
+          </div>
+          <button
+            type="button"
+            className="switch"
+            role="switch"
+            aria-checked={required}
+            aria-label="Require sign-in"
+            onClick={onRequire}
+          />
+        </article>
         {providers?.map((provider) => {
-          const locked = turnOffLocked(providers, provider.id);
+          const locked = turnOffLocked(required, providers, provider.id);
           return (
             <article key={provider.id} className="provider">
               <div>
                 <p className="provider-name">{provider.name}</p>
                 <p>
                   {protocolLabel(provider.protocol)}
-                  {locked ? " · The last provider stays on" : ""}
+                  {locked ? " · Sign-in is required, so this stays on" : ""}
                 </p>
               </div>
               <button

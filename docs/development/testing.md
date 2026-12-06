@@ -13,6 +13,8 @@ The repository workflow runs on pull requests and on `main`:
 
 `main` requires the `scripts` and `rust` checks. Do not weaken either check to land a change.
 
+A change that only touches documentation does not install the Rust toolchain or run `cargo fmt`, Clippy, or `cargo test`. The `rust` check still reports success, so the pull request can merge. Any other file, including a workflow, runs the Rust job. An empty diff runs it too.
+
 Locally:
 
 ```sh

@@ -81,6 +81,14 @@ fn is_http_url(value: &str) -> bool {
 }
 
 pub async fn insert_provider(pool: &PgPool, provider: &NewProvider) -> Result<Uuid, sqlx::Error> {
+    let mut connection = pool.acquire().await?;
+    insert_provider_on(&mut connection, provider).await
+}
+
+async fn insert_provider_on(
+    connection: &mut sqlx::PgConnection,
+    provider: &NewProvider,
+) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
         "insert into identity_providers
@@ -99,23 +107,31 @@ pub async fn insert_provider(pool: &PgPool, provider: &NewProvider) -> Result<Uu
     .bind(&provider.response_mode)
     .bind(&provider.client_id)
     .bind(&provider.client_secret)
-    .execute(pool)
+    .execute(&mut *connection)
     .await?;
     Ok(id)
 }
 
 /// Inserts the deployment provider only when the table is empty.
+///
+/// The lock makes two processes starting together insert one row, not two.
 pub async fn bootstrap_provider(
     pool: &PgPool,
     provider: &NewProvider,
 ) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(714013)")
+        .execute(&mut *tx)
+        .await?;
     let count: i64 = sqlx::query_scalar("select count(*) from identity_providers")
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
     if count > 0 {
+        tx.commit().await?;
         return Ok(false);
     }
-    insert_provider(pool, provider).await?;
+    insert_provider_on(&mut tx, provider).await?;
+    tx.commit().await?;
     Ok(true)
 }
 

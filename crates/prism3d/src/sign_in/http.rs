@@ -55,13 +55,15 @@ pub struct AppState {
 }
 
 pub fn router(state: AppState) -> Router {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist/assets");
     let open = Router::new()
         .route("/", get(home))
         .route("/health", get(health))
         .route("/login", get(login))
         .route("/login/start", get(start))
         .route("/login/callback", get(callback_query).post(callback_form))
-        .route("/logout", post(logout));
+        .route("/logout", post(logout))
+        .nest_service("/assets", tower_http::services::ServeDir::new(assets));
     let signed_in = Router::new()
         .route(
             "/api/identity-providers",
@@ -231,11 +233,19 @@ async fn home(
     if !signed_in(&state, &headers).await {
         return see_other("/login?next=/", None);
     }
+    if let Some(index) = workshop_index() {
+        return Html(index).into_response();
+    }
     let printers = match printers::list(&state.pool).await {
         Ok(printers) => printers,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     Html(workshop_page(&printers, query.failed.is_some())).into_response()
+}
+
+fn workshop_index() -> Option<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist/index.html");
+    std::fs::read_to_string(path).ok()
 }
 
 async fn printers(State(state): State<AppState>) -> Result<Json<Vec<PrinterView>>, StatusCode> {
@@ -245,22 +255,39 @@ async fn printers(State(state): State<AppState>) -> Result<Json<Vec<PrinterView>
     Ok(Json(printers.into_iter().map(PrinterView::from).collect()))
 }
 
-async fn connect_printer(State(state): State<AppState>, Form(form): Form<ConnectForm>) -> Response {
+async fn connect_printer(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<ConnectForm>,
+) -> Response {
+    let json = headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("application/json"));
+    let failure = if json {
+        StatusCode::UNPROCESSABLE_ENTITY.into_response()
+    } else {
+        see_other("/?failed=1", None)
+    };
     let Ok(address) = moonraker::normalize_address(&form.address) else {
-        return see_other("/?failed=1", None);
+        return failure;
     };
     if form.name.trim().is_empty() || form.token.trim().is_empty() {
-        return see_other("/?failed=1", None);
+        return failure;
     }
     if moonraker::probe(&state.http, &address, form.token.trim())
         .await
         .is_err()
     {
-        return see_other("/?failed=1", None);
+        return failure;
     }
     let Ok(id) = printers::insert(&state.pool, form.name.trim(), &address, form.token.trim()).await
     else {
-        return see_other("/?failed=1", None);
+        return if json {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        } else {
+            see_other("/?failed=1", None)
+        };
     };
     state.sessions.watch(
         state.http.clone(),
@@ -269,7 +296,11 @@ async fn connect_printer(State(state): State<AppState>, Form(form): Form<Connect
         address,
         form.token.trim().to_string(),
     );
-    see_other("/", None)
+    if json {
+        (StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response()
+    } else {
+        see_other("/", None)
+    }
 }
 
 fn workshop_page(printers: &[crate::printers::Printer], failed: bool) -> String {
@@ -365,6 +396,8 @@ struct PrinterView {
     job_state: Option<String>,
     job_name: Option<String>,
     job_progress: Option<f64>,
+    nozzle_temp: Option<f64>,
+    bed_temp: Option<f64>,
 }
 
 impl From<crate::printers::Printer> for PrinterView {
@@ -377,6 +410,8 @@ impl From<crate::printers::Printer> for PrinterView {
             job_state: printer.job_state,
             job_name: printer.job_name,
             job_progress: printer.job_progress,
+            nozzle_temp: printer.nozzle_temp,
+            bed_temp: printer.bed_temp,
         }
     }
 }

@@ -1,0 +1,275 @@
+:root {
+  color-scheme: light;
+  --bg: #f3f0ea;
+  --surface: #fff8f4;
+  --sunken: #e8e2d8;
+  --ink: #1c1916;
+  --muted: #5c554c;
+  --line: #d9d2c6;
+  --accent: #9e4524;
+  --on-accent: #fff8f4;
+  --danger: #8c2f2c;
+  font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+button, input {
+  font: inherit;
+}
+
+button {
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 0.55rem 0.9rem;
+  cursor: pointer;
+}
+
+button.secondary, button:disabled {
+  background: var(--sunken);
+  color: var(--muted);
+  cursor: default;
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  min-height: 100vh;
+}
+
+.sidebar {
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: 1.4rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 650;
+}
+
+.mark {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 0.35rem;
+  background: var(--accent);
+}
+
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+nav a, nav span {
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.6rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+nav a.current {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+main {
+  padding: 2rem 2.4rem 3rem;
+}
+
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+}
+
+h1, h2, h3, p { margin: 0; }
+
+h1 { font-size: 2rem; font-weight: 620; }
+
+.heading p, .quiet, .card header p {
+  color: var(--muted);
+  margin-top: 0.25rem;
+}
+
+.counts {
+  display: flex;
+  gap: 0.7rem;
+  margin: 1.2rem 0;
+}
+
+.counts div, .card, .empty, form {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+
+.counts div {
+  min-width: 6.5rem;
+  padding: 0.7rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.counts span, .temps span, h3 {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.counts strong { font-size: 1.4rem; }
+
+.tools {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 1.2rem;
+}
+
+.tools input, form input {
+  width: min(24rem, 100%);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 0.7rem;
+  padding: 0.65rem 0.75rem;
+}
+
+.toggle {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--muted);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.card, .empty, form {
+  padding: 1rem;
+}
+
+.card header {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.7rem;
+  align-items: center;
+}
+
+.machine {
+  width: 2.6rem;
+  height: 2.2rem;
+  border-radius: 0.45rem;
+  background:
+    linear-gradient(var(--sunken), var(--sunken)) 15% 30% / 70% 45% no-repeat,
+    var(--bg);
+  border: 1px solid var(--line);
+}
+
+.card em {
+  font-style: normal;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.card em.printing { color: var(--accent); }
+.card em.offline, .card em.failed { color: var(--danger); }
+
+.card section { margin-top: 1rem; }
+
+.job { margin-top: 0.3rem; font-size: 1.05rem; }
+
+.progress {
+  margin-top: 0.6rem;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.progress span {
+  display: block;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--accent);
+  justify-self: stretch;
+}
+
+.progress {
+  background: var(--sunken);
+  border-radius: 999px;
+  padding-left: 0;
+}
+
+.temps {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.temps p {
+  background: var(--bg);
+  border-radius: 0.7rem;
+  padding: 0.55rem 0.7rem;
+  min-width: 5.5rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.empty {
+  max-width: 32rem;
+}
+
+.empty p, form p { color: var(--muted); margin: 0.4rem 0 0.9rem; }
+
+form {
+  max-width: 32rem;
+  display: grid;
+  gap: 0.8rem;
+}
+
+form label {
+  display: grid;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.banner {
+  color: var(--danger);
+  background: #f8ebe7;
+  border-radius: 0.7rem;
+  padding: 0.7rem 0.8rem;
+}
+
+@media (max-width: 720px) {
+  .shell { grid-template-columns: 1fr; }
+  .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
+  nav { flex-direction: row; flex-wrap: wrap; }
+  main { padding: 1.2rem; }
+}

@@ -2,7 +2,11 @@
 
 [`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main` and open a pull request. `main` requires that pull request and a passing `scripts` check. It rejects a direct push, a force-push, and deletion. A second approving review is not required.
 
-The workspace members are `crates/prism3d` and `crates/filament`. A printer-protocol crate waits for its own issue. The checks are in [testing](testing.md).
+The workspace members are `crates/prism3d` and `crates/filament`. The workshop screen is the React app in `web/`. A printer-protocol crate waits for its own issue. The checks are in [testing](testing.md).
+
+## Workshop screen
+
+From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/` when that build exists. `bun run dev` proxies `/api` and `/login` to the service on port 8080. Without a build, `/` stays the plain page.
 
 ## Authority
 

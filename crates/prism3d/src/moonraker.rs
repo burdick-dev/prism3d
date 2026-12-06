@@ -6,6 +6,14 @@ pub struct PrinterStatus {
     pub job_state: Option<String>,
     pub job_name: Option<String>,
     pub job_progress: Option<f64>,
+    /// `None` means this poll did not read temperatures, so the stored values stay.
+    pub temperatures: Option<Temperatures>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Temperatures {
+    pub nozzle: Option<f64>,
+    pub bed: Option<f64>,
 }
 
 /// Accepts a host or an origin. A missing port uses Moonraker's 7125.
@@ -86,6 +94,35 @@ pub async fn status(
         job_state: stats.as_ref().and_then(|stats| stats.state.clone()),
         job_name: stats.as_ref().and_then(|stats| stats.filename.clone()),
         job_progress: progress,
+        temperatures: heaters(http, address, token).await,
+    })
+}
+
+/// `None` when the heater query failed. A missing object in a successful body is a real reading.
+async fn heaters(http: &reqwest::Client, address: &str, token: &str) -> Option<Temperatures> {
+    let response = http
+        .get(format!(
+            "{address}/printer/objects/query?extruder&heater_bed"
+        ))
+        .header("X-Api-Key", token)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let body = response.json::<QueryResponse>().await.ok()?;
+    Some(Temperatures {
+        nozzle: body
+            .result
+            .status
+            .extruder
+            .and_then(|heater| heater.temperature),
+        bed: body
+            .result
+            .status
+            .heater_bed
+            .and_then(|heater| heater.temperature),
     })
 }
 
@@ -103,6 +140,13 @@ struct QueryResult {
 struct QueryStatus {
     print_stats: Option<PrintStats>,
     virtual_sdcard: Option<VirtualSdcard>,
+    extruder: Option<Heater>,
+    heater_bed: Option<Heater>,
+}
+
+#[derive(Deserialize)]
+struct Heater {
+    temperature: Option<f64>,
 }
 
 #[derive(Deserialize)]

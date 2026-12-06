@@ -26,7 +26,7 @@ How does the in-app slicer hand a finished file to a print workflow without open
 
 Chosen option: "The service stores the file and a Postgres event, then consumes that event", because the handoff is durable and the printer connection stays in the one service.
 
-The slicer sends the sliced file through the Prism3D API. The service stores the object in S3-compatible storage, records the file, and commits the event with that record. The same service reads pending events and places the stored file on the print workflow. The workflow uses the printer connection this process already owns. It does not open another one.
+The slicer sends the sliced file through the Prism3D API. The service stores the object in S3-compatible storage, records the file, and commits the event with that record. The pending event exists only after that commit. An object left behind by a crash during the upload is not a pending event, and recovering it is a separate mechanism. The same service reads pending events and places the stored file on the print workflow. The workflow uses the printer connection this process already owns. It does not open another one.
 
 The browser does not hold object-storage or queue credentials, and it does not publish the event.
 
@@ -36,7 +36,7 @@ There is no separate message broker. The event lives in Postgres. A broker waits
 
 ### Consequences
 
-- Good, because a crash after the upload still leaves a pending event.
+- Good, because a crash after the file record and the event have committed still leaves a pending event.
 - Good, because the slicer remote integrates by an event instead of by shared page state.
 - Bad, because a print can now start from two places, and only the desktop path exists on day one.
 - Bad, because the workflow that sends the file to a printer is a later piece of work, not a current issue.

@@ -305,6 +305,25 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .build()
         .unwrap();
 
+    let open = client
+        .get(format!("{public_url}/api/printers"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(open.status(), 200);
+    let required: bool = sqlx::query_scalar("select required from sign_in_policy")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert!(!required);
+    let turned_on = client
+        .post(format!("{public_url}/api/sign-in-policy"))
+        .json(&serde_json::json!({"required": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(turned_on.status(), 204);
+
     let unsigned = client
         .get(format!("{public_url}/api/printers"))
         .send()
@@ -749,6 +768,125 @@ async fn bootstrap_inserts_one_provider_when_two_starts_overlap() {
         .await
         .unwrap();
     assert_eq!(count, 1);
+    let required: bool = sqlx::query_scalar("select required from sign_in_policy")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert!(!required);
+}
+
+#[tokio::test]
+async fn sign_in_starts_off_and_cannot_turn_on_without_a_provider() {
+    let db = database().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let key = Arc::new(b"0123456789abcdef0123456789abcdef".to_vec());
+    let state = AppState {
+        pool: db.pool.clone(),
+        session_key: key.clone(),
+        public_url: format!("http://127.0.0.1:{port}"),
+        http: reqwest::Client::new(),
+        sessions: prism3d::Sessions::default(),
+        workshop_index: None,
+        web_root: std::path::PathBuf::from("web/dist"),
+    };
+    tokio::spawn(async move {
+        axum::serve(listener, prism3d::router(state)).await.unwrap();
+    });
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let settings = client.get(format!("{base}/settings")).send().await.unwrap();
+    assert_eq!(settings.status(), 200);
+    let blocked = client
+        .post(format!("{base}/api/sign-in-policy"))
+        .json(&serde_json::json!({"required": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), 409);
+
+    let created = client
+        .post(format!("{base}/api/identity-providers"))
+        .json(&serde_json::json!({
+            "name": "Workshop",
+            "protocol": "oidc",
+            "issuer_url": "https://issuer.example",
+            "client_id": "client",
+            "client_secret": "secret"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let created: serde_json::Value = created.json().await.unwrap();
+    let id = created["id"].as_str().unwrap();
+
+    let disabled = client
+        .post(format!("{base}/api/identity-providers/{id}"))
+        .json(&serde_json::json!({"enabled": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(disabled.status(), 204);
+    let still_blocked = client
+        .post(format!("{base}/api/sign-in-policy"))
+        .json(&serde_json::json!({"required": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(still_blocked.status(), 409);
+
+    let enabled = client
+        .post(format!("{base}/api/identity-providers/{id}"))
+        .json(&serde_json::json!({"enabled": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(enabled.status(), 204);
+    let turned_on = client
+        .post(format!("{base}/api/sign-in-policy"))
+        .json(&serde_json::json!({"required": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(turned_on.status(), 204);
+    let gated = client.get(format!("{base}/settings")).send().await.unwrap();
+    assert_eq!(gated.status(), 303);
+    let unsigned = client
+        .post(format!("{base}/api/sign-in-policy"))
+        .json(&serde_json::json!({"required": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsigned.status(), 401);
+
+    let cookie = format!(
+        "prism3d_session={}",
+        prism3d::session_cookie(&key, uuid::Uuid::parse_str(id).unwrap(), "person", "Person")
+    );
+    let turned_off = client
+        .post(format!("{base}/api/sign-in-policy"))
+        .header("cookie", cookie)
+        .json(&serde_json::json!({"required": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(turned_off.status(), 204);
+    let open = client.get(format!("{base}/settings")).send().await.unwrap();
+    assert_eq!(open.status(), 200);
+    let list = client
+        .get(format!("{base}/api/identity-providers"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(list.status(), 200);
+    let list = list.text().await.unwrap();
+    assert!(list.contains("Workshop"));
+    assert!(!list.contains("secret"));
 }
 
 #[tokio::test]

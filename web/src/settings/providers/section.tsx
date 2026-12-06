@@ -8,6 +8,7 @@ import {
   clearedDraft,
   lastOne,
   lost,
+  needProvider,
   providerBody,
   rejected,
   saveResult,
@@ -24,6 +25,7 @@ const json = { Accept: "application/json", "Content-Type": "application/json" };
 
 export function IdentityProviders() {
   const [providers, setProviders] = useState<Provider[] | null>(null);
+  const [required, setRequired] = useState(false);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState("Custom");
@@ -32,18 +34,20 @@ export function IdentityProviders() {
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
-    const [providersResponse, presetsResponse] = await Promise.all([
+    const [policyResponse, providersResponse, presetsResponse] = await Promise.all([
+      fetch("/api/sign-in-policy", { credentials: "same-origin" }),
       fetch("/api/identity-providers", { credentials: "same-origin" }),
       fetch("/api/identity-presets", { credentials: "same-origin" }),
     ]);
-    if (providersResponse.status === 401 || presetsResponse.status === 401) {
+    if ([policyResponse, providersResponse, presetsResponse].some((response) => response.status === 401)) {
       window.location.assign(loginPath("/settings"));
       return;
     }
-    if (!providersResponse.ok || !presetsResponse.ok) {
+    if (!policyResponse.ok || !providersResponse.ok || !presetsResponse.ok) {
       setError(unread);
       return;
     }
+    setRequired(((await policyResponse.json()) as { required: boolean }).required);
     setProviders((await providersResponse.json()) as Provider[]);
     setPresets((await presetsResponse.json()) as Preset[]);
     setError(null);
@@ -65,8 +69,29 @@ export function IdentityProviders() {
     setNotice(null);
   }
 
+  async function requireSignIn() {
+    setNotice(null);
+    const result = await post("/api/sign-in-policy", { required: !required }).then(
+      toggleResult,
+      () => toggleResult(null),
+    );
+    if (result.kind === "unauthorized") {
+      window.location.assign(loginPath("/settings"));
+      return;
+    }
+    if (result.kind === "conflict") {
+      setNotice(needProvider);
+      return;
+    }
+    if (result.kind === "failed") {
+      setNotice(unchanged);
+      return;
+    }
+    setRequired(!required);
+  }
+
   async function toggle(provider: Provider) {
-    if (turnOffLocked(providers ?? [], provider.id)) return;
+    if (turnOffLocked(required, providers ?? [], provider.id)) return;
     setNotice(null);
     const result = await post(`/api/identity-providers/${provider.id}`, {
       enabled: !provider.enabled,
@@ -134,12 +159,14 @@ export function IdentityProviders() {
   return (
     <ProviderList
       providers={providers}
+      required={required}
       notice={notice}
       error={error}
       onAdd={() => {
         setNotice(null);
         setAdding(true);
       }}
+      onRequire={() => void requireSignIn()}
       onToggle={(provider) => void toggle(provider)}
     />
   );

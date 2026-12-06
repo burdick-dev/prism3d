@@ -76,7 +76,12 @@ export function applyPreset(preset: Preset): ProviderDraft {
   };
 }
 
-export function turnOffLocked(providers: Pick<Provider, "id" | "enabled">[], id: string): boolean {
+export function turnOffLocked(
+  required: boolean,
+  providers: Pick<Provider, "id" | "enabled">[],
+  id: string,
+): boolean {
+  if (!required) return false;
   const provider = providers.find((item) => item.id === id);
   if (!provider?.enabled) return false;
   return providers.filter((item) => item.enabled).length < 2;
@@ -109,7 +114,8 @@ export const rejected =
   "The provider was not saved. Check the addresses, the client ID, and the secret.";
 export const lost = "The connection was lost. Check the provider list before trying again.";
 export const unchanged = "The provider could not be changed.";
-export const lastOne = "The last sign-in provider has to stay on.";
+export const lastOne = "Sign-in is required, so the last provider stays on.";
+export const needProvider = "Add a sign-in provider before requiring sign-in.";
 
 export type SaveResult =
   | { kind: "saved" }

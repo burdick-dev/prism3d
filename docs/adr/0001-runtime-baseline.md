@@ -70,4 +70,14 @@ A piece that cannot live in the Rust service needs its own ADR before Go is intr
 
 ## Amendments
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-06
+
+The clause "and leaves the cluster as the place the service runs" is struck.
+
+~~and leaves the cluster as the place the service runs~~
+
+The service still has one connection owner. Helm and Docker Compose are both ways to run it. [ADR 0006](0006-helm-and-compose.md) records that packaging.

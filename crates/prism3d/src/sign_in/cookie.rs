@@ -1,11 +1,11 @@
+use aes_gcm::Aes256Gcm;
+use aes_gcm::KeyInit;
+use aes_gcm::aead::Aead;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use hmac::Mac;
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
-
-type Signer = hmac::Hmac<sha2::Sha256>;
 
 const SESSION_SECONDS: u64 = 14 * 24 * 60 * 60;
 const LOGIN_SECONDS: u64 = 5 * 60;
@@ -95,23 +95,27 @@ pub fn safe_next(value: Option<&str>) -> String {
 
 fn seal<T: Serialize>(key: &[u8], value: &T) -> String {
     let payload = serde_json::to_vec(value).expect("session payload");
-    let mut mac = Signer::new_from_slice(key).expect("session key");
-    mac.update(&payload);
-    let signature = mac.finalize().into_bytes();
-    format!(
-        "{}.{}",
-        URL_SAFE_NO_PAD.encode(payload),
-        URL_SAFE_NO_PAD.encode(signature)
-    )
+    let cipher = Aes256Gcm::new_from_slice(&key[..32]).expect("session key");
+    let mut nonce = [0u8; 12];
+    getrandom::fill(&mut nonce).expect("operating system random");
+    let ciphertext = cipher
+        .encrypt(aes_gcm::Nonce::from_slice(&nonce), payload.as_ref())
+        .expect("encrypt");
+    let mut packed = nonce.to_vec();
+    packed.extend(ciphertext);
+    URL_SAFE_NO_PAD.encode(packed)
 }
 
 fn open<T: for<'a> Deserialize<'a>>(key: &[u8], value: &str) -> Option<T> {
-    let (payload, signature) = value.split_once('.')?;
-    let payload = URL_SAFE_NO_PAD.decode(payload).ok()?;
-    let signature = URL_SAFE_NO_PAD.decode(signature).ok()?;
-    let mut mac = Signer::new_from_slice(key).ok()?;
-    mac.update(&payload);
-    mac.verify_slice(&signature).ok()?;
+    let packed = URL_SAFE_NO_PAD.decode(value).ok()?;
+    if packed.len() < 12 {
+        return None;
+    }
+    let (nonce, ciphertext) = packed.split_at(12);
+    let cipher = Aes256Gcm::new_from_slice(&key[..32]).ok()?;
+    let payload = cipher
+        .decrypt(aes_gcm::Nonce::from_slice(nonce), ciphertext)
+        .ok()?;
     serde_json::from_slice(&payload).ok()
 }
 
@@ -133,7 +137,7 @@ mod tests {
     use uuid::Uuid;
 
     fn key() -> Vec<u8> {
-        b"test-session-key-must-be-32b!!".to_vec()
+        b"0123456789abcdef0123456789abcdef".to_vec()
     }
 
     #[test]
@@ -157,9 +161,11 @@ mod tests {
 
     #[test]
     fn login_state_round_trips_the_verifier() {
-        let sealed = login_state(&key(), Uuid::nil(), "verifier", "nonce", "/printers");
+        let verifier = "pkce-verifier-not-in-the-url";
+        let sealed = login_state(&key(), Uuid::nil(), verifier, "nonce", "/printers");
+        assert!(!sealed.contains(verifier));
         let state = open_login_state(&key(), &sealed).expect("state");
-        assert_eq!(state.verifier, "verifier");
+        assert_eq!(state.verifier, verifier);
         assert_eq!(state.next, "/printers");
     }
 

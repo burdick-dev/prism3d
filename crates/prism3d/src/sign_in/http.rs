@@ -74,7 +74,7 @@ async fn require_session(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    if !signed_in(&state, request.headers()) {
+    if !signed_in(&state, request.headers()).await {
         return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(next.run(request).await)
@@ -89,17 +89,21 @@ async fn login(
     headers: HeaderMap,
     Query(query): Query<LoginQuery>,
 ) -> Response {
-    if open_session(&state.session_key, &cookie(&headers).unwrap_or_default()).is_some() {
+    if signed_in(&state, &headers).await {
         return see_other(&safe_next(query.next.as_deref()), None);
     }
-    let providers = enabled_providers(&state.pool).await.unwrap_or_default();
-    if providers.len() == 1 {
+    let providers = match enabled_providers(&state.pool).await {
+        Ok(providers) => providers,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let next = safe_next(query.next.as_deref());
+    if providers.len() == 1 && query.error.is_none() {
         let provider = &providers[0];
         return see_other(
             &format!(
                 "/login/start?provider={}&next={}",
                 provider.id,
-                urlencoding::encode(&safe_next(query.next.as_deref()))
+                urlencoding::encode(&next)
             ),
             None,
         );
@@ -108,7 +112,7 @@ async fn login(
         .into_iter()
         .map(|provider| (provider.id, provider.name))
         .collect();
-    Html(login_page(&names, query.error.as_deref())).into_response()
+    Html(login_page(&names, query.error.as_deref(), &next)).into_response()
 }
 
 async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -> Response {
@@ -152,7 +156,10 @@ async fn callback_form(
 }
 
 async fn finish(state: AppState, params: CallbackParams) -> Response {
-    let Some(login) = open_login_state(&state.session_key, &params.state) else {
+    let (Some(code), Some(state_value)) = (params.code, params.state) else {
+        return see_other("/login?error=denied", None);
+    };
+    let Some(login) = open_login_state(&state.session_key, &state_value) else {
         return see_other("/login?error=denied", None);
     };
     let Some(provider) = provider(&state.pool, login.provider_id)
@@ -169,7 +176,7 @@ async fn finish(state: AppState, params: CallbackParams) -> Response {
         &state.http,
         &provider,
         &callback_url(&state.public_url),
-        &params.code,
+        &code,
         &login.verifier,
         &login.nonce,
     )
@@ -191,7 +198,7 @@ async fn logout(State(state): State<AppState>) -> Response {
 }
 
 async fn printers(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
-    if signed_in(&state, &headers) {
+    if signed_in(&state, &headers).await {
         StatusCode::NO_CONTENT
     } else {
         StatusCode::UNAUTHORIZED
@@ -202,7 +209,7 @@ async fn list_providers(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<ProviderView>>, StatusCode> {
-    if !signed_in(&state, &headers) {
+    if !signed_in(&state, &headers).await {
         return Err(StatusCode::UNAUTHORIZED);
     }
     let providers = all_providers(&state.pool)
@@ -218,13 +225,13 @@ async fn create_provider(
     headers: HeaderMap,
     Json(body): Json<ProviderBody>,
 ) -> Result<(StatusCode, Json<Created>), StatusCode> {
-    if !signed_in(&state, &headers) {
+    if !signed_in(&state, &headers).await {
         return Err(StatusCode::UNAUTHORIZED);
     }
     let provider = body.into_new().map_err(|_| StatusCode::BAD_REQUEST)?;
     let id = insert_provider(&state.pool, &provider)
         .await
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok((StatusCode::CREATED, Json(Created { id })))
 }
 
@@ -234,7 +241,7 @@ async fn change_provider(
     Path(id): Path<Uuid>,
     Json(body): Json<ProviderChange>,
 ) -> StatusCode {
-    if !signed_in(&state, &headers) {
+    if !signed_in(&state, &headers).await {
         return StatusCode::UNAUTHORIZED;
     }
     if body
@@ -258,18 +265,29 @@ async fn change_provider(
     {
         Ok(true) => StatusCode::NO_CONTENT,
         Ok(false) => StatusCode::NOT_FOUND,
-        Err(_) => StatusCode::BAD_REQUEST,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
-fn signed_in(state: &AppState, headers: &HeaderMap) -> bool {
-    cookie(headers).is_some_and(|value| open_session(&state.session_key, &value).is_some())
+async fn signed_in(state: &AppState, headers: &HeaderMap) -> bool {
+    let Some(value) = cookie(headers) else {
+        return false;
+    };
+    let Some(session) = open_session(&state.session_key, &value) else {
+        return false;
+    };
+    match provider(&state.pool, session.provider_id).await {
+        Ok(Some(provider)) => provider.enabled,
+        _ => false,
+    }
 }
 
 fn cookie(headers: &HeaderMap) -> Option<String> {
     let header = headers.get(header::COOKIE)?.to_str().ok()?;
     for part in header.split(';') {
-        let (name, value) = part.trim().split_once('=')?;
+        let Some((name, value)) = part.trim().split_once('=') else {
+            continue;
+        };
         if name == SESSION_COOKIE {
             return Some(value.to_string());
         }
@@ -313,7 +331,8 @@ fn callback_url(public_url: &str) -> String {
     format!("{}/login/callback", public_url.trim_end_matches('/'))
 }
 
-fn login_page(providers: &[(Uuid, String)], error: Option<&str>) -> String {
+fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str) -> String {
+    let next = urlencoding::encode(next);
     let message = match error {
         Some("denied") => "<p class=\"error\">The provider did not sign you in.</p>",
         Some("unavailable") => "<p class=\"error\">The provider could not be reached.</p>",
@@ -326,7 +345,7 @@ fn login_page(providers: &[(Uuid, String)], error: Option<&str>) -> String {
             .iter()
             .map(|(id, name)| {
                 format!(
-                    "<a href=\"/login/start?provider={id}\">{name}</a>",
+                    "<a href=\"/login/start?provider={id}&next={next}\">{name}</a>",
                     name = escape(name)
                 )
             })
@@ -391,8 +410,25 @@ struct StartQuery {
 
 #[derive(Deserialize)]
 struct CallbackParams {
-    code: String,
-    state: String,
+    code: Option<String>,
+    state: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cookie;
+    use axum::http::HeaderMap;
+    use axum::http::header;
+
+    #[test]
+    fn cookie_skips_a_part_without_equals() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            "a; prism3d_session=abc".parse().expect("cookie"),
+        );
+        assert_eq!(cookie(&headers).as_deref(), Some("abc"));
+    }
 }
 
 #[derive(Deserialize)]

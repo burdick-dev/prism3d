@@ -292,6 +292,36 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .unwrap();
     assert_eq!(unsigned.status(), 401);
 
+    let errored = client
+        .get(format!("{public_url}/login?error=unavailable"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(errored.status(), 200);
+    assert!(
+        errored
+            .text()
+            .await
+            .unwrap()
+            .contains("could not be reached")
+    );
+
+    let cancelled = client
+        .get(format!("{public_url}/login/callback?error=access_denied"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cancelled.status(), 303);
+    assert_eq!(
+        cancelled
+            .headers()
+            .get("location")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "/login?error=denied"
+    );
+
     let login = client
         .get(format!("{public_url}/login"))
         .send()
@@ -366,7 +396,7 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
     let oauth_id = created["id"].as_str().unwrap();
 
     let page = client
-        .get(format!("{public_url}/login"))
+        .get(format!("{public_url}/login?next=/printers"))
         .send()
         .await
         .unwrap();
@@ -374,7 +404,27 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
     let html = page.text().await.unwrap();
     assert!(html.contains("Workshop"));
     assert!(html.contains("&lt;Forge&gt;"));
+    assert!(html.contains("next=%2Fprinters"));
     assert!(!html.contains(secret));
+
+    let disabled = client
+        .post(format!(
+            "{public_url}/api/identity-providers/{}",
+            provider_id(&db.pool).await
+        ))
+        .header("cookie", cookie)
+        .json(&serde_json::json!({"enabled": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(disabled.status(), 204);
+    let rejected = client
+        .get(format!("{public_url}/api/printers"))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), 401);
 
     let refused = client
         .post(format!("{public_url}/api/identity-providers"))
@@ -412,4 +462,46 @@ async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
         .await
         .unwrap();
     assert_eq!(done.status(), 303);
+
+    db.pool.close().await;
+    let down = client
+        .get(format!("{public_url}/login"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(down.status(), 500);
+}
+
+async fn provider_id(pool: &PgPool) -> uuid::Uuid {
+    sqlx::query_scalar("select id from identity_providers where protocol = 'oidc'")
+        .fetch_one(pool)
+        .await
+        .expect("oidc provider")
+}
+
+#[tokio::test]
+async fn bootstrap_inserts_one_provider_when_two_starts_overlap() {
+    let db = database().await;
+    let provider = NewProvider {
+        name: "Workshop".to_string(),
+        protocol: "oidc".to_string(),
+        issuer_url: Some("https://issuer.example".to_string()),
+        authorize_url: None,
+        token_url: None,
+        user_url: None,
+        scope: None,
+        response_mode: "query".to_string(),
+        client_id: "client".to_string(),
+        client_secret: "secret".to_string(),
+        enabled: true,
+    };
+    let first = prism3d::bootstrap_provider(&db.pool, &provider);
+    let second = prism3d::bootstrap_provider(&db.pool, &provider);
+    let (first, second) = tokio::join!(first, second);
+    assert!(first.unwrap() ^ second.unwrap());
+    let count: i64 = sqlx::query_scalar("select count(*) from identity_providers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
 }

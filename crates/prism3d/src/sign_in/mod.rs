@@ -6,6 +6,7 @@ mod provider;
 
 pub use cookie::session_cookie;
 pub use http::AppState;
+pub use http::load_workshop_index;
 pub use http::router;
 pub use preset::presets;
 pub use provider::NewProvider;

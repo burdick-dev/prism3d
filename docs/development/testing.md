@@ -29,6 +29,8 @@ cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
 
+`docker compose up` is the local walkthrough. It is not a substitute for `cargo test`, and `cargo test` does not use that database.
+
 A test must not talk to a live workshop.
 
 ## Trophy

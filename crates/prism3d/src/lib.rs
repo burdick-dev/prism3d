@@ -10,6 +10,7 @@ pub use printers::resume;
 pub use sign_in::AppState;
 pub use sign_in::NewProvider;
 pub use sign_in::bootstrap_provider;
+pub use sign_in::load_workshop_index;
 pub use sign_in::presets;
 pub use sign_in::public_origin;
 pub use sign_in::router;

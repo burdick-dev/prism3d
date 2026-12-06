@@ -6,7 +6,13 @@ The workspace members are `crates/prism3d` and `crates/filament`. The workshop s
 
 ## Workshop screen
 
-From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `bun run dev` proxies `/api`, `/login/start`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` and `/login` stay the plain pages, and `/settings` is only a placeholder.
+From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` and `/login` stay the plain pages, and `/settings` is only a placeholder.
+
+## Walkthrough
+
+`docker compose up --build` starts a disposable Postgres and one printer service at <http://127.0.0.1:8080>. Copy [`.env.example`](../../.env.example) to `.env` and set a provider before expecting sign-in to finish. The provider's callback is `http://127.0.0.1:8080/login/callback`. With no client id, the screen opens and says no provider is enabled.
+
+A Moonraker printer is reached from the container, not from the host's loopback. Use the printer's own address, or `host.docker.internal` when the printer is on this machine. `docker compose down -v` deletes the database. This sandbox is not the Postgres behind `cargo test`, and it does not run Helm, the filament service, object storage, or a collector.
 
 ## Authority
 

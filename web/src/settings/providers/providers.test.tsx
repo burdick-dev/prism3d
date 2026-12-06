@@ -80,13 +80,14 @@ describe("provider settings", () => {
     expect(cleared.draft.name).toBe("");
   });
 
-  test("the last enabled provider cannot be turned off", () => {
-    expect(turnOffLocked([provider()], provider().id)).toBe(true);
+  test("the last enabled provider stays on only while sign-in is required", () => {
+    expect(turnOffLocked(false, [provider()], provider().id)).toBe(false);
+    expect(turnOffLocked(true, [provider()], provider().id)).toBe(true);
     const two = [provider(), provider({ id: "github", name: "GitHub", enabled: false })];
-    expect(turnOffLocked(two, "workshop")).toBe(true);
-    expect(turnOffLocked(two, "github")).toBe(false);
+    expect(turnOffLocked(true, two, "workshop")).toBe(true);
+    expect(turnOffLocked(true, two, "github")).toBe(false);
     two[1].enabled = true;
-    expect(turnOffLocked(two, "workshop")).toBe(false);
+    expect(turnOffLocked(true, two, "workshop")).toBe(false);
   });
 
   test("a refused save stays on the form and a lost connection says to check the list", () => {
@@ -104,10 +105,18 @@ describe("provider settings", () => {
 describe("settings screen", () => {
   test("the provider row shows the name and not the saved client id", () => {
     const html = renderToStaticMarkup(
-      <ProviderList providers={[provider()]} notice={null} error={null} onAdd={() => {}} onToggle={() => {}} />,
+      <ProviderList
+        providers={[provider()]}
+        required
+        notice={null}
+        error={null}
+        onAdd={() => {}}
+        onRequire={() => {}}
+        onToggle={() => {}}
+      />,
     );
     expect(html).toContain("Workshop");
-    expect(html).toContain("The last provider stays on");
+    expect(html).toContain("Sign-in is required, so this stays on");
     expect(html).toContain("disabled");
     expect(html).not.toContain("client-id-should-not-show");
     expect(html).not.toContain("client_secret");
@@ -117,12 +126,15 @@ describe("settings screen", () => {
     const html = renderToStaticMarkup(
       <ProviderList
         providers={[provider(), provider({ id: "github", name: "GitHub", protocol: "oauth2", client_id: "other-client" })]}
+        required
         notice={null}
         error={null}
         onAdd={() => {}}
+        onRequire={() => {}}
         onToggle={() => {}}
       />,
     );
+    expect(html).toContain("Require sign-in");
     expect(html).not.toContain("disabled");
     expect(html).not.toContain("stays on");
     expect(html).not.toContain("other-client");

@@ -87,4 +87,4 @@ These sentences are struck:
 
 ~~Review rejects a second frontend deployment, a JavaScript module-federation host, or a runtime plugin loader as part of the day-one app.~~
 
-The Cargo workspace, the filament library crate, and the one connection owner stay. The screen is no longer a WASM page, and a later frontend may be a separate build. [ADR 0008](0008-frontend-composition.md) records how those frontends are composed. A runtime plugin loader is still rejected. A second filament site on day one is still rejected. Module federation is not how the workshop or filament screens are composed. The slicer remote is the exception, and it is recorded in ADR 0008.
+The Cargo workspace and the one connection owner stay. Printer protocols remain library crates in the printer service. The filament service owns the spool. [ADR 0008](0008-frontend-composition.md) records the frontends, and [ADR 0010](0010-running-services.md) records the processes. A runtime plugin loader is still rejected. The filament app is not a second origin. Module federation loads the filament app, the slicer, and CAD into the shell.

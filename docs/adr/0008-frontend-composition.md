@@ -1,4 +1,4 @@
-# Compose the workshop UI by route, and use WASM for compute
+# Offer the workshop as frontends on one origin
 
 - Status: proposed
 - Deciders: coffeehorn
@@ -10,42 +10,42 @@ Which parts of the workshop should be web frontends, and which parts should be W
 
 ## Decision Drivers
 
-- The workshop screen, filament, and a later slicer change at different times.
-- One sign-in and one spool must still cover every screen.
-- The slicer engine is a heavy computation. The printer page is not.
-- Day one is one screen: connect a printer and watch its job.
+- The phone opens the filament app directly. The desk opens it from the workshop shell.
+- The slicer and a browser CAD kernel are heavy computations. The printer page is not.
+- Settings is a primary screen, not a panel inside the printer page.
+- One sign-in covers every frontend.
 
 ## Considered Options
 
 - One Rust screen compiled to WASM
 - Every screen loaded by module federation
-- Route-mounted workshop and filament screens, with the slicer as a module-federation remote
+- A shell by route, with filament, the slicer, and CAD as module-federation remotes
 - Each area as its own site and its own sign-in
 
 ## Decision Outcome
 
-Chosen option: "Route-mounted workshop and filament screens, with the slicer as a module-federation remote", because the ordinary screens share a shell and the slicer is the one surface large enough to ship on its own.
+Chosen option: "A shell by route, with filament, the slicer, and CAD as module-federation remotes", because the phone can open filament directly and the shell can still include it.
 
-A shell on one origin owns the OIDC session and the routes. The workshop screen, and later filament, are frontends mounted by route. The slicer is a module-federation remote loaded by that shell. A frontend calls the Rust API. It does not hold a printer connection, a database, or its own sign-in.
+The shell at `/` owns the session and the workshop screen: connect a printer and watch its job. Settings is `/settings`. The filament app is its own build at `/filament`. The phone opens that address. The shell also loads it by module federation. The slicer and CAD are module-federation remotes, loaded when their routes open.
 
-The frontends are served with the one Prism3D deployment. A later frontend may be built and versioned on its own, and still be mounted on this origin. It does not become a second service.
+A frontend calls the API of the service that owns the data. It does not hold a printer connection, a database, or its own sign-in. The workshop shell is not itself a federation remote.
 
-WebAssembly is the slicer engine, loaded in a worker inside the slicer remote. It is not the page, and it is not a second remote.
+WebAssembly is the slicer engine and the CAD kernel, each loaded in a worker. It is not the page, and it is not a second remote.
 
-The slicer does not share printer state with the shell. When a slice is finished, it hands the file to the service. [ADR 0009](0009-sliced-file-event.md) records that handoff.
+The frontends are served on this one origin by the ingress. They are not separate sites. [ADR 0010](0010-running-services.md) records which processes back them.
 
 The UI framework is chosen against the workshop screen. This decision does not name one.
 
 ### Consequences
 
-- Good, because a filament screen can ship without recompiling the printer screen, and without a second copy of the spool.
-- Good, because the slicer bundle can change without rebuilding the workshop screen.
-- Bad, because the frontends do not share Rust types with the server.
-- Bad, because the shell and the slicer remote share a federation contract, and day one still draws that shell around a single screen.
+- Good, because the filament app can ship, and be opened on a phone, without recompiling the printer screen.
+- Good, because the slicer and CAD bundles can change without rebuilding the workshop screen.
+- Bad, because the frontends do not share Rust types with the services.
+- Bad, because the shell and the remotes share a federation contract.
 
 ### Confirmation
 
-Review rejects a workshop page compiled to WASM, module federation for the workshop or filament screens, an iframe composition, a second sign-in, or a frontend that opens its own printer connection. The slicer remote is the exception to the federation rejection.
+Review rejects a workshop page compiled to WASM, an iframe composition, a second origin, a second sign-in, or a frontend that opens its own printer connection. Review also rejects making the workshop shell a federation remote. The filament app, the slicer, and CAD are the remotes.
 
 ## Pros and Cons of the Options
 
@@ -57,12 +57,12 @@ Review rejects a workshop page compiled to WASM, module federation for the works
 ### Every screen loaded by module federation
 
 - Good, because any screen could ship without rebuilding the shell.
-- Bad, because the workshop and filament screens would take on a bundler contract they do not need.
+- Bad, because the workshop shell would take on a bundler contract it does not need.
 
-### Route-mounted workshop and filament screens, with the slicer as a module-federation remote
+### A shell by route, with filament, the slicer, and CAD as module-federation remotes
 
-- Good, because the ordinary screens stay routes, and the slicer can still ship as its own bundle.
-- Bad, because a shared visual change touches more than one build once a second frontend exists.
+- Good, because the phone opens filament directly, and the shell still includes it at a desk.
+- Bad, because a shared visual change touches more than one build.
 
 ### Each area as its own site and its own sign-in
 
@@ -71,7 +71,7 @@ Review rejects a workshop page compiled to WASM, module federation for the works
 
 ## More Information
 
-This amends the screen clauses of [ADR 0001](0001-runtime-baseline.md) and [ADR 0003](0003-compile-time-crates.md). The server remains one Rust process. Filament remains a library crate in that process. A frontend route does not give filament its own database or its own site on day one.
+This amends the screen clauses of [ADR 0001](0001-runtime-baseline.md) and [ADR 0003](0003-compile-time-crates.md). The filament service owns the spool. The filament app does not. [ADR 0009](0009-sliced-file-event.md) records the slicer handoff. [ADR 0011](0011-settings.md) records the settings screen.
 
 ## Amendments
 

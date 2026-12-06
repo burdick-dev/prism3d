@@ -90,4 +90,4 @@ The phrase "a WASM screen" is struck from the chosen option.
 
 ~~a WASM screen~~
 
-The service is still the one Rust process. The workshop UI is a web frontend, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.
+The printer service is the only owner of printer connections. The workshop is more than one process. [ADR 0010](0010-running-services.md) records them. The UI is web frontends, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.

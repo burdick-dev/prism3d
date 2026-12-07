@@ -291,4 +291,31 @@ mod tests {
         assert_eq!(quiet.total_layers, None);
         assert_eq!(plate("Benchy.gcode.3mf"), None);
     }
+
+    #[test]
+    fn an_h2c_lists_its_rack_then_its_left_and_right_hotends() {
+        let device = json!({"nozzle": {"tar_id": 1, "info": [
+            {"id": 0, "diameter": 0.4}, {"id": 17, "diameter": 0.4}, {"id": 1, "diameter": 0.6}, {"id": 16, "diameter": 0.2}
+        ]}});
+        let order: Vec<_> = nozzles(&device)
+            .into_iter()
+            .map(|n| (n.label, n.active))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("1".to_string(), false),
+                ("2".to_string(), false),
+                ("Left".to_string(), true),
+                ("Right".to_string(), false)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_wifi_signal_sent_as_a_number_is_read_too() {
+        assert_eq!(wifi(&json!(-61)), Some(-61));
+        assert_eq!(wifi(&json!(-90)), None);
+        assert_eq!(wifi(&json!("strong")), None);
+    }
 }

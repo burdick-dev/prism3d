@@ -151,4 +151,22 @@ mod tests {
             (Some(219.5), Some(55.0), Some(31.0))
         );
     }
+
+    #[test]
+    fn an_h3c_reads_its_one_extruder_from_device_and_not_the_stale_top_level_nozzle() {
+        let print = json!({
+            "nozzle_temper": 140.0,
+            "device": {"extruder": {"info": [{"id": 0, "temp": 220 * 65536 + 219}]}}
+        });
+        let read = heaters(&print);
+        assert_eq!(read.toolheads.len(), 1);
+        let only = &read.toolheads[0];
+        assert_eq!(
+            (only.label.as_str(), only.target, only.active),
+            ("T1", Some(220.0), false)
+        );
+        assert_eq!(read.nozzle, Some(219.0));
+        let empty = json!({"nozzle_temper": 30.0, "device": {"extruder": {"info": []}}});
+        assert_eq!(heaters(&empty).nozzle, Some(30.0));
+    }
 }

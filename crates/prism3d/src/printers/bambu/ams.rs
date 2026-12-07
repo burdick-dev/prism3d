@@ -202,4 +202,15 @@ mod tests {
         );
         assert_eq!(filament(&json!({"vt_tray": {"tray_type": ""}})).1, None);
     }
+
+    #[test]
+    fn an_ams_lite_is_named_by_its_info_and_an_ams_3h_by_its_id() {
+        let print = json!({"ams": {"ams": [{"id": "0", "info": "2002", "tray": []}, {"id": "32", "tray": []}]}});
+        let names: Vec<_> = filament(&print)
+            .0
+            .into_iter()
+            .map(|unit| unit.name)
+            .collect();
+        assert_eq!(names, ["AMS lite", "AMS 3H"]);
+    }
 }

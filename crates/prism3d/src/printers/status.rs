@@ -24,6 +24,8 @@ pub struct Readings {
     pub toolheads: Vec<Toolhead>,
     /// `None` when the printer does not report what is loaded.
     pub slots: Option<Vec<Slot>>,
+    /// Whether the chamber light is on. `None` when the printer has no light it reports.
+    pub light: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

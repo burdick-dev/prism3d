@@ -17,6 +17,9 @@ function allowed(request: Request): boolean {
   return request.headers.get("x-api-key") === printerToken;
 }
 
+/** One shared fake printer: a print in progress, and a chamber light that starts off. */
+const printer = { job: "printing", light: false };
+
 const server = createServer(
   http.get("/health", () => HttpResponse.text("ok")),
   http.get("/.well-known/openid-configuration", () =>
@@ -57,6 +60,20 @@ const server = createServer(
       .sign(privateKey);
     return HttpResponse.json({ id_token: idToken, access_token: "access" });
   }),
+  http.post("/printer/print/:action", ({ request, params }) => {
+    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
+    const next: Record<string, string> = { pause: "paused", resume: "printing", cancel: "cancelled" };
+    const job = next[String(params.action)];
+    if (!job) return new HttpResponse(null, { status: 404 });
+    printer.job = job;
+    return HttpResponse.json({ result: "ok" });
+  }),
+  http.post("/printer/gcode/script", ({ request }) => {
+    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
+    const script = new URL(request.url).searchParams.get("script") ?? "";
+    printer.light = script.includes("WHITE=1");
+    return HttpResponse.json({ result: "ok" });
+  }),
   http.get("/server/info", () =>
     HttpResponse.json({
       result: { klippy_state: "ready", components: ["database", "authorization"] },
@@ -77,6 +94,7 @@ const server = createServer(
           "extruder3",
           "temperature_sensor cavity",
           "print_task_config",
+          "led cavity_led",
         ],
       },
     });
@@ -95,6 +113,7 @@ const server = createServer(
             toolhead: { extruder: "extruder2" },
             heater_bed: { temperature: 24 },
             "temperature_sensor cavity": { temperature: 23 },
+            "led cavity_led": { color_data: [[0, 0, 0, printer.light ? 1 : 0]] },
             print_task_config: {
               filament_exist: [true, false, false, false],
               filament_type: ["PLA", "NONE", "NONE", "NONE"],
@@ -107,8 +126,8 @@ const server = createServer(
     return HttpResponse.json({
       result: {
         status: {
-          print_stats: { state: "standby" },
-          virtual_sdcard: { progress: 0 },
+          print_stats: { state: printer.job, filename: "bracket.gcode", print_duration: 600 },
+          virtual_sdcard: { progress: 0.4 },
         },
       },
     });

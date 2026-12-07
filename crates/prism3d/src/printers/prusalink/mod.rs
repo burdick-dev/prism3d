@@ -52,9 +52,12 @@ pub async fn probe(http: &reqwest::Client, target: Target<'_>) -> Result<(), Pro
 
 pub async fn status(http: &reqwest::Client, target: Target<'_>) -> Result<PrinterStatus, ()> {
     let status = get_json(http, target, "/api/v1/status").await?.ok_or(())?;
+    // The name is a nicety. A failed lookup must not hide the status that did arrive.
     let job_name = match status.get("job") {
         Some(_) => get_json(http, target, "/api/v1/job")
-            .await?
+            .await
+            .ok()
+            .flatten()
             .and_then(|job| readings::job_name(&job)),
         None => None,
     };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fakeApi } from "../../../test/fake-api";
+import { fakeApi } from "../../../__tests__/fake-api";
 import { controlOutcome, formJson, notices, removedOutcome, savedOutcome, send } from "../requests";
 
 describe("what a refused write means", () => {

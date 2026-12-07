@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
-import { App } from "./App";
-import { fakeApi } from "./test/fake-api";
+import { App } from "../App";
+import { fakeApi } from "./fake-api";
 
 describe("the app", () => {
   test("shows the workshop at / with Printers marked as the current page", async () => {

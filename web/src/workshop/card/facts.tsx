@@ -1,4 +1,4 @@
-import "./card.css";
+import "./detail.css";
 import { type Details, type Fact, facts } from "../data/details";
 
 const icons: Record<Fact["kind"], string> = {

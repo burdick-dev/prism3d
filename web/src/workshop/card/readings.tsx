@@ -1,3 +1,4 @@
+import "./detail.css";
 import { type Details, nozzleSize } from "../data/details";
 import { CardSection } from "./section";
 

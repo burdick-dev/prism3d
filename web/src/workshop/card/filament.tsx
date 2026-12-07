@@ -1,3 +1,4 @@
+import "./detail.css";
 import type { Unit } from "../data/details";
 import { type Slot, slotLabel } from "../data/printers";
 import { CardSection } from "./section";

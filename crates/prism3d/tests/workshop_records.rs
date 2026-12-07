@@ -1,55 +1,14 @@
 use rust_decimal::Decimal;
-use sqlx::PgPool;
-use testcontainers::{
-    ContainerAsync, GenericImage, ImageExt,
-    core::{IntoContainerPort, WaitFor},
-    runners::AsyncRunner,
-};
 use uuid::Uuid;
 
-struct Database {
-    _container: ContainerAsync<GenericImage>,
-    pool: PgPool,
-}
+mod common;
 
-async fn database() -> Database {
-    let container = GenericImage::new("postgres", "17-alpine")
-        .with_exposed_port(5432.tcp())
-        .with_wait_for(WaitFor::message_on_stderr(
-            "database system is ready to accept connections",
-        ))
-        .with_env_var("POSTGRES_USER", "postgres")
-        .with_env_var("POSTGRES_PASSWORD", "postgres")
-        .with_env_var("POSTGRES_DB", "postgres")
-        .start()
-        .await
-        .expect("start disposable postgres");
-    let port = container
-        .get_host_port_ipv4(5432)
-        .await
-        .expect("postgres port");
-    let url = format!("postgres://postgres:postgres@127.0.0.1:{port}/postgres");
-    let pool = connect_when_ready(&url).await;
-    prism3d::migrate(&pool).await.expect("migrate");
-    prism3d::migrate(&pool).await.expect("migrate again");
-    Database {
-        _container: container,
-        pool,
-    }
-}
+use common::database;
 
-async fn connect_when_ready(url: &str) -> PgPool {
-    let mut last_error = None;
-    for _ in 0..20 {
-        match PgPool::connect(url).await {
-            Ok(pool) => return pool,
-            Err(error) => {
-                last_error = Some(error);
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            }
-        }
-    }
-    panic!("postgres did not accept connections: {last_error:?}");
+#[tokio::test]
+async fn migrations_apply_once_and_a_restart_applies_nothing() {
+    let db = database().await;
+    prism3d::migrate(&db.pool).await.expect("migrate again");
 }
 
 #[tokio::test]

@@ -1,8 +1,10 @@
 # Development
 
-[`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main` and open a pull request. `main` requires that pull request and a passing `scripts` check. It rejects a direct push, a force-push, and deletion. A second approving review is not required.
+[`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main` and open a pull request. `main` requires that pull request and passing `scripts`, `rust`, `web`, and `lint` checks. It rejects a direct push, a force-push, and deletion. A second approving review is not required.
 
-The workspace members are `crates/prism3d` and `crates/filament`. The workshop screen is the React app in `web/`. A printer-protocol crate waits for its own issue. The checks are in [testing](testing.md).
+The workspace members are `crates/prism3d` and `crates/filament`. The workshop screen is the React app in `web/`. A printer-protocol crate waits for its own issue. The checks are in [testing](testing.md), and the layout rules and size limits are in [code structure](code-structure.md).
+
+From the repository root, `bun install` once, then `bun run check` lints and checks formatting for the web app and behavioral tests, and `bun run fix` applies the safe fixes. `scripts/size-budget.sh` checks file sizes.
 
 ## Workshop screen
 

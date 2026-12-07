@@ -1,7 +1,8 @@
 import "./temperature-setter.css";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Presets } from "../data/presets";
 import type { Outcome } from "../data/requests";
+import { usePlacement } from "./placement";
 
 /**
  * Sets one heater's temperature (Figma frame 22): Off, the presets, or a custom whole number of
@@ -30,6 +31,7 @@ export function TemperatureSetter({
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const panel = useRef<HTMLElement>(null);
+  const { shift, flipped } = usePlacement(true, panel, "below");
   const field = useId();
   /** What had focus when the setter opened: the heater's tile, which gets it back. */
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
@@ -81,7 +83,13 @@ export function TemperatureSetter({
   }
 
   return (
-    <section ref={panel} role="dialog" aria-label={title} className="setter">
+    <section
+      ref={panel}
+      role="dialog"
+      aria-label={title}
+      className={flipped ? "setter above" : "setter"}
+      style={{ "--shift": `${shift}px` } as CSSProperties}
+    >
       <header>
         <h4>{title}</h4>
         <span>

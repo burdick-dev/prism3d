@@ -16,11 +16,12 @@ use crate::printers::status::NozzleInfo;
 /// The first rack position's id.
 const RACK: u64 = 16;
 
+/// A text field, with the placeholders printers send for nothing ("N/A", "-") as none.
 fn text<'a>(entry: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
         .find_map(|key| entry.get(*key).and_then(Value::as_str))
         .map(str::trim)
-        .filter(|text| !text.is_empty())
+        .filter(|text| !text.is_empty() && *text != "-" && !text.eq_ignore_ascii_case("n/a"))
 }
 
 /// One `device.nozzle.info` entry.
@@ -106,14 +107,22 @@ fn carried(device: &Value, extruder: u64) -> u64 {
     }
 }
 
-/// The rack nozzle on the rack's extruder: `tar_id` when it names a rack position, else the rack
-/// entry that says it is mounted, as when `tar_id` names a hotend after a switch.
+/// The rack nozzle on the rack's extruder: `tar_id` when it names a listed rack position, else
+/// the one rack entry that says it is mounted, as when `tar_id` names a hotend after a switch.
+/// The H2C reports a `tar_id` of no nozzle when none is fitted, and the H3C reports several
+/// entries with `stat: 1`, so neither alone is trusted.
 fn fitted(device: &Value) -> Option<u64> {
-    current(device).filter(|id| *id >= RACK).or_else(|| {
-        entries(device)
-            .find(|(id, entry)| *id >= RACK && entry.get("stat").and_then(bits) == Some(1))
-            .map(|(id, _)| id)
-    })
+    let listed = |wanted: u64| entries(device).any(|(id, _)| id == wanted);
+    current(device)
+        .filter(|id| *id >= RACK && listed(*id))
+        .or_else(|| {
+            let mut mounted = entries(device)
+                .filter(|(id, entry)| *id >= RACK && entry.get("stat").and_then(bits) == Some(1));
+            match (mounted.next(), mounted.next()) {
+                (Some((id, _)), None) => Some(id),
+                _ => None,
+            }
+        })
 }
 
 /// The extruder printing: bit 8 of `device.extruder.state` on a printer with two, the only one
@@ -342,5 +351,29 @@ mod tests {
         assert_eq!(status("2").as_deref(), Some("in_use"));
         assert_eq!(status("3").as_deref(), Some("docked"));
         assert_eq!(on_extruder(&device, 0).unwrap().diameter, Some(0.8));
+    }
+
+    #[test]
+    fn a_tar_id_naming_no_listed_nozzle_leaves_the_rack_extruder_on_its_hotend() {
+        let device = json!({"extruder": {"state": 0, "info": [{"id": 0}, {"id": 1}]}, "nozzle": {"tar_id": 255, "info": [
+            {"id": 0, "type": "HS01", "diameter": 0.4, "sn": "N/A"}, {"id": 1, "type": "HS05", "diameter": 0.4},
+            {"id": 16, "diameter": 0.4, "stat": 0}, {"id": 17, "diameter": 0.4, "stat": 0}
+        ]}});
+        let right = on_extruder(&device, 0).unwrap();
+        assert_eq!(
+            (right.material.as_deref(), right.serial),
+            (Some("Hardened steel"), None)
+        );
+        assert_eq!(in_use(&device), ["Right in_use"]);
+    }
+
+    #[test]
+    fn several_rack_nozzles_saying_stat_one_are_not_taken_as_the_fitted_one() {
+        let device = json!({"extruder": {"info": [{"id": 0}]}, "nozzle": {"info": [
+            {"id": 16, "diameter": 0.4, "stat": 0}, {"id": 17, "diameter": 0.4, "stat": 1},
+            {"id": 18, "diameter": 0.4, "stat": 0}, {"id": 19, "diameter": 0.4, "stat": 1}
+        ]}});
+        assert_eq!(on_extruder(&device, 0), None);
+        assert!(in_use(&device).is_empty());
     }
 }

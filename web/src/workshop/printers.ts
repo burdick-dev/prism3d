@@ -42,6 +42,8 @@ export type Printer = {
   /** `null` when the printer has no light Prism3D can switch. */
   light_on: boolean | null;
   has_token: boolean;
+  /** A Bambu printer's serial number. */
+  serial?: string | null;
 };
 
 export type Reach = "offline" | "printing" | "paused" | "finished" | "failed" | "idle";

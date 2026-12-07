@@ -10,7 +10,23 @@ export type PrinterType = {
   description: string;
   namePlaceholder: string;
   address: { placeholder: string; hint: string };
-  key: { label: string; required: boolean; hint: string };
+  key: {
+    label: string;
+    required: boolean;
+    hint: string;
+    placeholder?: string;
+    /** What the edit form says when one is saved; `savedKey` unless the type names it otherwise. */
+    saved?: { placeholder: string; hint: string };
+  };
+  /** What the edit form says a changed connection means; "address or API key" when left out. */
+  tested?: string;
+  /** Bambu printers are named by their serial number on the printer's broker. */
+  serial?: { label: string; placeholder: string; hint: string };
+};
+
+export const savedKey = {
+  placeholder: "A key is saved",
+  hint: "Leave empty to keep the saved key, or enter a new one.",
 };
 
 export const printerTypes: PrinterType[] = [
@@ -29,6 +45,29 @@ export const printerTypes: PrinterType[] = [
     namePlaceholder: "e.g. Core One L",
     address: { placeholder: "core-one.local", hint: "The printer's PrusaLink address." },
     key: { label: "API key", required: true, hint: "The PrusaLink API key shown in the printer's network settings." },
+  },
+  {
+    protocol: "bambu",
+    name: "Bambu Lab",
+    description: "X1, P, A, H2, and H3 series · LAN Only with Developer Mode",
+    namePlaceholder: "e.g. X1C",
+    address: { placeholder: "192.168.1.60", hint: "The printer's address on your network." },
+    serial: {
+      label: "Serial number",
+      placeholder: "01P00A000000000",
+      hint: "On the printer's screen under Settings › Device.",
+    },
+    key: {
+      label: "LAN access code",
+      required: true,
+      placeholder: "From the printer's network settings",
+      hint: "The printer must be in LAN Only mode with Developer Mode on.",
+      saved: {
+        placeholder: "An access code is saved",
+        hint: "Leave empty to keep the saved code, or enter a new one.",
+      },
+    },
+    tested: "address, serial, or access code",
   },
 ];
 

@@ -264,6 +264,8 @@ struct PrinterView {
     slots: Option<Vec<Slot>>,
     light_on: Option<bool>,
     has_token: bool,
+    /// A Bambu printer's serial number. It is printed on the printer, so it is not a secret.
+    serial: Option<String>,
 }
 
 impl From<store::Printer> for PrinterView {
@@ -286,6 +288,7 @@ impl From<store::Printer> for PrinterView {
             slots: printer.slots.map(|json| json.0),
             light_on: printer.light_on,
             has_token: printer.has_token,
+            serial: printer.serial,
         }
     }
 }

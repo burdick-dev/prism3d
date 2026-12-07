@@ -32,6 +32,7 @@ export function printer(overrides: Partial<Printer> = {}): Printer {
     chamber_temp: null,
     print_duration: null,
     slots: null,
+    light_on: null,
     has_token: false,
     ...overrides,
   };

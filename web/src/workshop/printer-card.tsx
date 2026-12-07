@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { Button } from "../ui";
+import { CardControls } from "./card-controls";
 import { CardMenu } from "./card-menu";
 import { Machine } from "./machine";
 import {
+  type Control,
   enclosureReadings,
   formatLeft,
   jobTitle,
@@ -17,15 +18,16 @@ import {
   toolheadReadings,
 } from "./printers";
 
-export function PrinterCard({
-  printer,
-  onEdit,
-  onRemove,
-}: {
-  printer: Printer;
-  onEdit?: () => void;
-  onRemove?: () => void;
-}) {
+export type CardActions = {
+  onEdit: () => void;
+  onRemove: () => void;
+  onControl: (control: Control) => void;
+  onStop: () => void;
+  busy: boolean;
+};
+
+/** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
+export function PrinterCard({ printer, actions }: { printer: Printer; actions?: CardActions }) {
   const state = reach(printer);
   return (
     <article className={`card ${state}`}>
@@ -41,7 +43,7 @@ export function PrinterCard({
             {state === "offline" ? "Not reachable" : "Reachable"}
           </p>
         </div>
-        {onEdit && onRemove ? <CardMenu name={printer.name} onEdit={onEdit} onRemove={onRemove} /> : null}
+        {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
       </header>
       <CardSection title="Job">
         <p className={`state ${state}`}>{reachLabel(state)}</p>
@@ -50,14 +52,9 @@ export function PrinterCard({
       </CardSection>
       {state === "offline" ? null : <Temperatures printer={printer} />}
       {state === "offline" || !printer.slots ? null : <Loaded slots={printer.slots} />}
-      <div className="actions">
-        <Button type="button" variant="secondary" disabled>
-          Pause
-        </Button>
-        <Button type="button" variant="secondary" disabled>
-          Stop
-        </Button>
-      </div>
+      {actions ? (
+        <CardControls printer={printer} busy={actions.busy} onControl={actions.onControl} onStop={actions.onStop} />
+      ) : null}
     </article>
   );
 }

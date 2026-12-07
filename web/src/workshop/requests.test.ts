@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fakeApi } from "../test/fake-api";
-import { formJson, notices, removedOutcome, savedOutcome, send } from "./requests";
+import { controlOutcome, formJson, notices, removedOutcome, savedOutcome, send } from "./requests";
 
 describe("what a refused write means", () => {
   test("a refused save says why and keeps the form open", () => {
@@ -21,6 +21,18 @@ describe("what a refused write means", () => {
     expect(removedOutcome(409, "history", "U1")).toEqual({ ok: false, notice: notices.history("U1") });
     expect(removedOutcome(401, undefined, "U1")).toEqual({ ok: false, notice: notices.signedOut });
     expect(removedOutcome(500, undefined, "U1")).toEqual({ ok: false, notice: notices.failed });
+  });
+});
+
+describe("what a refused control means", () => {
+  test("each refusal names the printer and says what happened", () => {
+    expect(controlOutcome(204, undefined, "U1")).toEqual({ ok: true });
+    expect(controlOutcome(409, "refused", "U1")).toEqual({ ok: false, notice: notices.controlRefused("U1") });
+    expect(controlOutcome(409, "unsupported", "U1")).toEqual({ ok: false, notice: notices.noLight("U1") });
+    expect(controlOutcome(503, "unreachable", "U1")).toEqual({ ok: false, notice: notices.noAnswer("U1") });
+    expect(controlOutcome(404, undefined, "U1")).toMatchObject({ ok: false, gone: true });
+    expect(controlOutcome(401, undefined, "U1")).toEqual({ ok: false, notice: notices.signedOut });
+    expect(controlOutcome(500, undefined, "U1")).toEqual({ ok: false, notice: notices.failed });
   });
 });
 

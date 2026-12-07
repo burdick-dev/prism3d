@@ -1,3 +1,4 @@
+import "./card.css";
 import { noDetails, plateAndLayer } from "../data/details";
 import {
   type Control,

@@ -18,7 +18,10 @@ function sourceFiles(directory: string): string[] {
     const isSource = /\.(ts|tsx)$/.test(name);
     // main.tsx only mounts the app; the Playwright scenarios run it.
     const isTestSupport =
-      /\.test\.(ts|tsx)$/.test(name) || name === "fixtures.ts" || name === "main.tsx" || path.includes("/src/test/");
+      /\.test\.(ts|tsx)$/.test(name) ||
+      name === "main.tsx" ||
+      path.includes("/src/test/") ||
+      path.includes("/__tests__/");
     return isSource && !isTestSupport ? [path] : [];
   });
 }

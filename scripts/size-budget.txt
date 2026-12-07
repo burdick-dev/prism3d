@@ -1,4 +1,4 @@
 # Files allowed over the size limit, with the most lines each may have.
 # An entry may only go down. Remove it once the file is back under the limit.
 # Limits: Rust source 400 lines; web TypeScript 250; web CSS 300. Tests are exempt.
-web/src/styles.css 641
+web/src/styles.css 447

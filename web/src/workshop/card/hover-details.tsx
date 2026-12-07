@@ -1,19 +1,9 @@
 import "./hover-details.css";
-import {
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { usePlacement } from "./placement";
 
 /** Milliseconds the details wait after the pointer leaves the trigger and the details. */
 const closeDelay = 150;
-/** Pixels the details keep from the edge of the window. */
-const edge = 8;
 
 /**
  * A button that shows details above it when hovered over, focused, or pressed: a filament slot,
@@ -55,7 +45,7 @@ export function HoverDetails({
     }, closeDelay);
   };
   const popover = useRef<HTMLDivElement>(null);
-  const { shift, below } = usePlacement(open, popover);
+  const { shift, flipped: below, room } = usePlacement(open, popover, "above");
   const inside = (target: EventTarget | null) => target instanceof Node && !!wrap.current?.contains(target);
   useEffect(() => {
     if (!open) return;
@@ -113,7 +103,7 @@ export function HoverDetails({
         <div
           ref={popover}
           className={below ? "hover-popover below" : "hover-popover"}
-          style={{ "--shift": `${shift}px` } as CSSProperties}
+          style={{ "--shift": `${shift}px`, "--room": room === undefined ? undefined : `${room}px` } as CSSProperties}
         >
           {details(id)}
         </div>
@@ -126,18 +116,3 @@ export function HoverDetails({
 }
 
 /** How far open details move sideways to stay inside the window, measured once they render. */
-/**
- * Where open details sit: shifted sideways to stay inside the window, and below their button
- * when there is no room above. Measured once they render.
- */
-function usePlacement(open: boolean, popover: RefObject<HTMLDivElement | null>) {
-  const [placement, setPlacement] = useState({ shift: 0, below: false });
-  useLayoutEffect(() => {
-    if (!open || !popover.current) return setPlacement({ shift: 0, below: false });
-    const box = popover.current.getBoundingClientRect();
-    const room = window.innerWidth - edge;
-    const shift = box.left < edge ? edge - box.left : box.right > room ? room - box.right : 0;
-    setPlacement({ shift, below: box.top < edge });
-  }, [open, popover]);
-  return placement;
-}

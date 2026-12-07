@@ -103,3 +103,51 @@ test("a person pauses, resumes, lights, and stops a print", async ({ page }) => 
   await expect(card.getByText("Failed")).toBeVisible();
   await expect(card.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });
+
+test("a heater's setter opens beside its tile and stays inside the window", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Add printer" }).first().click();
+  await page.getByRole("combobox", { name: "Model" }).click();
+  await page.getByRole("option", { name: /Snapmaker U1/ }).click();
+  await page.getByLabel("Printer name").fill("Idle");
+  await page.getByLabel("Address").fill("127.0.0.1:9090");
+  await page.getByLabel("API key").fill("idle-token");
+  await page.getByRole("button", { name: "Connect" }).click();
+  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Idle", exact: true }) });
+  const tile = card.getByRole("button", { name: /^T1/ });
+  const setter = page.getByRole("dialog", { name: "Set T1 temperature" });
+  const box = async (element: typeof tile) => {
+    const found = await element.boundingBox();
+    if (!found) throw new Error("not on screen");
+    return found;
+  };
+
+  // A window tall enough to leave room under the tile.
+  const size = page.viewportSize();
+  if (!size) throw new Error("no viewport");
+  await page.setViewportSize({ width: size.width, height: 2000 });
+  await tile.click();
+  const below = await box(setter);
+  const under = await box(tile);
+  expect(below.y).toBeGreaterThanOrEqual(under.y + under.height);
+  // Its refusal reads as a note, not as another temperature tile.
+  await setter.getByLabel("Custom temperature in degrees").fill("999");
+  await setter.getByRole("button", { name: "Set" }).click();
+  await expect(setter.getByRole("alert")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.keyboard.press("Escape");
+  await expect(setter).toHaveCount(0);
+
+  // With no room under the tile, it opens over it, and its top stays in the window.
+  await page.setViewportSize({ width: size.width, height: Math.ceil(under.y + under.height + 24) });
+  const tileNow = await box(tile);
+  await tile.click();
+  const above = await box(setter);
+  expect(above.y + above.height).toBeLessThanOrEqual(tileNow.y);
+  expect(above.y).toBeGreaterThanOrEqual(0);
+
+  // Given room under the tile again, it moves back there.
+  await page.setViewportSize({ width: size.width, height: 2000 });
+  await expect(async () => {
+    expect((await box(setter)).y).toBeGreaterThanOrEqual((await box(tile)).y);
+  }).toPass();
+});

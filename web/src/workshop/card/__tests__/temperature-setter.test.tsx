@@ -192,3 +192,14 @@ test("switching to another heater with the keyboard starts its setter afresh", a
   const left = within(setter("Set left nozzle temperature") as HTMLElement);
   expect(left.queryByRole("alert")).toBeNull();
 });
+
+test("opens for the tile that was pressed, and for the next one pressed with the keyboard", async () => {
+  const user = userEvent.setup();
+  card(h2c());
+  await user.click(screen.getByRole("button", { name: /^Left/ }));
+  expect(screen.getByRole("dialog", { name: "Set left nozzle temperature" })).toBeTruthy();
+  act(() => screen.getByRole("button", { name: /^Bed/ }).focus());
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("dialog", { name: "Set bed temperature" })).toBeTruthy();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+});

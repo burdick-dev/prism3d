@@ -50,7 +50,9 @@ export function TemperatureSetter({
     opener?.focus();
   };
   useEffect(() => {
-    panel.current?.querySelector("button")?.focus();
+    // Without scrolling: this can run before the setter is placed, while it may still hang past
+    // the window, and scrolling to it then would move its tile out from under it. Placed, it fits.
+    panel.current?.querySelector("button")?.focus({ preventScroll: true });
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") done.current();
     };

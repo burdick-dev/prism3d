@@ -11,9 +11,12 @@ export function ModelPicker({
   models,
   initial,
   defaultOpen = false,
+  onChange,
 }: {
   models: PrinterModel[];
   initial?: string;
+  /** Called with the model a person picks. */
+  onChange?: (model: PrinterModel) => void;
   defaultOpen?: boolean;
 }) {
   const [chosen, setChosen] = useState(initial ?? models[0]?.id ?? "");
@@ -42,6 +45,7 @@ export function ModelPicker({
   }
   function pick(index: number) {
     setChosen(models[index].id);
+    onChange?.(models[index]);
     setOpen(false);
     combobox.current?.focus();
   }

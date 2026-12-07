@@ -1,5 +1,6 @@
-//! PrusaLink signs requests with HTTP Digest. A request goes out unsigned; when the printer
-//! answers 401 with a Digest challenge, it is sent again with the answer to that challenge.
+//! PrusaLink takes one secret, its API key. A request carries it as `X-Api-Key`. Firmware that
+//! wants HTTP Digest instead answers 401 with a challenge; the request is then sent again,
+//! signed with that same secret as the password of PrusaLink's `maker` user.
 
 use reqwest::Method;
 use reqwest::Response;
@@ -8,6 +9,9 @@ use reqwest::header::WWW_AUTHENTICATE;
 
 use crate::printers::protocol::Target;
 
+/// The user PrusaLink signs in as with Digest; Prusa printers show its password as the API key.
+const DIGEST_USER: &str = "maker";
+
 pub async fn send(
     http: &reqwest::Client,
     method: Method,
@@ -15,13 +19,18 @@ pub async fn send(
     path: &str,
 ) -> Result<Response, reqwest::Error> {
     let url = format!("{}{path}", target.address);
-    let first = http.request(method.clone(), &url).send().await?;
+    let mut request = http.request(method.clone(), &url);
+    if let Some(key) = target.secret {
+        request = request.header("X-Api-Key", key);
+    }
+    let first = request.send().await?;
     if first.status() != reqwest::StatusCode::UNAUTHORIZED {
         return Ok(first);
     }
-    let (Some(username), Some(password)) = (target.username, target.secret) else {
+    let Some(password) = target.secret else {
         return Ok(first);
     };
+    let username = target.username.unwrap_or(DIGEST_USER);
     let Some(answer) = answer(&first, username, password, &method, path) else {
         return Ok(first);
     };

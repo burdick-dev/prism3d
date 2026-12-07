@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Banner, Button, Field, PageHeader } from "../ui";
 import { ModelPicker } from "./model-picker";
-import type { Printer, PrinterModel } from "./printers";
+import { keyField, type Printer, type PrinterModel } from "./printers";
 
 export function EditPrinter({
   printer,
@@ -21,6 +21,7 @@ export function EditPrinter({
 }) {
   const [forget, setForget] = useState(false);
   const keySaved = printer.has_token && !forget;
+  const key = keyField(printer.model.protocol);
   return (
     <section className="add">
       <PageHeader
@@ -36,18 +37,15 @@ export function EditPrinter({
         <Field label="Printer name" name="name" required defaultValue={printer.name} />
         <Field label="Address" name="address" required defaultValue={printer.address} />
         <Field
-          label="API key (optional)"
+          label={key.label}
           name="token"
           type="password"
           autoComplete="off"
           placeholder={keySaved ? "A key is saved" : ""}
-          hint={
-            keySaved
-              ? "Leave empty to keep the saved key, or enter a new one."
-              : "Only when Moonraker authorization is turned on."
-          }
+          hint={keySaved ? "Leave empty to keep the saved key, or enter a new one." : key.hint}
         />
-        {printer.has_token ? (
+        {/* A printer that requires its key cannot work without one, so it is not offered. */}
+        {printer.has_token && !key.required ? (
           forget ? (
             <p className="forget">
               <input type="hidden" name="forget_token" value="1" />

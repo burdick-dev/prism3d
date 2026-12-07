@@ -15,8 +15,9 @@ pub enum Protocol {
     PrusaLink,
 }
 
-/// Where a printer is and how to sign in to it. Moonraker uses only the secret, as its API key;
-/// PrusaLink uses the username and the secret as its Digest sign-in.
+/// Where a printer is and how to sign in to it. The secret is the printer's API key. PrusaLink
+/// also uses it as the Digest password when the firmware asks for Digest; `username` overrides
+/// the `maker` user that sign-in uses, and is kept only for printers saved with one.
 #[derive(Debug, Clone, Copy)]
 pub struct Target<'a> {
     pub address: &'a str,

@@ -61,3 +61,12 @@
 .nozzle-details dl {
   padding-bottom: 0.9rem;
 }
+
+/* A long serial is shortened to fit; its full value is in the tooltip, and copies whole. */
+.details-panel dd.serial {
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

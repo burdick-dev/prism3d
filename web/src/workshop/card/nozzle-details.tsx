@@ -1,7 +1,7 @@
 import "./nozzle-details.css";
 import type { ReactNode } from "react";
 import type { NozzleInfo } from "../data/details";
-import { nozzleRows, nozzleStatus, nozzleSummary } from "../data/nozzle";
+import { filamentText, nozzleRows, nozzleStatus, nozzleSummary } from "../data/nozzle";
 import { HoverDetails } from "./hover-details";
 
 /**
@@ -53,6 +53,7 @@ function NozzleDetails({
 }) {
   const shown = nozzleStatus(status);
   const rows = nozzleRows(nozzle);
+  const filament = filamentText(nozzle);
   return (
     <section
       id={id}
@@ -67,22 +68,29 @@ function NozzleDetails({
         {rows.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>{value}</dd>
+            {label === "Serial" ? (
+              <dd className="serial" title={value}>
+                {value}
+              </dd>
+            ) : (
+              <dd>{value}</dd>
+            )}
           </div>
         ))}
-        {nozzle?.filament ? (
+        {filament ? (
           <div>
             <dt>Filament</dt>
             <dd>
-              {nozzle.filament_color ? <i style={{ background: nozzle.filament_color }} aria-hidden="true" /> : null}
-              {nozzle.filament}
+              {nozzle?.filament_color ? <i style={{ background: nozzle.filament_color }} aria-hidden="true" /> : null}
+              {filament}
+              {nozzle?.filament_color && filament !== nozzle.filament_color ? (
+                <span className="visually-hidden">, colour {nozzle.filament_color}</span>
+              ) : null}
             </dd>
           </div>
         ) : null}
       </dl>
-      {rows.length === 0 && !nozzle?.filament ? (
-        <p className="empty">The printer does not describe this nozzle.</p>
-      ) : null}
+      {rows.length === 0 && !filament ? <p className="empty">The printer does not describe this nozzle.</p> : null}
       {hint ? <p className="empty">{hint}</p> : null}
     </section>
   );

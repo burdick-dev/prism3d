@@ -2,6 +2,7 @@
 
 mod config;
 mod control;
+mod details;
 mod readings;
 
 pub use control::control;

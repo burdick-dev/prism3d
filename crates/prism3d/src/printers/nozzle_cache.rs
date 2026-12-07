@@ -1,10 +1,12 @@
 //! Nozzle details a protocol reads once per connection, such as Klipper's configured
 //! `nozzle_diameter`, matched to heaters by their label. The lookup is optional, so it has its own
-//! short deadline: a slow or failed lookup leaves the status as it was, and is not repeated on
-//! every poll.
+//! short deadline: a slow or failed lookup leaves the status as it was, and is retried later
+//! with a growing wait rather than on every poll.
 
 use std::future::Future;
 use std::time::Duration;
+
+use tokio::time::Instant;
 
 use super::status::NozzleInfo;
 use super::status::PrinterStatus;
@@ -15,16 +17,22 @@ const LOOKUP: Duration = Duration::from_secs(2);
 /// Each nozzle by the label of the heater it belongs to, such as `T1`.
 pub type Labelled = Vec<(String, NozzleInfo)>;
 
+/// The first wait before retrying a failed lookup; each failure doubles it, up to `LONGEST`.
+const RETRY: Duration = Duration::from_secs(10);
+const LONGEST: Duration = Duration::from_secs(300);
+
 #[derive(Debug, Default)]
 pub struct NozzleCache {
-    /// `None` until read on this connection. A failed read is kept as empty until reconnection.
+    /// `None` until read on this connection.
     read: Option<Labelled>,
+    failures: u32,
+    retry_at: Option<Instant>,
 }
 
 impl NozzleCache {
     /// Forgets what was read, after a failed poll: the printer may restart with new nozzles.
     pub fn forget(&mut self) {
-        self.read = None;
+        *self = Self::default();
     }
 
     /// Puts the nozzles on the status's heaters, reading them with `lookup` first if needed.
@@ -38,9 +46,21 @@ impl NozzleCache {
             self.forget();
             return;
         }
-        if self.read.is_none() {
-            let found = tokio::time::timeout(LOOKUP, lookup).await.ok().flatten();
-            self.read = Some(found.unwrap_or_default());
+        let due = self.retry_at.is_none_or(|at| Instant::now() >= at);
+        if self.read.is_none() && due {
+            match tokio::time::timeout(LOOKUP, lookup).await.ok().flatten() {
+                Some(found) => {
+                    self.read = Some(found);
+                    self.failures = 0;
+                    self.retry_at = None;
+                }
+                None => {
+                    // Retry later, waiting longer after each failure.
+                    let wait = RETRY.saturating_mul(1 << self.failures.min(5)).min(LONGEST);
+                    self.failures += 1;
+                    self.retry_at = Some(Instant::now() + wait);
+                }
+            }
         }
         status.fit_nozzles(self.read.as_deref().unwrap_or_default());
     }
@@ -121,7 +141,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_slow_lookup_is_given_up_and_not_repeated_until_reconnection() {
+    async fn a_failed_lookup_waits_before_retrying_and_then_recovers() {
         let mut cache = NozzleCache::default();
         let mut status = polled(&["T1"]);
         cache.fit(&mut status, std::future::pending()).await;
@@ -130,10 +150,24 @@ mod tests {
                 .nozzle
                 .is_none()
         );
-        let mut next = polled(&["T1"]);
+        let mut soon = polled(&["T1"]);
         cache
-            .fit(&mut next, async { panic!("looked up again") })
+            .fit(&mut soon, async { panic!("retried too soon") })
             .await;
-        assert!(next.readings.unwrap().toolheads[0].nozzle.is_none());
+        tokio::time::advance(RETRY).await;
+        let mut later = polled(&["T1"]);
+        cache
+            .fit(&mut later, async {
+                Some(vec![("T1".to_string(), sized(0.4))])
+            })
+            .await;
+        assert_eq!(
+            later.readings.unwrap().toolheads[0]
+                .nozzle
+                .as_ref()
+                .unwrap()
+                .diameter,
+            Some(0.4)
+        );
     }
 }

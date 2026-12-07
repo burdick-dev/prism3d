@@ -2,7 +2,12 @@
 
 Filament 3D printing. Print, slice, model, and manage.
 
+[![Repository](https://github.com/burdick-dev/prism3d/actions/workflows/repo.yml/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/repo.yml)
 [![codecov](https://codecov.io/gh/burdick-dev/prism3d/graph/badge.svg)](https://codecov.io/gh/burdick-dev/prism3d)
+[![Semgrep](https://github.com/burdick-dev/prism3d/actions/workflows/semgrep.yml/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/semgrep.yml)
+[![CodeQL - Code Quality](https://github.com/burdick-dev/prism3d/actions/workflows/github-code-quality/codeql/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/github-code-quality/codeql)
+[![Dependabot Updates](https://github.com/burdick-dev/prism3d/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/dependabot/dependabot-updates)
+[![CodeRabbit Reviews](https://img.shields.io/coderabbit/prs/github/burdick-dev/prism3d?labelColor=171717&color=FF570A&label=CodeRabbit+Reviews)](https://coderabbit.ai)
 [![repowise: Ask this codebase](https://api.repowise.dev/badge/wiki/burdick-dev/prism3d.svg?label=ask)](https://repowise.dev/repo/burdick-dev/prism3d?src=badge_ask)
 
 Copyright (C) 2026 coffeehorn.

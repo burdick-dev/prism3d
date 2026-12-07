@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::protocol::Control;
 use super::protocol::ControlError;
+use super::protocol::Live;
 use super::status::PrinterStatus;
 use super::status::Readings;
 use super::store;
@@ -81,6 +82,7 @@ impl Sessions {
             http,
             pool,
             id,
+            live: printer.protocol.live(),
             printer,
             every: self.every,
             tasks: self.tasks.clone(),
@@ -115,13 +117,14 @@ struct Session {
     pool: PgPool,
     id: Uuid,
     printer: store::Connection,
+    live: Live,
     every: Duration,
     tasks: Tasks,
 }
 
 impl Session {
     /// After a control is sent, the next poll runs at once so the card shows its effect.
-    async fn run(self, mut inbox: mpsc::Receiver<Command>) {
+    async fn run(mut self, mut inbox: mpsc::Receiver<Command>) {
         let mut reachable = true;
         loop {
             let update = self.poll().await;
@@ -141,10 +144,9 @@ impl Session {
         }
     }
 
-    async fn obey(&self, command: Command) {
+    async fn obey(&mut self, command: Command) {
         let result = self
-            .printer
-            .protocol
+            .live
             .control(&self.http, self.printer.target(), command.control)
             .await;
         if let Err(error) = result {
@@ -153,9 +155,8 @@ impl Session {
         let _ = command.reply.send(result);
     }
 
-    async fn poll(&self) -> PrinterStatus {
-        self.printer
-            .protocol
+    async fn poll(&mut self) -> PrinterStatus {
+        self.live
             .status(&self.http, self.printer.target())
             .await
             .unwrap_or_else(|()| PrinterStatus {
@@ -164,6 +165,7 @@ impl Session {
                 job_name: None,
                 job_progress: None,
                 print_duration: None,
+                remaining_seconds: None,
                 readings: Some(Readings::default()),
             })
     }

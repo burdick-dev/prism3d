@@ -5,7 +5,11 @@ import { loginPath } from "../sign-in/flow";
 export const notices = {
   unreachable: "The printer could not be reached. Nothing was saved.",
   needsKey: "Moonraker authorization is on. Enter the API key.",
-  keyRefused: "Moonraker refused that API key. Check it and try again.",
+  keyRefused: "The printer refused that key. Check it and try again.",
+  needsSerial: "Enter the printer's serial number.",
+  developerMode:
+    "The printer is not in Developer Mode. Turn on LAN Only mode and Developer Mode on the printer, then try again.",
+  silent: "The printer answered but sent no status. Check the serial number.",
   invalid: "Check the name, model, and address. Nothing was saved.",
   lost: "The connection was lost. Check the printer list before trying again.",
   unread: "The printer list could not be read.",
@@ -30,16 +34,21 @@ export function formJson(form: HTMLFormElement, booleans: string[] = []) {
   return body;
 }
 
+/** Why the service refused to save a printer, by the reason it gave. */
+const refusals: Record<string, string> = {
+  token: notices.needsKey,
+  token_refused: notices.keyRefused,
+  serial: notices.needsSerial,
+  developer_mode: notices.developerMode,
+  silent: notices.silent,
+  unreachable: notices.unreachable,
+};
+
 export function savedOutcome(status: number, error: string | undefined): Outcome {
   if (status >= 200 && status < 300) return { ok: true };
   if (status === 401) return { ok: false, notice: notices.signedOut };
   if (status === 404) return { ok: false, notice: notices.gone, gone: true };
-  if (status === 422) {
-    if (error === "token") return { ok: false, notice: notices.needsKey };
-    if (error === "token_refused") return { ok: false, notice: notices.keyRefused };
-    if (error === "unreachable" || error === undefined) return { ok: false, notice: notices.unreachable };
-    return { ok: false, notice: notices.invalid };
-  }
+  if (status === 422) return { ok: false, notice: refusals[error ?? "unreachable"] ?? notices.invalid };
   return { ok: false, notice: notices.failed };
 }
 

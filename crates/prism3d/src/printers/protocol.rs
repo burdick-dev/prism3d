@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 
+use super::bambu;
 use super::moonraker;
 use super::prusalink;
 use super::status::PrinterStatus;
@@ -13,6 +14,7 @@ pub enum Protocol {
     Moonraker,
     #[serde(rename = "prusalink")]
     PrusaLink,
+    Bambu,
 }
 
 /// Where a printer is and how to sign in to it. The secret is the printer's API key. PrusaLink
@@ -23,6 +25,8 @@ pub struct Target<'a> {
     pub address: &'a str,
     pub username: Option<&'a str>,
     pub secret: Option<&'a str>,
+    /// A Bambu printer's serial number, which names its MQTT topics.
+    pub serial: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +36,12 @@ pub enum ProbeError {
     NeedsToken,
     /// Authorization is on, and the API key that was sent was refused.
     BadToken,
+    /// The printer needs a serial number to be reached, and none was given.
+    NeedsSerial,
+    /// The printer answered but is not in Developer Mode, so it cannot be controlled.
+    DeveloperModeOff,
+    /// The printer accepted the connection but sent no status; usually a wrong serial number.
+    Silent,
 }
 
 /// A simple control a person can send from the card.
@@ -61,6 +71,7 @@ impl Protocol {
         match self {
             Protocol::Moonraker => "moonraker",
             Protocol::PrusaLink => "prusalink",
+            Protocol::Bambu => "bambu",
         }
     }
 
@@ -68,6 +79,7 @@ impl Protocol {
         match value {
             "moonraker" => Some(Protocol::Moonraker),
             "prusalink" => Some(Protocol::PrusaLink),
+            "bambu" => Some(Protocol::Bambu),
             _ => None,
         }
     }
@@ -76,6 +88,7 @@ impl Protocol {
         match self {
             Protocol::Moonraker => moonraker::normalize_address(input),
             Protocol::PrusaLink => prusalink::normalize_address(input),
+            Protocol::Bambu => bambu::normalize_address(input),
         }
     }
 
@@ -84,31 +97,53 @@ impl Protocol {
         match self {
             Protocol::Moonraker => moonraker::probe(http, target.address, target.secret).await,
             Protocol::PrusaLink => prusalink::probe(http, target).await,
+            Protocol::Bambu => bambu::probe(target).await,
+        }
+    }
+
+    /// The connection a printer's session keeps. HTTP protocols open nothing between polls;
+    /// Bambu keeps its MQTT connection.
+    pub fn live(self) -> Live {
+        match self {
+            Protocol::Moonraker => Live::Moonraker,
+            Protocol::PrusaLink => Live::PrusaLink,
+            Protocol::Bambu => Live::Bambu(bambu::Live::default()),
+        }
+    }
+}
+
+/// What a session polls and sends controls through.
+pub enum Live {
+    Moonraker,
+    PrusaLink,
+    Bambu(bambu::Live),
+}
+
+impl Live {
+    pub async fn status(
+        &mut self,
+        http: &reqwest::Client,
+        target: Target<'_>,
+    ) -> Result<PrinterStatus, ()> {
+        match self {
+            Live::Moonraker => moonraker::status(http, target.address, target.secret).await,
+            Live::PrusaLink => prusalink::status(http, target).await,
+            Live::Bambu(live) => live.status(target).await,
         }
     }
 
     pub async fn control(
-        self,
+        &mut self,
         http: &reqwest::Client,
         target: Target<'_>,
         control: Control,
     ) -> Result<(), ControlError> {
         match self {
-            Protocol::Moonraker => {
+            Live::Moonraker => {
                 moonraker::control(http, target.address, target.secret, control).await
             }
-            Protocol::PrusaLink => prusalink::control(http, target, control).await,
-        }
-    }
-
-    pub async fn status(
-        self,
-        http: &reqwest::Client,
-        target: Target<'_>,
-    ) -> Result<PrinterStatus, ()> {
-        match self {
-            Protocol::Moonraker => moonraker::status(http, target.address, target.secret).await,
-            Protocol::PrusaLink => prusalink::status(http, target).await,
+            Live::PrusaLink => prusalink::control(http, target, control).await,
+            Live::Bambu(live) => live.control(target, control).await,
         }
     }
 }

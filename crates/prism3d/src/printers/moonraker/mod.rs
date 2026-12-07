@@ -119,6 +119,7 @@ pub async fn status(
         job_name: stats.as_ref().and_then(|stats| stats.filename.clone()),
         job_progress: progress,
         print_duration: stats.as_ref().and_then(|stats| stats.print_duration),
+        remaining_seconds: None,
         readings: readings::readings(http, address, token).await,
     })
 }

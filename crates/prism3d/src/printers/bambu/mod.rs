@@ -1,0 +1,154 @@
+//! Bambu Lab printers over their local MQTT broker. The printer must be in LAN Only mode with
+//! Developer Mode on; it is reached with its address, serial number, and LAN access code.
+
+mod link;
+mod report;
+mod tls;
+
+use std::time::Duration;
+
+use serde_json::Value;
+use serde_json::json;
+
+use self::link::Link;
+use self::link::LinkError;
+use super::protocol::Control;
+use super::protocol::ControlError;
+use super::protocol::ProbeError;
+use super::protocol::Target;
+use super::status::PrinterStatus;
+
+/// How long a new connection waits for the printer's first full report.
+const FIRST_REPORT: Duration = Duration::from_secs(10);
+
+/// A host, or a host and port. Bambu's MQTT broker has no path or scheme to give.
+pub fn normalize_address(input: &str) -> Result<String, &'static str> {
+    let host = input.trim().trim_end_matches('/');
+    if host.is_empty() {
+        return Err("address is required");
+    }
+    if host.contains("://") || host.contains(['/', ' ', '@', '?', '#', '\\']) {
+        return Err("address must be the printer's host");
+    }
+    Ok(host.to_string())
+}
+
+/// Connects, waits for a full report, and checks Developer Mode, before anything is saved.
+pub async fn probe(target: Target<'_>) -> Result<(), ProbeError> {
+    let link = open(target).await?;
+    let report = link.report(FIRST_REPORT).await.ok_or(ProbeError::Silent)?;
+    if !report::developer_mode(&report) {
+        return Err(ProbeError::DeveloperModeOff);
+    }
+    Ok(())
+}
+
+async fn open(target: Target<'_>) -> Result<Link, ProbeError> {
+    let serial = target.serial.ok_or(ProbeError::NeedsSerial)?;
+    let code = target.secret.ok_or(ProbeError::NeedsToken)?;
+    Link::open(target.address, serial, code)
+        .await
+        .map_err(|error| match error {
+            LinkError::Refused => ProbeError::BadToken,
+            LinkError::Unreachable => ProbeError::Unreachable,
+        })
+}
+
+/// A session's connection to one printer, opened on first use and again after it drops.
+#[derive(Default)]
+pub struct Live {
+    link: Option<Link>,
+}
+
+impl Live {
+    async fn link(&mut self, target: Target<'_>) -> Option<&Link> {
+        if !self.link.as_ref().is_some_and(Link::is_alive) {
+            self.link = open(target).await.ok();
+        }
+        self.link.as_ref()
+    }
+
+    pub async fn status(&mut self, target: Target<'_>) -> Result<PrinterStatus, ()> {
+        let link = self.link(target).await.ok_or(())?;
+        let report = link.report(FIRST_REPORT).await.ok_or(())?;
+        Ok(report::parse(&report))
+    }
+
+    pub async fn control(
+        &mut self,
+        target: Target<'_>,
+        control: Control,
+    ) -> Result<(), ControlError> {
+        let link = self.link(target).await.ok_or(ControlError::Unreachable)?;
+        let report = link
+            .report(FIRST_REPORT)
+            .await
+            .ok_or(ControlError::Unreachable)?;
+        let request = request(&report, control)?;
+        link.send(request)
+            .await
+            .map_err(|()| ControlError::Unreachable)
+    }
+}
+
+/// The request topic's message for a control. A printer that reports no chamber light has none.
+fn request(report: &Value, control: Control) -> Result<Value, ControlError> {
+    let print =
+        |command: &str| json!({"print": {"sequence_id": "0", "command": command, "param": ""}});
+    let light = |mode: &str| {
+        json!({"system": {
+            "sequence_id": "0", "command": "ledctrl", "led_node": "chamber_light", "led_mode": mode,
+            "led_on_time": 500, "led_off_time": 500, "loop_times": 0, "interval_time": 0
+        }})
+    };
+    match control {
+        Control::Pause => Ok(print("pause")),
+        Control::Resume => Ok(print("resume")),
+        Control::Stop => Ok(print("stop")),
+        Control::LightOn | Control::LightOff
+            if report.pointer("/print/lights_report").is_none() =>
+        {
+            Err(ControlError::Unsupported)
+        }
+        Control::LightOn => Ok(light("on")),
+        Control::LightOff => Ok(light("off")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_is_a_host_and_optional_port() {
+        assert_eq!(normalize_address(" 192.168.1.60 ").unwrap(), "192.168.1.60");
+        assert_eq!(
+            normalize_address("x1c.local:8883").unwrap(),
+            "x1c.local:8883"
+        );
+        assert!(normalize_address("mqtts://x1c.local").is_err());
+        assert!(normalize_address("").is_err());
+    }
+
+    #[test]
+    fn controls_become_bambu_requests() {
+        let with_light =
+            json!({"print": {"lights_report": [{"node": "chamber_light", "mode": "off"}]}});
+        assert_eq!(
+            request(&with_light, Control::Pause).unwrap()["print"]["command"],
+            "pause"
+        );
+        assert_eq!(
+            request(&with_light, Control::Stop).unwrap()["print"]["command"],
+            "stop"
+        );
+        assert_eq!(
+            request(&with_light, Control::LightOn).unwrap()["system"]["led_mode"],
+            "on"
+        );
+        assert_eq!(
+            request(&json!({"print": {}}), Control::LightOn),
+            Err(ControlError::Unsupported)
+        );
+    }
+}

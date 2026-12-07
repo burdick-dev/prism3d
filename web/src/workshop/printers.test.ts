@@ -51,6 +51,13 @@ describe("printer readings", () => {
     expect(formatLeft(20)).toBe("1 m left");
     expect(secondsLeft(printer({ job_state: "printing", job_progress: 0.001, print_duration: 5 }))).toBeNull();
     expect(secondsLeft(printer({ job_progress: 0.5, print_duration: 600 }))).toBeNull();
+    const estimated = printer({
+      job_state: "printing",
+      job_progress: 0.25,
+      print_duration: 1200,
+      remaining_seconds: 2220,
+    });
+    expect(secondsLeft(estimated)).toBe(2220);
   });
 
   test("shows every toolhead on a toolchanger and a single one as the nozzle", () => {

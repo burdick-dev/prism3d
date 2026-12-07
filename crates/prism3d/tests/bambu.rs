@@ -42,8 +42,10 @@ impl Printer {
             "fun": fun, "gcode_state": "RUNNING", "subtask_name": "Benchy", "mc_percent": 42, "mc_remaining_time": 37,
             "nozzle_temper": 219.5, "nozzle_target_temper": 220.0, "bed_temper": 55.0, "chamber_temper": 31.0,
             "lights_report": [{"node": "chamber_light", "mode": "off"}],
-            "ams": {"ams": [{"id": "0", "tray": [
-                {"id": "0", "tray_type": "PLA", "tray_color": "FF8800FF"},
+            "wifi_signal": "-56dBm", "home_flag": 0x0080_0000, "layer_num": 12, "total_layer_num": 240,
+            "hms": [{"attr": 0x0300_0100, "code": 0x0002_0001}],
+            "ams": {"ams": [{"id": "0", "info": "1001", "humidity_raw": "34", "temp": "21.9", "tray": [
+                {"id": "0", "tray_type": "PLA", "tray_color": "FF8800FF", "remain": 94, "tray_info_idx": "GFA00"},
                 {"id": "1", "tray_type": "", "tray_color": "00000000"}
             ]}]}
         }});
@@ -292,6 +294,19 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
     assert_eq!(listed["light_on"], false);
     assert_eq!(listed["slots"][0]["material"], "PLA");
     assert_eq!(listed["slots"][1]["loaded"], false);
+    let details = &listed["details"];
+    assert_eq!(details["wifi_dbm"], -56);
+    assert_eq!(details["door_open"], true);
+    assert_eq!(details["notices"], 1);
+    assert_eq!(
+        (details["layer"].clone(), details["total_layers"].clone()),
+        (json!(12), json!(240))
+    );
+    assert_eq!(details["units"][0]["name"], "AMS");
+    assert_eq!(details["units"][0]["humidity"], 34.0);
+    assert_eq!(listed["slots"][0]["unit"], 0);
+    assert_eq!(listed["slots"][0]["remaining"], 94.0);
+    assert_eq!(listed["slots"][0]["filament"]["id"], "GFA00");
     assert!(!listed.to_string().contains(CODE));
 }
 

@@ -1,0 +1,195 @@
+/* The printer card (Figma frames 04 to 08 and 18). */
+
+.card header {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.9rem;
+  align-items: center;
+}
+
+.well {
+  display: grid;
+  place-items: center;
+  width: 6rem;
+  height: 4.6rem;
+  border-radius: 0.8rem;
+  background: var(--bg);
+}
+
+.card h2 {
+  font-size: 1.3rem;
+  font-weight: 620;
+}
+
+.reachable {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.reachable i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #3f7a5a;
+}
+
+.reachable.lost i {
+  background: var(--danger);
+}
+
+.card section {
+  margin-top: 1.1rem;
+}
+
+.card section h3 {
+  margin-bottom: 0.4rem;
+}
+
+.state {
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+.state.printing,
+.state.paused {
+  color: var(--accent);
+}
+.job {
+  margin-top: 0.15rem;
+  font-size: 1.05rem;
+  font-weight: 560;
+}
+
+.bar {
+  margin-top: 0.6rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.meta strong {
+  color: var(--ink);
+}
+
+.temps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(3.8rem, 1fr));
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.temps + .temps {
+  margin-top: 0.5rem;
+}
+
+.temps p,
+.slots p {
+  display: grid;
+  gap: 0.15rem;
+  background: var(--bg);
+  border: 1px solid transparent;
+  border-radius: 0.7rem;
+  padding: 0.55rem 0.7rem;
+}
+
+.temps p strong {
+  font-size: 1.15rem;
+}
+
+.temps p.active {
+  border-color: var(--accent);
+}
+
+.temps em {
+  font-style: normal;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+.slots span {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.slots i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+
+.slots strong {
+  font-size: 0.85rem;
+  font-weight: 560;
+}
+
+.slots p.empty-slot strong {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.card.offline .well {
+  opacity: 0.55;
+}
+
+.card-menu {
+  position: relative;
+  align-self: start;
+}
+
+.card-menu ul {
+  position: absolute;
+  right: 0;
+  top: 2.4rem;
+  z-index: 3;
+  width: 12.5rem;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+.card-menu li button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--ink);
+  border-radius: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  font-weight: 500;
+}
+
+.card-menu li button:hover,
+.card-menu li button:focus-visible {
+  background: var(--sunken);
+}

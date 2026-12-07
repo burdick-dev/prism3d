@@ -1,0 +1,216 @@
+//! Bambu filament: each AMS unit with its humidity and temperature, the trays in it, and the
+//! external spools.
+
+use serde_json::Value;
+
+use super::device::hex_color;
+use super::device::number;
+use crate::printers::status::Filament;
+use crate::printers::status::Slot;
+use crate::printers::status::Unit;
+
+/// The units and every slot. Slots are `None` when the printer reports neither an AMS nor a
+/// loaded external spool.
+pub(super) fn filament(print: &Value) -> (Vec<Unit>, Option<Vec<Slot>>) {
+    let reported = print.pointer("/ams/ams").and_then(Value::as_array);
+    let list = reported.map(Vec::as_slice).unwrap_or_default();
+    let units = names(list)
+        .into_iter()
+        .zip(list)
+        .map(|(name, unit)| Unit {
+            name,
+            humidity: unit.get("humidity_raw").and_then(number),
+            temperature: unit.get("temp").and_then(number),
+        })
+        .collect();
+    let mut slots: Vec<Slot> = list
+        .iter()
+        .enumerate()
+        .flat_map(|(place, unit)| {
+            unit.get("tray")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(move |(position, tray)| Slot {
+                    index: tray_number(tray).unwrap_or(position + 1),
+                    unit: Some(place),
+                    ..slot(tray)
+                })
+        })
+        .collect();
+    slots.extend(external(print));
+    let any = reported.is_some() || !slots.is_empty();
+    (units, any.then_some(slots))
+}
+
+/// Each unit by its kind, numbered when a printer has more than one of that kind.
+fn names(units: &[Value]) -> Vec<String> {
+    let kinds: Vec<&str> = units.iter().map(kind).collect();
+    let mut seen: Vec<&str> = Vec::new();
+    kinds
+        .iter()
+        .map(|kind| {
+            seen.push(kind);
+            if kinds.iter().filter(|other| *other == kind).count() > 1 {
+                let number = seen.iter().filter(|other| *other == kind).count();
+                format!("{kind} {number}")
+            } else {
+                (*kind).to_string()
+            }
+        })
+        .collect()
+}
+
+/// Bits 0 to 3 of the unit's `info`, or its id when `info` is missing.
+fn kind(unit: &Value) -> &'static str {
+    let info = unit
+        .get("info")
+        .and_then(Value::as_str)
+        .and_then(|hex| u64::from_str_radix(hex, 16).ok());
+    let id = unit.get("id").and_then(number).map(|id| id as u64);
+    match (info.map(|info| info & 0xF), id) {
+        (Some(2 | 5), _) => "AMS lite",
+        (Some(3), _) => "AMS 2 Pro",
+        (Some(4), _) | (None, Some(128..=135)) => "AMS HT",
+        (Some(6), _) | (None, Some(32)) => "AMS 3H",
+        _ => "AMS",
+    }
+}
+
+fn tray_number(tray: &Value) -> Option<usize> {
+    let id = tray.get("id").and_then(number)?;
+    (0.0..64.0).contains(&id).then(|| id as usize + 1)
+}
+
+/// The external spools that hold filament. The H2 printers send a list as `vir_slot`; the
+/// others one `vt_tray`.
+fn external(print: &Value) -> Vec<Slot> {
+    let spools: Vec<&Value> = match print.get("vir_slot").and_then(Value::as_array) {
+        Some(list) => list.iter().collect(),
+        None => print.get("vt_tray").into_iter().collect(),
+    };
+    spools
+        .into_iter()
+        .map(slot)
+        .filter(|slot| slot.loaded)
+        .enumerate()
+        .map(|(position, slot)| Slot {
+            index: position + 1,
+            external: true,
+            ..slot
+        })
+        .collect()
+}
+
+/// One tray or spool. `remain` is a percentage; outside 1 to 100 it is unknown.
+fn slot(tray: &Value) -> Slot {
+    let text = |key: &str| {
+        tray.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    };
+    let material = text("tray_type");
+    let loaded = material.is_some();
+    let filament = Filament {
+        name: text("tray_sub_brands"),
+        id: text("tray_info_idx"),
+        nozzle_min: tray.get("nozzle_temp_min").and_then(number),
+        nozzle_max: tray.get("nozzle_temp_max").and_then(number),
+        k: tray.get("k").and_then(number),
+        ..Filament::default()
+    };
+    Slot {
+        index: 0,
+        loaded,
+        color: loaded
+            .then(|| text("tray_color"))
+            .flatten()
+            .and_then(|rgba| hex_color(&rgba)),
+        material,
+        remaining: tray
+            .get("remain")
+            .and_then(number)
+            .filter(|percent| loaded && (1.0..=100.0).contains(percent)),
+        filament: (loaded && filament != Filament::default()).then_some(filament),
+        ..Slot::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn units_carry_their_kind_humidity_and_temperature_and_slots_name_their_unit() {
+        let print = json!({"ams": {"ams": [
+            {"id": "0", "info": "1003", "humidity_raw": "34", "temp": "21.9", "tray": [
+                {"id": "0", "tray_type": "PLA", "tray_color": "1F4FBFFF", "remain": 94, "tray_sub_brands": "PLA Basic",
+                 "tray_info_idx": "GFA00", "nozzle_temp_min": "190", "nozzle_temp_max": "230", "k": 0.02},
+                {"id": "1", "tray_type": "", "tray_color": "00000000", "remain": 0}
+            ]},
+            {"id": "1", "info": "1003", "tray": [{"id": "0", "tray_type": "PETG", "tray_color": "FF8800FF", "remain": -1}]},
+            {"id": "128", "tray": [{"id": "0", "tray_type": "ABS", "tray_color": "000000FF"}]}
+        ]}});
+        let (units, slots) = filament(&print);
+        let names: Vec<_> = units.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(names, ["AMS 2 Pro 1", "AMS 2 Pro 2", "AMS HT"]);
+        assert_eq!(
+            (units[0].humidity, units[0].temperature),
+            (Some(34.0), Some(21.9))
+        );
+        let slots = slots.unwrap();
+        assert_eq!(
+            (slots[0].unit, slots[0].index, slots[0].remaining),
+            (Some(0), 1, Some(94.0))
+        );
+        let blue = slots[0].filament.as_ref().unwrap();
+        assert_eq!(
+            (blue.name.as_deref(), blue.id.as_deref(), blue.k),
+            (Some("PLA Basic"), Some("GFA00"), Some(0.02))
+        );
+        assert_eq!(
+            (blue.nozzle_min, blue.nozzle_max),
+            (Some(190.0), Some(230.0))
+        );
+        assert!(!slots[1].loaded);
+        assert_eq!(
+            (slots[1].color.as_deref(), slots[1].filament.as_ref()),
+            (None, None)
+        );
+        assert_eq!((slots[2].unit, slots[2].remaining), (Some(1), None));
+        assert_eq!(slots[3].unit, Some(2));
+    }
+
+    #[test]
+    fn only_loaded_external_spools_are_listed_and_vir_slot_wins() {
+        let print = json!({
+            "vt_tray": {"id": "254", "tray_type": "TPU"},
+            "vir_slot": [{"id": "255", "tray_type": ""}, {"id": "254", "tray_type": "PETG", "tray_color": "00AE42FF"}]
+        });
+        let (units, slots) = filament(&print);
+        assert!(units.is_empty());
+        let slots = slots.unwrap();
+        assert_eq!(slots.len(), 1);
+        assert!(slots[0].external && slots[0].unit.is_none());
+        assert_eq!(
+            (slots[0].index, slots[0].material.as_deref()),
+            (1, Some("PETG"))
+        );
+        assert_eq!(filament(&json!({"vt_tray": {"tray_type": ""}})).1, None);
+    }
+
+    #[test]
+    fn an_ams_lite_is_named_by_its_info_and_an_ams_3h_by_its_id() {
+        let print = json!({"ams": {"ams": [{"id": "0", "info": "2002", "tray": []}, {"id": "32", "tray": []}]}});
+        let names: Vec<_> = filament(&print)
+            .0
+            .into_iter()
+            .map(|unit| unit.name)
+            .collect();
+        assert_eq!(names, ["AMS lite", "AMS 3H"]);
+    }
+}

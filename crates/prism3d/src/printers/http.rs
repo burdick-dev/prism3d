@@ -23,6 +23,7 @@ use super::ProbeError;
 use super::SendError;
 use super::models;
 use super::protocol::Target;
+use super::status::Details;
 use super::status::Slot;
 use super::status::Toolhead;
 use super::store;
@@ -266,10 +267,21 @@ struct PrinterView {
     has_token: bool,
     /// A Bambu printer's serial number. It is printed on the printer, so it is not a secret.
     serial: Option<String>,
+    details: Details,
+}
+
+/// What the card shows of a printer's details. The door bit means something only on models
+/// with a door sensor.
+fn shown(model: &Model, details: Details) -> Details {
+    Details {
+        door_open: details.door_open.filter(|_| model.door_sensor),
+        ..details
+    }
 }
 
 impl From<store::Printer> for PrinterView {
     fn from(printer: store::Printer) -> Self {
+        let model = models::resolve(printer.model.as_deref());
         Self {
             id: printer.id,
             name: printer.name,
@@ -280,7 +292,7 @@ impl From<store::Printer> for PrinterView {
             job_progress: printer.job_progress,
             nozzle_temp: printer.nozzle_temp,
             bed_temp: printer.bed_temp,
-            model: models::resolve(printer.model.as_deref()),
+            model,
             toolheads: printer.toolheads.map(|json| json.0).unwrap_or_default(),
             chamber_temp: printer.chamber_temp,
             print_duration: printer.print_duration,
@@ -289,6 +301,10 @@ impl From<store::Printer> for PrinterView {
             light_on: printer.light_on,
             has_token: printer.has_token,
             serial: printer.serial,
+            details: shown(
+                model,
+                printer.details.map(|json| json.0).unwrap_or_default(),
+            ),
         }
     }
 }

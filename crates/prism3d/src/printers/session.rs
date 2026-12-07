@@ -13,7 +13,6 @@ use uuid::Uuid;
 
 use super::protocol::Control;
 use super::protocol::ControlError;
-use super::protocol::Protocol;
 use super::status::PrinterStatus;
 use super::status::Readings;
 use super::store;
@@ -82,9 +81,7 @@ impl Sessions {
             http,
             pool,
             id,
-            protocol: printer.protocol,
-            address: printer.address,
-            token: printer.token,
+            printer,
             every: self.every,
             tasks: self.tasks.clone(),
         };
@@ -117,9 +114,7 @@ struct Session {
     http: reqwest::Client,
     pool: PgPool,
     id: Uuid,
-    protocol: Protocol,
-    address: String,
-    token: Option<String>,
+    printer: store::Connection,
     every: Duration,
     tasks: Tasks,
 }
@@ -148,13 +143,9 @@ impl Session {
 
     async fn obey(&self, command: Command) {
         let result = self
+            .printer
             .protocol
-            .control(
-                &self.http,
-                &self.address,
-                self.token.as_deref(),
-                command.control,
-            )
+            .control(&self.http, self.printer.target(), command.control)
             .await;
         if let Err(error) = result {
             tracing::warn!(printer = %self.id, control = ?command.control, ?error, "control failed");
@@ -163,8 +154,9 @@ impl Session {
     }
 
     async fn poll(&self) -> PrinterStatus {
-        self.protocol
-            .status(&self.http, &self.address, self.token.as_deref())
+        self.printer
+            .protocol
+            .status(&self.http, self.printer.target())
             .await
             .unwrap_or_else(|()| PrinterStatus {
                 state: "unavailable".to_string(),
@@ -182,7 +174,7 @@ impl Session {
         match (was, now) {
             (false, true) => tracing::info!(printer = %self.id, "printer is answering again"),
             (true, false) => {
-                tracing::warn!(printer = %self.id, address = %self.address, "printer stopped answering");
+                tracing::warn!(printer = %self.id, address = %self.printer.address, "printer stopped answering");
             }
             _ => {}
         }

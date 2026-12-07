@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
-import { genericModel, printer } from "./fixtures";
+import { coreOneModel, genericModel, printer } from "./fixtures";
 import { PrinterCard } from "./printer-card";
 
 function actions() {
@@ -67,6 +67,22 @@ describe("a printer card", () => {
     expect(screen.getByText("Moonraker printer")).toBeTruthy();
     expect(screen.getByText("Nozzle")).toBeTruthy();
     expect(screen.queryByText("T1")).toBeNull();
+  });
+
+  test("a Prusa shows its model and one nozzle", () => {
+    render(
+      <PrinterCard
+        printer={printer({
+          model: coreOneModel,
+          toolheads: [{ label: "T1", temperature: 214.9, target: 215, active: false }],
+          bed_temp: 59.5,
+        })}
+      />,
+    );
+    expect(screen.getByText("Enclosed CoreXY")).toBeTruthy();
+    expect(screen.getByText("Nozzle")).toBeTruthy();
+    expect(screen.getByText("215°")).toBeTruthy();
+    expect(screen.queryByText("Chamber")).toBeNull();
   });
 
   test("offers its actions only when the screen can act on them", () => {

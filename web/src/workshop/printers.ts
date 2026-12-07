@@ -1,4 +1,4 @@
-export type Drawing = "toolchanger" | "single";
+export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
 
 export type PrinterModel = {
   id: string;
@@ -154,4 +154,17 @@ export function availableControls(printer: Printer) {
     stop: state === "printing" || state === "paused",
     light: state !== "offline" && printer.light_on !== null,
   };
+}
+
+/** The protocols whose connection fields the add and edit forms have. PrusaLink joins with its form. */
+const formProtocols = ["moonraker"];
+
+/** Models a person can pick when adding a printer from the screen. */
+export function addableModels(models: PrinterModel[] | null) {
+  return models?.filter((model) => formProtocols.includes(model.protocol)) ?? null;
+}
+
+/** Models an existing printer can switch to: those that speak its protocol. */
+export function modelsLike(models: PrinterModel[] | null, printer: Printer) {
+  return models?.filter((model) => model.protocol === printer.model.protocol) ?? null;
 }

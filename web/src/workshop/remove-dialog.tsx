@@ -34,6 +34,7 @@ export function RemoveDialog({
   }, []);
 
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: a click on the backdrop cancels; Escape cancels through onCancel.
     <dialog
       ref={dialog}
       role="alertdialog"

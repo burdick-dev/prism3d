@@ -1,4 +1,10 @@
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import {
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  useId,
+} from "react";
 
 export function Button({
   variant = "primary",
@@ -28,11 +34,7 @@ export function Field({
   );
 }
 
-export function Select({
-  label,
-  children,
-  ...props
-}: { label: string } & SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ label, children, ...props }: { label: string } & SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <label>
       {label}
@@ -50,15 +52,7 @@ export function Banner({ children }: { children: ReactNode }) {
   );
 }
 
-export function PageHeader({
-  title,
-  detail,
-  action,
-}: {
-  title: string;
-  detail?: string;
-  action?: ReactNode;
-}) {
+export function PageHeader({ title, detail, action }: { title: string; detail?: string; action?: ReactNode }) {
   return (
     <header className="heading">
       <div>

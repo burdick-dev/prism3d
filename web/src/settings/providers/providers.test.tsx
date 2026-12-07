@@ -6,12 +6,12 @@ import {
   applyPreset,
   blankDraft,
   clearedDraft,
+  type Preset,
+  type Provider,
   providerBody,
   saveResult,
   toggleResult,
   turnOffLocked,
-  type Preset,
-  type Provider,
 } from "./providers";
 
 const google: Preset = {
@@ -125,7 +125,10 @@ describe("settings screen", () => {
   test("a second provider can be turned off", () => {
     const html = renderToStaticMarkup(
       <ProviderList
-        providers={[provider(), provider({ id: "github", name: "GitHub", protocol: "oauth2", client_id: "other-client" })]}
+        providers={[
+          provider(),
+          provider({ id: "github", name: "GitHub", protocol: "oauth2", client_id: "other-client" }),
+        ]}
         required
         notice={null}
         error={null}

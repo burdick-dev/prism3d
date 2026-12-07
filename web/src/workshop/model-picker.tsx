@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { type FocusEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 import { Machine } from "./machine";
 import type { PrinterModel } from "./printers";
 
@@ -18,7 +18,12 @@ export function ModelPicker({
 }) {
   const [chosen, setChosen] = useState(initial ?? models[0]?.id ?? "");
   const [open, setOpen] = useState(defaultOpen);
-  const [cursor, setCursor] = useState(() => Math.max(0, models.findIndex((model) => model.id === chosen)));
+  const [cursor, setCursor] = useState(() =>
+    Math.max(
+      0,
+      models.findIndex((model) => model.id === chosen),
+    ),
+  );
   const combobox = useRef<HTMLButtonElement>(null);
   const label = useId();
   const list = useId();
@@ -27,7 +32,12 @@ export function ModelPicker({
   const optionId = (index: number) => `${list}-option-${index}`;
 
   function show() {
-    setCursor(Math.max(0, models.findIndex((model) => model.id === current.id)));
+    setCursor(
+      Math.max(
+        0,
+        models.findIndex((model) => model.id === current.id),
+      ),
+    );
     setOpen(true);
   }
   function pick(index: number) {
@@ -35,20 +45,21 @@ export function ModelPicker({
     setOpen(false);
     combobox.current?.focus();
   }
+  function move(step: number) {
+    if (!open) return show();
+    setCursor((cursor + step + models.length) % models.length);
+  }
   function onKey(event: KeyboardEvent) {
-    if (event.key === "Escape" && open) {
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (step) {
+      event.preventDefault();
+      return move(step);
+    }
+    if (!open) return;
+    if (event.key === "Escape") {
       event.stopPropagation();
       setOpen(false);
-      return;
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      if (!open) return show();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      setCursor((cursor + step + models.length) % models.length);
-      return;
-    }
-    if (open && (event.key === "Enter" || event.key === " ")) {
+    } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       pick(cursor);
     }
@@ -58,6 +69,7 @@ export function ModelPicker({
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: closing on blur covers the combobox and its list together.
     <div className="picker" onBlur={leave}>
       <span id={label}>Printer model</span>
       <input type="hidden" name="model" value={current.id} />
@@ -81,9 +93,11 @@ export function ModelPicker({
         </svg>
       </button>
       {open ? (
-        <ul id={list} role="listbox" aria-labelledby={label} className="picker-list" tabIndex={-1}>
+        <div id={list} role="listbox" aria-labelledby={label} className="picker-list" tabIndex={-1}>
           {models.map((model, index) => (
-            <li
+            // biome-ignore lint/a11y/useKeyWithClickEvents: keys go to the combobox, which moves aria-activedescendant.
+            // biome-ignore lint/a11y/useFocusableInteractive: options are never focused; the combobox keeps focus.
+            <div
               key={model.id}
               id={optionId(index)}
               role="option"
@@ -97,13 +111,11 @@ export function ModelPicker({
                 <strong>{model.name}</strong>
                 <small>{model.description}</small>
               </span>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       ) : null}
-      <span className="hint">
-        Sets the drawing on the card. Toolheads and temperatures are read from the printer.
-      </span>
+      <span className="hint">Sets the drawing on the card. Toolheads and temperatures are read from the printer.</span>
     </div>
   );
 }

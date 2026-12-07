@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { type FormEvent, useState } from "react";
 import { Banner, Button, Field, PageHeader } from "../ui";
 import { ModelPicker } from "./model-picker";
 import type { Printer, PrinterModel } from "./printers";

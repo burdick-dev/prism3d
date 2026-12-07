@@ -6,9 +6,5 @@ import { WorkshopScreen } from "./workshop/screen";
 export function App() {
   if (window.location.pathname === "/login") return <SignIn />;
   const settings = window.location.pathname === "/settings";
-  return (
-    <Shell current={settings ? "Settings" : "Printers"}>
-      {settings ? <Settings /> : <WorkshopScreen />}
-    </Shell>
-  );
+  return <Shell current={settings ? "Settings" : "Printers"}>{settings ? <Settings /> : <WorkshopScreen />}</Shell>;
 }

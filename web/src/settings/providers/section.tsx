@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { loginPath } from "../../sign-in/flow";
 import { AddProvider } from "./add-provider";
 import { ProviderList } from "./provider-list";
@@ -9,6 +9,9 @@ import {
   lastOne,
   lost,
   needProvider,
+  type Preset,
+  type Provider,
+  type ProviderDraft,
   providerBody,
   rejected,
   saveResult,
@@ -16,9 +19,6 @@ import {
   turnOffLocked,
   unchanged,
   unread,
-  type Preset,
-  type Provider,
-  type ProviderDraft,
 } from "./providers";
 
 const json = { Accept: "application/json", "Content-Type": "application/json" };
@@ -45,7 +45,7 @@ export function IdentityProviders() {
     }
   }
 
-  async function load() {
+  const load = useCallback(async () => {
     const [policyResponse, providersResponse, presetsResponse] = await Promise.all([
       fetch("/api/sign-in-policy", { credentials: "same-origin" }),
       fetch("/api/identity-providers", { credentials: "same-origin" }),
@@ -63,7 +63,7 @@ export function IdentityProviders() {
     setProviders((await providersResponse.json()) as Provider[]);
     setPresets((await presetsResponse.json()) as Preset[]);
     setError(null);
-  }
+  }, []);
 
   useEffect(() => {
     let stop = false;
@@ -73,7 +73,7 @@ export function IdentityProviders() {
     return () => {
       stop = true;
     };
-  }, []);
+  }, [load]);
 
   function choose(preset: Preset | null) {
     setSelected(preset?.name ?? "Custom");
@@ -83,9 +83,8 @@ export function IdentityProviders() {
 
   async function requireSignIn() {
     setNotice(null);
-    const result = await post("/api/sign-in-policy", { required: !required }).then(
-      toggleResult,
-      () => toggleResult(null),
+    const result = await post("/api/sign-in-policy", { required: !required }).then(toggleResult, () =>
+      toggleResult(null),
     );
     if (result.kind === "unauthorized") {
       window.location.assign(loginPath("/settings"));
@@ -126,9 +125,7 @@ export function IdentityProviders() {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNotice(null);
-    const result = await post("/api/identity-providers", providerBody(draft)).then(saveResult, () =>
-      saveResult(null),
-    );
+    const result = await post("/api/identity-providers", providerBody(draft)).then(saveResult, () => saveResult(null));
     if (result.kind === "unauthorized") {
       window.location.assign(loginPath("/settings"));
       return;

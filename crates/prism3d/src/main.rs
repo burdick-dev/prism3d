@@ -17,95 +17,87 @@ async fn main() -> ExitCode {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
-    let database_url = match env::var("DATABASE_URL") {
-        Ok(url) => url,
-        Err(_) => {
-            tracing::error!("DATABASE_URL is required");
-            return ExitCode::from(1);
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            tracing::error!("{message}");
+            ExitCode::from(1)
         }
-    };
-    let session_key = match env::var("PRISM3D_SESSION_KEY").ok().and_then(decode_key) {
-        Some(key) => key,
-        None => {
-            tracing::error!("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes");
-            return ExitCode::from(1);
-        }
-    };
-    let public_url = match env::var("PRISM3D_PUBLIC_URL")
+    }
+}
+
+/// Everything the service reads from its environment, checked before anything starts.
+struct Config {
+    database_url: String,
+    session_key: Vec<u8>,
+    public_url: String,
+    bind: SocketAddr,
+    bootstrap: Option<NewProvider>,
+}
+
+fn config() -> Result<Config, String> {
+    let database_url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
+    let session_key = env::var("PRISM3D_SESSION_KEY")
+        .ok()
+        .and_then(decode_key)
+        .ok_or("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes")?;
+    let public_url = env::var("PRISM3D_PUBLIC_URL")
         .ok()
         .and_then(|url| prism3d::public_origin(&url))
-    {
-        Some(url) => url,
-        None => {
-            tracing::error!("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost");
-            return ExitCode::from(1);
-        }
-    };
+        .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
     let bind = match env::var("PRISM3D_BIND") {
-        Ok(value) => match value.parse::<SocketAddr>() {
-            Ok(address) => address,
-            Err(_) => {
-                tracing::error!("PRISM3D_BIND must be an ip:port address");
-                return ExitCode::from(1);
-            }
-        },
+        Ok(value) => value
+            .parse::<SocketAddr>()
+            .map_err(|_| "PRISM3D_BIND must be an ip:port address")?,
         Err(_) => SocketAddr::from(([0, 0, 0, 0], 8080)),
     };
-    let bootstrap = match bootstrap_from_env() {
-        Ok(provider) => provider,
-        Err(error) => {
-            tracing::error!("identity provider configuration is invalid: {error}");
-            return ExitCode::from(1);
-        }
-    };
+    let bootstrap = bootstrap_from_env()
+        .map_err(|error| format!("identity provider configuration is invalid: {error}"))?;
+    Ok(Config {
+        database_url,
+        session_key,
+        public_url,
+        bind,
+        bootstrap,
+    })
+}
 
-    let pool = match sqlx::PgPool::connect(&database_url).await {
-        Ok(pool) => pool,
-        Err(error) => {
-            tracing::error!("database connection failed: {error}");
-            return ExitCode::from(1);
-        }
-    };
-    if let Err(error) = prism3d::migrate(&pool).await {
-        tracing::error!("database migration failed: {error}");
-        return ExitCode::from(1);
+/// Migrates, seeds the first provider, resumes printer sessions, then serves.
+async fn run() -> Result<(), String> {
+    let config = config()?;
+    let pool = sqlx::PgPool::connect(&config.database_url)
+        .await
+        .map_err(|error| format!("database connection failed: {error}"))?;
+    prism3d::migrate(&pool)
+        .await
+        .map_err(|error| format!("database migration failed: {error}"))?;
+    if let Some(provider) = &config.bootstrap {
+        bootstrap_provider(&pool, provider)
+            .await
+            .map_err(|error| format!("identity provider bootstrap failed: {error}"))?;
     }
-    if let Some(provider) = &bootstrap
-        && let Err(error) = bootstrap_provider(&pool, provider).await
-    {
-        tracing::error!("identity provider bootstrap failed: {error}");
-        return ExitCode::from(1);
-    }
-
     let web_root = prism3d::web_root();
     let state = AppState {
         pool,
-        session_key: Arc::new(session_key),
-        public_url,
+        session_key: Arc::new(config.session_key),
+        public_url: config.public_url,
         http: reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .build()
-            .expect("http client"),
+            .map_err(|error| format!("http client failed: {error}"))?,
         sessions: prism3d::Sessions::default(),
         workshop_index: std::fs::read_to_string(web_root.join("index.html")).ok(),
         web_root,
     };
-    if let Err(error) = prism3d::resume(&state.pool, &state.http, &state.sessions).await {
-        tracing::error!("printer sessions failed to resume: {error}");
-        return ExitCode::from(1);
-    }
-    let listener = match tokio::net::TcpListener::bind(bind).await {
-        Ok(listener) => listener,
-        Err(error) => {
-            tracing::error!("bind failed: {error}");
-            return ExitCode::from(1);
-        }
-    };
-    if let Err(error) = axum::serve(listener, prism3d::router(state)).await {
-        tracing::error!("server failed: {error}");
-        return ExitCode::from(1);
-    }
-    ExitCode::SUCCESS
+    prism3d::resume(&state.pool, &state.http, &state.sessions)
+        .await
+        .map_err(|error| format!("printer sessions failed to resume: {error}"))?;
+    let listener = tokio::net::TcpListener::bind(config.bind)
+        .await
+        .map_err(|error| format!("bind failed: {error}"))?;
+    axum::serve(listener, prism3d::router(state))
+        .await
+        .map_err(|error| format!("server failed: {error}"))
 }
 
 fn decode_key(value: String) -> Option<Vec<u8>> {

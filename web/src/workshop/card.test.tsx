@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { printer, u1Model } from "./fixtures";
 import { ModelPicker } from "./model-picker";
 import { PrinterCard } from "./printer-card";
-import { printer, u1Model } from "./fixtures";
 
 const generic = {
   id: "other-moonraker",

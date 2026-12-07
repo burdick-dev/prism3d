@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { loginPath } from "../sign-in/flow";
 import { Banner } from "../ui";
 import { AddPrinter } from "./add-printer";

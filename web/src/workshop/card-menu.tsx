@@ -1,4 +1,4 @@
-import { useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { type FocusEvent, type KeyboardEvent, useRef, useState } from "react";
 
 /**
  * The ⋯ button on a card: a disclosure with two buttons. Escape, moving focus away, or
@@ -37,6 +37,7 @@ export function CardMenu({
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: blur and Escape are handled once for the trigger and its buttons.
     <div className="card-menu" onBlur={leave} onKeyDown={onKey}>
       <button
         ref={trigger}

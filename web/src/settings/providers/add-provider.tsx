@@ -1,6 +1,6 @@
 import type { FormEvent, InputHTMLAttributes } from "react";
 import { Banner, Button, Field, PageHeader, Select } from "../../ui";
-import { type Preset, type ProviderDraft } from "./providers";
+import type { Preset, ProviderDraft } from "./providers";
 
 export function AddProvider({
   presets,
@@ -30,12 +30,7 @@ export function AddProvider({
     props?: InputHTMLAttributes<HTMLInputElement> & { hint?: string },
   ) {
     return (
-      <Field
-        label={label}
-        value={draft[field]}
-        onChange={(event) => onChange(field, event.target.value)}
-        {...props}
-      />
+      <Field label={label} value={draft[field]} onChange={(event) => onChange(field, event.target.value)} {...props} />
     );
   }
   return (
@@ -81,7 +76,11 @@ export function AddProvider({
           text("issuer_url", "Issuer")
         )}
         {text("scope", "Scope")}
-        <Select label="Response" value={draft.response_mode} onChange={(event) => onChange("response_mode", event.target.value)}>
+        <Select
+          label="Response"
+          value={draft.response_mode}
+          onChange={(event) => onChange("response_mode", event.target.value)}
+        >
           <option value="query">query</option>
           <option value="form_post">form_post</option>
         </Select>

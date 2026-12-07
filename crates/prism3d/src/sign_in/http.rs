@@ -266,15 +266,13 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
     if !provider.enabled {
         return see_other(&login_error("denied", &login.next), None);
     }
-    let identity = flow::exchange(
-        &state.http,
-        &provider,
-        &callback_url(&state.public_url),
-        &code,
-        &login.verifier,
-        &login.nonce,
-    )
-    .await;
+    let redirect_uri = callback_url(&state.public_url);
+    let grant = flow::Grant {
+        redirect_uri: &redirect_uri,
+        code: &code,
+        verifier: &login.verifier,
+    };
+    let identity = flow::exchange(&state.http, &provider, &grant, &login.nonce).await;
     let Ok(identity) = identity else {
         return see_other(&login_error("denied", &login.next), None);
     };

@@ -1,3 +1,7 @@
+// These are long end-to-end scenarios. They are split by behavior once the tests share one
+// harness; until then this file is exempt from the function length limit.
+#![allow(clippy::too_many_lines)]
+
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::SystemTime;

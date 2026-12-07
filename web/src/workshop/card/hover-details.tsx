@@ -45,10 +45,14 @@ export function HoverDetails({
     leaving.current = undefined;
   };
   const leave = () => {
-    if (leaving.current === undefined) leaving.current = setTimeout(() => setOpen(false), closeDelay);
+    if (leaving.current !== undefined) return;
+    leaving.current = setTimeout(() => {
+      leaving.current = undefined;
+      setOpen(false);
+    }, closeDelay);
   };
   const popover = useRef<HTMLDivElement>(null);
-  const shift = useShift(open, popover);
+  const { shift, below } = usePlacement(open, popover);
   const inside = (target: EventTarget | null) => target instanceof Node && !!wrap.current?.contains(target);
   useEffect(() => {
     if (!open) return;
@@ -59,12 +63,14 @@ export function HoverDetails({
       else leave();
     };
     const focus = (event: Event) => {
-      if (!inside(event.target)) setOpen(false);
+      if (inside(event.target)) stay();
+      else setOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      // Focus first: the button opens on focus, and the close after it must be the last word.
-      button.current?.focus();
+      // Focus returns to the button only when it was inside these details, and first: the button
+      // opens on focus, and the close after it must be the last word.
+      if (inside(document.activeElement)) button.current?.focus();
       setOpen(false);
     };
     document.addEventListener("mouseover", pointer);
@@ -97,7 +103,11 @@ export function HoverDetails({
       </button>
       {open ? (
         // The popover's padding bridges the gap above the button, so the pointer can reach it.
-        <div ref={popover} className="hover-popover" style={{ "--shift": `${shift}px` } as CSSProperties}>
+        <div
+          ref={popover}
+          className={below ? "hover-popover below" : "hover-popover"}
+          style={{ "--shift": `${shift}px` } as CSSProperties}
+        >
           {details(id)}
         </div>
       ) : null}
@@ -109,13 +119,18 @@ export function HoverDetails({
 }
 
 /** How far open details move sideways to stay inside the window, measured once they render. */
-function useShift(open: boolean, popover: RefObject<HTMLDivElement | null>) {
-  const [shift, setShift] = useState(0);
+/**
+ * Where open details sit: shifted sideways to stay inside the window, and below their button
+ * when there is no room above. Measured once they render.
+ */
+function usePlacement(open: boolean, popover: RefObject<HTMLDivElement | null>) {
+  const [placement, setPlacement] = useState({ shift: 0, below: false });
   useLayoutEffect(() => {
-    if (!open || !popover.current) return setShift(0);
+    if (!open || !popover.current) return setPlacement({ shift: 0, below: false });
     const box = popover.current.getBoundingClientRect();
     const room = window.innerWidth - edge;
-    setShift(box.left < edge ? edge - box.left : box.right > room ? room - box.right : 0);
+    const shift = box.left < edge ? edge - box.left : box.right > room ? room - box.right : 0;
+    setPlacement({ shift, below: box.top < edge });
   }, [open, popover]);
-  return shift;
+  return placement;
 }

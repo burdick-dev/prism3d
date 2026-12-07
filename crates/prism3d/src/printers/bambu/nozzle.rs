@@ -100,10 +100,20 @@ fn current(device: &Value) -> Option<u64> {
 /// The nozzle an extruder carries: the rack's extruder (0) carries the fitted rack nozzle, and
 /// every other extruder its own hotend.
 fn carried(device: &Value, extruder: u64) -> u64 {
-    match current(device).filter(|id| *id >= RACK) {
+    match fitted(device) {
         Some(fitted) if extruder == 0 => fitted,
         _ => extruder,
     }
+}
+
+/// The rack nozzle on the rack's extruder: `tar_id` when it names a rack position, else the rack
+/// entry that says it is mounted, as when `tar_id` names a hotend after a switch.
+fn fitted(device: &Value) -> Option<u64> {
+    current(device).filter(|id| *id >= RACK).or_else(|| {
+        entries(device)
+            .find(|(id, entry)| *id >= RACK && entry.get("stat").and_then(bits) == Some(1))
+            .map(|(id, _)| id)
+    })
 }
 
 /// The extruder printing: bit 8 of `device.extruder.state` on a printer with two, the only one
@@ -126,7 +136,7 @@ fn printing_extruder(device: &Value) -> Option<u64> {
 /// Every nozzle the printer lists, for the card's toolheads: the rack in order, then the left and
 /// right hotends. A printer that lists fewer than two has no toolheads section.
 pub(super) fn rack(device: &Value) -> Vec<Nozzle> {
-    let fitted = current(device);
+    let fitted = fitted(device);
     let printing = printing_extruder(device).map(|extruder| carried(device, extruder));
     let mut nozzles: Vec<(u64, Nozzle)> = entries(device)
         .map(|(id, entry)| {
@@ -138,20 +148,21 @@ pub(super) fn rack(device: &Value) -> Vec<Nozzle> {
             let info = info(entry);
             let in_use = printing == Some(id);
             // A hotend's nozzle is mounted by definition; a rack nozzle is when it is the fitted
-            // one or says so in `stat`.
-            let mounted =
-                id < RACK || fitted == Some(id) || entry.get("stat").and_then(bits) == Some(1);
-            let status = match (in_use, mounted) {
-                (true, _) => "in_use",
-                (false, true) => "mounted",
-                (false, false) => "docked",
+            // one, and docked or mounted by its `stat`. Without either, its status is unknown.
+            let stat = entry.get("stat").and_then(bits);
+            let status = if in_use {
+                Some("in_use")
+            } else if id < RACK || fitted == Some(id) || stat == Some(1) {
+                Some("mounted")
+            } else {
+                stat.map(|_| "docked")
             };
             let nozzle = Nozzle {
                 label,
                 diameter: info.diameter,
                 color: info.filament_color.clone(),
                 active: in_use,
-                status: Some(status.to_string()),
+                status: status.map(str::to_string),
                 info,
             };
             (id, nozzle)
@@ -312,5 +323,24 @@ mod tests {
             {"id": 0, "diameter": 0.4}, {"id": 1, "diameter": 0.4}
         ]}});
         assert_eq!(in_use(&h2d), ["Right in_use"]);
+    }
+
+    #[test]
+    fn a_rack_nozzle_without_a_stat_has_no_status_and_a_mounted_one_rides_the_rack_extruder() {
+        let device = json!({"extruder": {"state": 0, "info": [{"id": 0}, {"id": 1}]}, "nozzle": {"tar_id": 1, "info": [
+            {"id": 0, "diameter": 0.4}, {"id": 1, "diameter": 0.4},
+            {"id": 16, "diameter": 0.6}, {"id": 17, "diameter": 0.8, "stat": 1}, {"id": 18, "diameter": 0.4, "stat": 0}
+        ]}});
+        let status = |label: &str| {
+            rack(&device)
+                .into_iter()
+                .find(|n| n.label == label)
+                .unwrap()
+                .status
+        };
+        assert_eq!(status("1"), None);
+        assert_eq!(status("2").as_deref(), Some("in_use"));
+        assert_eq!(status("3").as_deref(), Some("docked"));
+        assert_eq!(on_extruder(&device, 0).unwrap().diameter, Some(0.8));
     }
 }

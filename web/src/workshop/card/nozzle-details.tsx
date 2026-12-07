@@ -60,7 +60,13 @@ function NozzleDetails({
         {rows.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>{value}</dd>
+            {label === "Serial" ? (
+              <dd className="serial" title={value}>
+                {value}
+              </dd>
+            ) : (
+              <dd>{value}</dd>
+            )}
           </div>
         ))}
         {filament ? (
@@ -69,6 +75,9 @@ function NozzleDetails({
             <dd>
               {nozzle?.filament_color ? <i style={{ background: nozzle.filament_color }} aria-hidden="true" /> : null}
               {filament}
+              {nozzle?.filament_color && filament !== nozzle.filament_color ? (
+                <span className="visually-hidden">, colour {nozzle.filament_color}</span>
+              ) : null}
             </dd>
           </div>
         ) : null}

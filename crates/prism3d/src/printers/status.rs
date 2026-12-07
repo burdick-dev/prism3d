@@ -17,15 +17,58 @@ pub struct PrinterStatus {
     pub readings: Option<Readings>,
 }
 
+impl Readings {
+    /// On a printer whose feed channels each serve one toolhead, such as the U1, puts each loaded
+    /// channel's material and colour on its toolhead's nozzle.
+    pub fn feed_toolheads_from_slots(&mut self) {
+        let Some(slots) = self.slots.as_ref() else {
+            return;
+        };
+        for (toolhead, slot) in self.toolheads.iter_mut().zip(slots) {
+            if !slot.loaded {
+                continue;
+            }
+            let nozzle = toolhead.nozzle.get_or_insert_with(NozzleInfo::default);
+            nozzle.filament = slot.material.clone();
+            nozzle.filament_color = slot.color.clone();
+        }
+    }
+}
+
+impl NozzleInfo {
+    /// Fills what this nozzle leaves out from `other`, keeping what it already says.
+    pub fn fill_from(&mut self, other: &NozzleInfo) {
+        let fill = |mine: &mut Option<f64>, theirs: Option<f64>| *mine = mine.or(theirs);
+        fill(&mut self.diameter, other.diameter);
+        fill(&mut self.wear, other.wear);
+        fill(&mut self.max_temp, other.max_temp);
+        for (mine, theirs) in [
+            (&mut self.material, &other.material),
+            (&mut self.flow, &other.flow),
+            (&mut self.serial, &other.serial),
+            (&mut self.filament, &other.filament),
+            (&mut self.filament_id, &other.filament_id),
+            (&mut self.filament_color, &other.filament_color),
+        ] {
+            if mine.is_none() {
+                mine.clone_from(theirs);
+            }
+        }
+    }
+}
+
 impl PrinterStatus {
-    /// Puts each nozzle on the heater with its label, where the poll did not describe one itself.
+    /// Puts each nozzle on the heater with its label, filling only what the poll left out.
     pub fn fit_nozzles(&mut self, nozzles: &[(String, NozzleInfo)]) {
         let Some(readings) = self.readings.as_mut() else {
             return;
         };
         for toolhead in &mut readings.toolheads {
             if let Some((_, nozzle)) = nozzles.iter().find(|(label, _)| *label == toolhead.label) {
-                toolhead.nozzle.get_or_insert_with(|| nozzle.clone());
+                match toolhead.nozzle.as_mut() {
+                    Some(polled) => polled.fill_from(nozzle),
+                    None => toolhead.nozzle = Some(nozzle.clone()),
+                }
             }
         }
     }

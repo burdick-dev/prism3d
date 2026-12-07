@@ -156,6 +156,8 @@ export type Reading = {
   nozzle?: NozzleInfo;
   /** Whether the printer has more than one toolhead, so this one is In use or Idle. */
   several?: boolean;
+  /** Whether the printer says which of several toolheads is active. */
+  activeKnown?: boolean;
 };
 
 /** One tile per toolhead. A single toolhead is a nozzle, not "T1". */
@@ -172,6 +174,7 @@ export function toolheadReadings(printer: Printer): Reading[] {
       active: toolhead.active,
       nozzle: toolhead.nozzle,
       several: toolheads.length > 1,
+      activeKnown: toolheads.some((each) => each.active),
     }));
 }
 

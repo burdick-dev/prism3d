@@ -1,4 +1,4 @@
-import type { Details } from "./details";
+import type { Details, NozzleInfo } from "./details";
 
 export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
 
@@ -15,6 +15,8 @@ export type Toolhead = {
   temperature: number | null;
   target: number | null;
   active: boolean;
+  /** The nozzle on this heater, when the printer describes it. */
+  nozzle?: NozzleInfo;
 };
 
 export type Slot = {
@@ -71,6 +73,8 @@ export type Printer = {
   /** A Bambu printer's serial number. */
   serial?: string | null;
   details?: Details;
+  /** The heaters a person can set: toolhead labels, `bed`, and `chamber`. */
+  settable?: string[];
 };
 
 export type Reach = "offline" | "printing" | "paused" | "finished" | "failed" | "idle";
@@ -146,7 +150,21 @@ export function formatLeft(seconds: number) {
   return rest === 0 ? `${hours} h left` : `${hours} h ${rest} m left`;
 }
 
-export type Reading = { label: string; value: number; active?: boolean };
+export type Reading = {
+  label: string;
+  value: number;
+  /** The heater's name to the service: a toolhead's own label, `bed`, or `chamber`. */
+  heater?: string;
+  /** The heater's target, when the printer reports one; 0 or null is off. */
+  target?: number | null;
+  active?: boolean;
+  /** The nozzle, for a toolhead's tile; its details open from the tile. */
+  nozzle?: NozzleInfo;
+  /** Whether the printer has more than one toolhead, so this one is In use or Idle. */
+  several?: boolean;
+  /** Whether the printer says which of several toolheads is active. */
+  activeKnown?: boolean;
+};
 
 /** One tile per toolhead. A single toolhead is a nozzle, not "T1". */
 export function toolheadReadings(printer: Printer): Reading[] {
@@ -159,14 +177,19 @@ export function toolheadReadings(printer: Printer): Reading[] {
     .map((toolhead) => ({
       label: toolheads.length === 1 ? "Nozzle" : toolhead.label,
       value: toolhead.temperature as number,
+      heater: toolhead.label,
+      target: toolhead.target,
       active: toolhead.active,
+      nozzle: toolhead.nozzle,
+      several: toolheads.length > 1,
+      activeKnown: toolheads.some((each) => each.active),
     }));
 }
 
 export function enclosureReadings(printer: Printer): Reading[] {
   const readings: Reading[] = [];
-  if (printer.bed_temp != null) readings.push({ label: "Bed", value: printer.bed_temp });
-  if (printer.chamber_temp != null) readings.push({ label: "Chamber", value: printer.chamber_temp });
+  if (printer.bed_temp != null) readings.push({ label: "Bed", value: printer.bed_temp, heater: "bed" });
+  if (printer.chamber_temp != null) readings.push({ label: "Chamber", value: printer.chamber_temp, heater: "chamber" });
   return readings;
 }
 

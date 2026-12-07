@@ -70,6 +70,11 @@ impl Printer {
     }
 
     fn control(&self, request: &Value) -> Option<Value> {
+        if request.pointer("/print/command") == Some(&json!("gcode_line")) {
+            let line = request.pointer("/print/param").and_then(Value::as_str)?;
+            self.sent.lock().unwrap().push(line.trim().to_string());
+            return None;
+        }
         if let Some(command) = request.pointer("/print/command").and_then(Value::as_str) {
             self.sent.lock().unwrap().push(command.to_string());
             let state = match command {
@@ -201,6 +206,18 @@ async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     panic!("the printer never reached the expected state");
+}
+
+/// What the fake printer has received, once it has `count` requests; MQTT delivers them a moment
+/// after the service answers.
+async fn received(printer: &Printer, count: usize) -> Vec<String> {
+    for _ in 0..60 {
+        if printer.sent().len() >= count {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    printer.sent()
 }
 
 async fn control(app: &App, id: &str, control: &str) -> reqwest::Response {
@@ -339,6 +356,13 @@ async fn a_saved_x1cs_spool_is_described_from_the_filament_catalogue() {
         "name": "PLA Basic", "material": "PLA", "bambu": "GFA00", "density": 1.24, "nozzle": [190, 230],
         "bed": [35, 45], "colors": [["Orange", "#FF8A00"], ["Bambu Green", "#00AE42"]]}]}"##;
     let printer = Printer::printing(true);
+    printer.report.lock().unwrap()["print"]["device"] = json!({
+        "extruder": {"info": [{"id": 0, "temp": 219}]},
+        "nozzle": {"tar_id": 16, "info": [
+            {"id": 16, "type": "HS01", "diameter": 0.4, "fila_id": "GFA00", "tray_type": "PLA"},
+            {"id": 17, "type": "HS01", "diameter": 0.4, "fila_id": "GFX01", "tray_type": "PETG"}
+        ]}
+    });
     let address = broker(&printer);
     let db = database().await;
     let options = common::Options {
@@ -352,8 +376,39 @@ async fn a_saved_x1cs_spool_is_described_from_the_filament_catalogue() {
     assert_eq!(filament["catalogued"], true);
     assert_eq!(filament["brand"], "Bambu Lab");
     assert_eq!(filament["color_name"], "Orange");
+    assert_eq!(listed["toolheads"][0]["nozzle"]["filament"], "PLA Basic");
+    let rack = &listed["details"]["nozzles"];
+    assert_eq!(rack[0]["info"]["filament"], "PLA Basic");
+    assert_eq!(rack[1]["info"]["filament"], "PETG");
     assert_eq!(
         (filament["bed_min"].clone(), filament["density"].clone()),
         (json!(35.0), json!(1.24))
     );
+}
+
+#[tokio::test]
+async fn an_idle_x1c_takes_a_nozzle_temperature_as_a_gcode_line_but_not_while_running() {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+    let set = |target: f64| {
+        reqwest::Client::new()
+            .post(format!("{}/api/printers/{id}/controls", app.url))
+            .json(&json!({ "control": "set_temperature", "heater": "T1", "target": target }))
+            .send()
+    };
+    listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    assert_eq!(set(220.0).await.unwrap().status(), 409);
+    // Stopping ends the job: the fake reports it failed, so the printer is no longer printing.
+    assert_eq!(control(&app, id, "stop").await.status(), 204);
+    listed_when(&app, |printer| printer["job_state"] == "error").await;
+    assert_eq!(set(220.0).await.unwrap().status(), 204);
+    assert_eq!(received(&printer, 2).await, ["stop", "M104 S220"]);
 }

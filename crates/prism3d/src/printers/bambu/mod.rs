@@ -5,6 +5,7 @@ mod ams;
 mod device;
 mod heaters;
 mod link;
+mod nozzle;
 mod report;
 mod tls;
 
@@ -17,9 +18,11 @@ use self::link::Link;
 use self::link::LinkError;
 use super::protocol::Control;
 use super::protocol::ControlError;
+use super::protocol::Heater;
 use super::protocol::ProbeError;
 use super::protocol::Target;
 use super::status::PrinterStatus;
+use super::temperatures::idle;
 
 /// How long a new connection waits for the printer's full report.
 const FIRST_REPORT: Duration = Duration::from_secs(10);
@@ -118,6 +121,28 @@ fn request(report: &Value, control: Control) -> Result<Value, ControlError> {
         }
         Control::LightOn => Ok(light("on")),
         Control::LightOff => Ok(light("off")),
+        // Checked again against the printer's own latest report, which can be newer than the
+        // saved state the request was checked against.
+        Control::SetTemperature { .. } if !idle(report::parse(report).job_state.as_deref()) => {
+            Err(ControlError::Busy)
+        }
+        Control::SetTemperature { heater, target } => Ok(json!({"print": {
+            "sequence_id": "0", "command": "gcode_line", "param": format!("{}\n", gcode(heater, target))
+        }})),
+    }
+}
+
+/// The G-code that sets a heater's target. On a printer with two nozzles, `T` names the
+/// extruder: 0 the right, 1 the left.
+fn gcode(heater: Heater, target: u16) -> String {
+    match heater {
+        Heater::Nozzle {
+            index,
+            several: true,
+        } => format!("M104 T{index} S{target}"),
+        Heater::Nozzle { .. } => format!("M104 S{target}"),
+        Heater::Bed => format!("M140 S{target}"),
+        Heater::Chamber => format!("M141 S{target}"),
     }
 }
 
@@ -158,5 +183,43 @@ mod tests {
             request(&json!({"print": {}}), Control::LightOn),
             Err(ControlError::Unsupported)
         );
+        let idle = json!({"print": {"gcode_state": "IDLE"}});
+        let set = |heater| {
+            request(
+                &idle,
+                Control::SetTemperature {
+                    heater,
+                    target: 220,
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            set(Heater::Nozzle {
+                index: 1,
+                several: true
+            })["print"]["param"],
+            "M104 T1 S220\n"
+        );
+        assert_eq!(
+            set(Heater::Nozzle {
+                index: 0,
+                several: false
+            })["print"]["param"],
+            "M104 S220\n"
+        );
+        assert_eq!(set(Heater::Bed)["print"]["command"], "gcode_line");
+        assert_eq!(set(Heater::Chamber)["print"]["param"], "M141 S220\n");
+    }
+
+    #[test]
+    fn a_temperature_is_not_sent_once_the_printer_reports_a_job() {
+        let control = Control::SetTemperature {
+            heater: Heater::Bed,
+            target: 60,
+        };
+        let running = json!({"print": {"gcode_state": "RUNNING"}});
+        assert_eq!(request(&running, control), Err(ControlError::Busy));
+        assert_eq!(request(&json!({}), control), Err(ControlError::Busy));
     }
 }

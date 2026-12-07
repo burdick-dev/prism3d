@@ -8,6 +8,7 @@ use reqwest::Method;
 use reqwest::StatusCode;
 use serde_json::Value;
 
+use super::nozzle_cache::NozzleCache;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::ProbeError;
@@ -47,6 +48,34 @@ pub async fn probe(http: &reqwest::Client, target: Target<'_>) -> Result<(), Pro
         StatusCode::UNAUTHORIZED if target.secret.is_none() => Err(ProbeError::NeedsToken),
         StatusCode::UNAUTHORIZED => Err(ProbeError::BadToken),
         _ => Err(ProbeError::Unreachable),
+    }
+}
+
+/// A session's view of one PrusaLink printer: its nozzle, read once per connection.
+#[derive(Default)]
+pub struct Live {
+    nozzles: NozzleCache,
+}
+
+impl Live {
+    pub async fn status(
+        &mut self,
+        http: &reqwest::Client,
+        target: Target<'_>,
+    ) -> Result<PrinterStatus, ()> {
+        let Ok(mut status) = status(http, target).await else {
+            self.nozzles.forget();
+            return Err(());
+        };
+        let lookup = async {
+            let info = get_json(http, target, "/api/v1/info")
+                .await
+                .ok()
+                .flatten()?;
+            Some(vec![("T1".to_string(), readings::nozzle(&info))])
+        };
+        self.nozzles.fit(&mut status, lookup).await;
+        Ok(status)
     }
 }
 
@@ -90,7 +119,9 @@ pub async fn control(
         Control::Pause => (Method::PUT, "/pause"),
         Control::Resume => (Method::PUT, "/resume"),
         Control::Stop => (Method::DELETE, ""),
-        Control::LightOn | Control::LightOff => return Err(ControlError::Unsupported),
+        Control::LightOn | Control::LightOff | Control::SetTemperature { .. } => {
+            return Err(ControlError::Unsupported);
+        }
     };
     let status = get_json(http, target, "/api/v1/status")
         .await

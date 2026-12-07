@@ -1,6 +1,5 @@
 //! The protocols Prism3D can speak to a printer. A new protocol is a new variant and module.
 
-use serde::Deserialize;
 use serde::Serialize;
 
 use super::bambu;
@@ -44,15 +43,32 @@ pub enum ProbeError {
     Silent,
 }
 
-/// A simple control a person can send from the card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// A control a person can send from the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
     Pause,
     Resume,
     Stop,
     LightOn,
     LightOff,
+    /// A heater's target in whole degrees; 0 turns it off. Checked before it is sent.
+    SetTemperature {
+        heater: Heater,
+        target: u16,
+    },
+}
+
+/// A heater a temperature can be set on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heater {
+    /// A nozzle by its extruder's index: 0 for the first, or for the right on a printer with
+    /// left and right. `several` says whether the printer has more than one.
+    Nozzle {
+        index: u8,
+        several: bool,
+    },
+    Bed,
+    Chamber,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +79,8 @@ pub enum ControlError {
     Unsupported,
     /// The printer did not answer.
     Unreachable,
+    /// A job is printing or paused, so a control meant for an idle printer was not sent.
+    Busy,
 }
 
 impl Protocol {
@@ -105,8 +123,8 @@ impl Protocol {
     /// Bambu keeps its MQTT connection.
     pub fn live(self) -> Live {
         match self {
-            Protocol::Moonraker => Live::Moonraker,
-            Protocol::PrusaLink => Live::PrusaLink,
+            Protocol::Moonraker => Live::Moonraker(moonraker::Live::default()),
+            Protocol::PrusaLink => Live::PrusaLink(prusalink::Live::default()),
             Protocol::Bambu => Live::Bambu(bambu::Live::default()),
         }
     }
@@ -114,8 +132,8 @@ impl Protocol {
 
 /// What a session polls and sends controls through.
 pub enum Live {
-    Moonraker,
-    PrusaLink,
+    Moonraker(moonraker::Live),
+    PrusaLink(prusalink::Live),
     Bambu(bambu::Live),
 }
 
@@ -126,8 +144,8 @@ impl Live {
         target: Target<'_>,
     ) -> Result<PrinterStatus, ()> {
         match self {
-            Live::Moonraker => moonraker::status(http, target.address, target.secret).await,
-            Live::PrusaLink => prusalink::status(http, target).await,
+            Live::Moonraker(live) => live.status(http, target.address, target.secret).await,
+            Live::PrusaLink(live) => live.status(http, target).await,
             Live::Bambu(live) => live.status(target).await,
         }
     }
@@ -139,10 +157,10 @@ impl Live {
         control: Control,
     ) -> Result<(), ControlError> {
         match self {
-            Live::Moonraker => {
+            Live::Moonraker(_) => {
                 moonraker::control(http, target.address, target.secret, control).await
             }
-            Live::PrusaLink => prusalink::control(http, target, control).await,
+            Live::PrusaLink(_) => prusalink::control(http, target, control).await,
             Live::Bambu(live) => live.control(target, control).await,
         }
     }

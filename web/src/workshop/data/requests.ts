@@ -21,6 +21,9 @@ export const notices = {
   controlRefused: (name: string) => `${name} did not accept that. The card shows what it is doing now.`,
   noLight: (name: string) => `${name} has no light Prism3D can switch.`,
   noAnswer: (name: string) => `${name} did not answer. Nothing was changed.`,
+  idleOnly: "Temperatures can be set when the printer is idle.",
+  outOfRange: "That temperature is outside what this heater allows.",
+  noHeater: (name: string) => `${name} does not let Prism3D set that heater.`,
 };
 
 export type Outcome = { ok: true } | { ok: false; notice: string; gone?: boolean };
@@ -67,6 +70,16 @@ export function controlOutcome(status: number, error: string | undefined, name: 
   if (status === 409) return { ok: false, notice: notices.controlRefused(name) };
   if (status === 503) return { ok: false, notice: notices.noAnswer(name) };
   return { ok: false, notice: notices.failed };
+}
+
+/** What a refused temperature means. Other refusals read as for the other controls. */
+export function temperatureOutcome(status: number, error: string | undefined, name: string): Outcome {
+  if (status === 409 && error === "printing") return { ok: false, notice: notices.idleOnly };
+  if (status === 422 && error === "out_of_range") return { ok: false, notice: notices.outOfRange };
+  if ((status === 422 && error === "heater") || (status === 409 && error === "unsupported")) {
+    return { ok: false, notice: notices.noHeater(name) };
+  }
+  return controlOutcome(status, error, name);
 }
 
 /**

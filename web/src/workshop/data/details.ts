@@ -15,7 +15,29 @@ export type Details = {
 };
 
 export type Fan = { label: string; percent: number };
-export type Nozzle = { label: string; diameter: number | null; color: string | null; active: boolean };
+export type Nozzle = {
+  label: string;
+  diameter: number | null;
+  color: string | null;
+  active: boolean;
+  /** `in_use`, `mounted`, or `docked`, when the printer says. */
+  status?: string;
+  info?: NozzleInfo;
+};
+
+/** What a printer says about one nozzle. A part it does not report is `null`. */
+export type NozzleInfo = {
+  diameter: number | null;
+  material: string | null;
+  flow: string | null;
+  /** Percent of expected life; above 100 means past it. */
+  wear: number | null;
+  max_temp: number | null;
+  serial: string | null;
+  filament: string | null;
+  filament_id: string | null;
+  filament_color: string | null;
+};
 export type Unit = { name: string; humidity: number | null; temperature: number | null };
 
 export const noDetails: Details = {

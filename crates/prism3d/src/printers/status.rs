@@ -17,6 +17,63 @@ pub struct PrinterStatus {
     pub readings: Option<Readings>,
 }
 
+impl Readings {
+    /// On a printer whose feed channels each serve one toolhead, such as the U1, puts each loaded
+    /// channel's material and colour on its toolhead's nozzle.
+    pub fn feed_toolheads_from_slots(&mut self) {
+        let Some(slots) = self.slots.as_ref() else {
+            return;
+        };
+        for (toolhead, slot) in self.toolheads.iter_mut().zip(slots) {
+            if !slot.loaded {
+                continue;
+            }
+            let nozzle = toolhead.nozzle.get_or_insert_with(NozzleInfo::default);
+            nozzle.filament = slot.material.clone();
+            nozzle.filament_color = slot.color.clone();
+        }
+    }
+}
+
+impl NozzleInfo {
+    /// Fills what this nozzle leaves out from `other`, keeping what it already says.
+    pub fn fill_from(&mut self, other: &NozzleInfo) {
+        let fill = |mine: &mut Option<f64>, theirs: Option<f64>| *mine = mine.or(theirs);
+        fill(&mut self.diameter, other.diameter);
+        fill(&mut self.wear, other.wear);
+        fill(&mut self.max_temp, other.max_temp);
+        for (mine, theirs) in [
+            (&mut self.material, &other.material),
+            (&mut self.flow, &other.flow),
+            (&mut self.serial, &other.serial),
+            (&mut self.filament, &other.filament),
+            (&mut self.filament_id, &other.filament_id),
+            (&mut self.filament_color, &other.filament_color),
+        ] {
+            if mine.is_none() {
+                mine.clone_from(theirs);
+            }
+        }
+    }
+}
+
+impl PrinterStatus {
+    /// Puts each nozzle on the heater with its label, filling only what the poll left out.
+    pub fn fit_nozzles(&mut self, nozzles: &[(String, NozzleInfo)]) {
+        let Some(readings) = self.readings.as_mut() else {
+            return;
+        };
+        for toolhead in &mut readings.toolheads {
+            if let Some((_, nozzle)) = nozzles.iter().find(|(label, _)| *label == toolhead.label) {
+                match toolhead.nozzle.as_mut() {
+                    Some(polled) => polled.fill_from(nozzle),
+                    None => toolhead.nozzle = Some(nozzle.clone()),
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Readings {
     /// The active toolhead, or the only one.
@@ -63,6 +120,11 @@ pub struct Nozzle {
     /// The colour of the filament loaded in it, as `#RRGGBB`.
     pub color: Option<String>,
     pub active: bool,
+    /// `in_use`, `mounted`, or `docked`, when the printer says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub info: NozzleInfo,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,12 +135,37 @@ pub struct Unit {
     pub temperature: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Toolhead {
     pub label: String,
     pub temperature: Option<f64>,
     pub target: Option<f64>,
     pub active: bool,
+    /// The nozzle on this heater, when the printer describes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nozzle: Option<NozzleInfo>,
+}
+
+/// What a printer says about one nozzle. Each part is `None` when it is not reported.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NozzleInfo {
+    /// Millimetres.
+    pub diameter: Option<f64>,
+    /// Such as "Hardened steel".
+    pub material: Option<String>,
+    /// "Standard" or "High flow".
+    pub flow: Option<String>,
+    /// Percent of expected life; above 100 means past it.
+    pub wear: Option<f64>,
+    pub max_temp: Option<f64>,
+    pub serial: Option<String>,
+    /// The loaded filament's material, such as "PLA", or its name from the catalogue.
+    pub filament: Option<String>,
+    /// The printer maker's id for the loaded filament, such as Bambu's `GFA00`.
+    pub filament_id: Option<String>,
+    /// The loaded filament's colour, as `#RRGGBB`.
+    pub filament_color: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

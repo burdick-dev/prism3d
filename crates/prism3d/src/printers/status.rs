@@ -28,6 +28,49 @@ pub struct Readings {
     pub slots: Option<Vec<Slot>>,
     /// Whether the chamber light is on. `None` when the printer has no light it reports.
     pub light: Option<bool>,
+    pub details: Details,
+}
+
+/// More of what a printer reports, for the card's detail. Each part is empty or `None` when the
+/// printer does not report it, and the card leaves that part out.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Details {
+    pub layer: Option<u32>,
+    pub total_layers: Option<u32>,
+    pub plate: Option<u32>,
+    pub fans: Vec<Fan>,
+    /// The nozzles a printer reports apart from its heaters, such as a Bambu nozzle rack.
+    pub nozzles: Vec<Nozzle>,
+    /// Filament units, such as Bambu AMS units. Slots name their unit by its place here.
+    pub units: Vec<Unit>,
+    pub door_open: Option<bool>,
+    pub wifi_dbm: Option<i32>,
+    /// How many errors, warnings, and notices the printer has raised and not cleared.
+    pub notices: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fan {
+    pub label: String,
+    pub percent: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Nozzle {
+    pub label: String,
+    pub diameter: Option<f64>,
+    /// The colour of the filament loaded in it, as `#RRGGBB`.
+    pub color: Option<String>,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Unit {
+    pub name: String,
+    /// Relative humidity inside the unit, in percent.
+    pub humidity: Option<f64>,
+    pub temperature: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,10 +81,38 @@ pub struct Toolhead {
     pub active: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Slot {
+    /// The slot's number within its unit, from 1.
     pub index: usize,
     pub loaded: bool,
     pub material: Option<String>,
     pub color: Option<String>,
+    /// The slot's unit, by its place in `Details::units`. `None` for a printer without units,
+    /// and for an external spool on one that has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<usize>,
+    /// A spool fed from outside any unit, such as a Bambu external spool.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub external: bool,
+    /// How much filament is left, in percent, when the printer knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining: Option<f64>,
+    /// What the printer says about the filament, such as from a Bambu RFID tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filament: Option<Filament>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Filament {
+    /// The product, such as "PLA Basic".
+    pub name: Option<String>,
+    pub color_name: Option<String>,
+    /// The printer maker's own filament id, such as Bambu's `GFA00`.
+    pub id: Option<String>,
+    pub nozzle_min: Option<f64>,
+    pub nozzle_max: Option<f64>,
+    /// Pressure advance.
+    pub k: Option<f64>,
 }

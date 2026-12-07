@@ -1,0 +1,89 @@
+import { describe, expect, test } from "bun:test";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../test/fake-api";
+import { notices } from "../data/requests";
+import { WorkshopScreen } from "../screen";
+import { printer, u1Model } from "./fixtures";
+import { workshop } from "./workshop-api";
+
+describe("controlling a printer", () => {
+  /** A printer whose job and light follow the controls the screen sends. */
+  function live(state: Partial<ReturnType<typeof printer>> = {}) {
+    let current = printer({ name: "U1", job_state: "printing", job_name: "bracket.gcode", light_on: false, ...state });
+    const api = fakeApi({
+      "GET /api/printers": () => ({ body: [current] }),
+      "GET /api/printer-models": { body: [u1Model] },
+      "POST /api/printers/1/controls": (sent) => {
+        const control = (sent.body as { control: string }).control;
+        const next: Record<string, Partial<typeof current>> = {
+          pause: { job_state: "paused" },
+          resume: { job_state: "printing" },
+          stop: { job_state: "cancelled" },
+          light_on: { light_on: true },
+          light_off: { light_on: false },
+        };
+        current = { ...current, ...next[control] };
+        return { status: 204 };
+      },
+    });
+    render(<WorkshopScreen />);
+    return api;
+  }
+
+  test("pausing shows Resume once the printer has paused", async () => {
+    live();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Pause" }));
+    expect(await screen.findByRole("button", { name: "Resume" })).toBeTruthy();
+  });
+
+  test("stopping asks first, and keeping the print sends nothing", async () => {
+    const api = live();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Stop the print on U1?" });
+    expect(dialog.textContent).toContain("bracket.gcode stops now and cannot be resumed.");
+    await user.click(within(dialog).getByRole("button", { name: "Keep printing" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
+  });
+
+  test("a confirmed stop ends the job and the controls go away", async () => {
+    live();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stop print" }));
+    expect(await screen.findByText("Failed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  test("the light switch turns the light on", async () => {
+    live({ job_state: "standby" });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "Light on U1" }));
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: "Light on U1" }).getAttribute("aria-checked")).toBe("true"),
+    );
+  });
+
+  test("a stop the printer refuses stays in the dialog and says why", async () => {
+    const api = workshop([printer({ name: "U1", job_state: "printing" })]);
+    api.route("POST /api/printers/1/controls", { status: 409, body: { error: "refused" } });
+    const user = userEvent.setup();
+    render(<WorkshopScreen />);
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+    const dialog = screen.getByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Stop print" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(notices.controlRefused("U1"));
+  });
+
+  test("a printer that does not answer is reported on the workshop", async () => {
+    const api = workshop([printer({ name: "U1", job_state: "printing" })]);
+    api.route("POST /api/printers/1/controls", { status: 503, body: { error: "unreachable" } });
+    const user = userEvent.setup();
+    render(<WorkshopScreen />);
+    await user.click(await screen.findByRole("button", { name: "Pause" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(notices.noAnswer("U1"));
+  });
+});

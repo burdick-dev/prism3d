@@ -1,6 +1,6 @@
 import { Button, Count, PageHeader } from "../ui";
-import { type CardActions, PrinterCard } from "./printer-card";
-import { fleetCounts, type Printer, visiblePrinters } from "./printers";
+import { type CardActions, PrinterCard } from "./card/printer-card";
+import { fleetCounts, type Printer, visiblePrinters } from "./data/printers";
 
 export function Workshop({
   printers,

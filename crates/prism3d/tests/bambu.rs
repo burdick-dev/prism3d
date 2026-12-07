@@ -332,3 +332,28 @@ async fn pause_resume_stop_and_the_light_are_sent_and_followed() {
     listed_when(&app, |printer| printer["job_state"] == "error").await;
     assert_eq!(printer.sent(), ["pause", "light on", "resume", "stop"]);
 }
+
+#[tokio::test]
+async fn a_saved_x1cs_spool_is_described_from_the_filament_catalogue() {
+    let catalogue = r##"{"version": "test", "attribution": "", "filaments": [{"brand": "Bambu Lab",
+        "name": "PLA Basic", "material": "PLA", "bambu": "GFA00", "density": 1.24, "nozzle": [190, 230],
+        "bed": [35, 45], "colors": [["Orange", "#FF8A00"], ["Bambu Green", "#00AE42"]]}]}"##;
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let options = common::Options {
+        filaments: std::sync::Arc::new(prism3d::Catalog::parse(catalogue).unwrap()),
+        ..common::Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
+    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    let listed = listed_when(&app, |printer| printer["slots"].is_array()).await;
+    let filament = &listed["slots"][0]["filament"];
+    assert_eq!(filament["catalogued"], true);
+    assert_eq!(filament["brand"], "Bambu Lab");
+    assert_eq!(filament["color_name"], "Orange");
+    assert_eq!(
+        (filament["bed_min"].clone(), filament["density"].clone()),
+        (json!(35.0), json!(1.24))
+    );
+}

@@ -14,4 +14,6 @@ Copyright (C) 2026 coffeehorn.
 
 Prism3D is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).
 
+Filament data in the published image comes from the [Open Filament Database](https://openfilamentdatabase.org), under the MIT licence; its notice ships beside the data.
+
 Developer documentation starts at [docs/README.md](docs/README.md).

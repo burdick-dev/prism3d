@@ -28,6 +28,7 @@ pub struct AppState {
     pub sessions: printers::Sessions,
     pub workshop_index: Option<String>,
     pub web_root: std::path::PathBuf,
+    pub filaments: Arc<printers::Catalog>,
 }
 
 pub fn web_root() -> std::path::PathBuf {

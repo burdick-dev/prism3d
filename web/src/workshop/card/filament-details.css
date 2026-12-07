@@ -1,0 +1,136 @@
+/* A slot's filament details, shown over the card (Figma frame 19). */
+
+.slot-wrap {
+  position: relative;
+}
+
+.slots button.slot {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slots button.slot:hover,
+.slots button.slot[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+/* Sits directly on the slot; its padding is the visible gap, so the pointer never leaves it. */
+.filament-popover {
+  position: absolute;
+  z-index: 10;
+  bottom: 100%;
+  left: 50%;
+  width: min(17rem, 80vw);
+  padding-bottom: 0.5rem;
+  transform: translateX(-50%);
+}
+
+.filament-details {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  box-shadow: 0 0.5rem 1.5rem rgb(28 25 22 / 16%);
+}
+
+/* The card's header, chip, and paragraph rules reach in here too; these name the popover, so
+   they win, and set every property those rules set. */
+.slot-wrap .filament-details > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+.slot-wrap .filament-details > header.light {
+  color: #fff;
+}
+
+.slot-wrap .filament-details > header > h4 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+  color: inherit;
+}
+
+.slot-wrap .filament-details > header > p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.78rem;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.slot-wrap .filament-details > header > .brand {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.25rem;
+  background: rgb(255 255 255 / 18%);
+  color: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.slot-wrap .filament-details > header.dark > .brand {
+  background: rgb(0 0 0 / 8%);
+}
+
+.filament-details dl {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0.75rem 0.9rem 0;
+}
+
+.filament-details dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.filament-details dt {
+  color: var(--muted);
+}
+
+.filament-details dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.filament-details .left > b {
+  flex-basis: 100%;
+  height: 0.35rem;
+  border-radius: 999px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+.filament-details .left > b > b {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.filament-details .source,
+.filament-details .spool {
+  margin: 0.75rem 0.9rem 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.filament-details .spool {
+  margin-bottom: 0.9rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.5rem;
+  background: var(--sunken);
+  font-size: 0.78rem;
+}

@@ -15,6 +15,7 @@
       "e2e/**/*.json",
       "!**/node_modules",
       "!**/dist",
+      "scripts/*.ts",
       "*.json"
     ]
   },

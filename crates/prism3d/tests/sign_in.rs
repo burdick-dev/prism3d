@@ -1,9 +1,6 @@
-// These are long end-to-end scenarios. They are split by behavior once the tests share one
-// harness; until then this file is exempt from the function length limit.
-#![allow(clippy::too_many_lines)]
-
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -14,67 +11,24 @@ use axum::routing::get;
 use axum::routing::post;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use common::App;
+use common::Database;
+use common::Options;
 use jsonwebtoken::Algorithm;
 use jsonwebtoken::EncodingKey;
 use jsonwebtoken::Header;
-use prism3d::AppState;
 use prism3d::NewProvider;
 use rsa::PrivateKey;
 use rsa::pkcs8::EncodePrivateKey;
 use rsa::traits::PublicKeyParts;
 use serde::Deserialize;
 use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
 use sqlx::PgPool;
-use testcontainers::ContainerAsync;
-use testcontainers::GenericImage;
-use testcontainers::ImageExt;
-use testcontainers::core::IntoContainerPort;
-use testcontainers::core::WaitFor;
-use testcontainers::runners::AsyncRunner;
+use uuid::Uuid;
 
-struct Database {
-    _container: ContainerAsync<GenericImage>,
-    pool: PgPool,
-}
-
-async fn database() -> Database {
-    let container = GenericImage::new("postgres", "17-alpine")
-        .with_exposed_port(5432.tcp())
-        .with_wait_for(WaitFor::message_on_stderr(
-            "database system is ready to accept connections",
-        ))
-        .with_env_var("POSTGRES_USER", "postgres")
-        .with_env_var("POSTGRES_PASSWORD", "postgres")
-        .with_env_var("POSTGRES_DB", "postgres")
-        .start()
-        .await
-        .expect("start disposable postgres");
-    let port = container
-        .get_host_port_ipv4(5432)
-        .await
-        .expect("postgres port");
-    let url = format!("postgres://postgres:postgres@127.0.0.1:{port}/postgres");
-    let pool = connect_when_ready(&url).await;
-    prism3d::migrate(&pool).await.expect("migrate");
-    Database {
-        _container: container,
-        pool,
-    }
-}
-
-async fn connect_when_ready(url: &str) -> PgPool {
-    let mut last_error = None;
-    for _ in 0..20 {
-        match PgPool::connect(url).await {
-            Ok(pool) => return pool,
-            Err(error) => {
-                last_error = Some(error);
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            }
-        }
-    }
-    panic!("postgres did not accept connections: {last_error:?}");
-}
+mod common;
 
 #[derive(Clone, Default)]
 struct Issuer {
@@ -134,55 +88,7 @@ fn issuer_router(issuer: Issuer) -> Router {
                 },
             ),
         )
-        .route(
-            "/token",
-            post(
-                |State(issuer): State<Issuer>,
-                 axum::extract::Form(form): axum::extract::Form<TokenForm>| async move {
-                    assert!(!form.code_verifier.is_empty());
-                    let nonce = issuer
-                        .nonce
-                        .lock()
-                        .expect("nonce")
-                        .clone()
-                        .expect("nonce recorded");
-                    let mut header = Header::new(Algorithm::RS256);
-                    header.kid = Some("test".to_string());
-                    let exp = if form.code == "expired" {
-                        1
-                    } else {
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap()
-                            .as_secs()
-                            + 600
-                    };
-                    let aud = if form.code == "no-aud" {
-                        None
-                    } else {
-                        Some("client-id")
-                    };
-                    let token = if form.code == "bad-sig" {
-                        "not.a.jwt".to_string()
-                    } else {
-                        jsonwebtoken::encode(
-                            &header,
-                            &IdToken {
-                                sub: "user-1",
-                                iss: &issuer.issuer,
-                                aud,
-                                exp,
-                                nonce: &nonce,
-                                name: "Ada",
-                            },
-                            &EncodingKey::from_rsa_pem(issuer.pem.as_bytes()).expect("pem"),
-                        )
-                        .expect("sign")
-                    };
-                    axum::Json(serde_json::json!({"id_token": token, "access_token": "access"}))
-                },
-            ),
-        )
+        .route("/token", post(issue_token))
         .route(
             "/oauth/token",
             post(
@@ -198,6 +104,54 @@ fn issuer_router(issuer: Issuer) -> Router {
             get(|| async { axum::Json(serde_json::json!({"id": 7, "login": "ada"})) }),
         )
         .with_state(issuer)
+}
+
+/// Answers the code exchange with an ID token for the recorded nonce, or a broken one.
+async fn issue_token(
+    State(issuer): State<Issuer>,
+    axum::extract::Form(form): axum::extract::Form<TokenForm>,
+) -> axum::Json<Value> {
+    assert!(!form.code_verifier.is_empty());
+    let nonce = issuer
+        .nonce
+        .lock()
+        .expect("nonce")
+        .clone()
+        .expect("nonce recorded");
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some("test".to_string());
+    let exp = if form.code == "expired" {
+        1
+    } else {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 600
+    };
+    let aud = if form.code == "no-aud" {
+        None
+    } else {
+        Some("client-id")
+    };
+    let token = if form.code == "bad-sig" {
+        "not.a.jwt".to_string()
+    } else {
+        jsonwebtoken::encode(
+            &header,
+            &IdToken {
+                sub: "user-1",
+                iss: &issuer.issuer,
+                aud,
+                exp,
+                nonce: &nonce,
+                name: "Ada",
+            },
+            &EncodingKey::from_rsa_pem(issuer.pem.as_bytes()).expect("pem"),
+        )
+        .expect("sign")
+    };
+    axum::Json(serde_json::json!({"id_token": token, "access_token": "access"}))
 }
 
 struct StatusNoContent;
@@ -217,510 +171,6 @@ struct IdToken<'a> {
     exp: u64,
     nonce: &'a str,
     name: &'a str,
-}
-
-#[tokio::test]
-async fn sign_in_accepts_oidc_and_oauth_and_rejects_an_unsigned_printer_call() {
-    let db = database().await;
-    let private = PrivateKey::new(&mut getrandom::SysRng, 2048).expect("test key");
-    let pem = private
-        .to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
-        .expect("pem")
-        .to_string();
-    let n = URL_SAFE_NO_PAD.encode(private.n().to_be_bytes());
-    let e = URL_SAFE_NO_PAD.encode(private.e().to_be_bytes());
-
-    let issuer_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let issuer_port = issuer_listener.local_addr().unwrap().port();
-    let issuer_url = format!("http://127.0.0.1:{issuer_port}");
-    let issuer = Issuer {
-        nonce: Arc::new(Mutex::new(None)),
-        n,
-        e,
-        pem,
-        issuer: issuer_url.clone(),
-    };
-    tokio::spawn(async move {
-        axum::serve(issuer_listener, issuer_router(issuer))
-            .await
-            .unwrap();
-    });
-
-    let app_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let app_port = app_listener.local_addr().unwrap().port();
-    let public_url = format!("http://127.0.0.1:{app_port}");
-    let secret = "client-secret-not-for-pages";
-    let inserted = prism3d::bootstrap_provider(
-        &db.pool,
-        &NewProvider {
-            name: "Workshop".to_string(),
-            protocol: "oidc".to_string(),
-            issuer_url: Some(issuer_url.clone()),
-            authorize_url: None,
-            token_url: None,
-            user_url: None,
-            scope: Some("openid".to_string()),
-            response_mode: "query".to_string(),
-            client_id: "client-id".to_string(),
-            client_secret: secret.to_string(),
-            enabled: true,
-        },
-    )
-    .await
-    .expect("bootstrap");
-    assert!(inserted);
-    let again = prism3d::bootstrap_provider(
-        &db.pool,
-        &NewProvider {
-            name: "Other".to_string(),
-            protocol: "oidc".to_string(),
-            issuer_url: Some("https://issuer.example".to_string()),
-            authorize_url: None,
-            token_url: None,
-            user_url: None,
-            scope: None,
-            response_mode: "query".to_string(),
-            client_id: "other".to_string(),
-            client_secret: "other-secret".to_string(),
-            enabled: true,
-        },
-    )
-    .await
-    .expect("bootstrap again");
-    assert!(!again);
-
-    let state = AppState {
-        pool: db.pool.clone(),
-        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
-        public_url: public_url.clone(),
-        http: reqwest::Client::new(),
-        sessions: prism3d::Sessions::default(),
-        workshop_index: None,
-        web_root: std::path::PathBuf::from("web/dist"),
-    };
-    tokio::spawn(async move {
-        axum::serve(app_listener, prism3d::router(state))
-            .await
-            .unwrap();
-    });
-
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap();
-
-    let open = client
-        .get(format!("{public_url}/api/printers"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(open.status(), 200);
-    let required: bool = sqlx::query_scalar("select required from sign_in_policy")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert!(!required);
-    let turned_on = client
-        .post(format!("{public_url}/api/sign-in-policy"))
-        .json(&serde_json::json!({"required": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(turned_on.status(), 204);
-
-    let unsigned = client
-        .get(format!("{public_url}/api/printers"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(unsigned.status(), 401);
-
-    let settings = client
-        .get(format!("{public_url}/settings"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(settings.status(), 303);
-    assert_eq!(
-        settings
-            .headers()
-            .get("location")
-            .unwrap()
-            .to_str()
-            .unwrap(),
-        "/login?next=/settings"
-    );
-
-    let choices = client
-        .get(format!("{public_url}/api/sign-in"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(choices.status(), 200);
-    let choices = choices.text().await.unwrap();
-    assert!(choices.contains("Workshop"));
-    assert!(!choices.contains(secret));
-    assert!(!choices.contains("client_secret"));
-    assert!(!choices.contains("client_id"));
-
-    let errored = client
-        .get(format!("{public_url}/login?error=unavailable"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(errored.status(), 200);
-    let errored = errored.text().await.unwrap();
-    assert!(!errored.contains(secret));
-    assert!(errored.contains("could not be reached"));
-    assert!(!errored.contains("id=\"root\""));
-
-    let cancelled = client
-        .get(format!("{public_url}/login/callback?error=access_denied"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(cancelled.status(), 303);
-    assert_eq!(
-        cancelled
-            .headers()
-            .get("location")
-            .unwrap()
-            .to_str()
-            .unwrap(),
-        "/login?error=denied"
-    );
-
-    let login = client
-        .get(format!("{public_url}/login"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(login.status(), 303);
-    let start = login.headers().get("location").unwrap().to_str().unwrap();
-    assert!(start.starts_with("/login/start?"));
-
-    let started = client
-        .get(format!("{public_url}{start}"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(started.status(), 303);
-    let authorize = started
-        .headers()
-        .get("location")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
-    assert!(!authorize.contains(secret));
-    client.get(&authorize).send().await.unwrap();
-
-    let state = authorize
-        .split("state=")
-        .nth(1)
-        .unwrap()
-        .split('&')
-        .next()
-        .unwrap();
-    let state = urlencoding::decode(state).unwrap();
-    let login_cookie = header_cookie(&started, "prism3d_login");
-    let callback = format!("{public_url}/login/callback?code=good-code&state={state}");
-    let done = client
-        .get(&callback)
-        .header("cookie", &login_cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(done.status(), 303);
-    let replay = client
-        .get(&callback)
-        .header("cookie", &login_cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(
-        replay.headers().get("location").unwrap().to_str().unwrap(),
-        "/login?error=denied"
-    );
-    let session = done.headers().get("set-cookie").unwrap().to_str().unwrap();
-    assert!(session.starts_with("prism3d_session="));
-    assert!(!session.contains(secret));
-    let cookie = session.split(';').next().unwrap();
-
-    let missing = client
-        .get(format!(
-            "{public_url}/login/start?provider={}&next=/settings",
-            uuid::Uuid::nil()
-        ))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(missing.status(), 303);
-    assert_eq!(
-        missing.headers().get("location").unwrap().to_str().unwrap(),
-        "/login?error=unavailable&next=%2Fsettings"
-    );
-    let retry = client
-        .get(format!(
-            "{public_url}/login/start?provider={}&next=/settings",
-            provider_id(&db.pool).await
-        ))
-        .send()
-        .await
-        .unwrap();
-    let authorize = retry
-        .headers()
-        .get("location")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
-    client.get(&authorize).send().await.unwrap();
-    let state = authorize
-        .split("state=")
-        .nth(1)
-        .unwrap()
-        .split('&')
-        .next()
-        .unwrap();
-    let state = urlencoding::decode(state).unwrap();
-    let denied = client
-        .get(format!(
-            "{public_url}/login/callback?code=bad-sig&state={state}"
-        ))
-        .header("cookie", header_cookie(&retry, "prism3d_login"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(denied.status(), 303);
-    assert_eq!(
-        denied.headers().get("location").unwrap().to_str().unwrap(),
-        "/login?error=denied&next=%2Fsettings"
-    );
-
-    let printers = client
-        .get(format!("{public_url}/api/printers"))
-        .header("cookie", cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(printers.status(), 200);
-
-    let blocked = client
-        .post(format!(
-            "{public_url}/api/identity-providers/{}",
-            provider_id(&db.pool).await
-        ))
-        .header("cookie", cookie)
-        .json(&serde_json::json!({"enabled": false}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(blocked.status(), 409);
-
-    let created = client
-        .post(format!("{public_url}/api/identity-providers"))
-        .header("cookie", cookie)
-        .json(&serde_json::json!({
-            "name": "<Forge>",
-            "protocol": "oauth2",
-            "authorize_url": format!("{issuer_url}/oauth/authorize"),
-            "token_url": format!("{issuer_url}/oauth/token"),
-            "user_url": format!("{issuer_url}/oauth/user"),
-            "client_id": "oauth-client",
-            "client_secret": secret
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(created.status(), 201);
-    let created: serde_json::Value = created.json().await.unwrap();
-    let oauth_id = created["id"].as_str().unwrap();
-
-    let page = client
-        .get(format!("{public_url}/login?next=/printers"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(page.status(), 200);
-    let html = page.text().await.unwrap();
-    assert!(html.contains("Workshop"));
-    assert!(html.contains("&lt;Forge&gt;"));
-    assert!(html.contains("next=%2Fprinters"));
-    assert!(!html.contains("id=\"root\""));
-    assert!(!html.contains(secret));
-
-    let listed = client
-        .get(format!("{public_url}/api/identity-providers"))
-        .header("cookie", cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(listed.status(), 200);
-    let listed = listed.text().await.unwrap();
-    assert!(listed.contains("Workshop"));
-    assert!(listed.contains("<Forge>"));
-    assert!(!listed.contains(secret));
-    assert!(!listed.contains("client_secret"));
-
-    let presets = client
-        .get(format!("{public_url}/api/identity-presets"))
-        .header("cookie", cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(presets.status(), 200);
-    let presets = presets.text().await.unwrap();
-    assert!(presets.contains("Google"));
-    assert!(presets.contains("Apple"));
-    assert!(presets.contains("GitHub"));
-    assert!(presets.contains("https://accounts.google.com"));
-    assert!(!presets.contains(secret));
-    assert!(!presets.contains("client_secret"));
-    let hidden = client
-        .get(format!("{public_url}/api/identity-presets"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(hidden.status(), 401);
-
-    let screen = client
-        .get(format!("{public_url}/settings"))
-        .header("cookie", cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(screen.status(), 200);
-    let screen = screen.text().await.unwrap();
-    assert!(screen.contains("Sign-in providers are edited"));
-    assert!(!screen.contains("id=\"root\""));
-    assert!(!screen.contains(secret));
-
-    let built_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let built_port = built_listener.local_addr().unwrap().port();
-    let built_url = format!("http://127.0.0.1:{built_port}");
-    let built_state = AppState {
-        pool: db.pool.clone(),
-        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
-        public_url: built_url.clone(),
-        http: reqwest::Client::new(),
-        sessions: prism3d::Sessions::default(),
-        workshop_index: Some("<html><body><div id=\"root\"></div></body></html>".to_string()),
-        web_root: std::path::PathBuf::from("web/dist"),
-    };
-    tokio::spawn(async move {
-        axum::serve(built_listener, prism3d::router(built_state))
-            .await
-            .unwrap();
-    });
-    let built_login = client
-        .get(format!("{built_url}/login?error=unavailable"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(built_login.status(), 200);
-    let built_login = built_login.text().await.unwrap();
-    assert!(built_login.contains("id=\"root\""));
-    assert!(!built_login.contains("could not be reached"));
-    assert!(!built_login.contains(secret));
-    let built_settings = client
-        .get(format!("{built_url}/settings"))
-        .header("cookie", cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(built_settings.status(), 200);
-    let built_settings = built_settings.text().await.unwrap();
-    assert!(built_settings.contains("id=\"root\""));
-    assert!(!built_settings.contains("Sign-in providers are edited"));
-    assert!(!built_settings.contains(secret));
-
-    let disabled = client
-        .post(format!(
-            "{public_url}/api/identity-providers/{}",
-            provider_id(&db.pool).await
-        ))
-        .header("cookie", cookie)
-        .json(&serde_json::json!({"enabled": false}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(disabled.status(), 204);
-    let choices = client
-        .get(format!("{public_url}/api/sign-in"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(choices.status(), 200);
-    let choices: serde_json::Value = choices.json().await.unwrap();
-    let names: Vec<&str> = choices
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|provider| provider["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, vec!["<Forge>"]);
-    let rejected = client
-        .get(format!("{public_url}/api/printers"))
-        .header("cookie", cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(rejected.status(), 401);
-
-    let refused = client
-        .post(format!("{public_url}/api/identity-providers"))
-        .json(&serde_json::json!({
-            "name": "nope",
-            "protocol": "oidc",
-            "issuer_url": "https://issuer.example",
-            "client_id": "id",
-            "client_secret": "secret"
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(refused.status(), 401);
-
-    let start = client
-        .get(format!("{public_url}/login/start?provider={oauth_id}"))
-        .send()
-        .await
-        .unwrap();
-    let authorize = start.headers().get("location").unwrap().to_str().unwrap();
-    let state = authorize
-        .split("state=")
-        .nth(1)
-        .unwrap()
-        .split('&')
-        .next()
-        .unwrap();
-    let state = urlencoding::decode(state).unwrap();
-    let done = client
-        .get(format!(
-            "{public_url}/login/callback?code=good-code&state={state}"
-        ))
-        .header("cookie", header_cookie(&start, "prism3d_login"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(done.status(), 303);
-    assert!(
-        done.headers()
-            .get("set-cookie")
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .starts_with("prism3d_session=")
-    );
-
-    db.pool.close().await;
-    let down = client
-        .get(format!("{public_url}/login"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(down.status(), 500);
 }
 
 fn header_cookie(response: &reqwest::Response, name: &str) -> String {
@@ -747,22 +197,471 @@ async fn provider_id(pool: &PgPool) -> uuid::Uuid {
         .expect("oidc provider")
 }
 
-#[tokio::test]
-async fn bootstrap_inserts_one_provider_when_two_starts_overlap() {
-    let db = database().await;
-    let provider = NewProvider {
-        name: "Workshop".to_string(),
+const SECRET: &str = "client-secret-not-for-pages";
+
+/// The issuer's signing key, as PEM and as the JWKS modulus and exponent.
+struct SigningKey {
+    pem: String,
+    n: String,
+    e: String,
+}
+
+/// One RSA key for every test in this file: generating one is slow, and it holds no state.
+fn signing_key() -> &'static SigningKey {
+    static KEY: OnceLock<SigningKey> = OnceLock::new();
+    KEY.get_or_init(|| {
+        let private = PrivateKey::new(&mut getrandom::SysRng, 2048).expect("test key");
+        SigningKey {
+            pem: private
+                .to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
+                .expect("pem")
+                .to_string(),
+            n: URL_SAFE_NO_PAD.encode(private.n().to_be_bytes()),
+            e: URL_SAFE_NO_PAD.encode(private.e().to_be_bytes()),
+        }
+    })
+}
+
+/// Starts the fake OIDC/OAuth issuer and returns its base URL.
+async fn start_issuer() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let key = signing_key();
+    let issuer = Issuer {
+        nonce: Arc::new(Mutex::new(None)),
+        n: key.n.clone(),
+        e: key.e.clone(),
+        pem: key.pem.clone(),
+        issuer: url.clone(),
+    };
+    tokio::spawn(async move {
+        axum::serve(listener, issuer_router(issuer)).await.unwrap();
+    });
+    url
+}
+
+fn oidc_provider(name: &str, issuer_url: &str, client_id: &str, secret: &str) -> NewProvider {
+    NewProvider {
+        name: name.to_string(),
         protocol: "oidc".to_string(),
-        issuer_url: Some("https://issuer.example".to_string()),
+        issuer_url: Some(issuer_url.to_string()),
         authorize_url: None,
         token_url: None,
         user_url: None,
         scope: None,
         response_mode: "query".to_string(),
-        client_id: "client".to_string(),
-        client_secret: "secret".to_string(),
+        client_id: client_id.to_string(),
+        client_secret: secret.to_string(),
         enabled: true,
+    }
+}
+
+/// The app with the bootstrapped "Workshop" OIDC provider, served by a fake issuer.
+struct Workshop {
+    app: App,
+    issuer: String,
+    provider: Uuid,
+}
+
+async fn workshop_with(db: &Database, options: Options) -> Workshop {
+    let issuer = start_issuer().await;
+    let mut provider = oidc_provider("Workshop", &issuer, "client-id", SECRET);
+    provider.scope = Some("openid".to_string());
+    let inserted = prism3d::bootstrap_provider(&db.pool, &provider)
+        .await
+        .expect("bootstrap");
+    assert!(inserted);
+    Workshop {
+        app: common::serve_with(&db.pool, options).await,
+        provider: provider_id(&db.pool).await,
+        issuer,
+    }
+}
+
+/// The Workshop app with sign-in already required.
+async fn signed_in_workshop(db: &Database) -> Workshop {
+    let workshop = workshop_with(db, Options::default()).await;
+    require_sign_in(&db.pool).await;
+    workshop
+}
+
+async fn require_sign_in(pool: &PgPool) {
+    sqlx::query("update sign_in_policy set required = true")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn fetch(url: String, cookie: Option<&str>) -> reqwest::Response {
+    let mut request = common::client().get(url);
+    if let Some(cookie) = cookie {
+        request = request.header("cookie", cookie);
+    }
+    request.send().await.unwrap()
+}
+
+async fn send_json(url: String, cookie: Option<&str>, body: &Value) -> reqwest::Response {
+    let mut request = common::client().post(url).json(body);
+    if let Some(cookie) = cookie {
+        request = request.header("cookie", cookie);
+    }
+    request.send().await.unwrap()
+}
+
+async fn set_required(app: &App, cookie: Option<&str>, required: bool) -> u16 {
+    let url = format!("{}/api/sign-in-policy", app.url);
+    let body = json!({ "required": required });
+    send_json(url, cookie, &body).await.status().as_u16()
+}
+
+async fn set_enabled(app: &App, id: Uuid, cookie: Option<&str>, enabled: bool) -> u16 {
+    let url = format!("{}/api/identity-providers/{id}", app.url);
+    let body = json!({ "enabled": enabled });
+    send_json(url, cookie, &body).await.status().as_u16()
+}
+
+fn location(response: &reqwest::Response) -> String {
+    response
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string()
+}
+
+/// The `state` an authorize URL carries back to the callback.
+fn state_of(authorize: &str) -> String {
+    let state = authorize
+        .split("state=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap();
+    urlencoding::decode(state).unwrap().into_owned()
+}
+
+/// Visits the issuer from a sign-in start, as a browser would, so it records the nonce.
+/// Returns the callback state and the login cookie.
+async fn authorize(start: &reqwest::Response) -> (String, String) {
+    let authorize = location(start);
+    common::client().get(&authorize).send().await.unwrap();
+    (state_of(&authorize), header_cookie(start, "prism3d_login"))
+}
+
+/// Adds the `<Forge>` OAuth provider and returns its id.
+async fn add_forge(workshop: &Workshop, cookie: &str) -> String {
+    let issuer = &workshop.issuer;
+    let body = json!({
+        "name": "<Forge>",
+        "protocol": "oauth2",
+        "authorize_url": format!("{issuer}/oauth/authorize"),
+        "token_url": format!("{issuer}/oauth/token"),
+        "user_url": format!("{issuer}/oauth/user"),
+        "client_id": "oauth-client",
+        "client_secret": SECRET
+    });
+    let url = format!("{}/api/identity-providers", workshop.app.url);
+    let created = send_json(url, Some(cookie), &body).await;
+    assert_eq!(created.status(), 201);
+    let created: Value = created.json().await.unwrap();
+    created["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn bootstrap_adds_a_provider_only_when_there_is_none() {
+    let db = common::database().await;
+    let first = oidc_provider("Workshop", "https://issuer.example", "client-id", SECRET);
+    let inserted = prism3d::bootstrap_provider(&db.pool, &first)
+        .await
+        .expect("bootstrap");
+    assert!(inserted);
+    let other = oidc_provider("Other", "https://issuer.example", "other", "other-secret");
+    let again = prism3d::bootstrap_provider(&db.pool, &other)
+        .await
+        .expect("bootstrap again");
+    assert!(!again);
+}
+
+#[tokio::test]
+async fn sign_in_starts_off_and_once_on_gates_the_api_and_settings() {
+    let db = common::database().await;
+    let Workshop { app, .. } = workshop_with(&db, Options::default()).await;
+    let open = fetch(format!("{}/api/printers", app.url), None).await;
+    assert_eq!(open.status(), 200);
+    let required: bool = sqlx::query_scalar("select required from sign_in_policy")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert!(!required);
+    assert_eq!(set_required(&app, None, true).await, 204);
+
+    let unsigned = fetch(format!("{}/api/printers", app.url), None).await;
+    assert_eq!(unsigned.status(), 401);
+    let settings = fetch(format!("{}/settings", app.url), None).await;
+    assert_eq!(settings.status(), 303);
+    assert_eq!(location(&settings), "/login?next=/settings");
+}
+
+#[tokio::test]
+async fn the_sign_in_choices_name_providers_without_their_client_details() {
+    let db = common::database().await;
+    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    let choices = fetch(format!("{}/api/sign-in", app.url), None).await;
+    assert_eq!(choices.status(), 200);
+    let choices = choices.text().await.unwrap();
+    assert!(choices.contains("Workshop"));
+    assert!(!choices.contains(SECRET));
+    assert!(!choices.contains("client_secret"));
+    assert!(!choices.contains("client_id"));
+}
+
+#[tokio::test]
+async fn an_unreachable_provider_is_explained_on_a_page_without_the_web_app() {
+    let db = common::database().await;
+    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    let errored = fetch(format!("{}/login?error=unavailable", app.url), None).await;
+    assert_eq!(errored.status(), 200);
+    let errored = errored.text().await.unwrap();
+    assert!(!errored.contains(SECRET));
+    assert!(errored.contains("could not be reached"));
+    assert!(!errored.contains("id=\"root\""));
+}
+
+#[tokio::test]
+async fn a_cancelled_sign_in_is_reported_as_denied() {
+    let db = common::database().await;
+    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    let url = format!("{}/login/callback?error=access_denied", app.url);
+    let cancelled = fetch(url, None).await;
+    assert_eq!(cancelled.status(), 303);
+    assert_eq!(location(&cancelled), "/login?error=denied");
+}
+
+#[tokio::test]
+async fn an_oidc_sign_in_sets_a_session_once_and_cannot_be_replayed() {
+    let db = common::database().await;
+    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    let login = fetch(format!("{}/login", app.url), None).await;
+    assert_eq!(login.status(), 303);
+    let start = location(&login);
+    assert!(start.starts_with("/login/start?"));
+    let started = fetch(format!("{}{start}", app.url), None).await;
+    assert_eq!(started.status(), 303);
+    assert!(!location(&started).contains(SECRET));
+
+    let (state, login_cookie) = authorize(&started).await;
+    let callback = format!("{}/login/callback?code=good-code&state={state}", app.url);
+    let done = fetch(callback.clone(), Some(&login_cookie)).await;
+    assert_eq!(done.status(), 303);
+    let replay = fetch(callback, Some(&login_cookie)).await;
+    assert_eq!(location(&replay), "/login?error=denied");
+    let session = done.headers().get("set-cookie").unwrap().to_str().unwrap();
+    assert!(session.starts_with("prism3d_session="));
+    assert!(!session.contains(SECRET));
+    let cookie = session.split(';').next().unwrap();
+
+    let printers = fetch(format!("{}/api/printers", app.url), Some(cookie)).await;
+    assert_eq!(printers.status(), 200);
+}
+
+#[tokio::test]
+async fn an_unknown_provider_is_reported_as_unavailable_and_keeps_next() {
+    let db = common::database().await;
+    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    let url = format!(
+        "{}/login/start?provider={}&next=/settings",
+        app.url,
+        Uuid::nil()
+    );
+    let missing = fetch(url, None).await;
+    assert_eq!(missing.status(), 303);
+    assert_eq!(
+        location(&missing),
+        "/login?error=unavailable&next=%2Fsettings"
+    );
+}
+
+#[tokio::test]
+async fn a_badly_signed_id_token_is_denied_and_keeps_next() {
+    let db = common::database().await;
+    let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
+    let url = format!("{}/login/start?provider={provider}&next=/settings", app.url);
+    let retry = fetch(url, None).await;
+    let (state, login_cookie) = authorize(&retry).await;
+    let callback = format!("{}/login/callback?code=bad-sig&state={state}", app.url);
+    let denied = fetch(callback, Some(&login_cookie)).await;
+    assert_eq!(denied.status(), 303);
+    assert_eq!(location(&denied), "/login?error=denied&next=%2Fsettings");
+}
+
+#[tokio::test]
+async fn the_last_enabled_provider_cannot_be_disabled_while_sign_in_is_required() {
+    let db = common::database().await;
+    let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
+    let cookie = common::session_cookie(provider);
+    assert_eq!(set_enabled(&app, provider, Some(&cookie), false).await, 409);
+}
+
+#[tokio::test]
+async fn the_login_page_lists_every_provider_escaped_and_keeps_next() {
+    let db = common::database().await;
+    let workshop = signed_in_workshop(&db).await;
+    add_forge(&workshop, &common::session_cookie(workshop.provider)).await;
+    let page = fetch(format!("{}/login?next=/printers", workshop.app.url), None).await;
+    assert_eq!(page.status(), 200);
+    let html = page.text().await.unwrap();
+    assert!(html.contains("Workshop"));
+    assert!(html.contains("&lt;Forge&gt;"));
+    assert!(html.contains("next=%2Fprinters"));
+    assert!(!html.contains("id=\"root\""));
+    assert!(!html.contains(SECRET));
+}
+
+#[tokio::test]
+async fn the_provider_list_shows_every_provider_without_secrets() {
+    let db = common::database().await;
+    let workshop = signed_in_workshop(&db).await;
+    let cookie = common::session_cookie(workshop.provider);
+    add_forge(&workshop, &cookie).await;
+    let url = format!("{}/api/identity-providers", workshop.app.url);
+    let listed = fetch(url, Some(&cookie)).await;
+    assert_eq!(listed.status(), 200);
+    let listed = listed.text().await.unwrap();
+    assert!(listed.contains("Workshop"));
+    assert!(listed.contains("<Forge>"));
+    assert!(!listed.contains(SECRET));
+    assert!(!listed.contains("client_secret"));
+}
+
+#[tokio::test]
+async fn provider_presets_are_shown_only_to_a_signed_in_caller() {
+    let db = common::database().await;
+    let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
+    let url = format!("{}/api/identity-presets", app.url);
+    let presets = fetch(url.clone(), Some(&common::session_cookie(provider))).await;
+    assert_eq!(presets.status(), 200);
+    let presets = presets.text().await.unwrap();
+    assert!(presets.contains("Google"));
+    assert!(presets.contains("Apple"));
+    assert!(presets.contains("GitHub"));
+    assert!(presets.contains("https://accounts.google.com"));
+    assert!(!presets.contains(SECRET));
+    assert!(!presets.contains("client_secret"));
+    let hidden = fetch(url, None).await;
+    assert_eq!(hidden.status(), 401);
+}
+
+#[tokio::test]
+async fn without_a_web_build_settings_says_where_providers_are_edited() {
+    let db = common::database().await;
+    let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
+    let cookie = common::session_cookie(provider);
+    let screen = fetch(format!("{}/settings", app.url), Some(&cookie)).await;
+    assert_eq!(screen.status(), 200);
+    let screen = screen.text().await.unwrap();
+    assert!(screen.contains("Sign-in providers are edited"));
+    assert!(!screen.contains("id=\"root\""));
+    assert!(!screen.contains(SECRET));
+}
+
+#[tokio::test]
+async fn a_web_build_serves_its_app_for_login_and_settings() {
+    let db = common::database().await;
+    let options = Options {
+        workshop_index: Some("<html><body><div id=\"root\"></div></body></html>".to_string()),
+        ..Default::default()
     };
+    let Workshop { app, provider, .. } = workshop_with(&db, options).await;
+    require_sign_in(&db.pool).await;
+    let built_login = fetch(format!("{}/login?error=unavailable", app.url), None).await;
+    assert_eq!(built_login.status(), 200);
+    let built_login = built_login.text().await.unwrap();
+    assert!(built_login.contains("id=\"root\""));
+    assert!(!built_login.contains("could not be reached"));
+    assert!(!built_login.contains(SECRET));
+    let cookie = common::session_cookie(provider);
+    let built_settings = fetch(format!("{}/settings", app.url), Some(&cookie)).await;
+    assert_eq!(built_settings.status(), 200);
+    let built_settings = built_settings.text().await.unwrap();
+    assert!(built_settings.contains("id=\"root\""));
+    assert!(!built_settings.contains("Sign-in providers are edited"));
+    assert!(!built_settings.contains(SECRET));
+}
+
+#[tokio::test]
+async fn a_disabled_provider_is_not_offered_and_its_sessions_are_refused() {
+    let db = common::database().await;
+    let workshop = signed_in_workshop(&db).await;
+    let (app, provider) = (&workshop.app, workshop.provider);
+    let cookie = common::session_cookie(provider);
+    add_forge(&workshop, &cookie).await;
+    assert_eq!(set_enabled(app, provider, Some(&cookie), false).await, 204);
+    let choices = fetch(format!("{}/api/sign-in", app.url), None).await;
+    assert_eq!(choices.status(), 200);
+    let choices: Value = choices.json().await.unwrap();
+    let names: Vec<&str> = choices
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|provider| provider["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["<Forge>"]);
+    let rejected = fetch(format!("{}/api/printers", app.url), Some(&cookie)).await;
+    assert_eq!(rejected.status(), 401);
+}
+
+#[tokio::test]
+async fn an_unsigned_caller_cannot_add_a_provider_once_sign_in_is_required() {
+    let db = common::database().await;
+    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    let body = json!({
+        "name": "nope",
+        "protocol": "oidc",
+        "issuer_url": "https://issuer.example",
+        "client_id": "id",
+        "client_secret": "secret"
+    });
+    let refused = send_json(format!("{}/api/identity-providers", app.url), None, &body).await;
+    assert_eq!(refused.status(), 401);
+}
+
+#[tokio::test]
+async fn an_oauth_sign_in_sets_a_session() {
+    let db = common::database().await;
+    let workshop = signed_in_workshop(&db).await;
+    let oauth_id = add_forge(&workshop, &common::session_cookie(workshop.provider)).await;
+    let app = &workshop.app;
+    let start = fetch(format!("{}/login/start?provider={oauth_id}", app.url), None).await;
+    let state = state_of(&location(&start));
+    let callback = format!("{}/login/callback?code=good-code&state={state}", app.url);
+    let login_cookie = header_cookie(&start, "prism3d_login");
+    let done = fetch(callback, Some(&login_cookie)).await;
+    assert_eq!(done.status(), 303);
+    assert!(
+        done.headers()
+            .get("set-cookie")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("prism3d_session=")
+    );
+}
+
+#[tokio::test]
+async fn the_login_page_fails_when_the_database_is_gone() {
+    let db = common::database().await;
+    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    db.pool.close().await;
+    let down = fetch(format!("{}/login", app.url), None).await;
+    assert_eq!(down.status(), 500);
+}
+
+#[tokio::test]
+async fn bootstrap_inserts_one_provider_when_two_starts_overlap() {
+    let db = common::database().await;
+    let provider = oidc_provider("Workshop", "https://issuer.example", "client", "secret");
     let first = prism3d::bootstrap_provider(&db.pool, &provider);
     let second = prism3d::bootstrap_provider(&db.pool, &provider);
     let (first, second) = tokio::join!(first, second);
@@ -779,114 +678,55 @@ async fn bootstrap_inserts_one_provider_when_two_starts_overlap() {
     assert!(!required);
 }
 
-#[tokio::test]
-async fn sign_in_starts_off_and_cannot_turn_on_without_a_provider() {
-    let db = database().await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let key = Arc::new(b"0123456789abcdef0123456789abcdef".to_vec());
-    let state = AppState {
-        pool: db.pool.clone(),
-        session_key: key.clone(),
-        public_url: format!("http://127.0.0.1:{port}"),
-        http: reqwest::Client::new(),
-        sessions: prism3d::Sessions::default(),
-        workshop_index: None,
-        web_root: std::path::PathBuf::from("web/dist"),
-    };
-    tokio::spawn(async move {
-        axum::serve(listener, prism3d::router(state)).await.unwrap();
+/// Adds an OIDC provider through the API and returns its id.
+async fn create_provider(app: &App, name: &str, scope: Option<&str>) -> Uuid {
+    let mut body = json!({
+        "name": name,
+        "protocol": "oidc",
+        "issuer_url": "https://issuer.example",
+        "client_id": "client",
+        "client_secret": "secret"
     });
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap();
-    let base = format!("http://127.0.0.1:{port}");
-
-    let settings = client.get(format!("{base}/settings")).send().await.unwrap();
-    assert_eq!(settings.status(), 200);
-    let blocked = client
-        .post(format!("{base}/api/sign-in-policy"))
-        .json(&serde_json::json!({"required": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(blocked.status(), 409);
-
-    let created = client
-        .post(format!("{base}/api/identity-providers"))
-        .json(&serde_json::json!({
-            "name": "Workshop",
-            "protocol": "oidc",
-            "issuer_url": "https://issuer.example",
-            "client_id": "client",
-            "client_secret": "secret"
-        }))
-        .send()
-        .await
-        .unwrap();
+    if let Some(scope) = scope {
+        body["scope"] = scope.into();
+    }
+    let created = send_json(format!("{}/api/identity-providers", app.url), None, &body).await;
     assert_eq!(created.status(), 201);
-    let created: serde_json::Value = created.json().await.unwrap();
-    let id = created["id"].as_str().unwrap();
+    let created: Value = created.json().await.unwrap();
+    Uuid::parse_str(created["id"].as_str().unwrap()).unwrap()
+}
 
-    let disabled = client
-        .post(format!("{base}/api/identity-providers/{id}"))
-        .json(&serde_json::json!({"enabled": false}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(disabled.status(), 204);
-    let still_blocked = client
-        .post(format!("{base}/api/sign-in-policy"))
-        .json(&serde_json::json!({"required": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(still_blocked.status(), 409);
+#[tokio::test]
+async fn sign_in_cannot_turn_on_without_an_enabled_provider() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let settings = fetch(format!("{}/settings", app.url), None).await;
+    assert_eq!(settings.status(), 200);
+    assert_eq!(set_required(&app, None, true).await, 409);
 
-    let enabled = client
-        .post(format!("{base}/api/identity-providers/{id}"))
-        .json(&serde_json::json!({"enabled": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(enabled.status(), 204);
-    let turned_on = client
-        .post(format!("{base}/api/sign-in-policy"))
-        .json(&serde_json::json!({"required": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(turned_on.status(), 204);
-    let gated = client.get(format!("{base}/settings")).send().await.unwrap();
+    let id = create_provider(&app, "Workshop", None).await;
+    assert_eq!(set_enabled(&app, id, None, false).await, 204);
+    assert_eq!(set_required(&app, None, true).await, 409);
+
+    assert_eq!(set_enabled(&app, id, None, true).await, 204);
+    assert_eq!(set_required(&app, None, true).await, 204);
+}
+
+#[tokio::test]
+async fn once_on_sign_in_is_turned_off_only_by_a_signed_in_caller() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let id = create_provider(&app, "Workshop", None).await;
+    assert_eq!(set_required(&app, None, true).await, 204);
+    let gated = fetch(format!("{}/settings", app.url), None).await;
     assert_eq!(gated.status(), 303);
-    let unsigned = client
-        .post(format!("{base}/api/sign-in-policy"))
-        .json(&serde_json::json!({"required": false}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(unsigned.status(), 401);
+    assert_eq!(set_required(&app, None, false).await, 401);
 
-    let cookie = format!(
-        "prism3d_session={}",
-        prism3d::session_cookie(&key, uuid::Uuid::parse_str(id).unwrap(), "person", "Person")
-    );
-    let turned_off = client
-        .post(format!("{base}/api/sign-in-policy"))
-        .header("cookie", cookie)
-        .json(&serde_json::json!({"required": false}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(turned_off.status(), 204);
-    let open = client.get(format!("{base}/settings")).send().await.unwrap();
+    let cookie = common::session_cookie(id);
+    assert_eq!(set_required(&app, Some(&cookie), false).await, 204);
+    let open = fetch(format!("{}/settings", app.url), None).await;
     assert_eq!(open.status(), 200);
-    let list = client
-        .get(format!("{base}/api/identity-providers"))
-        .send()
-        .await
-        .unwrap();
+    let list = fetch(format!("{}/api/identity-providers", app.url), None).await;
     assert_eq!(list.status(), 200);
     let list = list.text().await.unwrap();
     assert!(list.contains("Workshop"));
@@ -895,7 +735,7 @@ async fn sign_in_starts_off_and_cannot_turn_on_without_a_provider() {
 
 #[tokio::test]
 async fn a_configured_web_root_serves_its_page_and_asset() {
-    let db = database().await;
+    let db = common::database().await;
     let root = std::env::temp_dir().join(format!("prism3d-web-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("assets")).unwrap();
@@ -905,27 +745,23 @@ async fn a_configured_web_root_serves_its_page_and_asset() {
     )
     .unwrap();
     std::fs::write(root.join("assets/mark.js"), "configured-asset").unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let state = AppState {
-        pool: db.pool.clone(),
-        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
-        public_url: format!("http://127.0.0.1:{port}"),
-        http: reqwest::Client::new(),
+    let options = Options {
         sessions: prism3d::Sessions::default(),
         workshop_index: std::fs::read_to_string(root.join("index.html")).ok(),
         web_root: root.clone(),
     };
-    tokio::spawn(async move {
-        axum::serve(listener, prism3d::router(state)).await.unwrap();
-    });
+    let app = common::serve_with(&db.pool, options).await;
+    // Follows redirects, as a browser would.
     let client = reqwest::Client::new();
-    let base = format!("http://127.0.0.1:{port}");
-    let page = client.get(format!("{base}/login")).send().await.unwrap();
+    let page = client
+        .get(format!("{}/login", app.url))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(page.status(), 200);
     assert!(page.text().await.unwrap().contains("configured-root"));
     let asset = client
-        .get(format!("{base}/assets/mark.js"))
+        .get(format!("{}/assets/mark.js", app.url))
         .send()
         .await
         .unwrap();
@@ -934,101 +770,46 @@ async fn a_configured_web_root_serves_its_page_and_asset() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn scope_of(pool: &PgPool, id: Uuid) -> Option<String> {
+    sqlx::query_scalar("select scope from identity_providers where id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
-async fn a_provider_field_can_be_cleared_and_two_disables_never_lock_everyone_out() {
-    let db = database().await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let key = Arc::new(b"0123456789abcdef0123456789abcdef".to_vec());
-    let state = AppState {
-        pool: db.pool.clone(),
-        session_key: key.clone(),
-        public_url: format!("http://127.0.0.1:{port}"),
-        http: reqwest::Client::new(),
-        sessions: prism3d::Sessions::default(),
-        workshop_index: None,
-        web_root: std::path::PathBuf::from("web/dist"),
-    };
-    tokio::spawn(async move {
-        axum::serve(listener, prism3d::router(state)).await.unwrap();
-    });
-    let client = reqwest::Client::new();
-    let base = format!("http://127.0.0.1:{port}");
-    let mut ids = Vec::new();
-    for name in ["Alpha", "Beta"] {
-        let created: serde_json::Value = client
-            .post(format!("{base}/api/identity-providers"))
-            .json(&serde_json::json!({
-                "name": name,
-                "protocol": "oidc",
-                "issuer_url": "https://issuer.example",
-                "scope": "openid email",
-                "client_id": "client",
-                "client_secret": "secret"
-            }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        ids.push(uuid::Uuid::parse_str(created["id"].as_str().unwrap()).unwrap());
-    }
-    let (alpha, beta) = (ids[0], ids[1]);
-    let scope = |id| {
-        let pool = db.pool.clone();
-        async move {
-            sqlx::query_scalar::<_, Option<String>>(
-                "select scope from identity_providers where id = $1",
-            )
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap()
-        }
-    };
-
-    // `null` clears a field; leaving it out keeps it.
-    let cleared = client
-        .post(format!("{base}/api/identity-providers/{alpha}"))
-        .json(&serde_json::json!({"scope": null}))
-        .send()
-        .await
-        .unwrap();
+async fn null_clears_a_provider_field_and_leaving_it_out_keeps_it() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let alpha = create_provider(&app, "Alpha", Some("openid email")).await;
+    let beta = create_provider(&app, "Beta", Some("openid email")).await;
+    let url = |id| format!("{}/api/identity-providers/{id}", app.url);
+    let cleared = send_json(url(alpha), None, &json!({ "scope": null })).await;
     assert_eq!(cleared.status(), 204);
-    assert_eq!(scope(alpha).await, None);
-    let renamed = client
-        .post(format!("{base}/api/identity-providers/{beta}"))
-        .json(&serde_json::json!({"name": "Beta two"}))
-        .send()
-        .await
-        .unwrap();
+    assert_eq!(scope_of(&db.pool, alpha).await, None);
+    let renamed = send_json(url(beta), None, &json!({ "name": "Beta two" })).await;
     assert_eq!(renamed.status(), 204);
-    assert_eq!(scope(beta).await.as_deref(), Some("openid email"));
+    assert_eq!(
+        scope_of(&db.pool, beta).await.as_deref(),
+        Some("openid email")
+    );
+}
 
+#[tokio::test]
+async fn two_simultaneous_disables_never_lock_everyone_out() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let alpha = create_provider(&app, "Alpha", Some("openid email")).await;
+    let beta = create_provider(&app, "Beta", Some("openid email")).await;
     // With sign-in required, disabling both at once leaves one enabled.
-    let on = client
-        .post(format!("{base}/api/sign-in-policy"))
-        .json(&serde_json::json!({"required": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(on.status(), 204);
-    let cookie = |id| {
-        format!(
-            "prism3d_session={}",
-            prism3d::session_cookie(&key, id, "p", "P")
-        )
-    };
-    let disable = |id, signed_by| {
-        let request = client
-            .post(format!("{base}/api/identity-providers/{id}"))
-            .header("cookie", cookie(signed_by))
-            .json(&serde_json::json!({"enabled": false}));
-        async move { request.send().await.unwrap().status().as_u16() }
-    };
+    assert_eq!(set_required(&app, None, true).await, 204);
+    let (alpha_cookie, beta_cookie) = (common::session_cookie(alpha), common::session_cookie(beta));
     for _ in 0..20 {
-        let (a, b) = tokio::join!(disable(alpha, beta), disable(beta, alpha));
+        let (a, b) = tokio::join!(
+            set_enabled(&app, alpha, Some(&beta_cookie), false),
+            set_enabled(&app, beta, Some(&alpha_cookie), false)
+        );
         let enabled: i64 =
             sqlx::query_scalar("select count(*) from identity_providers where enabled")
                 .fetch_one(&db.pool)

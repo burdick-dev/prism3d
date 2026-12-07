@@ -5,6 +5,6 @@
 - Work items live on the [Prism3D GitHub Project](https://github.com/orgs/burdick-dev/projects/1). This repository does not use BMad and does not keep a second planning store.
 - `main` is protected. Land changes by pull request. Do not force-push or delete it. Do not publish a release, or contact a live printer, Home Assistant, or cluster, without explicit authorization. Repository access is not permission to operate a workshop.
 - Never commit credentials, printer access codes, tokens, or estate data.
-- Follow [development](docs/development/README.md), [testing](docs/development/testing.md), [ADRs](docs/adr/README.md), and [design mandates](docs/design/README.md). When reviewing a change, judge its tests by [the review rules](docs/development/testing.md#review) before commenting on style.
+- Follow [development](docs/development/README.md), [testing](docs/development/testing.md), [ADRs](docs/adr/README.md), and [design mandates](docs/design/README.md). When reviewing a change, judge its tests by [the review rules](docs/development/testing.md#review) and its layout by [code structure](docs/development/code-structure.md) before commenting on style.
 - PrintBuddy and Bambuddy are behavior references. Their source is not vendored here. Do not copy it in.
 - The workspace has the `prism3d` server and the `filament` library. Do not add a printer-protocol crate except in the issue for that protocol.

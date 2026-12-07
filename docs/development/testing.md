@@ -6,13 +6,13 @@ Report the command, the result, and what it did not cover. A missing toolchain i
 
 The repository workflow runs on pull requests and on `main`:
 
-- `sh -n .agents/prepare .agents/setup`
-- `cargo fmt --check`
-- `cargo clippy --all-targets -- -D warnings`
-- `cargo test`
-- From `web/`: `bun install --frozen-lockfile`, `bun test src`, and `bunx tsc --noEmit`
+- `scripts`: `sh -n` and ShellCheck on the repository scripts, and `scripts/size-budget.sh`
+- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app, the behavioral tests, and `scripts/`, and `tsc` on the behavioral tests
+- `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), and the tests under `cargo llvm-cov`
+- `web`: from `web/`, `bun test src` with coverage, `bunx tsc --noEmit`, and `bunx vite build`
+- `e2e`: the Playwright scenarios against the Compose sandbox
 
-`main` requires the `scripts`, `rust`, and `web` checks. Do not weaken any of them to land a change.
+`main` requires the `scripts`, `rust`, `web`, and `lint` checks. Do not weaken any of them to land a change.
 
 A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. Any other file runs Rust. A workflow change runs both. An empty diff runs both.
 
@@ -32,6 +32,26 @@ cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 `docker compose up` is the throwaway workshop. It is the real printer service and Postgres, with no mocks. `e2e/run.sh` starts that same file plus `e2e/compose.yaml`, runs Playwright, and removes it. The extra file serves the Mock Service Worker handlers. It is not a substitute for `cargo test`, and `cargo test` does not use that database.
 
 A test must not talk to a live workshop.
+
+## Coverage
+
+Rust and web coverage are published to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) on every run, as the `rust` and `web` flags.
+
+- `codecov/project` fails when total coverage drops more than 0.5% below the base commit.
+- `codecov/patch` fails when less than 80% of the lines a pull request adds or changes are covered.
+- A flag whose job did not run, such as `rust` on a web-only change, carries its last result forward.
+
+Web coverage counts every source file under `web/src`. `bun test --coverage` reports only the files a test imports, so `scripts/web-coverage.ts` adds the rest at zero. A screen without a test lowers coverage rather than disappearing from the report. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
+
+Locally:
+
+```sh
+cargo llvm-cov --workspace --summary-only
+cd web && bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage && cd .. \
+  && bun scripts/web-coverage.ts web/coverage/lcov.info
+```
+
+Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
 
 ## Trophy
 

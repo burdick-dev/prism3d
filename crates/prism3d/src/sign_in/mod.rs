@@ -1,15 +1,19 @@
+//! Signing in through configured identity providers, and the settings that control it.
+
 mod cookie;
 mod flow;
-mod http;
+mod login;
 mod policy;
 mod preset;
 mod provider;
+mod session;
+mod settings_api;
 
 pub use cookie::session_cookie;
-pub use http::AppState;
-pub use http::router;
-pub use http::web_root;
+pub use login::routes as login_routes;
 pub use preset::presets;
 pub use provider::NewProvider;
 pub use provider::bootstrap_provider;
 pub use provider::public_origin;
+pub use session::admitted;
+pub use settings_api::routes as settings_routes;

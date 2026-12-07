@@ -25,6 +25,7 @@ pub struct Printer {
     pub toolheads: Option<Json<Vec<Toolhead>>>,
     pub chamber_temp: Option<f64>,
     pub print_duration: Option<f64>,
+    pub remaining_seconds: Option<f64>,
     pub slots: Option<Json<Vec<Slot>>>,
     pub light_on: Option<bool>,
     pub has_token: bool,
@@ -34,7 +35,7 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
-                print_duration, slots, light_on, access_token is not null as has_token
+                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token
          from printers
          where address is not null
          order by name",
@@ -51,8 +52,8 @@ pub async fn insert(
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
-        "insert into printers (id, name, protocol, address, access_token, status, model, access_user)
-         values ($1, $2, $6, $3, $4, 'connected', $5, $7)",
+        "insert into printers (id, name, protocol, address, access_token, status, model, access_user, serial)
+         values ($1, $2, $6, $3, $4, 'connected', $5, $7, $8)",
     )
     .bind(id)
     .bind(name.trim())
@@ -61,6 +62,7 @@ pub async fn insert(
     .bind(model.id)
     .bind(model.protocol.as_str())
     .bind(target.username)
+    .bind(target.serial)
     .execute(pool)
     .await?;
     Ok(id)
@@ -73,6 +75,7 @@ pub struct Connection {
     pub address: String,
     pub username: Option<String>,
     pub token: Option<String>,
+    pub serial: Option<String>,
 }
 
 impl Connection {
@@ -81,13 +84,23 @@ impl Connection {
             address: &self.address,
             username: self.username.as_deref(),
             secret: self.token.as_deref(),
+            serial: self.serial.as_deref(),
         }
     }
 }
 
-type ConnectionRow = (Uuid, String, String, Option<String>, Option<String>);
+type ConnectionRow = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 
-fn to_connection((id, protocol, address, username, token): ConnectionRow) -> Option<Connection> {
+fn to_connection(
+    (id, protocol, address, username, token, serial): ConnectionRow,
+) -> Option<Connection> {
     let Some(protocol) = Protocol::parse(&protocol) else {
         tracing::warn!(printer = %id, %protocol, "printer uses a protocol this build does not know");
         return None;
@@ -99,12 +112,13 @@ fn to_connection((id, protocol, address, username, token): ConnectionRow) -> Opt
         address,
         username,
         token,
+        serial,
     })
 }
 
 pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, sqlx::Error> {
     let row: Option<ConnectionRow> = sqlx::query_as(
-        "select id, protocol, address, access_user, access_token from printers
+        "select id, protocol, address, access_user, access_token, serial from printers
          where id = $1 and address is not null",
     )
     .bind(id)
@@ -115,7 +129,7 @@ pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, s
 
 pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> {
     let rows: Vec<ConnectionRow> = sqlx::query_as(
-        "select id, protocol, address, access_user, access_token from printers where address is not null",
+        "select id, protocol, address, access_user, access_token, serial from printers where address is not null",
     )
     .fetch_all(pool)
     .await?;
@@ -131,7 +145,7 @@ pub async fn update(
 ) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
         "update printers
-         set name = $2, model = $3, address = $4, access_token = $5, access_user = $6
+         set name = $2, model = $3, address = $4, access_token = $5, access_user = $6, serial = $7
          where id = $1 and address is not null",
     )
     .bind(id)
@@ -140,6 +154,7 @@ pub async fn update(
     .bind(target.address)
     .bind(target.secret)
     .bind(target.username)
+    .bind(target.serial)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)
@@ -180,6 +195,7 @@ pub(super) async fn record(
         "update printers
          set status = $2, job_state = $3, job_name = $4, job_progress = $5,
              print_duration = $9,
+             remaining_seconds = $14,
              nozzle_temp = CASE WHEN $6 THEN $7 ELSE nozzle_temp END,
              bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END,
              chamber_temp = CASE WHEN $6 THEN $10 ELSE chamber_temp END,
@@ -201,6 +217,7 @@ pub(super) async fn record(
     .bind(readings.map(|readings| Json(readings.toolheads.clone())))
     .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
     .bind(readings.and_then(|readings| readings.light))
+    .bind(update.remaining_seconds)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

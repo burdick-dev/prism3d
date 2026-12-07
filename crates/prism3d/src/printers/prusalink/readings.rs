@@ -37,6 +37,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
         job_name,
         job_progress: number(job, "progress").map(|percent| percent / 100.0),
         print_duration: number(job, "time_printing"),
+        remaining_seconds: number(job, "time_remaining"),
         readings: Some(Readings {
             nozzle,
             bed: number(Some(printer), "temp_bed"),
@@ -76,6 +77,7 @@ mod tests {
         assert_eq!(parsed.job_state.as_deref(), Some("printing"));
         assert_eq!(parsed.job_progress, Some(0.42));
         assert_eq!(parsed.print_duration, Some(526.0));
+        assert_eq!(parsed.remaining_seconds, Some(520.0));
         let readings = parsed.readings.unwrap();
         assert_eq!(readings.nozzle, Some(214.9));
         assert_eq!(readings.bed, Some(59.5));

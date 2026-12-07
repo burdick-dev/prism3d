@@ -32,6 +32,7 @@ struct Prusa {
     password: &'static str,
     state: Arc<Mutex<&'static str>>,
     sent: Arc<Mutex<Vec<String>>>,
+    job_fails: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Prusa {
@@ -41,6 +42,7 @@ impl Prusa {
             password: "printer-password",
             state: Arc::new(Mutex::new(state)),
             sent: Arc::default(),
+            job_fails: Arc::default(),
         }
     }
 
@@ -96,6 +98,9 @@ async fn api(State(prusa): State<Prusa>, method: Method, uri: Uri, headers: Head
     match (method.as_str(), uri.path()) {
         ("GET", "/api/version") => axum::Json(json!({"api": "1.0.0", "version": "0.7.0", "printer": "1.3.1", "text": "PrusaLink", "firmware": "6.2.0"})).into_response(),
         ("GET", "/api/v1/status") => axum::Json(status(&prusa)).into_response(),
+        ("GET", "/api/v1/job") if prusa.job_fails.load(std::sync::atomic::Ordering::Relaxed) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
         ("GET", "/api/v1/job") if prusa.printing() => axum::Json(json!({
             "id": 420, "state": *prusa.state.lock().unwrap(), "progress": 42.0, "time_printing": 526,
             "file": {"name": "SPICE~1.GCO", "display_name": "Spice_Harvester_0.3mm_PLA.gcode", "path": "/usb"}
@@ -242,6 +247,21 @@ async fn a_saved_core_one_reports_its_job_and_temperatures_without_its_password(
     assert_eq!(listed["light_on"], Value::Null);
     assert_eq!(listed["has_token"], true);
     assert!(!listed.to_string().contains("printer-password"));
+}
+
+#[tokio::test]
+async fn a_failed_job_name_lookup_keeps_the_rest_of_the_status() {
+    let prusa = Prusa::new("maker", "PRINTING");
+    prusa
+        .job_fails
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let (_db, app, address) = workshop(&prusa).await;
+    core_one(&app, &address).await;
+    let listed = listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    assert_eq!(listed["status"], "connected");
+    assert_eq!(listed["job_name"], Value::Null);
+    assert_eq!(listed["job_progress"], 0.42);
+    assert_eq!(listed["nozzle_temp"], 214.9);
 }
 
 #[tokio::test]

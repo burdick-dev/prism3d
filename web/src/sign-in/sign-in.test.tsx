@@ -40,14 +40,12 @@ describe("sign-in", () => {
     expect(html).toContain("/login/start?provider=google&amp;next=%2Fsettings");
     expect(html).toContain("Sign-in did not finish");
     expect(html).toContain("does not keep a password");
-    expect(html).not.toContain("type=\"password\"");
+    expect(html).not.toContain('type="password"');
     expect(html).not.toContain("<input");
   });
 
   test("says when no provider is enabled", () => {
-    const html = renderToStaticMarkup(
-      <SignInCard providers={[]} error={null} failed={false} next="/" />,
-    );
+    const html = renderToStaticMarkup(<SignInCard providers={[]} error={null} failed={false} next="/" />);
     expect(html).toContain("No identity providers are enabled.");
   });
 });

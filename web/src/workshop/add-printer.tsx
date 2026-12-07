@@ -1,8 +1,8 @@
 import type { FormEvent } from "react";
 import { Banner, Button, Field, PageHeader } from "../ui";
-import { notices } from "./requests";
 import { ModelPicker } from "./model-picker";
 import type { PrinterModel } from "./printers";
+import { notices } from "./requests";
 
 export function AddPrinter({
   models,

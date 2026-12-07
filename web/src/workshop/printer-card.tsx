@@ -1,21 +1,21 @@
 import type { ReactNode } from "react";
+import { Button } from "../ui";
 import { CardMenu } from "./card-menu";
 import { Machine } from "./machine";
 import {
   enclosureReadings,
   formatLeft,
   jobTitle,
+  type Printer,
   progressPercent,
+  type Reach,
+  type Reading,
   reach,
+  type Slot,
   secondsLeft,
   slotLabel,
   toolheadReadings,
-  type Printer,
-  type Reach,
-  type Reading,
-  type Slot,
 } from "./printers";
-import { Button } from "../ui";
 
 export function PrinterCard({
   printer,

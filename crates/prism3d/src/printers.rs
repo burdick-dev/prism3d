@@ -11,7 +11,7 @@ use crate::moonraker;
 
 #[derive(Clone)]
 pub struct Sessions {
-    tasks: Arc<std::sync::Mutex<HashMap<Uuid, JoinHandle<()>>>>,
+    tasks: Tasks,
     every: Duration,
 }
 
@@ -55,76 +55,123 @@ impl Sessions {
         if tasks.contains_key(&id) {
             return;
         }
-        let every = self.every;
-        let sessions = self.tasks.clone();
-        let handle = tokio::spawn(async move {
-            let mut reachable = true;
-            loop {
-                let update = match moonraker::status(&http, &address, token.as_deref()).await {
-                    Ok(status) => status,
-                    Err(()) => moonraker::PrinterStatus {
-                        state: "unavailable".to_string(),
-                        job_state: None,
-                        job_name: None,
-                        job_progress: None,
-                        print_duration: None,
-                        readings: Some(moonraker::Readings::default()),
-                    },
-                };
-                let readings = update.readings.as_ref();
-                let now_reachable = update.state != "unavailable";
-                if now_reachable != reachable {
-                    if now_reachable {
-                        tracing::info!(printer = %id, "printer is answering again");
-                    } else {
-                        tracing::warn!(printer = %id, %address, "printer stopped answering");
-                    }
-                    reachable = now_reachable;
-                }
-                let written = sqlx::query(
-                    "update printers
-                     set status = $2, job_state = $3, job_name = $4, job_progress = $5,
-                         print_duration = $9,
-                         nozzle_temp = CASE WHEN $6 THEN $7 ELSE nozzle_temp END,
-                         bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END,
-                         chamber_temp = CASE WHEN $6 THEN $10 ELSE chamber_temp END,
-                         toolheads = CASE WHEN $6 THEN $11 ELSE toolheads END,
-                         slots = CASE WHEN $6 THEN $12 ELSE slots END
-                     where id = $1",
-                )
-                .bind(id)
-                .bind(&update.state)
-                .bind(&update.job_state)
-                .bind(&update.job_name)
-                .bind(update.job_progress)
-                .bind(readings.is_some())
-                .bind(readings.and_then(|readings| readings.nozzle))
-                .bind(readings.and_then(|readings| readings.bed))
-                .bind(update.print_duration)
-                .bind(readings.and_then(|readings| readings.chamber))
-                .bind(readings.map(|readings| Json(readings.toolheads.clone())))
-                .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
-                .execute(&pool)
-                .await;
-                if let Err(error) = &written {
-                    tracing::warn!(printer = %id, %error, "printer status was not saved");
-                }
-                // The printer was removed while this poll ran. A database error is not that.
-                if written.is_ok_and(|done| done.rows_affected() == 0) {
-                    let mut tasks = sessions.lock().expect("printer sessions");
-                    if tasks
-                        .get(&id)
-                        .is_some_and(|handle| handle.id() == tokio::task::id())
-                    {
-                        tasks.remove(&id);
-                    }
-                    return;
-                }
-                tokio::time::sleep(every).await;
-            }
-        });
+        let session = Session {
+            http,
+            pool,
+            id,
+            address,
+            token,
+            every: self.every,
+            tasks: self.tasks.clone(),
+        };
+        let handle = tokio::spawn(session.run());
         tasks.insert(id, handle);
     }
+}
+
+type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, JoinHandle<()>>>>;
+
+/// One printer's connection: poll, record, sleep, until the printer row is gone.
+struct Session {
+    http: reqwest::Client,
+    pool: PgPool,
+    id: Uuid,
+    address: String,
+    token: Option<String>,
+    every: Duration,
+    tasks: Tasks,
+}
+
+impl Session {
+    async fn run(self) {
+        let mut reachable = true;
+        loop {
+            let update = self.poll().await;
+            reachable = self.note_reachability(reachable, &update);
+            match record(&self.pool, self.id, &update).await {
+                // The printer was removed while this poll ran. A database error is not that.
+                Ok(false) => return self.forget(),
+                Ok(true) => {}
+                Err(error) => {
+                    tracing::warn!(printer = %self.id, %error, "printer status was not saved");
+                }
+            }
+            tokio::time::sleep(self.every).await;
+        }
+    }
+
+    async fn poll(&self) -> moonraker::PrinterStatus {
+        moonraker::status(&self.http, &self.address, self.token.as_deref())
+            .await
+            .unwrap_or_else(|()| moonraker::PrinterStatus {
+                state: "unavailable".to_string(),
+                job_state: None,
+                job_name: None,
+                job_progress: None,
+                print_duration: None,
+                readings: Some(moonraker::Readings::default()),
+            })
+    }
+
+    /// Logs only the moment a printer stops or starts answering, not every failed poll.
+    fn note_reachability(&self, was: bool, update: &moonraker::PrinterStatus) -> bool {
+        let now = update.state != "unavailable";
+        match (was, now) {
+            (false, true) => tracing::info!(printer = %self.id, "printer is answering again"),
+            (true, false) => {
+                tracing::warn!(printer = %self.id, address = %self.address, "printer stopped answering");
+            }
+            _ => {}
+        }
+        now
+    }
+
+    /// Removes this session's entry, unless a newer session for the printer already replaced it.
+    fn forget(&self) {
+        let mut tasks = self.tasks.lock().expect("printer sessions");
+        let current = tasks
+            .get(&self.id)
+            .is_some_and(|handle| handle.id() == tokio::task::id());
+        if current {
+            tasks.remove(&self.id);
+        }
+    }
+}
+
+/// Saves one poll. `false` means no printer row matched, so the printer was removed.
+/// When `readings` is `None` the heaters were not read, and the stored readings stay.
+async fn record(
+    pool: &PgPool,
+    id: Uuid,
+    update: &moonraker::PrinterStatus,
+) -> Result<bool, sqlx::Error> {
+    let readings = update.readings.as_ref();
+    let done = sqlx::query(
+        "update printers
+         set status = $2, job_state = $3, job_name = $4, job_progress = $5,
+             print_duration = $9,
+             nozzle_temp = CASE WHEN $6 THEN $7 ELSE nozzle_temp END,
+             bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END,
+             chamber_temp = CASE WHEN $6 THEN $10 ELSE chamber_temp END,
+             toolheads = CASE WHEN $6 THEN $11 ELSE toolheads END,
+             slots = CASE WHEN $6 THEN $12 ELSE slots END
+         where id = $1",
+    )
+    .bind(id)
+    .bind(&update.state)
+    .bind(&update.job_state)
+    .bind(&update.job_name)
+    .bind(update.job_progress)
+    .bind(readings.is_some())
+    .bind(readings.and_then(|readings| readings.nozzle))
+    .bind(readings.and_then(|readings| readings.bed))
+    .bind(update.print_duration)
+    .bind(readings.and_then(|readings| readings.chamber))
+    .bind(readings.map(|readings| Json(readings.toolheads.clone())))
+    .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() > 0)
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

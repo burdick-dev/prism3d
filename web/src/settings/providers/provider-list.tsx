@@ -1,5 +1,5 @@
 import { Banner, Button, PageHeader } from "../../ui";
-import { protocolLabel, turnOffLocked, type Provider } from "./providers";
+import { type Provider, protocolLabel, turnOffLocked } from "./providers";
 
 export function ProviderList({
   providers,
@@ -22,10 +22,20 @@ export function ProviderList({
 }) {
   return (
     <section>
-      <PageHeader title="Settings" action={<Button type="button" onClick={onAdd}>Add provider</Button>} />
+      <PageHeader
+        title="Settings"
+        action={
+          <Button type="button" onClick={onAdd}>
+            Add provider
+          </Button>
+        }
+      />
       <div className="section-head">
         <h2>Sign-in</h2>
-        <p>Turn this on to require a provider. Providers can be saved while it is off, and a saved secret is not shown again.</p>
+        <p>
+          Turn this on to require a provider. Providers can be saved while it is off, and a saved secret is not shown
+          again.
+        </p>
       </div>
       {error ? <Banner>{error}</Banner> : null}
       {notice ? <Banner>{notice}</Banner> : null}

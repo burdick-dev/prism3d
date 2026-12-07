@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AddPrinter } from "./add-printer";
 import { CardMenu } from "./card-menu";
 import { EditPrinter } from "./edit-printer";
 import { printer, u1Model } from "./fixtures";
 import { PrinterCard } from "./printer-card";
 import { RemoveDialog } from "./remove-dialog";
-import { AddPrinter } from "./add-printer";
 import { notices, removedOutcome, savedOutcome } from "./requests";
 
 const noop = () => {};

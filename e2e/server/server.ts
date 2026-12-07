@@ -1,6 +1,6 @@
 import { createServer } from "@msw/serve";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { http, HttpResponse } from "msw/http";
+import { HttpResponse, http } from "msw/http";
 
 const issuer = "http://127.0.0.1:9090";
 const clientSecret = "sandbox-secret";

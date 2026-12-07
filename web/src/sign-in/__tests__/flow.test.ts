@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loginPath, shouldSkipSignIn, signInError, signInStart } from "./flow";
+import { loginPath, shouldSkipSignIn, signInError, signInStart } from "../flow";
 
 describe("sign-in", () => {
   test("sends the person to the provider and keeps the return path", () => {

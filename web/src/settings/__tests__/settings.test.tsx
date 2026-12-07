@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { description } from "../test/a11y";
-import { fakeApi } from "../test/fake-api";
-import { lastOne, lost, needProvider, rejected, unchanged, unread } from "./providers/providers";
-import { Settings } from "./settings";
+import { description } from "../../__tests__/a11y";
+import { fakeApi } from "../../__tests__/fake-api";
+import { lastOne, lost, needProvider, rejected, unchanged, unread } from "../providers/providers";
+import { Settings } from "../settings";
 
 const github = {
   name: "GitHub",

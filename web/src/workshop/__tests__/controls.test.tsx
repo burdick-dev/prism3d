@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { fakeApi } from "../../test/fake-api";
+import { fakeApi } from "../../__tests__/fake-api";
 import { notices } from "../data/requests";
 import { WorkshopScreen } from "../screen";
 import { printer, u1Model } from "./fixtures";

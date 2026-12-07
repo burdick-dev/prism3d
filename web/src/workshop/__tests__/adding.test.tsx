@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { screen } from "@testing-library/react";
-import { fakeApi } from "../../test/fake-api";
+import { fakeApi } from "../../__tests__/fake-api";
 import { notices } from "../data/requests";
 import { coreOneModel, genericModel as generic, u1Model } from "./fixtures";
 import { openAdd, workshop } from "./workshop-api";

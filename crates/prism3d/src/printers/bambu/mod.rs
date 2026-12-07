@@ -5,6 +5,7 @@ mod ams;
 mod device;
 mod heaters;
 mod link;
+mod nozzle;
 mod report;
 mod tls;
 

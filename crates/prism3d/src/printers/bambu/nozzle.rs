@@ -1,0 +1,256 @@
+//! Bambu nozzles. The H2 and H3 printers describe each nozzle in `device.nozzle.info`: ids 0 and
+//! 1 are the right and left hotends, and 16 upwards are positions in the nozzle rack. Older
+//! printers give only `nozzle_type` and `nozzle_diameter` for their one nozzle.
+//!
+//! Field names differ between models (the H2C's `tm`, `sn`, `color_m`, and `fila_id` are the
+//! H2D's `max_temp`, `serial_number`, `filament_colour`, and `filament_id`), so both are read.
+
+use serde_json::Value;
+
+use super::device::bits;
+use super::device::hex_color;
+use super::device::number;
+use crate::printers::status::Nozzle;
+use crate::printers::status::NozzleInfo;
+
+/// The first rack position's id.
+const RACK: u64 = 16;
+
+fn text<'a>(entry: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|key| entry.get(*key).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+}
+
+/// One `device.nozzle.info` entry.
+fn info(entry: &Value) -> NozzleInfo {
+    let code = text(entry, &["type"]);
+    NozzleInfo {
+        diameter: entry
+            .get("diameter")
+            .and_then(number)
+            .filter(|mm| *mm > 0.0),
+        material: code.and_then(material),
+        flow: code.and_then(flow),
+        wear: entry.get("wear").and_then(number),
+        max_temp: ["max_temp", "tm"]
+            .iter()
+            .find_map(|key| entry.get(*key).and_then(number))
+            .filter(|degrees| *degrees > 0.0),
+        serial: text(entry, &["serial_number", "sn"]).map(str::to_string),
+        filament: text(entry, &["filament_type", "tray_type"]).map(str::to_string),
+        filament_id: text(entry, &["filament_id", "fila_id"]).map(str::to_string),
+        filament_color: text(entry, &["filament_colour", "color_m"]).and_then(hex_color),
+    }
+}
+
+/// The nozzle material from a type: a name such as `hardened_steel`, a code such as `HS01`
+/// whose last two digits name the material, or the two digits alone.
+pub(super) fn material(code: &str) -> Option<String> {
+    let lower = code.to_ascii_lowercase();
+    let named = [
+        ("hardened", "Hardened steel"),
+        ("stainless", "Stainless steel"),
+        ("tungsten", "Tungsten carbide"),
+    ]
+    .iter()
+    .find(|(word, _)| lower.contains(word))
+    .map(|(_, name)| *name);
+    let digits = if code.len() >= 4 {
+        code.get(2..4)
+    } else {
+        Some(code)
+    };
+    let coded = match digits {
+        Some("00") => Some("Stainless steel"),
+        Some("01") => Some("Hardened steel"),
+        Some("05") => Some("Tungsten carbide"),
+        _ => None,
+    };
+    named.or(coded).map(str::to_string)
+}
+
+/// `HH` codes are high flow and `HS` codes standard; a plain name says nothing about flow.
+fn flow(code: &str) -> Option<String> {
+    let code = code.to_ascii_uppercase();
+    if code.starts_with("HH") {
+        Some("High flow".to_string())
+    } else if code.starts_with("HS") {
+        Some("Standard".to_string())
+    } else {
+        None
+    }
+}
+
+fn entries(device: &Value) -> impl Iterator<Item = (u64, &Value)> {
+    device
+        .pointer("/nozzle/info")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some((entry.get("id").and_then(bits)?, entry)))
+}
+
+/// The nozzle being fitted, or the one in use, on a printer with a rack.
+fn current(device: &Value) -> Option<u64> {
+    device.pointer("/nozzle/tar_id").and_then(bits)
+}
+
+/// Every nozzle the printer lists, for the card's toolheads: the rack in order, then the left and
+/// right hotends. A printer that lists fewer than two has no toolheads section.
+pub(super) fn rack(device: &Value) -> Vec<Nozzle> {
+    let current = current(device);
+    let mut nozzles: Vec<(u64, Nozzle)> = entries(device)
+        .map(|(id, entry)| {
+            let label = match id {
+                RACK.. => (id - RACK + 1).to_string(),
+                0 => "Right".to_string(),
+                _ => "Left".to_string(),
+            };
+            let info = info(entry);
+            let in_use = current == Some(id);
+            // A hotend's nozzle is mounted by definition; a rack nozzle says so in `stat`.
+            let mounted = id < RACK || entry.get("stat").and_then(bits) == Some(1);
+            let status = match (in_use, mounted) {
+                (true, _) => "in_use",
+                (false, true) => "mounted",
+                (false, false) => "docked",
+            };
+            let nozzle = Nozzle {
+                label,
+                diameter: info.diameter,
+                color: info.filament_color.clone(),
+                active: in_use,
+                status: Some(status.to_string()),
+                info,
+            };
+            (id, nozzle)
+        })
+        .collect();
+    if nozzles.len() < 2 {
+        return Vec::new();
+    }
+    nozzles.sort_by_key(|(id, _)| match *id {
+        RACK.. => *id,
+        hotend => u64::MAX - hotend,
+    });
+    nozzles.into_iter().map(|(_, nozzle)| nozzle).collect()
+}
+
+/// The nozzle on extruder `extruder` (0 the right, 1 the left). On a printer with a rack, the
+/// rack's extruder carries whichever rack nozzle is fitted.
+pub(super) fn on_extruder(device: &Value, extruder: u64) -> Option<NozzleInfo> {
+    let fitted = current(device).filter(|id| *id >= RACK);
+    let wanted = match fitted {
+        Some(id) if extruder == 0 => id,
+        _ => extruder,
+    };
+    entries(device)
+        .find(|(id, _)| *id == wanted)
+        .map(|(_, entry)| info(entry))
+}
+
+/// An older printer's one nozzle, from the top of its report.
+pub(super) fn top_level(print: &Value) -> Option<NozzleInfo> {
+    let code = print.get("nozzle_type").and_then(Value::as_str);
+    let nozzle = NozzleInfo {
+        diameter: print
+            .get("nozzle_diameter")
+            .and_then(number)
+            .filter(|mm| *mm > 0.0),
+        material: code.and_then(material),
+        flow: code.and_then(flow),
+        ..NozzleInfo::default()
+    };
+    (nozzle != NozzleInfo::default()).then_some(nozzle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn nozzle_types_name_their_material_and_flow() {
+        assert_eq!(
+            material("hardened_steel").as_deref(),
+            Some("Hardened steel")
+        );
+        assert_eq!(material("HS01").as_deref(), Some("Hardened steel"));
+        assert_eq!(material("HH05").as_deref(), Some("Tungsten carbide"));
+        assert_eq!(material("00").as_deref(), Some("Stainless steel"));
+        assert_eq!(material("XX"), None);
+        assert_eq!(flow("HH01").as_deref(), Some("High flow"));
+        assert_eq!(flow("HS00").as_deref(), Some("Standard"));
+        assert_eq!(flow("hardened_steel"), None);
+    }
+
+    fn h2c() -> Value {
+        json!({"nozzle": {"tar_id": 17, "info": [
+            {"id": 0, "type": "HS05", "diameter": "0.4", "wear": 0, "stat": 1},
+            {"id": 1, "type": "HS01", "diameter": 0.4, "wear": 128, "tm": 350, "sn": "20D06A611028206",
+             "color_m": "D9D9D6FF", "fila_id": "GFG99", "tray_type": "PETG"},
+            {"id": 16, "type": "HH01", "diameter": 0.6, "stat": 0},
+            {"id": 17, "type": "HS01", "diameter": 0.4, "stat": 1, "color_m": "1F4FBFFF"}
+        ]}})
+    }
+
+    #[test]
+    fn the_rack_lists_each_nozzle_with_its_details_and_status() {
+        let rack = rack(&h2c());
+        let summary: Vec<_> = rack
+            .iter()
+            .map(|n| {
+                (
+                    n.label.as_str(),
+                    n.status.as_deref(),
+                    n.info.flow.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("1", Some("docked"), Some("High flow")),
+                ("2", Some("in_use"), Some("Standard")),
+                ("Left", Some("mounted"), Some("Standard")),
+                ("Right", Some("mounted"), Some("Standard")),
+            ]
+        );
+        assert_eq!(rack[1].color.as_deref(), Some("#1F4FBF"));
+    }
+
+    #[test]
+    fn each_extruder_carries_its_own_nozzle_and_the_rack_extruder_the_fitted_one() {
+        let device = h2c();
+        let left = on_extruder(&device, 1).unwrap();
+        assert_eq!(left.max_temp, Some(350.0));
+        assert_eq!(left.wear, Some(128.0));
+        assert_eq!(left.serial.as_deref(), Some("20D06A611028206"));
+        assert_eq!(
+            (left.filament.as_deref(), left.filament_id.as_deref()),
+            (Some("PETG"), Some("GFG99"))
+        );
+        assert_eq!(left.filament_color.as_deref(), Some("#D9D9D6"));
+        let rack_side = on_extruder(&device, 0).unwrap();
+        assert_eq!(rack_side.diameter, Some(0.4));
+        assert_eq!(rack_side.material.as_deref(), Some("Hardened steel"));
+        let without_rack = json!({"nozzle": {"info": [{"id": 0, "type": "HS05"}]}});
+        assert_eq!(
+            on_extruder(&without_rack, 0).unwrap().material.as_deref(),
+            Some("Tungsten carbide")
+        );
+    }
+
+    #[test]
+    fn an_older_printer_describes_its_one_nozzle_at_the_top_of_its_report() {
+        let nozzle =
+            top_level(&json!({"nozzle_type": "hardened_steel", "nozzle_diameter": "0.4"})).unwrap();
+        assert_eq!(
+            (nozzle.diameter, nozzle.material.as_deref()),
+            (Some(0.4), Some("Hardened steel"))
+        );
+        assert_eq!(top_level(&json!({})), None);
+    }
+}

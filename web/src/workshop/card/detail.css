@@ -47,7 +47,7 @@
   list-style: none;
 }
 
-.nozzles li {
+.nozzles .nozzle {
   display: grid;
   justify-items: center;
   gap: 0.2rem;
@@ -57,7 +57,7 @@
   background: var(--bg);
 }
 
-.nozzles li.active {
+.nozzles .nozzle.active {
   border: 1.5px solid var(--accent);
 }
 

@@ -1,5 +1,6 @@
 //! Moonraker, the API in front of Klipper. Used by the Snapmaker U1 and other Klipper printers.
 
+mod config;
 mod control;
 mod readings;
 
@@ -8,6 +9,7 @@ pub use control::control;
 use serde::Deserialize;
 
 use super::protocol::ProbeError;
+use super::status::NozzleInfo;
 use super::status::PrinterStatus;
 
 /// Accepts a host or an origin. A missing port uses Moonraker's 7125.
@@ -87,6 +89,32 @@ pub async fn probe(
         (401 | 403, None) => Err(ProbeError::NeedsToken),
         (401 | 403, Some(_)) => Err(ProbeError::BadToken),
         _ => Err(ProbeError::Unreachable),
+    }
+}
+
+/// A session's view of one Moonraker printer: its configured nozzles, read once per connection.
+#[derive(Default)]
+pub struct Live {
+    nozzles: Option<Vec<NozzleInfo>>,
+}
+
+impl Live {
+    pub async fn status(
+        &mut self,
+        http: &reqwest::Client,
+        address: &str,
+        token: Option<&str>,
+    ) -> Result<PrinterStatus, ()> {
+        let Ok(mut status) = status(http, address, token).await else {
+            // Klipper may have restarted with a new configuration by the time it answers again.
+            self.nozzles = None;
+            return Err(());
+        };
+        if self.nozzles.is_none() {
+            self.nozzles = config::nozzles(http, address, token).await;
+        }
+        status.fit_nozzles(self.nozzles.as_deref().unwrap_or_default());
+        Ok(status)
     }
 }
 

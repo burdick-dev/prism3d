@@ -1,0 +1,45 @@
+import { type NozzleInfo, nozzleSize } from "./details";
+
+/** What the nozzle details say, row by row. A value the nozzle lacks is left out. */
+export function nozzleRows(nozzle: NozzleInfo | undefined): [string, string][] {
+  if (!nozzle) return [];
+  const rows: [string, string | null][] = [
+    ["Diameter", nozzle.diameter == null ? null : `${nozzleSize(nozzle.diameter)} mm`],
+    ["Type", nozzle.material],
+    ["Flow", nozzle.flow],
+    ["Wear", nozzle.wear == null ? null : `${Math.round(nozzle.wear)}%`],
+    ["Max temperature", nozzle.max_temp == null ? null : `${Math.round(nozzle.max_temp)}°`],
+    ["Serial", nozzle.serial],
+  ];
+  return rows.filter((row): row is [string, string] => row[1] != null);
+}
+
+const statuses: Record<string, string> = {
+  in_use: "In use",
+  mounted: "Mounted",
+  docked: "Docked",
+  idle: "Idle",
+};
+
+/** "In use", "Mounted", "Docked", or "Idle"; nothing for a status the printer did not give. */
+export function nozzleStatus(status: string | undefined) {
+  return status ? (statuses[status] ?? null) : null;
+}
+
+/** A toolhead tile's status: In use or Idle when there are several, nothing for the only one. */
+export function tileStatus(active: boolean | undefined, several: boolean | undefined) {
+  if (!several) return undefined;
+  return active ? "in_use" : "idle";
+}
+
+/** What a screen reader hears when the details open: "Left, In use, 0.4 mm, Hardened steel". */
+export function nozzleSummary(title: string, status: string | undefined, nozzle: NozzleInfo | undefined) {
+  const parts = [
+    title,
+    nozzleStatus(status),
+    ...nozzleRows(nozzle)
+      .slice(0, 2)
+      .map(([, value]) => value),
+  ];
+  return parts.filter(Boolean).join(", ");
+}

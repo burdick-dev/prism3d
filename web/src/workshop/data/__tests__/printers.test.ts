@@ -71,7 +71,8 @@ describe("printer readings", () => {
     expect(four.map((reading) => reading.label)).toEqual(["T1", "T2", "T3", "T4"]);
     expect(four.filter((reading) => reading.active).map((reading) => reading.label)).toEqual(["T3"]);
     const one = toolheadReadings(printer({ toolheads: [{ label: "T1", temperature: 200, target: 0, active: false }] }));
-    expect(one).toEqual([{ label: "Nozzle", value: 200, active: false }]);
+    expect(one).toMatchObject([{ label: "Nozzle", value: 200, active: false, several: false }]);
+    expect(four.every((reading) => reading.several)).toBe(true);
     expect(toolheadReadings(printer({ nozzle_temp: 190 }))).toEqual([{ label: "Nozzle", value: 190 }]);
   });
 

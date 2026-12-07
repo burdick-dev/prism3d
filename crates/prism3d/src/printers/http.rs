@@ -289,6 +289,19 @@ impl PrinterView {
     /// The printer as the card shows it, with its slots described from the filament catalogue.
     fn new(printer: store::Printer, filaments: &Catalog) -> Self {
         let model = models::resolve(printer.model.as_deref());
+        let mut toolheads = printer.toolheads.map(|json| json.0).unwrap_or_default();
+        toolheads
+            .iter_mut()
+            .filter_map(|toolhead| toolhead.nozzle.as_mut())
+            .for_each(|nozzle| filaments.name_nozzle(nozzle));
+        let mut details = shown(
+            model,
+            printer.details.map(|json| json.0).unwrap_or_default(),
+        );
+        details
+            .nozzles
+            .iter_mut()
+            .for_each(|nozzle| filaments.name_nozzle(&mut nozzle.info));
         let slots = printer.slots.map(|json| {
             let mut slots = json.0;
             slots.iter_mut().for_each(|slot| filaments.describe(slot));
@@ -305,7 +318,7 @@ impl PrinterView {
             nozzle_temp: printer.nozzle_temp,
             bed_temp: printer.bed_temp,
             model,
-            toolheads: printer.toolheads.map(|json| json.0).unwrap_or_default(),
+            toolheads,
             chamber_temp: printer.chamber_temp,
             print_duration: printer.print_duration,
             remaining_seconds: printer.remaining_seconds,
@@ -313,10 +326,7 @@ impl PrinterView {
             light_on: printer.light_on,
             has_token: printer.has_token,
             serial: printer.serial,
-            details: shown(
-                model,
-                printer.details.map(|json| json.0).unwrap_or_default(),
-            ),
+            details,
         }
     }
 }

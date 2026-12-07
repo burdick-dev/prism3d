@@ -206,6 +206,7 @@ fn parse_readings(status: &Value) -> Readings {
             temperature: value.get("temperature").and_then(Value::as_f64),
             target: value.get("target").and_then(Value::as_f64),
             active: extruders.len() > 1 && active == Some(*name),
+            nozzle: None,
         })
         .collect();
     let nozzle = toolheads

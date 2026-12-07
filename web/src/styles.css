@@ -254,11 +254,10 @@ form {
 .state.paused {
   color: var(--accent);
 }
+/* Each selector outranks the rule it overrides, so order does not matter. */
 .state.offline,
-.state.failed {
-  color: var(--danger);
-}
-
+.state.failed,
+.card-menu li button.danger-text,
 .job {
   margin-top: 0.15rem;
   font-size: 1.05rem;
@@ -316,10 +315,7 @@ form {
   font-size: 1.15rem;
 }
 
-.temps p.active {
-  border-color: var(--accent);
-}
-
+.temps p.active,
 .temps em {
   font-style: normal;
   font-size: 0.72rem;
@@ -398,7 +394,13 @@ form label {
   padding: 0.7rem 0.8rem;
 }
 
+.field {
+  display: grid;
+  gap: 0.3rem;
+}
+
 .hint {
+  color: var(--muted);
   font-size: 0.8rem;
 }
 
@@ -663,10 +665,6 @@ button.icon-button {
 .card-menu li button:hover,
 .card-menu li button:focus-visible {
   background: var(--sunken);
-}
-
-.card-menu li button.danger-text {
-  color: var(--danger);
 }
 
 button.danger:not(.link) {

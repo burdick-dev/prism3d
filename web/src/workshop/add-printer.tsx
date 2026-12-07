@@ -49,12 +49,23 @@ export function AddPrinter({
           placeholder={type?.address.placeholder ?? "printer.local"}
           hint={type?.address.hint}
         />
+        {type?.serial ? (
+          <Field
+            label={type.serial.label}
+            name="serial"
+            required
+            autoComplete="off"
+            placeholder={type.serial.placeholder}
+            hint={type.serial.hint}
+          />
+        ) : null}
         <Field
           label={type?.key.label ?? "API key (optional)"}
           name="token"
           type="password"
           autoComplete="off"
           required={type?.key.required}
+          placeholder={type?.key.placeholder}
           hint={type?.key.hint}
         />
         {typeModels.length ? <ModelPicker key={type?.protocol} models={typeModels} /> : null}

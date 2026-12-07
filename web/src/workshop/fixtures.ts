@@ -46,3 +46,11 @@ export function printer(overrides: Partial<Printer> = {}): Printer {
     ...overrides,
   };
 }
+
+export const x1cModel: PrinterModel = {
+  id: "bambu-x1c",
+  name: "Bambu Lab X1 Carbon",
+  description: "Enclosed CoreXY",
+  protocol: "bambu",
+  drawing: "enclosed",
+};

@@ -129,7 +129,7 @@ function Tiles({ readings, className }: { readings: Reading[]; className: string
           <NozzleWithDetails
             key={reading.label}
             title={reading.label}
-            status={tileStatus(reading.active, reading.several)}
+            status={tileStatus(reading.active, reading.several, reading.activeKnown)}
             nozzle={reading.nozzle}
             className={reading.active ? "tile active" : "tile"}
           >

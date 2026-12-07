@@ -16,8 +16,18 @@
   transform: translateX(calc(-50% + var(--shift, 0px)));
 }
 
+/* Below the button when there is no room above it. */
+.hover-popover.below {
+  top: 100%;
+  bottom: auto;
+  padding-top: 0.5rem;
+  padding-bottom: 0;
+}
+
 .details-panel {
-  overflow: hidden;
+  max-height: min(24rem, 70vh);
+  overflow-x: hidden;
+  overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 0.75rem;
   background: var(--surface);

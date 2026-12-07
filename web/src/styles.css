@@ -258,6 +258,10 @@ form {
 .state.offline,
 .state.failed,
 .card-menu li button.danger-text,
+button.link.danger {
+  color: var(--danger);
+}
+
 .job {
   margin-top: 0.15rem;
   font-size: 1.05rem;
@@ -316,6 +320,10 @@ form {
 }
 
 .temps p.active,
+.picker-button[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
 .temps em {
   font-style: normal;
   font-size: 0.72rem;
@@ -572,10 +580,6 @@ form select {
   font-weight: 500;
 }
 
-.picker-button[aria-expanded="true"] {
-  border-color: var(--accent);
-}
-
 .picker-list {
   position: absolute;
   top: 4.6rem;
@@ -681,10 +685,6 @@ button.link {
   text-decoration: underline;
   font-size: 0.85rem;
   font-weight: 500;
-}
-
-button.link.danger {
-  color: var(--danger);
 }
 
 .forget {

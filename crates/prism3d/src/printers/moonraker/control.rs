@@ -8,6 +8,7 @@ use super::request;
 use super::with_key;
 use crate::printers::protocol::Control;
 use crate::printers::protocol::ControlError;
+use crate::printers::protocol::Heater;
 
 pub async fn control(
     http: &reqwest::Client,
@@ -19,6 +20,13 @@ pub async fn control(
         Control::Pause => format!("{address}/printer/print/pause"),
         Control::Resume => format!("{address}/printer/print/resume"),
         Control::Stop => format!("{address}/printer/print/cancel"),
+        Control::SetTemperature { heater, target } => {
+            let script = set_temperature(heater, target)?;
+            format!(
+                "{address}/printer/gcode/script?script={}",
+                urlencoding::encode(&script)
+            )
+        }
         Control::LightOn | Control::LightOff => {
             let light = find_light(http, address, token).await?;
             let script = set_light(&light, control == Control::LightOn);
@@ -68,6 +76,19 @@ async fn find_light(
 fn set_light(name: &str, on: bool) -> String {
     let level = if on { 1 } else { 0 };
     format!("SET_LED LED={name} RED={level} GREEN={level} BLUE={level} WHITE={level}")
+}
+
+/// Klipper's command for a heater's target. Extruders are `extruder`, `extruder1`, and so on.
+fn set_temperature(heater: Heater, target: u16) -> Result<String, ControlError> {
+    let name = match heater {
+        Heater::Nozzle { index: 0, .. } => "extruder".to_string(),
+        Heater::Nozzle { index, .. } => format!("extruder{index}"),
+        Heater::Bed => "heater_bed".to_string(),
+        Heater::Chamber => return Err(ControlError::Unsupported),
+    };
+    Ok(format!(
+        "SET_HEATER_TEMPERATURE HEATER={name} TARGET={target}"
+    ))
 }
 
 #[cfg(test)]

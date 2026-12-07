@@ -47,6 +47,21 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     .await
 }
 
+/// One saved printer, as the list shows it.
+pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::Error> {
+    sqlx::query_as(
+        "select id, name, address, status, job_state, job_name, job_progress,
+                nozzle_temp, bed_temp, model, toolheads, chamber_temp,
+                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
+                serial, details
+         from printers
+         where id = $1 and address is not null",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+}
+
 pub async fn insert(
     pool: &PgPool,
     name: &str,

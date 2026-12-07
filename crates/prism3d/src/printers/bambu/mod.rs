@@ -18,6 +18,7 @@ use self::link::Link;
 use self::link::LinkError;
 use super::protocol::Control;
 use super::protocol::ControlError;
+use super::protocol::Heater;
 use super::protocol::ProbeError;
 use super::protocol::Target;
 use super::status::PrinterStatus;
@@ -119,6 +120,23 @@ fn request(report: &Value, control: Control) -> Result<Value, ControlError> {
         }
         Control::LightOn => Ok(light("on")),
         Control::LightOff => Ok(light("off")),
+        Control::SetTemperature { heater, target } => Ok(json!({"print": {
+            "sequence_id": "0", "command": "gcode_line", "param": format!("{}\n", gcode(heater, target))
+        }})),
+    }
+}
+
+/// The G-code that sets a heater's target. On a printer with two nozzles, `T` names the
+/// extruder: 0 the right, 1 the left.
+fn gcode(heater: Heater, target: u16) -> String {
+    match heater {
+        Heater::Nozzle {
+            index,
+            several: true,
+        } => format!("M104 T{index} S{target}"),
+        Heater::Nozzle { .. } => format!("M104 S{target}"),
+        Heater::Bed => format!("M140 S{target}"),
+        Heater::Chamber => format!("M141 S{target}"),
     }
 }
 
@@ -159,5 +177,31 @@ mod tests {
             request(&json!({"print": {}}), Control::LightOn),
             Err(ControlError::Unsupported)
         );
+        let set = |heater| {
+            request(
+                &json!({}),
+                Control::SetTemperature {
+                    heater,
+                    target: 220,
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            set(Heater::Nozzle {
+                index: 1,
+                several: true
+            })["print"]["param"],
+            "M104 T1 S220\n"
+        );
+        assert_eq!(
+            set(Heater::Nozzle {
+                index: 0,
+                several: false
+            })["print"]["param"],
+            "M104 S220\n"
+        );
+        assert_eq!(set(Heater::Bed)["print"]["command"], "gcode_line");
+        assert_eq!(set(Heater::Chamber)["print"]["param"], "M141 S220\n");
     }
 }

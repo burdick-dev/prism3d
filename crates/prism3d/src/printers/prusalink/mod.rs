@@ -119,7 +119,9 @@ pub async fn control(
         Control::Pause => (Method::PUT, "/pause"),
         Control::Resume => (Method::PUT, "/resume"),
         Control::Stop => (Method::DELETE, ""),
-        Control::LightOn | Control::LightOff => return Err(ControlError::Unsupported),
+        Control::LightOn | Control::LightOff | Control::SetTemperature { .. } => {
+            return Err(ControlError::Unsupported);
+        }
     };
     let status = get_json(http, target, "/api/v1/status")
         .await

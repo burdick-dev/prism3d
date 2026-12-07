@@ -1,0 +1,19 @@
+version: 3
+inheritance: true
+reviews:
+  behavior:
+    auto_approvals:
+      enabled: true
+      min_blocking_severity: major
+      max_merge_risk: low
+      max_security_risk: moderate
+  auto_review:
+    pause_after_reviewed_commits: 0
+  output:
+    review_details: true
+    metadata:
+      reviewers:
+        mode: apply
+fun:
+  art: true
+  in_progress_fortune: true

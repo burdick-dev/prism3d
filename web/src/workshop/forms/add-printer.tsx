@@ -1,10 +1,10 @@
 import { type FormEvent, useState } from "react";
-import { Picker } from "../picker";
-import { Banner, Button, Field, PageHeader } from "../ui";
+import { Picker } from "../../picker";
+import { Banner, Button, Field, PageHeader } from "../../ui";
+import type { PrinterModel } from "../data/printers";
+import { notices } from "../data/requests";
 import { ModelPicker } from "./model-picker";
 import { availableTypes } from "./printer-types";
-import type { PrinterModel } from "./printers";
-import { notices } from "./requests";
 
 /** Printer type first, then how to reach the printer, then its model, as in Figma frames 13 to 16. */
 export function AddPrinter({

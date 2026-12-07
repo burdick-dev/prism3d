@@ -1,11 +1,4 @@
-import { CardControls } from "./card-controls";
-import { CardFans, CardNozzles } from "./card-detail";
-import { CardFacts } from "./card-facts";
-import { CardFilament } from "./card-filament";
-import { CardMenu } from "./card-menu";
-import { CardSection } from "./card-section";
-import { noDetails, plateAndLayer } from "./details";
-import { Machine } from "./machine";
+import { noDetails, plateAndLayer } from "../data/details";
 import {
   type Control,
   enclosureReadings,
@@ -18,7 +11,14 @@ import {
   reach,
   secondsLeft,
   toolheadReadings,
-} from "./printers";
+} from "../data/printers";
+import { CardControls } from "./controls";
+import { CardFacts } from "./facts";
+import { CardFilament } from "./filament";
+import { Machine } from "./machine";
+import { CardMenu } from "./menu";
+import { CardFans, CardNozzles } from "./readings";
+import { CardSection } from "./section";
 
 export type CardActions = {
   onEdit: () => void;

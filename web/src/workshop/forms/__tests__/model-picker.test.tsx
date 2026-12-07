@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { genericModel, u1Model } from "./fixtures";
-import { ModelPicker } from "./model-picker";
+import { genericModel, u1Model } from "../../__tests__/fixtures";
+import { ModelPicker } from "../model-picker";
 
 /** Renders the picker in a form and returns what the form would post as `model`. */
 function inForm(initial?: string) {

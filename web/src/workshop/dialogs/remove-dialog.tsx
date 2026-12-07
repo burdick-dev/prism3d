@@ -1,5 +1,5 @@
-import { ConfirmDialog } from "../confirm-dialog";
-import type { Printer } from "./printers";
+import { ConfirmDialog } from "../../confirm-dialog";
+import type { Printer } from "../data/printers";
 
 export function RemoveDialog({
   printer,

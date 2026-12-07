@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { description } from "../test/a11y";
-import { fakeApi } from "../test/fake-api";
-import { AddPrinter } from "./add-printer";
-import { EditPrinter } from "./edit-printer";
-import { coreOneModel, genericModel, printer, u1Model, x1cModel } from "./fixtures";
-import { notices } from "./requests";
-import { WorkshopScreen } from "./screen";
+import { description } from "../../../test/a11y";
+import { fakeApi } from "../../../test/fake-api";
+import { coreOneModel, genericModel, printer, u1Model, x1cModel } from "../../__tests__/fixtures";
+import { notices } from "../../data/requests";
+import { WorkshopScreen } from "../../screen";
+import { AddPrinter } from "../add-printer";
+import { EditPrinter } from "../edit-printer";
 
 const noop = () => {};
 const x1c = printer({ name: "X1C", address: "192.168.19.70", model: x1cModel, serial: "00M09A350100123" });

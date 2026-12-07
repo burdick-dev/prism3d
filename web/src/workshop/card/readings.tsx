@@ -1,5 +1,5 @@
-import { CardSection } from "./card-section";
-import { type Details, nozzleSize } from "./details";
+import { type Details, nozzleSize } from "../data/details";
+import { CardSection } from "./section";
 
 /** One tile per nozzle with its size and the colour it holds. A single nozzle shows nothing. */
 export function CardNozzles({ details }: { details: Details }) {

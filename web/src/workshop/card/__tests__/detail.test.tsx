@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
-import { noDetails } from "./details";
-import { printer } from "./fixtures";
-import { PrinterCard } from "./printer-card";
-import type { Printer, PrinterModel } from "./printers";
+import { printer } from "../../__tests__/fixtures";
+import { noDetails } from "../../data/details";
+import type { Printer, PrinterModel } from "../../data/printers";
+import { PrinterCard } from "../printer-card";
 
 const h3cModel: PrinterModel = {
   id: "bambu-h3c",

@@ -1,8 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { printer } from "./fixtures";
-import { RemoveDialog } from "./remove-dialog";
+import { printer } from "../../__tests__/fixtures";
+import { RemoveDialog } from "../remove-dialog";
 
 // Escape and focus trapping are the browser's native dialog behaviour; Playwright checks them.
 describe("the remove dialog", () => {

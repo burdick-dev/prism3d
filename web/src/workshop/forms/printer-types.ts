@@ -1,4 +1,4 @@
-import type { PrinterModel } from "./printers";
+import type { PrinterModel } from "../data/printers";
 
 /**
  * The kinds of printer a person chooses first when adding one, and what each needs to be

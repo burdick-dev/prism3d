@@ -16,6 +16,14 @@ export const genericModel: PrinterModel = {
   drawing: "single",
 };
 
+export const coreOneModel: PrinterModel = {
+  id: "prusa-core-one",
+  name: "Prusa CORE One",
+  description: "Enclosed CoreXY",
+  protocol: "prusalink",
+  drawing: "enclosed",
+};
+
 export function printer(overrides: Partial<Printer> = {}): Printer {
   return {
     id: "1",

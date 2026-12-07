@@ -20,8 +20,10 @@ use super::Control;
 use super::ControlError;
 use super::Model;
 use super::ProbeError;
+use super::Protocol;
 use super::SendError;
 use super::models;
+use super::protocol::Target;
 use super::status::Slot;
 use super::status::Toolhead;
 use super::store;
@@ -49,6 +51,9 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
 struct ConnectBody {
     name: String,
     address: String,
+    /// PrusaLink's Digest username. Left out, it is `maker`, as on the printer.
+    username: Option<String>,
+    /// Moonraker's API key, or PrusaLink's password.
     token: Option<String>,
     model: Option<String>,
 }
@@ -64,13 +69,17 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         .protocol
         .normalize_address(&body.address)
         .map_err(|_| ApiError::Refused("address"))?;
-    let token = entered(body.token.as_deref());
+    let target = Target {
+        address: &address,
+        username: username_for(model.protocol, body.username.as_deref()),
+        secret: entered(body.token.as_deref()),
+    };
     model
         .protocol
-        .probe(&state.http, &address, token)
+        .probe(&state.http, target)
         .await
         .map_err(refused)?;
-    let id = store::insert(&state.pool, name, &address, token, model)
+    let id = store::insert(&state.pool, name, target, model)
         .await
         .map_err(internal("printer insert"))?;
     state.sessions.watch(
@@ -79,8 +88,9 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         store::Connection {
             id,
             protocol: model.protocol,
-            address,
-            token: token.map(str::to_string),
+            address: address.clone(),
+            username: target.username.map(str::to_string),
+            token: target.secret.map(str::to_string),
         },
     );
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response())
@@ -91,6 +101,8 @@ struct EditBody {
     name: String,
     model: String,
     address: String,
+    /// PrusaLink's Digest username. Left out, the saved one is kept.
+    username: Option<String>,
     /// A new key. Empty keeps the saved one.
     token: Option<String>,
     /// Forgets the saved key, unless a new one was entered.
@@ -121,15 +133,25 @@ async fn edit(
         (None, true) => None,
         (None, false) => existing.token.clone(),
     };
-    let reconnect = address != existing.address || token != existing.token;
+    let username = match entered(body.username.as_deref()) {
+        Some(username) => Some(username.to_string()),
+        None => existing.username.clone(),
+    };
+    let target = Target {
+        address: &address,
+        username: username.as_deref(),
+        secret: token.as_deref(),
+    };
+    let reconnect =
+        address != existing.address || token != existing.token || username != existing.username;
     if reconnect {
         existing
             .protocol
-            .probe(&state.http, &address, token.as_deref())
+            .probe(&state.http, target)
             .await
             .map_err(refused)?;
     }
-    let saved = store::update(&state.pool, id, name, model, &address, token.as_deref())
+    let saved = store::update(&state.pool, id, name, model, target)
         .await
         .map_err(internal("printer update"))?;
     if !saved {
@@ -145,6 +167,7 @@ async fn edit(
                 id,
                 protocol: existing.protocol,
                 address,
+                username,
                 token,
             },
         );
@@ -196,6 +219,14 @@ async fn send_control(
 
 async fn printer_models() -> Json<&'static [Model]> {
     Json(models::MODELS)
+}
+
+/// PrusaLink signs in as `maker` unless told otherwise. Moonraker has no username.
+fn username_for(protocol: Protocol, sent: Option<&str>) -> Option<&str> {
+    match protocol {
+        Protocol::Moonraker => None,
+        Protocol::PrusaLink => Some(entered(sent).unwrap_or("maker")),
+    }
 }
 
 /// A trimmed value, or `None` when it was left empty.

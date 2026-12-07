@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../test/fake-api";
-import { genericModel as generic, printer, u1Model } from "./fixtures";
+import { coreOneModel, genericModel as generic, printer, u1Model } from "./fixtures";
 import { notices } from "./requests";
 import { WorkshopScreen } from "./screen";
 
@@ -241,5 +241,34 @@ describe("controlling a printer", () => {
     render(<WorkshopScreen />);
     await user.click(await screen.findByRole("button", { name: "Pause" }));
     expect((await screen.findByRole("alert")).textContent).toBe(notices.noAnswer("U1"));
+  });
+});
+
+describe("printers the forms cannot set up yet", () => {
+  test("the add form offers only models whose connection fields it has", async () => {
+    fakeApi({
+      "GET /api/printers": { body: [] },
+      "GET /api/printer-models": { body: [u1Model, coreOneModel, generic] },
+    });
+    const user = await openAdd();
+    await user.click(await screen.findByRole("combobox", { name: "Printer model" }));
+    const offered = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(offered.some((name) => name?.includes("Snapmaker U1"))).toBe(true);
+    expect(offered.some((name) => name?.includes("Prusa"))).toBe(false);
+  });
+
+  test("editing a Prusa offers only Prusa models", async () => {
+    fakeApi({
+      "GET /api/printers": { body: [printer({ name: "Core", model: coreOneModel })] },
+      "GET /api/printer-models": { body: [u1Model, coreOneModel, generic] },
+    });
+    const user = userEvent.setup();
+    render(<WorkshopScreen />);
+    await user.click(await screen.findByRole("button", { name: "Actions for Core" }));
+    await user.click(screen.getByRole("button", { name: "Edit printer" }));
+    await user.click(screen.getByRole("combobox", { name: "Printer model" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      expect.stringContaining("Prusa CORE One"),
+    ]);
   });
 });

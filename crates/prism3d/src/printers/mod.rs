@@ -4,6 +4,7 @@ mod http;
 mod models;
 mod moonraker;
 mod protocol;
+mod prusalink;
 mod session;
 mod status;
 mod store;

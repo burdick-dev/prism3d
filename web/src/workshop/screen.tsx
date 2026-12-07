@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../ui";
-import { addPrinter, controlPrinter, removePrinter, savePrinter } from "./data/printer-api";
+import { addPrinter, controlPrinter, removePrinter, savePrinter, setTemperature } from "./data/printer-api";
 import { type Control, modelsLike, type Printer } from "./data/printers";
 import { formJson } from "./data/requests";
 import { useModels } from "./data/use-models";
@@ -84,6 +84,13 @@ export function WorkshopScreen() {
     });
   }
 
+  /** Sets a heater; the setter shows the outcome, and the list reloads to show the new target. */
+  async function heat(printer: Printer, heater: string, target: number) {
+    const outcome = await setTemperature(printer, heater, target);
+    if (outcome.ok || outcome.gone) void reload();
+    return outcome;
+  }
+
   const editing = view.kind === "edit" ? printers?.find((printer) => printer.id === view.id) : undefined;
 
   return (
@@ -122,6 +129,7 @@ export function WorkshopScreen() {
             onRemove: () => confirm("remove", printer),
             onStop: () => confirm("stop", printer),
             onControl: (which) => control(printer, which),
+            onSetTemperature: (heater, target) => heat(printer, heater, target),
           })}
         />
       )}

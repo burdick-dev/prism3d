@@ -73,6 +73,8 @@ export type Printer = {
   /** A Bambu printer's serial number. */
   serial?: string | null;
   details?: Details;
+  /** The heaters a person can set: toolhead labels, `bed`, and `chamber`. */
+  settable?: string[];
 };
 
 export type Reach = "offline" | "printing" | "paused" | "finished" | "failed" | "idle";
@@ -151,6 +153,10 @@ export function formatLeft(seconds: number) {
 export type Reading = {
   label: string;
   value: number;
+  /** The heater's name to the service: a toolhead's own label, `bed`, or `chamber`. */
+  heater?: string;
+  /** The heater's target, when the printer reports one; 0 or null is off. */
+  target?: number | null;
   active?: boolean;
   /** The nozzle, for a toolhead's tile; its details open from the tile. */
   nozzle?: NozzleInfo;
@@ -169,6 +175,8 @@ export function toolheadReadings(printer: Printer): Reading[] {
     .map((toolhead) => ({
       label: toolheads.length === 1 ? "Nozzle" : toolhead.label,
       value: toolhead.temperature as number,
+      heater: toolhead.label,
+      target: toolhead.target,
       active: toolhead.active,
       nozzle: toolhead.nozzle,
       several: toolheads.length > 1,
@@ -177,8 +185,8 @@ export function toolheadReadings(printer: Printer): Reading[] {
 
 export function enclosureReadings(printer: Printer): Reading[] {
   const readings: Reading[] = [];
-  if (printer.bed_temp != null) readings.push({ label: "Bed", value: printer.bed_temp });
-  if (printer.chamber_temp != null) readings.push({ label: "Chamber", value: printer.chamber_temp });
+  if (printer.bed_temp != null) readings.push({ label: "Bed", value: printer.bed_temp, heater: "bed" });
+  if (printer.chamber_temp != null) readings.push({ label: "Chamber", value: printer.chamber_temp, heater: "chamber" });
   return readings;
 }
 

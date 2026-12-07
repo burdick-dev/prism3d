@@ -13,9 +13,14 @@ export function NozzleWithDetails({
   status,
   nozzle,
   className,
+  hint,
+  onPress,
   children,
 }: {
   title: string;
+  /** A line under the details, such as why the temperature cannot be set now. */
+  hint?: string;
+  onPress?: () => void;
   status?: string;
   nozzle?: NozzleInfo;
   className: string;
@@ -25,7 +30,8 @@ export function NozzleWithDetails({
     <HoverDetails
       className={className}
       summary={nozzleSummary(title, status, nozzle)}
-      details={(id) => <NozzleDetails id={id} title={title} status={status} nozzle={nozzle} />}
+      onPress={onPress}
+      details={(id) => <NozzleDetails id={id} title={title} status={status} nozzle={nozzle} hint={hint} />}
     >
       {children}
     </HoverDetails>
@@ -37,11 +43,13 @@ function NozzleDetails({
   title,
   status,
   nozzle,
+  hint,
 }: {
   id: string;
   title: string;
   status?: string;
   nozzle?: NozzleInfo;
+  hint?: string;
 }) {
   const shown = nozzleStatus(status);
   const rows = nozzleRows(nozzle);
@@ -75,6 +83,7 @@ function NozzleDetails({
       {rows.length === 0 && !nozzle?.filament ? (
         <p className="empty">The printer does not describe this nozzle.</p>
       ) : null}
+      {hint ? <p className="empty">{hint}</p> : null}
     </section>
   );
 }

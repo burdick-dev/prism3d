@@ -1,12 +1,13 @@
 import type { FormEvent, InputHTMLAttributes } from "react";
 import { Banner, Button, Field, PageHeader, Select } from "../../ui";
-import { type Preset, type ProviderDraft } from "./providers";
+import type { Preset, ProviderDraft } from "./providers";
 
 export function AddProvider({
   presets,
   selected,
   draft,
   notice,
+  busy = false,
   onSelect,
   onChange,
   onCancel,
@@ -16,6 +17,7 @@ export function AddProvider({
   selected: string;
   draft: ProviderDraft;
   notice: string | null;
+  busy?: boolean;
   onSelect: (preset: Preset | null) => void;
   onChange: (field: keyof ProviderDraft, value: string) => void;
   onCancel: () => void;
@@ -28,12 +30,7 @@ export function AddProvider({
     props?: InputHTMLAttributes<HTMLInputElement> & { hint?: string },
   ) {
     return (
-      <Field
-        label={label}
-        value={draft[field]}
-        onChange={(event) => onChange(field, event.target.value)}
-        {...props}
-      />
+      <Field label={label} value={draft[field]} onChange={(event) => onChange(field, event.target.value)} {...props} />
     );
   }
   return (
@@ -48,12 +45,18 @@ export function AddProvider({
             key={preset.name}
             type="button"
             className={selected === preset.name ? "chip current" : "chip"}
+            aria-pressed={selected === preset.name}
             onClick={() => onSelect(preset)}
           >
             {preset.name}
           </button>
         ))}
-        <button type="button" className={selected === "Custom" ? "chip current" : "chip"} onClick={() => onSelect(null)}>
+        <button
+          type="button"
+          className={selected === "Custom" ? "chip current" : "chip"}
+          aria-pressed={selected === "Custom"}
+          onClick={() => onSelect(null)}
+        >
           Custom
         </button>
       </div>
@@ -73,7 +76,11 @@ export function AddProvider({
           text("issuer_url", "Issuer")
         )}
         {text("scope", "Scope")}
-        <Select label="Response" value={draft.response_mode} onChange={(event) => onChange("response_mode", event.target.value)}>
+        <Select
+          label="Response"
+          value={draft.response_mode}
+          onChange={(event) => onChange("response_mode", event.target.value)}
+        >
           <option value="query">query</option>
           <option value="form_post">form_post</option>
         </Select>
@@ -89,7 +96,9 @@ export function AddProvider({
           <Button type="button" variant="secondary" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit">Save provider</Button>
+          <Button type="submit" disabled={busy}>
+            Save provider
+          </Button>
         </div>
       </form>
     </section>

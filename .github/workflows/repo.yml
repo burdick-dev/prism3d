@@ -17,6 +17,33 @@ jobs:
           persist-credentials: false
       - name: Check shell scripts
         run: sh -n .agents/prepare .agents/setup
+      - name: Lint shell scripts
+        run: |
+          command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
+          shellcheck .agents/prepare .agents/setup docker/entrypoint.sh e2e/run.sh scripts/size-budget.sh
+      - name: Keep source files within their size budget
+        run: scripts/size-budget.sh
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check workflows
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint@sha256:ef8299f97635c4c30e2298f48f30763ab782a4ad2c95b744649439a039421e36 -color
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: Lint and check formatting of the web and behavioral tests
+        run: |
+          bun install --frozen-lockfile
+          bunx biome ci --error-on-warnings .
+      - name: Type-check the behavioral tests
+        working-directory: e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx tsc --noEmit -p .
 
   changes:
     runs-on: ubuntu-latest
@@ -44,7 +71,7 @@ jobs:
           while IFS= read -r file; do
             [ -n "$file" ] || continue
             case "$file" in
-              README.md|LICENSE|AGENTS.md|CONTRIBUTING.md|SECURITY.md|docs/*|*.md|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md|.github/CODEOWNERS)
+              README.md|LICENSE|AGENTS.md|CONTRIBUTING.md|SECURITY.md|docs/*|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md|.github/CODEOWNERS|*.md)
                 ;;
               web/*)
                 web=true
@@ -123,6 +150,7 @@ jobs:
           bun install --frozen-lockfile
           bun test src
           bunx tsc --noEmit
+          bunx vite build
 
   e2e:
     needs: changes

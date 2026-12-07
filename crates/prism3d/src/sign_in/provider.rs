@@ -52,17 +52,16 @@ impl NewProvider {
                 }
             }
             "oauth2" => {
-                for url in [
-                    self.authorize_url.as_deref(),
-                    self.token_url.as_deref(),
-                    self.user_url.as_deref(),
-                ] {
-                    let Some(url) = url else {
-                        return Err("an OAuth provider needs authorize, token, and user URLs");
-                    };
-                    if !acceptable_url(url) {
-                        return Err("provider URLs must be https, or http on localhost");
-                    }
+                let urls = [&self.authorize_url, &self.token_url, &self.user_url];
+                if urls.iter().any(|url| url.is_none()) {
+                    return Err("an OAuth provider needs authorize, token, and user URLs");
+                }
+                if !urls
+                    .iter()
+                    .flat_map(|url| url.as_deref())
+                    .all(acceptable_url)
+                {
+                    return Err("provider URLs must be https, or http on localhost");
                 }
             }
             _ => return Err("protocol must be oidc or oauth2"),
@@ -217,7 +216,7 @@ pub async fn consume_login_state(pool: &PgPool, state: &str) -> Result<bool, sql
 }
 
 pub async fn save_provider(
-    pool: &PgPool,
+    pool: impl sqlx::PgExecutor<'_>,
     id: Uuid,
     provider: &NewProvider,
 ) -> Result<bool, sqlx::Error> {

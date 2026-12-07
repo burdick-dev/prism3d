@@ -1,0 +1,6 @@
+# Limits that keep functions small enough to read in one pass. CI runs Clippy with
+# `-D warnings`, so going over any of these fails the build.
+too-many-lines-threshold = 80
+cognitive-complexity-threshold = 20
+excessive-nesting-threshold = 4
+too-many-arguments-threshold = 6

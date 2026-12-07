@@ -1,28 +1,39 @@
+import { loginPath } from "../sign-in/flow";
+
 /** What a refused add, edit, or remove means to a person. Pure, so it is tested without a browser. */
 
 export const notices = {
   unreachable: "The printer could not be reached. Nothing was saved.",
   needsKey: "Moonraker authorization is on. Enter the API key.",
+  keyRefused: "Moonraker refused that API key. Check it and try again.",
   invalid: "Check the name, model, and address. Nothing was saved.",
   lost: "The connection was lost. Check the printer list before trying again.",
   unread: "The printer list could not be read.",
   failed: "Prism3D could not save that. Try again.",
+  signedOut: "Your session ended. Sign in again to continue.",
+  gone: "That printer was already removed.",
+  noModels: "Printer models could not be loaded, so this printer will use the plain drawing.",
   history: (name: string) => `${name} has job history, so it was kept. Nothing was removed.`,
 };
 
 export type Outcome = { ok: true } | { ok: false; notice: string; gone?: boolean };
 
-export function formBody(form: HTMLFormElement) {
-  const body = new URLSearchParams();
-  for (const [key, value] of new FormData(form)) body.set(key, String(value));
+/** The form's fields as a JSON body. Named fields become booleans; everything else stays a string. */
+export function formJson(form: HTMLFormElement, booleans: string[] = []) {
+  const body: Record<string, string | boolean> = {};
+  for (const [key, value] of new FormData(form)) {
+    body[key] = booleans.includes(key) ? value === "1" || value === "true" : String(value);
+  }
   return body;
 }
 
 export function savedOutcome(status: number, error: string | undefined): Outcome {
   if (status >= 200 && status < 300) return { ok: true };
-  if (status === 404) return { ok: false, notice: "That printer was already removed.", gone: true };
+  if (status === 401) return { ok: false, notice: notices.signedOut };
+  if (status === 404) return { ok: false, notice: notices.gone, gone: true };
   if (status === 422) {
     if (error === "token") return { ok: false, notice: notices.needsKey };
+    if (error === "token_refused") return { ok: false, notice: notices.keyRefused };
     if (error === "unreachable" || error === undefined) return { ok: false, notice: notices.unreachable };
     return { ok: false, notice: notices.invalid };
   }
@@ -31,17 +42,30 @@ export function savedOutcome(status: number, error: string | undefined): Outcome
 
 export function removedOutcome(status: number, error: string | undefined, name: string): Outcome {
   if ((status >= 200 && status < 300) || status === 404) return { ok: true };
+  if (status === 401) return { ok: false, notice: notices.signedOut };
   if (status === 409 && error === "history") return { ok: false, notice: notices.history(name) };
   return { ok: false, notice: notices.failed };
 }
 
-export async function send(url: string, init: RequestInit): Promise<{ status: number; error?: string } | null> {
+/**
+ * Sends JSON. The server accepts no form posts on these routes, so another site cannot
+ * submit one. A 401 sends the person to sign in. `null` means the request never arrived.
+ */
+export async function send(
+  url: string,
+  init: { method: string; body?: unknown },
+): Promise<{ status: number; error?: string } | null> {
   try {
     const response = await fetch(url, {
-      ...init,
+      method: init.method,
       credentials: "same-origin",
-      headers: { Accept: "application/json", ...(init.headers ?? {}) },
+      headers:
+        init.body === undefined
+          ? { Accept: "application/json" }
+          : { Accept: "application/json", "Content-Type": "application/json" },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
+    if (response.status === 401) window.location.assign(loginPath(window.location.pathname));
     const body = response.ok ? null : ((await response.json().catch(() => null)) as { error?: string } | null);
     return { status: response.status, error: body?.error };
   } catch {

@@ -1,35 +1,29 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { loginPath } from "../sign-in/flow";
 import { Banner } from "../ui";
 import { AddPrinter } from "./add-printer";
 import { EditPrinter } from "./edit-printer";
 import type { Printer, PrinterModel } from "./printers";
 import { RemoveDialog } from "./remove-dialog";
-import { formBody, notices, removedOutcome, savedOutcome, send } from "./requests";
+import { formJson, notices, removedOutcome, savedOutcome, send } from "./requests";
 import { Workshop } from "./workshop";
 
 type View = { kind: "workshop" } | { kind: "add" } | { kind: "edit"; id: string };
 
-const formHeaders = { "Content-Type": "application/x-www-form-urlencoded" };
-
-function openedNotice(): string | null {
-  const failed = new URLSearchParams(window.location.search).get("failed");
-  if (failed === "token") return notices.needsKey;
-  if (failed) return notices.unreachable;
-  return null;
-}
-
 export function WorkshopScreen() {
-  const opened = openedNotice();
   const [printers, setPrinters] = useState<Printer[] | null>(null);
-  const [notice, setNotice] = useState<string | null>(opened);
-  const [view, setView] = useState<View>(opened ? { kind: "add" } : { kind: "workshop" });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [view, setView] = useState<View>({ kind: "workshop" });
+  const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<Printer | null>(null);
   const [removeNotice, setRemoveNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [hideOffline, setHideOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [models, setModels] = useState<PrinterModel[]>([]);
+  const [models, setModels] = useState<PrinterModel[] | null>(null);
+  // Each load is numbered so a slow, older response cannot replace a newer list.
+  const latest = useRef(0);
 
   useEffect(() => {
     fetch("/api/printer-models", { credentials: "same-origin" })
@@ -39,8 +33,10 @@ export function WorkshopScreen() {
   }, []);
 
   const load = useCallback(async () => {
+    const ticket = ++latest.current;
     try {
       const response = await fetch("/api/printers", { credentials: "same-origin" });
+      if (ticket !== latest.current) return;
       if (response.status === 401) {
         window.location.assign(loginPath("/"));
         return;
@@ -49,10 +45,12 @@ export function WorkshopScreen() {
         setError(notices.unread);
         return;
       }
-      setPrinters((await response.json()) as Printer[]);
+      const body = (await response.json()) as Printer[];
+      if (ticket !== latest.current) return;
+      setPrinters(body);
       setError(null);
     } catch {
-      setError(notices.unread);
+      if (ticket === latest.current) setError(notices.unread);
     }
   }, []);
 
@@ -62,39 +60,58 @@ export function WorkshopScreen() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  function show(next: View) {
+  function show(next: View, message: string | null = null) {
     setNotice(null);
+    setFlash(message);
     setView(next);
-    window.history.replaceState(null, "", "/");
   }
 
-  async function connect(event: FormEvent<HTMLFormElement>) {
+  /** Runs one write at a time; the buttons that start one are disabled while it runs. */
+  async function write<T>(work: () => Promise<T>) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      return await work();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const sent = await send("/api/printers", { method: "POST", headers: formHeaders, body: formBody(event.currentTarget) });
-    if (!sent) return setNotice(notices.lost);
-    const outcome = savedOutcome(sent.status, sent.error);
-    if (!outcome.ok) return setNotice(outcome.notice);
-    show({ kind: "workshop" });
-    void load();
+    const body = formJson(event.currentTarget);
+    void write(async () => {
+      const sent = await send("/api/printers", { method: "POST", body });
+      if (!sent) return setNotice(notices.lost);
+      const outcome = savedOutcome(sent.status, sent.error);
+      if (!outcome.ok) return setNotice(outcome.notice);
+      show({ kind: "workshop" });
+      void load();
+    });
   }
 
-  async function save(id: string, event: FormEvent<HTMLFormElement>) {
+  function save(id: string, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const sent = await send(`/api/printers/${id}`, { method: "POST", headers: formHeaders, body: formBody(event.currentTarget) });
-    if (!sent) return setNotice(notices.lost);
-    const outcome = savedOutcome(sent.status, sent.error);
-    if (!outcome.ok && !outcome.gone) return setNotice(outcome.notice);
-    show({ kind: "workshop" });
-    void load();
+    const body = formJson(event.currentTarget, ["forget_token"]);
+    void write(async () => {
+      const sent = await send(`/api/printers/${id}`, { method: "POST", body });
+      if (!sent) return setNotice(notices.lost);
+      const outcome = savedOutcome(sent.status, sent.error);
+      if (!outcome.ok && !outcome.gone) return setNotice(outcome.notice);
+      show({ kind: "workshop" }, outcome.ok ? null : outcome.notice);
+      void load();
+    });
   }
 
-  async function remove(printer: Printer) {
-    const sent = await send(`/api/printers/${printer.id}`, { method: "DELETE" });
-    if (!sent) return setRemoveNotice(notices.lost);
-    const outcome = removedOutcome(sent.status, sent.error, printer.name);
-    if (!outcome.ok) return setRemoveNotice(outcome.notice);
-    setRemoving(null);
-    void load();
+  function remove(printer: Printer) {
+    void write(async () => {
+      const sent = await send(`/api/printers/${printer.id}`, { method: "DELETE" });
+      if (!sent) return setRemoveNotice(notices.lost);
+      const outcome = removedOutcome(sent.status, sent.error, printer.name);
+      if (!outcome.ok) return setRemoveNotice(outcome.notice);
+      setRemoving(null);
+      void load();
+    });
   }
 
   const editing = view.kind === "edit" ? printers?.find((printer) => printer.id === view.id) : undefined;
@@ -102,16 +119,24 @@ export function WorkshopScreen() {
   return (
     <>
       {error ? <Banner>{error}</Banner> : null}
+      {flash && view.kind === "workshop" ? <Banner>{flash}</Banner> : null}
       {view.kind === "add" ? (
-        <AddPrinter models={models} notice={notice} onCancel={() => show({ kind: "workshop" })} onSubmit={connect} />
+        <AddPrinter
+          models={models}
+          notice={notice}
+          busy={busy}
+          onCancel={() => show({ kind: "workshop" })}
+          onSubmit={connect}
+        />
       ) : editing ? (
         <EditPrinter
           key={editing.id}
           printer={editing}
           models={models}
           notice={notice}
+          busy={busy}
           onCancel={() => show({ kind: "workshop" })}
-          onSubmit={(event) => void save(editing.id, event)}
+          onSubmit={(event) => save(editing.id, event)}
         />
       ) : (
         <Workshop
@@ -123,6 +148,7 @@ export function WorkshopScreen() {
           onAdd={() => show({ kind: "add" })}
           onEdit={(printer) => show({ kind: "edit", id: printer.id })}
           onRemove={(printer) => {
+            setFlash(null);
             setRemoveNotice(null);
             setRemoving(printer);
           }}
@@ -132,8 +158,9 @@ export function WorkshopScreen() {
         <RemoveDialog
           printer={removing}
           notice={removeNotice}
+          busy={busy}
           onCancel={() => setRemoving(null)}
-          onConfirm={() => void remove(removing)}
+          onConfirm={() => remove(removing)}
         />
       ) : null}
     </>

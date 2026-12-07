@@ -76,11 +76,7 @@ export function applyPreset(preset: Preset): ProviderDraft {
   };
 }
 
-export function turnOffLocked(
-  required: boolean,
-  providers: Pick<Provider, "id" | "enabled">[],
-  id: string,
-): boolean {
+export function turnOffLocked(required: boolean, providers: Pick<Provider, "id" | "enabled">[], id: string): boolean {
   if (!required) return false;
   const provider = providers.find((item) => item.id === id);
   if (!provider?.enabled) return false;
@@ -110,18 +106,13 @@ export function providerBody(draft: ProviderDraft) {
 }
 
 export const unread = "The sign-in providers could not be read.";
-export const rejected =
-  "The provider was not saved. Check the addresses, the client ID, and the secret.";
+export const rejected = "The provider was not saved. Check the addresses, the client ID, and the secret.";
 export const lost = "The connection was lost. Check the provider list before trying again.";
 export const unchanged = "The provider could not be changed.";
 export const lastOne = "Sign-in is required, so the last provider stays on.";
 export const needProvider = "Add a sign-in provider before requiring sign-in.";
 
-export type SaveResult =
-  | { kind: "saved" }
-  | { kind: "unauthorized" }
-  | { kind: "rejected" }
-  | { kind: "lost" };
+export type SaveResult = { kind: "saved" } | { kind: "unauthorized" } | { kind: "rejected" } | { kind: "lost" };
 
 export type ToggleResult = { kind: "saved" } | { kind: "unauthorized" } | { kind: "conflict" } | { kind: "failed" };
 

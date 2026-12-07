@@ -1,6 +1,6 @@
-import { fleetCounts, visiblePrinters, type Printer } from "./printers";
-import { PrinterCard } from "./printer-card";
 import { Button, Count, PageHeader } from "../ui";
+import { PrinterCard } from "./printer-card";
+import { fleetCounts, type Printer, visiblePrinters } from "./printers";
 
 export function Workshop({
   printers,
@@ -47,11 +47,7 @@ export function Workshop({
           aria-label="Find a printer"
         />
         <label className="toggle">
-          <input
-            type="checkbox"
-            checked={hideOffline}
-            onChange={(event) => onHideOffline(event.target.checked)}
-          />
+          <input type="checkbox" checked={hideOffline} onChange={(event) => onHideOffline(event.target.checked)} />
           Hide offline
         </label>
       </div>

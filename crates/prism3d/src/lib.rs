@@ -9,6 +9,7 @@ mod sign_in;
 pub use app::AppState;
 pub use app::router;
 pub use app::web_root;
+pub use printers::Catalog;
 pub use printers::Sessions;
 pub use printers::resume;
 pub use sign_in::NewProvider;

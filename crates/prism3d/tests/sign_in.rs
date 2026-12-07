@@ -749,6 +749,7 @@ async fn a_configured_web_root_serves_its_page_and_asset() {
         sessions: prism3d::Sessions::default(),
         workshop_index: std::fs::read_to_string(root.join("index.html")).ok(),
         web_root: root.clone(),
+        ..Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
     // Follows redirects, as a browser would.

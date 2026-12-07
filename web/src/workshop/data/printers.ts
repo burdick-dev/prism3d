@@ -40,6 +40,12 @@ export type Filament = {
   nozzle_min: number | null;
   nozzle_max: number | null;
   k: number | null;
+  brand?: string | null;
+  bed_min?: number | null;
+  bed_max?: number | null;
+  density?: number | null;
+  /** Whether the filament catalogue filled in any of this. */
+  catalogued?: boolean;
 };
 
 export type Printer = {

@@ -1,6 +1,7 @@
 import "./detail.css";
 import type { Unit } from "../data/details";
 import { type Slot, slotLabel } from "../data/printers";
+import { SlotWithDetails } from "./filament-details";
 import { CardSection } from "./section";
 
 /**
@@ -45,28 +46,44 @@ function FilamentUnit({ name, unit, slots }: { name: string; unit?: Unit; slots:
           </span>
         ) : null}
       </header>
-      <Slots slots={slots} />
+      <Slots slots={slots} unit={unit ? name : undefined} />
     </section>
   );
 }
 
-function Slots({ slots }: { slots: Slot[] }) {
+function Slots({ slots, unit }: { slots: Slot[]; unit?: string }) {
   return (
     <div className="slots">
-      {slots.map((slot) => (
-        <p
-          key={`${slot.unit ?? "-"}-${slot.external ? "x" : ""}${slot.index}`}
-          className={slot.loaded ? "loaded" : "empty-slot"}
-        >
-          <span>
-            {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
-            {slot.external ? `Ext ${slot.index}` : slot.index}
-          </span>
-          <strong>{slotLabel(slot)}</strong>
-          {slot.remaining != null ? <Remaining percent={slot.remaining} /> : null}
-        </p>
-      ))}
+      {slots.map((slot) => {
+        const key = `${slot.unit ?? "-"}-${slot.external ? "x" : ""}${slot.index}`;
+        const content = <SlotContent slot={slot} />;
+        if (!slot.loaded) {
+          return (
+            <p key={key} className="slot empty-slot">
+              {content}
+            </p>
+          );
+        }
+        return (
+          <SlotWithDetails key={key} slot={slot} unit={unit}>
+            {content}
+          </SlotWithDetails>
+        );
+      })}
     </div>
+  );
+}
+
+function SlotContent({ slot }: { slot: Slot }) {
+  return (
+    <>
+      <span>
+        {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
+        {slot.external ? `Ext ${slot.index}` : slot.index}
+      </span>
+      <strong>{slotLabel(slot)}</strong>
+      {slot.remaining != null ? <Remaining percent={slot.remaining} /> : null}
+    </>
   );
 }
 

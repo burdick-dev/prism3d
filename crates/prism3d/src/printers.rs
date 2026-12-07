@@ -29,6 +29,13 @@ impl Sessions {
         }
     }
 
+    /// Ends the session for one printer. A later `watch` starts a new one.
+    pub fn stop(&self, id: Uuid) {
+        if let Some(handle) = self.tasks.lock().expect("printer sessions").remove(&id) {
+            handle.abort();
+        }
+    }
+
     pub fn watch(
         &self,
         http: reqwest::Client,
@@ -104,13 +111,14 @@ pub struct Printer {
     pub chamber_temp: Option<f64>,
     pub print_duration: Option<f64>,
     pub slots: Option<Json<Vec<moonraker::Slot>>>,
+    pub has_token: bool,
 }
 
 pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
-                print_duration, slots
+                print_duration, slots, access_token is not null as has_token
          from printers
          where address is not null
          order by name",
@@ -155,4 +163,63 @@ pub async fn resume(
         sessions.watch(http.clone(), pool.clone(), id, address, token);
     }
     Ok(())
+}
+
+pub struct Connection {
+    pub address: String,
+    pub token: Option<String>,
+}
+
+pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, sqlx::Error> {
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        "select address, access_token from printers where id = $1 and address is not null",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|(address, token)| Connection { address, token }))
+}
+
+pub async fn update(
+    pool: &PgPool,
+    id: Uuid,
+    name: &str,
+    model: &str,
+    address: &str,
+    token: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "update printers set name = $2, model = $3, address = $4, access_token = $5 where id = $1",
+    )
+    .bind(id)
+    .bind(name.trim())
+    .bind(model)
+    .bind(address)
+    .bind(token)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Removed {
+    Yes,
+    Missing,
+    /// Jobs still point at this printer.
+    HasHistory,
+}
+
+pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Removed, sqlx::Error> {
+    match sqlx::query("delete from printers where id = $1 and address is not null")
+        .bind(id)
+        .execute(pool)
+        .await
+    {
+        Ok(done) if done.rows_affected() == 0 => Ok(Removed::Missing),
+        Ok(_) => Ok(Removed::Yes),
+        Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("23503") => {
+            Ok(Removed::HasHistory)
+        }
+        Err(error) => Err(error),
+    }
 }

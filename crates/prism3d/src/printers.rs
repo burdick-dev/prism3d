@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
+use sqlx::types::Json;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -50,17 +51,20 @@ impl Sessions {
                         job_state: None,
                         job_name: None,
                         job_progress: None,
-                        temperatures: Some(moonraker::Temperatures {
-                            nozzle: None,
-                            bed: None,
-                        }),
+                        print_duration: None,
+                        readings: Some(moonraker::Readings::default()),
                     },
                 };
+                let readings = update.readings.as_ref();
                 let _ = sqlx::query(
                     "update printers
                      set status = $2, job_state = $3, job_name = $4, job_progress = $5,
+                         print_duration = $9,
                          nozzle_temp = CASE WHEN $6 THEN $7 ELSE nozzle_temp END,
-                         bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END
+                         bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END,
+                         chamber_temp = CASE WHEN $6 THEN $10 ELSE chamber_temp END,
+                         toolheads = CASE WHEN $6 THEN $11 ELSE toolheads END,
+                         slots = CASE WHEN $6 THEN $12 ELSE slots END
                      where id = $1",
                 )
                 .bind(id)
@@ -68,9 +72,13 @@ impl Sessions {
                 .bind(&update.job_state)
                 .bind(&update.job_name)
                 .bind(update.job_progress)
-                .bind(update.temperatures.is_some())
-                .bind(update.temperatures.as_ref().and_then(|temps| temps.nozzle))
-                .bind(update.temperatures.as_ref().and_then(|temps| temps.bed))
+                .bind(readings.is_some())
+                .bind(readings.and_then(|readings| readings.nozzle))
+                .bind(readings.and_then(|readings| readings.bed))
+                .bind(update.print_duration)
+                .bind(readings.and_then(|readings| readings.chamber))
+                .bind(readings.map(|readings| Json(readings.toolheads.clone())))
+                .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
                 .execute(&pool)
                 .await;
                 tokio::time::sleep(every).await;
@@ -91,12 +99,18 @@ pub struct Printer {
     pub job_progress: Option<f64>,
     pub nozzle_temp: Option<f64>,
     pub bed_temp: Option<f64>,
+    pub model: Option<String>,
+    pub toolheads: Option<Json<Vec<moonraker::Toolhead>>>,
+    pub chamber_temp: Option<f64>,
+    pub print_duration: Option<f64>,
+    pub slots: Option<Json<Vec<moonraker::Slot>>>,
 }
 
 pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
         "select id, name, address, status, job_state, job_name, job_progress,
-                nozzle_temp, bed_temp
+                nozzle_temp, bed_temp, model, toolheads, chamber_temp,
+                print_duration, slots
          from printers
          where address is not null
          order by name",
@@ -110,16 +124,18 @@ pub async fn insert(
     name: &str,
     address: &str,
     token: Option<&str>,
+    model: &str,
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
-        "insert into printers (id, name, protocol, address, access_token, status)
-         values ($1, $2, 'moonraker', $3, $4, 'connected')",
+        "insert into printers (id, name, protocol, address, access_token, status, model)
+         values ($1, $2, 'moonraker', $3, $4, 'connected', $5)",
     )
     .bind(id)
     .bind(name.trim())
     .bind(address)
     .bind(token)
+    .bind(model)
     .execute(pool)
     .await?;
     Ok(id)

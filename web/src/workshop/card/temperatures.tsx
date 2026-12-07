@@ -90,7 +90,7 @@ function Tile({
     return (
       <NozzleWithDetails
         title={reading.label}
-        status={tileStatus(reading.active, reading.several)}
+        status={tileStatus(reading.active, reading.several, reading.activeKnown)}
         nozzle={reading.nozzle}
         className={className}
         hint={settable && !idle ? notices.idleOnly : undefined}

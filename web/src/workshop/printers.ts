@@ -156,21 +156,6 @@ export function availableControls(printer: Printer) {
   };
 }
 
-/** The protocols whose connection fields the add and edit forms have. */
-const formProtocols = ["moonraker", "prusalink"];
-
-/** How a protocol's one secret is asked for. Moonraker needs a key only when its authorization is on. */
-export function keyField(protocol: string) {
-  return protocol === "prusalink"
-    ? { label: "API key", required: true, hint: "The PrusaLink API key shown in the printer's network settings." }
-    : { label: "API key (optional)", required: false, hint: "Only when Moonraker authorization is turned on." };
-}
-
-/** Models a person can pick when adding a printer from the screen. */
-export function addableModels(models: PrinterModel[] | null) {
-  return models?.filter((model) => formProtocols.includes(model.protocol)) ?? null;
-}
-
 /** Models an existing printer can switch to: those that speak its protocol. */
 export function modelsLike(models: PrinterModel[] | null, printer: Printer) {
   return models?.filter((model) => model.protocol === printer.model.protocol) ?? null;

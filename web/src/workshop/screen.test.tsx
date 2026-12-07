@@ -57,7 +57,7 @@ describe("adding a printer", () => {
     const api = workshop([]);
     api.route("POST /api/printers", { status: 201, body: { id: "9" } });
     const user = await openAdd();
-    await user.click(await screen.findByRole("combobox", { name: "Printer model" }));
+    await user.click(await screen.findByRole("combobox", { name: "Model" }));
     await user.click(screen.getByRole("option", { name: /Other Moonraker printer/ }));
     await user.type(screen.getByLabelText("Printer name"), "Bench");
     await user.type(screen.getByLabelText("Address"), "bench.local");
@@ -252,8 +252,8 @@ describe("Prusa printers in the forms", () => {
       "POST /api/printers": { status: 201, body: { id: "9" } },
     });
     const user = await openAdd();
-    await user.click(await screen.findByRole("combobox", { name: "Printer model" }));
-    await user.click(screen.getByRole("option", { name: /Prusa CORE One/ }));
+    await user.click(await screen.findByRole("combobox", { name: "Printer type" }));
+    await user.click(screen.getByRole("option", { name: /Prusa/ }));
     await user.type(screen.getByLabelText("Printer name"), "Core");
     await user.type(screen.getByLabelText("Address"), "core-one.local");
     await user.type(screen.getByLabelText("API key"), "prusa-key");
@@ -276,7 +276,7 @@ describe("Prusa printers in the forms", () => {
     render(<WorkshopScreen />);
     await user.click(await screen.findByRole("button", { name: "Actions for Core" }));
     await user.click(screen.getByRole("button", { name: "Edit printer" }));
-    await user.click(screen.getByRole("combobox", { name: "Printer model" }));
+    await user.click(screen.getByRole("combobox", { name: "Model" }));
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
       expect.stringContaining("Prusa CORE One"),
     ]);

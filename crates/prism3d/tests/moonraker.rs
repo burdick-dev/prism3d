@@ -733,13 +733,9 @@ async fn a_session_ends_when_its_printer_row_is_gone() {
     .await
     .unwrap();
     let sessions = Sessions::new(Duration::from_millis(20));
-    sessions.watch(
-        reqwest::Client::new(),
-        db.pool.clone(),
-        id,
-        "http://127.0.0.1:9".into(),
-        None,
-    );
+    prism3d::resume(&db.pool, &reqwest::Client::new(), &sessions)
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(
         sessions.is_watching(id),

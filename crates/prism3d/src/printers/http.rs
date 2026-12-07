@@ -1,0 +1,229 @@
+//! The printer API. Every route here needs a session while sign-in is required.
+//!
+//! Writes take JSON only. A form post is a "simple" cross-site request that a browser sends
+//! without asking, so accepting one would let any page on the network add or re-point a
+//! printer while sign-in is off.
+
+use axum::Json;
+use axum::Router;
+use axum::extract::Path;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::routing::get;
+use axum::routing::post;
+use serde::Deserialize;
+use serde::Serialize;
+use uuid::Uuid;
+
+use super::Model;
+use super::ProbeError;
+use super::models;
+use super::status::Slot;
+use super::status::Toolhead;
+use super::store;
+use crate::app::AppState;
+use crate::error::ApiError;
+use crate::error::ApiResult;
+use crate::error::internal;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/printers", get(list).post(connect))
+        .route("/api/printers/{id}", post(edit).delete(remove))
+        .route("/api/printer-models", get(printer_models))
+}
+
+async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>> {
+    let printers = store::list(&state.pool)
+        .await
+        .map_err(internal("printer list"))?;
+    Ok(Json(printers.into_iter().map(PrinterView::from).collect()))
+}
+
+#[derive(Deserialize)]
+struct ConnectBody {
+    name: String,
+    address: String,
+    token: Option<String>,
+    model: Option<String>,
+}
+
+/// Saves a printer only after it answers and accepts the API key.
+async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -> ApiResult {
+    let model = match entered(body.model.as_deref()) {
+        None => models::resolve(None),
+        Some(id) => models::find(id).ok_or(ApiError::Refused("model"))?,
+    };
+    let name = required_name(&body.name)?;
+    let address = model
+        .protocol
+        .normalize_address(&body.address)
+        .map_err(|_| ApiError::Refused("address"))?;
+    let token = entered(body.token.as_deref());
+    model
+        .protocol
+        .probe(&state.http, &address, token)
+        .await
+        .map_err(refused)?;
+    let id = store::insert(&state.pool, name, &address, token, model)
+        .await
+        .map_err(internal("printer insert"))?;
+    state.sessions.watch(
+        state.http.clone(),
+        state.pool.clone(),
+        store::Connection {
+            id,
+            protocol: model.protocol,
+            address,
+            token: token.map(str::to_string),
+        },
+    );
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response())
+}
+
+#[derive(Deserialize)]
+struct EditBody {
+    name: String,
+    model: String,
+    address: String,
+    /// A new key. Empty keeps the saved one.
+    token: Option<String>,
+    /// Forgets the saved key, unless a new one was entered.
+    #[serde(default)]
+    forget_token: bool,
+}
+
+/// Saves a changed printer. A new address or key is tested first, the same as adding.
+async fn edit(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<EditBody>,
+) -> ApiResult<StatusCode> {
+    let existing = store::connection(&state.pool, id)
+        .await
+        .map_err(internal("printer lookup"))?
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
+    let model = models::find(body.model.trim())
+        .filter(|model| model.protocol == existing.protocol)
+        .ok_or(ApiError::Refused("model"))?;
+    let name = required_name(&body.name)?;
+    let address = existing
+        .protocol
+        .normalize_address(&body.address)
+        .map_err(|_| ApiError::Refused("address"))?;
+    let token = match (entered(body.token.as_deref()), body.forget_token) {
+        (Some(token), _) => Some(token.to_string()),
+        (None, true) => None,
+        (None, false) => existing.token.clone(),
+    };
+    let reconnect = address != existing.address || token != existing.token;
+    if reconnect {
+        existing
+            .protocol
+            .probe(&state.http, &address, token.as_deref())
+            .await
+            .map_err(refused)?;
+    }
+    let saved = store::update(&state.pool, id, name, model, &address, token.as_deref())
+        .await
+        .map_err(internal("printer update"))?;
+    if !saved {
+        // Removed while the printer was being tested.
+        return Err(ApiError::Status(StatusCode::NOT_FOUND));
+    }
+    if reconnect {
+        state.sessions.stop(id);
+        state.sessions.watch(
+            state.http.clone(),
+            state.pool.clone(),
+            store::Connection {
+                id,
+                protocol: existing.protocol,
+                address,
+                token,
+            },
+        );
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The session is stopped only once the row is gone, so a refused delete keeps it running.
+async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    let removed = store::remove(&state.pool, id)
+        .await
+        .map_err(internal("printer removal"))?;
+    match removed {
+        store::Removed::Yes => {
+            state.sessions.stop(id);
+            Ok(StatusCode::NO_CONTENT)
+        }
+        store::Removed::Missing => {
+            state.sessions.stop(id);
+            Err(ApiError::Status(StatusCode::NOT_FOUND))
+        }
+        store::Removed::HasHistory => Err(ApiError::Conflict("history")),
+    }
+}
+
+async fn printer_models() -> Json<&'static [Model]> {
+    Json(models::MODELS)
+}
+
+/// A trimmed value, or `None` when it was left empty.
+fn entered(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn required_name(name: &str) -> Result<&str, ApiError> {
+    entered(Some(name)).ok_or(ApiError::Refused("name"))
+}
+
+fn refused(error: ProbeError) -> ApiError {
+    ApiError::Refused(match error {
+        ProbeError::NeedsToken => "token",
+        ProbeError::BadToken => "token_refused",
+        ProbeError::Unreachable => "unreachable",
+    })
+}
+
+#[derive(Serialize)]
+struct PrinterView {
+    id: Uuid,
+    name: String,
+    address: String,
+    status: Option<String>,
+    job_state: Option<String>,
+    job_name: Option<String>,
+    job_progress: Option<f64>,
+    nozzle_temp: Option<f64>,
+    bed_temp: Option<f64>,
+    model: &'static Model,
+    toolheads: Vec<Toolhead>,
+    chamber_temp: Option<f64>,
+    print_duration: Option<f64>,
+    slots: Option<Vec<Slot>>,
+    has_token: bool,
+}
+
+impl From<store::Printer> for PrinterView {
+    fn from(printer: store::Printer) -> Self {
+        Self {
+            id: printer.id,
+            name: printer.name,
+            address: printer.address,
+            status: printer.status,
+            job_state: printer.job_state,
+            job_name: printer.job_name,
+            job_progress: printer.job_progress,
+            nozzle_temp: printer.nozzle_temp,
+            bed_temp: printer.bed_temp,
+            model: models::resolve(printer.model.as_deref()),
+            toolheads: printer.toolheads.map(|json| json.0).unwrap_or_default(),
+            chamber_temp: printer.chamber_temp,
+            print_duration: printer.print_duration,
+            slots: printer.slots.map(|json| json.0),
+            has_token: printer.has_token,
+        }
+    }
+}

@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use super::Protocol;
+
 /// A printer model someone can pick when adding a printer.
 ///
 /// The model chooses the drawing and the description on the card. It does not
@@ -9,7 +11,7 @@ pub struct Model {
     pub id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
-    pub protocol: &'static str,
+    pub protocol: Protocol,
     /// Which drawing the card uses: `toolchanger` or `single`.
     pub drawing: &'static str,
 }
@@ -21,14 +23,14 @@ pub const MODELS: &[Model] = &[
         id: "snapmaker-u1",
         name: "Snapmaker U1",
         description: "Enclosed four-toolhead",
-        protocol: "moonraker",
+        protocol: Protocol::Moonraker,
         drawing: "toolchanger",
     },
     Model {
         id: OTHER,
         name: "Other Moonraker printer",
         description: "Moonraker printer",
-        protocol: "moonraker",
+        protocol: Protocol::Moonraker,
         drawing: "single",
     },
 ];

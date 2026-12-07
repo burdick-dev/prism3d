@@ -1,0 +1,48 @@
+//! How an API handler fails. A 500 is logged where it is created, so nothing fails silently.
+
+use std::fmt::Display;
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
+
+#[derive(Debug)]
+pub enum ApiError {
+    /// A status with no body, such as 400, 404, or a bare 409.
+    Status(StatusCode),
+    /// 422 with `{"error": reason}`: understood, but refused for a reason the screen can show.
+    Refused(&'static str),
+    /// 409 with `{"error": reason}`: refused because of the current state.
+    Conflict(&'static str),
+    /// 500. The cause was logged when this was created.
+    Internal,
+}
+
+impl ApiError {
+    pub fn internal(what: &str, error: impl Display) -> Self {
+        tracing::error!(%error, "{what} failed");
+        Self::Internal
+    }
+}
+
+/// For `map_err`: logs `what` failed and turns the error into a 500.
+pub fn internal<E: Display>(what: &'static str) -> impl FnOnce(E) -> ApiError {
+    move |error| ApiError::internal(what, error)
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let reason = |status: StatusCode, reason: &str| {
+            (status, Json(serde_json::json!({ "error": reason }))).into_response()
+        };
+        match self {
+            Self::Status(status) => status.into_response(),
+            Self::Refused(why) => reason(StatusCode::UNPROCESSABLE_ENTITY, why),
+            Self::Conflict(why) => reason(StatusCode::CONFLICT, why),
+            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        }
+    }
+}
+
+pub type ApiResult<T = Response> = Result<T, ApiError>;

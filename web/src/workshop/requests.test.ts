@@ -7,6 +7,9 @@ describe("what a refused write means", () => {
     expect(savedOutcome(204, undefined)).toEqual({ ok: true });
     expect(savedOutcome(422, "token")).toEqual({ ok: false, notice: notices.needsKey });
     expect(savedOutcome(422, "token_refused")).toEqual({ ok: false, notice: notices.keyRefused });
+    expect(savedOutcome(422, "serial")).toEqual({ ok: false, notice: notices.needsSerial });
+    expect(savedOutcome(422, "developer_mode")).toEqual({ ok: false, notice: notices.developerMode });
+    expect(savedOutcome(422, "silent")).toEqual({ ok: false, notice: notices.silent });
     expect(savedOutcome(422, "unreachable")).toEqual({ ok: false, notice: notices.unreachable });
     expect(savedOutcome(422, undefined)).toEqual({ ok: false, notice: notices.unreachable });
     expect(savedOutcome(422, "model")).toEqual({ ok: false, notice: notices.invalid });

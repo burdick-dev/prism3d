@@ -11,6 +11,8 @@ pub struct PrinterStatus {
     pub job_progress: Option<f64>,
     /// Seconds the current job has spent printing, as Klipper reports it.
     pub print_duration: Option<f64>,
+    /// The printer's own estimate of the seconds left in the job, when it gives one.
+    pub remaining_seconds: Option<f64>,
     /// `None` means this poll did not read the heaters, so the stored values stay.
     pub readings: Option<Readings>,
 }

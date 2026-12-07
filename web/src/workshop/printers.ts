@@ -36,6 +36,8 @@ export type Printer = {
   toolheads: Toolhead[];
   chamber_temp: number | null;
   print_duration: number | null;
+  /** The printer's own estimate of the seconds left, when it gives one. */
+  remaining_seconds: number | null;
   slots: Slot[] | null;
   /** `null` when the printer has no light Prism3D can switch. */
   light_on: boolean | null;
@@ -97,11 +99,12 @@ export function progressPercent(printer: Printer) {
 
 const printingStates: Reach[] = ["printing", "paused"];
 
-/** Seconds left, estimated from the time printed so far and the progress. */
+/** Seconds left: the printer's own estimate, or one from the time printed so far and the progress. */
 export function secondsLeft(printer: Printer) {
   const progress = printer.job_progress;
   const elapsed = printer.print_duration;
   if (!printingStates.includes(reach(printer))) return null;
+  if (printer.remaining_seconds != null) return Math.round(printer.remaining_seconds);
   if (progress == null || elapsed == null || progress < 0.01 || progress >= 1 || elapsed <= 0) return null;
   return Math.round((elapsed * (1 - progress)) / progress);
 }

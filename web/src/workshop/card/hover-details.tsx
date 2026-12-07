@@ -25,6 +25,7 @@ export function HoverDetails({
   className,
   summary,
   details,
+  onPress,
   children,
 }: {
   /** The button's class, so it keeps the look of the tile it replaces. */
@@ -32,6 +33,8 @@ export function HoverDetails({
   summary: string;
   /** The details, given the id the button points to. */
   details: (id: string) => ReactNode;
+  /** What pressing does instead of opening the details, such as opening a setter. */
+  onPress?: () => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,7 +94,11 @@ export function HoverDetails({
         }}
         onMouseLeave={leave}
         onFocus={() => setOpen(true)}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          if (!onPress) return setOpen(true);
+          setOpen(false);
+          onPress();
+        }}
       >
         {children}
       </button>

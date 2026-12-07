@@ -1,5 +1,13 @@
 import type { Control, Printer } from "./printers";
-import { controlOutcome, notices, type Outcome, removedOutcome, savedOutcome, send } from "./requests";
+import {
+  controlOutcome,
+  notices,
+  type Outcome,
+  removedOutcome,
+  savedOutcome,
+  send,
+  temperatureOutcome,
+} from "./requests";
 
 /** Each write to a printer, as the outcome a person sees. A request that never arrived is "lost". */
 
@@ -23,4 +31,11 @@ export async function removePrinter(printer: Printer): Promise<Outcome> {
 export async function controlPrinter(printer: Printer, control: Control): Promise<Outcome> {
   const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body: { control } });
   return sent ? controlOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
+/** Sets a heater's target: a toolhead's label, `bed`, or `chamber`; 0 turns it off. */
+export async function setTemperature(printer: Printer, heater: string, target: number): Promise<Outcome> {
+  const body = { control: "set_temperature", heater, target };
+  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  return sent ? temperatureOutcome(sent.status, sent.error, printer.name) : lost;
 }

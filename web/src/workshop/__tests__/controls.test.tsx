@@ -87,3 +87,35 @@ describe("controlling a printer", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(notices.noAnswer("U1"));
   });
 });
+
+describe("setting a temperature from the screen", () => {
+  test("sends the heater and target, and closes the setter once the printer accepts it", async () => {
+    let current = printer({
+      name: "U1",
+      job_state: "standby",
+      toolheads: [{ label: "T1", temperature: 24, target: 0, active: false }],
+      settable: ["T1", "bed"],
+    });
+    const api = fakeApi({
+      "GET /api/printers": () => ({ body: [current] }),
+      "GET /api/printer-models": { body: [u1Model] },
+      "POST /api/printers/1/controls": (sent) => {
+        const { target } = sent.body as { target: number };
+        current = { ...current, toolheads: [{ ...current.toolheads[0], target }] };
+        return { status: 204 };
+      },
+    });
+    const user = userEvent.setup();
+    render(<WorkshopScreen />);
+    await user.click(await screen.findByRole("button", { name: /^Nozzle/ }));
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Set nozzle temperature" })).getByRole("button", { name: "220°" }),
+    );
+    expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({
+      control: "set_temperature",
+      heater: "T1",
+      target: 220,
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});

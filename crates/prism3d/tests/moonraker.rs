@@ -245,6 +245,23 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         .await
         .unwrap();
     assert_eq!(unsigned.status(), 401);
+    let unsigned_remove = client
+        .delete(format!("{public_url}/api/printers/{}", Uuid::new_v4()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsigned_remove.status(), 401);
+    let unsigned_edit = client
+        .post(format!("{public_url}/api/printers/{}", Uuid::new_v4()))
+        .form(&[
+            ("name", "x"),
+            ("model", "snapmaker-u1"),
+            ("address", "printer.local"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsigned_edit.status(), 401);
 
     let rejected = client
         .post(format!("{public_url}/api/printers"))
@@ -518,4 +535,194 @@ async fn a_failed_printer_query_is_not_an_empty_workshop() {
     assert_eq!(page.status(), 500);
     let body = page.text().await.unwrap();
     assert!(!body.contains("No printers connected"));
+}
+
+async fn token_of(pool: &PgPool, id: Uuid) -> Option<String> {
+    sqlx::query_scalar("select access_token from printers where id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed() {
+    let db = database().await;
+    let moonraker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let moonraker = format!(
+        "127.0.0.1:{}",
+        moonraker_listener.local_addr().unwrap().port()
+    );
+    tokio::spawn(async move {
+        axum::serve(
+            moonraker_listener,
+            moonraker_router(Moonraker {
+                ok: true,
+                printing: false,
+                heaters: Arc::new(AtomicBool::new(true)),
+                auth: Arc::new(AtomicBool::new(true)),
+                trusted: Arc::new(AtomicBool::new(false)),
+            }),
+        )
+        .await
+        .unwrap();
+    });
+    let app_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let app = format!(
+        "http://127.0.0.1:{}",
+        app_listener.local_addr().unwrap().port()
+    );
+    let state = AppState {
+        pool: db.pool.clone(),
+        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
+        public_url: app.clone(),
+        http: reqwest::Client::new(),
+        sessions: Sessions::new(Duration::from_millis(50)),
+        workshop_index: None,
+        web_root: std::path::PathBuf::from("web/dist"),
+    };
+    tokio::spawn(async move {
+        axum::serve(app_listener, prism3d::router(state))
+            .await
+            .unwrap();
+    });
+    let client = reqwest::Client::new();
+    let created: serde_json::Value = client
+        .post(format!("{app}/api/printers"))
+        .header("accept", "application/json")
+        .form(&[
+            ("name", "U1"),
+            ("address", moonraker.as_str()),
+            ("token", "printer-secret"),
+            ("model", "snapmaker-u1"),
+        ])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+    let edit = |fields: Vec<(&'static str, String)>| {
+        let client = client.clone();
+        let url = format!("{app}/api/printers/{id}");
+        async move { client.post(url).form(&fields).send().await.unwrap() }
+    };
+    let base = |name: &str, address: &str| {
+        vec![
+            ("name", name.to_string()),
+            ("model", "snapmaker-u1".to_string()),
+            ("address", address.to_string()),
+        ]
+    };
+
+    let listed = client
+        .get(format!("{app}/api/printers"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(listed.contains("\"has_token\":true"));
+    assert!(!listed.contains("printer-secret"));
+
+    // A rename and a new model keep the saved key.
+    let mut renamed = base("Bench", &moonraker);
+    renamed[1].1 = "other-moonraker".to_string();
+    assert_eq!(edit(renamed).await.status(), 204);
+    let (name, model): (String, String) =
+        sqlx::query_as("select name, model from printers where id = $1")
+            .bind(id)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        (name.as_str(), model.as_str()),
+        ("Bench", "other-moonraker")
+    );
+    assert_eq!(
+        token_of(&db.pool, id).await.as_deref(),
+        Some("printer-secret")
+    );
+
+    // A new address is tested, and a refusal changes nothing.
+    let moved = edit(base("Bench", "127.0.0.1:9")).await;
+    assert_eq!(moved.status(), 422);
+    assert_eq!(moved.text().await.unwrap(), "{\"error\":\"unreachable\"}");
+    let address: String = sqlx::query_scalar("select address from printers where id = $1")
+        .bind(id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(address, format!("http://{moonraker}"));
+
+    // Forgetting the key is tested too: this Moonraker still requires one.
+    let mut forget = base("Bench", &moonraker);
+    forget.push(("forget_token", "1".to_string()));
+    let forgot = edit(forget).await;
+    assert_eq!(forgot.status(), 422);
+    assert_eq!(forgot.text().await.unwrap(), "{\"error\":\"token\"}");
+    assert_eq!(
+        token_of(&db.pool, id).await.as_deref(),
+        Some("printer-secret")
+    );
+
+    // A wrong new key is refused; a right one is kept.
+    let mut wrong = base("Bench", &moonraker);
+    wrong.push(("token", "nope".to_string()));
+    assert_eq!(edit(wrong).await.status(), 422);
+    let mut right = base("Bench", &moonraker);
+    right.push(("token", "printer-secret".to_string()));
+    assert_eq!(edit(right).await.status(), 204);
+
+    let mut unknown = base("Bench", &moonraker);
+    unknown[1].1 = "not-a-model".to_string();
+    assert_eq!(edit(unknown).await.status(), 422);
+    let missing = client
+        .post(format!("{app}/api/printers/{}", Uuid::new_v4()))
+        .form(&base("Bench", &moonraker))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+
+    // A printer with job history is kept and reported as a conflict.
+    sqlx::query("insert into jobs (id, printer_id) values ($1, $2)")
+        .bind(Uuid::new_v4())
+        .bind(id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let kept = client
+        .delete(format!("{app}/api/printers/{id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(kept.status(), 409);
+    assert_eq!(kept.text().await.unwrap(), "{\"error\":\"history\"}");
+    sqlx::query("delete from jobs")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    let removed = client
+        .delete(format!("{app}/api/printers/{id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), 204);
+    // The session is stopped, so nothing writes the row back.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let count: i64 = sqlx::query_scalar("select count(*) from printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    let again = client
+        .delete(format!("{app}/api/printers/{id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(again.status(), 404);
 }

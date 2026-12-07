@@ -37,6 +37,7 @@ export type Printer = {
   chamber_temp: number | null;
   print_duration: number | null;
   slots: Slot[] | null;
+  has_token: boolean;
 };
 
 export type Reach = "offline" | "printing" | "paused" | "finished" | "failed" | "idle";

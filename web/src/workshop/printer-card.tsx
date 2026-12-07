@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CardMenu } from "./card-menu";
 import { Machine } from "./machine";
 import {
   enclosureReadings,
@@ -16,7 +17,15 @@ import {
 } from "./printers";
 import { Button } from "../ui";
 
-export function PrinterCard({ printer }: { printer: Printer }) {
+export function PrinterCard({
+  printer,
+  onEdit,
+  onRemove,
+}: {
+  printer: Printer;
+  onEdit?: () => void;
+  onRemove?: () => void;
+}) {
   const state = reach(printer);
   return (
     <article className={`card ${state}`}>
@@ -32,6 +41,7 @@ export function PrinterCard({ printer }: { printer: Printer }) {
             {state === "offline" ? "Not reachable" : "Reachable"}
           </p>
         </div>
+        {onEdit && onRemove ? <CardMenu name={printer.name} onEdit={onEdit} onRemove={onRemove} /> : null}
       </header>
       <CardSection title="Job">
         <p className={`state ${state}`}>{reachLabel(state)}</p>

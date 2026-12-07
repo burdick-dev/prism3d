@@ -1,7 +1,7 @@
 import "./nozzle-details.css";
 import type { ReactNode } from "react";
 import type { NozzleInfo } from "../data/details";
-import { nozzleRows, nozzleStatus, nozzleSummary } from "../data/nozzle";
+import { filamentText, nozzleRows, nozzleStatus, nozzleSummary } from "../data/nozzle";
 import { HoverDetails } from "./hover-details";
 
 /**
@@ -45,6 +45,7 @@ function NozzleDetails({
 }) {
   const shown = nozzleStatus(status);
   const rows = nozzleRows(nozzle);
+  const filament = filamentText(nozzle);
   return (
     <section
       id={id}
@@ -62,19 +63,17 @@ function NozzleDetails({
             <dd>{value}</dd>
           </div>
         ))}
-        {nozzle?.filament ? (
+        {filament ? (
           <div>
             <dt>Filament</dt>
             <dd>
-              {nozzle.filament_color ? <i style={{ background: nozzle.filament_color }} aria-hidden="true" /> : null}
-              {nozzle.filament}
+              {nozzle?.filament_color ? <i style={{ background: nozzle.filament_color }} aria-hidden="true" /> : null}
+              {filament}
             </dd>
           </div>
         ) : null}
       </dl>
-      {rows.length === 0 && !nozzle?.filament ? (
-        <p className="empty">The printer does not describe this nozzle.</p>
-      ) : null}
+      {rows.length === 0 && !filament ? <p className="empty">The printer does not describe this nozzle.</p> : null}
     </section>
   );
 }

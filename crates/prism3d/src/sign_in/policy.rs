@@ -6,10 +6,22 @@ pub async fn required(pool: &PgPool) -> Result<bool, sqlx::Error> {
         .await
 }
 
-pub async fn set_required(pool: &PgPool, required: bool) -> Result<(), sqlx::Error> {
-    sqlx::query("update sign_in_policy set required = $1")
-        .bind(required)
-        .execute(pool)
-        .await?;
-    Ok(())
+/// Locks the policy row until the transaction ends. Every change that could leave sign-in
+/// required with no enabled provider takes this lock first, so two of them cannot interleave.
+pub async fn lock(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("select required from sign_in_policy for update")
+        .fetch_one(&mut **tx)
+        .await
+}
+
+pub async fn enabled_providers(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    except: Option<uuid::Uuid>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "select count(*) from identity_providers where enabled and id is distinct from $1",
+    )
+    .bind(except)
+    .fetch_one(&mut **tx)
+    .await
 }

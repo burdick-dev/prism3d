@@ -78,6 +78,8 @@ pub enum ProbeError {
     Unreachable,
     /// Authorization is on, and this caller was refused without an API key.
     NeedsToken,
+    /// Authorization is on, and the API key that was sent was refused.
+    BadToken,
 }
 
 /// `/server/info` is open even when Moonraker authorization is on. A key is
@@ -121,10 +123,11 @@ pub async fn probe(
     if protected.status().is_success() {
         return Ok(());
     }
-    if protected.status().as_u16() == 401 && key.is_none() {
-        return Err(ProbeError::NeedsToken);
+    match (protected.status().as_u16(), key) {
+        (401 | 403, None) => Err(ProbeError::NeedsToken),
+        (401 | 403, Some(_)) => Err(ProbeError::BadToken),
+        _ => Err(ProbeError::Unreachable),
     }
-    Err(ProbeError::Unreachable)
 }
 
 pub async fn status(

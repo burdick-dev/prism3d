@@ -32,6 +32,18 @@ export function IdentityProviders() {
   const [draft, setDraft] = useState<ProviderDraft>(blankDraft);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  /** One write at a time; the controls that start one are disabled while it runs. */
+  async function write(work: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await work();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function load() {
     const [policyResponse, providersResponse, presetsResponse] = await Promise.all([
@@ -150,8 +162,12 @@ export function IdentityProviders() {
         notice={notice}
         onSelect={choose}
         onChange={(field, value) => setDraft((current) => ({ ...current, [field]: value }))}
+        busy={busy}
         onCancel={discard}
-        onSubmit={save}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void write(() => save(event));
+        }}
       />
     );
   }
@@ -166,8 +182,9 @@ export function IdentityProviders() {
         setNotice(null);
         setAdding(true);
       }}
-      onRequire={() => void requireSignIn()}
-      onToggle={(provider) => void toggle(provider)}
+      busy={busy}
+      onRequire={() => void write(requireSignIn)}
+      onToggle={(provider) => void write(() => toggle(provider))}
     />
   );
 }

@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 
 export function Button({
   variant = "primary",
@@ -6,7 +6,7 @@ export function Button({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" }) {
   const tone = variant === "secondary" ? "secondary" : undefined;
-  return <button className={[tone, className].filter(Boolean).join(" ")} {...props} />;
+  return <button className={[tone, className].filter(Boolean).join(" ") || undefined} {...props} />;
 }
 
 export function Field({
@@ -14,11 +14,16 @@ export function Field({
   hint,
   ...props
 }: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
+  const hintId = useId();
   return (
     <label>
       {label}
-      <input {...props} />
-      {hint ? <span className="hint">{hint}</span> : null}
+      <input aria-describedby={hint ? hintId : undefined} {...props} />
+      {hint ? (
+        <span id={hintId} className="hint">
+          {hint}
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -36,8 +41,13 @@ export function Select({
   );
 }
 
+/** A notice that screen readers announce as soon as it appears. */
 export function Banner({ children }: { children: ReactNode }) {
-  return <p className="banner">{children}</p>;
+  return (
+    <p className="banner" role="alert">
+      {children}
+    </p>
+  );
 }
 
 export function PageHeader({

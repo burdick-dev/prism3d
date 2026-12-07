@@ -7,12 +7,15 @@ export function EditPrinter({
   printer,
   models,
   notice,
+  busy = false,
   onCancel,
   onSubmit,
 }: {
   printer: Printer;
-  models: PrinterModel[];
+  /** `null` while loading; empty when the list could not be read. */
+  models: PrinterModel[] | null;
   notice: string | null;
+  busy?: boolean;
   onCancel: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -25,7 +28,7 @@ export function EditPrinter({
         detail={`Change how Prism3D reaches ${printer.name}. A new address or API key is tested before it is saved.`}
       />
       <form onSubmit={onSubmit}>
-        {models.length ? (
+        {models?.length ? (
           <ModelPicker models={models} initial={printer.model.id} />
         ) : (
           <input type="hidden" name="model" value={printer.model.id} />
@@ -64,7 +67,9 @@ export function EditPrinter({
           <Button type="button" variant="secondary" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit">Save changes</Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Checking the printer…" : "Save changes"}
+          </Button>
         </div>
       </form>
     </section>

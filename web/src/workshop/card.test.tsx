@@ -77,7 +77,12 @@ describe("model picker", () => {
     expect(closed).toContain('name="model" value="snapmaker-u1"');
     expect(closed).toContain('aria-expanded="false"');
     expect(closed).not.toContain('role="listbox"');
+    expect(closed).toContain('role="combobox"');
+    expect(closed).not.toContain("aria-activedescendant");
     const open = renderToStaticMarkup(<ModelPicker models={[u1Model, generic]} defaultOpen />);
+    const active = open.match(/aria-activedescendant="([^"]+)"/)?.[1];
+    expect(active).toBeTruthy();
+    expect(open).toContain(`id="${active}" role="option" aria-selected="true"`);
     expect(open.match(/role="option"/g)?.length).toBe(2);
     expect(open).toContain('aria-selected="true"');
     expect(open).toContain('data-drawing="single"');

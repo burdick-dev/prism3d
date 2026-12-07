@@ -144,4 +144,10 @@ test("a heater's setter opens beside its tile and stays inside the window", asyn
   const above = await box(setter);
   expect(above.y + above.height).toBeLessThanOrEqual(tileNow.y);
   expect(above.y).toBeGreaterThanOrEqual(0);
+
+  // Given room under the tile again, it moves back there.
+  await page.setViewportSize({ width: size.width, height: 2000 });
+  await expect(async () => {
+    expect((await box(setter)).y).toBeGreaterThanOrEqual((await box(tile)).y);
+  }).toPass();
 });

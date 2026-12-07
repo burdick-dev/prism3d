@@ -39,7 +39,7 @@ export function place(
 
 /**
  * Places a popover rendered inside the element that wraps its button (see {@link place}), and
- * places it again whenever its size changes, as when a disclosure inside it opens.
+ * places it again whenever its size or the window's changes, as when a disclosure inside it opens.
  */
 export function usePlacement(open: boolean, popover: RefObject<HTMLElement | null>, prefer: "above" | "below") {
   const [placement, setPlacement] = useState(unplaced);
@@ -59,10 +59,13 @@ export function usePlacement(open: boolean, popover: RefObject<HTMLElement | nul
       );
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
+    window.addEventListener("resize", measure);
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
   }, [open, popover, prefer]);
   return placement;
 }

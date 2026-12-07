@@ -126,23 +126,35 @@ fn request(report: &Value, control: Control) -> Result<Value, ControlError> {
         Control::SetTemperature { .. } if !idle(report::parse(report).job_state.as_deref()) => {
             Err(ControlError::Busy)
         }
-        Control::SetTemperature { heater, target } => Ok(json!({"print": {
-            "sequence_id": "0", "command": "gcode_line", "param": format!("{}\n", gcode(heater, target))
-        }})),
+        Control::SetTemperature { heater, target } => Ok(temperature(report, heater, target)),
     }
 }
 
-/// The G-code that sets a heater's target. On a printer with two nozzles, `T` names the
-/// extruder: 0 the right, 1 the left.
-fn gcode(heater: Heater, target: u16) -> String {
+/// Whether the printer takes `set_bed_temp`: bit 39 of `fun`, as Bambu Studio checks.
+const BED_COMMAND: u64 = 1 << 39;
+
+/// A heater's target, sent as Bambu Studio sends it: `M104` for the only nozzle,
+/// `set_nozzle_temp` with the extruder's index on a printer with two, `set_bed_temp` where the
+/// printer takes it and `M140` otherwise, and `set_ctt` for the chamber.
+fn temperature(report: &Value, heater: Heater, target: u16) -> Value {
+    let gcode = |line: String| json!({"print": {"sequence_id": "0", "command": "gcode_line", "param": format!("{line}\n")}});
     match heater {
         Heater::Nozzle {
             index,
             several: true,
-        } => format!("M104 T{index} S{target}"),
-        Heater::Nozzle { .. } => format!("M104 S{target}"),
-        Heater::Bed => format!("M140 S{target}"),
-        Heater::Chamber => format!("M141 S{target}"),
+        } => json!({"print": {
+            "sequence_id": "0", "command": "set_nozzle_temp", "extruder_index": index, "target_temp": target
+        }}),
+        Heater::Nozzle { .. } => gcode(format!("M104 S{target}")),
+        Heater::Bed if report::fun(report).is_some_and(|bits| bits & BED_COMMAND != 0) => {
+            json!({"print": {
+                "sequence_id": "0", "command": "set_bed_temp", "temp": target
+            }})
+        }
+        Heater::Bed => gcode(format!("M140 S{target}")),
+        Heater::Chamber => {
+            json!({"print": {"sequence_id": "0", "command": "set_ctt", "ctt_val": target}})
+        }
     }
 }
 
@@ -184,9 +196,9 @@ mod tests {
             Err(ControlError::Unsupported)
         );
         let idle = json!({"print": {"gcode_state": "IDLE"}});
-        let set = |heater| {
+        let set = |report: &Value, heater| {
             request(
-                &idle,
+                report,
                 Control::SetTemperature {
                     heater,
                     target: 220,
@@ -194,22 +206,45 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(
-            set(Heater::Nozzle {
+        let left = set(
+            &idle,
+            Heater::Nozzle {
                 index: 1,
-                several: true
-            })["print"]["param"],
-            "M104 T1 S220\n"
+                several: true,
+            },
         );
         assert_eq!(
-            set(Heater::Nozzle {
-                index: 0,
-                several: false
-            })["print"]["param"],
+            (
+                left["print"]["command"].clone(),
+                left["print"]["extruder_index"].clone(),
+                left["print"]["target_temp"].clone()
+            ),
+            (json!("set_nozzle_temp"), json!(1), json!(220))
+        );
+        assert_eq!(
+            set(
+                &idle,
+                Heater::Nozzle {
+                    index: 0,
+                    several: false
+                }
+            )["print"]["param"],
             "M104 S220\n"
         );
-        assert_eq!(set(Heater::Bed)["print"]["command"], "gcode_line");
-        assert_eq!(set(Heater::Chamber)["print"]["param"], "M141 S220\n");
+        assert_eq!(set(&idle, Heater::Bed)["print"]["param"], "M140 S220\n");
+        let takes_bed_command = json!({"print": {"gcode_state": "IDLE", "fun": "8000000000"}});
+        assert_eq!(
+            set(&takes_bed_command, Heater::Bed)["print"]["command"],
+            "set_bed_temp"
+        );
+        let chamber = set(&idle, Heater::Chamber);
+        assert_eq!(
+            (
+                chamber["print"]["command"].clone(),
+                chamber["print"]["ctt_val"].clone()
+            ),
+            (json!("set_ctt"), json!(220))
+        );
     }
 
     #[test]

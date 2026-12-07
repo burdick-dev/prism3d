@@ -16,11 +16,13 @@ use crate::printers::status::NozzleInfo;
 /// The first rack position's id.
 const RACK: u64 = 16;
 
+/// The first of `keys` that holds text, passing over the placeholders printers send for nothing
+/// ("N/A", "-").
 fn text<'a>(entry: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
-        .find_map(|key| entry.get(*key).and_then(Value::as_str))
+        .filter_map(|key| entry.get(*key).and_then(Value::as_str))
         .map(str::trim)
-        .filter(|text| !text.is_empty())
+        .find(|text| !text.is_empty() && *text != "-" && !text.eq_ignore_ascii_case("n/a"))
 }
 
 /// One `device.nozzle.info` entry.
@@ -92,98 +94,79 @@ fn entries(device: &Value) -> impl Iterator<Item = (u64, &Value)> {
         .filter_map(|entry| Some((entry.get("id").and_then(bits)?, entry)))
 }
 
-/// The nozzle being fitted, or the one in use, on a printer with a rack.
-fn current(device: &Value) -> Option<u64> {
-    device.pointer("/nozzle/tar_id").and_then(bits)
-}
-
-/// The nozzle an extruder carries: the rack's extruder (0) carries the fitted rack nozzle, and
-/// every other extruder its own hotend.
-fn carried(device: &Value, extruder: u64) -> u64 {
-    match fitted(device) {
-        Some(fitted) if extruder == 0 => fitted,
-        _ => extruder,
-    }
-}
-
-/// The rack nozzle on the rack's extruder: `tar_id` when it names a rack position, else the rack
-/// entry that says it is mounted, as when `tar_id` names a hotend after a switch.
-fn fitted(device: &Value) -> Option<u64> {
-    current(device).filter(|id| *id >= RACK).or_else(|| {
-        entries(device)
-            .find(|(id, entry)| *id >= RACK && entry.get("stat").and_then(bits) == Some(1))
-            .map(|(id, _)| id)
-    })
-}
-
-/// The extruder printing: bit 8 of `device.extruder.state` on a printer with two, the only one
-/// on a printer with one, and unknown when the printer does not say.
-fn printing_extruder(device: &Value) -> Option<u64> {
-    let count = device
+fn extruder_count(device: &Value) -> usize {
+    device
         .pointer("/extruder/info")
         .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    match count {
+        .map_or(0, Vec::len)
+}
+
+/// The extruder printing: bits 4 to 7 of `device.extruder.state` on a printer with two (bits 8 to
+/// 11 are the extruder it is switching to), the only one on a printer with one, and unknown when
+/// the printer does not say. This follows Bambu Studio's reading of the field.
+pub(super) fn current_extruder(device: &Value) -> Option<u64> {
+    match extruder_count(device) {
         0 => None,
         1 => Some(0),
         _ => device
             .pointer("/extruder/state")
             .and_then(bits)
-            .map(|state| (state >> 8) & 1),
+            .map(|state| (state >> 4) & 0xF),
     }
 }
 
-/// Every nozzle the printer lists, for the card's toolheads: the rack in order, then the left and
-/// right hotends. A printer that lists fewer than two has no toolheads section.
+/// Every nozzle the printer lists, for the card's toolheads. An entry's `id` says where it is:
+/// below 16 it is on the extruder with that index, and from 16 it sits in the rack at position
+/// `id - 15`. A nozzle on an extruder keeps its rack position in `addr_id`. `stat` is a bitfield of
+/// health and filament flags, not where the nozzle is, so it is not read for status. A printer
+/// that lists fewer than two nozzles has no toolheads section.
 pub(super) fn rack(device: &Value) -> Vec<Nozzle> {
-    let fitted = fitted(device);
-    let printing = printing_extruder(device).map(|extruder| carried(device, extruder));
+    let pair = extruder_count(device) > 1;
+    let printing = current_extruder(device);
     let mut nozzles: Vec<(u64, Nozzle)> = entries(device)
         .map(|(id, entry)| {
-            let label = match id {
-                RACK.. => (id - RACK + 1).to_string(),
-                0 => "Right".to_string(),
-                _ => "Left".to_string(),
+            let home = entry.get("addr_id").and_then(bits).map(|slot| slot + RACK);
+            // Hotends sort after the rack; a single extruder's nozzle sorts at its rack position.
+            let (label, order) = match id {
+                RACK.. => ((id - RACK + 1).to_string(), id),
+                0 if pair => ("Right".to_string(), u64::MAX),
+                _ if pair => ("Left".to_string(), u64::MAX - 1),
+                _ => match home {
+                    Some(home) => ((home - RACK + 1).to_string(), home),
+                    None => ("Nozzle".to_string(), u64::MAX),
+                },
+            };
+            let status = if id >= RACK {
+                "docked"
+            } else if printing == Some(id) {
+                "in_use"
+            } else {
+                "mounted"
             };
             let info = info(entry);
-            let in_use = printing == Some(id);
-            // A hotend's nozzle is mounted by definition; a rack nozzle is when it is the fitted
-            // one, and docked or mounted by its `stat`. Without either, its status is unknown.
-            let stat = entry.get("stat").and_then(bits);
-            let status = if in_use {
-                Some("in_use")
-            } else if id < RACK || fitted == Some(id) || stat == Some(1) {
-                Some("mounted")
-            } else {
-                stat.map(|_| "docked")
-            };
             let nozzle = Nozzle {
                 label,
                 diameter: info.diameter,
                 color: info.filament_color.clone(),
-                active: in_use,
-                status: status.map(str::to_string),
+                active: status == "in_use",
+                status: Some(status.to_string()),
                 info,
             };
-            (id, nozzle)
+            (order, nozzle)
         })
         .collect();
     if nozzles.len() < 2 {
         return Vec::new();
     }
-    nozzles.sort_by_key(|(id, _)| match *id {
-        RACK.. => *id,
-        hotend => u64::MAX - hotend,
-    });
+    nozzles.sort_by_key(|(order, _)| *order);
     nozzles.into_iter().map(|(_, nozzle)| nozzle).collect()
 }
 
-/// The nozzle on extruder `extruder` (0 the right, 1 the left). On a printer with a rack, the
-/// rack's extruder carries whichever rack nozzle is fitted. An entry with nothing to show is none.
+/// The nozzle on extruder `extruder`: the entry whose `id` is that extruder's index. None when no
+/// nozzle is on it, as after a rack printer returns its hotend, or when the entry has nothing to show.
 pub(super) fn on_extruder(device: &Value, extruder: u64) -> Option<NozzleInfo> {
-    let wanted = carried(device, extruder);
     entries(device)
-        .find(|(id, _)| *id == wanted)
+        .find(|(id, _)| *id == extruder)
         .map(|(_, entry)| info(entry))
         .filter(|nozzle| *nozzle != NozzleInfo::default())
 }
@@ -223,64 +206,118 @@ mod tests {
         assert_eq!(flow("hardened_steel"), None);
     }
 
+    /// An H2C printing on its right extruder: current extruder 0 in bits 4 to 7, switching to
+    /// none. Its right extruder carries the nozzle from rack position 5; positions 1 and 2 hold
+    /// nozzles. The rack nozzles' `stat` flags say nothing about where they are.
     fn h2c() -> Value {
-        json!({"nozzle": {"tar_id": 17, "info": [
-            {"id": 0, "type": "HS05", "diameter": "0.4", "wear": 0, "stat": 1},
-            {"id": 1, "type": "HS01", "diameter": 0.4, "wear": 128, "tm": 350, "sn": "20D06A611028206",
-             "color_m": "D9D9D6FF", "fila_id": "GFG99", "tray_type": "PETG"},
-            {"id": 16, "type": "HH01", "diameter": 0.6, "stat": 0},
-            {"id": 17, "type": "HS01", "diameter": 0.4, "stat": 1, "color_m": "1F4FBFFF"}
+        json!({"extruder": {"state": 0x0002, "info": [{"id": 0}, {"id": 1}]}, "nozzle": {"tar_id": 255, "info": [
+            {"id": 0, "addr_id": 4, "type": "HS01", "diameter": 0.4, "wear": 128, "tm": 350,
+             "sn": "20D06A611028206", "color_m": "D9D9D6FF", "fila_id": "GFG99", "tray_type": "PETG"},
+            {"id": 1, "type": "HS05", "diameter": "0.4", "wear": 0, "sn": "N/A"},
+            {"id": 16, "type": "HH01", "diameter": 0.6, "stat": 1},
+            {"id": 17, "type": "HS01", "diameter": 0.4, "stat": 0, "color_m": "1F4FBFFF"}
         ]}})
     }
 
     #[test]
-    fn the_rack_lists_each_nozzle_with_its_details_and_status() {
+    fn the_rack_lists_docked_nozzles_by_position_and_the_hotends_by_side() {
         let rack = rack(&h2c());
         let summary: Vec<_> = rack
             .iter()
-            .map(|n| {
-                (
-                    n.label.as_str(),
-                    n.status.as_deref(),
-                    n.info.flow.as_deref(),
-                )
-            })
+            .map(|n| (n.label.as_str(), n.status.as_deref(), n.active))
             .collect();
         assert_eq!(
             summary,
             [
-                ("1", Some("docked"), Some("High flow")),
-                ("2", Some("mounted"), Some("Standard")),
-                ("Left", Some("mounted"), Some("Standard")),
-                ("Right", Some("mounted"), Some("Standard")),
+                ("1", Some("docked"), false),
+                ("2", Some("docked"), false),
+                ("Left", Some("mounted"), false),
+                ("Right", Some("in_use"), true),
             ]
         );
+        assert_eq!(rack[0].info.flow.as_deref(), Some("High flow"));
         assert_eq!(rack[1].color.as_deref(), Some("#1F4FBF"));
-        assert!(rack.iter().all(|nozzle| !nozzle.active));
     }
 
     #[test]
-    fn each_extruder_carries_its_own_nozzle_and_the_rack_extruder_the_fitted_one() {
+    fn each_extruder_carries_the_nozzle_whose_id_is_its_index() {
         let device = h2c();
-        let left = on_extruder(&device, 1).unwrap();
-        assert_eq!(left.max_temp, Some(350.0));
-        assert_eq!(left.wear, Some(128.0));
-        assert_eq!(left.serial.as_deref(), Some("20D06A611028206"));
+        let right = on_extruder(&device, 0).unwrap();
+        assert_eq!((right.max_temp, right.wear), (Some(350.0), Some(128.0)));
+        assert_eq!(right.serial.as_deref(), Some("20D06A611028206"));
         assert_eq!(
-            (left.filament.as_deref(), left.filament_id.as_deref()),
+            (right.filament.as_deref(), right.filament_id.as_deref()),
             (Some("PETG"), Some("GFG99"))
         );
-        assert_eq!(left.filament_color.as_deref(), Some("#D9D9D6"));
-        let rack_side = on_extruder(&device, 0).unwrap();
-        assert_eq!(rack_side.diameter, Some(0.4));
-        assert_eq!(rack_side.material.as_deref(), Some("Hardened steel"));
-        let without_rack = json!({"nozzle": {"info": [{"id": 0, "type": "HS05"}]}});
+        assert_eq!(right.filament_color.as_deref(), Some("#D9D9D6"));
+        let left = on_extruder(&device, 1).unwrap();
         assert_eq!(
-            on_extruder(&without_rack, 0).unwrap().material.as_deref(),
-            Some("Tungsten carbide")
+            (left.material.as_deref(), left.serial),
+            (Some("Tungsten carbide"), None)
         );
-        let id_only = json!({"nozzle": {"info": [{"id": 0}]}});
-        assert_eq!(on_extruder(&id_only, 0), None);
+        assert_eq!(
+            on_extruder(&json!({"nozzle": {"info": [{"id": 0}]}}), 0),
+            None
+        );
+    }
+
+    #[test]
+    fn a_placeholder_under_one_key_gives_way_to_the_next() {
+        let nozzle =
+            info(&json!({"serial_number": "N/A", "sn": "20D06A611028206", "filament_id": " - "}));
+        assert_eq!(nozzle.serial.as_deref(), Some("20D06A611028206"));
+        assert_eq!(nozzle.filament_id, None);
+    }
+
+    #[test]
+    fn the_extruder_printing_is_read_from_bits_4_to_7_and_not_the_switch_target() {
+        let switching_to_left =
+            json!({"extruder": {"state": 0x0102, "info": [{"id": 0}, {"id": 1}]}});
+        assert_eq!(current_extruder(&switching_to_left), Some(0));
+        let on_left = json!({"extruder": {"state": 0x0112, "info": [{"id": 0}, {"id": 1}]}});
+        assert_eq!(current_extruder(&on_left), Some(1));
+        assert_eq!(
+            current_extruder(&json!({"extruder": {"info": [{"id": 0}]}})),
+            Some(0)
+        );
+        assert_eq!(current_extruder(&json!({})), None);
+    }
+
+    #[test]
+    fn an_h3c_between_jobs_has_every_nozzle_docked_and_none_on_its_extruder() {
+        let docked: Vec<_> = (16..25)
+            .map(|id| json!({"id": id, "diameter": 0.4, "stat": id % 2}))
+            .collect();
+        let idle =
+            json!({"extruder": {"info": [{"id": 0}]}, "nozzle": {"tar_id": 255, "info": docked}});
+        assert!(
+            rack(&idle)
+                .iter()
+                .all(|n| n.status.as_deref() == Some("docked"))
+        );
+        assert_eq!(rack(&idle).len(), 9);
+        assert_eq!(on_extruder(&idle, 0), None);
+    }
+
+    #[test]
+    fn an_h3c_printing_shows_its_mounted_nozzle_at_its_rack_position_in_use() {
+        let mut info: Vec<_> = (16..25)
+            .filter(|id| *id != 18)
+            .map(|id| json!({"id": id, "diameter": 0.4}))
+            .collect();
+        info.push(json!({"id": 0, "addr_id": 2, "diameter": 0.6, "type": "HH01"}));
+        let printing = json!({"extruder": {"info": [{"id": 0}]}, "nozzle": {"info": info}});
+        let rack = rack(&printing);
+        let third = rack.iter().find(|n| n.label == "3").unwrap();
+        assert_eq!(
+            (third.status.as_deref(), third.active, third.diameter),
+            (Some("in_use"), true, Some(0.6))
+        );
+        assert_eq!(rack.iter().position(|n| n.label == "3"), Some(2));
+        assert_eq!(
+            on_extruder(&printing, 0).unwrap().flow.as_deref(),
+            Some("High flow")
+        );
     }
 
     #[test]
@@ -292,55 +329,5 @@ mod tests {
             (Some(0.4), Some("Hardened steel"))
         );
         assert_eq!(top_level(&json!({})), None);
-    }
-
-    fn in_use(device: &Value) -> Vec<String> {
-        rack(device)
-            .into_iter()
-            .filter(|nozzle| nozzle.active)
-            .map(|nozzle| format!("{} {}", nozzle.label, nozzle.status.unwrap_or_default()))
-            .collect()
-    }
-
-    #[test]
-    fn the_nozzle_in_use_is_the_one_on_the_extruder_printing_and_the_fitted_one_stays_mounted() {
-        let mut device = h2c();
-        device["extruder"] = json!({"state": 0x100, "info": [{"id": 0}, {"id": 1}]});
-        assert_eq!(in_use(&device), ["Left in_use"]);
-        let fitted = rack(&device).into_iter().find(|n| n.label == "2").unwrap();
-        assert_eq!(fitted.status.as_deref(), Some("mounted"));
-        device["extruder"]["state"] = json!(0);
-        assert_eq!(in_use(&device), ["2 in_use"]);
-    }
-
-    #[test]
-    fn a_single_extruder_uses_its_fitted_nozzle_and_hotends_alone_use_their_extruder() {
-        let h3c = json!({"extruder": {"info": [{"id": 0}]}, "nozzle": {"tar_id": 18, "info": [
-            {"id": 16, "diameter": 0.4}, {"id": 17, "diameter": 0.4}, {"id": 18, "diameter": 0.4}
-        ]}});
-        assert_eq!(in_use(&h3c), ["3 in_use"]);
-        let h2d = json!({"extruder": {"state": 0, "info": [{"id": 0}, {"id": 1}]}, "nozzle": {"info": [
-            {"id": 0, "diameter": 0.4}, {"id": 1, "diameter": 0.4}
-        ]}});
-        assert_eq!(in_use(&h2d), ["Right in_use"]);
-    }
-
-    #[test]
-    fn a_rack_nozzle_without_a_stat_has_no_status_and_a_mounted_one_rides_the_rack_extruder() {
-        let device = json!({"extruder": {"state": 0, "info": [{"id": 0}, {"id": 1}]}, "nozzle": {"tar_id": 1, "info": [
-            {"id": 0, "diameter": 0.4}, {"id": 1, "diameter": 0.4},
-            {"id": 16, "diameter": 0.6}, {"id": 17, "diameter": 0.8, "stat": 1}, {"id": 18, "diameter": 0.4, "stat": 0}
-        ]}});
-        let status = |label: &str| {
-            rack(&device)
-                .into_iter()
-                .find(|n| n.label == label)
-                .unwrap()
-                .status
-        };
-        assert_eq!(status("1"), None);
-        assert_eq!(status("2").as_deref(), Some("in_use"));
-        assert_eq!(status("3").as_deref(), Some("docked"));
-        assert_eq!(on_extruder(&device, 0).unwrap().diameter, Some(0.8));
     }
 }

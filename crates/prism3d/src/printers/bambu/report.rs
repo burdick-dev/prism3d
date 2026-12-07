@@ -40,13 +40,15 @@ const FULL_REPORT_FIELDS: usize = 30;
 /// series, send no `fun` in a full report; their mode cannot be read, so it is not held against
 /// them.
 pub fn developer_mode(report: &Value) -> bool {
-    let fun = report.get("fun").or_else(|| report.pointer("/print/fun"));
-    let bits = match fun {
-        Some(Value::String(hex)) => u64::from_str_radix(hex.trim_start_matches("0x"), 16).ok(),
-        Some(value) => value.as_u64(),
-        None => return true,
-    };
-    bits.is_none_or(|bits| bits & 0x2000_0000 == 0)
+    fun(report).is_none_or(|bits| bits & 0x2000_0000 == 0)
+}
+
+/// The printer's feature bits, `fun`, sent as hexadecimal or as a number.
+pub fn fun(report: &Value) -> Option<u64> {
+    match report.get("fun").or_else(|| report.pointer("/print/fun"))? {
+        Value::String(hex) => u64::from_str_radix(hex.trim_start_matches("0x"), 16).ok(),
+        value => value.as_u64(),
+    }
 }
 
 /// Bambu's print states, in the job-state words the rest of Prism3D uses.

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { describes, tileStatus } from "../data/nozzle";
 import { presets } from "../data/presets";
 import { enclosureReadings, type Printer, type Reading, reach, toolheadReadings } from "../data/printers";
@@ -26,25 +26,30 @@ export function Temperatures({ printer, onSetTemperature }: { printer: Printer; 
   const open = [...toolheads, ...enclosure].find((reading) => reading.heater === setting);
   const settable = (reading: Reading) =>
     !!onSetTemperature && !!reading.heater && (printer.settable ?? []).includes(reading.heater);
-  const tiles = { idle, settable, onPress: (reading: Reading) => setSetting(reading.heater ?? null) };
+  const setter =
+    open?.heater && onSetTemperature && idle ? (
+      <TemperatureSetter
+        key={open.heater}
+        title={setterTitle(open.label)}
+        reading={open.value}
+        target={open.target}
+        presets={presets(printer, open.heater)}
+        details={describes(open.nozzle) ? <NozzleFacts nozzle={open.nozzle} /> : undefined}
+        onSet={(target) => onSetTemperature(open.heater as string, target)}
+        onClose={close}
+      />
+    ) : null;
+  const tiles = {
+    idle,
+    settable,
+    onPress: (reading: Reading) => setSetting(reading.heater ?? null),
+    open: setter ? setting : null,
+    setter,
+  };
   return (
     <CardSection title="Temperatures">
-      <div className="temperatures">
-        {toolheads.length ? <Tiles readings={toolheads} className="toolheads" {...tiles} /> : null}
-        {enclosure.length ? <Tiles readings={enclosure} className="enclosure" {...tiles} /> : null}
-        {open?.heater && onSetTemperature && idle ? (
-          <TemperatureSetter
-            key={open.heater}
-            title={setterTitle(open.label)}
-            reading={open.value}
-            target={open.target}
-            presets={presets(printer, open.heater)}
-            details={describes(open.nozzle) ? <NozzleFacts nozzle={open.nozzle} /> : undefined}
-            onSet={(target) => onSetTemperature(open.heater as string, target)}
-            onClose={close}
-          />
-        ) : null}
-      </div>
+      {toolheads.length ? <Tiles readings={toolheads} className="toolheads" {...tiles} /> : null}
+      {enclosure.length ? <Tiles readings={enclosure} className="enclosure" {...tiles} /> : null}
     </CardSection>
   );
 }
@@ -55,17 +60,25 @@ function Tiles({
   idle,
   settable,
   onPress,
+  open,
+  setter,
 }: {
   readings: Reading[];
   className: string;
   idle: boolean;
   settable: (reading: Reading) => boolean;
   onPress: (reading: Reading) => void;
+  /** The heater whose setter is open, which opens beside its own tile. */
+  open: string | null;
+  setter: ReactNode;
 }) {
   return (
     <div className={`temps ${className}`}>
       {readings.map((reading) => (
-        <Tile key={reading.label} reading={reading} idle={idle} settable={settable(reading)} onPress={onPress} />
+        <div key={reading.label} className="tile-anchor">
+          <Tile reading={reading} idle={idle} settable={settable(reading)} onPress={onPress} />
+          {reading.heater === open ? setter : null}
+        </div>
       ))}
     </div>
   );

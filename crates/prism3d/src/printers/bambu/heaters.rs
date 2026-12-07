@@ -62,17 +62,14 @@ pub(super) fn heaters(print: &Value) -> Heaters {
 }
 
 /// `device.extruder.info`: one entry per extruder. With two, id 0 is the right one and id 1 the
-/// left, and bit 8 of `device.extruder.state` says which is printing.
+/// left, and bits 4 to 7 of `device.extruder.state` say which is printing.
 fn extruders(device: &Value) -> Option<Vec<Toolhead>> {
     let list = device.pointer("/extruder/info")?.as_array()?;
     if list.is_empty() {
         return None;
     }
     let pair = list.len() > 1;
-    let active = device
-        .pointer("/extruder/state")
-        .and_then(bits)
-        .map(|state| (state >> 8) & 1);
+    let active = nozzle::current_extruder(device);
     let mut toolheads: Vec<(u64, Toolhead)> = list
         .iter()
         .filter_map(|entry| {
@@ -121,7 +118,7 @@ mod tests {
         let print = json!({
             "nozzle_temper": 999.0,
             "device": {
-                "extruder": {"state": 0x100, "info": [
+                "extruder": {"state": 0x0012, "info": [
                     {"id": 0, "temp": 25},
                     {"id": 1, "temp": 220 * 65536 + 218}
                 ]},
@@ -176,7 +173,7 @@ mod tests {
     #[test]
     fn each_heater_carries_the_nozzle_on_it() {
         let print = json!({"device": {
-            "extruder": {"state": 0x100, "info": [{"id": 0, "temp": 25}, {"id": 1, "temp": 28}]},
+            "extruder": {"state": 0x0012, "info": [{"id": 0, "temp": 25}, {"id": 1, "temp": 28}]},
             "nozzle": {"info": [{"id": 0, "type": "HS05", "diameter": 0.4}, {"id": 1, "type": "HS01", "diameter": 0.4, "tm": 350}]}
         }});
         let read = heaters(&print);

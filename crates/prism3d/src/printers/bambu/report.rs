@@ -20,8 +20,23 @@ pub fn merge(report: &mut Value, update: Value) {
     }
 }
 
-/// Bit 29 of `fun` is clear when Developer Mode is on. Older firmware sends no `fun`, and has
-/// no such mode to turn on, so its absence counts as on.
+/// A full report is the answer to `pushall`: it carries `fun`, or, from printers that never send
+/// `fun`, the whole `print` object of thirty-odd fields. Updates carry only a few changed fields.
+pub fn is_full(update: &Value) -> bool {
+    let print = update.get("print");
+    update.get("fun").is_some()
+        || print.is_some_and(|print| print.get("fun").is_some())
+        || print
+            .and_then(Value::as_object)
+            .is_some_and(|print| print.len() > FULL_REPORT_FIELDS)
+}
+
+/// More `print` fields than any partial update carries.
+const FULL_REPORT_FIELDS: usize = 30;
+
+/// Bit 29 of `fun` is clear when Developer Mode is on. Some printers, such as the A1 and P1
+/// series, send no `fun` in a full report; their mode cannot be read, so it is not held against
+/// them.
 pub fn developer_mode(report: &Value) -> bool {
     let fun = report.get("fun").or_else(|| report.pointer("/print/fun"));
     let bits = match fun {
@@ -182,5 +197,18 @@ mod tests {
         assert!(!developer_mode(&json!({"fun": "61C18FFF"})));
         assert!(!developer_mode(&json!({"print": {"fun": 0x2000_0000_u64}})));
         assert!(developer_mode(&json!({"print": {}})));
+    }
+
+    #[test]
+    fn only_a_report_with_fun_or_the_whole_print_object_is_full() {
+        assert!(is_full(&json!({"print": {"fun": "41C18FFF"}})));
+        assert!(is_full(&json!({"fun": "41C18FFF", "print": {}})));
+        let whole: serde_json::Map<String, Value> =
+            (0..40).map(|n| (format!("field_{n}"), json!(n))).collect();
+        assert!(is_full(&json!({ "print": whole })));
+        assert!(!is_full(
+            &json!({"print": {"gcode_state": "RUNNING", "mc_percent": 42}})
+        ));
+        assert!(!is_full(&json!({"info": {}})));
     }
 }

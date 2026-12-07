@@ -57,12 +57,17 @@ impl Printer {
         self.sent.lock().unwrap().clone()
     }
 
-    /// Answers one request the way a printer does: a full report for `pushall`, and a partial
-    /// report with the changed fields for a control.
-    fn answer(&self, request: &Value) -> Option<Value> {
+    /// Answers one request the way a printer does: a full report for `pushall`, after an update
+    /// already on its way, and a partial report with the changed fields for a control.
+    fn answer(&self, request: &Value) -> Vec<Value> {
         if request.pointer("/pushing/command") == Some(&json!("pushall")) {
-            return Some(self.report.lock().unwrap().clone());
+            let update = json!({"print": {"gcode_state": "RUNNING", "mc_percent": 42}});
+            return vec![update, self.report.lock().unwrap().clone()];
         }
+        self.control(request).into_iter().collect()
+    }
+
+    fn control(&self, request: &Value) -> Option<Value> {
         if let Some(command) = request.pointer("/print/command").and_then(Value::as_str) {
             self.sent.lock().unwrap().push(command.to_string());
             let state = match command {
@@ -106,13 +111,22 @@ fn broker(printer: &Printer) -> String {
             let Ok(request) = serde_json::from_slice::<Value>(&forward.publish.payload) else {
                 continue;
             };
-            if let Some(report) = printer.answer(&request) {
-                tx.publish(format!("device/{SERIAL}/report"), report.to_string())
-                    .unwrap();
+            for (n, report) in printer.answer(&request).into_iter().enumerate() {
+                publish(&mut tx, n, &report);
             }
         }
     });
     format!("127.0.0.1:{port}")
+}
+
+/// Publishes the `n`th report answering one request. A printer takes a moment to gather its full
+/// report, so the update sent before it arrives on its own.
+fn publish(tx: &mut rumqttd::local::LinkTx, n: usize, report: &Value) {
+    if n > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    tx.publish(format!("device/{SERIAL}/report"), report.to_string())
+        .unwrap();
 }
 
 fn config(port: u16, cert: &std::path::Path, key: &std::path::Path) -> Config {

@@ -358,8 +358,8 @@ async fn a_saved_x1cs_spool_is_described_from_the_filament_catalogue() {
     let printer = Printer::printing(true);
     printer.report.lock().unwrap()["print"]["device"] = json!({
         "extruder": {"info": [{"id": 0, "temp": 219}]},
-        "nozzle": {"tar_id": 16, "info": [
-            {"id": 16, "type": "HS01", "diameter": 0.4, "fila_id": "GFA00", "tray_type": "PLA"},
+        "nozzle": {"tar_id": 255, "info": [
+            {"id": 0, "addr_id": 0, "type": "HS01", "diameter": 0.4, "fila_id": "GFA00", "tray_type": "PLA"},
             {"id": 17, "type": "HS01", "diameter": 0.4, "fila_id": "GFX01", "tray_type": "PETG"}
         ]}
     });

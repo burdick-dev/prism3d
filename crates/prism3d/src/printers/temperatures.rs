@@ -8,10 +8,9 @@ use super::protocol::Control;
 use super::protocol::Heater;
 use super::status::Toolhead;
 
-/// Limits when the printer reports none, in degrees.
+/// Limits when the printer reports none, in degrees. A chamber's limit is its model's.
 const NOZZLE_LIMIT: f64 = 300.0;
 const BED_LIMIT: f64 = 120.0;
-const CHAMBER_LIMIT: f64 = 65.0;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -41,7 +40,7 @@ pub fn settable(model: &Model, toolheads: &[Toolhead], bed: bool) -> Vec<String>
     if bed {
         heaters.push("bed".to_string());
     }
-    if model.protocol == Protocol::Bambu && model.chamber_heater {
+    if model.protocol == Protocol::Bambu && model.chamber_limit.is_some() {
         heaters.push("chamber".to_string());
     }
     heaters
@@ -67,7 +66,7 @@ pub fn check(
     }
     let (which, limit) = match heater {
         "bed" => (Heater::Bed, BED_LIMIT),
-        "chamber" => (Heater::Chamber, CHAMBER_LIMIT),
+        "chamber" => (Heater::Chamber, model.chamber_limit.map_or(0.0, f64::from)),
         label => nozzle(toolheads, label).ok_or(Refusal::Unknown)?,
     };
     // Whole degrees, which every printer takes, checked after rounding so 280.6 cannot pass a
@@ -247,6 +246,21 @@ mod tests {
                 },
                 target: 220
             })
+        );
+    }
+
+    #[test]
+    fn an_x1e_chamber_stops_at_60_where_the_h2_printers_go_to_65() {
+        let x1e = models::find("bambu-x1e").unwrap();
+        let heads = [toolhead("T1", None)];
+        assert_eq!(
+            check(x1e, &heads, true, Some("standby"), "chamber", 62.0),
+            Err(Refusal::OutOfRange)
+        );
+        let h2c = models::find("bambu-h2c").unwrap();
+        assert_eq!(
+            check(h2c, &heads, true, Some("standby"), "chamber", 62.0).map(|_| ()),
+            Ok(())
         );
     }
 }

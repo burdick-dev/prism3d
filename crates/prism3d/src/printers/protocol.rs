@@ -1,6 +1,5 @@
 //! The protocols Prism3D can speak to a printer. A new protocol is a new variant and module.
 
-use serde::Deserialize;
 use serde::Serialize;
 
 use super::bambu;
@@ -44,15 +43,32 @@ pub enum ProbeError {
     Silent,
 }
 
-/// A simple control a person can send from the card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// A control a person can send from the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
     Pause,
     Resume,
     Stop,
     LightOn,
     LightOff,
+    /// A heater's target in whole degrees; 0 turns it off. Checked before it is sent.
+    SetTemperature {
+        heater: Heater,
+        target: u16,
+    },
+}
+
+/// A heater a temperature can be set on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heater {
+    /// A nozzle by its extruder's index: 0 for the first, or for the right on a printer with
+    /// left and right. `several` says whether the printer has more than one.
+    Nozzle {
+        index: u8,
+        several: bool,
+    },
+    Bed,
+    Chamber,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

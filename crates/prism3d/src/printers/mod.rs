@@ -11,6 +11,7 @@ mod prusalink;
 mod session;
 mod status;
 mod store;
+mod temperatures;
 
 pub use filaments::Catalog;
 pub use http::routes;

@@ -27,6 +27,7 @@ struct Printer {
     light_on: Arc<AtomicBool>,
     refuses: Arc<AtomicBool>,
     broken: Arc<AtomicBool>,
+    idle: Arc<AtomicBool>,
 }
 
 impl Printer {
@@ -80,8 +81,13 @@ async fn query(State(printer): State<Printer>) -> axum::Json<Value> {
     } else {
         0.0
     };
+    let job = if printer.idle.load(Ordering::Relaxed) {
+        "standby"
+    } else {
+        "printing"
+    };
     let mut status = json!({
-        "print_stats": {"state": "printing", "filename": "bracket.gcode"},
+        "print_stats": {"state": job, "filename": "bracket.gcode"},
         "virtual_sdcard": {"progress": 0.5},
         "extruder": {"temperature": 210.0},
         "heater_bed": {"temperature": 60.0}
@@ -250,4 +256,48 @@ async fn an_unsigned_caller_cannot_send_a_control_once_sign_in_is_required() {
         .unwrap();
     assert_eq!(control(&app, id, "pause").await.status(), 401);
     assert!(printer.sent().is_empty());
+}
+
+async fn set_temperature(app: &App, id: Uuid, heater: &str, target: f64) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .json(&json!({ "control": "set_temperature", "heater": heater, "target": target }))
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_temperature_is_not_set_while_the_printer_is_printing() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    let refused = set_temperature(&app, id, "T1", 210.0).await;
+    assert_eq!(refused.status(), 409);
+    assert_eq!(refused.text().await.unwrap(), r#"{"error":"printing"}"#);
+    assert!(printer.sent().is_empty());
+}
+
+#[tokio::test]
+async fn an_idle_printer_takes_nozzle_and_bed_temperatures_within_their_limits() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.idle.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    let listed = listed_when(&app, |printer| printer["job_state"] == "standby").await;
+    assert_eq!(listed["settable"], json!(["T1", "bed"]));
+    assert_eq!(set_temperature(&app, id, "T1", 210.0).await.status(), 204);
+    assert_eq!(set_temperature(&app, id, "bed", 0.0).await.status(), 204);
+    let hot = set_temperature(&app, id, "T1", 999.0).await;
+    assert_eq!(hot.text().await.unwrap(), r#"{"error":"out_of_range"}"#);
+    let chamber = set_temperature(&app, id, "chamber", 40.0).await;
+    assert_eq!(chamber.text().await.unwrap(), r#"{"error":"heater"}"#);
+    assert_eq!(
+        printer.sent(),
+        [
+            "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=210",
+            "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0"
+        ]
+    );
 }

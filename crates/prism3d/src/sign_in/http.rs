@@ -547,7 +547,7 @@ async fn edit_printer(
             Err(moonraker::ProbeError::Unreachable) => return refused("unreachable"),
         }
     }
-    if printers::update(
+    match printers::update(
         &state.pool,
         id,
         form.name.trim(),
@@ -556,9 +556,11 @@ async fn edit_printer(
         token.as_deref(),
     )
     .await
-    .is_err()
     {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        Ok(true) => {}
+        // Removed while the printer was being tested.
+        Ok(false) => return StatusCode::NOT_FOUND.into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
     if reconnect {
         state.sessions.stop(id);
@@ -569,27 +571,22 @@ async fn edit_printer(
     StatusCode::NO_CONTENT.into_response()
 }
 
+/// The session is stopped only once the row is gone, so a refused delete keeps it running.
 async fn remove_printer(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    state.sessions.stop(id);
     match printers::remove(&state.pool, id).await {
-        Ok(printers::Removed::Yes) => StatusCode::NO_CONTENT.into_response(),
-        Ok(printers::Removed::Missing) => StatusCode::NOT_FOUND.into_response(),
-        Ok(printers::Removed::HasHistory) => {
-            if let Ok(Some(existing)) = printers::connection(&state.pool, id).await {
-                state.sessions.watch(
-                    state.http.clone(),
-                    state.pool.clone(),
-                    id,
-                    existing.address,
-                    existing.token,
-                );
-            }
-            (
-                StatusCode::CONFLICT,
-                Json(serde_json::json!({ "error": "history" })),
-            )
-                .into_response()
+        Ok(printers::Removed::Yes) => {
+            state.sessions.stop(id);
+            StatusCode::NO_CONTENT.into_response()
         }
+        Ok(printers::Removed::Missing) => {
+            state.sessions.stop(id);
+            StatusCode::NOT_FOUND.into_response()
+        }
+        Ok(printers::Removed::HasHistory) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": "history" })),
+        )
+            .into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

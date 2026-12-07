@@ -36,6 +36,13 @@ impl Sessions {
         }
     }
 
+    pub fn is_watching(&self, id: Uuid) -> bool {
+        self.tasks
+            .lock()
+            .expect("printer sessions")
+            .contains_key(&id)
+    }
+
     pub fn watch(
         &self,
         http: reqwest::Client,
@@ -49,6 +56,7 @@ impl Sessions {
             return;
         }
         let every = self.every;
+        let sessions = self.tasks.clone();
         let handle = tokio::spawn(async move {
             loop {
                 let update = match moonraker::status(&http, &address, token.as_deref()).await {
@@ -63,7 +71,7 @@ impl Sessions {
                     },
                 };
                 let readings = update.readings.as_ref();
-                let _ = sqlx::query(
+                let written = sqlx::query(
                     "update printers
                      set status = $2, job_state = $3, job_name = $4, job_progress = $5,
                          print_duration = $9,
@@ -88,6 +96,17 @@ impl Sessions {
                 .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
                 .execute(&pool)
                 .await;
+                // The printer was removed while this poll ran. A database error is not that.
+                if written.is_ok_and(|done| done.rows_affected() == 0) {
+                    let mut tasks = sessions.lock().expect("printer sessions");
+                    if tasks
+                        .get(&id)
+                        .is_some_and(|handle| handle.id() == tokio::task::id())
+                    {
+                        tasks.remove(&id);
+                    }
+                    return;
+                }
                 tokio::time::sleep(every).await;
             }
         });
@@ -187,9 +206,10 @@ pub async fn update(
     model: &str,
     address: &str,
     token: Option<&str>,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "update printers set name = $2, model = $3, address = $4, access_token = $5 where id = $1",
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "update printers set name = $2, model = $3, address = $4, access_token = $5
+         where id = $1 and address is not null",
     )
     .bind(id)
     .bind(name.trim())
@@ -198,7 +218,7 @@ pub async fn update(
     .bind(token)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(done.rows_affected() > 0)
 }
 
 #[derive(Debug, PartialEq, Eq)]

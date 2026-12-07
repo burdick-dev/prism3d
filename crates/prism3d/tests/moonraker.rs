@@ -572,12 +572,13 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
         "http://127.0.0.1:{}",
         app_listener.local_addr().unwrap().port()
     );
+    let sessions = Sessions::new(Duration::from_millis(50));
     let state = AppState {
         pool: db.pool.clone(),
         session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
         public_url: app.clone(),
         http: reqwest::Client::new(),
-        sessions: Sessions::new(Duration::from_millis(50)),
+        sessions: sessions.clone(),
         workshop_index: None,
         web_root: std::path::PathBuf::from("web/dist"),
     };
@@ -687,7 +688,7 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
         .unwrap();
     assert_eq!(missing.status(), 404);
 
-    // A printer with job history is kept and reported as a conflict.
+    // A printer with job history is kept, still watched, and reported as a conflict.
     sqlx::query("insert into jobs (id, printer_id) values ($1, $2)")
         .bind(Uuid::new_v4())
         .bind(id)
@@ -701,19 +702,38 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
         .unwrap();
     assert_eq!(kept.status(), 409);
     assert_eq!(kept.text().await.unwrap(), "{\"error\":\"history\"}");
+    assert!(sessions.is_watching(id));
     sqlx::query("delete from jobs")
         .execute(&db.pool)
         .await
         .unwrap();
 
+    // A delete that fails for another reason also keeps the session.
+    sqlx::query("alter table printers rename to printers_moved")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let failed = client
+        .delete(format!("{app}/api/printers/{id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(failed.status(), 500);
+    assert!(sessions.is_watching(id));
+    sqlx::query("alter table printers_moved rename to printers")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    // Removal stops the session before it answers.
+    assert!(sessions.is_watching(id));
     let removed = client
         .delete(format!("{app}/api/printers/{id}"))
         .send()
         .await
         .unwrap();
     assert_eq!(removed.status(), 204);
-    // The session is stopped, so nothing writes the row back.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!sessions.is_watching(id));
     let count: i64 = sqlx::query_scalar("select count(*) from printers")
         .fetch_one(&db.pool)
         .await
@@ -725,4 +745,56 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
         .await
         .unwrap();
     assert_eq!(again.status(), 404);
+
+    // An edit of a printer that is gone is not saved and starts no session.
+    let gone = client
+        .post(format!("{app}/api/printers/{id}"))
+        .form(&base("Bench", "127.0.0.1:9"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(gone.status(), 404);
+    assert!(!sessions.is_watching(id));
+}
+
+#[tokio::test]
+async fn a_session_ends_when_its_printer_row_is_gone() {
+    let db = database().await;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "insert into printers (id, name, protocol, address, status)
+         values ($1, 'Ghost', 'moonraker', 'http://127.0.0.1:9', 'connected')",
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let sessions = Sessions::new(Duration::from_millis(20));
+    sessions.watch(
+        reqwest::Client::new(),
+        db.pool.clone(),
+        id,
+        "http://127.0.0.1:9".into(),
+        None,
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        sessions.is_watching(id),
+        "a printer that still exists stays watched"
+    );
+    // A removal that raced an edit leaves a session with no row behind it.
+    sqlx::query("delete from printers where id = $1")
+        .bind(id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let mut ended = false;
+    for _ in 0..50 {
+        if !sessions.is_watching(id) {
+            ended = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(ended);
 }

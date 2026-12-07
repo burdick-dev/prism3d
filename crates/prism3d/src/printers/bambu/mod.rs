@@ -22,6 +22,7 @@ use super::protocol::Heater;
 use super::protocol::ProbeError;
 use super::protocol::Target;
 use super::status::PrinterStatus;
+use super::temperatures::idle;
 
 /// How long a new connection waits for the printer's full report.
 const FIRST_REPORT: Duration = Duration::from_secs(10);
@@ -120,6 +121,11 @@ fn request(report: &Value, control: Control) -> Result<Value, ControlError> {
         }
         Control::LightOn => Ok(light("on")),
         Control::LightOff => Ok(light("off")),
+        // Checked again against the printer's own latest report, which can be newer than the
+        // saved state the request was checked against.
+        Control::SetTemperature { .. } if !idle(report::parse(report).job_state.as_deref()) => {
+            Err(ControlError::Busy)
+        }
         Control::SetTemperature { heater, target } => Ok(json!({"print": {
             "sequence_id": "0", "command": "gcode_line", "param": format!("{}\n", gcode(heater, target))
         }})),
@@ -177,9 +183,10 @@ mod tests {
             request(&json!({"print": {}}), Control::LightOn),
             Err(ControlError::Unsupported)
         );
+        let idle = json!({"print": {"gcode_state": "IDLE"}});
         let set = |heater| {
             request(
-                &json!({}),
+                &idle,
                 Control::SetTemperature {
                     heater,
                     target: 220,
@@ -203,5 +210,16 @@ mod tests {
         );
         assert_eq!(set(Heater::Bed)["print"]["command"], "gcode_line");
         assert_eq!(set(Heater::Chamber)["print"]["param"], "M141 S220\n");
+    }
+
+    #[test]
+    fn a_temperature_is_not_sent_once_the_printer_reports_a_job() {
+        let control = Control::SetTemperature {
+            heater: Heater::Bed,
+            target: 60,
+        };
+        let running = json!({"print": {"gcode_state": "RUNNING"}});
+        assert_eq!(request(&running, control), Err(ControlError::Busy));
+        assert_eq!(request(&json!({}), control), Err(ControlError::Busy));
     }
 }

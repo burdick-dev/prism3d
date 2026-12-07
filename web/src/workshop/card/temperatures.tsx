@@ -3,7 +3,7 @@ import { describes, tileStatus } from "../data/nozzle";
 import { presets } from "../data/presets";
 import { enclosureReadings, type Printer, type Reading, reach, toolheadReadings } from "../data/printers";
 import { notices, type Outcome } from "../data/requests";
-import { NozzleWithDetails } from "./nozzle-details";
+import { NozzleFacts, NozzleWithDetails } from "./nozzle-details";
 import { CardSection } from "./section";
 import { setterTitle, TemperatureSetter } from "./temperature-setter";
 
@@ -14,28 +14,33 @@ type SetTemperature = (heater: string, target: number) => Promise<Outcome>;
  * Prism3D set opens its setter, while the printer is idle.
  */
 export function Temperatures({ printer, onSetTemperature }: { printer: Printer; onSetTemperature?: SetTemperature }) {
-  const [setting, setSetting] = useState<Reading | null>(null);
+  /** The heater whose setter is open; its reading is looked up afresh on each poll. */
+  const [setting, setSetting] = useState<string | null>(null);
   const close = useCallback(() => setSetting(null), []);
   const toolheads = toolheadReadings(printer);
   const enclosure = enclosureReadings(printer);
   if (toolheads.length === 0 && enclosure.length === 0) return null;
   const state = reach(printer);
-  const idle = state !== "printing" && state !== "paused";
+  // An unknown job state is not idle: the service would refuse.
+  const idle = printer.job_state != null && state !== "printing" && state !== "paused";
+  const open = [...toolheads, ...enclosure].find((reading) => reading.heater === setting);
   const settable = (reading: Reading) =>
     !!onSetTemperature && !!reading.heater && (printer.settable ?? []).includes(reading.heater);
-  const tiles = { idle, settable, onPress: setSetting };
+  const tiles = { idle, settable, onPress: (reading: Reading) => setSetting(reading.heater ?? null) };
   return (
     <CardSection title="Temperatures">
       <div className="temperatures">
         {toolheads.length ? <Tiles readings={toolheads} className="toolheads" {...tiles} /> : null}
         {enclosure.length ? <Tiles readings={enclosure} className="enclosure" {...tiles} /> : null}
-        {setting && onSetTemperature ? (
+        {open?.heater && onSetTemperature && idle ? (
           <TemperatureSetter
-            title={setterTitle(setting.label)}
-            reading={setting.value}
-            target={setting.target}
-            presets={presets(printer, setting.heater as string)}
-            onSet={(target) => onSetTemperature(setting.heater as string, target)}
+            key={open.heater}
+            title={setterTitle(open.label)}
+            reading={open.value}
+            target={open.target}
+            presets={presets(printer, open.heater)}
+            details={describes(open.nozzle) ? <NozzleFacts nozzle={open.nozzle} /> : undefined}
+            onSet={(target) => onSetTemperature(open.heater as string, target)}
             onClose={close}
           />
         ) : null}
@@ -82,6 +87,7 @@ function Tile({
       <span>{reading.label}</span>
       {reading.active ? <em>Active</em> : null}
       <strong>{Math.round(reading.value)}°</strong>
+      {reading.target ? <small>→ {Math.round(reading.target)}°</small> : null}
     </>
   );
   const press = settable && idle ? () => onPress(reading) : undefined;

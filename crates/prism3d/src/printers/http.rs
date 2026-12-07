@@ -276,6 +276,7 @@ async fn send_control(
         Err(SendError::Control(ControlError::Unsupported)) => {
             Err(ApiError::Conflict("unsupported"))
         }
+        Err(SendError::Control(ControlError::Busy)) => Err(ApiError::Conflict("printing")),
         Err(SendError::Control(ControlError::Unreachable)) => {
             Err(ApiError::Unavailable("unreachable"))
         }

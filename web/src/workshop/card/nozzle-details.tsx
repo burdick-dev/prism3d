@@ -52,8 +52,7 @@ function NozzleDetails({
   hint?: string;
 }) {
   const shown = nozzleStatus(status);
-  const rows = nozzleRows(nozzle);
-  const filament = filamentText(nozzle);
+  const empty = nozzleRows(nozzle).length === 0 && !filamentText(nozzle);
   return (
     <section
       id={id}
@@ -64,34 +63,43 @@ function NozzleDetails({
         <h4>{title}</h4>
         {shown ? <span className="brand">{shown}</span> : null}
       </header>
-      <dl>
-        {rows.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            {label === "Serial" ? (
-              <dd className="serial" title={value}>
-                {value}
-              </dd>
-            ) : (
-              <dd>{value}</dd>
-            )}
-          </div>
-        ))}
-        {filament ? (
-          <div>
-            <dt>Filament</dt>
-            <dd>
-              {nozzle?.filament_color ? <i style={{ background: nozzle.filament_color }} aria-hidden="true" /> : null}
-              {filament}
-              {nozzle?.filament_color && filament !== nozzle.filament_color ? (
-                <span className="visually-hidden">, colour {nozzle.filament_color}</span>
-              ) : null}
-            </dd>
-          </div>
-        ) : null}
-      </dl>
-      {rows.length === 0 && !filament ? <p className="empty">The printer does not describe this nozzle.</p> : null}
+      <NozzleFacts nozzle={nozzle} />
+      {empty ? <p className="empty">The printer does not describe this nozzle.</p> : null}
       {hint ? <p className="empty">{hint}</p> : null}
     </section>
+  );
+}
+
+/** A nozzle's rows, each left out when not reported: in its details, and in a setter's Details. */
+export function NozzleFacts({ nozzle }: { nozzle?: NozzleInfo }) {
+  const rows = nozzleRows(nozzle);
+  const filament = filamentText(nozzle);
+  return (
+    <dl>
+      {rows.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          {label === "Serial" ? (
+            <dd className="serial" title={value}>
+              {value}
+            </dd>
+          ) : (
+            <dd>{value}</dd>
+          )}
+        </div>
+      ))}
+      {filament ? (
+        <div>
+          <dt>Filament</dt>
+          <dd>
+            {nozzle?.filament_color ? <i style={{ background: nozzle.filament_color }} aria-hidden="true" /> : null}
+            {filament}
+            {nozzle?.filament_color && filament !== nozzle.filament_color ? (
+              <span className="visually-hidden">, colour {nozzle.filament_color}</span>
+            ) : null}
+          </dd>
+        </div>
+      ) : null}
+    </dl>
   );
 }

@@ -15,12 +15,18 @@ const CHAMBER_LIMIT: f64 = 65.0;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// A job is printing or paused.
+    /// A job is printing or paused, or the printer has not said which.
     Printing,
     /// No such heater on this printer, or one Prism3D cannot set on it.
     Unknown,
     /// Below zero or above the heater's limit.
     OutOfRange,
+}
+
+/// Whether a job state is idle. An unknown state is not: a heater is set only when the printer
+/// is known not to be printing.
+pub fn idle(job_state: Option<&str>) -> bool {
+    job_state.is_some_and(|state| !matches!(state, "printing" | "paused"))
 }
 
 /// The heaters a person can set on this printer: its toolheads by label, `bed`, and `chamber`.
@@ -50,7 +56,7 @@ pub fn check(
     heater: &str,
     target: f64,
 ) -> Result<Control, Refusal> {
-    if matches!(job_state, Some("printing" | "paused")) {
+    if !idle(job_state) {
         return Err(Refusal::Printing);
     }
     if !settable(model, toolheads, bed)
@@ -64,11 +70,13 @@ pub fn check(
         "chamber" => (Heater::Chamber, CHAMBER_LIMIT),
         label => nozzle(toolheads, label).ok_or(Refusal::Unknown)?,
     };
-    if !target.is_finite() || target < 0.0 || target > limit {
+    // Whole degrees, which every printer takes, checked after rounding so 280.6 cannot pass a
+    // limit of 280 and be sent as 281.
+    let rounded = target.round();
+    if !rounded.is_finite() || rounded < 0.0 || rounded > limit {
         return Err(Refusal::OutOfRange);
     }
-    // Whole degrees, which every printer takes; the range check above bounds it.
-    let target = target.round() as u16;
+    let target = rounded as u16;
     Ok(Control::SetTemperature {
         heater: which,
         target,
@@ -94,7 +102,8 @@ fn nozzle(toolheads: &[Toolhead], label: &str) -> Option<(Heater, f64)> {
         .unwrap_or(NOZZLE_LIMIT);
     let heater = Heater::Nozzle {
         index,
-        several: toolheads.len() > 1,
+        // Left and Right always name their extruder, even when one reading is missing.
+        several: toolheads.len() > 1 || matches!(label, "Left" | "Right"),
     };
     Some((heater, limit))
 }
@@ -140,7 +149,7 @@ mod tests {
             Err(Refusal::Printing)
         );
         assert_eq!(
-            check(u1, &heads, true, None, "chamber", 40.0),
+            check(u1, &heads, true, Some("standby"), "chamber", 40.0),
             Err(Refusal::Unknown)
         );
     }
@@ -150,23 +159,23 @@ mod tests {
         let u1 = models::find("snapmaker-u1").unwrap();
         let heads = [toolhead("T1", None), toolhead("T2", Some(280.0))];
         assert_eq!(
-            check(u1, &heads, true, None, "T2", 290.0),
+            check(u1, &heads, true, Some("standby"), "T2", 290.0),
             Err(Refusal::OutOfRange)
         );
         assert_eq!(
-            check(u1, &heads, true, None, "T1", 300.0).map(|_| ()),
+            check(u1, &heads, true, Some("standby"), "T1", 300.0).map(|_| ()),
             Ok(())
         );
         assert_eq!(
-            check(u1, &heads, true, None, "bed", -5.0),
+            check(u1, &heads, true, Some("standby"), "bed", -5.0),
             Err(Refusal::OutOfRange)
         );
         assert_eq!(
-            check(u1, &heads, true, None, "bed", f64::NAN),
+            check(u1, &heads, true, Some("standby"), "bed", f64::NAN),
             Err(Refusal::OutOfRange)
         );
         assert_eq!(
-            check(u1, &heads, true, None, "bed", 0.0),
+            check(u1, &heads, true, Some("standby"), "bed", 0.0),
             Ok(Control::SetTemperature {
                 heater: Heater::Bed,
                 target: 0
@@ -186,7 +195,7 @@ mod tests {
             ["Left", "Right", "bed", "chamber"]
         );
         assert_eq!(
-            check(h2d, &heads, true, None, "Left", 330.0),
+            check(h2d, &heads, true, Some("standby"), "Left", 330.0),
             Ok(Control::SetTemperature {
                 heater: Heater::Nozzle {
                     index: 1,
@@ -196,12 +205,48 @@ mod tests {
             })
         );
         assert_eq!(
-            check(h2d, &heads, true, None, "chamber", 70.0),
+            check(h2d, &heads, true, Some("standby"), "chamber", 70.0),
             Err(Refusal::OutOfRange)
         );
         let x1c = models::find("bambu-x1c").unwrap();
         assert!(!settable(x1c, &[toolhead("T1", None)], true).contains(&"chamber".to_string()));
         let core = models::find("prusa-core-one").unwrap();
         assert!(settable(core, &[toolhead("T1", None)], true).is_empty());
+    }
+
+    #[test]
+    fn an_unknown_job_state_a_rounded_target_over_the_limit_and_a_lone_left_are_handled() {
+        let u1 = models::find("snapmaker-u1").unwrap();
+        let heads = [toolhead("T1", Some(280.0))];
+        assert_eq!(
+            check(u1, &heads, true, None, "T1", 200.0),
+            Err(Refusal::Printing)
+        );
+        assert_eq!(
+            check(u1, &heads, true, Some("standby"), "T1", 280.6),
+            Err(Refusal::OutOfRange)
+        );
+        assert_eq!(
+            check(u1, &heads, true, Some("standby"), "T1", 280.4).map(|_| ()),
+            Ok(())
+        );
+        let h2d = models::find("bambu-h2d").unwrap();
+        assert_eq!(
+            check(
+                h2d,
+                &[toolhead("Left", None)],
+                true,
+                Some("standby"),
+                "Left",
+                220.0
+            ),
+            Ok(Control::SetTemperature {
+                heater: Heater::Nozzle {
+                    index: 1,
+                    several: true
+                },
+                target: 220
+            })
+        );
     }
 }

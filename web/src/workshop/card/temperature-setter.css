@@ -81,3 +81,35 @@
 .setter [role="alert"] {
   color: var(--danger);
 }
+
+.setter details {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.setter summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.setter details dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0;
+}
+
+.setter details dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.setter details dd {
+  margin: 0;
+}
+
+.temps .tile small,
+.temps p small {
+  font-size: 0.72rem;
+  color: var(--muted);
+}

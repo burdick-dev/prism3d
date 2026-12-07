@@ -79,6 +79,8 @@ pub enum ControlError {
     Unsupported,
     /// The printer did not answer.
     Unreachable,
+    /// A job is printing or paused, so a control meant for an idle printer was not sent.
+    Busy,
 }
 
 impl Protocol {

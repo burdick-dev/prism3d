@@ -13,12 +13,18 @@ jwk.use = "sig";
 
 const nonces = new Map<string, string>();
 
-function allowed(request: Request): boolean {
-  return request.headers.get("x-api-key") === printerToken;
-}
+/**
+ * The fake printers, by API key: one printing with its chamber light off, and one idle, whose
+ * heaters can be set.
+ */
+const printers: Record<string, { job: string; light: boolean }> = {
+  [printerToken]: { job: "printing", light: false },
+  "idle-token": { job: "standby", light: false },
+};
 
-/** One shared fake printer: a print in progress, and a chamber light that starts off. */
-const printer = { job: "printing", light: false };
+function printerFor(request: Request) {
+  return printers[request.headers.get("x-api-key") ?? ""];
+}
 
 const server = createServer(
   http.get("/health", () => HttpResponse.text("ok")),
@@ -61,7 +67,8 @@ const server = createServer(
     return HttpResponse.json({ id_token: idToken, access_token: "access" });
   }),
   http.post("/printer/print/:action", ({ request, params }) => {
-    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
+    const printer = printerFor(request);
+    if (!printer) return new HttpResponse(null, { status: 401 });
     const next: Record<string, string> = { pause: "paused", resume: "printing", cancel: "cancelled" };
     const job = next[String(params.action)];
     if (!job) return new HttpResponse(null, { status: 404 });
@@ -69,7 +76,8 @@ const server = createServer(
     return HttpResponse.json({ result: "ok" });
   }),
   http.post("/printer/gcode/script", ({ request }) => {
-    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
+    const printer = printerFor(request);
+    if (!printer) return new HttpResponse(null, { status: 401 });
     const script = new URL(request.url).searchParams.get("script") ?? "";
     printer.light = script.includes("WHITE=1");
     return HttpResponse.json({ result: "ok" });
@@ -80,7 +88,7 @@ const server = createServer(
     }),
   ),
   http.get("/printer/objects/list", ({ request }) => {
-    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
+    if (!printerFor(request)) return new HttpResponse(null, { status: 401 });
     return HttpResponse.json({
       result: {
         objects: [
@@ -100,7 +108,8 @@ const server = createServer(
     });
   }),
   http.get("/printer/objects/query", ({ request }) => {
-    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
+    const printer = printerFor(request);
+    if (!printer) return new HttpResponse(null, { status: 401 });
     const url = new URL(request.url);
     if (url.searchParams.has("extruder")) {
       return HttpResponse.json({

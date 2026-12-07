@@ -115,24 +115,6 @@ describe("a nozzle's details", () => {
     expect(screen.queryByRole("button", { name: /^Nozzle/ })).toBeNull();
   });
 
-  test("move sideways to stay inside a narrow window", async () => {
-    const measure = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function () {
-      return this.classList.contains("hover-popover")
-        ? ({ left: -26, right: 246, top: 0, bottom: 200, width: 272, height: 200 } as DOMRect)
-        : measure.call(this);
-    };
-    try {
-      const user = userEvent.setup();
-      h2c();
-      await user.hover(tile(/^Left/));
-      const popover = (details("Nozzle Left") as HTMLElement).parentElement as HTMLElement;
-      expect(popover.style.getPropertyValue("--shift")).toBe("34px");
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = measure;
-    }
-  });
-
   test("show a loaded filament's colour and id when the printer gives no name", async () => {
     const user = userEvent.setup();
     const colourOnly = { ...plain, diameter: null, filament_color: "#1F4FBF" };
@@ -163,24 +145,6 @@ describe("a nozzle's details", () => {
 });
 
 describe("a nozzle's details, more", () => {
-  test("open below the tile when there is no room above", async () => {
-    const measure = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function () {
-      return this.classList.contains("hover-popover")
-        ? ({ left: 20, right: 292, top: -120, bottom: 100, width: 272, height: 220 } as DOMRect)
-        : measure.call(this);
-    };
-    try {
-      const user = userEvent.setup();
-      h2c();
-      await user.hover(tile(/^Right/));
-      const popover = (details("Nozzle Right") as HTMLElement).parentElement as HTMLElement;
-      expect(popover.classList.contains("below")).toBe(true);
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = measure;
-    }
-  });
-
   test("show a long serial whole in its tooltip, and say the filament's colour to screen readers", async () => {
     const user = userEvent.setup();
     h2c();

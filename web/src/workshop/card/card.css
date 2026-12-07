@@ -99,7 +99,7 @@
   margin-top: 0.5rem;
 }
 
-.temps p,
+.temps > .tile-anchor > p,
 .temps .tile,
 .slots .slot {
   display: grid;
@@ -110,12 +110,12 @@
   padding: 0.55rem 0.7rem;
 }
 
-.temps p strong,
+.temps > .tile-anchor > p strong,
 .temps .tile strong {
   font-size: 1.15rem;
 }
 
-.temps p.active,
+.temps > .tile-anchor > p.active,
 .temps .tile.active {
   border-color: var(--accent);
 }

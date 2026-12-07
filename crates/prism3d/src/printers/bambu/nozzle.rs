@@ -16,12 +16,13 @@ use crate::printers::status::NozzleInfo;
 /// The first rack position's id.
 const RACK: u64 = 16;
 
-/// A text field, with the placeholders printers send for nothing ("N/A", "-") as none.
+/// The first of `keys` that holds text, passing over the placeholders printers send for nothing
+/// ("N/A", "-").
 fn text<'a>(entry: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
-        .find_map(|key| entry.get(*key).and_then(Value::as_str))
+        .filter_map(|key| entry.get(*key).and_then(Value::as_str))
         .map(str::trim)
-        .filter(|text| !text.is_empty() && *text != "-" && !text.eq_ignore_ascii_case("n/a"))
+        .find(|text| !text.is_empty() && *text != "-" && !text.eq_ignore_ascii_case("n/a"))
 }
 
 /// One `device.nozzle.info` entry.
@@ -258,6 +259,14 @@ mod tests {
             on_extruder(&json!({"nozzle": {"info": [{"id": 0}]}}), 0),
             None
         );
+    }
+
+    #[test]
+    fn a_placeholder_under_one_key_gives_way_to_the_next() {
+        let nozzle =
+            info(&json!({"serial_number": "N/A", "sn": "20D06A611028206", "filament_id": " - "}));
+        assert_eq!(nozzle.serial.as_deref(), Some("20D06A611028206"));
+        assert_eq!(nozzle.filament_id, None);
     }
 
     #[test]

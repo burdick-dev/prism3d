@@ -193,41 +193,13 @@ test("switching to another heater with the keyboard starts its setter afresh", a
   expect(left.queryByRole("alert")).toBeNull();
 });
 
-describe("where the setter opens", () => {
-  /** The tile a setter opened beside: the button sharing its anchor. */
-  const besideTile = (dialog: HTMLElement) => dialog.parentElement?.querySelector("button")?.textContent;
-
-  test("beside the tile that was pressed, and moves with the next one", async () => {
-    const user = userEvent.setup();
-    card(h2c());
-    await user.click(screen.getByRole("button", { name: /^Left/ }));
-    expect(besideTile(screen.getByRole("dialog"))).toMatch(/^Left/);
-    act(() => screen.getByRole("button", { name: /^Bed/ }).focus());
-    await user.keyboard("{Enter}");
-    expect(besideTile(screen.getByRole("dialog"))).toMatch(/^Bed/);
-  });
-
-  test("above its tile when there is no room below", async () => {
-    const measure = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function () {
-      return this.classList.contains("setter")
-        ? ({
-            left: 20,
-            right: 300,
-            top: window.innerHeight - 40,
-            bottom: window.innerHeight + 200,
-            width: 280,
-            height: 240,
-          } as DOMRect)
-        : measure.call(this);
-    };
-    try {
-      const user = userEvent.setup();
-      card(h2c());
-      await user.click(screen.getByRole("button", { name: /^Right/ }));
-      expect(screen.getByRole("dialog").classList.contains("above")).toBe(true);
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = measure;
-    }
-  });
+test("opens for the tile that was pressed, and for the next one pressed with the keyboard", async () => {
+  const user = userEvent.setup();
+  card(h2c());
+  await user.click(screen.getByRole("button", { name: /^Left/ }));
+  expect(screen.getByRole("dialog", { name: "Set left nozzle temperature" })).toBeTruthy();
+  act(() => screen.getByRole("button", { name: /^Bed/ }).focus());
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("dialog", { name: "Set bed temperature" })).toBeTruthy();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });

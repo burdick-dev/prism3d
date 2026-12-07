@@ -31,7 +31,7 @@ export function TemperatureSetter({
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const panel = useRef<HTMLElement>(null);
-  const { shift, flipped } = usePlacement(true, panel, "below");
+  const { shift, flipped, room } = usePlacement(true, panel, "below");
   const field = useId();
   /** What had focus when the setter opened: the heater's tile, which gets it back. */
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
@@ -88,7 +88,7 @@ export function TemperatureSetter({
       role="dialog"
       aria-label={title}
       className={flipped ? "setter above" : "setter"}
-      style={{ "--shift": `${shift}px` } as CSSProperties}
+      style={{ "--shift": `${shift}px`, "--room": room === undefined ? undefined : `${room}px` } as CSSProperties}
     >
       <header>
         <h4>{title}</h4>

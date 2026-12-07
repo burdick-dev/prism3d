@@ -45,7 +45,7 @@ export function HoverDetails({
     }, closeDelay);
   };
   const popover = useRef<HTMLDivElement>(null);
-  const { shift, flipped: below } = usePlacement(open, popover, "above");
+  const { shift, flipped: below, room } = usePlacement(open, popover, "above");
   const inside = (target: EventTarget | null) => target instanceof Node && !!wrap.current?.contains(target);
   useEffect(() => {
     if (!open) return;
@@ -103,7 +103,7 @@ export function HoverDetails({
         <div
           ref={popover}
           className={below ? "hover-popover below" : "hover-popover"}
-          style={{ "--shift": `${shift}px` } as CSSProperties}
+          style={{ "--shift": `${shift}px`, "--room": room === undefined ? undefined : `${room}px` } as CSSProperties}
         >
           {details(id)}
         </div>

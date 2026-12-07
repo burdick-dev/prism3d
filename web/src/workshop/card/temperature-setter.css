@@ -13,14 +13,17 @@
   cursor: pointer;
 }
 
-/* Opens under the tile that was pressed; --shift keeps it inside the window, and .above puts
-   it over the tile when there is no room below. See usePlacement. */
+/* Opens under the tile that was pressed; --shift keeps it inside the window, .above puts it
+   over the tile when there is more room there, and --room is the height that fits, past which
+   it scrolls. See usePlacement. */
 .setter {
   position: absolute;
   z-index: 11;
   top: 100%;
   left: 50%;
   width: min(19rem, calc(100vw - 1rem));
+  max-height: var(--room, none);
+  overflow-y: auto;
   margin-top: 0.5rem;
   padding: 0.75rem;
   border: 1px solid var(--line);
@@ -120,7 +123,7 @@
 }
 
 .temps .tile small,
-.temps p small {
+.temps > .tile-anchor > p small {
   font-size: 0.72rem;
   color: var(--muted);
 }

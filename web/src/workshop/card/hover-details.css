@@ -16,7 +16,7 @@
   transform: translateX(calc(-50% + var(--shift, 0px)));
 }
 
-/* Below the button when there is no room above it. */
+/* Below the button when it fits there and not above, or there is more room there. */
 .hover-popover.below {
   top: 100%;
   bottom: auto;
@@ -25,7 +25,8 @@
 }
 
 .details-panel {
-  max-height: min(24rem, 70vh);
+  /* --room, from the popover, is the height that fits beside the button; see HoverDetails. */
+  max-height: min(24rem, 70vh, calc(var(--room, 100vh) - 0.5rem));
   overflow-x: hidden;
   overflow-y: auto;
   border: 1px solid var(--line);

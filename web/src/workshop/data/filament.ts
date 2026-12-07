@@ -24,13 +24,35 @@ export function filamentTitle(slot: Slot) {
   return slot.filament?.color_name ?? slot.filament?.name ?? slot.material ?? "Filament";
 }
 
-/** Light text on a dark colour band, dark text on a light one. */
+/** Light text on a dark colour band, dark text on a light one: whichever contrasts more. */
 export function textOn(hex: string | null): "light" | "dark" {
+  const band = luminance(hex);
+  if (band == null) return "dark";
+  const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  return contrast(band, 1) > contrast(band, ink) ? "light" : "dark";
+}
+
+/** The relative luminance of `--ink` (#1C1916), the dark text colour. */
+const ink = 0.0103;
+
+/** WCAG relative luminance, from sRGB channels linearised. */
+function luminance(hex: string | null) {
   const match = hex?.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
-  if (!match) return "dark";
-  const [r, g, b] = match.slice(1).map((channel) => Number.parseInt(channel, 16) / 255);
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return luminance < 0.5 ? "light" : "dark";
+  if (!match) return null;
+  const [r, g, b] = match.slice(1).map((channel) => {
+    const value = Number.parseInt(channel, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** What a screen reader hears when the details open: "Cobalt Blue, PLA Basic, Bambu Lab, 94% left". */
+export function filamentSummary(slot: Slot) {
+  const title = filamentTitle(slot);
+  const product = slot.filament?.name ?? slot.material;
+  const parts = [title, product === title ? null : product, slot.filament?.brand ?? null];
+  if (slot.remaining != null) parts.push(`${Math.round(slot.remaining)}% left`);
+  return parts.filter(Boolean).join(", ");
 }
 
 /** Where the slot is, as the details' subtitle says it. */

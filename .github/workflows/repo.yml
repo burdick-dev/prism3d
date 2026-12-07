@@ -39,6 +39,8 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx biome ci --error-on-warnings .
+      - name: Test the build scripts
+        run: bun test scripts
       - name: Type-check the behavioral tests
         working-directory: e2e
         run: |

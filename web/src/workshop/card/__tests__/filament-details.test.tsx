@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
+import { describe, expect, jest, test } from "bun:test";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { printer } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
@@ -53,7 +53,7 @@ describe("a slot's filament details", () => {
       "https://openfilamentdatabase.org",
     );
     await user.unhover(screen.getByRole("button", { name: /PLA/ }));
-    expect(details()).toBeNull();
+    await waitFor(() => expect(details()).toBeNull());
   });
 
   test("open from the keyboard, and close on Escape with focus back on the slot", async () => {
@@ -67,6 +67,45 @@ describe("a slot's filament details", () => {
     expect(details()).toBeNull();
     expect(document.activeElement).toBe(slot);
     expect(slot.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("close on Escape when they were opened by hovering, and from the link inside them", async () => {
+    const user = userEvent.setup();
+    card([cobalt]);
+    const slot = screen.getByRole("button", { name: /PLA/ });
+    await user.hover(slot);
+    await user.keyboard("{Escape}");
+    expect(details()).toBeNull();
+    expect(slot.getAttribute("aria-expanded")).toBe("false");
+    await user.click(slot);
+    await user.tab();
+    expect(document.activeElement?.textContent).toBe("Open Filament Database");
+    await user.keyboard("{Escape}");
+    expect(details()).toBeNull();
+    expect(document.activeElement).toBe(slot);
+  });
+
+  test("stay open while the pointer crosses from the slot onto them", async () => {
+    jest.useFakeTimers();
+    try {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      card([cobalt]);
+      await user.hover(screen.getByRole("button", { name: /PLA/ }));
+      const popover = (details() as HTMLElement).parentElement as HTMLElement;
+      await user.hover(popover);
+      await user.hover(within(details() as HTMLElement).getByRole("link"));
+      act(() => jest.advanceTimersByTime(1000));
+      expect(details()).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("tell a screen reader what opened", async () => {
+    const user = userEvent.setup();
+    card([cobalt]);
+    await user.hover(screen.getByRole("button", { name: /PLA/ }));
+    expect(screen.getByText("Cobalt Blue, PLA Basic, Bambu Lab, 94% left").getAttribute("aria-live")).toBe("polite");
   });
 
   test("leave out the source when the catalogue did not describe the filament", async () => {

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { loginPath } from "../sign-in/flow";
 import { Banner } from "../ui";
 import { AddPrinter } from "./add-printer";
-import type { Printer } from "./printers";
+import type { Printer, PrinterModel } from "./printers";
 import { Workshop } from "./workshop";
 
 type View = "workshop" | "add";
@@ -27,6 +27,14 @@ export function WorkshopScreen() {
   const [query, setQuery] = useState("");
   const [hideOffline, setHideOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [models, setModels] = useState<PrinterModel[]>([]);
+
+  useEffect(() => {
+    fetch("/api/printer-models", { credentials: "same-origin" })
+      .then((response) => (response.ok ? (response.json() as Promise<PrinterModel[]>) : []))
+      .then(setModels)
+      .catch(() => setModels([]));
+  }, []);
 
   useEffect(() => {
     let stop = false;
@@ -95,7 +103,7 @@ export function WorkshopScreen() {
     <>
       {error ? <Banner>{error}</Banner> : null}
       {view === "add" ? (
-        <AddPrinter notice={notice} onCancel={() => setView("workshop")} onSubmit={connect} />
+        <AddPrinter models={models} notice={notice} onCancel={() => setView("workshop")} onSubmit={connect} />
       ) : (
         <Workshop
           printers={printers}

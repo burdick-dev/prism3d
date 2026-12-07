@@ -1,11 +1,15 @@
 import type { FormEvent } from "react";
 import { Banner, Button, Field, PageHeader } from "../ui";
+import { ModelPicker } from "./model-picker";
+import type { PrinterModel } from "./printers";
 
 export function AddPrinter({
+  models,
   notice,
   onCancel,
   onSubmit,
 }: {
+  models: PrinterModel[];
   notice: string | null;
   onCancel: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -17,10 +21,11 @@ export function AddPrinter({
         detail="Connect a Moonraker printer. It is saved only if the printer accepts the address."
       />
       <form onSubmit={onSubmit}>
-        <Field label="Name" name="name" required placeholder="U1" />
+        <ModelPicker models={models} />
+        <Field label="Printer name" name="name" required placeholder="U1" />
         <Field label="Address" name="address" required placeholder="printer.local" />
         <Field
-          label="API key"
+          label="API key (optional)"
           name="token"
           type="password"
           autoComplete="off"

@@ -1,20 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { fleetCounts, jobTitle, progressPercent, reach, visiblePrinters, type Printer } from "./printers";
-
-function printer(overrides: Partial<Printer> = {}): Printer {
-  return {
-    id: "1",
-    name: "U1",
-    address: "http://127.0.0.1:7125",
-    status: "connected",
-    job_state: "standby",
-    job_name: "",
-    job_progress: 0,
-    nozzle_temp: null,
-    bed_temp: null,
-    ...overrides,
-  };
-}
+import {
+  enclosureReadings,
+  fleetCounts,
+  formatLeft,
+  jobTitle,
+  progressPercent,
+  reach,
+  secondsLeft,
+  slotLabel,
+  toolheadReadings,
+  visiblePrinters,
+} from "./printers";
+import { printer } from "./fixtures";
 
 describe("printer reach", () => {
   test("counts a printing machine separately from an idle one and an offline one", () => {
@@ -42,5 +39,46 @@ describe("printer reach", () => {
     expect(progressPercent(offline)).toBeNull();
     expect(jobTitle(printer())).toBe("No active job");
     expect(progressPercent(printer({ job_state: "printing", job_progress: 0.64 }))).toBe(64);
+  });
+});
+
+describe("printer readings", () => {
+  test("estimates the time left from the time printed and the progress", () => {
+    const running = printer({ job_state: "printing", job_progress: 0.25, print_duration: 1200 });
+    expect(secondsLeft(running)).toBe(3600);
+    expect(formatLeft(3600)).toBe("1 h left");
+    expect(formatLeft(4320)).toBe("1 h 12 m left");
+    expect(formatLeft(20)).toBe("1 m left");
+    expect(secondsLeft(printer({ job_state: "printing", job_progress: 0.001, print_duration: 5 }))).toBeNull();
+    expect(secondsLeft(printer({ job_progress: 0.5, print_duration: 600 }))).toBeNull();
+  });
+
+  test("shows every toolhead on a toolchanger and a single one as the nozzle", () => {
+    const toolheads = ["T1", "T2", "T3", "T4"].map((label, index) => ({
+      label,
+      temperature: 20 + index,
+      target: 0,
+      active: index === 2,
+    }));
+    const four = toolheadReadings(printer({ toolheads }));
+    expect(four.map((reading) => reading.label)).toEqual(["T1", "T2", "T3", "T4"]);
+    expect(four.filter((reading) => reading.active).map((reading) => reading.label)).toEqual(["T3"]);
+    const one = toolheadReadings(printer({ toolheads: [{ label: "T1", temperature: 200, target: 0, active: false }] }));
+    expect(one).toEqual([{ label: "Nozzle", value: 200, active: false }]);
+    expect(toolheadReadings(printer({ nozzle_temp: 190 }))).toEqual([{ label: "Nozzle", value: 190 }]);
+  });
+
+  test("shows the chamber only when the printer reports one", () => {
+    expect(enclosureReadings(printer({ bed_temp: 60 })).map((reading) => reading.label)).toEqual(["Bed"]);
+    expect(enclosureReadings(printer({ bed_temp: 60, chamber_temp: 35 })).map((reading) => reading.label)).toEqual([
+      "Bed",
+      "Chamber",
+    ]);
+  });
+
+  test("names a slot by its material, and says when it is empty", () => {
+    expect(slotLabel({ index: 1, loaded: true, material: "PLA", color: "#FF8800" })).toBe("PLA");
+    expect(slotLabel({ index: 2, loaded: true, material: null, color: null })).toBe("Loaded");
+    expect(slotLabel({ index: 3, loaded: false, material: null, color: null })).toBe("Empty");
   });
 });

@@ -103,6 +103,25 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
             }),
         )
         .route(
+            "/printer/objects/list",
+            get(
+                |State(state): State<Moonraker>, headers: HeaderMap| async move {
+                    if !key_accepted(&state, &headers) {
+                        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                    }
+                    axum::Json(serde_json::json!({
+                        "result": {"objects": [
+                            "print_stats", "virtual_sdcard", "heater_bed", "toolhead",
+                            "extruder", "extruder1", "extruder2", "extruder3",
+                            "extruder_offset_calibration", "temperature_sensor cavity",
+                            "print_task_config"
+                        ]}
+                    }))
+                    .into_response()
+                },
+            ),
+        )
+        .route(
             "/printer/objects/query",
             get(
                 |State(state): State<Moonraker>, headers: HeaderMap, uri: Uri| async move {
@@ -123,10 +142,20 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
                     axum::Json(serde_json::json!({
                     "result": {
                         "status": {
-                            "print_stats": {"state": job, "filename": filename},
+                            "print_stats": {"state": job, "filename": filename, "print_duration": 1200.0},
                             "virtual_sdcard": {"progress": if state.printing { 0.4 } else { 0.0 }},
-                            "extruder": {"temperature": if state.printing { 210.0 } else { 23.0 }},
-                            "heater_bed": {"temperature": 60.0}
+                            "extruder": {"temperature": 22.0, "target": 0.0},
+                            "extruder1": {"temperature": if state.printing { 210.0 } else { 23.0 }, "target": 210.0},
+                            "extruder2": {"temperature": 21.0, "target": 0.0},
+                            "extruder3": {"temperature": 21.0, "target": 0.0},
+                            "toolhead": {"extruder": "extruder1"},
+                            "heater_bed": {"temperature": 60.0},
+                            "temperature_sensor cavity": {"temperature": 35.0},
+                            "print_task_config": {
+                                "filament_exist": [true, true, false, false],
+                                "filament_type": ["PLA", "PETG", "NONE", "NONE"],
+                                "filament_color_rgba": ["FF8800FF", "202020FF", "FFFFFFFF", "FFFFFFFF"]
+                            }
                         }
                     }
                 }))
@@ -285,6 +314,33 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
             .unwrap();
     assert_eq!(still_empty, 0);
 
+    let unknown_model = client
+        .post(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .header("accept", "application/json")
+        .form(&[
+            ("name", "Snapmaker"),
+            ("address", &format!("127.0.0.1:{moonraker_port}")),
+            ("token", "printer-secret"),
+            ("model", "not-a-model"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown_model.status(), 422);
+
+    let models: serde_json::Value = client
+        .get(format!("{public_url}/api/printer-models"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(models[0]["id"], "snapmaker-u1");
+    assert_eq!(models[0]["drawing"], "toolchanger");
+
     let saved = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
@@ -293,6 +349,7 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
             ("name", "Snapmaker"),
             ("address", &format!("127.0.0.1:{moonraker_port}")),
             ("token", "printer-secret"),
+            ("model", "snapmaker-u1"),
         ])
         .send()
         .await
@@ -322,6 +379,30 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     }
     assert!(saw_job);
 
+    let listed: serde_json::Value = client
+        .get(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let u1 = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|printer| printer["name"] == "Snapmaker")
+        .unwrap();
+    assert_eq!(u1["model"]["name"], "Snapmaker U1");
+    assert_eq!(u1["toolheads"].as_array().unwrap().len(), 4);
+    assert_eq!(u1["toolheads"][1]["active"], true);
+    assert_eq!(u1["toolheads"][1]["temperature"], 210.0);
+    assert_eq!(u1["chamber_temp"], 35.0);
+    assert_eq!(u1["print_duration"], 1200.0);
+    assert_eq!(u1["slots"][0]["material"], "PLA");
+    assert_eq!(u1["slots"][2]["loaded"], false);
+
     auth.store(false, Ordering::Relaxed);
     let open = client
         .post(format!("{public_url}/api/printers"))
@@ -342,6 +423,12 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
             .await
             .unwrap();
     assert_eq!(stored, None);
+    let generic: Option<String> =
+        sqlx::query_scalar("select model from printers where name = 'Open'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(generic.as_deref(), Some("other-moonraker"));
 
     auth.store(true, Ordering::Relaxed);
     trusted.store(true, Ordering::Relaxed);
@@ -378,6 +465,8 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         .unwrap();
     assert!(kept.contains("210"));
     assert!(kept.contains("60"));
+    assert!(kept.contains("\"chamber_temp\":35.0"));
+    assert!(kept.contains("PETG"));
 }
 
 #[tokio::test]

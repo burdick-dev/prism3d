@@ -1,3 +1,27 @@
+export type Drawing = "toolchanger" | "single";
+
+export type PrinterModel = {
+  id: string;
+  name: string;
+  description: string;
+  protocol: string;
+  drawing: Drawing;
+};
+
+export type Toolhead = {
+  label: string;
+  temperature: number | null;
+  target: number | null;
+  active: boolean;
+};
+
+export type Slot = {
+  index: number;
+  loaded: boolean;
+  material: string | null;
+  color: string | null;
+};
+
 export type Printer = {
   id: string;
   name: string;
@@ -8,6 +32,11 @@ export type Printer = {
   job_progress: number | null;
   nozzle_temp: number | null;
   bed_temp: number | null;
+  model: PrinterModel;
+  toolheads: Toolhead[];
+  chamber_temp: number | null;
+  print_duration: number | null;
+  slots: Slot[] | null;
 };
 
 export type Reach = "offline" | "printing" | "paused" | "finished" | "failed" | "idle";
@@ -61,4 +90,52 @@ export function progressPercent(printer: Printer) {
   if (printer.job_progress == null || reach(printer) === "offline") return null;
   if (reach(printer) === "idle") return null;
   return Math.round(printer.job_progress * 100);
+}
+
+const printingStates: Reach[] = ["printing", "paused"];
+
+/** Seconds left, estimated from the time printed so far and the progress. */
+export function secondsLeft(printer: Printer) {
+  const progress = printer.job_progress;
+  const elapsed = printer.print_duration;
+  if (!printingStates.includes(reach(printer))) return null;
+  if (progress == null || elapsed == null || progress < 0.01 || progress >= 1 || elapsed <= 0) return null;
+  return Math.round((elapsed * (1 - progress)) / progress);
+}
+
+export function formatLeft(seconds: number) {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${minutes} m left`;
+  return rest === 0 ? `${hours} h left` : `${hours} h ${rest} m left`;
+}
+
+export type Reading = { label: string; value: number; active?: boolean };
+
+/** One tile per toolhead. A single toolhead is a nozzle, not "T1". */
+export function toolheadReadings(printer: Printer): Reading[] {
+  const toolheads = printer.toolheads ?? [];
+  if (toolheads.length === 0) {
+    return printer.nozzle_temp == null ? [] : [{ label: "Nozzle", value: printer.nozzle_temp }];
+  }
+  return toolheads
+    .filter((toolhead) => toolhead.temperature != null)
+    .map((toolhead) => ({
+      label: toolheads.length === 1 ? "Nozzle" : toolhead.label,
+      value: toolhead.temperature as number,
+      active: toolhead.active,
+    }));
+}
+
+export function enclosureReadings(printer: Printer): Reading[] {
+  const readings: Reading[] = [];
+  if (printer.bed_temp != null) readings.push({ label: "Bed", value: printer.bed_temp });
+  if (printer.chamber_temp != null) readings.push({ label: "Chamber", value: printer.chamber_temp });
+  return readings;
+}
+
+export function slotLabel(slot: Slot) {
+  if (!slot.loaded) return "Empty";
+  return slot.material ?? "Loaded";
 }

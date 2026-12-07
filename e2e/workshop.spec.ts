@@ -20,9 +20,9 @@ test("a person signs in", async ({ page }) => {
 test("a person adds a printer", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: "Add printer" }).first().click();
-  await page.getByRole("combobox", { name: "Printer model" }).click();
+  await page.getByRole("combobox", { name: "Model" }).click();
   await page.getByRole("option", { name: /Snapmaker U1/ }).click();
-  await expect(page.getByRole("combobox", { name: "Printer model" })).toContainText("Snapmaker U1");
+  await expect(page.getByRole("combobox", { name: "Model" })).toContainText("Snapmaker U1");
   await page.getByLabel("Printer name").fill("U1");
   await page.getByLabel("Address").fill("127.0.0.1:9090");
   await page.getByLabel("API key").fill("sandbox-token");
@@ -50,7 +50,7 @@ test("a person edits a printer and then removes it", async ({ page }) => {
   await page.getByRole("button", { name: "Edit printer" }).click();
   await expect(page.getByRole("heading", { name: "Edit printer" })).toBeVisible();
   await expect(page.getByLabel("API key")).toHaveAttribute("placeholder", "A key is saved");
-  await page.getByRole("combobox", { name: "Printer model" }).click();
+  await page.getByRole("combobox", { name: "Model" }).click();
   await page.getByRole("option", { name: /Other Moonraker printer/ }).click();
   await page.getByLabel("Printer name").fill("Spare");
   await page.getByRole("button", { name: "Save changes" }).click();

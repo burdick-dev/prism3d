@@ -98,6 +98,7 @@ pub fn router(state: AppState) -> Router {
             get(sign_in_policy).post(change_sign_in_policy),
         )
         .route("/api/printers", get(printers).post(connect_printer))
+        .route("/api/printer-models", get(printer_models))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_session,
@@ -342,6 +343,18 @@ async fn connect_printer(
     if form.name.trim().is_empty() {
         return failure;
     }
+    let model = match form
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        None => crate::models::resolve(None),
+        Some(id) => match crate::models::find(id) {
+            Some(model) => model,
+            None => return failure,
+        },
+    };
     let token = form
         .token
         .as_deref()
@@ -362,7 +375,8 @@ async fn connect_printer(
         }
         Err(moonraker::ProbeError::Unreachable) => return failure,
     }
-    let Ok(id) = printers::insert(&state.pool, form.name.trim(), &address, token).await else {
+    let Ok(id) = printers::insert(&state.pool, form.name.trim(), &address, token, model.id).await
+    else {
         return if json {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         } else {
@@ -465,6 +479,11 @@ struct ConnectForm {
     name: String,
     address: String,
     token: Option<String>,
+    model: Option<String>,
+}
+
+async fn printer_models() -> Json<&'static [crate::models::Model]> {
+    Json(crate::models::MODELS)
 }
 
 #[derive(Serialize)]
@@ -478,6 +497,11 @@ struct PrinterView {
     job_progress: Option<f64>,
     nozzle_temp: Option<f64>,
     bed_temp: Option<f64>,
+    model: &'static crate::models::Model,
+    toolheads: Vec<crate::moonraker::Toolhead>,
+    chamber_temp: Option<f64>,
+    print_duration: Option<f64>,
+    slots: Option<Vec<crate::moonraker::Slot>>,
 }
 
 impl From<crate::printers::Printer> for PrinterView {
@@ -492,6 +516,11 @@ impl From<crate::printers::Printer> for PrinterView {
             job_progress: printer.job_progress,
             nozzle_temp: printer.nozzle_temp,
             bed_temp: printer.bed_temp,
+            model: crate::models::resolve(printer.model.as_deref()),
+            toolheads: printer.toolheads.map(|json| json.0).unwrap_or_default(),
+            chamber_temp: printer.chamber_temp,
+            print_duration: printer.print_duration,
+            slots: printer.slots.map(|json| json.0),
         }
     }
 }

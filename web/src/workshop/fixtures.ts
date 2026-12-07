@@ -1,0 +1,29 @@
+import type { Printer, PrinterModel } from "./printers";
+
+export const u1Model: PrinterModel = {
+  id: "snapmaker-u1",
+  name: "Snapmaker U1",
+  description: "Enclosed four-toolhead",
+  protocol: "moonraker",
+  drawing: "toolchanger",
+};
+
+export function printer(overrides: Partial<Printer> = {}): Printer {
+  return {
+    id: "1",
+    name: "U1",
+    address: "http://127.0.0.1:7125",
+    status: "connected",
+    job_state: "standby",
+    job_name: "",
+    job_progress: 0,
+    nozzle_temp: null,
+    bed_temp: null,
+    model: u1Model,
+    toolheads: [],
+    chamber_temp: null,
+    print_duration: null,
+    slots: null,
+    ...overrides,
+  };
+}

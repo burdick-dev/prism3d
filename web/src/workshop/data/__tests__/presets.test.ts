@@ -52,4 +52,14 @@ describe("temperature presets", () => {
     expect(presets(printer(), "bed")).toEqual({ values: [55, 75, 90], source: null });
     expect(presets(loaded, "chamber")).toEqual({ values: [35, 45, 60], source: null });
   });
+
+  test("never offer more than the heater allows", () => {
+    const capped = printer({
+      slots: [pla],
+      toolheads: [
+        { label: "T1", temperature: 22, target: 0, active: true, nozzle: { ...nozzle("GFA00"), max_temp: 220 } },
+      ],
+    });
+    expect(presets(capped, "T1").values).toEqual([190, 210]);
+  });
 });

@@ -24,10 +24,24 @@ function source(slot: Slot, low: number, high: number) {
 }
 
 /**
- * Presets for a heater: from the loaded filament's range when it is known, else a fixed set.
- * A nozzle uses its own filament; the bed uses the active toolhead's, else any loaded filament's.
+ * Presets for a heater: from the loaded filament's range when it is known, else a fixed set, and
+ * never above the heater's limit. A nozzle uses its own filament; the bed uses the active
+ * toolhead's, else any loaded filament's.
  */
 export function presets(printer: Printer, heater: string): Presets {
+  const found = unclamped(printer, heater);
+  const ceiling = limit(printer, heater);
+  return { ...found, values: found.values.filter((value) => value <= ceiling) };
+}
+
+/** The highest target the service accepts for a heater, so no preset is offered that it refuses. */
+function limit(printer: Printer, heater: string) {
+  if (heater === "bed") return 120;
+  if (heater === "chamber") return 65;
+  return printer.toolheads.find((toolhead) => toolhead.label === heater)?.nozzle?.max_temp ?? 300;
+}
+
+function unclamped(printer: Printer, heater: string): Presets {
   if (heater === "chamber") return { values: fixed.chamber, source: null };
   if (heater !== "bed") {
     const slot = slotFeeding(printer, heater);

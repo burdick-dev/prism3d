@@ -77,5 +77,7 @@ describe("a temperature refusal", () => {
     expect(temperatureOutcome(422, "out_of_range", "U1")).toEqual({ ok: false, notice: notices.outOfRange });
     expect(temperatureOutcome(204, undefined, "U1")).toEqual({ ok: true });
     expect(temperatureOutcome(503, "unreachable", "U1")).toEqual({ ok: false, notice: notices.noAnswer("U1") });
+    expect(temperatureOutcome(422, "heater", "U1")).toEqual({ ok: false, notice: notices.noHeater("U1") });
+    expect(temperatureOutcome(409, "unsupported", "U1")).toEqual({ ok: false, notice: notices.noHeater("U1") });
   });
 });

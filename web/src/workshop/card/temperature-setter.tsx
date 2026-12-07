@@ -1,5 +1,5 @@
 import "./temperature-setter.css";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Presets } from "../data/presets";
 import type { Outcome } from "../data/requests";
 
@@ -13,13 +13,17 @@ export function TemperatureSetter({
   reading,
   target,
   presets,
+  details,
   onSet,
   onClose,
 }: {
   title: string;
   reading: number;
+  /** The heater's target; `null` or absent when the printer does not report one. */
   target: number | null | undefined;
   presets: Presets;
+  /** The heater's details, for touch screens, where pressing the tile opened this instead. */
+  details?: ReactNode;
   onSet: (target: number) => Promise<Outcome>;
   onClose: () => void;
 }) {
@@ -27,10 +31,26 @@ export function TemperatureSetter({
   const [busy, setBusy] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const field = useId();
+  /** What had focus when the setter opened: the heater's tile, which gets it back. */
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  /** False once the setter is gone, so a late answer cannot close a setter opened since. */
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  /** Closes and returns focus to the tile; an outside press keeps focus where it went instead. */
+  const done = useRef(onClose);
+  done.current = () => {
+    onClose();
+    opener?.focus();
+  };
   useEffect(() => {
     panel.current?.querySelector("button")?.focus();
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") done.current();
     };
     const elsewhere = (event: MouseEvent) => {
       if (event.target instanceof Node && !panel.current?.contains(event.target)) onClose();
@@ -46,8 +66,9 @@ export function TemperatureSetter({
   async function choose(value: number) {
     setBusy(true);
     const outcome = await onSet(value);
+    if (!open.current) return;
     setBusy(false);
-    if (outcome.ok) onClose();
+    if (outcome.ok) done.current();
     else setNotice(outcome.notice);
   }
 
@@ -64,7 +85,7 @@ export function TemperatureSetter({
       <header>
         <h4>{title}</h4>
         <span>
-          {Math.round(reading)}° → {target ? `${Math.round(target)}°` : "off"}
+          {Math.round(reading)}°{target == null ? "" : ` → ${target ? `${Math.round(target)}°` : "off"}`}
         </span>
       </header>
       <div className="choices">
@@ -85,6 +106,12 @@ export function TemperatureSetter({
       </form>
       {presets.source ? <p className="source">{presets.source}</p> : null}
       {notice ? <p role="alert">{notice}</p> : null}
+      {details ? (
+        <details>
+          <summary>Details</summary>
+          {details}
+        </details>
+      ) : null}
     </section>
   );
 }

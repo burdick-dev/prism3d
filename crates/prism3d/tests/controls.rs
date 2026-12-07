@@ -301,3 +301,33 @@ async fn an_idle_printer_takes_nozzle_and_bed_temperatures_within_their_limits()
         ]
     );
 }
+
+#[tokio::test]
+async fn a_print_that_starts_after_the_last_poll_still_stops_a_temperature() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.idle.store(true, Ordering::Relaxed);
+    let address = common::serve_fake(moonraker(printer.clone())).await;
+    // Polls an hour apart, so the saved state stays at the first poll's idle.
+    let options = common::Options {
+        sessions: prism3d::Sessions::new(std::time::Duration::from_secs(3600)),
+        ..common::Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
+    let created: Value = reqwest::Client::new()
+        .post(format!("{}/api/printers", app.url))
+        .json(&json!({"name": "U1", "address": address, "model": "snapmaker-u1"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+    listed_when(&app, |printer| printer["job_state"] == "standby").await;
+    printer.idle.store(false, Ordering::Relaxed);
+    let refused = set_temperature(&app, id, "T1", 210.0).await;
+    assert_eq!(refused.status(), 409);
+    assert_eq!(refused.text().await.unwrap(), r#"{"error":"printing"}"#);
+    assert!(printer.sent().is_empty());
+}

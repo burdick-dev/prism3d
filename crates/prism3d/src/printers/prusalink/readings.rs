@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use crate::printers::status::Details;
 use crate::printers::status::PrinterStatus;
 use crate::printers::status::Readings;
 use crate::printers::status::Toolhead;
@@ -50,6 +51,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             }],
             slots: None,
             light: None,
+            details: Details::default(),
         }),
     }
 }

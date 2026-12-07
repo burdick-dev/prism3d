@@ -1,3 +1,5 @@
+import type { Details } from "./details";
+
 export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
 
 export type PrinterModel = {
@@ -16,10 +18,28 @@ export type Toolhead = {
 };
 
 export type Slot = {
+  /** The slot's number within its unit, from 1. */
   index: number;
   loaded: boolean;
   material: string | null;
   color: string | null;
+  /** The slot's unit, by its place in `details.units`. */
+  unit?: number;
+  /** A spool fed from outside any unit. */
+  external?: boolean;
+  /** How much filament is left, in percent, when the printer knows. */
+  remaining?: number;
+  filament?: Filament;
+};
+
+/** What the printer says about the filament in a slot. */
+export type Filament = {
+  name: string | null;
+  color_name: string | null;
+  id: string | null;
+  nozzle_min: number | null;
+  nozzle_max: number | null;
+  k: number | null;
 };
 
 export type Printer = {
@@ -44,6 +64,7 @@ export type Printer = {
   has_token: boolean;
   /** A Bambu printer's serial number. */
   serial?: string | null;
+  details?: Details;
 };
 
 export type Reach = "offline" | "printing" | "paused" | "finished" | "failed" | "idle";

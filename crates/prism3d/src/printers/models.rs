@@ -15,6 +15,9 @@ pub struct Model {
     /// Which drawing the card uses: `toolchanger`, `single`, `enclosed`, `open-frame`,
     /// or `open-toolchanger`.
     pub drawing: &'static str,
+    /// Whether the printer has a door sensor, so the door it reports means something.
+    #[serde(skip)]
+    pub door_sensor: bool,
 }
 
 pub const OTHER: &str = "other-moonraker";
@@ -26,6 +29,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed four-toolhead",
         protocol: Protocol::Moonraker,
         drawing: "toolchanger",
+        door_sensor: false,
     },
     Model {
         id: "prusa-core-one",
@@ -33,6 +37,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed CoreXY",
         protocol: Protocol::PrusaLink,
         drawing: "enclosed",
+        door_sensor: false,
     },
     Model {
         id: "prusa-core-one-l",
@@ -40,6 +45,7 @@ pub const MODELS: &[Model] = &[
         description: "Large enclosed CoreXY",
         protocol: Protocol::PrusaLink,
         drawing: "enclosed",
+        door_sensor: false,
     },
     Model {
         id: "prusa-mk4s",
@@ -47,6 +53,7 @@ pub const MODELS: &[Model] = &[
         description: "Open frame",
         protocol: Protocol::PrusaLink,
         drawing: "open-frame",
+        door_sensor: false,
     },
     Model {
         id: "prusa-mk4",
@@ -54,6 +61,7 @@ pub const MODELS: &[Model] = &[
         description: "Open frame",
         protocol: Protocol::PrusaLink,
         drawing: "open-frame",
+        door_sensor: false,
     },
     Model {
         id: "prusa-mini-plus",
@@ -61,6 +69,7 @@ pub const MODELS: &[Model] = &[
         description: "Compact open frame",
         protocol: Protocol::PrusaLink,
         drawing: "open-frame",
+        door_sensor: false,
     },
     Model {
         id: "prusa-xl",
@@ -68,6 +77,7 @@ pub const MODELS: &[Model] = &[
         description: "Large-format toolchanger",
         protocol: Protocol::PrusaLink,
         drawing: "open-toolchanger",
+        door_sensor: false,
     },
     Model {
         id: "bambu-x1c",
@@ -75,6 +85,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
+        door_sensor: true,
     },
     Model {
         id: "bambu-x1",
@@ -82,6 +93,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
+        door_sensor: true,
     },
     Model {
         id: "bambu-x1e",
@@ -89,6 +101,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
+        door_sensor: true,
     },
     Model {
         id: "bambu-p1s",
@@ -96,6 +109,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
+        door_sensor: false,
     },
     Model {
         id: "bambu-p1p",
@@ -103,6 +117,7 @@ pub const MODELS: &[Model] = &[
         description: "Open CoreXY",
         protocol: Protocol::Bambu,
         drawing: "open-frame",
+        door_sensor: false,
     },
     Model {
         id: "bambu-p2s",
@@ -110,6 +125,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
+        door_sensor: true,
     },
     Model {
         id: "bambu-a1",
@@ -117,6 +133,7 @@ pub const MODELS: &[Model] = &[
         description: "Open frame",
         protocol: Protocol::Bambu,
         drawing: "open-frame",
+        door_sensor: false,
     },
     Model {
         id: "bambu-a1-mini",
@@ -124,6 +141,7 @@ pub const MODELS: &[Model] = &[
         description: "Compact open frame",
         protocol: Protocol::Bambu,
         drawing: "open-frame",
+        door_sensor: false,
     },
     Model {
         id: "bambu-h2d",
@@ -131,6 +149,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed dual nozzle",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
+        door_sensor: true,
     },
     Model {
         id: "bambu-h2d-pro",
@@ -138,6 +157,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed dual nozzle",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
+        door_sensor: true,
     },
     Model {
         id: "bambu-h2s",
@@ -145,6 +165,7 @@ pub const MODELS: &[Model] = &[
         description: "Large enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
+        door_sensor: true,
     },
     Model {
         id: "bambu-h2c",
@@ -152,6 +173,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed toolchanger",
         protocol: Protocol::Bambu,
         drawing: "toolchanger",
+        door_sensor: true,
     },
     Model {
         id: "bambu-h3c",
@@ -159,6 +181,7 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed toolchanger",
         protocol: Protocol::Bambu,
         drawing: "toolchanger",
+        door_sensor: true,
     },
     Model {
         id: OTHER,
@@ -166,6 +189,7 @@ pub const MODELS: &[Model] = &[
         description: "Moonraker printer",
         protocol: Protocol::Moonraker,
         drawing: "single",
+        door_sensor: false,
     },
 ];
 

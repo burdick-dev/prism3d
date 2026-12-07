@@ -1,6 +1,10 @@
-import type { ReactNode } from "react";
 import { CardControls } from "./card-controls";
+import { CardFans, CardNozzles } from "./card-detail";
+import { CardFacts } from "./card-facts";
+import { CardFilament } from "./card-filament";
 import { CardMenu } from "./card-menu";
+import { CardSection } from "./card-section";
+import { noDetails, plateAndLayer } from "./details";
 import { Machine } from "./machine";
 import {
   type Control,
@@ -12,9 +16,7 @@ import {
   type Reach,
   type Reading,
   reach,
-  type Slot,
   secondsLeft,
-  slotLabel,
   toolheadReadings,
 } from "./printers";
 
@@ -29,6 +31,9 @@ export type CardActions = {
 /** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
 export function PrinterCard({ printer, actions }: { printer: Printer; actions?: CardActions }) {
   const state = reach(printer);
+  const details = printer.details ?? noDetails;
+  const online = state !== "offline";
+  const detail = plateAndLayer(details);
   return (
     <article className={`card ${state}`}>
       <header>
@@ -45,26 +50,21 @@ export function PrinterCard({ printer, actions }: { printer: Printer; actions?: 
         </div>
         {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
       </header>
+      {online ? <CardFacts details={details} /> : null}
       <CardSection title="Job">
         <p className={`state ${state}`}>{reachLabel(state)}</p>
         <p className="job">{jobTitle(printer)}</p>
+        {online && detail ? <p className="job-detail">{detail}</p> : null}
         <Progress printer={printer} />
       </CardSection>
-      {state === "offline" ? null : <Temperatures printer={printer} />}
-      {state === "offline" || !printer.slots ? null : <Loaded slots={printer.slots} />}
+      {online ? <Temperatures printer={printer} /> : null}
+      {online ? <CardNozzles details={details} /> : null}
+      {online ? <CardFans details={details} /> : null}
+      {online && printer.slots ? <CardFilament slots={printer.slots} units={details.units} /> : null}
       {actions ? (
         <CardControls printer={printer} busy={actions.busy} onControl={actions.onControl} onStop={actions.onStop} />
       ) : null}
     </article>
-  );
-}
-
-export function CardSection({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <h3>{title}</h3>
-      {children}
-    </section>
   );
 }
 
@@ -115,25 +115,6 @@ function Tiles({ readings, className }: { readings: Reading[]; className: string
         </p>
       ))}
     </div>
-  );
-}
-
-function Loaded({ slots }: { slots: Slot[] }) {
-  if (slots.length === 0) return null;
-  return (
-    <CardSection title="Loaded">
-      <div className="slots">
-        {slots.map((slot) => (
-          <p key={slot.index} className={slot.loaded ? "loaded" : "empty-slot"}>
-            <span>
-              {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
-              {slot.index}
-            </span>
-            <strong>{slotLabel(slot)}</strong>
-          </p>
-        ))}
-      </div>
-    </CardSection>
   );
 }
 

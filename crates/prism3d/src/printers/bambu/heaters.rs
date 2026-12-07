@@ -1,0 +1,154 @@
+//! A Bambu printer's heaters: the nozzles, bed, and chamber. The H2 and H3 printers report them
+//! under `device`, packed; older printers at the top of `print`.
+
+use serde_json::Value;
+
+use super::device::bits;
+use super::device::number;
+use crate::printers::status::Toolhead;
+
+/// The H2 and H3 printers pack a heater's target and temperature into one number while it heats:
+/// the target times 65536 plus the temperature. At 500 or below it is the temperature alone, and
+/// the heater is off.
+fn packed(value: f64) -> (f64, Option<f64>) {
+    if value <= 500.0 {
+        return (value, None);
+    }
+    // Whole degrees, so the packed value fits in 32 bits.
+    let raw = value as u64;
+    ((raw & 0xFFFF) as f64, Some((raw >> 16) as f64))
+}
+
+pub(super) struct Heaters {
+    pub nozzle: Option<f64>,
+    pub bed: Option<f64>,
+    pub chamber: Option<f64>,
+    pub toolheads: Vec<Toolhead>,
+}
+
+/// The nozzle, bed, and chamber. Newer printers report them under `device`; older ones at the
+/// top of `print`, where the H2 and H3 values cannot be trusted.
+pub(super) fn heaters(print: &Value) -> Heaters {
+    let device = print.get("device").unwrap_or(&Value::Null);
+    let reading = |path: &str, old: &str| {
+        device
+            .pointer(path)
+            .or_else(|| print.get(old))
+            .and_then(number)
+            .map(|value| packed(value).0)
+    };
+    let toolheads = extruders(device).unwrap_or_else(|| {
+        let temperature = print.get("nozzle_temper").and_then(number);
+        vec![Toolhead {
+            label: "T1".to_string(),
+            temperature,
+            target: print.get("nozzle_target_temper").and_then(number),
+            active: false,
+        }]
+    });
+    let nozzle = toolheads
+        .iter()
+        .find(|toolhead| toolhead.active)
+        .or(toolheads.first())
+        .and_then(|toolhead| toolhead.temperature);
+    Heaters {
+        nozzle,
+        bed: reading("/bed/info/temp", "bed_temper"),
+        chamber: reading("/ctc/info/temp", "chamber_temper"),
+        toolheads,
+    }
+}
+
+/// `device.extruder.info`: one entry per extruder. With two, id 0 is the right one and id 1 the
+/// left, and bit 8 of `device.extruder.state` says which is printing.
+fn extruders(device: &Value) -> Option<Vec<Toolhead>> {
+    let list = device.pointer("/extruder/info")?.as_array()?;
+    if list.is_empty() {
+        return None;
+    }
+    let pair = list.len() > 1;
+    let active = device
+        .pointer("/extruder/state")
+        .and_then(bits)
+        .map(|state| (state >> 8) & 1);
+    let mut toolheads: Vec<(u64, Toolhead)> = list
+        .iter()
+        .filter_map(|entry| {
+            let id = entry.get("id").and_then(bits).unwrap_or(0);
+            let (temperature, target) = packed(entry.get("temp").and_then(number)?);
+            let label = match (pair, id) {
+                (false, _) => "T1",
+                (true, 0) => "Right",
+                (true, _) => "Left",
+            };
+            Some((
+                id,
+                Toolhead {
+                    label: label.to_string(),
+                    temperature: Some(temperature),
+                    target,
+                    active: pair && active == Some(id),
+                },
+            ))
+        })
+        .collect();
+    // Left before right, as a person faces the printer.
+    toolheads.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
+    Some(
+        toolheads
+            .into_iter()
+            .map(|(_, toolhead)| toolhead)
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn packed_readings_give_the_temperature_and_the_target() {
+        assert_eq!(packed(22.0), (22.0, None));
+        assert_eq!(packed(f64::from(220 * 65536 + 218)), (218.0, Some(220.0)));
+    }
+
+    #[test]
+    fn an_h2d_reports_both_extruders_and_which_is_printing() {
+        let print = json!({
+            "nozzle_temper": 999.0,
+            "device": {
+                "extruder": {"state": 0x100, "info": [
+                    {"id": 0, "temp": 25},
+                    {"id": 1, "temp": 220 * 65536 + 218}
+                ]},
+                "bed": {"info": {"temp": 60 * 65536 + 58}},
+                "ctc": {"info": {"temp": 31}}
+            }
+        });
+        let heaters = heaters(&print);
+        let labels: Vec<_> = heaters
+            .toolheads
+            .iter()
+            .map(|t| (t.label.as_str(), t.active))
+            .collect();
+        assert_eq!(labels, [("Left", true), ("Right", false)]);
+        assert_eq!(heaters.toolheads[0].target, Some(220.0));
+        assert_eq!(
+            (heaters.nozzle, heaters.bed, heaters.chamber),
+            (Some(218.0), Some(58.0), Some(31.0))
+        );
+    }
+
+    #[test]
+    fn an_x1c_reports_its_one_nozzle_from_the_top_of_the_report() {
+        let print = json!({"nozzle_temper": 219.5, "nozzle_target_temper": 220.0, "bed_temper": 55.0, "chamber_temper": 31.0});
+        let heaters = heaters(&print);
+        assert_eq!(heaters.toolheads.len(), 1);
+        assert_eq!(heaters.toolheads[0].target, Some(220.0));
+        assert_eq!(
+            (heaters.nozzle, heaters.bed, heaters.chamber),
+            (Some(219.5), Some(55.0), Some(31.0))
+        );
+    }
+}

@@ -1,0 +1,67 @@
+/** More of what a printer reports, for the card's detail. A part is empty when it is not reported. */
+export type Details = {
+  layer: number | null;
+  total_layers: number | null;
+  plate: number | null;
+  fans: Fan[];
+  /** Nozzles apart from the heaters, such as a Bambu nozzle rack. */
+  nozzles: Nozzle[];
+  /** Filament units, such as Bambu AMS units. */
+  units: Unit[];
+  door_open: boolean | null;
+  wifi_dbm: number | null;
+  /** Errors, warnings, and notices the printer has raised and not cleared. */
+  notices: number | null;
+};
+
+export type Fan = { label: string; percent: number };
+export type Nozzle = { label: string; diameter: number | null; color: string | null; active: boolean };
+export type Unit = { name: string; humidity: number | null; temperature: number | null };
+
+export const noDetails: Details = {
+  layer: null,
+  total_layers: null,
+  plate: null,
+  fans: [],
+  nozzles: [],
+  units: [],
+  door_open: null,
+  wifi_dbm: null,
+  notices: null,
+};
+
+/** "Plate 10 · layer 212 of 212", or whichever part the printer reports. */
+export function plateAndLayer(details: Details) {
+  const parts: string[] = [];
+  if (details.plate != null) parts.push(`Plate ${details.plate}`);
+  if (details.layer != null && details.total_layers != null) {
+    parts.push(`layer ${details.layer} of ${details.total_layers}`);
+  }
+  const line = parts.join(" · ");
+  return line ? line[0].toUpperCase() + line.slice(1) : null;
+}
+
+export type Fact = { kind: "wifi" | "door" | "notices"; text: string; label: string };
+
+/** The facts row: signal, door, and notices, each only when reported. */
+export function facts(details: Details): Fact[] {
+  const list: Fact[] = [];
+  if (details.wifi_dbm != null) {
+    const text = `${details.wifi_dbm.toString().replace("-", "−")} dBm`;
+    list.push({ kind: "wifi", text, label: `Wi-Fi signal ${text}` });
+  }
+  if (details.door_open != null) {
+    const text = details.door_open ? "Door open" : "Door closed";
+    list.push({ kind: "door", text, label: text });
+  }
+  if (details.notices) {
+    const text = details.notices === 1 ? "1 notice" : `${details.notices} notices`;
+    list.push({ kind: "notices", text, label: `${text} from the printer` });
+  }
+  return list;
+}
+
+/** `0.4`, not `0.40`; nothing when the size is unknown. */
+export function nozzleSize(diameter: number | null) {
+  return diameter == null ? "—" : String(Number(diameter.toFixed(2)));
+}

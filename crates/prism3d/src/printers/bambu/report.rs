@@ -3,10 +3,12 @@
 
 use serde_json::Value;
 
+use super::ams;
+use super::device;
+use super::heaters;
+use crate::printers::status::Details;
 use crate::printers::status::PrinterStatus;
 use crate::printers::status::Readings;
-use crate::printers::status::Slot;
-use crate::printers::status::Toolhead;
 
 /// Merges `update` into `report`. Objects merge key by key; anything else replaces.
 pub fn merge(report: &mut Value, update: Value) {
@@ -67,7 +69,8 @@ pub fn parse(report: &Value) -> PrinterStatus {
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
     };
-    let nozzle = number("nozzle_temper");
+    let heaters = heaters::heaters(print);
+    let (units, slots) = ams::filament(print);
     PrinterStatus {
         state: "connected".to_string(),
         job_state: text("gcode_state").map(|state| job_state(state).to_string()),
@@ -78,17 +81,16 @@ pub fn parse(report: &Value) -> PrinterStatus {
         print_duration: None,
         remaining_seconds: number("mc_remaining_time").map(|minutes| minutes * 60.0),
         readings: Some(Readings {
-            nozzle,
-            bed: number("bed_temper"),
-            chamber: number("chamber_temper"),
-            toolheads: vec![Toolhead {
-                label: "T1".to_string(),
-                temperature: nozzle,
-                target: number("nozzle_target_temper"),
-                active: false,
-            }],
-            slots: slots(print),
+            nozzle: heaters.nozzle,
+            bed: heaters.bed,
+            chamber: heaters.chamber,
+            toolheads: heaters.toolheads,
+            slots,
             light: light(print),
+            details: Details {
+                units,
+                ..device::details(print)
+            },
         }),
     }
 }
@@ -99,37 +101,6 @@ fn light(print: &Value) -> Option<bool> {
         .iter()
         .find(|light| light.get("node").and_then(Value::as_str) == Some("chamber_light"))?;
     Some(chamber.get("mode").and_then(Value::as_str) == Some("on"))
-}
-
-/// Every AMS tray in order, numbered from 1. `None` when the printer reports no AMS.
-fn slots(print: &Value) -> Option<Vec<Slot>> {
-    let units = print.pointer("/ams/ams")?.as_array()?;
-    let trays = units
-        .iter()
-        .filter_map(|unit| unit.get("tray").and_then(Value::as_array))
-        .flatten();
-    Some(
-        trays
-            .enumerate()
-            .map(|(index, tray)| {
-                let material = tray
-                    .get("tray_type")
-                    .and_then(Value::as_str)
-                    .filter(|kind| !kind.is_empty());
-                let color = tray
-                    .get("tray_color")
-                    .and_then(Value::as_str)
-                    .filter(|rgba| material.is_some() && rgba.len() >= 6)
-                    .map(|rgba| format!("#{}", &rgba[..6]));
-                Slot {
-                    index: index + 1,
-                    loaded: material.is_some(),
-                    material: material.map(str::to_string),
-                    color,
-                }
-            })
-            .collect(),
-    )
 }
 
 #[cfg(test)]

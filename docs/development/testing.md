@@ -80,7 +80,7 @@ Do not ask for a Testcontainers harness beyond the shared Postgres one until obj
 
 ### Web component tests
 
-Component tests run in a simulated DOM (happy-dom, preloaded by `web/bunfig.toml`) with Testing Library and user-event. `web/src/test/fake-api.ts` answers `fetch`. Reject a web test when any of these are true:
+Component tests run in a simulated DOM (happy-dom, preloaded by `web/bunfig.toml`) with Testing Library and user-event. `web/src/__tests__/fake-api.ts` answers `fetch`. Reject a web test when any of these are true:
 
 - It finds an element by class name, markup structure, or an HTML substring, instead of by role, label, or visible text.
 - It fakes anything other than the API. The component tree under test is real.

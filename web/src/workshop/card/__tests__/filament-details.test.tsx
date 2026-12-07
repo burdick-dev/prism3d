@@ -1,0 +1,84 @@
+import { describe, expect, test } from "bun:test";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { printer } from "../../__tests__/fixtures";
+import { noDetails } from "../../data/details";
+import type { Slot } from "../../data/printers";
+import { PrinterCard } from "../printer-card";
+
+const cobalt: Slot = {
+  index: 1,
+  loaded: true,
+  material: "PLA",
+  color: "#0056B8",
+  unit: 0,
+  remaining: 94,
+  filament: {
+    name: "PLA Basic",
+    color_name: "Cobalt Blue",
+    id: "GFA00",
+    nozzle_min: 190,
+    nozzle_max: 230,
+    k: 0.02,
+    brand: "Bambu Lab",
+    catalogued: true,
+  },
+};
+
+function card(slots: Slot[]) {
+  render(
+    <PrinterCard
+      printer={printer({
+        slots,
+        details: { ...noDetails, units: [{ name: "AMS 1", humidity: null, temperature: null }] },
+      })}
+    />,
+  );
+}
+
+const details = () => screen.queryByRole("region", { name: "Filament in Slot 1 · AMS 1" });
+
+describe("a slot's filament details", () => {
+  test("open on hover with the colour, brand, what is known, and where it came from", async () => {
+    const user = userEvent.setup();
+    card([cobalt]);
+    expect(details()).toBeNull();
+    await user.hover(screen.getByRole("button", { name: /PLA/ }));
+    const shown = within(details() as HTMLElement);
+    expect(shown.getByRole("heading", { name: "Cobalt Blue" })).toBeTruthy();
+    expect(shown.getByText("Bambu Lab")).toBeTruthy();
+    expect(shown.getByText("190–230°")).toBeTruthy();
+    expect(shown.getByText("0.020")).toBeTruthy();
+    expect(shown.getByRole("link", { name: "Open Filament Database" }).getAttribute("href")).toBe(
+      "https://openfilamentdatabase.org",
+    );
+    await user.unhover(screen.getByRole("button", { name: /PLA/ }));
+    expect(details()).toBeNull();
+  });
+
+  test("open from the keyboard, and close on Escape with focus back on the slot", async () => {
+    const user = userEvent.setup();
+    card([cobalt]);
+    await user.tab();
+    const slot = screen.getByRole("button", { name: /PLA/ });
+    expect(slot.getAttribute("aria-expanded")).toBe("true");
+    expect(details()).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(details()).toBeNull();
+    expect(document.activeElement).toBe(slot);
+    expect(slot.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("leave out the source when the catalogue did not describe the filament", async () => {
+    const user = userEvent.setup();
+    card([{ ...cobalt, filament: { ...(cobalt.filament as NonNullable<Slot["filament"]>), catalogued: false } }]);
+    await user.click(screen.getByRole("button", { name: /PLA/ }));
+    expect(within(details() as HTMLElement).queryByRole("link")).toBeNull();
+  });
+
+  test("an empty slot has nothing to open", () => {
+    card([{ index: 1, loaded: false, material: null, color: null, unit: 0 }]);
+    expect(screen.queryByRole("button", { name: /Empty/ })).toBeNull();
+    expect(screen.getByText("Empty")).toBeTruthy();
+  });
+});

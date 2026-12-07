@@ -11,6 +11,15 @@ RUN bun install --frozen-lockfile
 COPY web/ ./
 RUN bun run build
 
+# Filament details come from the Open Filament Database (MIT). ADD fetches each file again when it
+# changes, so every image carries the data as it was on the day it was built.
+FROM oven/bun:1 AS filaments
+WORKDIR /src
+ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
+ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
+COPY scripts/filaments.ts scripts/
+RUN bun scripts/filaments.ts /out /src/all.json.gz /src/LICENSE
+
 FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
@@ -18,8 +27,10 @@ RUN apt-get update \
 COPY docker/entrypoint.sh /entrypoint.sh
 COPY --from=rust /src/target/release/prism3d /usr/local/bin/prism3d
 COPY --from=web /src/web/dist /app/web/dist
+COPY --from=filaments /out/ /usr/share/prism3d/
 RUN chmod +x /entrypoint.sh
 ENV PRISM3D_WEB_ROOT=/app/web/dist
 ENV PRISM3D_BIND=0.0.0.0:8080
+ENV PRISM3D_FILAMENTS=/usr/share/prism3d/filaments.json
 EXPOSE 8080
 ENTRYPOINT ["/entrypoint.sh"]

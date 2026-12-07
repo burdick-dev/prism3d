@@ -1,0 +1,99 @@
+import "./filament-details.css";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { filamentRows, filamentTitle, slotPlace, textOn } from "../data/filament";
+import type { Slot } from "../data/printers";
+
+const database = "https://openfilamentdatabase.org";
+
+/**
+ * A loaded slot that shows its filament's details when hovered over, focused, or pressed
+ * (Figma frame 19). Pressing only opens them, since a mouse has already opened them by hovering;
+ * Escape, or leaving both the slot and the details, closes them.
+ */
+export function SlotWithDetails({ slot, unit, children }: { slot: Slot; unit?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const wrap = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const inside = (target: EventTarget | null) => target instanceof Node && !!wrap.current?.contains(target);
+  useEffect(() => {
+    if (!open) return;
+    // While open, the details close when the pointer or focus moves elsewhere, or on Escape.
+    const away = (event: Event) => {
+      if (!inside(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("mouseover", away);
+    document.addEventListener("focusin", away);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mouseover", away);
+      document.removeEventListener("focusin", away);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+  return (
+    <div ref={wrap} className="slot-wrap">
+      <button
+        ref={button}
+        type="button"
+        className="slot loaded"
+        aria-expanded={open}
+        aria-controls={id}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={(event) => {
+          if (!inside(event.relatedTarget)) setOpen(false);
+        }}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+      >
+        {children}
+      </button>
+      {open ? <FilamentDetails id={id} slot={slot} unit={unit} /> : null}
+    </div>
+  );
+}
+
+function FilamentDetails({ id, slot, unit }: { id: string; slot: Slot; unit?: string }) {
+  const filament = slot.filament;
+  return (
+    <section id={id} className="filament-details" aria-label={`Filament in ${slotPlace(slot, unit)}`}>
+      <header className={textOn(slot.color)} style={slot.color ? { background: slot.color } : undefined}>
+        <h4>{filamentTitle(slot)}</h4>
+        {filament?.brand ? <span className="brand">{filament.brand}</span> : null}
+        <p>{slotPlace(slot, unit)}</p>
+      </header>
+      <dl>
+        {filamentRows(slot).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+        {slot.remaining != null ? (
+          <div className="left">
+            <dt>Remaining</dt>
+            <dd>{Math.round(slot.remaining)}%</dd>
+            <b aria-hidden="true">
+              <b style={{ width: `${Math.round(slot.remaining)}%` }} />
+            </b>
+          </div>
+        ) : null}
+      </dl>
+      {filament?.catalogued ? (
+        <p className="source">
+          Details from the{" "}
+          <a href={database} target="_blank" rel="noreferrer">
+            Open Filament Database
+          </a>
+          .
+        </p>
+      ) : null}
+      <p className="spool">No spool linked. Spool management comes later.</p>
+    </section>
+  );
+}

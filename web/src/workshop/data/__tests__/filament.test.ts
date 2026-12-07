@@ -1,0 +1,57 @@
+import { describe, expect, test } from "bun:test";
+import { filamentRows, filamentTitle, slotPlace, textOn } from "../filament";
+import type { Slot } from "../printers";
+
+const cobalt: Slot = {
+  index: 1,
+  loaded: true,
+  material: "PLA",
+  color: "#0056B8",
+  unit: 0,
+  remaining: 94,
+  filament: {
+    name: "PLA Basic",
+    color_name: "Cobalt Blue",
+    id: "GFA00",
+    nozzle_min: 190,
+    nozzle_max: 230,
+    k: 0.02,
+    brand: "Bambu Lab",
+    bed_min: 35,
+    bed_max: 45,
+    density: 1.24,
+    catalogued: true,
+  },
+};
+
+describe("filament details", () => {
+  test("list what is known, in order, with units", () => {
+    expect(filamentRows(cobalt)).toEqual([
+      ["Material", "PLA Basic"],
+      ["Colour", "#0056B8"],
+      ["Nozzle", "190–230°"],
+      ["Bed", "35–45°"],
+      ["Density", "1.24 g/cm³"],
+      ["Pressure advance (K)", "0.020"],
+    ]);
+  });
+
+  test("leave out what a slot does not report", () => {
+    const plain: Slot = { index: 2, loaded: true, material: "PETG", color: null };
+    expect(filamentRows(plain)).toEqual([["Material", "PETG"]]);
+    expect(filamentTitle(plain)).toBe("PETG");
+    expect(filamentTitle(cobalt)).toBe("Cobalt Blue");
+  });
+
+  test("put light text on dark colours and dark text on light ones", () => {
+    expect(textOn("#0056B8")).toBe("light");
+    expect(textOn("#F2F2F2")).toBe("dark");
+    expect(textOn(null)).toBe("dark");
+  });
+
+  test("say where the slot is", () => {
+    expect(slotPlace(cobalt, "AMS 1")).toBe("Slot 1 · AMS 1");
+    expect(slotPlace({ ...cobalt, unit: undefined }, undefined)).toBe("Slot 1");
+    expect(slotPlace({ ...cobalt, external: true }, undefined)).toBe("External 1");
+  });
+});

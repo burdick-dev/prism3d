@@ -100,7 +100,7 @@
 }
 
 .temps p,
-.slots p {
+.slots .slot {
   display: grid;
   gap: 0.15rem;
   background: var(--bg);
@@ -150,7 +150,7 @@
   font-weight: 560;
 }
 
-.slots p.empty-slot strong {
+.slots .slot.empty-slot strong {
   color: var(--muted);
   font-weight: 400;
 }

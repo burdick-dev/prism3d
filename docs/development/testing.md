@@ -77,3 +77,16 @@ A review of a change looks at the tests before the prose. Reject the change when
 - The Compose sandbox is treated as the integration database. `cargo test` uses the disposable Postgres from [ADR 0005](../adr/0005-testing-trophy.md).
 
 Do not ask for a Testcontainers harness beyond the shared Postgres one until object storage needs it. Do not treat a green unit test of a pure function as coverage of the database.
+
+### Web component tests
+
+Component tests run in a simulated DOM (happy-dom, preloaded by `web/bunfig.toml`) with Testing Library and user-event. `web/src/test/fake-api.ts` answers `fetch`. Reject a web test when any of these are true:
+
+- It finds an element by class name, markup structure, or an HTML substring, instead of by role, label, or visible text.
+- It fakes anything other than the API. The component tree under test is real.
+- It asserts how something happened, such as how many requests were sent, when it could assert the outcome, such as the card being gone.
+- It waits with a fixed delay instead of waiting for the result.
+- It fakes a browser behaviour the simulated DOM does not have. Native dialog Escape handling and focus trapping belong in Playwright.
+- It was not seen to fail when the behaviour it checks was broken.
+
+Pure decision logic, such as request outcomes and provider drafts, is tested as plain functions without rendering.

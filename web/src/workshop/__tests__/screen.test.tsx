@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { fakeApi } from "../test/fake-api";
+import { fakeApi } from "../../test/fake-api";
+import { notices } from "../data/requests";
+import { WorkshopScreen } from "../screen";
 import { coreOneModel, genericModel as generic, printer, u1Model } from "./fixtures";
-import { notices } from "./requests";
-import { WorkshopScreen } from "./screen";
 
 function workshop(printers = [printer({ name: "U1", has_token: true })]) {
   return fakeApi({

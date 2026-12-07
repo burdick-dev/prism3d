@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import type { Drawing } from "./printers";
+import type { Drawing } from "../data/printers";
 
 /** Our own drawings of a machine. They carry no maker's mark. */
 export function Machine({ drawing, size = 88 }: { drawing: Drawing; size?: number }) {

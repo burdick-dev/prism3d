@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Picker } from "../picker";
-import { Machine } from "./machine";
-import type { PrinterModel } from "./printers";
+import { Picker } from "../../picker";
+import { Machine } from "../card/machine";
+import type { PrinterModel } from "../data/printers";
 
 /** The model, with each option's drawing. The chosen id is posted as `model`. */
 export function ModelPicker({

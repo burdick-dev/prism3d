@@ -1,12 +1,12 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { loginPath } from "../sign-in/flow";
 import { Banner } from "../ui";
-import { AddPrinter } from "./add-printer";
-import { EditPrinter } from "./edit-printer";
-import { type Control, modelsLike, type Printer, type PrinterModel } from "./printers";
-import { RemoveDialog } from "./remove-dialog";
-import { controlOutcome, formJson, notices, type Outcome, removedOutcome, savedOutcome, send } from "./requests";
-import { StopDialog } from "./stop-dialog";
+import { type Control, modelsLike, type Printer, type PrinterModel } from "./data/printers";
+import { controlOutcome, formJson, notices, type Outcome, removedOutcome, savedOutcome, send } from "./data/requests";
+import { RemoveDialog } from "./dialogs/remove-dialog";
+import { StopDialog } from "./dialogs/stop-dialog";
+import { AddPrinter } from "./forms/add-printer";
+import { EditPrinter } from "./forms/edit-printer";
 import { Workshop } from "./workshop";
 
 type View = { kind: "workshop" } | { kind: "add" } | { kind: "edit"; id: string };

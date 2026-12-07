@@ -1,4 +1,4 @@
-import type { Printer, PrinterModel } from "./printers";
+import type { Printer, PrinterModel } from "../data/printers";
 
 export const u1Model: PrinterModel = {
   id: "snapmaker-u1",

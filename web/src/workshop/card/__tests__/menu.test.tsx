@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { CardMenu } from "./card-menu";
+import { CardMenu } from "../menu";
 
 function menu() {
   const onEdit = mock(() => {});

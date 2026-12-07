@@ -1,9 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { CardControls } from "./card-controls";
-import { printer } from "./fixtures";
-import type { Printer } from "./printers";
+import { printer } from "../../__tests__/fixtures";
+import type { Printer } from "../../data/printers";
+import { CardControls } from "../controls";
 
 function controls(state: Partial<Printer>, busy = false) {
   const onControl = mock((_: string) => {});

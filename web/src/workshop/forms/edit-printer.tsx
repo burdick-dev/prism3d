@@ -1,9 +1,9 @@
 import { type FormEvent, useState } from "react";
-import "./printer-forms.css";
-import { Banner, Button, Field, PageHeader } from "../ui";
+import "./forms.css";
+import { Banner, Button, Field, PageHeader } from "../../ui";
+import type { Printer, PrinterModel } from "../data/printers";
 import { ModelPicker } from "./model-picker";
 import { savedKey, typeOf } from "./printer-types";
-import type { Printer, PrinterModel } from "./printers";
 
 export function EditPrinter({
   printer,

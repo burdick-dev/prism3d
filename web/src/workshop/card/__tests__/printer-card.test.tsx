@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
-import { coreOneModel, genericModel, printer } from "./fixtures";
-import { PrinterCard } from "./printer-card";
+import { coreOneModel, genericModel, printer } from "../../__tests__/fixtures";
+import { PrinterCard } from "../printer-card";
 
 function actions() {
   return { busy: false, onEdit() {}, onRemove() {}, onControl() {}, onStop() {} };

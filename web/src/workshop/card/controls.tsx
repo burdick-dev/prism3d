@@ -1,6 +1,6 @@
-import { Button } from "../ui";
-import { availableControls, type Control, type Printer } from "./printers";
-import "./card-controls.css";
+import { Button } from "../../ui";
+import { availableControls, type Control, type Printer } from "../data/printers";
+import "./controls.css";
 
 /** The buttons a card shows for its printer's current state. Stop asks first, through `onStop`. */
 export function CardControls({

@@ -1,6 +1,6 @@
-import { CardSection } from "./card-section";
-import type { Unit } from "./details";
-import { type Slot, slotLabel } from "./printers";
+import type { Unit } from "../data/details";
+import { type Slot, slotLabel } from "../data/printers";
+import { CardSection } from "./section";
 
 /**
  * The loaded filament. A printer with units, such as Bambu AMS units, shows each unit with its

@@ -1,5 +1,5 @@
-import "./card-detail.css";
-import { type Details, type Fact, facts } from "./details";
+import "./card.css";
+import { type Details, type Fact, facts } from "../data/details";
 
 const icons: Record<Fact["kind"], string> = {
   wifi: "M2 6.2a8.5 8.5 0 0 1 12 0M4.2 8.6a5.4 5.4 0 0 1 7.6 0M6.4 11a2.3 2.3 0 0 1 3.2 0M8 13v.1",

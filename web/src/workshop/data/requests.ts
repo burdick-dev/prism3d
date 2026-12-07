@@ -1,4 +1,4 @@
-import { loginPath } from "../sign-in/flow";
+import { loginPath } from "../../sign-in/flow";
 
 /** What a refused add, edit, or remove means to a person. Pure, so it is tested without a browser. */
 

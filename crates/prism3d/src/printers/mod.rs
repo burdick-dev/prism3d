@@ -1,6 +1,7 @@
 //! Printers: their connections, what they report, how they are stored, and their API.
 
 mod bambu;
+mod filaments;
 mod http;
 mod models;
 mod moonraker;
@@ -10,6 +11,7 @@ mod session;
 mod status;
 mod store;
 
+pub use filaments::Catalog;
 pub use http::routes;
 pub use models::Model;
 pub use protocol::Control;

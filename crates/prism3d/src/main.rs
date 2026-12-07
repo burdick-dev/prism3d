@@ -35,6 +35,9 @@ struct Config {
     bootstrap: Option<NewProvider>,
 }
 
+/// Where the image puts the filament catalogue it builds; `PRISM3D_FILAMENTS` overrides it.
+const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
+
 fn config() -> Result<Config, String> {
     let database_url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
     let session_key = env::var("PRISM3D_SESSION_KEY")
@@ -88,6 +91,9 @@ async fn run() -> Result<(), String> {
         sessions: prism3d::Sessions::default(),
         workshop_index: std::fs::read_to_string(web_root.join("index.html")).ok(),
         web_root,
+        filaments: Arc::new(prism3d::Catalog::load(std::path::Path::new(
+            &env::var("PRISM3D_FILAMENTS").unwrap_or_else(|_| DEFAULT_FILAMENTS.to_string()),
+        ))),
     };
     prism3d::resume(&state.pool, &state.http, &state.sessions)
         .await

@@ -115,4 +115,11 @@ pub struct Filament {
     pub nozzle_max: Option<f64>,
     /// Pressure advance.
     pub k: Option<f64>,
+    pub brand: Option<String>,
+    pub bed_min: Option<f64>,
+    pub bed_max: Option<f64>,
+    /// Grams per cubic centimetre.
+    pub density: Option<f64>,
+    /// Whether the filament catalogue filled in any of this. The printer's own values win.
+    pub catalogued: bool,
 }

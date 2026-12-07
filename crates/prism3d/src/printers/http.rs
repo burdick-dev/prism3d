@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::Catalog;
 use super::Control;
 use super::ControlError;
 use super::Model;
@@ -44,7 +45,12 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
     let printers = store::list(&state.pool)
         .await
         .map_err(internal("printer list"))?;
-    Ok(Json(printers.into_iter().map(PrinterView::from).collect()))
+    Ok(Json(
+        printers
+            .into_iter()
+            .map(|printer| PrinterView::new(printer, &state.filaments))
+            .collect(),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -279,9 +285,15 @@ fn shown(model: &Model, details: Details) -> Details {
     }
 }
 
-impl From<store::Printer> for PrinterView {
-    fn from(printer: store::Printer) -> Self {
+impl PrinterView {
+    /// The printer as the card shows it, with its slots described from the filament catalogue.
+    fn new(printer: store::Printer, filaments: &Catalog) -> Self {
         let model = models::resolve(printer.model.as_deref());
+        let slots = printer.slots.map(|json| {
+            let mut slots = json.0;
+            slots.iter_mut().for_each(|slot| filaments.describe(slot));
+            slots
+        });
         Self {
             id: printer.id,
             name: printer.name,
@@ -297,7 +309,7 @@ impl From<store::Printer> for PrinterView {
             chamber_temp: printer.chamber_temp,
             print_duration: printer.print_duration,
             remaining_seconds: printer.remaining_seconds,
-            slots: printer.slots.map(|json| json.0),
+            slots,
             light_on: printer.light_on,
             has_token: printer.has_token,
             serial: printer.serial,

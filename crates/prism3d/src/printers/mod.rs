@@ -5,6 +5,7 @@ mod filaments;
 mod http;
 mod models;
 mod moonraker;
+mod nozzle_cache;
 mod protocol;
 mod prusalink;
 mod session;

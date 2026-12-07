@@ -18,13 +18,15 @@ pub struct PrinterStatus {
 }
 
 impl PrinterStatus {
-    /// Puts each nozzle on its heater, in order, where the poll did not describe one itself.
-    pub fn fit_nozzles(&mut self, nozzles: &[NozzleInfo]) {
+    /// Puts each nozzle on the heater with its label, where the poll did not describe one itself.
+    pub fn fit_nozzles(&mut self, nozzles: &[(String, NozzleInfo)]) {
         let Some(readings) = self.readings.as_mut() else {
             return;
         };
-        for (toolhead, nozzle) in readings.toolheads.iter_mut().zip(nozzles) {
-            toolhead.nozzle.get_or_insert_with(|| nozzle.clone());
+        for toolhead in &mut readings.toolheads {
+            if let Some((_, nozzle)) = nozzles.iter().find(|(label, _)| *label == toolhead.label) {
+                toolhead.nozzle.get_or_insert_with(|| nozzle.clone());
+            }
         }
     }
 }

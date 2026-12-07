@@ -1,6 +1,6 @@
 import "./card.css";
 import { noDetails, plateAndLayer } from "../data/details";
-import { tileStatus } from "../data/nozzle";
+import { describes, tileStatus } from "../data/nozzle";
 import {
   type Control,
   enclosureReadings,
@@ -118,7 +118,7 @@ function Tiles({ readings, className }: { readings: Reading[]; className: string
             <strong>{Math.round(reading.value)}°</strong>
           </>
         );
-        if (!reading.nozzle) {
+        if (!describes(reading.nozzle)) {
           return (
             <p key={reading.label} className={reading.active ? "active" : undefined}>
               {content}

@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { printer } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
@@ -40,20 +40,28 @@ const details = () => screen.queryByRole("region", { name: "Filament in Slot 1 �
 
 describe("a slot's filament details", () => {
   test("open on hover with the colour, brand, what is known, and where it came from", async () => {
-    const user = userEvent.setup();
-    card([cobalt]);
-    expect(details()).toBeNull();
-    await user.hover(screen.getByRole("button", { name: /PLA/ }));
-    const shown = within(details() as HTMLElement);
-    expect(shown.getByRole("heading", { name: "Cobalt Blue" })).toBeTruthy();
-    expect(shown.getByText("Bambu Lab")).toBeTruthy();
-    expect(shown.getByText("190–230°")).toBeTruthy();
-    expect(shown.getByText("0.020")).toBeTruthy();
-    expect(shown.getByRole("link", { name: "Open Filament Database" }).getAttribute("href")).toBe(
-      "https://openfilamentdatabase.org",
-    );
-    await user.unhover(screen.getByRole("button", { name: /PLA/ }));
-    await waitFor(() => expect(details()).toBeNull());
+    jest.useFakeTimers();
+    try {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      card([cobalt]);
+      expect(details()).toBeNull();
+      await user.hover(screen.getByRole("button", { name: /PLA/ }));
+      const shown = within(details() as HTMLElement);
+      expect(shown.getByRole("heading", { name: "Cobalt Blue" })).toBeTruthy();
+      expect(shown.getByText("Bambu Lab")).toBeTruthy();
+      expect(shown.getByText("190–230°")).toBeTruthy();
+      expect(shown.getByText("0.020")).toBeTruthy();
+      expect(shown.getByRole("link", { name: "Open Filament Database" }).getAttribute("href")).toBe(
+        "https://openfilamentdatabase.org",
+      );
+      await user.unhover(screen.getByRole("button", { name: /PLA/ }));
+      act(() => jest.advanceTimersByTime(100));
+      expect(details()).toBeTruthy();
+      act(() => jest.advanceTimersByTime(100));
+      expect(details()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("open from the keyboard, and close on Escape with focus back on the slot", async () => {
@@ -85,22 +93,6 @@ describe("a slot's filament details", () => {
     expect(document.activeElement).toBe(slot);
   });
 
-  test("stay open while the pointer crosses from the slot onto them", async () => {
-    jest.useFakeTimers();
-    try {
-      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-      card([cobalt]);
-      await user.hover(screen.getByRole("button", { name: /PLA/ }));
-      const popover = (details() as HTMLElement).parentElement as HTMLElement;
-      await user.hover(popover);
-      await user.hover(within(details() as HTMLElement).getByRole("link"));
-      act(() => jest.advanceTimersByTime(1000));
-      expect(details()).toBeTruthy();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
   test("tell a screen reader what opened", async () => {
     const user = userEvent.setup();
     card([cobalt]);
@@ -119,5 +111,38 @@ describe("a slot's filament details", () => {
     card([{ index: 1, loaded: false, material: null, color: null, unit: 0 }]);
     expect(screen.queryByRole("button", { name: /Empty/ })).toBeNull();
     expect(screen.getByText("Empty")).toBeTruthy();
+  });
+});
+
+describe("a slot's filament details and the pointer", () => {
+  test("close a moment after the pointer moves onto the rest of the card", async () => {
+    jest.useFakeTimers();
+    try {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      card([cobalt]);
+      await user.hover(screen.getByRole("button", { name: /PLA/ }));
+      await user.hover(screen.getByRole("heading", { name: "U1" }));
+      expect(details()).toBeTruthy();
+      act(() => jest.advanceTimersByTime(200));
+      expect(details()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("stay open while the pointer crosses from the slot onto them", async () => {
+    jest.useFakeTimers();
+    try {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      card([cobalt]);
+      await user.hover(screen.getByRole("button", { name: /PLA/ }));
+      const popover = (details() as HTMLElement).parentElement as HTMLElement;
+      await user.hover(popover);
+      await user.hover(within(details() as HTMLElement).getByRole("link"));
+      act(() => jest.advanceTimersByTime(1000));
+      expect(details()).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

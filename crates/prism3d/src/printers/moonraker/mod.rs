@@ -8,8 +8,8 @@ pub use control::control;
 
 use serde::Deserialize;
 
+use super::nozzle_cache::NozzleCache;
 use super::protocol::ProbeError;
-use super::status::NozzleInfo;
 use super::status::PrinterStatus;
 
 /// Accepts a host or an origin. A missing port uses Moonraker's 7125.
@@ -95,7 +95,7 @@ pub async fn probe(
 /// A session's view of one Moonraker printer: its configured nozzles, read once per connection.
 #[derive(Default)]
 pub struct Live {
-    nozzles: Option<Vec<NozzleInfo>>,
+    nozzles: NozzleCache,
 }
 
 impl Live {
@@ -107,13 +107,12 @@ impl Live {
     ) -> Result<PrinterStatus, ()> {
         let Ok(mut status) = status(http, address, token).await else {
             // Klipper may have restarted with a new configuration by the time it answers again.
-            self.nozzles = None;
+            self.nozzles.forget();
             return Err(());
         };
-        if self.nozzles.is_none() {
-            self.nozzles = config::nozzles(http, address, token).await;
-        }
-        status.fit_nozzles(self.nozzles.as_deref().unwrap_or_default());
+        self.nozzles
+            .fit(&mut status, config::nozzles(http, address, token))
+            .await;
         Ok(status)
     }
 }

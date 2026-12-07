@@ -4,14 +4,16 @@
 use serde_json::Value;
 
 use super::request;
+use crate::printers::nozzle_cache::Labelled;
 use crate::printers::status::NozzleInfo;
 
-/// Each extruder's nozzle, in order: `extruder`, `extruder1`, and so on.
+/// Each extruder's nozzle, by the label its heater has: `T1` for `extruder`, `T2` for
+/// `extruder1`, and so on.
 pub(super) async fn nozzles(
     http: &reqwest::Client,
     address: &str,
     token: Option<&str>,
-) -> Option<Vec<NozzleInfo>> {
+) -> Option<Labelled> {
     let url = format!("{address}/printer/objects/query?configfile=settings");
     let response = request(http, &url, token).send().await.ok()?;
     if !response.status().is_success() {
@@ -21,7 +23,7 @@ pub(super) async fn nozzles(
     Some(parse(body.pointer("/result/status/configfile/settings")?))
 }
 
-fn parse(settings: &Value) -> Vec<NozzleInfo> {
+fn parse(settings: &Value) -> Labelled {
     let mut extruders: Vec<(u32, &Value)> = settings
         .as_object()
         .into_iter()
@@ -39,10 +41,13 @@ fn parse(settings: &Value) -> Vec<NozzleInfo> {
     extruders.sort_by_key(|(index, _)| *index);
     extruders
         .into_iter()
-        .map(|(_, section)| NozzleInfo {
-            diameter: section.get("nozzle_diameter").and_then(Value::as_f64),
-            max_temp: section.get("max_temp").and_then(Value::as_f64),
-            ..NozzleInfo::default()
+        .map(|(index, section)| {
+            let nozzle = NozzleInfo {
+                diameter: section.get("nozzle_diameter").and_then(Value::as_f64),
+                max_temp: section.get("max_temp").and_then(Value::as_f64),
+                ..NozzleInfo::default()
+            };
+            (format!("T{}", index + 1), nozzle)
         })
         .collect()
 }
@@ -60,7 +65,16 @@ mod tests {
             "heater_bed": {"max_temp": 120.0}
         });
         let nozzles = parse(&settings);
-        let sizes: Vec<_> = nozzles.iter().map(|n| (n.diameter, n.max_temp)).collect();
-        assert_eq!(sizes, [(Some(0.4), Some(300.0)), (Some(0.6), Some(300.0))]);
+        let sizes: Vec<_> = nozzles
+            .iter()
+            .map(|(label, n)| (label.as_str(), n.diameter, n.max_temp))
+            .collect();
+        assert_eq!(
+            sizes,
+            [
+                ("T1", Some(0.4), Some(300.0)),
+                ("T2", Some(0.6), Some(300.0))
+            ]
+        );
     }
 }

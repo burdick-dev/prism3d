@@ -20,7 +20,6 @@ use super::Control;
 use super::ControlError;
 use super::Model;
 use super::ProbeError;
-use super::Protocol;
 use super::SendError;
 use super::models;
 use super::protocol::Target;
@@ -51,8 +50,6 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
 struct ConnectBody {
     name: String,
     address: String,
-    /// PrusaLink's Digest username. Left out, it is `maker`, as on the printer.
-    username: Option<String>,
     /// Moonraker's API key, or PrusaLink's password.
     token: Option<String>,
     model: Option<String>,
@@ -71,7 +68,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         .map_err(|_| ApiError::Refused("address"))?;
     let target = Target {
         address: &address,
-        username: username_for(model.protocol, body.username.as_deref()),
+        username: None,
         secret: entered(body.token.as_deref()),
     };
     model
@@ -101,8 +98,6 @@ struct EditBody {
     name: String,
     model: String,
     address: String,
-    /// PrusaLink's Digest username. Left out, the saved one is kept.
-    username: Option<String>,
     /// A new key. Empty keeps the saved one.
     token: Option<String>,
     /// Forgets the saved key, unless a new one was entered.
@@ -133,17 +128,13 @@ async fn edit(
         (None, true) => None,
         (None, false) => existing.token.clone(),
     };
-    let username = match entered(body.username.as_deref()) {
-        Some(username) => Some(username.to_string()),
-        None => existing.username.clone(),
-    };
+    let username = existing.username.clone();
     let target = Target {
         address: &address,
         username: username.as_deref(),
         secret: token.as_deref(),
     };
-    let reconnect =
-        address != existing.address || token != existing.token || username != existing.username;
+    let reconnect = address != existing.address || token != existing.token;
     if reconnect {
         existing
             .protocol
@@ -219,14 +210,6 @@ async fn send_control(
 
 async fn printer_models() -> Json<&'static [Model]> {
     Json(models::MODELS)
-}
-
-/// PrusaLink signs in as `maker` unless told otherwise. Moonraker has no username.
-fn username_for(protocol: Protocol, sent: Option<&str>) -> Option<&str> {
-    match protocol {
-        Protocol::Moonraker => None,
-        Protocol::PrusaLink => Some(entered(sent).unwrap_or("maker")),
-    }
 }
 
 /// A trimmed value, or `None` when it was left empty.

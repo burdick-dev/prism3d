@@ -39,6 +39,7 @@ export function printer(overrides: Partial<Printer> = {}): Printer {
     toolheads: [],
     chamber_temp: null,
     print_duration: null,
+    remaining_seconds: null,
     slots: null,
     light_on: null,
     has_token: false,

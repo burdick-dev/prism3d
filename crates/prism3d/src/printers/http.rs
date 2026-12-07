@@ -50,8 +50,10 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
 struct ConnectBody {
     name: String,
     address: String,
-    /// Moonraker's API key, or PrusaLink's password.
+    /// The printer's API key, or a Bambu printer's LAN access code.
     token: Option<String>,
+    /// A Bambu printer's serial number.
+    serial: Option<String>,
     model: Option<String>,
 }
 
@@ -70,6 +72,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         address: &address,
         username: None,
         secret: entered(body.token.as_deref()),
+        serial: entered(body.serial.as_deref()),
     };
     model
         .protocol
@@ -88,6 +91,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
             address: address.clone(),
             username: target.username.map(str::to_string),
             token: target.secret.map(str::to_string),
+            serial: target.serial.map(str::to_string),
         },
     );
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response())
@@ -98,6 +102,8 @@ struct EditBody {
     name: String,
     model: String,
     address: String,
+    /// A Bambu printer's serial number. Left out, the saved one is kept.
+    serial: Option<String>,
     /// A new key. Empty keeps the saved one.
     token: Option<String>,
     /// Forgets the saved key, unless a new one was entered.
@@ -129,12 +135,18 @@ async fn edit(
         (None, false) => existing.token.clone(),
     };
     let username = existing.username.clone();
+    let serial = match entered(body.serial.as_deref()) {
+        Some(serial) => Some(serial.to_string()),
+        None => existing.serial.clone(),
+    };
     let target = Target {
         address: &address,
         username: username.as_deref(),
         secret: token.as_deref(),
+        serial: serial.as_deref(),
     };
-    let reconnect = address != existing.address || token != existing.token;
+    let reconnect =
+        address != existing.address || token != existing.token || serial != existing.serial;
     if reconnect {
         existing
             .protocol
@@ -160,6 +172,7 @@ async fn edit(
                 address,
                 username,
                 token,
+                serial,
             },
         );
     }
@@ -226,6 +239,9 @@ fn refused(error: ProbeError) -> ApiError {
         ProbeError::NeedsToken => "token",
         ProbeError::BadToken => "token_refused",
         ProbeError::Unreachable => "unreachable",
+        ProbeError::NeedsSerial => "serial",
+        ProbeError::DeveloperModeOff => "developer_mode",
+        ProbeError::Silent => "silent",
     })
 }
 
@@ -244,6 +260,7 @@ struct PrinterView {
     toolheads: Vec<Toolhead>,
     chamber_temp: Option<f64>,
     print_duration: Option<f64>,
+    remaining_seconds: Option<f64>,
     slots: Option<Vec<Slot>>,
     light_on: Option<bool>,
     has_token: bool,
@@ -265,6 +282,7 @@ impl From<store::Printer> for PrinterView {
             toolheads: printer.toolheads.map(|json| json.0).unwrap_or_default(),
             chamber_temp: printer.chamber_temp,
             print_duration: printer.print_duration,
+            remaining_seconds: printer.remaining_seconds,
             slots: printer.slots.map(|json| json.0),
             light_on: printer.light_on,
             has_token: printer.has_token,

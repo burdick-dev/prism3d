@@ -1,7 +1,3 @@
-// These are long end-to-end scenarios. They are split by behavior once the tests share one
-// harness; until then this file is exempt from the function length limit.
-#![allow(clippy::too_many_lines)]
-
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -12,62 +8,15 @@ use axum::http::HeaderMap;
 use axum::http::Uri;
 use axum::response::IntoResponse;
 use axum::routing::get;
-use prism3d::AppState;
+use common::App;
+use common::Database;
 use prism3d::Sessions;
+use serde_json::Value;
+use serde_json::json;
 use sqlx::PgPool;
-use testcontainers::ContainerAsync;
-use testcontainers::GenericImage;
-use testcontainers::ImageExt;
-use testcontainers::core::IntoContainerPort;
-use testcontainers::core::WaitFor;
-use testcontainers::runners::AsyncRunner;
 use uuid::Uuid;
 
-struct Database {
-    _container: ContainerAsync<GenericImage>,
-    pool: PgPool,
-}
-
-async fn database() -> Database {
-    let container = GenericImage::new("postgres", "17-alpine")
-        .with_exposed_port(5432.tcp())
-        .with_wait_for(WaitFor::message_on_stderr(
-            "database system is ready to accept connections",
-        ))
-        .with_env_var("POSTGRES_USER", "postgres")
-        .with_env_var("POSTGRES_PASSWORD", "postgres")
-        .with_env_var("POSTGRES_DB", "postgres")
-        .start()
-        .await
-        .expect("start disposable postgres");
-    let port = container
-        .get_host_port_ipv4(5432)
-        .await
-        .expect("postgres port");
-    let url = format!("postgres://postgres:postgres@127.0.0.1:{port}/postgres");
-    let mut last_error = None;
-    let pool = {
-        let mut connected = None;
-        for _ in 0..20 {
-            match PgPool::connect(&url).await {
-                Ok(pool) => {
-                    connected = Some(pool);
-                    break;
-                }
-                Err(error) => {
-                    last_error = Some(error);
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                }
-            }
-        }
-        connected.unwrap_or_else(|| panic!("postgres did not accept connections: {last_error:?}"))
-    };
-    prism3d::migrate(&pool).await.expect("migrate");
-    Database {
-        _container: container,
-        pool,
-    }
-}
+mod common;
 
 #[derive(Clone)]
 struct Moonraker {
@@ -170,35 +119,37 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
         .with_state(state)
 }
 
-#[tokio::test]
-async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
-    let db = database().await;
-    let moonraker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let moonraker_port = moonraker_listener.local_addr().unwrap().port();
-    let heaters = Arc::new(AtomicBool::new(true));
-    let auth = Arc::new(AtomicBool::new(true));
-    let trusted = Arc::new(AtomicBool::new(false));
-    let reported = heaters.clone();
-    let auth_flag = auth.clone();
-    let trusted_flag = trusted.clone();
-    tokio::spawn(async move {
-        axum::serve(
-            moonraker_listener,
-            moonraker_router(Moonraker {
-                ok: true,
-                printing: true,
-                heaters: reported,
-                auth: auth_flag,
-                trusted: trusted_flag,
-            }),
-        )
-        .await
-        .unwrap();
-    });
+/// A running fake Moonraker and the switches that change its answers.
+struct FakeMoonraker {
+    address: String,
+    heaters: Arc<AtomicBool>,
+    auth: Arc<AtomicBool>,
+    trusted: Arc<AtomicBool>,
+}
 
-    let app_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let app_port = app_listener.local_addr().unwrap().port();
-    let public_url = format!("http://127.0.0.1:{app_port}");
+/// A fake Moonraker that requires the key `printer-secret`.
+async fn fake_moonraker(printing: bool) -> FakeMoonraker {
+    let state = Moonraker {
+        ok: true,
+        printing,
+        heaters: Arc::new(AtomicBool::new(true)),
+        auth: Arc::new(AtomicBool::new(true)),
+        trusted: Arc::new(AtomicBool::new(false)),
+    };
+    let (heaters, auth, trusted) = (
+        state.heaters.clone(),
+        state.auth.clone(),
+        state.trusted.clone(),
+    );
+    FakeMoonraker {
+        address: common::serve_fake(moonraker_router(state)).await,
+        heaters,
+        auth,
+        trusted,
+    }
+}
+
+async fn insert_provider(pool: &PgPool) -> Uuid {
     let provider = Uuid::new_v4();
     sqlx::query(
         "insert into identity_providers
@@ -206,164 +157,63 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
          values ($1, 'Test', 'oidc', true, 'http://127.0.0.1', 'query', 'id', 'secret')",
     )
     .bind(provider)
-    .execute(&db.pool)
+    .execute(pool)
     .await
     .unwrap();
+    provider
+}
+
+/// The app with sign-in required, and a session cookie for its one provider.
+async fn signed_in_app(db: &Database) -> (App, String) {
+    let provider = insert_provider(&db.pool).await;
     sqlx::query("update sign_in_policy set required = true")
         .execute(&db.pool)
         .await
         .unwrap();
+    (
+        common::serve(&db.pool).await,
+        common::session_cookie(provider),
+    )
+}
 
-    let state = AppState {
-        pool: db.pool.clone(),
-        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
-        public_url: public_url.clone(),
-        http: reqwest::Client::new(),
-        sessions: Sessions::new(Duration::from_millis(50)),
-        workshop_index: None,
-        web_root: std::path::PathBuf::from("web/dist"),
-    };
-    let key = state.session_key.clone();
-    tokio::spawn(async move {
-        axum::serve(app_listener, prism3d::router(state))
-            .await
-            .unwrap();
-    });
-    let cookie = format!(
-        "prism3d_session={}",
-        prism3d::session_cookie(&key, provider, "user", "Ada")
-    );
-
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap();
-    let unsigned = client
-        .post(format!("{public_url}/api/printers"))
-        .json(&serde_json::json!({ "name": "Snapmaker", "address": "printer.local", "token": "printer-secret" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(unsigned.status(), 401);
-    let unsigned_remove = client
-        .delete(format!("{public_url}/api/printers/{}", Uuid::new_v4()))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(unsigned_remove.status(), 401);
-    let unsigned_edit = client
-        .post(format!("{public_url}/api/printers/{}", Uuid::new_v4()))
-        .json(&serde_json::json!({ "name": "x", "model": "snapmaker-u1", "address": "printer.local" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(unsigned_edit.status(), 401);
-
-    // A form post is a cross-site request a browser sends without asking; it is refused.
-    let form_post = client
-        .post(format!("{public_url}/api/printers"))
-        .header("cookie", &cookie)
-        .form(&[("name", "Snapmaker"), ("address", "127.0.0.1:9")])
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(form_post.status(), 415);
-
-    let json_rejected = client
-        .post(format!("{public_url}/api/printers"))
-        .header("cookie", &cookie)
-        .json(
-            &serde_json::json!({ "name": "Snapmaker", "address": "127.0.0.1:9", "token": "nope" }),
-        )
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(json_rejected.status(), 422);
-    assert_eq!(
-        json_rejected.text().await.unwrap(),
-        "{\"error\":\"unreachable\"}"
-    );
-    let still_empty: i64 =
-        sqlx::query_scalar("select count(*) from printers where address is not null")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(still_empty, 0);
-
-    let needs_key = client
-        .post(format!("{public_url}/api/printers"))
-        .header("cookie", &cookie)
-        .json(&serde_json::json!({ "name": "Snapmaker", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(needs_key.status(), 422);
-    assert_eq!(needs_key.text().await.unwrap(), "{\"error\":\"token\"}");
-    let still_empty: i64 =
-        sqlx::query_scalar("select count(*) from printers where address is not null")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(still_empty, 0);
-
-    let wrong_key = client
-        .post(format!("{public_url}/api/printers"))
-        .header("cookie", &cookie)
-        .json(&serde_json::json!({
-            "name": "Snapmaker",
-            "address": format!("127.0.0.1:{moonraker_port}"),
-            "token": "wrong"
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(wrong_key.status(), 422);
-    assert_eq!(
-        wrong_key.text().await.unwrap(),
-        "{\"error\":\"token_refused\"}"
-    );
-
-    let unknown_model = client
-        .post(format!("{public_url}/api/printers"))
-        .header("cookie", &cookie)
-        .json(&serde_json::json!({ "name": "Snapmaker", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "printer-secret", "model": "not-a-model" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(unknown_model.status(), 422);
-
-    let models: serde_json::Value = client
-        .get(format!("{public_url}/api/printer-models"))
-        .header("cookie", &cookie)
+async fn add_printer(app: &App, cookie: &str, body: &Value) -> reqwest::Response {
+    common::client()
+        .post(format!("{}/api/printers", app.url))
+        .header("cookie", cookie)
+        .json(body)
         .send()
         .await
         .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(models[0]["id"], "snapmaker-u1");
-    assert_eq!(models[0]["drawing"], "toolchanger");
+}
 
-    let saved = client
-        .post(format!("{public_url}/api/printers"))
-        .header("cookie", &cookie)
-        .json(&serde_json::json!({ "name": "Snapmaker", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "printer-secret", "model": "snapmaker-u1" }))
+async fn list_printers(app: &App, cookie: &str) -> String {
+    common::client()
+        .get(format!("{}/api/printers", app.url))
+        .header("cookie", cookie)
         .send()
         .await
-        .unwrap();
-    assert_eq!(saved.status(), 201);
+        .unwrap()
+        .text()
+        .await
+        .unwrap()
+}
 
+async fn printers_with_address(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("select count(*) from printers where address is not null")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+fn snapmaker(address: &str) -> Value {
+    json!({ "name": "Snapmaker", "address": address, "token": "printer-secret", "model": "snapmaker-u1" })
+}
+
+/// Waits until the printer list shows the fake's job, and checks it never shows the key.
+async fn wait_for_job(app: &App, cookie: &str) {
     let mut saw_job = false;
     for _ in 0..20 {
-        let printers = client
-            .get(format!("{public_url}/api/printers"))
-            .header("cookie", &cookie)
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap();
+        let printers = list_printers(app, cookie).await;
         assert!(!printers.contains("printer-secret"));
         if printers.contains("bracket.gcode")
             && printers.contains("Snapmaker")
@@ -375,9 +225,109 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(saw_job);
+}
 
-    let listed: serde_json::Value = client
-        .get(format!("{public_url}/api/printers"))
+#[tokio::test]
+async fn an_unsigned_caller_cannot_add_edit_or_remove_a_printer() {
+    let db = common::database().await;
+    let (app, _cookie) = signed_in_app(&db).await;
+    let client = common::client();
+    let unsigned = client
+        .post(format!("{}/api/printers", app.url))
+        .json(
+            &json!({ "name": "Snapmaker", "address": "printer.local", "token": "printer-secret" }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsigned.status(), 401);
+    let unsigned_remove = client
+        .delete(format!("{}/api/printers/{}", app.url, Uuid::new_v4()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsigned_remove.status(), 401);
+    let unsigned_edit = client
+        .post(format!("{}/api/printers/{}", app.url, Uuid::new_v4()))
+        .json(&json!({ "name": "x", "model": "snapmaker-u1", "address": "printer.local" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsigned_edit.status(), 401);
+}
+
+#[tokio::test]
+async fn a_form_post_is_refused_as_a_cross_site_request() {
+    let db = common::database().await;
+    let (app, cookie) = signed_in_app(&db).await;
+    // A form post is a cross-site request a browser sends without asking; it is refused.
+    let form_post = common::client()
+        .post(format!("{}/api/printers", app.url))
+        .header("cookie", &cookie)
+        .form(&[("name", "Snapmaker"), ("address", "127.0.0.1:9")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(form_post.status(), 415);
+}
+
+#[tokio::test]
+async fn an_unreachable_printer_is_reported_and_not_saved() {
+    let db = common::database().await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let body = json!({ "name": "Snapmaker", "address": "127.0.0.1:9", "token": "nope" });
+    let json_rejected = add_printer(&app, &cookie, &body).await;
+    assert_eq!(json_rejected.status(), 422);
+    assert_eq!(
+        json_rejected.text().await.unwrap(),
+        "{\"error\":\"unreachable\"}"
+    );
+    assert_eq!(printers_with_address(&db.pool).await, 0);
+}
+
+#[tokio::test]
+async fn a_printer_that_requires_a_key_is_not_saved_without_one() {
+    let db = common::database().await;
+    let moonraker = fake_moonraker(true).await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let body = json!({ "name": "Snapmaker", "address": &moonraker.address, "token": "" });
+    let needs_key = add_printer(&app, &cookie, &body).await;
+    assert_eq!(needs_key.status(), 422);
+    assert_eq!(needs_key.text().await.unwrap(), "{\"error\":\"token\"}");
+    assert_eq!(printers_with_address(&db.pool).await, 0);
+}
+
+#[tokio::test]
+async fn a_rejected_api_key_is_reported_as_refused() {
+    let db = common::database().await;
+    let moonraker = fake_moonraker(true).await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let body = json!({ "name": "Snapmaker", "address": &moonraker.address, "token": "wrong" });
+    let wrong_key = add_printer(&app, &cookie, &body).await;
+    assert_eq!(wrong_key.status(), 422);
+    assert_eq!(
+        wrong_key.text().await.unwrap(),
+        "{\"error\":\"token_refused\"}"
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_printer_model_is_refused() {
+    let db = common::database().await;
+    let moonraker = fake_moonraker(true).await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let mut body = snapmaker(&moonraker.address);
+    body["model"] = "not-a-model".into();
+    let unknown_model = add_printer(&app, &cookie, &body).await;
+    assert_eq!(unknown_model.status(), 422);
+}
+
+#[tokio::test]
+async fn the_printer_models_start_with_the_snapmaker_u1() {
+    let db = common::database().await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let models: Value = common::client()
+        .get(format!("{}/api/printer-models", app.url))
         .header("cookie", &cookie)
         .send()
         .await
@@ -385,6 +335,29 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         .json()
         .await
         .unwrap();
+    assert_eq!(models[0]["id"], "snapmaker-u1");
+    assert_eq!(models[0]["drawing"], "toolchanger");
+}
+
+#[tokio::test]
+async fn a_saved_printer_reports_its_job_without_showing_its_key() {
+    let db = common::database().await;
+    let moonraker = fake_moonraker(true).await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let saved = add_printer(&app, &cookie, &snapmaker(&moonraker.address)).await;
+    assert_eq!(saved.status(), 201);
+    wait_for_job(&app, &cookie).await;
+}
+
+#[tokio::test]
+async fn a_saved_snapmaker_lists_its_toolheads_chamber_and_slots() {
+    let db = common::database().await;
+    let moonraker = fake_moonraker(true).await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let saved = add_printer(&app, &cookie, &snapmaker(&moonraker.address)).await;
+    assert_eq!(saved.status(), 201);
+    wait_for_job(&app, &cookie).await;
+    let listed: Value = serde_json::from_str(&list_printers(&app, &cookie).await).unwrap();
     let u1 = listed
         .as_array()
         .unwrap()
@@ -399,15 +372,16 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     assert_eq!(u1["print_duration"], 1200.0);
     assert_eq!(u1["slots"][0]["material"], "PLA");
     assert_eq!(u1["slots"][2]["loaded"], false);
+}
 
-    auth.store(false, Ordering::Relaxed);
-    let open = client
-        .post(format!("{public_url}/api/printers"))
-        .header("cookie", &cookie)
-        .json(&serde_json::json!({ "name": "Open", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "" }))
-        .send()
-        .await
-        .unwrap();
+#[tokio::test]
+async fn a_printer_without_authorization_is_saved_keyless_as_a_generic_moonraker() {
+    let db = common::database().await;
+    let moonraker = fake_moonraker(true).await;
+    let (app, cookie) = signed_in_app(&db).await;
+    moonraker.auth.store(false, Ordering::Relaxed);
+    let body = json!({ "name": "Open", "address": &moonraker.address, "token": "" });
+    let open = add_printer(&app, &cookie, &body).await;
     assert_eq!(open.status(), 201);
     let stored: Option<String> =
         sqlx::query_scalar("select access_token from printers where name = 'Open'")
@@ -421,16 +395,17 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
             .await
             .unwrap();
     assert_eq!(generic.as_deref(), Some("other-moonraker"));
+}
 
-    auth.store(true, Ordering::Relaxed);
-    trusted.store(true, Ordering::Relaxed);
-    let trusted_printer = client
-        .post(format!("{public_url}/api/printers"))
-        .header("cookie", &cookie)
-        .json(&serde_json::json!({ "name": "Trusted", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "" }))
-        .send()
-        .await
-        .unwrap();
+#[tokio::test]
+async fn a_printer_that_trusts_this_client_is_saved_without_a_key() {
+    let db = common::database().await;
+    let moonraker = fake_moonraker(true).await;
+    let (app, cookie) = signed_in_app(&db).await;
+    moonraker.auth.store(true, Ordering::Relaxed);
+    moonraker.trusted.store(true, Ordering::Relaxed);
+    let body = json!({ "name": "Trusted", "address": &moonraker.address, "token": "" });
+    let trusted_printer = add_printer(&app, &cookie, &body).await;
     assert_eq!(trusted_printer.status(), 201);
     let stored: Option<String> =
         sqlx::query_scalar("select access_token from printers where name = 'Trusted'")
@@ -438,18 +413,19 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
             .await
             .unwrap();
     assert_eq!(stored, None);
+}
 
-    heaters.store(false, Ordering::Relaxed);
+#[tokio::test]
+async fn a_printer_keeps_its_last_readings_when_its_heaters_stop_answering() {
+    let db = common::database().await;
+    let moonraker = fake_moonraker(true).await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let saved = add_printer(&app, &cookie, &snapmaker(&moonraker.address)).await;
+    assert_eq!(saved.status(), 201);
+    wait_for_job(&app, &cookie).await;
+    moonraker.heaters.store(false, Ordering::Relaxed);
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let kept = client
-        .get(format!("{public_url}/api/printers"))
-        .header("cookie", &cookie)
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let kept = list_printers(&app, &cookie).await;
     assert!(kept.contains("210"));
     assert!(kept.contains("60"));
     assert!(kept.contains("\"chamber_temp\":35.0"));
@@ -458,53 +434,75 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
 
 #[tokio::test]
 async fn a_failed_printer_query_is_not_an_empty_workshop() {
-    let db = database().await;
-    let app_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let app_port = app_listener.local_addr().unwrap().port();
-    let public_url = format!("http://127.0.0.1:{app_port}");
-    let provider = Uuid::new_v4();
-    sqlx::query(
-        "insert into identity_providers
-         (id, name, protocol, enabled, issuer_url, response_mode, client_id, client_secret)
-         values ($1, 'Test', 'oidc', true, 'http://127.0.0.1', 'query', 'id', 'secret')",
-    )
-    .bind(provider)
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    let db = common::database().await;
+    let provider = insert_provider(&db.pool).await;
     sqlx::query("alter table printers drop column address")
         .execute(&db.pool)
         .await
         .unwrap();
-
-    let state = AppState {
-        pool: db.pool.clone(),
-        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
-        public_url: public_url.clone(),
-        http: reqwest::Client::new(),
-        sessions: Sessions::default(),
-        workshop_index: None,
-        web_root: std::path::PathBuf::from("web/dist"),
-    };
-    let key = state.session_key.clone();
-    tokio::spawn(async move {
-        axum::serve(app_listener, prism3d::router(state))
-            .await
-            .unwrap();
-    });
-    let cookie = format!(
-        "prism3d_session={}",
-        prism3d::session_cookie(&key, provider, "user", "Ada")
-    );
-    let page = reqwest::Client::new()
-        .get(format!("{public_url}/api/printers"))
-        .header("cookie", cookie)
+    let app = common::serve_with(
+        &db.pool,
+        common::Options {
+            sessions: Sessions::default(),
+            ..Default::default()
+        },
+    )
+    .await;
+    let page = common::client()
+        .get(format!("{}/api/printers", app.url))
+        .header("cookie", common::session_cookie(provider))
         .send()
         .await
         .unwrap();
     assert_eq!(page.status(), 500);
     let body = page.text().await.unwrap();
     assert!(!body.contains("No printers connected"));
+}
+
+/// The app with one saved Snapmaker U1, behind a fake Moonraker that requires its key.
+struct Saved {
+    app: App,
+    moonraker: String,
+    id: Uuid,
+}
+
+async fn saved_printer(db: &Database) -> Saved {
+    let moonraker = fake_moonraker(false).await.address;
+    let app = common::serve(&db.pool).await;
+    let mut body = snapmaker(&moonraker);
+    body["name"] = "U1".into();
+    let created: Value = common::client()
+        .post(format!("{}/api/printers", app.url))
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap().parse().unwrap();
+    Saved { app, moonraker, id }
+}
+
+fn edit_body(name: &str, address: &str) -> Value {
+    json!({ "name": name, "model": "snapmaker-u1", "address": address })
+}
+
+async fn edit(app: &App, id: Uuid, body: &Value) -> reqwest::Response {
+    common::client()
+        .post(format!("{}/api/printers/{id}", app.url))
+        .json(body)
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn remove(app: &App, id: Uuid) -> reqwest::Response {
+    common::client()
+        .delete(format!("{}/api/printers/{id}", app.url))
+        .send()
+        .await
+        .unwrap()
 }
 
 async fn token_of(pool: &PgPool, id: Uuid) -> Option<String> {
@@ -516,67 +514,11 @@ async fn token_of(pool: &PgPool, id: Uuid) -> Option<String> {
 }
 
 #[tokio::test]
-async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed() {
-    let db = database().await;
-    let moonraker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let moonraker = format!(
-        "127.0.0.1:{}",
-        moonraker_listener.local_addr().unwrap().port()
-    );
-    tokio::spawn(async move {
-        axum::serve(
-            moonraker_listener,
-            moonraker_router(Moonraker {
-                ok: true,
-                printing: false,
-                heaters: Arc::new(AtomicBool::new(true)),
-                auth: Arc::new(AtomicBool::new(true)),
-                trusted: Arc::new(AtomicBool::new(false)),
-            }),
-        )
-        .await
-        .unwrap();
-    });
-    let app_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let app = format!(
-        "http://127.0.0.1:{}",
-        app_listener.local_addr().unwrap().port()
-    );
-    let sessions = Sessions::new(Duration::from_millis(50));
-    let state = AppState {
-        pool: db.pool.clone(),
-        session_key: Arc::new(b"0123456789abcdef0123456789abcdef".to_vec()),
-        public_url: app.clone(),
-        http: reqwest::Client::new(),
-        sessions: sessions.clone(),
-        workshop_index: None,
-        web_root: std::path::PathBuf::from("web/dist"),
-    };
-    tokio::spawn(async move {
-        axum::serve(app_listener, prism3d::router(state))
-            .await
-            .unwrap();
-    });
-    let client = reqwest::Client::new();
-    let created: serde_json::Value = client
-        .post(format!("{app}/api/printers"))
-        .json(&serde_json::json!({ "name": "U1", "address": moonraker.as_str(), "token": "printer-secret", "model": "snapmaker-u1" }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
-    let edit = |body: serde_json::Value| {
-        let client = client.clone();
-        let url = format!("{app}/api/printers/{id}");
-        async move { client.post(url).json(&body).send().await.unwrap() }
-    };
-    let base = |name: &str, address: &str| serde_json::json!({ "name": name, "model": "snapmaker-u1", "address": address });
-
-    let listed = client
-        .get(format!("{app}/api/printers"))
+async fn a_saved_key_is_reported_but_never_listed() {
+    let db = common::database().await;
+    let saved = saved_printer(&db).await;
+    let listed = common::client()
+        .get(format!("{}/api/printers", saved.app.url))
         .send()
         .await
         .unwrap()
@@ -585,11 +527,15 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
         .unwrap();
     assert!(listed.contains("\"has_token\":true"));
     assert!(!listed.contains("printer-secret"));
+}
 
-    // A rename and a new model keep the saved key.
-    let mut renamed = base("Bench", &moonraker);
+#[tokio::test]
+async fn a_rename_and_a_new_model_keep_the_saved_key() {
+    let db = common::database().await;
+    let Saved { app, moonraker, id } = saved_printer(&db).await;
+    let mut renamed = edit_body("Bench", &moonraker);
     renamed["model"] = "other-moonraker".into();
-    assert_eq!(edit(renamed).await.status(), 204);
+    assert_eq!(edit(&app, id, &renamed).await.status(), 204);
     let (name, model): (String, String) =
         sqlx::query_as("select name, model from printers where id = $1")
             .bind(id)
@@ -604,9 +550,13 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
         token_of(&db.pool, id).await.as_deref(),
         Some("printer-secret")
     );
+}
 
-    // A new address is tested, and a refusal changes nothing.
-    let moved = edit(base("Bench", "127.0.0.1:9")).await;
+#[tokio::test]
+async fn a_new_address_is_tested_and_a_refusal_changes_nothing() {
+    let db = common::database().await;
+    let Saved { app, moonraker, id } = saved_printer(&db).await;
+    let moved = edit(&app, id, &edit_body("Bench", "127.0.0.1:9")).await;
     assert_eq!(moved.status(), 422);
     assert_eq!(moved.text().await.unwrap(), "{\"error\":\"unreachable\"}");
     let address: String = sqlx::query_scalar("select address from printers where id = $1")
@@ -615,114 +565,115 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
         .await
         .unwrap();
     assert_eq!(address, format!("http://{moonraker}"));
+}
 
-    // Forgetting the key is tested too: this Moonraker still requires one.
-    let mut forget = base("Bench", &moonraker);
+#[tokio::test]
+async fn forgetting_the_key_is_refused_while_moonraker_requires_one() {
+    let db = common::database().await;
+    let Saved { app, moonraker, id } = saved_printer(&db).await;
+    let mut forget = edit_body("Bench", &moonraker);
     forget["forget_token"] = true.into();
-    let forgot = edit(forget).await;
+    let forgot = edit(&app, id, &forget).await;
     assert_eq!(forgot.status(), 422);
     assert_eq!(forgot.text().await.unwrap(), "{\"error\":\"token\"}");
     assert_eq!(
         token_of(&db.pool, id).await.as_deref(),
         Some("printer-secret")
     );
+}
 
-    // A wrong new key is refused; a right one is kept.
-    let mut wrong = base("Bench", &moonraker);
+#[tokio::test]
+async fn a_wrong_new_key_is_refused_and_a_right_one_is_kept() {
+    let db = common::database().await;
+    let Saved { app, moonraker, id } = saved_printer(&db).await;
+    let mut wrong = edit_body("Bench", &moonraker);
     wrong["token"] = "nope".into();
-    let refused = edit(wrong).await;
+    let refused = edit(&app, id, &wrong).await;
     assert_eq!(refused.status(), 422);
     assert_eq!(
         refused.text().await.unwrap(),
         "{\"error\":\"token_refused\"}"
     );
-    let mut right = base("Bench", &moonraker);
+    let mut right = edit_body("Bench", &moonraker);
     right["token"] = "printer-secret".into();
-    assert_eq!(edit(right).await.status(), 204);
+    assert_eq!(edit(&app, id, &right).await.status(), 204);
+}
 
-    let mut unknown = base("Bench", &moonraker);
+#[tokio::test]
+async fn an_edit_to_an_unknown_model_or_a_missing_printer_is_refused() {
+    let db = common::database().await;
+    let Saved { app, moonraker, id } = saved_printer(&db).await;
+    let mut unknown = edit_body("Bench", &moonraker);
     unknown["model"] = "not-a-model".into();
-    assert_eq!(edit(unknown).await.status(), 422);
-    let missing = client
-        .post(format!("{app}/api/printers/{}", Uuid::new_v4()))
-        .json(&base("Bench", &moonraker))
-        .send()
-        .await
-        .unwrap();
+    assert_eq!(edit(&app, id, &unknown).await.status(), 422);
+    let missing = edit(&app, Uuid::new_v4(), &edit_body("Bench", &moonraker)).await;
     assert_eq!(missing.status(), 404);
+}
 
-    // A printer with job history is kept, still watched, and reported as a conflict.
+#[tokio::test]
+async fn a_printer_with_job_history_is_kept_and_still_watched() {
+    let db = common::database().await;
+    let Saved { app, id, .. } = saved_printer(&db).await;
     sqlx::query("insert into jobs (id, printer_id) values ($1, $2)")
         .bind(Uuid::new_v4())
         .bind(id)
         .execute(&db.pool)
         .await
         .unwrap();
-    let kept = client
-        .delete(format!("{app}/api/printers/{id}"))
-        .send()
-        .await
-        .unwrap();
+    let kept = remove(&app, id).await;
     assert_eq!(kept.status(), 409);
     assert_eq!(kept.text().await.unwrap(), "{\"error\":\"history\"}");
-    assert!(sessions.is_watching(id));
-    sqlx::query("delete from jobs")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    assert!(app.state.sessions.is_watching(id));
+}
 
-    // A delete that fails for another reason also keeps the session.
+#[tokio::test]
+async fn a_delete_that_fails_for_another_reason_keeps_the_session() {
+    let db = common::database().await;
+    let Saved { app, id, .. } = saved_printer(&db).await;
     sqlx::query("alter table printers rename to printers_moved")
         .execute(&db.pool)
         .await
         .unwrap();
-    let failed = client
-        .delete(format!("{app}/api/printers/{id}"))
-        .send()
-        .await
-        .unwrap();
+    let failed = remove(&app, id).await;
     assert_eq!(failed.status(), 500);
-    assert!(sessions.is_watching(id));
+    assert!(app.state.sessions.is_watching(id));
     sqlx::query("alter table printers_moved rename to printers")
         .execute(&db.pool)
         .await
         .unwrap();
+    assert!(app.state.sessions.is_watching(id));
+}
 
-    // Removal stops the session before it answers.
-    assert!(sessions.is_watching(id));
-    let removed = client
-        .delete(format!("{app}/api/printers/{id}"))
-        .send()
-        .await
-        .unwrap();
+#[tokio::test]
+async fn removal_stops_the_session_before_it_answers() {
+    let db = common::database().await;
+    let Saved { app, id, .. } = saved_printer(&db).await;
+    assert!(app.state.sessions.is_watching(id));
+    let removed = remove(&app, id).await;
     assert_eq!(removed.status(), 204);
-    assert!(!sessions.is_watching(id));
+    assert!(!app.state.sessions.is_watching(id));
     let count: i64 = sqlx::query_scalar("select count(*) from printers")
         .fetch_one(&db.pool)
         .await
         .unwrap();
     assert_eq!(count, 0);
-    let again = client
-        .delete(format!("{app}/api/printers/{id}"))
-        .send()
-        .await
-        .unwrap();
+    let again = remove(&app, id).await;
     assert_eq!(again.status(), 404);
+}
 
-    // An edit of a printer that is gone is not saved and starts no session.
-    let gone = client
-        .post(format!("{app}/api/printers/{id}"))
-        .json(&base("Bench", "127.0.0.1:9"))
-        .send()
-        .await
-        .unwrap();
+#[tokio::test]
+async fn an_edit_of_a_removed_printer_is_not_saved_and_starts_no_session() {
+    let db = common::database().await;
+    let Saved { app, id, .. } = saved_printer(&db).await;
+    assert_eq!(remove(&app, id).await.status(), 204);
+    let gone = edit(&app, id, &edit_body("Bench", "127.0.0.1:9")).await;
     assert_eq!(gone.status(), 404);
-    assert!(!sessions.is_watching(id));
+    assert!(!app.state.sessions.is_watching(id));
 }
 
 #[tokio::test]
 async fn a_session_ends_when_its_printer_row_is_gone() {
-    let db = database().await;
+    let db = common::database().await;
     let id = Uuid::new_v4();
     sqlx::query(
         "insert into printers (id, name, protocol, address, status)

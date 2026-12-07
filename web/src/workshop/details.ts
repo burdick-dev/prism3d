@@ -54,11 +54,16 @@ export function facts(details: Details): Fact[] {
     const text = details.door_open ? "Door open" : "Door closed";
     list.push({ kind: "door", text, label: text });
   }
-  if (details.notices) {
-    const text = details.notices === 1 ? "1 notice" : `${details.notices} notices`;
+  if (details.notices != null) {
+    const text = noticeText(details.notices);
     list.push({ kind: "notices", text, label: `${text} from the printer` });
   }
   return list;
+}
+
+function noticeText(count: number) {
+  if (count === 0) return "No notices";
+  return count === 1 ? "1 notice" : `${count} notices`;
 }
 
 /** `0.4`, not `0.40`; nothing when the size is unknown. */

@@ -65,6 +65,11 @@ describe("a printer card's detail", () => {
     ).toEqual(["Wi-Fi signal −56 dBm", "Door closed", "1 notice from the printer"]);
   });
 
+  test("says so when the printer reports no notices, rather than leaving them out", () => {
+    render(<PrinterCard printer={h3c({ details: { ...noDetails, notices: 0 } })} />);
+    expect(screen.getByLabelText("No notices from the printer")).toBeTruthy();
+  });
+
   test("shows the plate and layer under the job", () => {
     render(<PrinterCard printer={h3c()} />);
     expect(screen.getByText("Plate 10 · layer 212 of 212")).toBeTruthy();

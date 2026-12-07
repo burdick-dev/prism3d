@@ -1,0 +1,12 @@
+{
+  "name": "prism3d-tooling",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "biome check .",
+    "fix": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8"
+  }
+}

@@ -221,7 +221,7 @@ async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -
     match redirect {
         Ok(location) => see_other(&location, Some(set_login(&bind, &state.public_url))),
         Err(error) => {
-            eprintln!("sign-in failed: {error:?}");
+            tracing::warn!(?error, "sign-in failed");
             see_other(&login_error("unavailable", &next), None)
         }
     }
@@ -266,15 +266,13 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
     if !provider.enabled {
         return see_other(&login_error("denied", &login.next), None);
     }
-    let identity = flow::exchange(
-        &state.http,
-        &provider,
-        &callback_url(&state.public_url),
-        &code,
-        &login.verifier,
-        &login.nonce,
-    )
-    .await;
+    let redirect_uri = callback_url(&state.public_url);
+    let grant = flow::Grant {
+        redirect_uri: &redirect_uri,
+        code: &code,
+        verifier: &login.verifier,
+    };
+    let identity = flow::exchange(&state.http, &provider, &grant, &login.nonce).await;
     let Ok(identity) = identity else {
         return see_other(&login_error("denied", &login.next), None);
     };
@@ -291,11 +289,7 @@ async fn logout(State(state): State<AppState>) -> Response {
     see_other("/login?stay=1", Some(clear_session(&state.public_url)))
 }
 
-async fn home(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(query): Query<HomeQuery>,
-) -> Response {
+async fn home(State(state): State<AppState>, headers: HeaderMap) -> Response {
     match admitted(&state, &headers).await {
         Ok(true) => {}
         Ok(false) => return see_other("/login?next=/", None),
@@ -306,9 +300,9 @@ async fn home(
     }
     let printers = match printers::list(&state.pool).await {
         Ok(printers) => printers,
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(error) => return internal("printer list", &error),
     };
-    Html(workshop_page(&printers, query.failed.as_deref())).into_response()
+    Html(workshop_page(&printers)).into_response()
 }
 
 fn login_error(kind: &str, next: &str) -> String {
@@ -320,34 +314,29 @@ fn login_error(kind: &str, next: &str) -> String {
     }
 }
 
-async fn printers(State(state): State<AppState>) -> Result<Json<Vec<PrinterView>>, StatusCode> {
-    let printers = printers::list(&state.pool)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(printers.into_iter().map(PrinterView::from).collect()))
+async fn printers(State(state): State<AppState>) -> Response {
+    match printers::list(&state.pool).await {
+        Ok(printers) => Json(
+            printers
+                .into_iter()
+                .map(PrinterView::from)
+                .collect::<Vec<_>>(),
+        )
+        .into_response(),
+        Err(error) => internal("printer list", &error),
+    }
 }
 
-async fn connect_printer(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Form(form): Form<ConnectForm>,
-) -> Response {
-    let json = headers
-        .get(header::ACCEPT)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.contains("application/json"));
-    let failure = if json {
-        StatusCode::UNPROCESSABLE_ENTITY.into_response()
-    } else {
-        see_other("/?failed=1", None)
+/// JSON only. A form post is a "simple" cross-site request a browser sends without asking,
+/// so accepting one would let any page on the network add a printer while sign-in is off.
+async fn connect_printer(State(state): State<AppState>, Json(body): Json<ConnectBody>) -> Response {
+    let Ok(address) = moonraker::normalize_address(&body.address) else {
+        return refused("address");
     };
-    let Ok(address) = moonraker::normalize_address(&form.address) else {
-        return failure;
-    };
-    if form.name.trim().is_empty() {
-        return failure;
+    if body.name.trim().is_empty() {
+        return refused("name");
     }
-    let model = match form
+    let model = match body
         .model
         .as_deref()
         .map(str::trim)
@@ -356,36 +345,21 @@ async fn connect_printer(
         None => crate::models::resolve(None),
         Some(id) => match crate::models::find(id) {
             Some(model) => model,
-            None => return failure,
+            None => return refused("model"),
         },
     };
-    let token = form
+    let token = body
         .token
         .as_deref()
         .map(str::trim)
         .filter(|token| !token.is_empty());
-    match moonraker::probe(&state.http, &address, token).await {
-        Ok(()) => {}
-        Err(moonraker::ProbeError::NeedsToken) => {
-            return if json {
-                (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    Json(serde_json::json!({ "error": "token" })),
-                )
-                    .into_response()
-            } else {
-                see_other("/?failed=token", None)
-            };
-        }
-        Err(moonraker::ProbeError::Unreachable) => return failure,
+    if let Err(error) = moonraker::probe(&state.http, &address, token).await {
+        return refused(probe_error(error));
     }
-    let Ok(id) = printers::insert(&state.pool, form.name.trim(), &address, token, model.id).await
-    else {
-        return if json {
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        } else {
-            see_other("/?failed=1", None)
-        };
+    let id = match printers::insert(&state.pool, body.name.trim(), &address, token, model.id).await
+    {
+        Ok(id) => id,
+        Err(error) => return internal("printer insert", &error),
     };
     state.sessions.watch(
         state.http.clone(),
@@ -394,19 +368,26 @@ async fn connect_printer(
         address,
         token.map(str::to_string),
     );
-    if json {
-        (StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response()
-    } else {
-        see_other("/", None)
+    (StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response()
+}
+
+fn probe_error(error: moonraker::ProbeError) -> &'static str {
+    match error {
+        moonraker::ProbeError::NeedsToken => "token",
+        moonraker::ProbeError::BadToken => "token_refused",
+        moonraker::ProbeError::Unreachable => "unreachable",
     }
 }
 
-fn workshop_page(printers: &[crate::printers::Printer], failed: Option<&str>) -> String {
-    let message = match failed {
-        Some("token") => "<p class=\"error\">Moonraker authorization is on. Enter the API key.</p>",
-        Some(_) => "<p class=\"error\">The printer could not be reached.</p>",
-        None => "",
-    };
+/// A 500 that leaves a trace in the log.
+fn internal(what: &str, error: &dyn std::fmt::Display) -> Response {
+    tracing::error!(%error, "{what} failed");
+    StatusCode::INTERNAL_SERVER_ERROR.into_response()
+}
+
+/// Shown only when the web app has not been built. Adding a printer needs the built app.
+fn workshop_page(printers: &[crate::printers::Printer]) -> String {
+    let message = "<p>Build the web app (<code>bun run build</code> in <code>web/</code>) to add printers.</p>";
     let cards = if printers.is_empty() {
         "<p>No printers connected.</p>".to_string()
     } else {
@@ -460,12 +441,6 @@ fn workshop_page(printers: &[crate::printers::Printer], failed: Option<&str>) ->
 <main>
   <h1>Prism3D</h1>
   {message}
-  <form method="post" action="/api/printers">
-    <input name="name" placeholder="Name" required>
-    <input name="address" placeholder="Moonraker address" required>
-    <input name="token" placeholder="API key, if authorization is on" type="password">
-    <button type="submit">Connect</button>
-  </form>
   {cards}
 </main>
 </body>
@@ -474,12 +449,7 @@ fn workshop_page(printers: &[crate::printers::Printer], failed: Option<&str>) ->
 }
 
 #[derive(Deserialize)]
-struct HomeQuery {
-    failed: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ConnectForm {
+struct ConnectBody {
     name: String,
     address: String,
     token: Option<String>,
@@ -487,14 +457,15 @@ struct ConnectForm {
 }
 
 #[derive(Deserialize)]
-struct EditForm {
+struct EditBody {
     name: String,
     model: String,
     address: String,
     /// A new key. Empty keeps the saved one.
     token: Option<String>,
-    /// Any value forgets the saved key, unless a new one was entered.
-    forget_token: Option<String>,
+    /// Forgets the saved key, unless a new one was entered.
+    #[serde(default)]
+    forget_token: bool,
 }
 
 fn refused(kind: &str) -> Response {
@@ -509,12 +480,12 @@ fn refused(kind: &str) -> Response {
 async fn edit_printer(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    Form(form): Form<EditForm>,
+    Json(form): Json<EditBody>,
 ) -> Response {
     let existing = match printers::connection(&state.pool, id).await {
         Ok(Some(existing)) => existing,
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(error) => return internal("printer lookup", &error),
     };
     let Ok(address) = moonraker::normalize_address(&form.address) else {
         return refused("address");
@@ -530,22 +501,16 @@ async fn edit_printer(
         .as_deref()
         .map(str::trim)
         .filter(|token| !token.is_empty());
-    let forget = form
-        .forget_token
-        .as_deref()
-        .is_some_and(|value| !value.is_empty());
+    let forget = form.forget_token;
     let token = match (entered, forget) {
         (Some(token), _) => Some(token.to_string()),
         (None, true) => None,
         (None, false) => existing.token.clone(),
     };
     let reconnect = address != existing.address || token != existing.token;
-    if reconnect {
-        match moonraker::probe(&state.http, &address, token.as_deref()).await {
-            Ok(()) => {}
-            Err(moonraker::ProbeError::NeedsToken) => return refused("token"),
-            Err(moonraker::ProbeError::Unreachable) => return refused("unreachable"),
-        }
+    if reconnect && let Err(error) = moonraker::probe(&state.http, &address, token.as_deref()).await
+    {
+        return refused(probe_error(error));
     }
     match printers::update(
         &state.pool,
@@ -560,7 +525,7 @@ async fn edit_printer(
         Ok(true) => {}
         // Removed while the printer was being tested.
         Ok(false) => return StatusCode::NOT_FOUND.into_response(),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(error) => return internal("printer update", &error),
     }
     if reconnect {
         state.sessions.stop(id);
@@ -587,7 +552,7 @@ async fn remove_printer(State(state): State<AppState>, Path(id): Path<Uuid>) -> 
             Json(serde_json::json!({ "error": "history" })),
         )
             .into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(error) => internal("printer removal", &error),
     }
 }
 
@@ -695,11 +660,11 @@ async fn change_provider(
     let merged = NewProvider {
         name: body.name.unwrap_or(existing.name),
         protocol: body.protocol.unwrap_or(existing.protocol),
-        issuer_url: body.issuer_url.or(existing.issuer_url),
-        authorize_url: body.authorize_url.or(existing.authorize_url),
-        token_url: body.token_url.or(existing.token_url),
-        user_url: body.user_url.or(existing.user_url),
-        scope: body.scope.or(existing.scope),
+        issuer_url: changed(body.issuer_url, existing.issuer_url),
+        authorize_url: changed(body.authorize_url, existing.authorize_url),
+        token_url: changed(body.token_url, existing.token_url),
+        user_url: changed(body.user_url, existing.user_url),
+        scope: changed(body.scope, existing.scope),
         response_mode: body.response_mode.unwrap_or(existing.response_mode),
         client_id: body.client_id.unwrap_or(existing.client_id),
         client_secret: body.client_secret.unwrap_or(existing.client_secret),
@@ -708,35 +673,42 @@ async fn change_provider(
     if merged.validate().is_err() {
         return StatusCode::BAD_REQUEST;
     }
-    if body.enabled == Some(false) {
-        let required = match super::policy::required(&state.pool).await {
-            Ok(required) => required,
-            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
-        };
-        if !required {
-            return save_changed(&state, id, &merged).await;
-        }
-        let others: Result<i64, sqlx::Error> = sqlx::query_scalar(
-            "select count(*) from identity_providers where enabled and id <> $1",
-        )
-        .bind(id)
-        .fetch_one(&state.pool)
-        .await;
-        match others {
+    let mut tx = match state.pool.begin().await {
+        Ok(tx) => tx,
+        Err(error) => return status_of(internal("provider change", &error)),
+    };
+    let required = match super::policy::lock(&mut tx).await {
+        Ok(required) => required,
+        Err(error) => return status_of(internal("sign-in policy lock", &error)),
+    };
+    if required && !merged.enabled {
+        match super::policy::enabled_providers(&mut tx, Some(id)).await {
             Ok(0) => return StatusCode::CONFLICT,
             Ok(_) => {}
-            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+            Err(error) => return status_of(internal("provider count", &error)),
         }
     }
-    save_changed(&state, id, &merged).await
+    let saved = match save_provider(&mut *tx, id, &merged).await {
+        Ok(true) => StatusCode::NO_CONTENT,
+        Ok(false) => return StatusCode::NOT_FOUND,
+        Err(error) => return status_of(internal("provider save", &error)),
+    };
+    match tx.commit().await {
+        Ok(()) => saved,
+        Err(error) => status_of(internal("provider change", &error)),
+    }
 }
 
-async fn save_changed(state: &AppState, id: Uuid, provider: &NewProvider) -> StatusCode {
-    match save_provider(&state.pool, id, provider).await {
-        Ok(true) => StatusCode::NO_CONTENT,
-        Ok(false) => StatusCode::NOT_FOUND,
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+/// A field sent as `null` clears it; a field left out keeps the saved value.
+fn changed(sent: Option<Option<String>>, saved: Option<String>) -> Option<String> {
+    match sent {
+        Some(value) => value.filter(|value| !value.trim().is_empty()),
+        None => saved,
     }
+}
+
+fn status_of(response: Response) -> StatusCode {
+    response.status()
 }
 
 async fn sign_in_policy(
@@ -762,20 +734,30 @@ async fn change_sign_in_policy(
         Ok(false) => return StatusCode::UNAUTHORIZED,
         Err(status) => return status,
     }
+    let mut tx = match state.pool.begin().await {
+        Ok(tx) => tx,
+        Err(error) => return status_of(internal("sign-in policy change", &error)),
+    };
+    if let Err(error) = super::policy::lock(&mut tx).await {
+        return status_of(internal("sign-in policy lock", &error));
+    }
     if body.required {
-        let enabled: Result<i64, sqlx::Error> =
-            sqlx::query_scalar("select count(*) from identity_providers where enabled")
-                .fetch_one(&state.pool)
-                .await;
-        match enabled {
+        match super::policy::enabled_providers(&mut tx, None).await {
             Ok(0) => return StatusCode::CONFLICT,
             Ok(_) => {}
-            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+            Err(error) => return status_of(internal("provider count", &error)),
         }
     }
-    match super::policy::set_required(&state.pool, body.required).await {
+    if let Err(error) = sqlx::query("update sign_in_policy set required = $1")
+        .bind(body.required)
+        .execute(&mut *tx)
+        .await
+    {
+        return status_of(internal("sign-in policy change", &error));
+    }
+    match tx.commit().await {
         Ok(()) => StatusCode::NO_CONTENT,
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        Err(error) => status_of(internal("sign-in policy change", &error)),
     }
 }
 
@@ -1062,15 +1044,29 @@ struct SignInPolicyChange {
 struct ProviderChange {
     name: Option<String>,
     protocol: Option<String>,
-    issuer_url: Option<String>,
-    authorize_url: Option<String>,
-    token_url: Option<String>,
-    user_url: Option<String>,
-    scope: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    issuer_url: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    authorize_url: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    token_url: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    user_url: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    scope: Option<Option<String>>,
     response_mode: Option<String>,
     client_id: Option<String>,
     enabled: Option<bool>,
     client_secret: Option<String>,
+}
+
+/// Tells a field sent as `null` (`Some(None)`) apart from one left out (`None`).
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Serialize)]

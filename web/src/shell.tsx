@@ -18,7 +18,12 @@ export function Shell({ current, children }: { current: string; children: ReactN
         <nav>
           {destinations.map((item) =>
             item.href ? (
-              <a key={item.label} className={item.label === current ? "current" : undefined} href={item.href}>
+              <a
+                key={item.label}
+                className={item.label === current ? "current" : undefined}
+                aria-current={item.label === current ? "page" : undefined}
+                href={item.href}
+              >
                 {item.label}
               </a>
             ) : (

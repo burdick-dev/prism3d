@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { printer } from "./fixtures";
 import {
   enclosureReadings,
   fleetCounts,
@@ -11,7 +12,6 @@ import {
   toolheadReadings,
   visiblePrinters,
 } from "./printers";
-import { printer } from "./fixtures";
 
 describe("printer reach", () => {
   test("counts a printing machine separately from an idle one and an offline one", () => {

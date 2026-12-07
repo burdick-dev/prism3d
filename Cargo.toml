@@ -6,3 +6,12 @@ members = ["crates/prism3d", "crates/filament"]
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
+
+# Size and complexity limits. The thresholds are in clippy.toml.
+[workspace.lints.clippy]
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+excessive_nesting = "warn"
+too_many_arguments = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"

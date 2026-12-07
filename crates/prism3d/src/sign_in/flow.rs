@@ -78,12 +78,17 @@ pub async fn authorize_redirect(
     Ok(with_query(&authorize, &pairs))
 }
 
+/// What the callback brings back to redeem for tokens.
+pub struct Grant<'a> {
+    pub redirect_uri: &'a str,
+    pub code: &'a str,
+    pub verifier: &'a str,
+}
+
 pub async fn exchange(
     http: &reqwest::Client,
     provider: &Provider,
-    redirect_uri: &str,
-    code: &str,
-    verifier: &str,
+    grant: &Grant<'_>,
     nonce: &str,
 ) -> Result<Identity, SignInError> {
     let identity = match provider.protocol.as_str() {
@@ -92,13 +97,13 @@ pub async fn exchange(
                 .issuer_url
                 .as_deref()
                 .ok_or(SignInError::Discovery)?;
-            exchange_oidc(http, provider, issuer, redirect_uri, code, verifier, nonce).await
+            exchange_oidc(http, provider, issuer, grant, nonce).await
         }
-        "oauth2" => exchange_oauth(http, provider, redirect_uri, code, verifier).await,
+        "oauth2" => exchange_oauth(http, provider, grant).await,
         _ => Err(SignInError::Rejected),
     };
     if let Err(error) = &identity {
-        eprintln!("sign-in failed: {error:?}");
+        tracing::warn!(?error, provider = %provider.name, "sign-in failed");
     }
     identity
 }
@@ -107,9 +112,7 @@ async fn exchange_oidc(
     http: &reqwest::Client,
     provider: &Provider,
     issuer: &str,
-    redirect_uri: &str,
-    code: &str,
-    verifier: &str,
+    grant: &Grant<'_>,
     nonce: &str,
 ) -> Result<Identity, SignInError> {
     let discovery = discovery(http, issuer).await?;
@@ -123,9 +126,7 @@ async fn exchange_oidc(
         http,
         &discovery.token_endpoint,
         provider,
-        redirect_uri,
-        code,
-        verifier,
+        grant,
         use_basic(&discovery.token_endpoint_auth_methods_supported),
     )
     .await?;
@@ -170,9 +171,7 @@ async fn exchange_oidc(
 async fn exchange_oauth(
     http: &reqwest::Client,
     provider: &Provider,
-    redirect_uri: &str,
-    code: &str,
-    verifier: &str,
+    grant: &Grant<'_>,
 ) -> Result<Identity, SignInError> {
     let token_url = provider
         .token_url
@@ -182,16 +181,7 @@ async fn exchange_oauth(
     if !acceptable_url(token_url) || !acceptable_url(user_url) {
         return Err(SignInError::Discovery);
     }
-    let token = token_response(
-        http,
-        token_url,
-        provider,
-        redirect_uri,
-        code,
-        verifier,
-        false,
-    )
-    .await?;
+    let token = token_response(http, token_url, provider, grant, false).await?;
     let access_token = token.access_token.ok_or(SignInError::Token)?;
     let user: UserInfo = http
         .get(user_url)
@@ -222,11 +212,14 @@ async fn token_response(
     http: &reqwest::Client,
     url: &str,
     provider: &Provider,
-    redirect_uri: &str,
-    code: &str,
-    verifier: &str,
+    grant: &Grant<'_>,
     basic: bool,
 ) -> Result<TokenResponse, SignInError> {
+    let Grant {
+        redirect_uri,
+        code,
+        verifier,
+    } = *grant;
     let mut request = http.post(url).header("accept", "application/json");
     if basic {
         request = request.basic_auth(&provider.client_id, Some(&provider.client_secret));

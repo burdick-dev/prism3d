@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { loginPath } from "../../sign-in/flow";
 import { AddProvider } from "./add-provider";
 import { ProviderList } from "./provider-list";
@@ -9,6 +9,9 @@ import {
   lastOne,
   lost,
   needProvider,
+  type Preset,
+  type Provider,
+  type ProviderDraft,
   providerBody,
   rejected,
   saveResult,
@@ -16,9 +19,6 @@ import {
   turnOffLocked,
   unchanged,
   unread,
-  type Preset,
-  type Provider,
-  type ProviderDraft,
 } from "./providers";
 
 const json = { Accept: "application/json", "Content-Type": "application/json" };
@@ -32,8 +32,20 @@ export function IdentityProviders() {
   const [draft, setDraft] = useState<ProviderDraft>(blankDraft);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  async function load() {
+  /** One write at a time; the controls that start one are disabled while it runs. */
+  async function write(work: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await work();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const load = useCallback(async () => {
     const [policyResponse, providersResponse, presetsResponse] = await Promise.all([
       fetch("/api/sign-in-policy", { credentials: "same-origin" }),
       fetch("/api/identity-providers", { credentials: "same-origin" }),
@@ -51,7 +63,7 @@ export function IdentityProviders() {
     setProviders((await providersResponse.json()) as Provider[]);
     setPresets((await presetsResponse.json()) as Preset[]);
     setError(null);
-  }
+  }, []);
 
   useEffect(() => {
     let stop = false;
@@ -61,7 +73,7 @@ export function IdentityProviders() {
     return () => {
       stop = true;
     };
-  }, []);
+  }, [load]);
 
   function choose(preset: Preset | null) {
     setSelected(preset?.name ?? "Custom");
@@ -71,9 +83,8 @@ export function IdentityProviders() {
 
   async function requireSignIn() {
     setNotice(null);
-    const result = await post("/api/sign-in-policy", { required: !required }).then(
-      toggleResult,
-      () => toggleResult(null),
+    const result = await post("/api/sign-in-policy", { required: !required }).then(toggleResult, () =>
+      toggleResult(null),
     );
     if (result.kind === "unauthorized") {
       window.location.assign(loginPath("/settings"));
@@ -114,9 +125,7 @@ export function IdentityProviders() {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNotice(null);
-    const result = await post("/api/identity-providers", providerBody(draft)).then(saveResult, () =>
-      saveResult(null),
-    );
+    const result = await post("/api/identity-providers", providerBody(draft)).then(saveResult, () => saveResult(null));
     if (result.kind === "unauthorized") {
       window.location.assign(loginPath("/settings"));
       return;
@@ -150,8 +159,12 @@ export function IdentityProviders() {
         notice={notice}
         onSelect={choose}
         onChange={(field, value) => setDraft((current) => ({ ...current, [field]: value }))}
+        busy={busy}
         onCancel={discard}
-        onSubmit={save}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void write(() => save(event));
+        }}
       />
     );
   }
@@ -166,8 +179,9 @@ export function IdentityProviders() {
         setNotice(null);
         setAdding(true);
       }}
-      onRequire={() => void requireSignIn()}
-      onToggle={(provider) => void toggle(provider)}
+      busy={busy}
+      onRequire={() => void write(requireSignIn)}
+      onToggle={(provider) => void write(() => toggle(provider))}
     />
   );
 }

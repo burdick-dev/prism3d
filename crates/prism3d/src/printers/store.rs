@@ -29,13 +29,14 @@ pub struct Printer {
     pub slots: Option<Json<Vec<Slot>>>,
     pub light_on: Option<bool>,
     pub has_token: bool,
+    pub serial: Option<String>,
 }
 
 pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
-                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token
+                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial
          from printers
          where address is not null
          order by name",

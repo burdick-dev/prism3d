@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 import "./printer-forms.css";
 import { Banner, Button, Field, PageHeader } from "../ui";
 import { ModelPicker } from "./model-picker";
-import { typeOf } from "./printer-types";
+import { savedKey, typeOf } from "./printer-types";
 import type { Printer, PrinterModel } from "./printers";
 
 export function EditPrinter({
@@ -25,11 +25,12 @@ export function EditPrinter({
   const keySaved = printer.has_token && !forget;
   const type = typeOf(printer.model.protocol);
   const key = type?.key ?? { label: "API key (optional)", required: false, hint: "" };
+  const saved = key.saved ?? savedKey;
   return (
     <section className="add">
       <PageHeader
         title="Edit printer"
-        detail={`Change how Prism3D reaches ${printer.name}. A new address or API key is tested before it is saved.`}
+        detail={`Change how Prism3D reaches ${printer.name}. A new ${type?.tested ?? "address or API key"} is tested before it is saved.`}
       />
       <form onSubmit={onSubmit}>
         <div className="fixed-type">
@@ -39,30 +40,26 @@ export function EditPrinter({
         </div>
         <Field label="Printer name" name="name" required defaultValue={printer.name} />
         <Field label="Address" name="address" required defaultValue={printer.address} hint={type?.address.hint} />
+        {type?.serial ? (
+          <Field
+            label={type.serial.label}
+            name="serial"
+            required
+            autoComplete="off"
+            defaultValue={printer.serial ?? ""}
+            hint={type.serial.hint}
+          />
+        ) : null}
         <Field
           label={key.label}
           name="token"
           type="password"
           autoComplete="off"
-          placeholder={keySaved ? "A key is saved" : ""}
-          hint={keySaved ? "Leave empty to keep the saved key, or enter a new one." : key.hint}
+          placeholder={keySaved ? saved.placeholder : ""}
+          hint={keySaved ? saved.hint : key.hint}
         />
         {/* A printer that requires its key cannot work without one, so it is not offered. */}
-        {printer.has_token && !key.required ? (
-          forget ? (
-            <p className="forget">
-              <input type="hidden" name="forget_token" value="1" />
-              The saved key will be forgotten when you save.{" "}
-              <button type="button" className="link" onClick={() => setForget(false)}>
-                Keep it
-              </button>
-            </p>
-          ) : (
-            <button type="button" className="link danger" onClick={() => setForget(true)}>
-              Forget the saved key
-            </button>
-          )
-        ) : null}
+        {printer.has_token && !key.required ? <ForgetKey forget={forget} onChange={setForget} /> : null}
         {models?.length ? (
           <ModelPicker models={models} initial={printer.model.id} />
         ) : (
@@ -79,5 +76,25 @@ export function EditPrinter({
         </div>
       </form>
     </section>
+  );
+}
+
+/** Marks the saved key to be forgotten on save, and takes that back. */
+function ForgetKey({ forget, onChange }: { forget: boolean; onChange: (forget: boolean) => void }) {
+  if (!forget) {
+    return (
+      <button type="button" className="link danger" onClick={() => onChange(true)}>
+        Forget the saved key
+      </button>
+    );
+  }
+  return (
+    <p className="forget">
+      <input type="hidden" name="forget_token" value="1" />
+      The saved key will be forgotten when you save.{" "}
+      <button type="button" className="link" onClick={() => onChange(false)}>
+        Keep it
+      </button>
+    </p>
   );
 }

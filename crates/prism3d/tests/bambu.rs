@@ -282,6 +282,7 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
     add(&app, &address, Some(SERIAL), Some(CODE)).await;
     let listed = listed_when(&app, |printer| printer["job_name"].is_string()).await;
     assert_eq!(listed["model"]["protocol"], "bambu");
+    assert_eq!(listed["serial"], SERIAL);
     assert_eq!(listed["job_state"], "printing");
     assert_eq!(listed["job_name"], "Benchy");
     assert_eq!(listed["job_progress"], 0.42);

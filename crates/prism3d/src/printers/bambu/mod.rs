@@ -18,7 +18,7 @@ use super::protocol::ProbeError;
 use super::protocol::Target;
 use super::status::PrinterStatus;
 
-/// How long a new connection waits for the printer's first full report.
+/// How long a new connection waits for the printer's full report.
 const FIRST_REPORT: Duration = Duration::from_secs(10);
 
 /// A host, or a host and port. Bambu's MQTT broker has no path or scheme to give.
@@ -29,6 +29,9 @@ pub fn normalize_address(input: &str) -> Result<String, &'static str> {
     }
     if host.contains("://") || host.contains(['/', ' ', '@', '?', '#', '\\']) {
         return Err("address must be the printer's host");
+    }
+    if link::split_port(host).1.is_none() {
+        return Err("port must be a number");
     }
     Ok(host.to_string())
 }
@@ -127,6 +130,8 @@ mod tests {
             "x1c.local:8883"
         );
         assert!(normalize_address("mqtts://x1c.local").is_err());
+        assert!(normalize_address("x1c.local:1883x").is_err());
+        assert!(normalize_address("x1c.local:").is_err());
         assert!(normalize_address("").is_err());
     }
 

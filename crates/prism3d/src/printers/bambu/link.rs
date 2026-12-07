@@ -1,5 +1,6 @@
 //! The MQTT connection to one Bambu printer: TLS on port 8883, the user `bblp`, and the printer's
-//! LAN access code. A task keeps reading reports and merges each into the last.
+//! LAN access code. A task keeps reading reports: nothing counts until the full report that
+//! answers `pushall` arrives, and each update after it is merged into it.
 //!
 //! Bambu printers present a certificate from Bambu's own authority, which no trust store holds,
 //! so the certificate is not checked, as other local Bambu tools do. The access code still has
@@ -56,7 +57,9 @@ impl Drop for Link {
 impl Link {
     /// Connects, subscribes to the printer's reports, and asks for a full one.
     pub async fn open(address: &str, serial: &str, access_code: &str) -> Result<Self, LinkError> {
-        let (host, port) = split_port(address);
+        let (host, Some(port)) = split_port(address) else {
+            return Err(LinkError::Unreachable);
+        };
         let mut options = MqttOptions::new(format!("prism3d-{}", uuid::Uuid::new_v4()), host, port);
         options
             .set_credentials("bblp", access_code)
@@ -100,7 +103,7 @@ impl Link {
         self.alive.load(Ordering::Relaxed)
     }
 
-    /// The merged report, waiting up to `wait` for the first one to arrive.
+    /// The merged report, waiting up to `wait` for the full one to arrive.
     pub async fn report(&self, wait: Duration) -> Option<Value> {
         let notified = self.heard.notified();
         if let Some(report) = self.current() {
@@ -157,8 +160,9 @@ async fn read(
                 let Ok(update) = serde_json::from_slice::<Value>(&publish.payload) else {
                     continue;
                 };
-                report::merge(&mut report.lock().expect("bambu report"), update);
-                heard.notify_waiters();
+                if keep(&mut report.lock().expect("bambu report"), update) {
+                    heard.notify_waiters();
+                }
             }
             Ok(_) => {}
             Err(_) => {
@@ -169,11 +173,22 @@ async fn read(
     }
 }
 
+/// Merges an update into the report once the full report has arrived. Updates before it are
+/// dropped, since the full report carries everything they do. Returns whether anything was kept.
+fn keep(report: &mut Value, update: Value) -> bool {
+    if report.is_null() && !report::is_full(&update) {
+        return false;
+    }
+    report::merge(report, update);
+    true
+}
+
 /// A printer is saved by its host; a port is accepted for printers behind a forwarded port.
-fn split_port(address: &str) -> (&str, u16) {
+/// A port that is not a number is refused when the address is saved, so it never reaches here.
+pub(super) fn split_port(address: &str) -> (&str, Option<u16>) {
     match address.rsplit_once(':') {
-        Some((host, port)) if !host.contains(':') => (host, port.parse().unwrap_or(PORT)),
-        _ => (address, PORT),
+        Some((host, port)) if !host.contains(':') => (host, port.parse().ok()),
+        _ => (address, Some(PORT)),
     }
 }
 
@@ -193,7 +208,22 @@ mod tests {
 
     #[test]
     fn a_port_after_the_host_is_used_and_8883_otherwise() {
-        assert_eq!(split_port("192.168.1.60"), ("192.168.1.60", 8883));
-        assert_eq!(split_port("127.0.0.1:18883"), ("127.0.0.1", 18883));
+        assert_eq!(split_port("192.168.1.60"), ("192.168.1.60", Some(8883)));
+        assert_eq!(split_port("127.0.0.1:18883"), ("127.0.0.1", Some(18883)));
+        assert_eq!(split_port("x1c.local:1883x"), ("x1c.local", None));
+        assert_eq!(split_port("x1c.local:"), ("x1c.local", None));
+    }
+
+    #[test]
+    fn updates_before_the_full_report_are_dropped_and_later_ones_merged() {
+        let mut report = Value::Null;
+        let partial = serde_json::json!({"print": {"gcode_state": "PAUSE"}});
+        assert!(!keep(&mut report, partial.clone()));
+        assert!(report.is_null());
+        let full = serde_json::json!({"print": {"fun": "41C18FFF", "gcode_state": "RUNNING"}});
+        assert!(keep(&mut report, full));
+        assert!(keep(&mut report, partial));
+        assert_eq!(report["print"]["gcode_state"], "PAUSE");
+        assert_eq!(report["print"]["fun"], "41C18FFF");
     }
 }

@@ -1,6 +1,9 @@
 //! Moonraker, the API in front of Klipper. Used by the Snapmaker U1 and other Klipper printers.
 
+mod control;
 mod readings;
+
+pub use control::control;
 
 use serde::Deserialize;
 
@@ -125,7 +128,13 @@ pub(super) fn request(
     url: &str,
     token: Option<&str>,
 ) -> reqwest::RequestBuilder {
-    let request = http.get(url);
+    with_key(http.get(url), token)
+}
+
+pub(super) fn with_key(
+    request: reqwest::RequestBuilder,
+    token: Option<&str>,
+) -> reqwest::RequestBuilder {
     match token.map(str::trim).filter(|token| !token.is_empty()) {
         Some(token) => request.header("X-Api-Key", token),
         None => request,

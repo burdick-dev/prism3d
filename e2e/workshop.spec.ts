@@ -74,3 +74,32 @@ test("a person edits a printer and then removes it", async ({ page }) => {
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove printer" }).click();
   await expect(page.getByRole("heading", { name: "Spare", exact: true })).toHaveCount(0);
 });
+
+test("a person pauses, resumes, lights, and stops a print", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Add printer" }).first().click();
+  await page.getByLabel("Printer name").fill("Lit");
+  await page.getByLabel("Address").fill("127.0.0.1:9090");
+  await page.getByLabel("API key").fill("sandbox-token");
+  await page.getByRole("button", { name: "Connect" }).click();
+  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Lit", exact: true }) });
+
+  await card.getByRole("button", { name: "Pause" }).click();
+  await card.getByRole("button", { name: "Resume" }).click();
+  await expect(card.getByRole("button", { name: "Pause" })).toBeVisible();
+
+  const light = card.getByRole("switch", { name: "Light on Lit" });
+  await expect(light).toHaveAttribute("aria-checked", "false");
+  await light.click();
+  await expect(light).toHaveAttribute("aria-checked", "true");
+
+  await card.getByRole("button", { name: "Stop" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Stop the print on Lit?" });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Stop" })).toBeFocused();
+  await card.getByRole("button", { name: "Stop" }).click();
+  await dialog.getByRole("button", { name: "Stop print" }).click();
+  await expect(card.getByText("Failed")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Stop" })).toHaveCount(0);
+});

@@ -1,5 +1,6 @@
 //! The protocols Prism3D can speak to a printer. A new protocol is a new variant and module.
 
+use serde::Deserialize;
 use serde::Serialize;
 
 use super::moonraker;
@@ -18,6 +19,27 @@ pub enum ProbeError {
     NeedsToken,
     /// Authorization is on, and the API key that was sent was refused.
     BadToken,
+}
+
+/// A simple control a person can send from the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Control {
+    Pause,
+    Resume,
+    Stop,
+    LightOn,
+    LightOff,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlError {
+    /// The printer answered and refused, for example pausing when nothing is printing.
+    Refused,
+    /// The printer does not have this control, such as a light.
+    Unsupported,
+    /// The printer did not answer.
+    Unreachable,
 }
 
 impl Protocol {
@@ -50,6 +72,18 @@ impl Protocol {
     ) -> Result<(), ProbeError> {
         match self {
             Protocol::Moonraker => moonraker::probe(http, address, token).await,
+        }
+    }
+
+    pub async fn control(
+        self,
+        http: &reqwest::Client,
+        address: &str,
+        token: Option<&str>,
+        control: Control,
+    ) -> Result<(), ControlError> {
+        match self {
+            Protocol::Moonraker => moonraker::control(http, address, token, control).await,
         }
     }
 

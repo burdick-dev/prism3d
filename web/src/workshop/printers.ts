@@ -37,6 +37,8 @@ export type Printer = {
   chamber_temp: number | null;
   print_duration: number | null;
   slots: Slot[] | null;
+  /** `null` when the printer has no light Prism3D can switch. */
+  light_on: boolean | null;
   has_token: boolean;
 };
 
@@ -139,4 +141,17 @@ export function enclosureReadings(printer: Printer): Reading[] {
 export function slotLabel(slot: Slot) {
   if (!slot.loaded) return "Empty";
   return slot.material ?? "Loaded";
+}
+
+export type Control = "pause" | "resume" | "stop" | "light_on" | "light_off";
+
+/** Which controls make sense now: Pause while printing, Resume while paused, Stop in either. */
+export function availableControls(printer: Printer) {
+  const state = reach(printer);
+  return {
+    pause: state === "printing",
+    resume: state === "paused",
+    stop: state === "printing" || state === "paused",
+    light: state !== "offline" && printer.light_on !== null,
+  };
 }

@@ -1,0 +1,253 @@
+//! Pause, resume, stop, and the light, sent through the printer's session to a fake Moonraker.
+
+mod common;
+
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+
+use axum::extract::Path;
+use axum::extract::Query;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::routing::post;
+use common::App;
+use common::database;
+use serde_json::Value;
+use serde_json::json;
+use uuid::Uuid;
+
+/// A Moonraker that records each control it receives. Its switches decide how it answers.
+#[derive(Clone, Default)]
+struct Printer {
+    sent: Arc<Mutex<Vec<String>>>,
+    has_light: Arc<AtomicBool>,
+    light_on: Arc<AtomicBool>,
+    refuses: Arc<AtomicBool>,
+    broken: Arc<AtomicBool>,
+}
+
+impl Printer {
+    fn sent(&self) -> Vec<String> {
+        self.sent.lock().unwrap().clone()
+    }
+
+    fn answer(&self, sent: String) -> StatusCode {
+        self.sent.lock().unwrap().push(sent);
+        if self.broken.load(Ordering::Relaxed) {
+            StatusCode::INTERNAL_SERVER_ERROR
+        } else if self.refuses.load(Ordering::Relaxed) {
+            StatusCode::BAD_REQUEST
+        } else {
+            StatusCode::OK
+        }
+    }
+}
+
+fn moonraker(printer: Printer) -> axum::Router {
+    axum::Router::new()
+        .route(
+            "/server/info",
+            get(|| async { axum::Json(json!({"result": {"components": ["database"]}})) }),
+        )
+        .route("/printer/objects/list", get(objects))
+        .route("/printer/objects/query", get(query))
+        .route(
+            "/printer/print/{action}",
+            post(
+                |State(printer): State<Printer>, Path(action): Path<String>| async move {
+                    printer.answer(action)
+                },
+            ),
+        )
+        .route("/printer/gcode/script", post(script))
+        .with_state(printer)
+}
+
+async fn objects(State(printer): State<Printer>) -> axum::Json<Value> {
+    let mut objects = vec!["print_stats", "virtual_sdcard", "extruder", "heater_bed"];
+    if printer.has_light.load(Ordering::Relaxed) {
+        objects.push("led cavity_led");
+    }
+    axum::Json(json!({"result": {"objects": objects}}))
+}
+
+async fn query(State(printer): State<Printer>) -> axum::Json<Value> {
+    let level = if printer.light_on.load(Ordering::Relaxed) {
+        1.0
+    } else {
+        0.0
+    };
+    let mut status = json!({
+        "print_stats": {"state": "printing", "filename": "bracket.gcode"},
+        "virtual_sdcard": {"progress": 0.5},
+        "extruder": {"temperature": 210.0},
+        "heater_bed": {"temperature": 60.0}
+    });
+    if printer.has_light.load(Ordering::Relaxed) {
+        status["led cavity_led"] = json!({"color_data": [[0.0, 0.0, 0.0, level]]});
+    }
+    axum::Json(json!({"result": {"status": status}}))
+}
+
+async fn script(
+    State(printer): State<Printer>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> StatusCode {
+    let script = params.get("script").cloned().unwrap_or_default();
+    printer
+        .light_on
+        .store(script.contains("WHITE=1"), Ordering::Relaxed);
+    printer.answer(script)
+}
+
+/// The app with one saved U1 pointed at a fake Moonraker.
+async fn workshop(db: &common::Database, printer: &Printer) -> (App, Uuid) {
+    let address = common::serve_fake(moonraker(printer.clone())).await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = reqwest::Client::new()
+        .post(format!("{}/api/printers", app.url))
+        .json(&json!({"name": "U1", "address": address, "model": "snapmaker-u1"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap().parse().unwrap();
+    (app, id)
+}
+
+async fn control(app: &App, id: Uuid, control: &str) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .json(&json!({ "control": control }))
+        .send()
+        .await
+        .unwrap()
+}
+
+/// The printer as the workshop screen sees it, once `ready` holds.
+async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..40 {
+        let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if ready(&printers[0]) {
+            return printers[0].clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the printer never reached the expected state");
+}
+
+#[tokio::test]
+async fn pause_resume_and_stop_each_send_their_print_action() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    for name in ["pause", "resume", "stop"] {
+        assert_eq!(control(&app, id, name).await.status(), 204, "{name}");
+    }
+    assert_eq!(printer.sent(), ["pause", "resume", "cancel"]);
+}
+
+#[tokio::test]
+async fn a_control_the_printer_refuses_is_a_conflict() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    printer.refuses.store(true, Ordering::Relaxed);
+    let refused = control(&app, id, "pause").await;
+    assert_eq!(refused.status(), 409);
+    assert_eq!(refused.text().await.unwrap(), r#"{"error":"refused"}"#);
+}
+
+#[tokio::test]
+async fn a_printer_that_fails_to_answer_is_reported_unavailable() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    printer.broken.store(true, Ordering::Relaxed);
+    let failed = control(&app, id, "stop").await;
+    assert_eq!(failed.status(), 503);
+    assert_eq!(failed.text().await.unwrap(), r#"{"error":"unreachable"}"#);
+}
+
+#[tokio::test]
+async fn the_light_switches_the_chamber_led_and_the_card_shows_it() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.has_light.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| printer["light_on"] == false).await;
+    assert_eq!(control(&app, id, "light_on").await.status(), 204);
+    assert_eq!(
+        printer.sent(),
+        ["SET_LED LED=cavity_led RED=1 GREEN=1 BLUE=1 WHITE=1"]
+    );
+    listed_when(&app, |printer| printer["light_on"] == true).await;
+    assert_eq!(control(&app, id, "light_off").await.status(), 204);
+    listed_when(&app, |printer| printer["light_on"] == false).await;
+}
+
+#[tokio::test]
+async fn a_printer_without_a_light_refuses_light_controls_and_shows_no_light() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    let listed = listed_when(&app, |printer| {
+        printer["toolheads"]
+            .as_array()
+            .is_some_and(|t| !t.is_empty())
+    })
+    .await;
+    assert_eq!(listed["light_on"], Value::Null);
+    let refused = control(&app, id, "light_on").await;
+    assert_eq!(refused.status(), 409);
+    assert_eq!(refused.text().await.unwrap(), r#"{"error":"unsupported"}"#);
+    assert!(printer.sent().is_empty());
+}
+
+#[tokio::test]
+async fn an_unknown_control_or_a_printer_without_a_session_is_refused() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    assert_eq!(control(&app, id, "explode").await.status(), 422);
+    assert_eq!(control(&app, Uuid::new_v4(), "pause").await.status(), 404);
+    let removed = reqwest::Client::new()
+        .delete(format!("{}/api/printers/{id}", app.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), 204);
+    assert_eq!(control(&app, id, "pause").await.status(), 404);
+    assert!(printer.sent().is_empty());
+}
+
+#[tokio::test]
+async fn an_unsigned_caller_cannot_send_a_control_once_sign_in_is_required() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    sqlx::query(
+        "insert into identity_providers (id, name, protocol, enabled, issuer_url, response_mode, client_id, client_secret)
+         values ($1, 'Test', 'oidc', true, 'http://127.0.0.1', 'query', 'id', 'secret')",
+    )
+    .bind(Uuid::new_v4())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::query("update sign_in_policy set required = true")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(control(&app, id, "pause").await.status(), 401);
+    assert!(printer.sent().is_empty());
+}

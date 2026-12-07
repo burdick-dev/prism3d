@@ -62,6 +62,43 @@ fn extruder_index(name: &str) -> Option<u32> {
     }
 }
 
+const LIGHT_KINDS: [&str; 3] = ["led ", "neopixel ", "dotstar "];
+
+/// The light a control switches: one whose name says it lights the chamber, else the first.
+pub(super) fn light_object<'a>(objects: &[&'a str]) -> Option<&'a str> {
+    let lights: Vec<&str> = objects
+        .iter()
+        .copied()
+        .filter(|name| LIGHT_KINDS.iter().any(|kind| name.starts_with(kind)))
+        .collect();
+    lights
+        .iter()
+        .copied()
+        .find(|name| {
+            ["cavity", "chamber", "light"]
+                .iter()
+                .any(|hint| name.contains(hint))
+        })
+        .or(lights.first().copied())
+}
+
+/// On when any colour channel of the light is above zero.
+fn light_on(status: &Value) -> Option<bool> {
+    let (_, light) = status
+        .as_object()?
+        .iter()
+        .find(|(name, _)| LIGHT_KINDS.iter().any(|kind| name.starts_with(kind)))?;
+    let channels = light.get("color_data")?.as_array()?;
+    Some(
+        channels
+            .iter()
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter_map(Value::as_f64)
+            .any(|level| level > 0.0),
+    )
+}
+
 fn wanted_objects<'a>(objects: &[&'a str]) -> Vec<&'a str> {
     let mut extruders: Vec<(u32, &str)> = objects
         .iter()
@@ -80,6 +117,7 @@ fn wanted_objects<'a>(objects: &[&'a str]) -> Vec<&'a str> {
     {
         wanted.push(chamber);
     }
+    wanted.extend(light_object(objects));
     wanted
 }
 
@@ -118,6 +156,7 @@ fn parse_readings(status: &Value) -> Readings {
             .find_map(|sensor| temperature(status, sensor)),
         toolheads,
         slots: status.get("print_task_config").map(parse_slots),
+        light: light_on(status),
     }
 }
 
@@ -164,6 +203,19 @@ fn parse_slots(config: &Value) -> Vec<Slot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chamber_light_is_preferred_and_read_as_on_when_any_channel_is_lit() {
+        let objects = ["led status_led", "led cavity_led", "output_pin e0_heat_sw"];
+        assert_eq!(light_object(&objects), Some("led cavity_led"));
+        assert_eq!(light_object(&["neopixel strip"]), Some("neopixel strip"));
+        assert_eq!(light_object(&["output_pin e0_heat_sw"]), None);
+        let off = serde_json::json!({"led cavity_led": {"color_data": [[0.0, 0.0, 0.0, 0.0]]}});
+        let on = serde_json::json!({"led cavity_led": {"color_data": [[0.0, 0.0, 0.0, 0.6]]}});
+        assert_eq!(parse_readings(&off).light, Some(false));
+        assert_eq!(parse_readings(&on).light, Some(true));
+        assert_eq!(parse_readings(&serde_json::json!({})).light, None);
+    }
 
     #[test]
     fn a_toolchanger_reports_every_toolhead_and_marks_the_active_one() {

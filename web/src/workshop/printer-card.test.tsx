@@ -3,6 +3,10 @@ import { render, screen } from "@testing-library/react";
 import { genericModel, printer } from "./fixtures";
 import { PrinterCard } from "./printer-card";
 
+function actions() {
+  return { busy: false, onEdit() {}, onRemove() {}, onControl() {}, onStop() {} };
+}
+
 const toolheads = ["T1", "T2", "T3", "T4"].map((label, index) => ({
   label,
   temperature: index === 1 ? 210 : 22,
@@ -68,7 +72,7 @@ describe("a printer card", () => {
   test("offers its actions only when the screen can act on them", () => {
     const { rerender } = render(<PrinterCard printer={printer({ name: "U1" })} />);
     expect(screen.queryByRole("button", { name: "Actions for U1" })).toBeNull();
-    rerender(<PrinterCard printer={printer({ name: "U1" })} onEdit={() => {}} onRemove={() => {}} />);
+    rerender(<PrinterCard printer={printer({ name: "U1" })} actions={actions()} />);
     expect(screen.getByRole("button", { name: "Actions for U1" })).toBeTruthy();
   });
 });

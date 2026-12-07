@@ -14,6 +14,9 @@ export const notices = {
   gone: "That printer was already removed.",
   noModels: "Printer models could not be loaded, so this printer will use the plain drawing.",
   history: (name: string) => `${name} has job history, so it was kept. Nothing was removed.`,
+  controlRefused: (name: string) => `${name} did not accept that. The card shows what it is doing now.`,
+  noLight: (name: string) => `${name} has no light Prism3D can switch.`,
+  noAnswer: (name: string) => `${name} did not answer. Nothing was changed.`,
 };
 
 export type Outcome = { ok: true } | { ok: false; notice: string; gone?: boolean };
@@ -44,6 +47,16 @@ export function removedOutcome(status: number, error: string | undefined, name: 
   if ((status >= 200 && status < 300) || status === 404) return { ok: true };
   if (status === 401) return { ok: false, notice: notices.signedOut };
   if (status === 409 && error === "history") return { ok: false, notice: notices.history(name) };
+  return { ok: false, notice: notices.failed };
+}
+
+export function controlOutcome(status: number, error: string | undefined, name: string): Outcome {
+  if (status >= 200 && status < 300) return { ok: true };
+  if (status === 401) return { ok: false, notice: notices.signedOut };
+  if (status === 404) return { ok: false, notice: notices.gone, gone: true };
+  if (status === 409 && error === "unsupported") return { ok: false, notice: notices.noLight(name) };
+  if (status === 409) return { ok: false, notice: notices.controlRefused(name) };
+  if (status === 503) return { ok: false, notice: notices.noAnswer(name) };
   return { ok: false, notice: notices.failed };
 }
 

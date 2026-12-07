@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from "react";
+import "./printer-forms.css";
 import { Banner, Button, Field, PageHeader } from "../ui";
 import { ModelPicker } from "./model-picker";
-import { keyField, type Printer, type PrinterModel } from "./printers";
+import { typeOf } from "./printer-types";
+import type { Printer, PrinterModel } from "./printers";
 
 export function EditPrinter({
   printer,
@@ -21,7 +23,8 @@ export function EditPrinter({
 }) {
   const [forget, setForget] = useState(false);
   const keySaved = printer.has_token && !forget;
-  const key = keyField(printer.model.protocol);
+  const type = typeOf(printer.model.protocol);
+  const key = type?.key ?? { label: "API key (optional)", required: false, hint: "" };
   return (
     <section className="add">
       <PageHeader
@@ -29,13 +32,13 @@ export function EditPrinter({
         detail={`Change how Prism3D reaches ${printer.name}. A new address or API key is tested before it is saved.`}
       />
       <form onSubmit={onSubmit}>
-        {models?.length ? (
-          <ModelPicker models={models} initial={printer.model.id} />
-        ) : (
-          <input type="hidden" name="model" value={printer.model.id} />
-        )}
+        <div className="fixed-type">
+          <span>Printer type</span>
+          <strong>{type?.name ?? printer.model.protocol}</strong>
+          <span className="hint">The type cannot change. Remove the printer and add it again to change it.</span>
+        </div>
         <Field label="Printer name" name="name" required defaultValue={printer.name} />
-        <Field label="Address" name="address" required defaultValue={printer.address} />
+        <Field label="Address" name="address" required defaultValue={printer.address} hint={type?.address.hint} />
         <Field
           label={key.label}
           name="token"
@@ -60,6 +63,11 @@ export function EditPrinter({
             </button>
           )
         ) : null}
+        {models?.length ? (
+          <ModelPicker models={models} initial={printer.model.id} />
+        ) : (
+          <input type="hidden" name="model" value={printer.model.id} />
+        )}
         {notice ? <Banner>{notice}</Banner> : null}
         <div className="actions">
           <Button type="button" variant="secondary" onClick={onCancel}>

@@ -3,7 +3,7 @@ import { loginPath } from "../sign-in/flow";
 import { Banner } from "../ui";
 import { AddPrinter } from "./add-printer";
 import { EditPrinter } from "./edit-printer";
-import { addableModels, type Control, modelsLike, type Printer, type PrinterModel } from "./printers";
+import { type Control, modelsLike, type Printer, type PrinterModel } from "./printers";
 import { RemoveDialog } from "./remove-dialog";
 import { controlOutcome, formJson, notices, type Outcome, removedOutcome, savedOutcome, send } from "./requests";
 import { StopDialog } from "./stop-dialog";
@@ -143,7 +143,7 @@ export function WorkshopScreen() {
       {flash && view.kind === "workshop" ? <Banner>{flash}</Banner> : null}
       {view.kind === "add" ? (
         <AddPrinter
-          models={addableModels(models)}
+          models={models}
           notice={notice}
           busy={busy}
           onCancel={() => show({ kind: "workshop" })}

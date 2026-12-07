@@ -8,6 +8,14 @@ export const u1Model: PrinterModel = {
   drawing: "toolchanger",
 };
 
+export const genericModel: PrinterModel = {
+  id: "other-moonraker",
+  name: "Other Moonraker printer",
+  description: "Moonraker printer",
+  protocol: "moonraker",
+  drawing: "single",
+};
+
 export function printer(overrides: Partial<Printer> = {}): Printer {
   return {
     id: "1",

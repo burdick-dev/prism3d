@@ -1,0 +1,57 @@
+import { describe, expect, test } from "bun:test";
+import { fakeApi } from "../test/fake-api";
+import { formJson, notices, removedOutcome, savedOutcome, send } from "./requests";
+
+describe("what a refused write means", () => {
+  test("a refused save says why and keeps the form open", () => {
+    expect(savedOutcome(204, undefined)).toEqual({ ok: true });
+    expect(savedOutcome(422, "token")).toEqual({ ok: false, notice: notices.needsKey });
+    expect(savedOutcome(422, "token_refused")).toEqual({ ok: false, notice: notices.keyRefused });
+    expect(savedOutcome(422, "unreachable")).toEqual({ ok: false, notice: notices.unreachable });
+    expect(savedOutcome(422, undefined)).toEqual({ ok: false, notice: notices.unreachable });
+    expect(savedOutcome(422, "model")).toEqual({ ok: false, notice: notices.invalid });
+    expect(savedOutcome(401, undefined)).toEqual({ ok: false, notice: notices.signedOut });
+    expect(savedOutcome(404, undefined)).toMatchObject({ ok: false, gone: true });
+    expect(savedOutcome(500, undefined)).toEqual({ ok: false, notice: notices.failed });
+  });
+
+  test("a printer with history is kept, and one already gone counts as removed", () => {
+    expect(removedOutcome(204, undefined, "U1")).toEqual({ ok: true });
+    expect(removedOutcome(404, undefined, "U1")).toEqual({ ok: true });
+    expect(removedOutcome(409, "history", "U1")).toEqual({ ok: false, notice: notices.history("U1") });
+    expect(removedOutcome(401, undefined, "U1")).toEqual({ ok: false, notice: notices.signedOut });
+    expect(removedOutcome(500, undefined, "U1")).toEqual({ ok: false, notice: notices.failed });
+  });
+});
+
+describe("sending a write", () => {
+  test("sends JSON and reads the refusal reason", async () => {
+    const api = fakeApi({ "POST /api/printers": { status: 422, body: { error: "token" } } });
+    const result = await send("/api/printers", { method: "POST", body: { name: "U1" } });
+    expect(result).toEqual({ status: 422, error: "token" });
+    expect(api.sent("POST", "/api/printers")[0].body).toEqual({ name: "U1" });
+  });
+
+  test("sends a signed-out caller to sign in and returns to this page", async () => {
+    window.history.replaceState(null, "", "/settings");
+    const api = fakeApi({ "DELETE /api/printers/1": { status: 401 } });
+    expect(await send("/api/printers/1", { method: "DELETE" })).toEqual({ status: 401, error: undefined });
+    expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]);
+  });
+
+  test("returns nothing when the request never arrived", async () => {
+    fakeApi({
+      "POST /api/printers": () => {
+        throw new Error("offline");
+      },
+    });
+    expect(await send("/api/printers", { method: "POST", body: {} })).toBeNull();
+  });
+
+  test("turns a form into JSON, with named fields as booleans", () => {
+    const form = document.createElement("form");
+    form.innerHTML = `<input name="name" value="U1"><input name="forget_token" value="1">`;
+    expect(formJson(form, ["forget_token"])).toEqual({ name: "U1", forget_token: true });
+    expect(formJson(form)).toEqual({ name: "U1", forget_token: "1" });
+  });
+});

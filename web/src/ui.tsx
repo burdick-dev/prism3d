@@ -21,16 +21,19 @@ export function Field({
   ...props
 }: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
   const hintId = useId();
+  // The hint stays outside the label, so it describes the field instead of joining its name.
   return (
-    <label>
-      {label}
-      <input aria-describedby={hint ? hintId : undefined} {...props} />
+    <div className="field">
+      <label>
+        {label}
+        <input aria-describedby={hint ? hintId : undefined} {...props} />
+      </label>
       {hint ? (
         <span id={hintId} className="hint">
           {hint}
         </span>
       ) : null}
-    </label>
+    </div>
   );
 }
 

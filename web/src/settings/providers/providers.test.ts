@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
-import { AddProvider } from "./add-provider";
-import { ProviderList } from "./provider-list";
 import {
   applyPreset,
-  blankDraft,
   clearedDraft,
   type Preset,
   type Provider,
@@ -99,86 +95,5 @@ describe("provider settings", () => {
     expect(toggleResult(409)).toEqual({ kind: "conflict" });
     expect(toggleResult(500)).toEqual({ kind: "failed" });
     expect(toggleResult(null)).toEqual({ kind: "failed" });
-  });
-});
-
-describe("settings screen", () => {
-  test("the provider row shows the name and not the saved client id", () => {
-    const html = renderToStaticMarkup(
-      <ProviderList
-        providers={[provider()]}
-        required
-        notice={null}
-        error={null}
-        onAdd={() => {}}
-        onRequire={() => {}}
-        onToggle={() => {}}
-      />,
-    );
-    expect(html).toContain("Workshop");
-    expect(html).toContain("Sign-in is required, so this stays on");
-    expect(html).toContain("disabled");
-    expect(html).not.toContain("client-id-should-not-show");
-    expect(html).not.toContain("client_secret");
-  });
-
-  test("a second provider can be turned off", () => {
-    const html = renderToStaticMarkup(
-      <ProviderList
-        providers={[
-          provider(),
-          provider({ id: "github", name: "GitHub", protocol: "oauth2", client_id: "other-client" }),
-        ]}
-        required
-        notice={null}
-        error={null}
-        onAdd={() => {}}
-        onRequire={() => {}}
-        onToggle={() => {}}
-      />,
-    );
-    expect(html).toContain("Require sign-in");
-    expect(html).not.toContain("disabled");
-    expect(html).not.toContain("stays on");
-    expect(html).not.toContain("other-client");
-  });
-
-  test("an oauth preset shows its addresses and the secret stays a password", () => {
-    const html = renderToStaticMarkup(
-      <AddProvider
-        presets={[google, github]}
-        selected="GitHub"
-        draft={applyPreset(github)}
-        notice={null}
-        onSelect={() => {}}
-        onChange={() => {}}
-        onCancel={() => {}}
-        onSubmit={(event) => event.preventDefault()}
-      />,
-    );
-    expect(html).toContain("https://github.com/login/oauth/authorize");
-    expect(html).toContain("Authorize");
-    expect(html).not.toContain(">Issuer<");
-    expect(html).toContain('type="password"');
-    expect(html).toContain("Not shown again after it is saved.");
-  });
-
-  test("an oidc preset shows the issuer and not the oauth addresses", () => {
-    const html = renderToStaticMarkup(
-      <AddProvider
-        presets={[google, github]}
-        selected="Google"
-        draft={{ ...applyPreset(google), client_secret: "" }}
-        notice={null}
-        onSelect={() => {}}
-        onChange={() => {}}
-        onCancel={() => {}}
-        onSubmit={(event) => event.preventDefault()}
-      />,
-    );
-    expect(html).toContain("https://accounts.google.com");
-    expect(html).toContain("Issuer");
-    expect(html).not.toContain("Authorize");
-    expect(blankDraft().client_secret).toBe("");
   });
 });

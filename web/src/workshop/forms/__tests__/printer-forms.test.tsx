@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { description } from "../../../test/a11y";
+import { description } from "../../../__tests__/a11y";
 import { coreOneModel, printer, u1Model } from "../../__tests__/fixtures";
 import { notices } from "../../data/requests";
 import { AddPrinter } from "../add-printer";

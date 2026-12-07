@@ -8,7 +8,7 @@ import {
   saveResult,
   toggleResult,
   turnOffLocked,
-} from "./providers";
+} from "../providers";
 
 const google: Preset = {
   name: "Google",

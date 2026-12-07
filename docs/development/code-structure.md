@@ -50,7 +50,7 @@ A screen gets a folder named for what it shows. The workshop screen is the examp
 | `workshop/forms/` | The add and edit forms, the model picker, and the printer types. |
 | `workshop/dialogs/` | The remove and stop dialogs. |
 
-Tests live in a `__tests__` folder beside the code they cover, such as `workshop/card/__tests__/`. Tests of the whole screen live in `workshop/__tests__/`, one file for each thing a person does there: the list, adding, editing, and controls. Shared fixtures and fake-API helpers sit in the same `__tests__` folder; they are not tests themselves and do not count towards coverage.
+Across the web app, tests live in a `__tests__` folder beside the code they cover, such as `workshop/card/__tests__/` or `sign-in/__tests__/`. Helpers every test uses (the DOM setup, the fake API, and accessibility queries) sit in `web/src/__tests__/`. Tests of the whole screen live in `workshop/__tests__/`, one file for each thing a person does there: the list, adding, editing, and controls. Shared fixtures and fake-API helpers sit in the same `__tests__` folder; they are not tests themselves and do not count towards coverage.
 
 A part's styles sit with the part and are imported by it. `styles.css` holds only what the whole app shares.
 

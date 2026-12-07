@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, waitFor } from "@testing-library/react";
-import { fakeApi } from "../test/fake-api";
-import { signInError } from "./flow";
-import { SignIn } from "./sign-in";
+import { fakeApi } from "../../__tests__/fake-api";
+import { signInError } from "../flow";
+import { SignIn } from "../sign-in";
 
 function choices(list: { id: string; name: string }[]) {
   return fakeApi({ "GET /api/sign-in": { body: list } });

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { description } from "../../../test/a11y";
-import { fakeApi } from "../../../test/fake-api";
+import { description } from "../../../__tests__/a11y";
+import { fakeApi } from "../../../__tests__/fake-api";
 import { coreOneModel, genericModel, printer, u1Model, x1cModel } from "../../__tests__/fixtures";
 import { notices } from "../../data/requests";
 import { WorkshopScreen } from "../../screen";

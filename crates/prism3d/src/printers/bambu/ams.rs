@@ -19,8 +19,8 @@ pub(super) fn filament(print: &Value) -> (Vec<Unit>, Option<Vec<Slot>>) {
         .zip(list)
         .map(|(name, unit)| Unit {
             name,
-            humidity: unit.get("humidity_raw").and_then(number),
-            temperature: unit.get("temp").and_then(number),
+            humidity: climate(unit, "humidity_raw"),
+            temperature: climate(unit, "temp"),
         })
         .collect();
     let mut slots: Vec<Slot> = list
@@ -42,6 +42,25 @@ pub(super) fn filament(print: &Value) -> (Vec<Unit>, Option<Vec<Slot>>) {
     slots.extend(external(print));
     let any = reported.is_some() || !slots.is_empty();
     (units, any.then_some(slots))
+}
+
+/// A unit's humidity or temperature. The AMS 3H reports none of its own; it reports zones in
+/// `zone_info`, and the first that is not the drying zone (the one with two `zone_slots`) stands
+/// for the unit.
+fn climate(unit: &Value, key: &str) -> Option<f64> {
+    unit.get(key).and_then(number).or_else(|| {
+        unit.get("zone_info")?
+            .as_array()?
+            .iter()
+            .find(|zone| {
+                zone.get("zone_slots")
+                    .and_then(Value::as_array)
+                    .map(Vec::len)
+                    != Some(2)
+            })?
+            .get(key)
+            .and_then(number)
+    })
 }
 
 /// Each unit by its kind, numbered when a printer has more than one of that kind.
@@ -212,5 +231,15 @@ mod tests {
             .map(|unit| unit.name)
             .collect();
         assert_eq!(names, ["AMS lite", "AMS 3H"]);
+    }
+
+    #[test]
+    fn an_ams_3h_takes_its_humidity_and_temperature_from_its_storage_zone() {
+        let print = json!({"ams": {"ams": [{"id": "32", "tray": [], "zone_info": [
+            {"zone_slots": [0, 1], "humidity_raw": "12", "temp": "55"},
+            {"zone_slots": [2, 3, 4, 5, 6, 7, 8], "humidity_raw": "38", "temp": "24.5"}
+        ]}]}});
+        let unit = &filament(&print).0[0];
+        assert_eq!((unit.humidity, unit.temperature), (Some(38.0), Some(24.5)));
     }
 }

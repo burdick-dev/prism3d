@@ -18,9 +18,9 @@ pub struct Model {
     /// Whether the printer has a door sensor, so the door it reports means something.
     #[serde(skip)]
     pub door_sensor: bool,
-    /// Whether the printer heats its chamber, so its chamber temperature can be set.
+    /// The highest chamber temperature that can be set, for a printer that heats its chamber.
     #[serde(skip)]
-    pub chamber_heater: bool,
+    pub chamber_limit: Option<u16>,
 }
 
 pub const OTHER: &str = "other-moonraker";
@@ -33,7 +33,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Moonraker,
         drawing: "toolchanger",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "prusa-core-one",
@@ -42,7 +42,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::PrusaLink,
         drawing: "enclosed",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "prusa-core-one-l",
@@ -51,7 +51,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::PrusaLink,
         drawing: "enclosed",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "prusa-mk4s",
@@ -60,7 +60,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::PrusaLink,
         drawing: "open-frame",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "prusa-mk4",
@@ -69,7 +69,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::PrusaLink,
         drawing: "open-frame",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "prusa-mini-plus",
@@ -78,7 +78,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::PrusaLink,
         drawing: "open-frame",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "prusa-xl",
@@ -87,7 +87,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::PrusaLink,
         drawing: "open-toolchanger",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "bambu-x1c",
@@ -96,7 +96,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "enclosed",
         door_sensor: true,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "bambu-x1",
@@ -105,7 +105,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "enclosed",
         door_sensor: true,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "bambu-x1e",
@@ -114,7 +114,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "enclosed",
         door_sensor: true,
-        chamber_heater: true,
+        chamber_limit: Some(60),
     },
     Model {
         id: "bambu-p1s",
@@ -123,7 +123,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "enclosed",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "bambu-p1p",
@@ -132,7 +132,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "open-frame",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "bambu-p2s",
@@ -141,7 +141,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "enclosed",
         door_sensor: true,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "bambu-a1",
@@ -150,7 +150,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "open-frame",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "bambu-a1-mini",
@@ -159,7 +159,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "open-frame",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
     Model {
         id: "bambu-h2d",
@@ -168,7 +168,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "enclosed",
         door_sensor: true,
-        chamber_heater: true,
+        chamber_limit: Some(65),
     },
     Model {
         id: "bambu-h2d-pro",
@@ -177,7 +177,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "enclosed",
         door_sensor: true,
-        chamber_heater: true,
+        chamber_limit: Some(65),
     },
     Model {
         id: "bambu-h2s",
@@ -186,7 +186,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "enclosed",
         door_sensor: true,
-        chamber_heater: true,
+        chamber_limit: Some(65),
     },
     Model {
         id: "bambu-h2c",
@@ -195,7 +195,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "toolchanger",
         door_sensor: true,
-        chamber_heater: true,
+        chamber_limit: Some(65),
     },
     Model {
         id: "bambu-h3c",
@@ -204,7 +204,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Bambu,
         drawing: "toolchanger",
         door_sensor: true,
-        chamber_heater: true,
+        chamber_limit: Some(65),
     },
     Model {
         id: OTHER,
@@ -213,7 +213,7 @@ pub const MODELS: &[Model] = &[
         protocol: Protocol::Moonraker,
         drawing: "single",
         door_sensor: false,
-        chamber_heater: false,
+        chamber_limit: None,
     },
 ];
 

@@ -14,6 +14,11 @@ export function nozzleRows(nozzle: NozzleInfo | undefined): [string, string][] {
   return rows.filter((row): row is [string, string] => row[1] != null);
 }
 
+/** Whether a nozzle has anything to show, so its tile opens details. */
+export function describes(nozzle: NozzleInfo | undefined): nozzle is NozzleInfo {
+  return nozzleRows(nozzle).length > 0 || !!nozzle?.filament;
+}
+
 const statuses: Record<string, string> = {
   in_use: "In use",
   mounted: "Mounted",

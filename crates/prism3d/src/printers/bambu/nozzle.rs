@@ -139,7 +139,7 @@ pub(super) fn rack(device: &Value) -> Vec<Nozzle> {
 }
 
 /// The nozzle on extruder `extruder` (0 the right, 1 the left). On a printer with a rack, the
-/// rack's extruder carries whichever rack nozzle is fitted.
+/// rack's extruder carries whichever rack nozzle is fitted. An entry with nothing to show is none.
 pub(super) fn on_extruder(device: &Value, extruder: u64) -> Option<NozzleInfo> {
     let fitted = current(device).filter(|id| *id >= RACK);
     let wanted = match fitted {
@@ -149,6 +149,7 @@ pub(super) fn on_extruder(device: &Value, extruder: u64) -> Option<NozzleInfo> {
     entries(device)
         .find(|(id, _)| *id == wanted)
         .map(|(_, entry)| info(entry))
+        .filter(|nozzle| *nozzle != NozzleInfo::default())
 }
 
 /// An older printer's one nozzle, from the top of its report.
@@ -241,6 +242,8 @@ mod tests {
             on_extruder(&without_rack, 0).unwrap().material.as_deref(),
             Some("Tungsten carbide")
         );
+        let id_only = json!({"nozzle": {"info": [{"id": 0}]}});
+        assert_eq!(on_extruder(&id_only, 0), None);
     }
 
     #[test]

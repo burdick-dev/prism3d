@@ -12,7 +12,8 @@
   left: 50%;
   width: min(17rem, 80vw);
   padding-bottom: 0.5rem;
-  transform: translateX(-50%);
+  /* --shift moves it sideways to keep it inside the window; see HoverDetails. */
+  transform: translateX(calc(-50% + var(--shift, 0px)));
 }
 
 .details-panel {

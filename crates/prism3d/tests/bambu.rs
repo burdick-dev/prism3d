@@ -339,6 +339,13 @@ async fn a_saved_x1cs_spool_is_described_from_the_filament_catalogue() {
         "name": "PLA Basic", "material": "PLA", "bambu": "GFA00", "density": 1.24, "nozzle": [190, 230],
         "bed": [35, 45], "colors": [["Orange", "#FF8A00"], ["Bambu Green", "#00AE42"]]}]}"##;
     let printer = Printer::printing(true);
+    printer.report.lock().unwrap()["print"]["device"] = json!({
+        "extruder": {"info": [{"id": 0, "temp": 219}]},
+        "nozzle": {"tar_id": 16, "info": [
+            {"id": 16, "type": "HS01", "diameter": 0.4, "fila_id": "GFA00", "tray_type": "PLA"},
+            {"id": 17, "type": "HS01", "diameter": 0.4, "fila_id": "GFX01", "tray_type": "PETG"}
+        ]}
+    });
     let address = broker(&printer);
     let db = database().await;
     let options = common::Options {
@@ -352,6 +359,10 @@ async fn a_saved_x1cs_spool_is_described_from_the_filament_catalogue() {
     assert_eq!(filament["catalogued"], true);
     assert_eq!(filament["brand"], "Bambu Lab");
     assert_eq!(filament["color_name"], "Orange");
+    assert_eq!(listed["toolheads"][0]["nozzle"]["filament"], "PLA Basic");
+    let rack = &listed["details"]["nozzles"];
+    assert_eq!(rack[0]["info"]["filament"], "PLA Basic");
+    assert_eq!(rack[1]["info"]["filament"], "PETG");
     assert_eq!(
         (filament["bed_min"].clone(), filament["density"].clone()),
         (json!(35.0), json!(1.24))

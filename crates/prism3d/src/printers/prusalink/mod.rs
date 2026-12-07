@@ -8,11 +8,11 @@ use reqwest::Method;
 use reqwest::StatusCode;
 use serde_json::Value;
 
+use super::nozzle_cache::NozzleCache;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::ProbeError;
 use super::protocol::Target;
-use super::status::NozzleInfo;
 use super::status::PrinterStatus;
 
 /// Accepts a host or an origin. PrusaLink serves plain HTTP on port 80 unless told otherwise.
@@ -54,7 +54,7 @@ pub async fn probe(http: &reqwest::Client, target: Target<'_>) -> Result<(), Pro
 /// A session's view of one PrusaLink printer: its nozzle, read once per connection.
 #[derive(Default)]
 pub struct Live {
-    nozzle: Option<NozzleInfo>,
+    nozzles: NozzleCache,
 }
 
 impl Live {
@@ -64,17 +64,17 @@ impl Live {
         target: Target<'_>,
     ) -> Result<PrinterStatus, ()> {
         let Ok(mut status) = status(http, target).await else {
-            self.nozzle = None;
+            self.nozzles.forget();
             return Err(());
         };
-        if self.nozzle.is_none() {
-            self.nozzle = get_json(http, target, "/api/v1/info")
+        let lookup = async {
+            let info = get_json(http, target, "/api/v1/info")
                 .await
                 .ok()
-                .flatten()
-                .map(|info| readings::nozzle(&info));
-        }
-        status.fit_nozzles(self.nozzle.as_slice());
+                .flatten()?;
+            Some(vec![("T1".to_string(), readings::nozzle(&info))])
+        };
+        self.nozzles.fit(&mut status, lookup).await;
         Ok(status)
     }
 }

@@ -105,6 +105,34 @@ describe("a nozzle's details", () => {
     expect(shown.queryByText(/In use|Idle/)).toBeNull();
   });
 
+  test("a nozzle the printer lists with nothing to show opens nothing", () => {
+    const empty = { ...plain, diameter: null };
+    render(
+      <PrinterCard
+        printer={printer({ toolheads: [{ label: "T1", temperature: 220, target: 220, active: false, nozzle: empty }] })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /^Nozzle/ })).toBeNull();
+  });
+
+  test("move sideways to stay inside a narrow window", async () => {
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return this.classList.contains("hover-popover")
+        ? ({ left: -26, right: 246, top: 0, bottom: 200, width: 272, height: 200 } as DOMRect)
+        : measure.call(this);
+    };
+    try {
+      const user = userEvent.setup();
+      h2c();
+      await user.hover(tile(/^Left/));
+      const popover = (details("Nozzle Left") as HTMLElement).parentElement as HTMLElement;
+      expect(popover.style.getPropertyValue("--shift")).toBe("34px");
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = measure;
+    }
+  });
+
   test("a heater the printer does not describe opens nothing", () => {
     render(
       <PrinterCard printer={printer({ toolheads: [{ label: "T1", temperature: 220, target: 220, active: false }] })} />,

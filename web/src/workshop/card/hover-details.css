@@ -1,0 +1,94 @@
+/* Details shown over the card on hover: the popover and the panel inside it (frames 19 to 21). */
+
+.hover-wrap {
+  position: relative;
+}
+
+/* Sits directly on its button; its padding is the visible gap, so the pointer never leaves it. */
+.hover-popover {
+  position: absolute;
+  z-index: 10;
+  bottom: 100%;
+  left: 50%;
+  width: min(17rem, 80vw);
+  padding-bottom: 0.5rem;
+  transform: translateX(-50%);
+}
+
+.details-panel {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  box-shadow: 0 0.5rem 1.5rem rgb(28 25 22 / 16%);
+}
+
+/* The card's header, chip, and paragraph rules reach in here too; these name the popover, so
+   they win, and set every property those rules set. */
+.hover-wrap .details-panel > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+.hover-wrap .details-panel > header.light {
+  color: #fff;
+}
+
+.hover-wrap .details-panel > header > h4 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+  color: inherit;
+}
+
+.hover-wrap .details-panel > header > p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.78rem;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.hover-wrap .details-panel > header > .brand {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.25rem;
+  background: rgb(255 255 255 / 18%);
+  color: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.hover-wrap .details-panel > header.dark > .brand {
+  background: rgb(0 0 0 / 8%);
+}
+
+.details-panel dl {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0.75rem 0.9rem 0;
+}
+
+.details-panel dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.details-panel dt {
+  color: var(--muted);
+}
+
+.details-panel dd {
+  margin: 0;
+  font-weight: 500;
+}

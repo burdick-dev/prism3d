@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::device::bits;
 use super::device::number;
+use super::nozzle;
 use crate::printers::status::Toolhead;
 
 /// The H2 and H3 printers pack a heater's target and temperature into one number while it heats:
@@ -44,6 +45,7 @@ pub(super) fn heaters(print: &Value) -> Heaters {
             temperature,
             target: print.get("nozzle_target_temper").and_then(number),
             active: false,
+            nozzle: nozzle::top_level(print),
         }]
     });
     let nozzle = toolheads
@@ -88,6 +90,7 @@ fn extruders(device: &Value) -> Option<Vec<Toolhead>> {
                     temperature: Some(temperature),
                     target,
                     active: pair && active == Some(id),
+                    nozzle: nozzle::on_extruder(device, id),
                 },
             ))
         })
@@ -168,5 +171,28 @@ mod tests {
         assert_eq!(read.nozzle, Some(219.0));
         let empty = json!({"nozzle_temper": 30.0, "device": {"extruder": {"info": []}}});
         assert_eq!(heaters(&empty).nozzle, Some(30.0));
+    }
+
+    #[test]
+    fn each_heater_carries_the_nozzle_on_it() {
+        let print = json!({"device": {
+            "extruder": {"state": 0x100, "info": [{"id": 0, "temp": 25}, {"id": 1, "temp": 28}]},
+            "nozzle": {"info": [{"id": 0, "type": "HS05", "diameter": 0.4}, {"id": 1, "type": "HS01", "diameter": 0.4, "tm": 350}]}
+        }});
+        let read = heaters(&print);
+        let left = read.toolheads[0].nozzle.as_ref().unwrap();
+        let right = read.toolheads[1].nozzle.as_ref().unwrap();
+        assert_eq!(
+            (left.material.as_deref(), left.max_temp),
+            (Some("Hardened steel"), Some(350.0))
+        );
+        assert_eq!(right.material.as_deref(), Some("Tungsten carbide"));
+        let x1c = heaters(
+            &json!({"nozzle_temper": 220.0, "nozzle_type": "hardened_steel", "nozzle_diameter": 0.4}),
+        );
+        assert_eq!(
+            x1c.toolheads[0].nozzle.as_ref().unwrap().diameter,
+            Some(0.4)
+        );
     }
 }

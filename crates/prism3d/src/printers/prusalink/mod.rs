@@ -12,6 +12,7 @@ use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::ProbeError;
 use super::protocol::Target;
+use super::status::NozzleInfo;
 use super::status::PrinterStatus;
 
 /// Accepts a host or an origin. PrusaLink serves plain HTTP on port 80 unless told otherwise.
@@ -47,6 +48,34 @@ pub async fn probe(http: &reqwest::Client, target: Target<'_>) -> Result<(), Pro
         StatusCode::UNAUTHORIZED if target.secret.is_none() => Err(ProbeError::NeedsToken),
         StatusCode::UNAUTHORIZED => Err(ProbeError::BadToken),
         _ => Err(ProbeError::Unreachable),
+    }
+}
+
+/// A session's view of one PrusaLink printer: its nozzle, read once per connection.
+#[derive(Default)]
+pub struct Live {
+    nozzle: Option<NozzleInfo>,
+}
+
+impl Live {
+    pub async fn status(
+        &mut self,
+        http: &reqwest::Client,
+        target: Target<'_>,
+    ) -> Result<PrinterStatus, ()> {
+        let Ok(mut status) = status(http, target).await else {
+            self.nozzle = None;
+            return Err(());
+        };
+        if self.nozzle.is_none() {
+            self.nozzle = get_json(http, target, "/api/v1/info")
+                .await
+                .ok()
+                .flatten()
+                .map(|info| readings::nozzle(&info));
+        }
+        status.fit_nozzles(self.nozzle.as_slice());
+        Ok(status)
     }
 }
 

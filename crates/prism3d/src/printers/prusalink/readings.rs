@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::printers::status::Details;
+use crate::printers::status::NozzleInfo;
 use crate::printers::status::PrinterStatus;
 use crate::printers::status::Readings;
 use crate::printers::status::Toolhead;
@@ -48,11 +49,23 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
                 temperature: nozzle,
                 target: number(Some(printer), "target_nozzle"),
                 active: false,
+                nozzle: None,
             }],
             slots: None,
             light: None,
             details: Details::default(),
         }),
+    }
+}
+
+/// The nozzle from `/api/v1/info`: its diameter, which every PrusaLink printer reports.
+pub fn nozzle(info: &Value) -> NozzleInfo {
+    NozzleInfo {
+        diameter: info
+            .get("nozzle_diameter")
+            .and_then(Value::as_f64)
+            .filter(|mm| *mm > 0.0),
+        ..NozzleInfo::default()
     }
 }
 

@@ -105,8 +105,8 @@ impl Protocol {
     /// Bambu keeps its MQTT connection.
     pub fn live(self) -> Live {
         match self {
-            Protocol::Moonraker => Live::Moonraker,
-            Protocol::PrusaLink => Live::PrusaLink,
+            Protocol::Moonraker => Live::Moonraker(moonraker::Live::default()),
+            Protocol::PrusaLink => Live::PrusaLink(prusalink::Live::default()),
             Protocol::Bambu => Live::Bambu(bambu::Live::default()),
         }
     }
@@ -114,8 +114,8 @@ impl Protocol {
 
 /// What a session polls and sends controls through.
 pub enum Live {
-    Moonraker,
-    PrusaLink,
+    Moonraker(moonraker::Live),
+    PrusaLink(prusalink::Live),
     Bambu(bambu::Live),
 }
 
@@ -126,8 +126,8 @@ impl Live {
         target: Target<'_>,
     ) -> Result<PrinterStatus, ()> {
         match self {
-            Live::Moonraker => moonraker::status(http, target.address, target.secret).await,
-            Live::PrusaLink => prusalink::status(http, target).await,
+            Live::Moonraker(live) => live.status(http, target.address, target.secret).await,
+            Live::PrusaLink(live) => live.status(http, target).await,
             Live::Bambu(live) => live.status(target).await,
         }
     }
@@ -139,10 +139,10 @@ impl Live {
         control: Control,
     ) -> Result<(), ControlError> {
         match self {
-            Live::Moonraker => {
+            Live::Moonraker(_) => {
                 moonraker::control(http, target.address, target.secret, control).await
             }
-            Live::PrusaLink => prusalink::control(http, target, control).await,
+            Live::PrusaLink(_) => prusalink::control(http, target, control).await,
             Live::Bambu(live) => live.control(target, control).await,
         }
     }

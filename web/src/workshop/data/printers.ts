@@ -1,4 +1,4 @@
-import type { Details } from "./details";
+import type { Details, NozzleInfo } from "./details";
 
 export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
 
@@ -15,6 +15,8 @@ export type Toolhead = {
   temperature: number | null;
   target: number | null;
   active: boolean;
+  /** The nozzle on this heater, when the printer describes it. */
+  nozzle?: NozzleInfo;
 };
 
 export type Slot = {
@@ -146,7 +148,15 @@ export function formatLeft(seconds: number) {
   return rest === 0 ? `${hours} h left` : `${hours} h ${rest} m left`;
 }
 
-export type Reading = { label: string; value: number; active?: boolean };
+export type Reading = {
+  label: string;
+  value: number;
+  active?: boolean;
+  /** The nozzle, for a toolhead's tile; its details open from the tile. */
+  nozzle?: NozzleInfo;
+  /** Whether the printer has more than one toolhead, so this one is In use or Idle. */
+  several?: boolean;
+};
 
 /** One tile per toolhead. A single toolhead is a nozzle, not "T1". */
 export function toolheadReadings(printer: Printer): Reading[] {
@@ -160,6 +170,8 @@ export function toolheadReadings(printer: Printer): Reading[] {
       label: toolheads.length === 1 ? "Nozzle" : toolhead.label,
       value: toolhead.temperature as number,
       active: toolhead.active,
+      nozzle: toolhead.nozzle,
+      several: toolheads.length > 1,
     }));
 }
 

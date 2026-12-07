@@ -133,6 +133,26 @@ describe("a nozzle's details", () => {
     }
   });
 
+  test("show a loaded filament's colour and id when the printer gives no name", async () => {
+    const user = userEvent.setup();
+    const colourOnly = { ...plain, diameter: null, filament_color: "#1F4FBF" };
+    const idOnly = { ...plain, diameter: null, filament_id: "GFX01", filament_color: "#D9D9D6" };
+    render(
+      <PrinterCard
+        printer={printer({
+          toolheads: [
+            { label: "T1", temperature: 22, target: 0, active: false, nozzle: colourOnly },
+            { label: "T2", temperature: 22, target: 0, active: true, nozzle: idOnly },
+          ],
+        })}
+      />,
+    );
+    await user.hover(tile(/^T1/));
+    expect(within(details("Nozzle T1") as HTMLElement).getByText("#1F4FBF")).toBeTruthy();
+    await user.hover(tile(/^T2/));
+    expect(within(details("Nozzle T2") as HTMLElement).getByText("GFX01")).toBeTruthy();
+  });
+
   test("a heater the printer does not describe opens nothing", () => {
     render(
       <PrinterCard printer={printer({ toolheads: [{ label: "T1", temperature: 220, target: 220, active: false }] })} />,

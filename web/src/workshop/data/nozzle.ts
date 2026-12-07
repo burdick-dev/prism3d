@@ -16,7 +16,12 @@ export function nozzleRows(nozzle: NozzleInfo | undefined): [string, string][] {
 
 /** Whether a nozzle has anything to show, so its tile opens details. */
 export function describes(nozzle: NozzleInfo | undefined): nozzle is NozzleInfo {
-  return nozzleRows(nozzle).length > 0 || !!nozzle?.filament;
+  return nozzleRows(nozzle).length > 0 || filamentText(nozzle) != null;
+}
+
+/** The loaded filament as text: its name, else the printer's filament id, else its colour code. */
+export function filamentText(nozzle: NozzleInfo | undefined) {
+  return nozzle?.filament ?? nozzle?.filament_id ?? nozzle?.filament_color ?? null;
 }
 
 const statuses: Record<string, string> = {

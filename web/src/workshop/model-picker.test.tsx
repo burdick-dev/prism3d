@@ -27,7 +27,7 @@ describe("the model picker", () => {
   test("arrow keys move through the models, Enter picks one, and focus stays on the field", async () => {
     const user = userEvent.setup();
     const posted = inForm();
-    const combobox = screen.getByRole("combobox", { name: "Printer model" });
+    const combobox = screen.getByRole("combobox", { name: "Model" });
     combobox.focus();
     await user.keyboard("{ArrowDown}");
     expect(screen.getAllByRole("option")).toHaveLength(2);

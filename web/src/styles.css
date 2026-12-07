@@ -319,8 +319,7 @@ button.link.danger {
   font-size: 1.15rem;
 }
 
-.temps p.active,
-.picker-button[aria-expanded="true"] {
+.temps p.active {
   border-color: var(--accent);
 }
 
@@ -554,74 +553,6 @@ form select {
   background: var(--bg);
   border-radius: 0.7rem;
   padding: 0.65rem 0.75rem;
-}
-
-.picker {
-  width: min(24rem, 100%);
-  position: relative;
-  display: grid;
-  gap: 0.3rem;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.picker-button {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 0.75rem;
-  width: 100%;
-  text-align: left;
-  background: var(--bg);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 0.7rem;
-  padding: 0.4rem 0.75rem;
-  font-weight: 500;
-}
-
-.picker-list {
-  position: absolute;
-  top: 4.6rem;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  margin: 0;
-  padding: 0.35rem;
-  list-style: none;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 0.7rem;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
-}
-
-.picker-list [role="option"] {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.75rem;
-  align-items: center;
-  padding: 0.5rem 0.6rem;
-  border-radius: 0.5rem;
-  cursor: pointer;
-  color: var(--ink);
-}
-
-.picker-list [role="option"] span {
-  display: grid;
-  gap: 0.1rem;
-}
-
-.picker-list [role="option"] small {
-  color: var(--muted);
-}
-
-.picker-list [role="option"][aria-selected="true"] {
-  background: var(--sunken);
-}
-
-.picker-list [role="option"].cursor {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
 }
 
 .card-menu {

@@ -1,0 +1,37 @@
+# Coverage is published to Codecov and gated on two statuses:
+#   project: total coverage may not drop more than 0.5% below the base commit.
+#   patch:   at least 80% of the lines a pull request adds or changes must be covered.
+# Rust and web are separate flags. A pull request that skips a job, such as a docs-only change,
+# carries that flag forward from the base commit instead of reporting it as zero.
+coverage:
+  precision: 1
+  round: down
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 0.5%
+    patch:
+      default:
+        target: 80%
+
+flags:
+  rust:
+    paths:
+      - crates/
+    carryforward: true
+  web:
+    paths:
+      - web/src/
+    carryforward: true
+
+ignore:
+  - "crates/*/tests/**"
+  - "web/src/**/*.test.ts"
+  - "web/src/**/*.test.tsx"
+  - "web/src/workshop/fixtures.ts"
+  - "e2e/**"
+
+comment:
+  layout: "condensed_header, diff, flags, files"
+  require_changes: true

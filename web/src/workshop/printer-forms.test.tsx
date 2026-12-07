@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { description } from "../test/a11y";
 import { AddPrinter } from "./add-printer";
 import { EditPrinter } from "./edit-printer";
-import { printer, u1Model } from "./fixtures";
+import { coreOneModel, printer, u1Model } from "./fixtures";
 import { notices } from "./requests";
 
 const noop = () => {};
@@ -34,6 +34,34 @@ describe("the add printer form", () => {
     const key = screen.getByLabelText("API key (optional)");
     expect((key as HTMLInputElement).type).toBe("password");
     expect(description(key)).toBe("Only when Moonraker authorization is turned on.");
+  });
+});
+
+describe("the API key field follows the model", () => {
+  test("a Prusa needs its PrusaLink API key; a Moonraker printer only when authorization is on", async () => {
+    const user = userEvent.setup();
+    render(<AddPrinter models={[u1Model, coreOneModel]} notice={null} onCancel={noop} onSubmit={noop} />);
+    const moonraker = screen.getByLabelText("API key (optional)") as HTMLInputElement;
+    expect(moonraker.required).toBe(false);
+    await user.click(screen.getByRole("combobox", { name: "Printer model" }));
+    await user.click(screen.getByRole("option", { name: /Prusa CORE One/ }));
+    const prusa = screen.getByLabelText("API key") as HTMLInputElement;
+    expect(prusa.required).toBe(true);
+    expect(description(prusa)).toBe("The PrusaLink API key shown in the printer's network settings.");
+  });
+
+  test("editing a Prusa keeps its key and never offers to forget it", () => {
+    render(
+      <EditPrinter
+        printer={printer({ model: coreOneModel, has_token: true })}
+        models={[coreOneModel]}
+        notice={null}
+        onCancel={noop}
+        onSubmit={noop}
+      />,
+    );
+    expect(screen.getByLabelText("API key").getAttribute("placeholder")).toBe("A key is saved");
+    expect(screen.queryByRole("button", { name: "Forget the saved key" })).toBeNull();
   });
 });
 

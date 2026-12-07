@@ -1,6 +1,8 @@
 import { type FocusEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
 import "./picker.css";
 
+const steps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
+
 export type PickerItem = { id: string; title: string; detail?: string; art?: ReactNode };
 
 /**
@@ -48,12 +50,14 @@ export function Picker({
     combobox.current?.focus();
   }
   function onKey(event: KeyboardEvent) {
-    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    const step = steps[event.key];
     if (step) {
       event.preventDefault();
       return open ? setCursor((cursor + step + items.length) % items.length) : show();
     }
-    if (!open) return;
+    if (open) closeOrPick(event);
+  }
+  function closeOrPick(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.stopPropagation();
       setOpen(false);

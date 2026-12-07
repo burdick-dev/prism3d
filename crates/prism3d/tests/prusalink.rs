@@ -22,10 +22,18 @@ use serde_json::json;
 
 const REALM: &str = "Printer API";
 
-/// A PrusaLink printer. Every request needs a valid Digest answer for `user` and `password`.
+/// How a printer checks its API key. Newer firmware takes `X-Api-Key`; some wants HTTP Digest,
+/// as the user `maker` with the API key as the password.
+#[derive(Clone, Copy, PartialEq)]
+enum Auth {
+    ApiKey,
+    Digest,
+}
+
+/// A PrusaLink printer. Every request needs its API key, in the form `auth` expects.
 #[derive(Clone)]
 struct Prusa {
-    user: &'static str,
+    auth: Auth,
     nonce: uuid::Uuid,
     password: &'static str,
     state: Arc<Mutex<&'static str>>,
@@ -34,9 +42,13 @@ struct Prusa {
 }
 
 impl Prusa {
-    fn new(user: &'static str, state: &'static str) -> Self {
+    fn new(state: &'static str) -> Self {
+        Self::with(Auth::ApiKey, state)
+    }
+
+    fn with(auth: Auth, state: &'static str) -> Self {
         Self {
-            user,
+            auth,
             nonce: uuid::Uuid::new_v4(),
             password: "printer-password",
             state: Arc::new(Mutex::new(state)),
@@ -54,8 +66,20 @@ impl Prusa {
     }
 }
 
-/// Verify the challenge and request against the Digest response.
 fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> bool {
+    match prusa.auth {
+        Auth::ApiKey => {
+            headers
+                .get("x-api-key")
+                .and_then(|value| value.to_str().ok())
+                == Some(prusa.password)
+        }
+        Auth::Digest => digest_answered(prusa, headers, method, uri),
+    }
+}
+
+/// Verify the challenge and request against the Digest response.
+fn digest_answered(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> bool {
     let Some(header) = headers
         .get("authorization")
         .and_then(|value| value.to_str().ok())
@@ -70,13 +94,13 @@ fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> 
         return false;
     }
     if answer.algorithm.to_string() != "SHA-256"
-        || answer.username != prusa.user
+        || answer.username != "maker"
         || answer.uri != uri.path()
     {
         return false;
     }
     let context = digest_auth::AuthContext::new_with_method(
-        prusa.user,
+        "maker",
         prusa.password,
         uri.path(),
         None::<&[u8]>,
@@ -88,6 +112,9 @@ fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method, uri: &Uri) -> 
 }
 
 fn challenge(prusa: &Prusa) -> Response {
+    if prusa.auth == Auth::ApiKey {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     let header = format!(
         r#"Digest realm="{REALM}", nonce="{}", algorithm=SHA-256, stale=FALSE"#,
         prusa.nonce
@@ -203,8 +230,8 @@ async fn control(app: &App, id: &str, control: &str) -> reqwest::Response {
 }
 
 #[tokio::test]
-async fn a_core_one_is_saved_only_once_prusalink_accepts_its_password() {
-    let prusa = Prusa::new("maker", "PRINTING");
+async fn a_core_one_is_saved_only_once_prusalink_accepts_its_api_key() {
+    let prusa = Prusa::new("PRINTING");
     let (db, app, address) = workshop(&prusa).await;
     let base = json!({"name": "Core", "address": address, "model": "prusa-core-one"});
     let missing = add(&app, base.clone()).await;
@@ -224,20 +251,16 @@ async fn a_core_one_is_saved_only_once_prusalink_accepts_its_password() {
         .unwrap();
     assert_eq!(saved, 0);
     core_one(&app, &address).await;
-    let (protocol, user): (String, Option<String>) =
-        sqlx::query_as("select protocol, access_user from printers")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(
-        (protocol.as_str(), user.as_deref()),
-        ("prusalink", Some("maker"))
-    );
+    let protocol: String = sqlx::query_scalar("select protocol from printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(protocol, "prusalink");
 }
 
 #[tokio::test]
-async fn a_saved_core_one_reports_its_job_and_temperatures_without_its_password() {
-    let prusa = Prusa::new("maker", "PRINTING");
+async fn a_saved_core_one_reports_its_job_and_temperatures_without_its_api_key() {
+    let prusa = Prusa::new("PRINTING");
     let (_db, app, address) = workshop(&prusa).await;
     core_one(&app, &address).await;
     let listed = listed_when(&app, |printer| printer["job_name"].is_string()).await;
@@ -256,7 +279,7 @@ async fn a_saved_core_one_reports_its_job_and_temperatures_without_its_password(
 
 #[tokio::test]
 async fn a_failed_job_name_lookup_keeps_the_rest_of_the_status() {
-    let prusa = Prusa::new("maker", "PRINTING");
+    let prusa = Prusa::new("PRINTING");
     prusa
         .job_fails
         .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -271,7 +294,7 @@ async fn a_failed_job_name_lookup_keeps_the_rest_of_the_status() {
 
 #[tokio::test]
 async fn an_idle_prusa_has_no_job() {
-    let prusa = Prusa::new("maker", "IDLE");
+    let prusa = Prusa::new("IDLE");
     let (_db, app, address) = workshop(&prusa).await;
     core_one(&app, &address).await;
     let listed = listed_when(&app, |printer| printer["job_state"] == "standby").await;
@@ -279,22 +302,25 @@ async fn an_idle_prusa_has_no_job() {
 }
 
 #[tokio::test]
-async fn a_username_other_than_maker_is_used_and_kept() {
-    let prusa = Prusa::new("operator", "IDLE");
-    let (db, app, address) = workshop(&prusa).await;
-    let saved = add(&app, json!({"name": "XL", "address": address, "model": "prusa-xl", "username": "operator", "token": "printer-password"})).await;
-    assert_eq!(saved.status(), 201);
-    let user: Option<String> = sqlx::query_scalar("select access_user from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(user.as_deref(), Some("operator"));
-    listed_when(&app, |printer| printer["job_state"] == "standby").await;
+async fn a_printer_that_wants_digest_signs_in_as_maker_with_the_api_key() {
+    let prusa = Prusa::with(Auth::Digest, "PRINTING");
+    let (_db, app, address) = workshop(&prusa).await;
+    let wrong = add(
+        &app,
+        json!({"name": "XL", "address": address, "model": "prusa-xl", "token": "not-it"}),
+    )
+    .await;
+    assert_eq!(wrong.text().await.unwrap(), r#"{"error":"token_refused"}"#);
+    let id = core_one(&app, &address).await;
+    let listed = listed_when(&app, |printer| printer["job_name"].is_string()).await;
+    assert_eq!(listed["job_state"], "printing");
+    assert_eq!(control(&app, &id, "pause").await.status(), 204);
+    assert_eq!(prusa.sent(), ["PUT 420/pause"]);
 }
 
 #[tokio::test]
 async fn pause_resume_and_stop_act_on_the_current_job() {
-    let prusa = Prusa::new("maker", "PRINTING");
+    let prusa = Prusa::new("PRINTING");
     let (_db, app, address) = workshop(&prusa).await;
     let id = core_one(&app, &address).await;
     for name in ["pause", "resume", "stop"] {
@@ -309,7 +335,7 @@ async fn pause_resume_and_stop_act_on_the_current_job() {
 
 #[tokio::test]
 async fn a_prusa_has_no_light_and_nothing_to_pause_when_idle() {
-    let prusa = Prusa::new("maker", "IDLE");
+    let prusa = Prusa::new("IDLE");
     let (_db, app, address) = workshop(&prusa).await;
     let id = core_one(&app, &address).await;
     let light = control(&app, &id, "light_on").await;
@@ -322,8 +348,8 @@ async fn a_prusa_has_no_light_and_nothing_to_pause_when_idle() {
 }
 
 #[tokio::test]
-async fn a_new_password_is_tested_before_it_is_saved() {
-    let prusa = Prusa::new("maker", "IDLE");
+async fn a_new_api_key_is_tested_before_it_is_saved() {
+    let prusa = Prusa::new("IDLE");
     let (db, app, address) = workshop(&prusa).await;
     let id = core_one(&app, &address).await;
     let edit = |token: &str| {

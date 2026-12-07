@@ -244,17 +244,27 @@ describe("controlling a printer", () => {
   });
 });
 
-describe("printers the forms cannot set up yet", () => {
-  test("the add form offers only models whose connection fields it has", async () => {
-    fakeApi({
+describe("Prusa printers in the forms", () => {
+  test("a Prusa can be added with its API key", async () => {
+    const api = fakeApi({
       "GET /api/printers": { body: [] },
       "GET /api/printer-models": { body: [u1Model, coreOneModel, generic] },
+      "POST /api/printers": { status: 201, body: { id: "9" } },
     });
     const user = await openAdd();
     await user.click(await screen.findByRole("combobox", { name: "Printer model" }));
-    const offered = screen.getAllByRole("option").map((option) => option.textContent);
-    expect(offered.some((name) => name?.includes("Snapmaker U1"))).toBe(true);
-    expect(offered.some((name) => name?.includes("Prusa"))).toBe(false);
+    await user.click(screen.getByRole("option", { name: /Prusa CORE One/ }));
+    await user.type(screen.getByLabelText("Printer name"), "Core");
+    await user.type(screen.getByLabelText("Address"), "core-one.local");
+    await user.type(screen.getByLabelText("API key"), "prusa-key");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    expect(api.sent("POST", "/api/printers")[0].body).toEqual({
+      model: "prusa-core-one",
+      name: "Core",
+      address: "core-one.local",
+      token: "prusa-key",
+    });
   });
 
   test("editing a Prusa offers only Prusa models", async () => {

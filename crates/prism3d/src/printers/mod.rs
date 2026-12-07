@@ -10,8 +10,11 @@ mod store;
 
 pub use http::routes;
 pub use models::Model;
+pub use protocol::Control;
+pub use protocol::ControlError;
 pub use protocol::ProbeError;
 pub use protocol::Protocol;
+pub use session::SendError;
 pub use session::Sessions;
 pub use session::resume;
 pub use store::Printer;

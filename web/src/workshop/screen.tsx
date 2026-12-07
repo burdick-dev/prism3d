@@ -3,12 +3,15 @@ import { loginPath } from "../sign-in/flow";
 import { Banner } from "../ui";
 import { AddPrinter } from "./add-printer";
 import { EditPrinter } from "./edit-printer";
-import type { Printer, PrinterModel } from "./printers";
+import type { Control, Printer, PrinterModel } from "./printers";
 import { RemoveDialog } from "./remove-dialog";
-import { formJson, notices, removedOutcome, savedOutcome, send } from "./requests";
+import { controlOutcome, formJson, notices, type Outcome, removedOutcome, savedOutcome, send } from "./requests";
+import { StopDialog } from "./stop-dialog";
 import { Workshop } from "./workshop";
 
 type View = { kind: "workshop" } | { kind: "add" } | { kind: "edit"; id: string };
+type Confirming = { kind: "remove" | "stop"; printer: Printer };
+const lostOutcome: Outcome = { ok: false, notice: notices.lost };
 
 export function WorkshopScreen() {
   const [printers, setPrinters] = useState<Printer[] | null>(null);
@@ -16,8 +19,8 @@ export function WorkshopScreen() {
   const [flash, setFlash] = useState<string | null>(null);
   const [view, setView] = useState<View>({ kind: "workshop" });
   const [busy, setBusy] = useState(false);
-  const [removing, setRemoving] = useState<Printer | null>(null);
-  const [removeNotice, setRemoveNotice] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<Confirming | null>(null);
+  const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [hideOffline, setHideOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,13 +106,31 @@ export function WorkshopScreen() {
     });
   }
 
+  function confirm(kind: Confirming["kind"], printer: Printer) {
+    setFlash(null);
+    setConfirmNotice(null);
+    setConfirming({ kind, printer });
+  }
+
   function remove(printer: Printer) {
     void write(async () => {
       const sent = await send(`/api/printers/${printer.id}`, { method: "DELETE" });
-      if (!sent) return setRemoveNotice(notices.lost);
+      if (!sent) return setConfirmNotice(notices.lost);
       const outcome = removedOutcome(sent.status, sent.error, printer.name);
-      if (!outcome.ok) return setRemoveNotice(outcome.notice);
-      setRemoving(null);
+      if (!outcome.ok) return setConfirmNotice(outcome.notice);
+      setConfirming(null);
+      void load();
+    });
+  }
+
+  /** Sends a control. A refusal shows on the workshop, or in the stop dialog when it is open. */
+  function control(printer: Printer, which: Control) {
+    void write(async () => {
+      const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body: { control: which } });
+      const outcome = sent ? controlOutcome(sent.status, sent.error, printer.name) : lostOutcome;
+      if (!outcome.ok && which === "stop" && !outcome.gone) return setConfirmNotice(outcome.notice);
+      setConfirming(null);
+      setFlash(outcome.ok ? null : outcome.notice);
       void load();
     });
   }
@@ -146,21 +167,31 @@ export function WorkshopScreen() {
           onQuery={setQuery}
           onHideOffline={setHideOffline}
           onAdd={() => show({ kind: "add" })}
-          onEdit={(printer) => show({ kind: "edit", id: printer.id })}
-          onRemove={(printer) => {
-            setFlash(null);
-            setRemoveNotice(null);
-            setRemoving(printer);
-          }}
+          actionsFor={(printer) => ({
+            busy,
+            onEdit: () => show({ kind: "edit", id: printer.id }),
+            onRemove: () => confirm("remove", printer),
+            onStop: () => confirm("stop", printer),
+            onControl: (which) => control(printer, which),
+          })}
         />
       )}
-      {removing ? (
+      {confirming?.kind === "remove" ? (
         <RemoveDialog
-          printer={removing}
-          notice={removeNotice}
+          printer={confirming.printer}
+          notice={confirmNotice}
           busy={busy}
-          onCancel={() => setRemoving(null)}
-          onConfirm={() => remove(removing)}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => remove(confirming.printer)}
+        />
+      ) : null}
+      {confirming?.kind === "stop" ? (
+        <StopDialog
+          printer={confirming.printer}
+          notice={confirmNotice}
+          busy={busy}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => control(confirming.printer, "stop")}
         />
       ) : null}
     </>

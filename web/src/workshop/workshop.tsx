@@ -1,5 +1,5 @@
 import { Button, Count, PageHeader } from "../ui";
-import { PrinterCard } from "./printer-card";
+import { type CardActions, PrinterCard } from "./printer-card";
 import { fleetCounts, type Printer, visiblePrinters } from "./printers";
 
 export function Workshop({
@@ -9,8 +9,7 @@ export function Workshop({
   onQuery,
   onHideOffline,
   onAdd,
-  onEdit,
-  onRemove,
+  actionsFor,
 }: {
   printers: Printer[] | null;
   query: string;
@@ -18,8 +17,7 @@ export function Workshop({
   onQuery: (value: string) => void;
   onHideOffline: (value: boolean) => void;
   onAdd: () => void;
-  onEdit: (printer: Printer) => void;
-  onRemove: (printer: Printer) => void;
+  actionsFor: (printer: Printer) => CardActions;
 }) {
   const counts = fleetCounts(printers ?? []);
   const shown = visiblePrinters(printers ?? [], query, hideOffline);
@@ -51,7 +49,7 @@ export function Workshop({
           Hide offline
         </label>
       </div>
-      <PrinterList printers={printers} shown={shown} onAdd={onAdd} onEdit={onEdit} onRemove={onRemove} />
+      <PrinterList printers={printers} shown={shown} onAdd={onAdd} actionsFor={actionsFor} />
     </>
   );
 }
@@ -60,14 +58,12 @@ function PrinterList({
   printers,
   shown,
   onAdd,
-  onEdit,
-  onRemove,
+  actionsFor,
 }: {
   printers: Printer[] | null;
   shown: Printer[];
   onAdd: () => void;
-  onEdit: (printer: Printer) => void;
-  onRemove: (printer: Printer) => void;
+  actionsFor: (printer: Printer) => CardActions;
 }) {
   if (printers === null) return <p className="quiet">Loading printers.</p>;
   if (shown.length === 0) {
@@ -91,12 +87,7 @@ function PrinterList({
   return (
     <section className="cards">
       {shown.map((printer) => (
-        <PrinterCard
-          key={printer.id}
-          printer={printer}
-          onEdit={() => onEdit(printer)}
-          onRemove={() => onRemove(printer)}
-        />
+        <PrinterCard key={printer.id} printer={printer} actions={actionsFor(printer)} />
       ))}
     </section>
   );

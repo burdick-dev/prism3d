@@ -16,8 +16,11 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::Control;
+use super::ControlError;
 use super::Model;
 use super::ProbeError;
+use super::SendError;
 use super::models;
 use super::status::Slot;
 use super::status::Toolhead;
@@ -31,6 +34,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/printers", get(list).post(connect))
         .route("/api/printers/{id}", post(edit).delete(remove))
+        .route("/api/printers/{id}/controls", post(send_control))
         .route("/api/printer-models", get(printer_models))
 }
 
@@ -166,6 +170,30 @@ async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResul
     }
 }
 
+#[derive(Deserialize)]
+struct ControlBody {
+    control: Control,
+}
+
+/// Sends a control through the printer's session and answers once the printer has.
+async fn send_control(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ControlBody>,
+) -> ApiResult<StatusCode> {
+    match state.sessions.send(id, body.control).await {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(SendError::NotWatched) => Err(ApiError::Status(StatusCode::NOT_FOUND)),
+        Err(SendError::Control(ControlError::Refused)) => Err(ApiError::Conflict("refused")),
+        Err(SendError::Control(ControlError::Unsupported)) => {
+            Err(ApiError::Conflict("unsupported"))
+        }
+        Err(SendError::Control(ControlError::Unreachable)) => {
+            Err(ApiError::Unavailable("unreachable"))
+        }
+    }
+}
+
 async fn printer_models() -> Json<&'static [Model]> {
     Json(models::MODELS)
 }
@@ -203,6 +231,7 @@ struct PrinterView {
     chamber_temp: Option<f64>,
     print_duration: Option<f64>,
     slots: Option<Vec<Slot>>,
+    light_on: Option<bool>,
     has_token: bool,
 }
 
@@ -223,6 +252,7 @@ impl From<store::Printer> for PrinterView {
             chamber_temp: printer.chamber_temp,
             print_duration: printer.print_duration,
             slots: printer.slots.map(|json| json.0),
+            light_on: printer.light_on,
             has_token: printer.has_token,
         }
     }

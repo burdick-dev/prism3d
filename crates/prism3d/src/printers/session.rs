@@ -1,13 +1,18 @@
 //! One task per printer owns its connection: it polls, records what it saw, and sleeps.
+//! Controls are sent to that task, so only it ever talks to the printer.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
+use tokio::sync::mpsc;
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+use super::protocol::Control;
+use super::protocol::ControlError;
 use super::protocol::Protocol;
 use super::status::PrinterStatus;
 use super::status::Readings;
@@ -36,8 +41,26 @@ impl Sessions {
     /// Ends the session for one printer. A later `watch` starts a new one.
     pub fn stop(&self, id: Uuid) {
         if let Some(handle) = self.tasks.lock().expect("printer sessions").remove(&id) {
-            handle.abort();
+            handle.task.abort();
         }
+    }
+
+    /// Asks a printer's session to send a control, and waits for the printer's answer.
+    pub async fn send(&self, id: Uuid, control: Control) -> Result<(), SendError> {
+        let commands = {
+            let tasks = self.tasks.lock().expect("printer sessions");
+            tasks.get(&id).map(|handle| handle.commands.clone())
+        }
+        .ok_or(SendError::NotWatched)?;
+        let (reply, answer) = oneshot::channel();
+        commands
+            .send(Command { control, reply })
+            .await
+            .map_err(|_| SendError::NotWatched)?;
+        answer
+            .await
+            .map_err(|_| SendError::NotWatched)?
+            .map_err(SendError::Control)
     }
 
     pub fn is_watching(&self, id: Uuid) -> bool {
@@ -54,6 +77,7 @@ impl Sessions {
         if tasks.contains_key(&id) {
             return;
         }
+        let (commands, inbox) = mpsc::channel(8);
         let session = Session {
             http,
             pool,
@@ -64,12 +88,29 @@ impl Sessions {
             every: self.every,
             tasks: self.tasks.clone(),
         };
-        let handle = tokio::spawn(session.run());
-        tasks.insert(id, handle);
+        let task = tokio::spawn(session.run(inbox));
+        tasks.insert(id, Handle { task, commands });
     }
 }
 
-type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, JoinHandle<()>>>>;
+#[derive(Debug, PartialEq, Eq)]
+pub enum SendError {
+    /// No session is running for that printer, because it is not saved or was removed.
+    NotWatched,
+    Control(ControlError),
+}
+
+struct Handle {
+    task: JoinHandle<()>,
+    commands: mpsc::Sender<Command>,
+}
+
+struct Command {
+    control: Control,
+    reply: oneshot::Sender<Result<(), ControlError>>,
+}
+
+type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, Handle>>>;
 
 /// One printer's connection: poll, record, sleep, until the printer row is gone.
 struct Session {
@@ -84,7 +125,8 @@ struct Session {
 }
 
 impl Session {
-    async fn run(self) {
+    /// After a control is sent, the next poll runs at once so the card shows its effect.
+    async fn run(self, mut inbox: mpsc::Receiver<Command>) {
         let mut reachable = true;
         loop {
             let update = self.poll().await;
@@ -97,8 +139,27 @@ impl Session {
                     tracing::warn!(printer = %self.id, %error, "printer status was not saved");
                 }
             }
-            tokio::time::sleep(self.every).await;
+            tokio::select! {
+                () = tokio::time::sleep(self.every) => {}
+                Some(command) = inbox.recv() => self.obey(command).await,
+            }
         }
+    }
+
+    async fn obey(&self, command: Command) {
+        let result = self
+            .protocol
+            .control(
+                &self.http,
+                &self.address,
+                self.token.as_deref(),
+                command.control,
+            )
+            .await;
+        if let Err(error) = result {
+            tracing::warn!(printer = %self.id, control = ?command.control, ?error, "control failed");
+        }
+        let _ = command.reply.send(result);
     }
 
     async fn poll(&self) -> PrinterStatus {
@@ -133,7 +194,7 @@ impl Session {
         let mut tasks = self.tasks.lock().expect("printer sessions");
         let current = tasks
             .get(&self.id)
-            .is_some_and(|handle| handle.id() == tokio::task::id());
+            .is_some_and(|handle| handle.task.id() == tokio::task::id());
         if current {
             tasks.remove(&self.id);
         }

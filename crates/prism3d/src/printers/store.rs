@@ -25,6 +25,7 @@ pub struct Printer {
     pub chamber_temp: Option<f64>,
     pub print_duration: Option<f64>,
     pub slots: Option<Json<Vec<Slot>>>,
+    pub light_on: Option<bool>,
     pub has_token: bool,
 }
 
@@ -32,7 +33,7 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
-                print_duration, slots, access_token is not null as has_token
+                print_duration, slots, light_on, access_token is not null as has_token
          from printers
          where address is not null
          order by name",
@@ -169,7 +170,8 @@ pub(super) async fn record(
              bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END,
              chamber_temp = CASE WHEN $6 THEN $10 ELSE chamber_temp END,
              toolheads = CASE WHEN $6 THEN $11 ELSE toolheads END,
-             slots = CASE WHEN $6 THEN $12 ELSE slots END
+             slots = CASE WHEN $6 THEN $12 ELSE slots END,
+             light_on = CASE WHEN $6 THEN $13 ELSE light_on END
          where id = $1",
     )
     .bind(id)
@@ -184,6 +186,7 @@ pub(super) async fn record(
     .bind(readings.and_then(|readings| readings.chamber))
     .bind(readings.map(|readings| Json(readings.toolheads.clone())))
     .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
+    .bind(readings.and_then(|readings| readings.light))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

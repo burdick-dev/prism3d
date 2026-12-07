@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { filamentRows, filamentTitle, slotPlace, textOn } from "../filament";
+import { filamentRows, filamentSummary, filamentTitle, slotPlace, textOn } from "../filament";
 import type { Slot } from "../printers";
 
 const cobalt: Slot = {
@@ -47,6 +47,16 @@ describe("filament details", () => {
     expect(textOn("#0056B8")).toBe("light");
     expect(textOn("#F2F2F2")).toBe("dark");
     expect(textOn(null)).toBe("dark");
+  });
+
+  test("choose the text by contrast, so a mid green gets dark text", () => {
+    expect(textOn("#00AA00")).toBe("dark");
+    expect(textOn("#111111")).toBe("light");
+  });
+
+  test("sum up the filament for a screen reader", () => {
+    expect(filamentSummary(cobalt)).toBe("Cobalt Blue, PLA Basic, Bambu Lab, 94% left");
+    expect(filamentSummary({ index: 1, loaded: true, material: "PETG", color: null })).toBe("PETG");
   });
 
   test("say where the slot is", () => {

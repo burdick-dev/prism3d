@@ -79,22 +79,30 @@ impl Catalog {
     }
 }
 
+/// Fills only what the printer left out. A range is filled only when the printer gave neither
+/// end, so a printer's own end is never paired with the catalogue's into a range that runs
+/// backwards. `catalogued` is set only when the catalogue added something.
 fn fill(filament: &mut Filament, entry: &Entry, color: Option<&str>) {
-    filament.catalogued = true;
+    let before = filament.clone();
     filament.brand.get_or_insert_with(|| entry.brand.clone());
     filament.name.get_or_insert_with(|| entry.name.clone());
     if filament.color_name.is_none() {
         filament.color_name = color.and_then(|color| nearest(&entry.colors, color));
     }
-    if let Some([low, high]) = entry.nozzle {
-        filament.nozzle_min.get_or_insert(low);
-        filament.nozzle_max.get_or_insert(high);
+    if let Some([low, high]) = entry.nozzle
+        && filament.nozzle_min.is_none()
+        && filament.nozzle_max.is_none()
+    {
+        (filament.nozzle_min, filament.nozzle_max) = (Some(low), Some(high));
     }
-    if let Some([low, high]) = entry.bed {
-        filament.bed_min.get_or_insert(low);
-        filament.bed_max.get_or_insert(high);
+    if let Some([low, high]) = entry.bed
+        && filament.bed_min.is_none()
+        && filament.bed_max.is_none()
+    {
+        (filament.bed_min, filament.bed_max) = (Some(low), Some(high));
     }
     filament.density = filament.density.or(entry.density);
+    filament.catalogued |= *filament != before;
 }
 
 /// The name of the colour nearest `color`, if one is close enough.
@@ -179,7 +187,7 @@ mod tests {
         assert_eq!(filament.name.as_deref(), Some("PLA Basic (tag)"));
         assert_eq!(
             (filament.nozzle_min, filament.nozzle_max),
-            (Some(200.0), Some(230.0))
+            (Some(200.0), None)
         );
         assert_eq!(filament.color_name, None);
     }
@@ -199,5 +207,44 @@ mod tests {
             }
         );
         assert!(Catalog::parse("{").is_err());
+    }
+
+    #[test]
+    fn a_printer_minimum_above_the_catalogue_maximum_never_makes_a_backwards_range() {
+        let catalog = Catalog::parse(CATALOGUE).unwrap();
+        let hot = Filament {
+            nozzle_min: Some(240.0),
+            ..Filament::default()
+        };
+        let mut spool = slot("GFA00", "#0056B8", hot);
+        catalog.describe(&mut spool);
+        let filament = spool.filament.unwrap();
+        assert_eq!(
+            (filament.nozzle_min, filament.nozzle_max),
+            (Some(240.0), None)
+        );
+        assert_eq!(
+            (filament.bed_min, filament.bed_max),
+            (Some(35.0), Some(45.0))
+        );
+    }
+
+    #[test]
+    fn a_filament_the_printer_fully_described_is_not_credited_to_the_catalogue() {
+        let catalog = Catalog::parse(CATALOGUE).unwrap();
+        let complete = Filament {
+            name: Some("PLA Basic".to_string()),
+            color_name: Some("Cobalt Blue".to_string()),
+            brand: Some("Bambu Lab".to_string()),
+            nozzle_min: Some(190.0),
+            nozzle_max: Some(230.0),
+            bed_min: Some(35.0),
+            bed_max: Some(45.0),
+            density: Some(1.24),
+            ..Filament::default()
+        };
+        let mut spool = slot("GFA00", "#0056B8", complete);
+        catalog.describe(&mut spool);
+        assert!(!spool.filament.unwrap().catalogued);
     }
 }

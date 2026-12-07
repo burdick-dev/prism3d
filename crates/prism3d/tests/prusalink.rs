@@ -1,0 +1,347 @@
+//! A Prusa over PrusaLink: Digest sign-in, status, the current job, and its controls.
+//! The fake follows the examples in Prusa's published PrusaLink OpenAPI specification.
+
+mod common;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::Mutex;
+
+use axum::extract::Path;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::http::Method;
+use axum::http::StatusCode;
+use axum::http::Uri;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use axum::routing::any;
+use common::App;
+use common::database;
+use md5::Digest as _;
+use serde_json::Value;
+use serde_json::json;
+
+const REALM: &str = "Printer API";
+const NONCE: &str = "6a1f0c2b";
+
+/// A PrusaLink printer. Every request needs a valid Digest answer for `user` and `password`.
+#[derive(Clone)]
+struct Prusa {
+    user: &'static str,
+    password: &'static str,
+    state: Arc<Mutex<&'static str>>,
+    sent: Arc<Mutex<Vec<String>>>,
+    job_fails: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Prusa {
+    fn new(user: &'static str, state: &'static str) -> Self {
+        Self {
+            user,
+            password: "printer-password",
+            state: Arc::new(Mutex::new(state)),
+            sent: Arc::default(),
+            job_fails: Arc::default(),
+        }
+    }
+
+    fn sent(&self) -> Vec<String> {
+        self.sent.lock().unwrap().clone()
+    }
+
+    fn printing(&self) -> bool {
+        matches!(*self.state.lock().unwrap(), "PRINTING" | "PAUSED")
+    }
+}
+
+fn md5_hex(text: &str) -> String {
+    format!("{:x}", md5::Md5::digest(text.as_bytes()))
+}
+
+/// Checks a Digest answer the way the printer does, independent of the client's library.
+fn signed_in(prusa: &Prusa, headers: &HeaderMap, method: &Method) -> bool {
+    let Some(header) = headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let Some(params) = header.strip_prefix("Digest ") else {
+        return false;
+    };
+    let fields: HashMap<&str, &str> = params
+        .split(',')
+        .filter_map(|part| part.trim().split_once('='))
+        .map(|(key, value)| (key, value.trim_matches('"')))
+        .collect();
+    let ha1 = md5_hex(&format!("{}:{REALM}:{}", prusa.user, prusa.password));
+    let ha2 = md5_hex(&format!(
+        "{}:{}",
+        method.as_str(),
+        fields.get("uri").unwrap_or(&"")
+    ));
+    let expected = md5_hex(&format!("{ha1}:{NONCE}:{ha2}"));
+    fields.get("username") == Some(&prusa.user)
+        && fields.get("response") == Some(&expected.as_str())
+}
+
+fn challenge() -> Response {
+    let header = format!(r#"Digest realm="{REALM}", nonce="{NONCE}", stale=FALSE"#);
+    (StatusCode::UNAUTHORIZED, [("www-authenticate", header)]).into_response()
+}
+
+async fn api(State(prusa): State<Prusa>, method: Method, uri: Uri, headers: HeaderMap) -> Response {
+    if !signed_in(&prusa, &headers, &method) {
+        return challenge();
+    }
+    match (method.as_str(), uri.path()) {
+        ("GET", "/api/version") => axum::Json(json!({"api": "1.0.0", "version": "0.7.0", "printer": "1.3.1", "text": "PrusaLink", "firmware": "6.2.0"})).into_response(),
+        ("GET", "/api/v1/status") => axum::Json(status(&prusa)).into_response(),
+        ("GET", "/api/v1/job") if prusa.job_fails.load(std::sync::atomic::Ordering::Relaxed) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        ("GET", "/api/v1/job") if prusa.printing() => axum::Json(json!({
+            "id": 420, "state": *prusa.state.lock().unwrap(), "progress": 42.0, "time_printing": 526,
+            "file": {"name": "SPICE~1.GCO", "display_name": "Spice_Harvester_0.3mm_PLA.gcode", "path": "/usb"}
+        }))
+        .into_response(),
+        ("GET", "/api/v1/job") => StatusCode::NO_CONTENT.into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn status(prusa: &Prusa) -> Value {
+    let state = *prusa.state.lock().unwrap();
+    let mut status = json!({"printer": {"state": state, "temp_nozzle": 214.9, "target_nozzle": 215.0, "temp_bed": 59.5}});
+    if prusa.printing() {
+        status["job"] =
+            json!({"id": 420, "progress": 42.0, "time_remaining": 520, "time_printing": 526});
+    }
+    status
+}
+
+/// PUT /api/v1/job/{id}/{action} and DELETE /api/v1/job/{id}, recorded as the printer saw them.
+async fn job(
+    State(prusa): State<Prusa>,
+    method: Method,
+    headers: HeaderMap,
+    Path(rest): Path<String>,
+) -> Response {
+    if !signed_in(&prusa, &headers, &method) {
+        return challenge();
+    }
+    prusa.sent.lock().unwrap().push(format!("{method} {rest}"));
+    let next = match (method.as_str(), rest.as_str()) {
+        ("PUT", "420/pause") => "PAUSED",
+        ("PUT", "420/resume") => "PRINTING",
+        ("DELETE", "420") => "STOPPED",
+        _ => return StatusCode::CONFLICT.into_response(),
+    };
+    *prusa.state.lock().unwrap() = next;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn workshop(prusa: &Prusa) -> (common::Database, App, String) {
+    let router = axum::Router::new()
+        .route("/api/v1/job/{*rest}", any(job))
+        .fallback(api)
+        .with_state(prusa.clone());
+    let address = common::serve_fake(router).await;
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    (db, app, address)
+}
+
+async fn add(app: &App, body: Value) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/api/printers", app.url))
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
+/// Adds a CORE One with the right password and returns its id.
+async fn core_one(app: &App, address: &str) -> String {
+    let created: Value = add(app, json!({"name": "Core", "address": address, "model": "prusa-core-one", "token": "printer-password"}))
+        .await
+        .json()
+        .await
+        .unwrap();
+    created["id"].as_str().unwrap().to_string()
+}
+
+async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..40 {
+        let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if ready(&printers[0]) {
+            return printers[0].clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the printer never reached the expected state");
+}
+
+async fn control(app: &App, id: &str, control: &str) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .json(&json!({ "control": control }))
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_core_one_is_saved_only_once_prusalink_accepts_its_password() {
+    let prusa = Prusa::new("maker", "PRINTING");
+    let (db, app, address) = workshop(&prusa).await;
+    let base = json!({"name": "Core", "address": address, "model": "prusa-core-one"});
+    let missing = add(&app, base.clone()).await;
+    assert_eq!(missing.status(), 422);
+    assert_eq!(missing.text().await.unwrap(), r#"{"error":"token"}"#);
+    let mut wrong = base.clone();
+    wrong["token"] = json!("not-it");
+    let refused = add(&app, wrong).await;
+    assert_eq!(refused.status(), 422);
+    assert_eq!(
+        refused.text().await.unwrap(),
+        r#"{"error":"token_refused"}"#
+    );
+    let saved: i64 = sqlx::query_scalar("select count(*) from printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(saved, 0);
+    core_one(&app, &address).await;
+    let (protocol, user): (String, Option<String>) =
+        sqlx::query_as("select protocol, access_user from printers")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        (protocol.as_str(), user.as_deref()),
+        ("prusalink", Some("maker"))
+    );
+}
+
+#[tokio::test]
+async fn a_saved_core_one_reports_its_job_and_temperatures_without_its_password() {
+    let prusa = Prusa::new("maker", "PRINTING");
+    let (_db, app, address) = workshop(&prusa).await;
+    core_one(&app, &address).await;
+    let listed = listed_when(&app, |printer| printer["job_name"].is_string()).await;
+    assert_eq!(listed["model"]["name"], "Prusa CORE One");
+    assert_eq!(listed["model"]["protocol"], "prusalink");
+    assert_eq!(listed["job_state"], "printing");
+    assert_eq!(listed["job_name"], "Spice_Harvester_0.3mm_PLA.gcode");
+    assert_eq!(listed["job_progress"], 0.42);
+    assert_eq!(listed["print_duration"], 526.0);
+    assert_eq!(listed["nozzle_temp"], 214.9);
+    assert_eq!(listed["bed_temp"], 59.5);
+    assert_eq!(listed["light_on"], Value::Null);
+    assert_eq!(listed["has_token"], true);
+    assert!(!listed.to_string().contains("printer-password"));
+}
+
+#[tokio::test]
+async fn a_failed_job_name_lookup_keeps_the_rest_of_the_status() {
+    let prusa = Prusa::new("maker", "PRINTING");
+    prusa
+        .job_fails
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let (_db, app, address) = workshop(&prusa).await;
+    core_one(&app, &address).await;
+    let listed = listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    assert_eq!(listed["status"], "connected");
+    assert_eq!(listed["job_name"], Value::Null);
+    assert_eq!(listed["job_progress"], 0.42);
+    assert_eq!(listed["nozzle_temp"], 214.9);
+}
+
+#[tokio::test]
+async fn an_idle_prusa_has_no_job() {
+    let prusa = Prusa::new("maker", "IDLE");
+    let (_db, app, address) = workshop(&prusa).await;
+    core_one(&app, &address).await;
+    let listed = listed_when(&app, |printer| printer["job_state"] == "standby").await;
+    assert_eq!(listed["job_name"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_username_other_than_maker_is_used_and_kept() {
+    let prusa = Prusa::new("operator", "IDLE");
+    let (db, app, address) = workshop(&prusa).await;
+    let saved = add(&app, json!({"name": "XL", "address": address, "model": "prusa-xl", "username": "operator", "token": "printer-password"})).await;
+    assert_eq!(saved.status(), 201);
+    let user: Option<String> = sqlx::query_scalar("select access_user from printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(user.as_deref(), Some("operator"));
+    listed_when(&app, |printer| printer["job_state"] == "standby").await;
+}
+
+#[tokio::test]
+async fn pause_resume_and_stop_act_on_the_current_job() {
+    let prusa = Prusa::new("maker", "PRINTING");
+    let (_db, app, address) = workshop(&prusa).await;
+    let id = core_one(&app, &address).await;
+    for name in ["pause", "resume", "stop"] {
+        assert_eq!(control(&app, &id, name).await.status(), 204, "{name}");
+    }
+    assert_eq!(
+        prusa.sent(),
+        ["PUT 420/pause", "PUT 420/resume", "DELETE 420"]
+    );
+    listed_when(&app, |printer| printer["job_state"] == "cancelled").await;
+}
+
+#[tokio::test]
+async fn a_prusa_has_no_light_and_nothing_to_pause_when_idle() {
+    let prusa = Prusa::new("maker", "IDLE");
+    let (_db, app, address) = workshop(&prusa).await;
+    let id = core_one(&app, &address).await;
+    let light = control(&app, &id, "light_on").await;
+    assert_eq!(light.status(), 409);
+    assert_eq!(light.text().await.unwrap(), r#"{"error":"unsupported"}"#);
+    let pause = control(&app, &id, "pause").await;
+    assert_eq!(pause.status(), 409);
+    assert_eq!(pause.text().await.unwrap(), r#"{"error":"refused"}"#);
+    assert!(prusa.sent().is_empty());
+}
+
+#[tokio::test]
+async fn a_new_password_is_tested_before_it_is_saved() {
+    let prusa = Prusa::new("maker", "IDLE");
+    let (db, app, address) = workshop(&prusa).await;
+    let id = core_one(&app, &address).await;
+    let edit = |token: &str| {
+        reqwest::Client::new()
+            .post(format!("{}/api/printers/{id}", app.url))
+            .json(&json!({"name": "Core", "model": "prusa-core-one", "address": address, "token": token}))
+            .send()
+    };
+    let refused = edit("not-it").await.unwrap();
+    assert_eq!(
+        refused.text().await.unwrap(),
+        r#"{"error":"token_refused"}"#
+    );
+    let token: Option<String> = sqlx::query_scalar("select access_token from printers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(token.as_deref(), Some("printer-password"));
+    let moonraker_model = reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}", app.url))
+        .json(&json!({"name": "Core", "model": "snapmaker-u1", "address": address}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(moonraker_model.status(), 422);
+}

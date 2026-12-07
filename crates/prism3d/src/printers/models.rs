@@ -12,7 +12,8 @@ pub struct Model {
     pub name: &'static str,
     pub description: &'static str,
     pub protocol: Protocol,
-    /// Which drawing the card uses: `toolchanger` or `single`.
+    /// Which drawing the card uses: `toolchanger`, `single`, `enclosed`, `open-frame`,
+    /// or `open-toolchanger`.
     pub drawing: &'static str,
 }
 
@@ -25,6 +26,48 @@ pub const MODELS: &[Model] = &[
         description: "Enclosed four-toolhead",
         protocol: Protocol::Moonraker,
         drawing: "toolchanger",
+    },
+    Model {
+        id: "prusa-core-one",
+        name: "Prusa CORE One",
+        description: "Enclosed CoreXY",
+        protocol: Protocol::PrusaLink,
+        drawing: "enclosed",
+    },
+    Model {
+        id: "prusa-core-one-l",
+        name: "Prusa CORE One L",
+        description: "Large enclosed CoreXY",
+        protocol: Protocol::PrusaLink,
+        drawing: "enclosed",
+    },
+    Model {
+        id: "prusa-mk4s",
+        name: "Prusa MK4S",
+        description: "Open frame",
+        protocol: Protocol::PrusaLink,
+        drawing: "open-frame",
+    },
+    Model {
+        id: "prusa-mk4",
+        name: "Prusa MK4",
+        description: "Open frame",
+        protocol: Protocol::PrusaLink,
+        drawing: "open-frame",
+    },
+    Model {
+        id: "prusa-mini-plus",
+        name: "Prusa MINI+",
+        description: "Compact open frame",
+        protocol: Protocol::PrusaLink,
+        drawing: "open-frame",
+    },
+    Model {
+        id: "prusa-xl",
+        name: "Prusa XL",
+        description: "Large-format toolchanger",
+        protocol: Protocol::PrusaLink,
+        drawing: "open-toolchanger",
     },
     Model {
         id: OTHER,
@@ -55,5 +98,9 @@ mod tests {
         assert_eq!(resolve(Some("retired-model")).id, OTHER);
         assert_eq!(resolve(None).id, OTHER);
         assert!(find("retired-model").is_none());
+        assert_eq!(
+            find("prusa-core-one").map(|model| model.protocol),
+            Some(Protocol::PrusaLink)
+        );
     }
 }

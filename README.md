@@ -2,6 +2,7 @@
 
 Filament 3D printing. Print, slice, model, and manage.
 
+[![codecov](https://codecov.io/gh/burdick-dev/prism3d/graph/badge.svg)](https://codecov.io/gh/burdick-dev/prism3d)
 [![repowise: Ask this codebase](https://api.repowise.dev/badge/wiki/burdick-dev/prism3d.svg?label=ask)](https://repowise.dev/repo/burdick-dev/prism3d?src=badge_ask)
 
 Copyright (C) 2026 coffeehorn.

@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use super::status::Filament;
+use super::status::NozzleInfo;
 use super::status::Slot;
 
 #[derive(Debug, Default)]
@@ -61,6 +62,18 @@ impl Catalog {
             .filter_map(|entry| Some((entry.bambu.clone()?, entry)))
             .collect();
         Ok(Self { by_bambu_id })
+    }
+
+    /// Names the filament loaded in a nozzle by its id, such as "PLA Basic", when the catalogue
+    /// knows it. The printer's material, such as "PLA", stays otherwise.
+    pub fn name_nozzle(&self, nozzle: &mut NozzleInfo) {
+        let entry = nozzle
+            .filament_id
+            .as_deref()
+            .and_then(|id| self.by_bambu_id.get(id));
+        if let Some(entry) = entry {
+            nozzle.filament = Some(entry.name.clone());
+        }
     }
 
     /// Fills in what the catalogue knows about a slot's filament, keeping what the printer said.
@@ -246,5 +259,24 @@ mod tests {
         let mut spool = slot("GFA00", "#0056B8", complete);
         catalog.describe(&mut spool);
         assert!(!spool.filament.unwrap().catalogued);
+    }
+
+    #[test]
+    fn a_nozzles_filament_is_named_by_its_id_when_the_catalogue_knows_it() {
+        let catalog = Catalog::parse(CATALOGUE).unwrap();
+        let mut known = NozzleInfo {
+            filament: Some("PLA".to_string()),
+            filament_id: Some("GFA00".to_string()),
+            ..NozzleInfo::default()
+        };
+        catalog.name_nozzle(&mut known);
+        assert_eq!(known.filament.as_deref(), Some("PLA Basic"));
+        let mut generic = NozzleInfo {
+            filament: Some("PETG".to_string()),
+            filament_id: Some("GFG99".to_string()),
+            ..NozzleInfo::default()
+        };
+        catalog.name_nozzle(&mut generic);
+        assert_eq!(generic.filament.as_deref(), Some("PETG"));
     }
 }

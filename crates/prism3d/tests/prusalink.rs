@@ -124,6 +124,7 @@ async fn api(State(prusa): State<Prusa>, method: Method, uri: Uri, headers: Head
     match (method.as_str(), uri.path()) {
         ("GET", "/api/version") => axum::Json(json!({"api": "1.0.0", "version": "0.7.0", "printer": "1.3.1", "text": "PrusaLink", "firmware": "6.2.0"})).into_response(),
         ("GET", "/api/v1/status") => axum::Json(status(&prusa)).into_response(),
+        ("GET", "/api/v1/info") => axum::Json(json!({"nozzle_diameter": 0.4, "mmu": false, "hostname": "core-one"})).into_response(),
         ("GET", "/api/v1/job") if prusa.job_fails.load(std::sync::atomic::Ordering::Relaxed) => {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
@@ -267,6 +268,7 @@ async fn a_saved_core_one_reports_its_job_and_temperatures_without_its_api_key()
     assert_eq!(listed["nozzle_temp"], 214.9);
     assert_eq!(listed["bed_temp"], 59.5);
     assert_eq!(listed["light_on"], Value::Null);
+    assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.4);
     assert_eq!(listed["has_token"], true);
     assert!(!listed.to_string().contains("printer-password"));
 }

@@ -86,37 +86,44 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
                     {
                         return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
                     }
-                    let filename = if state.printing { "bracket.gcode" } else { "" };
-                    let job = if state.printing {
-                        "printing"
-                    } else {
-                        "standby"
-                    };
-                    axum::Json(serde_json::json!({
-                    "result": {
-                        "status": {
-                            "print_stats": {"state": job, "filename": filename, "print_duration": 1200.0},
-                            "virtual_sdcard": {"progress": if state.printing { 0.4 } else { 0.0 }},
-                            "extruder": {"temperature": 22.0, "target": 0.0},
-                            "extruder1": {"temperature": if state.printing { 210.0 } else { 23.0 }, "target": 210.0},
-                            "extruder2": {"temperature": 21.0, "target": 0.0},
-                            "extruder3": {"temperature": 21.0, "target": 0.0},
-                            "toolhead": {"extruder": "extruder1"},
-                            "heater_bed": {"temperature": 60.0},
-                            "temperature_sensor cavity": {"temperature": 35.0},
-                            "print_task_config": {
-                                "filament_exist": [true, true, false, false],
-                                "filament_type": ["PLA", "PETG", "NONE", "NONE"],
-                                "filament_color_rgba": ["FF8800FF", "202020FF", "FFFFFFFF", "FFFFFFFF"]
-                            }
-                        }
-                    }
-                }))
-                .into_response()
+                    axum::Json(query_status(state.printing)).into_response()
                 },
             ),
         )
         .with_state(state)
+}
+
+/// What the fake answers to every object query: the job, the heaters, the slots, and the
+/// configured nozzles.
+fn query_status(printing: bool) -> serde_json::Value {
+    let filename = if printing { "bracket.gcode" } else { "" };
+    let job = if printing { "printing" } else { "standby" };
+    serde_json::json!({
+        "result": {
+            "status": {
+                "print_stats": {"state": job, "filename": filename, "print_duration": 1200.0},
+                "virtual_sdcard": {"progress": if printing { 0.4 } else { 0.0 }},
+                "extruder": {"temperature": 22.0, "target": 0.0},
+                "extruder1": {"temperature": if printing { 210.0 } else { 23.0 }, "target": 210.0},
+                "extruder2": {"temperature": 21.0, "target": 0.0},
+                "extruder3": {"temperature": 21.0, "target": 0.0},
+                "toolhead": {"extruder": "extruder1"},
+                "heater_bed": {"temperature": 60.0},
+                "temperature_sensor cavity": {"temperature": 35.0},
+                "configfile": {"settings": {
+                    "extruder": {"nozzle_diameter": 0.4, "max_temp": 300.0},
+                    "extruder1": {"nozzle_diameter": 0.4, "max_temp": 300.0},
+                    "extruder2": {"nozzle_diameter": 0.6, "max_temp": 300.0},
+                    "extruder3": {"nozzle_diameter": 0.4, "max_temp": 300.0}
+                }},
+                "print_task_config": {
+                    "filament_exist": [true, true, false, false],
+                    "filament_type": ["PLA", "PETG", "NONE", "NONE"],
+                    "filament_color_rgba": ["FF8800FF", "202020FF", "FFFFFFFF", "FFFFFFFF"]
+                }
+            }
+        }
+    })
 }
 
 /// A running fake Moonraker and the switches that change its answers.
@@ -368,6 +375,8 @@ async fn a_saved_snapmaker_lists_its_toolheads_chamber_and_slots() {
     assert_eq!(u1["toolheads"].as_array().unwrap().len(), 4);
     assert_eq!(u1["toolheads"][1]["active"], true);
     assert_eq!(u1["toolheads"][1]["temperature"], 210.0);
+    assert_eq!(u1["toolheads"][2]["nozzle"]["diameter"], 0.6);
+    assert_eq!(u1["toolheads"][0]["nozzle"]["max_temp"], 300.0);
     assert_eq!(u1["chamber_temp"], 35.0);
     assert_eq!(u1["print_duration"], 1200.0);
     assert_eq!(u1["slots"][0]["material"], "PLA");

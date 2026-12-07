@@ -2,17 +2,15 @@ import "./card.css";
 import { noDetails, plateAndLayer } from "../data/details";
 import {
   type Control,
-  enclosureReadings,
   formatLeft,
   jobTitle,
   type Printer,
   progressPercent,
   type Reach,
-  type Reading,
   reach,
   secondsLeft,
-  toolheadReadings,
 } from "../data/printers";
+import type { Outcome } from "../data/requests";
 import { CardControls } from "./controls";
 import { CardFacts } from "./facts";
 import { CardFilament } from "./filament";
@@ -20,12 +18,15 @@ import { Machine } from "./machine";
 import { CardMenu } from "./menu";
 import { CardFans, CardNozzles } from "./readings";
 import { CardSection } from "./section";
+import { Temperatures } from "./temperatures";
 
 export type CardActions = {
   onEdit: () => void;
   onRemove: () => void;
   onControl: (control: Control) => void;
   onStop: () => void;
+  /** Sets a heater's target; the setter shows a refusal. */
+  onSetTemperature?: (heater: string, target: number) => Promise<Outcome>;
   busy: boolean;
 };
 
@@ -58,7 +59,7 @@ export function PrinterCard({ printer, actions }: { printer: Printer; actions?: 
         {online && detail ? <p className="job-detail">{detail}</p> : null}
         <Progress printer={printer} />
       </CardSection>
-      {online ? <Temperatures printer={printer} /> : null}
+      {online ? <Temperatures printer={printer} onSetTemperature={actions?.onSetTemperature} /> : null}
       {online ? <CardNozzles details={details} /> : null}
       {online ? <CardFans details={details} /> : null}
       {online && printer.slots ? <CardFilament slots={printer.slots} units={details.units} /> : null}
@@ -90,32 +91,6 @@ function Progress({ printer }: { printer: Printer }) {
         {left == null ? null : <span>{formatLeft(left)}</span>}
       </p>
     </>
-  );
-}
-
-function Temperatures({ printer }: { printer: Printer }) {
-  const toolheads = toolheadReadings(printer);
-  const enclosure = enclosureReadings(printer);
-  if (toolheads.length === 0 && enclosure.length === 0) return null;
-  return (
-    <CardSection title="Temperatures">
-      {toolheads.length ? <Tiles readings={toolheads} className="toolheads" /> : null}
-      {enclosure.length ? <Tiles readings={enclosure} className="enclosure" /> : null}
-    </CardSection>
-  );
-}
-
-function Tiles({ readings, className }: { readings: Reading[]; className: string }) {
-  return (
-    <div className={`temps ${className}`}>
-      {readings.map((reading) => (
-        <p key={reading.label} className={reading.active ? "active" : undefined}>
-          <span>{reading.label}</span>
-          {reading.active ? <em>Active</em> : null}
-          <strong>{Math.round(reading.value)}°</strong>
-        </p>
-      ))}
-    </div>
   );
 }
 

@@ -28,6 +28,7 @@ use super::status::Details;
 use super::status::Slot;
 use super::status::Toolhead;
 use super::store;
+use super::temperatures;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -205,8 +206,60 @@ async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResul
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Action {
+    Pause,
+    Resume,
+    Stop,
+    LightOn,
+    LightOff,
+    SetTemperature,
+}
+
+#[derive(Deserialize)]
 struct ControlBody {
-    control: Control,
+    control: Action,
+    /// For `set_temperature`: a toolhead's label, `bed`, or `chamber`.
+    heater: Option<String>,
+    /// For `set_temperature`: degrees; 0 turns the heater off.
+    target: Option<f64>,
+}
+
+/// The control a body asks for. A temperature is checked against the saved printer first.
+async fn requested(state: &AppState, id: Uuid, body: ControlBody) -> ApiResult<Control> {
+    let simple = match body.control {
+        Action::Pause => Control::Pause,
+        Action::Resume => Control::Resume,
+        Action::Stop => Control::Stop,
+        Action::LightOn => Control::LightOn,
+        Action::LightOff => Control::LightOff,
+        Action::SetTemperature => {
+            let (Some(heater), Some(target)) = (body.heater, body.target) else {
+                return Err(ApiError::Refused("heater"));
+            };
+            let printer = store::printer(&state.pool, id)
+                .await
+                .map_err(internal("printer read"))?
+                .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
+            let model = models::resolve(printer.model.as_deref());
+            let toolheads = printer.toolheads.map(|json| json.0).unwrap_or_default();
+            let bed = printer.bed_temp.is_some();
+            return temperatures::check(
+                model,
+                &toolheads,
+                bed,
+                printer.job_state.as_deref(),
+                &heater,
+                target,
+            )
+            .map_err(|refusal| match refusal {
+                temperatures::Refusal::Printing => ApiError::Conflict("printing"),
+                temperatures::Refusal::Unknown => ApiError::Refused("heater"),
+                temperatures::Refusal::OutOfRange => ApiError::Refused("out_of_range"),
+            });
+        }
+    };
+    Ok(simple)
 }
 
 /// Sends a control through the printer's session and answers once the printer has.
@@ -215,13 +268,15 @@ async fn send_control(
     Path(id): Path<Uuid>,
     Json(body): Json<ControlBody>,
 ) -> ApiResult<StatusCode> {
-    match state.sessions.send(id, body.control).await {
+    let control = requested(&state, id, body).await?;
+    match state.sessions.send(id, control).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(SendError::NotWatched) => Err(ApiError::Status(StatusCode::NOT_FOUND)),
         Err(SendError::Control(ControlError::Refused)) => Err(ApiError::Conflict("refused")),
         Err(SendError::Control(ControlError::Unsupported)) => {
             Err(ApiError::Conflict("unsupported"))
         }
+        Err(SendError::Control(ControlError::Busy)) => Err(ApiError::Conflict("printing")),
         Err(SendError::Control(ControlError::Unreachable)) => {
             Err(ApiError::Unavailable("unreachable"))
         }
@@ -274,6 +329,8 @@ struct PrinterView {
     /// A Bambu printer's serial number. It is printed on the printer, so it is not a secret.
     serial: Option<String>,
     details: Details,
+    /// The heaters a person can set: toolhead labels, `bed`, and `chamber`.
+    settable: Vec<String>,
 }
 
 /// What the card shows of a printer's details. The door bit means something only on models
@@ -289,6 +346,20 @@ impl PrinterView {
     /// The printer as the card shows it, with its slots described from the filament catalogue.
     fn new(printer: store::Printer, filaments: &Catalog) -> Self {
         let model = models::resolve(printer.model.as_deref());
+        let mut toolheads = printer.toolheads.map(|json| json.0).unwrap_or_default();
+        toolheads
+            .iter_mut()
+            .filter_map(|toolhead| toolhead.nozzle.as_mut())
+            .for_each(|nozzle| filaments.name_nozzle(nozzle));
+        let mut details = shown(
+            model,
+            printer.details.map(|json| json.0).unwrap_or_default(),
+        );
+        details
+            .nozzles
+            .iter_mut()
+            .for_each(|nozzle| filaments.name_nozzle(&mut nozzle.info));
+        let settable = temperatures::settable(model, &toolheads, printer.bed_temp.is_some());
         let slots = printer.slots.map(|json| {
             let mut slots = json.0;
             slots.iter_mut().for_each(|slot| filaments.describe(slot));
@@ -305,7 +376,7 @@ impl PrinterView {
             nozzle_temp: printer.nozzle_temp,
             bed_temp: printer.bed_temp,
             model,
-            toolheads: printer.toolheads.map(|json| json.0).unwrap_or_default(),
+            toolheads,
             chamber_temp: printer.chamber_temp,
             print_duration: printer.print_duration,
             remaining_seconds: printer.remaining_seconds,
@@ -313,10 +384,8 @@ impl PrinterView {
             light_on: printer.light_on,
             has_token: printer.has_token,
             serial: printer.serial,
-            details: shown(
-                model,
-                printer.details.map(|json| json.0).unwrap_or_default(),
-            ),
+            details,
+            settable,
         }
     }
 }

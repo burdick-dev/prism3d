@@ -1,0 +1,72 @@
+/* A nozzle's details (Figma frames 20 and 21), and the buttons that open them. */
+
+.temps button.tile,
+.nozzles button.nozzle {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nozzles button.nozzle {
+  text-align: center;
+}
+
+.temps button.tile:hover,
+.temps button.tile[aria-expanded="true"],
+.nozzles button.nozzle:hover,
+.nozzles button.nozzle[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+.hover-wrap .details-panel.nozzle-details > header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.hover-wrap .details-panel.nozzle-details > header.in-use > h4 {
+  color: var(--accent);
+}
+
+.hover-wrap .details-panel.nozzle-details > header > .brand {
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+.hover-wrap .details-panel.nozzle-details > header.in-use > .brand {
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.details-panel dd i {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  vertical-align: -0.05rem;
+  border: 1px solid var(--line);
+  border-radius: 0.2rem;
+}
+
+.nozzle-details .empty {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.nozzle-details dl {
+  padding-bottom: 0.9rem;
+}
+
+/* A long serial is shortened to fit; its full value is in the tooltip, and copies whole. */
+.details-panel dd.serial {
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

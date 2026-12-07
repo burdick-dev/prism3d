@@ -2,9 +2,8 @@
 
 use serde_json::Value;
 
+use super::details;
 use super::request;
-use crate::printers::status::Details;
-use crate::printers::status::Fan;
 use crate::printers::status::Readings;
 use crate::printers::status::Slot;
 use crate::printers::status::Toolhead;
@@ -101,7 +100,7 @@ fn light_on(status: &Value) -> Option<bool> {
     )
 }
 
-fn wanted_objects<'a>(objects: &[&'a str]) -> Vec<&'a str> {
+pub(super) fn wanted_objects<'a>(objects: &[&'a str]) -> Vec<&'a str> {
     let mut extruders: Vec<(u32, &str)> = objects
         .iter()
         .filter_map(|name| extruder_index(name).map(|index| (index, *name)))
@@ -130,67 +129,16 @@ fn wanted_objects<'a>(objects: &[&'a str]) -> Vec<&'a str> {
         objects
             .iter()
             .copied()
-            .filter(|name| name.starts_with(GENERIC_FAN)),
+            .filter(|name| name.starts_with(details::GENERIC_FAN)),
     );
     wanted
-}
-
-const GENERIC_FAN: &str = "fan_generic ";
-
-/// The part fan as "Part", then each generic fan by its configured name, at 0 to 100 percent.
-fn fans(status: &Value) -> Vec<Fan> {
-    let speed = |value: &Value| value.get("speed").and_then(Value::as_f64);
-    let part = status.get("fan").and_then(speed).map(|speed| Fan {
-        label: "Part".to_string(),
-        percent: (speed * 100.0).round(),
-    });
-    let mut generic: Vec<Fan> = status
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(name, value)| {
-            let label = name.strip_prefix(GENERIC_FAN)?;
-            Some(Fan {
-                label: fan_label(label),
-                percent: (speed(value)? * 100.0).round(),
-            })
-        })
-        .collect();
-    generic.sort_by(|a, b| a.label.cmp(&b.label));
-    part.into_iter().chain(generic).collect()
-}
-
-/// `exhaust_fan` reads as "Exhaust": underscores become spaces, and a trailing "fan" goes.
-fn fan_label(name: &str) -> String {
-    let words = name.replace('_', " ");
-    let words = words.trim().trim_end_matches(" fan").trim();
-    let mut chars = words.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
-}
-
-/// The layer and layer count, when the slicer wrote them into the file.
-fn details(status: &Value) -> Details {
-    let info = |key: &str| {
-        status
-            .pointer(&format!("/print_stats/info/{key}"))
-            .and_then(Value::as_u64)
-            .and_then(|value| u32::try_from(value).ok())
-    };
-    Details {
-        layer: info("current_layer"),
-        total_layers: info("total_layer").filter(|total| *total > 0),
-        fans: fans(status),
-        ..Details::default()
-    }
 }
 
 fn temperature(status: &Value, object: &str) -> Option<f64> {
     status.get(object)?.get("temperature")?.as_f64()
 }
 
-fn parse_readings(status: &Value) -> Readings {
+pub(super) fn parse_readings(status: &Value) -> Readings {
     let active = status.pointer("/toolhead/extruder").and_then(Value::as_str);
     let mut extruders: Vec<(u32, &str, &Value)> = status
         .as_object()
@@ -206,6 +154,7 @@ fn parse_readings(status: &Value) -> Readings {
             temperature: value.get("temperature").and_then(Value::as_f64),
             target: value.get("target").and_then(Value::as_f64),
             active: extruders.len() > 1 && active == Some(*name),
+            nozzle: None,
         })
         .collect();
     let nozzle = toolheads
@@ -213,7 +162,7 @@ fn parse_readings(status: &Value) -> Readings {
         .find(|toolhead| toolhead.active)
         .or(toolheads.first())
         .and_then(|toolhead| toolhead.temperature);
-    Readings {
+    let mut readings = Readings {
         nozzle,
         bed: temperature(status, "heater_bed"),
         chamber: CHAMBER_SENSORS
@@ -222,8 +171,10 @@ fn parse_readings(status: &Value) -> Readings {
         toolheads,
         slots: status.get("print_task_config").map(parse_slots),
         light: light_on(status),
-        details: details(status),
-    }
+        details: details::details(status),
+    };
+    readings.feed_toolheads_from_slots();
+    readings
 }
 
 /// Snapmaker reports one entry per feed channel in `print_task_config`.
@@ -345,36 +296,12 @@ mod tests {
         assert!(slots[2].loaded);
         assert_eq!(slots[2].material, None);
         assert_eq!(slots[3].color, None);
-    }
-
-    #[test]
-    fn fans_and_layers_are_read_when_the_printer_has_them() {
-        let objects = [
-            "fan",
-            "fan_generic exhaust_fan",
-            "fan_generic cavity",
-            "heater_fan hotend",
-        ];
-        let wanted = wanted_objects(&objects);
-        assert!(wanted.contains(&"fan") && wanted.contains(&"fan_generic exhaust_fan"));
-        assert!(!wanted.contains(&"heater_fan hotend"));
-        let status = serde_json::json!({
-            "fan": {"speed": 0.5},
-            "fan_generic exhaust_fan": {"speed": 1.0},
-            "fan_generic cavity": {"speed": 0.0},
-            "print_stats": {"info": {"current_layer": 12, "total_layer": 240}}
-        });
-        let details = parse_readings(&status).details;
-        let fans: Vec<_> = details
-            .fans
-            .iter()
-            .map(|fan| (fan.label.as_str(), fan.percent))
-            .collect();
-        assert_eq!(fans, [("Part", 50.0), ("Cavity", 0.0), ("Exhaust", 100.0)]);
-        assert_eq!((details.layer, details.total_layers), (Some(12), Some(240)));
-        let unsliced =
-            serde_json::json!({"print_stats": {"info": {"current_layer": null, "total_layer": 0}}});
-        assert_eq!(parse_readings(&unsliced).details, Details::default());
+        let first = readings.toolheads[0].nozzle.as_ref().unwrap();
+        assert_eq!(
+            (first.filament.as_deref(), first.filament_color.as_deref()),
+            (Some("PLA"), Some("#FF8800"))
+        );
+        assert_eq!(readings.toolheads[1].nozzle, None);
     }
 
     #[test]

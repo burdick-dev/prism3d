@@ -100,6 +100,7 @@
 }
 
 .temps p,
+.temps .tile,
 .slots .slot {
   display: grid;
   gap: 0.15rem;
@@ -109,11 +110,13 @@
   padding: 0.55rem 0.7rem;
 }
 
-.temps p strong {
+.temps p strong,
+.temps .tile strong {
   font-size: 1.15rem;
 }
 
-.temps p.active {
+.temps p.active,
+.temps .tile.active {
   border-color: var(--accent);
 }
 

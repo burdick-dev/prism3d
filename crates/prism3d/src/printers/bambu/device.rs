@@ -3,9 +3,10 @@
 
 use serde_json::Value;
 
+use super::nozzle;
+
 use crate::printers::status::Details;
 use crate::printers::status::Fan;
-use crate::printers::status::Nozzle;
 
 /// A number sent as a JSON number or as a decimal string.
 pub(super) fn number(value: &Value) -> Option<f64> {
@@ -42,7 +43,7 @@ pub(super) fn details(print: &Value) -> Details {
             .and_then(Value::as_str)
             .and_then(plate),
         fans: fans(print),
-        nozzles: nozzles(print.get("device").unwrap_or(&Value::Null)),
+        nozzles: nozzle::rack(print.get("device").unwrap_or(&Value::Null)),
         units: Vec::new(),
         door_open: door(print),
         wifi_dbm: print.get("wifi_signal").and_then(wifi),
@@ -111,48 +112,6 @@ fn fans(print: &Value) -> Vec<Fan> {
     .collect()
 }
 
-/// The H2 nozzle rack in `device.nozzle.info`: ids 16 and up are rack positions, 0 and 1 the
-/// right and left hotends. `tar_id` is the nozzle being fitted, or the one in use.
-fn nozzles(device: &Value) -> Vec<Nozzle> {
-    let Some(list) = device.pointer("/nozzle/info").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    if list.len() < 2 {
-        return Vec::new();
-    }
-    let current = device.pointer("/nozzle/tar_id").and_then(bits);
-    let mut nozzles: Vec<(u64, Nozzle)> = list
-        .iter()
-        .filter_map(|entry| {
-            let id = entry.get("id").and_then(bits)?;
-            let label = match id {
-                16.. => (id - 15).to_string(),
-                0 => "Right".to_string(),
-                _ => "Left".to_string(),
-            };
-            let color = ["color_m", "filament_colour"]
-                .iter()
-                .find_map(|key| entry.get(*key).and_then(Value::as_str))
-                .and_then(hex_color);
-            Some((
-                id,
-                Nozzle {
-                    label,
-                    diameter: entry.get("diameter").and_then(number),
-                    color,
-                    active: current == Some(id),
-                },
-            ))
-        })
-        .collect();
-    // The rack in order, then the left and right hotends.
-    nozzles.sort_by_key(|(id, _)| match *id {
-        16.. => *id,
-        hotend => u64::MAX - hotend,
-    });
-    nozzles.into_iter().map(|(_, nozzle)| nozzle).collect()
-}
-
 /// `RRGGBB` or `RRGGBBAA` as `#RRGGBB`; nothing for an empty or transparent colour.
 pub(super) fn hex_color(rgba: &str) -> Option<String> {
     let rgba = rgba.trim().trim_start_matches('#');
@@ -198,38 +157,6 @@ fn notices(list: &[Value]) -> u32 {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn a_nozzle_rack_lists_each_nozzle_with_its_size_colour_and_the_one_in_use() {
-        let device = json!({"nozzle": {"tar_id": 17, "info": [
-            {"id": 17, "diameter": "0.4", "color_m": "F2F2F2FF"},
-            {"id": 16, "diameter": 0.4, "color_m": "1F4FBFFF"},
-            {"id": 18, "diameter": 0.6, "color_m": "00000000"}
-        ]}});
-        let rack: Vec<_> = nozzles(&device)
-            .into_iter()
-            .map(|n| (n.label, n.diameter, n.color, n.active))
-            .collect();
-        assert_eq!(
-            rack,
-            [
-                (
-                    "1".to_string(),
-                    Some(0.4),
-                    Some("#1F4FBF".to_string()),
-                    false
-                ),
-                (
-                    "2".to_string(),
-                    Some(0.4),
-                    Some("#F2F2F2".to_string()),
-                    true
-                ),
-                ("3".to_string(), Some(0.6), None, false),
-            ]
-        );
-        assert!(nozzles(&json!({"nozzle": {"info": [{"id": 0, "diameter": 0.4}]}})).is_empty());
-    }
 
     #[test]
     fn fans_come_from_the_air_duct_when_it_is_complete_and_from_steps_otherwise() {
@@ -290,26 +217,6 @@ mod tests {
         assert_eq!(quiet.notices, Some(0));
         assert_eq!(quiet.total_layers, None);
         assert_eq!(plate("Benchy.gcode.3mf"), None);
-    }
-
-    #[test]
-    fn an_h2c_lists_its_rack_then_its_left_and_right_hotends() {
-        let device = json!({"nozzle": {"tar_id": 1, "info": [
-            {"id": 0, "diameter": 0.4}, {"id": 17, "diameter": 0.4}, {"id": 1, "diameter": 0.6}, {"id": 16, "diameter": 0.2}
-        ]}});
-        let order: Vec<_> = nozzles(&device)
-            .into_iter()
-            .map(|n| (n.label, n.active))
-            .collect();
-        assert_eq!(
-            order,
-            [
-                ("1".to_string(), false),
-                ("2".to_string(), false),
-                ("Left".to_string(), true),
-                ("Right".to_string(), false)
-            ]
-        );
     }
 
     #[test]

@@ -1,0 +1,85 @@
+import { describe, expect, test } from "bun:test";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../test/fake-api";
+import { notices } from "../data/requests";
+import { WorkshopScreen } from "../screen";
+import { coreOneModel, genericModel as generic, printer, u1Model } from "./fixtures";
+import { workshop } from "./workshop-api";
+
+describe("editing and removing a printer", () => {
+  async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+    render(<WorkshopScreen />);
+    await user.click(await screen.findByRole("button", { name: "Actions for U1" }));
+  }
+
+  test("an edit that forgets the saved key sends it as a boolean", async () => {
+    const api = workshop();
+    api.route("POST /api/printers/1", { status: 204 });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(screen.getByRole("button", { name: "Edit printer" }));
+    expect((screen.getByLabelText("Printer name") as HTMLInputElement).value).toBe("U1");
+    await user.click(screen.getByRole("button", { name: "Forget the saved key" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ forget_token: true, name: "U1" });
+  });
+
+  test("saving a printer that was removed returns to the list and says so", async () => {
+    const api = workshop();
+    api.route("POST /api/printers/1", { status: 404 });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(screen.getByRole("button", { name: "Edit printer" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(notices.gone);
+  });
+
+  test("removing asks first, and a printer with history stays", async () => {
+    const api = workshop();
+    api.route("DELETE /api/printers/1", { status: 409, body: { error: "history" } });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(screen.getByRole("button", { name: "Remove printer" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Remove U1?" });
+    await user.click(within(dialog).getByRole("button", { name: "Remove printer" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(notices.history("U1"));
+  });
+
+  test("a confirmed removal closes the dialog and the printer leaves the list", async () => {
+    let removed = false;
+    const api = fakeApi({
+      "GET /api/printers": () => ({ body: removed ? [] : [printer({ name: "U1" })] }),
+      "GET /api/printer-models": { body: [u1Model] },
+      "DELETE /api/printers/1": () => {
+        removed = true;
+        return { status: 204 };
+      },
+    });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(screen.getByRole("button", { name: "Remove printer" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove printer" }));
+    expect(await screen.findByRole("heading", { name: "No printers yet" })).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.sent("DELETE", "/api/printers/1")).toHaveLength(1);
+  });
+});
+
+describe("editing a Prusa", () => {
+  test("editing a Prusa offers only Prusa models", async () => {
+    fakeApi({
+      "GET /api/printers": { body: [printer({ name: "Core", model: coreOneModel })] },
+      "GET /api/printer-models": { body: [u1Model, coreOneModel, generic] },
+    });
+    const user = userEvent.setup();
+    render(<WorkshopScreen />);
+    await user.click(await screen.findByRole("button", { name: "Actions for Core" }));
+    await user.click(screen.getByRole("button", { name: "Edit printer" }));
+    await user.click(screen.getByRole("combobox", { name: "Model" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      expect.stringContaining("Prusa CORE One"),
+    ]);
+  });
+});

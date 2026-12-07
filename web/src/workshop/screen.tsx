@@ -1,8 +1,11 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { loginPath } from "../sign-in/flow";
+import { type FormEvent, useState } from "react";
 import { Banner } from "../ui";
-import { type Control, modelsLike, type Printer, type PrinterModel } from "./data/printers";
-import { controlOutcome, formJson, notices, type Outcome, removedOutcome, savedOutcome, send } from "./data/requests";
+import { addPrinter, controlPrinter, removePrinter, savePrinter } from "./data/printer-api";
+import { type Control, modelsLike, type Printer } from "./data/printers";
+import { formJson } from "./data/requests";
+import { useModels } from "./data/use-models";
+import { useOneAtATime } from "./data/use-one-at-a-time";
+import { usePrinters } from "./data/use-printers";
 import { RemoveDialog } from "./dialogs/remove-dialog";
 import { StopDialog } from "./dialogs/stop-dialog";
 import { AddPrinter } from "./forms/add-printer";
@@ -11,57 +14,21 @@ import { Workshop } from "./workshop";
 
 type View = { kind: "workshop" } | { kind: "add" } | { kind: "edit"; id: string };
 type Confirming = { kind: "remove" | "stop"; printer: Printer };
-const lostOutcome: Outcome = { ok: false, notice: notices.lost };
 
+/** The workshop: the printer list, the add and edit forms, and the remove and stop dialogs. */
 export function WorkshopScreen() {
-  const [printers, setPrinters] = useState<Printer[] | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [flash, setFlash] = useState<string | null>(null);
+  const { printers, error, reload } = usePrinters();
+  const models = useModels();
+  const { busy, run } = useOneAtATime();
   const [view, setView] = useState<View>({ kind: "workshop" });
-  const [busy, setBusy] = useState(false);
+  /** A refusal shown on the open form. */
+  const [notice, setNotice] = useState<string | null>(null);
+  /** A message shown on the list once a form or dialog has closed. */
+  const [flash, setFlash] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [hideOffline, setHideOffline] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [models, setModels] = useState<PrinterModel[] | null>(null);
-  // Each load is numbered so a slow, older response cannot replace a newer list.
-  const latest = useRef(0);
-
-  useEffect(() => {
-    fetch("/api/printer-models", { credentials: "same-origin" })
-      .then((response) => (response.ok ? (response.json() as Promise<PrinterModel[]>) : []))
-      .then(setModels)
-      .catch(() => setModels([]));
-  }, []);
-
-  const load = useCallback(async () => {
-    const ticket = ++latest.current;
-    try {
-      const response = await fetch("/api/printers", { credentials: "same-origin" });
-      if (ticket !== latest.current) return;
-      if (response.status === 401) {
-        window.location.assign(loginPath("/"));
-        return;
-      }
-      if (!response.ok) {
-        setError(notices.unread);
-        return;
-      }
-      const body = (await response.json()) as Printer[];
-      if (ticket !== latest.current) return;
-      setPrinters(body);
-      setError(null);
-    } catch {
-      if (ticket === latest.current) setError(notices.unread);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 2000);
-    return () => window.clearInterval(timer);
-  }, [load]);
 
   function show(next: View, message: string | null = null) {
     setNotice(null);
@@ -69,40 +36,25 @@ export function WorkshopScreen() {
     setView(next);
   }
 
-  /** Runs one write at a time; the buttons that start one are disabled while it runs. */
-  async function write<T>(work: () => Promise<T>) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      return await work();
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = formJson(event.currentTarget);
-    void write(async () => {
-      const sent = await send("/api/printers", { method: "POST", body });
-      if (!sent) return setNotice(notices.lost);
-      const outcome = savedOutcome(sent.status, sent.error);
+    run(async () => {
+      const outcome = await addPrinter(body);
       if (!outcome.ok) return setNotice(outcome.notice);
       show({ kind: "workshop" });
-      void load();
+      void reload();
     });
   }
 
   function save(id: string, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = formJson(event.currentTarget, ["forget_token"]);
-    void write(async () => {
-      const sent = await send(`/api/printers/${id}`, { method: "POST", body });
-      if (!sent) return setNotice(notices.lost);
-      const outcome = savedOutcome(sent.status, sent.error);
+    run(async () => {
+      const outcome = await savePrinter(id, body);
       if (!outcome.ok && !outcome.gone) return setNotice(outcome.notice);
       show({ kind: "workshop" }, outcome.ok ? null : outcome.notice);
-      void load();
+      void reload();
     });
   }
 
@@ -113,25 +65,22 @@ export function WorkshopScreen() {
   }
 
   function remove(printer: Printer) {
-    void write(async () => {
-      const sent = await send(`/api/printers/${printer.id}`, { method: "DELETE" });
-      if (!sent) return setConfirmNotice(notices.lost);
-      const outcome = removedOutcome(sent.status, sent.error, printer.name);
+    run(async () => {
+      const outcome = await removePrinter(printer);
       if (!outcome.ok) return setConfirmNotice(outcome.notice);
       setConfirming(null);
-      void load();
+      void reload();
     });
   }
 
   /** Sends a control. A refusal shows on the workshop, or in the stop dialog when it is open. */
   function control(printer: Printer, which: Control) {
-    void write(async () => {
-      const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body: { control: which } });
-      const outcome = sent ? controlOutcome(sent.status, sent.error, printer.name) : lostOutcome;
+    run(async () => {
+      const outcome = await controlPrinter(printer, which);
       if (!outcome.ok && which === "stop" && !outcome.gone) return setConfirmNotice(outcome.notice);
       setConfirming(null);
       setFlash(outcome.ok ? null : outcome.notice);
-      void load();
+      void reload();
     });
   }
 

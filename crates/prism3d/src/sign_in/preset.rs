@@ -1,5 +1,5 @@
 /// Fields a settings screen can copy into a provider. Not a login implementation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct Preset {
     pub name: &'static str,
     pub protocol: &'static str,

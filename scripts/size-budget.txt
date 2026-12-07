@@ -1,6 +1,4 @@
 # Files allowed over the size limit, with the most lines each may have.
 # An entry may only go down. Remove it once the file is back under the limit.
 # Limits: Rust source 400 lines; web TypeScript 250; web CSS 300. Tests are exempt.
-crates/prism3d/src/sign_in/http.rs 1141
-crates/prism3d/src/moonraker.rs 451
 web/src/styles.css 747

@@ -1,0 +1,104 @@
+//! Who is calling: the session cookie, and whether the workshop lets them in.
+
+use axum::http::HeaderMap;
+use axum::http::StatusCode;
+use axum::http::header;
+
+use super::cookie::open_session;
+use super::provider::provider;
+use crate::app::AppState;
+
+pub const SESSION_COOKIE: &str = "prism3d_session";
+pub const LOGIN_COOKIE: &str = "prism3d_login";
+const SESSION_MAX_AGE: u64 = 14 * 24 * 60 * 60;
+
+/// True when sign-in is off, or the caller has a session from a provider that is still enabled.
+pub async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, StatusCode> {
+    let required = super::policy::required(&state.pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(!required || signed_in(state, headers).await)
+}
+
+async fn signed_in(state: &AppState, headers: &HeaderMap) -> bool {
+    let Some(value) = named_cookie(headers, SESSION_COOKIE) else {
+        return false;
+    };
+    let Some(session) = open_session(&state.session_key, &value) else {
+        return false;
+    };
+    match provider(&state.pool, session.provider_id).await {
+        Ok(Some(provider)) => provider.enabled,
+        _ => false,
+    }
+}
+
+pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
+    for value in headers.get_all(header::COOKIE) {
+        let Ok(header) = value.to_str() else {
+            continue;
+        };
+        for part in header.split(';') {
+            let Some((name, value)) = part.trim().split_once('=') else {
+                continue;
+            };
+            if name == cookie_name {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
+pub fn set_login(value: &str, public_url: &str) -> String {
+    let same_site = if public_url.starts_with("https://") {
+        "; Secure; SameSite=None"
+    } else {
+        "; SameSite=Lax"
+    };
+    format!("{LOGIN_COOKIE}={value}; HttpOnly; Path=/; Max-Age=300{same_site}")
+}
+
+pub fn set_session(value: &str, public_url: &str) -> String {
+    format!(
+        "{SESSION_COOKIE}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_MAX_AGE}{}",
+        secure(public_url)
+    )
+}
+
+pub fn clear_session(public_url: &str) -> String {
+    format!(
+        "{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{}",
+        secure(public_url)
+    )
+}
+
+fn secure(public_url: &str) -> &'static str {
+    if public_url.starts_with("https://") {
+        "; Secure"
+    } else {
+        ""
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderMap;
+    use axum::http::header;
+
+    use super::SESSION_COOKIE;
+    use super::named_cookie;
+
+    #[test]
+    fn cookie_skips_a_part_without_equals() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            "a; prism3d_session=abc".parse().expect("cookie"),
+        );
+        assert_eq!(
+            named_cookie(&headers, SESSION_COOKIE).as_deref(),
+            Some("abc")
+        );
+    }
+}

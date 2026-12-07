@@ -1,6 +1,9 @@
 //! Bambu Lab printers over their local MQTT broker. The printer must be in LAN Only mode with
 //! Developer Mode on; it is reached with its address, serial number, and LAN access code.
 
+mod ams;
+mod device;
+mod heaters;
 mod link;
 mod report;
 mod tls;

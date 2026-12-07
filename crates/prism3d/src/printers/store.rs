@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::protocol::Protocol;
 use super::protocol::Target;
+use super::status::Details;
 use super::status::PrinterStatus;
 use super::status::Slot;
 use super::status::Toolhead;
@@ -30,13 +31,14 @@ pub struct Printer {
     pub light_on: Option<bool>,
     pub has_token: bool,
     pub serial: Option<String>,
+    pub details: Option<Json<Details>>,
 }
 
 pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
-                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial
+                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details
          from printers
          where address is not null
          order by name",
@@ -202,7 +204,8 @@ pub(super) async fn record(
              chamber_temp = CASE WHEN $6 THEN $10 ELSE chamber_temp END,
              toolheads = CASE WHEN $6 THEN $11 ELSE toolheads END,
              slots = CASE WHEN $6 THEN $12 ELSE slots END,
-             light_on = CASE WHEN $6 THEN $13 ELSE light_on END
+             light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
+             details = CASE WHEN $6 THEN $15 ELSE details END
          where id = $1",
     )
     .bind(id)
@@ -219,6 +222,7 @@ pub(super) async fn record(
     .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
     .bind(readings.and_then(|readings| readings.light))
     .bind(update.remaining_seconds)
+    .bind(readings.map(|readings| Json(readings.details.clone())))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

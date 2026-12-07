@@ -7,6 +7,7 @@ export function AddProvider({
   selected,
   draft,
   notice,
+  busy = false,
   onSelect,
   onChange,
   onCancel,
@@ -16,6 +17,7 @@ export function AddProvider({
   selected: string;
   draft: ProviderDraft;
   notice: string | null;
+  busy?: boolean;
   onSelect: (preset: Preset | null) => void;
   onChange: (field: keyof ProviderDraft, value: string) => void;
   onCancel: () => void;
@@ -48,12 +50,18 @@ export function AddProvider({
             key={preset.name}
             type="button"
             className={selected === preset.name ? "chip current" : "chip"}
+            aria-pressed={selected === preset.name}
             onClick={() => onSelect(preset)}
           >
             {preset.name}
           </button>
         ))}
-        <button type="button" className={selected === "Custom" ? "chip current" : "chip"} onClick={() => onSelect(null)}>
+        <button
+          type="button"
+          className={selected === "Custom" ? "chip current" : "chip"}
+          aria-pressed={selected === "Custom"}
+          onClick={() => onSelect(null)}
+        >
           Custom
         </button>
       </div>
@@ -89,7 +97,9 @@ export function AddProvider({
           <Button type="button" variant="secondary" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit">Save provider</Button>
+          <Button type="submit" disabled={busy}>
+            Save provider
+          </Button>
         </div>
       </form>
     </section>

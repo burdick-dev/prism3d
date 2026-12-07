@@ -553,9 +553,9 @@ button.icon-button {
 
 .card-menu li button:hover, .card-menu li button:focus-visible { background: var(--sunken); }
 
-.card-menu li button.danger { color: var(--danger); }
+.card-menu li button.danger-text { color: var(--danger); }
 
-button.danger:not([role="menuitem"]):not(.link) {
+button.danger:not(.link) {
   background: var(--danger);
   color: var(--on-accent);
 }
@@ -575,25 +575,22 @@ button.link.danger { color: var(--danger); }
 
 .forget { font-size: 0.85rem; margin: 0; }
 
-.scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: grid;
-  place-items: center;
-  padding: 1rem;
-  background: rgb(28 25 22 / 0.35);
-}
-
 .dialog {
-  width: min(28.75rem, 100%);
-  display: grid;
-  gap: 0.9rem;
+  width: min(28.75rem, calc(100% - 2rem));
+  padding: 0;
   background: var(--surface);
+  color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 1rem;
-  padding: 1.75rem;
   box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+}
+
+.dialog::backdrop { background: rgb(28 25 22 / 0.35); }
+
+.dialog-body {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.75rem;
 }
 
 .dialog h2 { font-size: 1.35rem; font-weight: 620; }

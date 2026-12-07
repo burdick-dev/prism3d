@@ -36,7 +36,7 @@ export function PrinterCard({
         <div>
           <h2>{printer.name}</h2>
           <p>{printer.model.description}</p>
-          <p className={`reachable ${state === "offline" ? "lost" : ""}`}>
+          <p className={state === "offline" ? "reachable lost" : "reachable"}>
             <i aria-hidden="true" />
             {state === "offline" ? "Not reachable" : "Reachable"}
           </p>
@@ -77,7 +77,14 @@ function Progress({ printer }: { printer: Printer }) {
   const left = secondsLeft(printer);
   return (
     <>
-      <div className="bar" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+      <div
+        className="bar"
+        role="progressbar"
+        aria-label="Job progress"
+        aria-valuenow={progress}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
         <span style={{ width: `${progress}%` }} />
       </div>
       <p className="meta">

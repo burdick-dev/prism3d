@@ -236,11 +236,7 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
         .unwrap();
     let unsigned = client
         .post(format!("{public_url}/api/printers"))
-        .form(&[
-            ("name", "Snapmaker"),
-            ("address", "printer.local"),
-            ("token", "printer-secret"),
-        ])
+        .json(&serde_json::json!({ "name": "Snapmaker", "address": "printer.local", "token": "printer-secret" }))
         .send()
         .await
         .unwrap();
@@ -253,56 +249,36 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     assert_eq!(unsigned_remove.status(), 401);
     let unsigned_edit = client
         .post(format!("{public_url}/api/printers/{}", Uuid::new_v4()))
-        .form(&[
-            ("name", "x"),
-            ("model", "snapmaker-u1"),
-            ("address", "printer.local"),
-        ])
+        .json(&serde_json::json!({ "name": "x", "model": "snapmaker-u1", "address": "printer.local" }))
         .send()
         .await
         .unwrap();
     assert_eq!(unsigned_edit.status(), 401);
 
-    let rejected = client
+    // A form post is a cross-site request a browser sends without asking; it is refused.
+    let form_post = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
-        .form(&[
-            ("name", "Snapmaker"),
-            ("address", "127.0.0.1:9"),
-            ("token", "nope"),
-        ])
+        .form(&[("name", "Snapmaker"), ("address", "127.0.0.1:9")])
         .send()
         .await
         .unwrap();
-    assert_eq!(rejected.status(), 303);
-    assert_eq!(
-        rejected
-            .headers()
-            .get("location")
-            .unwrap()
-            .to_str()
-            .unwrap(),
-        "/?failed=1"
-    );
-    let count: i64 = sqlx::query_scalar("select count(*) from printers where address is not null")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(form_post.status(), 415);
 
     let json_rejected = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
-        .header("accept", "application/json")
-        .form(&[
-            ("name", "Snapmaker"),
-            ("address", "127.0.0.1:9"),
-            ("token", "nope"),
-        ])
+        .json(
+            &serde_json::json!({ "name": "Snapmaker", "address": "127.0.0.1:9", "token": "nope" }),
+        )
         .send()
         .await
         .unwrap();
     assert_eq!(json_rejected.status(), 422);
+    assert_eq!(
+        json_rejected.text().await.unwrap(),
+        "{\"error\":\"unreachable\"}"
+    );
     let still_empty: i64 =
         sqlx::query_scalar("select count(*) from printers where address is not null")
             .fetch_one(&db.pool)
@@ -313,12 +289,7 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     let needs_key = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
-        .header("accept", "application/json")
-        .form(&[
-            ("name", "Snapmaker"),
-            ("address", &format!("127.0.0.1:{moonraker_port}")),
-            ("token", ""),
-        ])
+        .json(&serde_json::json!({ "name": "Snapmaker", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "" }))
         .send()
         .await
         .unwrap();
@@ -331,16 +302,27 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
             .unwrap();
     assert_eq!(still_empty, 0);
 
+    let wrong_key = client
+        .post(format!("{public_url}/api/printers"))
+        .header("cookie", &cookie)
+        .json(&serde_json::json!({
+            "name": "Snapmaker",
+            "address": format!("127.0.0.1:{moonraker_port}"),
+            "token": "wrong"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong_key.status(), 422);
+    assert_eq!(
+        wrong_key.text().await.unwrap(),
+        "{\"error\":\"token_refused\"}"
+    );
+
     let unknown_model = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
-        .header("accept", "application/json")
-        .form(&[
-            ("name", "Snapmaker"),
-            ("address", &format!("127.0.0.1:{moonraker_port}")),
-            ("token", "printer-secret"),
-            ("model", "not-a-model"),
-        ])
+        .json(&serde_json::json!({ "name": "Snapmaker", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "printer-secret", "model": "not-a-model" }))
         .send()
         .await
         .unwrap();
@@ -361,13 +343,7 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     let saved = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
-        .header("accept", "application/json")
-        .form(&[
-            ("name", "Snapmaker"),
-            ("address", &format!("127.0.0.1:{moonraker_port}")),
-            ("token", "printer-secret"),
-            ("model", "snapmaker-u1"),
-        ])
+        .json(&serde_json::json!({ "name": "Snapmaker", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "printer-secret", "model": "snapmaker-u1" }))
         .send()
         .await
         .unwrap();
@@ -424,12 +400,7 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     let open = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
-        .header("accept", "application/json")
-        .form(&[
-            ("name", "Open"),
-            ("address", &format!("127.0.0.1:{moonraker_port}")),
-            ("token", ""),
-        ])
+        .json(&serde_json::json!({ "name": "Open", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "" }))
         .send()
         .await
         .unwrap();
@@ -452,12 +423,7 @@ async fn a_signed_in_caller_saves_a_printer_only_when_moonraker_accepts_it() {
     let trusted_printer = client
         .post(format!("{public_url}/api/printers"))
         .header("cookie", &cookie)
-        .header("accept", "application/json")
-        .form(&[
-            ("name", "Trusted"),
-            ("address", &format!("127.0.0.1:{moonraker_port}")),
-            ("token", ""),
-        ])
+        .json(&serde_json::json!({ "name": "Trusted", "address": &format!("127.0.0.1:{moonraker_port}"), "token": "" }))
         .send()
         .await
         .unwrap();
@@ -590,13 +556,7 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
     let client = reqwest::Client::new();
     let created: serde_json::Value = client
         .post(format!("{app}/api/printers"))
-        .header("accept", "application/json")
-        .form(&[
-            ("name", "U1"),
-            ("address", moonraker.as_str()),
-            ("token", "printer-secret"),
-            ("model", "snapmaker-u1"),
-        ])
+        .json(&serde_json::json!({ "name": "U1", "address": moonraker.as_str(), "token": "printer-secret", "model": "snapmaker-u1" }))
         .send()
         .await
         .unwrap()
@@ -604,18 +564,12 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
         .await
         .unwrap();
     let id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
-    let edit = |fields: Vec<(&'static str, String)>| {
+    let edit = |body: serde_json::Value| {
         let client = client.clone();
         let url = format!("{app}/api/printers/{id}");
-        async move { client.post(url).form(&fields).send().await.unwrap() }
+        async move { client.post(url).json(&body).send().await.unwrap() }
     };
-    let base = |name: &str, address: &str| {
-        vec![
-            ("name", name.to_string()),
-            ("model", "snapmaker-u1".to_string()),
-            ("address", address.to_string()),
-        ]
-    };
+    let base = |name: &str, address: &str| serde_json::json!({ "name": name, "model": "snapmaker-u1", "address": address });
 
     let listed = client
         .get(format!("{app}/api/printers"))
@@ -630,7 +584,7 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
 
     // A rename and a new model keep the saved key.
     let mut renamed = base("Bench", &moonraker);
-    renamed[1].1 = "other-moonraker".to_string();
+    renamed["model"] = "other-moonraker".into();
     assert_eq!(edit(renamed).await.status(), 204);
     let (name, model): (String, String) =
         sqlx::query_as("select name, model from printers where id = $1")
@@ -660,7 +614,7 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
 
     // Forgetting the key is tested too: this Moonraker still requires one.
     let mut forget = base("Bench", &moonraker);
-    forget.push(("forget_token", "1".to_string()));
+    forget["forget_token"] = true.into();
     let forgot = edit(forget).await;
     assert_eq!(forgot.status(), 422);
     assert_eq!(forgot.text().await.unwrap(), "{\"error\":\"token\"}");
@@ -671,18 +625,23 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
 
     // A wrong new key is refused; a right one is kept.
     let mut wrong = base("Bench", &moonraker);
-    wrong.push(("token", "nope".to_string()));
-    assert_eq!(edit(wrong).await.status(), 422);
+    wrong["token"] = "nope".into();
+    let refused = edit(wrong).await;
+    assert_eq!(refused.status(), 422);
+    assert_eq!(
+        refused.text().await.unwrap(),
+        "{\"error\":\"token_refused\"}"
+    );
     let mut right = base("Bench", &moonraker);
-    right.push(("token", "printer-secret".to_string()));
+    right["token"] = "printer-secret".into();
     assert_eq!(edit(right).await.status(), 204);
 
     let mut unknown = base("Bench", &moonraker);
-    unknown[1].1 = "not-a-model".to_string();
+    unknown["model"] = "not-a-model".into();
     assert_eq!(edit(unknown).await.status(), 422);
     let missing = client
         .post(format!("{app}/api/printers/{}", Uuid::new_v4()))
-        .form(&base("Bench", &moonraker))
+        .json(&base("Bench", &moonraker))
         .send()
         .await
         .unwrap();
@@ -749,7 +708,7 @@ async fn a_printer_is_edited_with_the_same_checks_as_adding_and_can_be_removed()
     // An edit of a printer that is gone is not saved and starts no session.
     let gone = client
         .post(format!("{app}/api/printers/{id}"))
-        .form(&base("Bench", "127.0.0.1:9"))
+        .json(&base("Bench", "127.0.0.1:9"))
         .send()
         .await
         .unwrap();

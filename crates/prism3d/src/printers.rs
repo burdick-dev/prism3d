@@ -58,6 +58,7 @@ impl Sessions {
         let every = self.every;
         let sessions = self.tasks.clone();
         let handle = tokio::spawn(async move {
+            let mut reachable = true;
             loop {
                 let update = match moonraker::status(&http, &address, token.as_deref()).await {
                     Ok(status) => status,
@@ -71,6 +72,15 @@ impl Sessions {
                     },
                 };
                 let readings = update.readings.as_ref();
+                let now_reachable = update.state != "unavailable";
+                if now_reachable != reachable {
+                    if now_reachable {
+                        tracing::info!(printer = %id, "printer is answering again");
+                    } else {
+                        tracing::warn!(printer = %id, %address, "printer stopped answering");
+                    }
+                    reachable = now_reachable;
+                }
                 let written = sqlx::query(
                     "update printers
                      set status = $2, job_state = $3, job_name = $4, job_progress = $5,
@@ -96,6 +106,9 @@ impl Sessions {
                 .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
                 .execute(&pool)
                 .await;
+                if let Err(error) = &written {
+                    tracing::warn!(printer = %id, %error, "printer status was not saved");
+                }
                 // The printer was removed while this poll ran. A database error is not that.
                 if written.is_ok_and(|done| done.rows_affected() == 0) {
                     let mut tasks = sessions.lock().expect("printer sessions");

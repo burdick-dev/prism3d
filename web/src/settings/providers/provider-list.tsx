@@ -6,6 +6,7 @@ export function ProviderList({
   required,
   notice,
   error,
+  busy = false,
   onAdd,
   onRequire,
   onToggle,
@@ -14,6 +15,7 @@ export function ProviderList({
   required: boolean;
   notice: string | null;
   error: string | null;
+  busy?: boolean;
   onAdd: () => void;
   onRequire: () => void;
   onToggle: (provider: Provider) => void;
@@ -39,6 +41,7 @@ export function ProviderList({
             role="switch"
             aria-checked={required}
             aria-label="Require sign-in"
+            disabled={busy}
             onClick={onRequire}
           />
         </article>
@@ -58,8 +61,8 @@ export function ProviderList({
                 className="switch"
                 role="switch"
                 aria-checked={provider.enabled}
-                aria-label={`${provider.enabled ? "Turn off" : "Turn on"} ${provider.name}`}
-                disabled={locked}
+                aria-label={provider.name}
+                disabled={locked || busy}
                 onClick={() => onToggle(provider)}
               />
             </article>

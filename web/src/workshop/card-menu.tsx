@@ -1,6 +1,9 @@
-import { useState, type FocusEvent } from "react";
+import { useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
-/** The ⋯ button on a card. Escape or moving focus away closes it. */
+/**
+ * The ⋯ button on a card: a disclosure with two buttons. Escape, moving focus away, or
+ * choosing an action closes it, and focus goes back to the ⋯ button so it is never lost.
+ */
 export function CardMenu({
   name,
   defaultOpen = false,
@@ -13,20 +16,33 @@ export function CardMenu({
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
   function leave(event: FocusEvent<HTMLDivElement>) {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
   }
+  function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape" && open) {
+      event.stopPropagation();
+      close();
+    }
+  }
   function choose(action: () => void) {
-    setOpen(false);
+    close();
     action();
   }
+
   return (
-    <div className="card-menu" onBlur={leave} onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
+    <div className="card-menu" onBlur={leave} onKeyDown={onKey}>
       <button
+        ref={trigger}
         type="button"
         className="icon-button"
         aria-label={`Actions for ${name}`}
-        aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -37,14 +53,14 @@ export function CardMenu({
         </svg>
       </button>
       {open ? (
-        <ul role="menu" aria-label={`Actions for ${name}`}>
-          <li role="none">
-            <button type="button" role="menuitem" onClick={() => choose(onEdit)}>
+        <ul aria-label={`Actions for ${name}`}>
+          <li>
+            <button type="button" onClick={() => choose(onEdit)}>
               Edit printer
             </button>
           </li>
-          <li role="none">
-            <button type="button" role="menuitem" className="danger" onClick={() => choose(onRemove)}>
+          <li>
+            <button type="button" className="danger-text" onClick={() => choose(onRemove)}>
               Remove printer
             </button>
           </li>

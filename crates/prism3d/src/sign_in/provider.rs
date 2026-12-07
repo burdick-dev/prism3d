@@ -217,7 +217,7 @@ pub async fn consume_login_state(pool: &PgPool, state: &str) -> Result<bool, sql
 }
 
 pub async fn save_provider(
-    pool: &PgPool,
+    pool: impl sqlx::PgExecutor<'_>,
     id: Uuid,
     provider: &NewProvider,
 ) -> Result<bool, sqlx::Error> {

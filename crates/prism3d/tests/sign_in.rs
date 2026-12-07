@@ -929,3 +929,111 @@ async fn a_configured_web_root_serves_its_page_and_asset() {
     assert_eq!(asset.text().await.unwrap(), "configured-asset");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn a_provider_field_can_be_cleared_and_two_disables_never_lock_everyone_out() {
+    let db = database().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let key = Arc::new(b"0123456789abcdef0123456789abcdef".to_vec());
+    let state = AppState {
+        pool: db.pool.clone(),
+        session_key: key.clone(),
+        public_url: format!("http://127.0.0.1:{port}"),
+        http: reqwest::Client::new(),
+        sessions: prism3d::Sessions::default(),
+        workshop_index: None,
+        web_root: std::path::PathBuf::from("web/dist"),
+    };
+    tokio::spawn(async move {
+        axum::serve(listener, prism3d::router(state)).await.unwrap();
+    });
+    let client = reqwest::Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+    let mut ids = Vec::new();
+    for name in ["Alpha", "Beta"] {
+        let created: serde_json::Value = client
+            .post(format!("{base}/api/identity-providers"))
+            .json(&serde_json::json!({
+                "name": name,
+                "protocol": "oidc",
+                "issuer_url": "https://issuer.example",
+                "scope": "openid email",
+                "client_id": "client",
+                "client_secret": "secret"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        ids.push(uuid::Uuid::parse_str(created["id"].as_str().unwrap()).unwrap());
+    }
+    let (alpha, beta) = (ids[0], ids[1]);
+    let scope = |id| {
+        let pool = db.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>(
+                "select scope from identity_providers where id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+
+    // `null` clears a field; leaving it out keeps it.
+    let cleared = client
+        .post(format!("{base}/api/identity-providers/{alpha}"))
+        .json(&serde_json::json!({"scope": null}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cleared.status(), 204);
+    assert_eq!(scope(alpha).await, None);
+    let renamed = client
+        .post(format!("{base}/api/identity-providers/{beta}"))
+        .json(&serde_json::json!({"name": "Beta two"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(renamed.status(), 204);
+    assert_eq!(scope(beta).await.as_deref(), Some("openid email"));
+
+    // With sign-in required, disabling both at once leaves one enabled.
+    let on = client
+        .post(format!("{base}/api/sign-in-policy"))
+        .json(&serde_json::json!({"required": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(on.status(), 204);
+    let cookie = |id| {
+        format!(
+            "prism3d_session={}",
+            prism3d::session_cookie(&key, id, "p", "P")
+        )
+    };
+    let disable = |id, signed_by| {
+        let request = client
+            .post(format!("{base}/api/identity-providers/{id}"))
+            .header("cookie", cookie(signed_by))
+            .json(&serde_json::json!({"enabled": false}));
+        async move { request.send().await.unwrap().status().as_u16() }
+    };
+    for _ in 0..20 {
+        let (a, b) = tokio::join!(disable(alpha, beta), disable(beta, alpha));
+        let enabled: i64 =
+            sqlx::query_scalar("select count(*) from identity_providers where enabled")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        assert_eq!(enabled, 1, "statuses {a} and {b}");
+        sqlx::query("update identity_providers set enabled = true")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    }
+}

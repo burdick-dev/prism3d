@@ -5,6 +5,7 @@ import { EditPrinter } from "./edit-printer";
 import { printer, u1Model } from "./fixtures";
 import { PrinterCard } from "./printer-card";
 import { RemoveDialog } from "./remove-dialog";
+import { AddPrinter } from "./add-printer";
 import { notices, removedOutcome, savedOutcome } from "./requests";
 
 const noop = () => {};
@@ -18,11 +19,12 @@ describe("card menu", () => {
     expect(html).not.toContain('role="menu"');
   });
 
-  test("the open menu has edit and remove", () => {
+  test("the open menu is a disclosure of two buttons, not an ARIA menu", () => {
     const html = renderToStaticMarkup(<CardMenu name="U1" defaultOpen onEdit={noop} onRemove={noop} />);
-    expect(html.match(/role="menuitem"/g)?.length).toBe(2);
-    expect(html).toContain("Edit printer");
-    expect(html).toContain('class="danger">Remove printer');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).not.toContain('role="menu');
+    expect(html).toContain(">Edit printer</button>");
+    expect(html).toContain(">Remove printer</button>");
   });
 });
 
@@ -69,10 +71,35 @@ describe("remove printer", () => {
   });
 });
 
+describe("add printer", () => {
+  test("says when the model list could not be loaded, and says nothing while it loads", () => {
+    const failed = renderToStaticMarkup(<AddPrinter models={[]} notice={null} onCancel={noop} onSubmit={noop} />);
+    expect(failed).toContain(notices.noModels);
+    const loading = renderToStaticMarkup(<AddPrinter models={null} notice={null} onCancel={noop} onSubmit={noop} />);
+    expect(loading).not.toContain(notices.noModels);
+  });
+
+  test("cannot be submitted twice while the printer is being checked", () => {
+    const html = renderToStaticMarkup(
+      <AddPrinter models={[u1Model]} notice={null} busy onCancel={noop} onSubmit={noop} />,
+    );
+    expect(html).toMatch(/<button type="submit" disabled="">Checking the printer…<\/button>/);
+  });
+
+  test("a notice is announced", () => {
+    const html = renderToStaticMarkup(
+      <AddPrinter models={[u1Model]} notice={notices.keyRefused} onCancel={noop} onSubmit={noop} />,
+    );
+    expect(html).toContain(`<p class="banner" role="alert">${notices.keyRefused}</p>`);
+  });
+});
+
 describe("request outcomes", () => {
   test("a refused save says why and keeps the form open", () => {
     expect(savedOutcome(204, undefined)).toEqual({ ok: true });
     expect(savedOutcome(422, "token")).toEqual({ ok: false, notice: notices.needsKey });
+    expect(savedOutcome(422, "token_refused")).toEqual({ ok: false, notice: notices.keyRefused });
+    expect(savedOutcome(401, undefined)).toEqual({ ok: false, notice: notices.signedOut });
     expect(savedOutcome(422, "unreachable")).toEqual({ ok: false, notice: notices.unreachable });
     expect(savedOutcome(422, undefined)).toEqual({ ok: false, notice: notices.unreachable });
     expect(savedOutcome(422, "model")).toEqual({ ok: false, notice: notices.invalid });
@@ -85,5 +112,6 @@ describe("request outcomes", () => {
     expect(removedOutcome(404, undefined, "U1")).toEqual({ ok: true });
     expect(removedOutcome(409, "history", "U1")).toEqual({ ok: false, notice: notices.history("U1") });
     expect(removedOutcome(500, undefined, "U1")).toEqual({ ok: false, notice: notices.failed });
+    expect(removedOutcome(401, undefined, "U1")).toEqual({ ok: false, notice: notices.signedOut });
   });
 });

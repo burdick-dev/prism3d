@@ -1,5 +1,6 @@
 use sqlx::PgPool;
 
+mod models;
 mod moonraker;
 mod printers;
 mod sign_in;

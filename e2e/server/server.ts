@@ -62,6 +62,25 @@ const server = createServer(
       result: { klippy_state: "ready", components: ["database", "authorization"] },
     }),
   ),
+  http.get("/printer/objects/list", ({ request }) => {
+    if (!allowed(request)) return new HttpResponse(null, { status: 401 });
+    return HttpResponse.json({
+      result: {
+        objects: [
+          "print_stats",
+          "virtual_sdcard",
+          "heater_bed",
+          "toolhead",
+          "extruder",
+          "extruder1",
+          "extruder2",
+          "extruder3",
+          "temperature_sensor cavity",
+          "print_task_config",
+        ],
+      },
+    });
+  }),
   http.get("/printer/objects/query", ({ request }) => {
     if (!allowed(request)) return new HttpResponse(null, { status: 401 });
     const url = new URL(request.url);
@@ -69,8 +88,18 @@ const server = createServer(
       return HttpResponse.json({
         result: {
           status: {
-            extruder: { temperature: 25 },
+            extruder: { temperature: 25, target: 0 },
+            extruder1: { temperature: 26, target: 0 },
+            extruder2: { temperature: 27, target: 0 },
+            extruder3: { temperature: 28, target: 0 },
+            toolhead: { extruder: "extruder2" },
             heater_bed: { temperature: 24 },
+            "temperature_sensor cavity": { temperature: 23 },
+            print_task_config: {
+              filament_exist: [true, false, false, false],
+              filament_type: ["PLA", "NONE", "NONE", "NONE"],
+              filament_color_rgba: ["FF8800FF", "FFFFFFFF", "FFFFFFFF", "FFFFFFFF"],
+            },
           },
         },
       });

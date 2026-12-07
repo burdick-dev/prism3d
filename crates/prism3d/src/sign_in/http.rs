@@ -99,6 +99,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/printers", get(printers).post(connect_printer))
         .route("/api/printer-models", get(printer_models))
+        .route(
+            "/api/printers/{id}",
+            post(edit_printer).delete(remove_printer),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_session,
@@ -482,6 +486,111 @@ struct ConnectForm {
     model: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct EditForm {
+    name: String,
+    model: String,
+    address: String,
+    /// A new key. Empty keeps the saved one.
+    token: Option<String>,
+    /// Any value forgets the saved key, unless a new one was entered.
+    forget_token: Option<String>,
+}
+
+fn refused(kind: &str) -> Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(serde_json::json!({ "error": kind })),
+    )
+        .into_response()
+}
+
+/// Saves a changed printer. A new address or key is tested first, the same as adding.
+async fn edit_printer(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Form(form): Form<EditForm>,
+) -> Response {
+    let existing = match printers::connection(&state.pool, id).await {
+        Ok(Some(existing)) => existing,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let Ok(address) = moonraker::normalize_address(&form.address) else {
+        return refused("address");
+    };
+    if form.name.trim().is_empty() {
+        return refused("name");
+    }
+    let Some(model) = crate::models::find(form.model.trim()) else {
+        return refused("model");
+    };
+    let entered = form
+        .token
+        .as_deref()
+        .map(str::trim)
+        .filter(|token| !token.is_empty());
+    let forget = form
+        .forget_token
+        .as_deref()
+        .is_some_and(|value| !value.is_empty());
+    let token = match (entered, forget) {
+        (Some(token), _) => Some(token.to_string()),
+        (None, true) => None,
+        (None, false) => existing.token.clone(),
+    };
+    let reconnect = address != existing.address || token != existing.token;
+    if reconnect {
+        match moonraker::probe(&state.http, &address, token.as_deref()).await {
+            Ok(()) => {}
+            Err(moonraker::ProbeError::NeedsToken) => return refused("token"),
+            Err(moonraker::ProbeError::Unreachable) => return refused("unreachable"),
+        }
+    }
+    match printers::update(
+        &state.pool,
+        id,
+        form.name.trim(),
+        model.id,
+        &address,
+        token.as_deref(),
+    )
+    .await
+    {
+        Ok(true) => {}
+        // Removed while the printer was being tested.
+        Ok(false) => return StatusCode::NOT_FOUND.into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+    if reconnect {
+        state.sessions.stop(id);
+        state
+            .sessions
+            .watch(state.http.clone(), state.pool.clone(), id, address, token);
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// The session is stopped only once the row is gone, so a refused delete keeps it running.
+async fn remove_printer(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match printers::remove(&state.pool, id).await {
+        Ok(printers::Removed::Yes) => {
+            state.sessions.stop(id);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(printers::Removed::Missing) => {
+            state.sessions.stop(id);
+            StatusCode::NOT_FOUND.into_response()
+        }
+        Ok(printers::Removed::HasHistory) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": "history" })),
+        )
+            .into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 async fn printer_models() -> Json<&'static [crate::models::Model]> {
     Json(crate::models::MODELS)
 }
@@ -502,6 +611,7 @@ struct PrinterView {
     chamber_temp: Option<f64>,
     print_duration: Option<f64>,
     slots: Option<Vec<crate::moonraker::Slot>>,
+    has_token: bool,
 }
 
 impl From<crate::printers::Printer> for PrinterView {
@@ -521,6 +631,7 @@ impl From<crate::printers::Printer> for PrinterView {
             chamber_temp: printer.chamber_temp,
             print_duration: printer.print_duration,
             slots: printer.slots.map(|json| json.0),
+            has_token: printer.has_token,
         }
     }
 }

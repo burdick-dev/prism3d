@@ -36,3 +36,39 @@ test("a person adds a printer", async ({ page }) => {
   await expect(card.getByText("Active", { exact: true })).toBeVisible();
   await expect(card.getByText("PLA")).toBeVisible();
 });
+
+test("a person edits a printer and then removes it", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Add printer" }).first().click();
+  await page.getByLabel("Printer name").fill("Shelf");
+  await page.getByLabel("Address").fill("127.0.0.1:9090");
+  await page.getByLabel("API key").fill("sandbox-token");
+  await page.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByRole("heading", { name: "Shelf", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Actions for Shelf" }).click();
+  await page.getByRole("menuitem", { name: "Edit printer" }).click();
+  await expect(page.getByRole("heading", { name: "Edit printer" })).toBeVisible();
+  await expect(page.getByLabel("API key")).toHaveAttribute("placeholder", "A key is saved");
+  await page.getByRole("button", { name: "Printer model" }).click();
+  await page.getByRole("option", { name: /Other Moonraker printer/ }).click();
+  await page.getByLabel("Printer name").fill("Spare");
+  await page.getByRole("button", { name: "Save changes" }).click();
+
+  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Spare", exact: true }) });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Moonraker printer", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Shelf", exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Actions for Spare" }).click();
+  await page.getByRole("menuitem", { name: "Remove printer" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Remove Spare?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(card).toBeVisible();
+
+  await page.getByRole("button", { name: "Actions for Spare" }).click();
+  await page.getByRole("menuitem", { name: "Remove printer" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove printer" }).click();
+  await expect(page.getByRole("heading", { name: "Spare", exact: true })).toHaveCount(0);
+});

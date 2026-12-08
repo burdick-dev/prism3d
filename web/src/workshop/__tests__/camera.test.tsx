@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
@@ -106,7 +106,7 @@ describe("the camera feed", () => {
     workshop({ camera: mjpeg });
     const { user, dialog } = await openCamera();
     fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
-    expect(dialog.getByRole("alert").textContent).toContain("The camera could not be reached.");
+    expect((await dialog.findByRole("alert")).textContent).toContain("The camera could not be reached.");
     expect(dialog.queryByRole("img")).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Try again" }));
     expect(dialog.getByRole("img", { name: "Live camera" })).toBeTruthy();
@@ -146,6 +146,59 @@ describe("the camera feed", () => {
     expect(dialog.getByRole("alert").textContent).toBe("Prism3D can't show this kind of camera yet (HLS).");
     expect(FakeSocket.opened).toEqual([]);
     expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("why an MJPEG camera failed", () => {
+  test("an MJPEG address that is a web page says so, and asks for the stream's address", async () => {
+    const api = workshop({ camera: mjpeg });
+    api.route("GET /api/printers/1/camera/failure", { body: { error: "page" } });
+    const { dialog } = await openCamera();
+    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe(
+      "That address is a web page, not a camera stream. Edit the printer and enter the camera's stream address.",
+    );
+    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("a failed image offers Try again while Prism3D has not said why", async () => {
+    const api = workshop({ camera: mjpeg });
+    api.route("GET /api/printers/1/camera/failure", () => new Promise(() => {}));
+    const { dialog } = await openCamera();
+    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain("The camera could not be reached.");
+    expect(dialog.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  test("why the last camera failed does not reach a camera saved since", async () => {
+    // The list is read again every two seconds, so the clock is the test's from the start.
+    jest.useFakeTimers();
+    try {
+      const api = workshop({ camera: mjpeg });
+      let answer: (reply: { body: unknown }) => void = () => {};
+      api.route("GET /api/printers/1/camera/failure", () => new Promise((resolve) => (answer = resolve)));
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      await act(async () => {});
+      await user.click(screen.getByRole("button", { name: "Camera on U1" }));
+      const dialog = within(screen.getByRole("dialog", { name: "U1 camera" }));
+      fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
+      api.route("GET /api/printers", { body: [printer({ name: "U1", camera: rtsp })] });
+      await act(async () => jest.advanceTimersByTime(2000));
+      expect(dialog.getByText("RTSP · through Prism3D · about a second behind")).toBeTruthy();
+      await act(async () => answer({ body: { error: "page" } }));
+      expect(dialog.getByRole("status").textContent).toBe("Connecting to the camera…");
+      expect(dialog.queryByRole("alert")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("an MJPEG camera whose answer Prism3D cannot read says so", async () => {
+    const api = workshop({ camera: mjpeg });
+    api.route("GET /api/printers/1/camera/failure", { body: { error: "unsupported" } });
+    const { dialog } = await openCamera();
+    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Prism3D can't show this camera's video format yet.");
   });
 });
 

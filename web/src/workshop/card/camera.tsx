@@ -1,6 +1,6 @@
 import "./camera.css";
 import { useEffect, useId, useRef, useState } from "react";
-import { type FeedState, playStream } from "../data/camera-stream";
+import { cameraFailure, type FeedState, playStream } from "../data/camera-stream";
 import type { Camera } from "../data/printers";
 
 /** The camera button beside the card menu (Figma frame 25), and the dialog it opens. */
@@ -78,7 +78,13 @@ function CameraDialog({
           <span aria-hidden="true">×</span>
         </button>
       </header>
-      <CameraFeed key={attempt} printerId={printerId} camera={camera} onRetry={() => setAttempt(attempt + 1)} />
+      {/* A new camera, or Try again, starts a new feed, so nothing pending for the last one reaches it. */}
+      <CameraFeed
+        key={`${attempt} ${camera.kind} ${camera.shown}`}
+        printerId={printerId}
+        camera={camera}
+        onRetry={() => setAttempt(attempt + 1)}
+      />
       <p className="camera-footer">{footers[camera.kind]}</p>
     </dialog>
   );
@@ -114,8 +120,9 @@ function CameraFeed({ printerId, camera, onRetry }: { printerId: string; camera:
     unreachable: "The camera could not be reached.",
     unsupported: notShown(camera),
     unplayable: "This browser can't play the camera's video.",
+    page: "That address is a web page, not a camera stream. Edit the printer and enter the camera's stream address.",
   }[state];
-  const failed = state === "unreachable" || state === "unsupported" || state === "unplayable";
+  const failed = state !== "connecting" && state !== "live";
 
   return (
     <div className="camera-feed" aria-busy={state === "connecting"}>
@@ -139,7 +146,11 @@ function CameraFeed({ printerId, camera, onRetry }: { printerId: string; camera:
           src={`/api/printers/${encodeURIComponent(printerId)}/camera/mjpeg`}
           alt="Live camera"
           onLoad={() => setState("live")}
-          onError={() => setState("unreachable")}
+          onError={() => {
+            // Unreachable at once, with Try again, and more exact if Prism3D can say why.
+            setState("unreachable");
+            void cameraFailure(printerId).then(setState);
+          }}
         />
       ) : null}
       {state === "live" ? <span className="camera-live">Live</span> : null}

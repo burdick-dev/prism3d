@@ -468,32 +468,63 @@ async fn another_site_cannot_open_the_camera_stream() {
 }
 
 /// A fake MJPEG camera that wants Basic sign-in and sends two frames over and over.
-async fn mjpeg_camera() -> String {
-    async fn stream(headers: axum::http::HeaderMap) -> axum::response::Response {
-        let expected = format!("Basic {}", STANDARD.encode(SIGN_IN));
-        if headers
-            .get("authorization")
-            .and_then(|value| value.to_str().ok())
-            != Some(&expected)
-        {
-            return axum::http::StatusCode::UNAUTHORIZED.into_response();
-        }
-        let parts = futures::stream::iter(0..).then(|index: u32| async move {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            let jpeg = format!("\u{FF}\u{D8}frame {}\u{FF}\u{D9}", index % 2);
-            let jpeg: Vec<u8> = jpeg.chars().map(|c| c as u8).collect();
-            let mut part = b"--cam\r\nContent-Type: image/jpeg\r\n\r\n".to_vec();
-            part.extend_from_slice(&jpeg);
-            part.extend_from_slice(b"\r\n");
-            Ok::<_, std::convert::Infallible>(part)
-        });
-        axum::response::Response::builder()
-            .header("content-type", "multipart/x-mixed-replace; boundary=cam")
-            .body(axum::body::Body::from_stream(parts))
-            .unwrap()
-    }
+/// An MJPEG stream that wants Basic sign-in and sends two frames over and over.
+async fn mjpeg_stream(headers: axum::http::HeaderMap) -> axum::response::Response {
     use axum::response::IntoResponse;
-    common::serve_fake(axum::Router::new().route("/stream", axum::routing::get(stream))).await
+    let expected = format!("Basic {}", STANDARD.encode(SIGN_IN));
+    if headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        != Some(&expected)
+    {
+        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+    }
+    let parts = futures::stream::iter(0..).then(|index: u32| async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let jpeg = format!("\u{FF}\u{D8}frame {}\u{FF}\u{D9}", index % 2);
+        let jpeg: Vec<u8> = jpeg.chars().map(|c| c as u8).collect();
+        let mut part = b"--cam\r\nContent-Type: image/jpeg\r\n\r\n".to_vec();
+        part.extend_from_slice(&jpeg);
+        part.extend_from_slice(b"\r\n");
+        Ok::<_, std::convert::Infallible>(part)
+    });
+    axum::response::Response::builder()
+        .header("content-type", "multipart/x-mixed-replace; boundary=cam")
+        .body(axum::body::Body::from_stream(parts))
+        .unwrap()
+}
+
+/// A fake MJPEG camera at `/stream`.
+async fn mjpeg_camera() -> String {
+    common::serve_fake(axum::Router::new().route("/stream", axum::routing::get(mjpeg_stream))).await
+}
+
+/// A web page at `/webcam/webrtc`, as camera-streamer and v4l2-mpp serve, with their MJPEG stream
+/// beside it at `/webcam/stream.mjpg` when `with_stream`.
+async fn camera_page(with_stream: bool) -> String {
+    let page = || async { axum::response::Html("<!doctype html><title>WebRTC</title>") };
+    let mut router = axum::Router::new().route("/webcam/webrtc", axum::routing::get(page));
+    if with_stream {
+        router = router.route("/webcam/stream.mjpg", axum::routing::get(mjpeg_stream));
+    }
+    common::serve_fake(router).await
+}
+
+/// The MJPEG route's answer, and once it has failed, why.
+async fn image(app: &App, id: Uuid) -> (u16, Value) {
+    let response = reqwest::get(format!("{}/api/printers/{id}/camera/mjpeg", app.url))
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    drop(response);
+    let failure = reqwest::get(format!("{}/api/printers/{id}/camera/failure", app.url))
+        .await
+        .unwrap();
+    let why = match failure.status().as_u16() {
+        204 => Value::Null,
+        _ => failure.json().await.unwrap(),
+    };
+    (status, why)
 }
 
 #[tokio::test]
@@ -527,10 +558,26 @@ async fn an_mjpeg_camera_that_cannot_be_reached_fails_the_image() {
     let address = unused.local_addr().unwrap();
     drop(unused);
     let (app, id) = workshop(&db, &format!("http://{address}/stream")).await;
-    let response = reqwest::get(format!("{}/api/printers/{id}/camera/mjpeg", app.url))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 502);
+    assert_eq!(
+        image(&app, id).await,
+        (502, json!({"error": "unreachable"}))
+    );
+}
+
+#[tokio::test]
+async fn a_camera_page_leads_to_the_mjpeg_stream_beside_it() {
+    let db = common::database().await;
+    let camera = camera_page(true).await;
+    let (app, id) = workshop(&db, &format!("http://{SIGN_IN}@{camera}/webcam/webrtc")).await;
+    assert_eq!(image(&app, id).await, (200, Value::Null));
+}
+
+#[tokio::test]
+async fn a_web_page_with_no_stream_beside_it_is_named_as_a_page() {
+    let db = common::database().await;
+    let camera = camera_page(false).await;
+    let (app, id) = workshop(&db, &format!("http://{camera}/webcam/webrtc")).await;
+    assert_eq!(image(&app, id).await, (502, json!({"error": "page"})));
 }
 
 #[tokio::test]
@@ -553,5 +600,126 @@ async fn the_camera_needs_a_session_once_sign_in_is_required() {
     .unwrap_err();
     assert!(
         matches!(refused, tokio_tungstenite::tungstenite::Error::Http(ref r) if r.status() == 401)
+    );
+}
+
+/// A fake RTSP camera at `host:port` that offers only audio.
+async fn audio_camera() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(audio_connection(stream));
+        }
+    });
+    address
+}
+
+/// Answers one client of the audio-only camera.
+async fn audio_connection(stream: TcpStream) {
+    let sdp = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=Prism3D test camera\r\nt=0 0\r\n\
+               m=audio 0 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\na=control:trackID=0\r\n";
+    let (reader, mut writer) = stream.into_split();
+    let (sender, mut received) = mpsc::channel(8);
+    tokio::spawn(requests(reader, sender));
+    while let Some(request) = received.recv().await {
+        let out = match request.method.as_str() {
+            "DESCRIBE" => reply(
+                &request.cseq,
+                "200 OK",
+                &["Content-Type: application/sdp".to_string()],
+                sdp,
+            ),
+            _ => reply(
+                &request.cseq,
+                "200 OK",
+                &["Public: OPTIONS, DESCRIBE".to_string()],
+                "",
+            ),
+        };
+        if writer.write_all(&out).await.is_err() {
+            return;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_camera_with_no_h264_video_is_not_shown_yet() {
+    let db = common::database().await;
+    let address = audio_camera().await;
+    let (app, id) = workshop(&db, &format!("rtsp://{address}/stream")).await;
+    let mut socket = watch(&app, id).await;
+    let refusal = within(Duration::from_secs(10), first_error(&mut socket)).await;
+    assert_eq!(refusal, r#"{"error":"unsupported"}"#);
+}
+
+#[tokio::test]
+async fn an_address_that_gives_a_single_picture_is_not_a_stream_prism3d_shows() {
+    let db = common::database().await;
+    let picture = || async {
+        (
+            [("content-type", "image/jpeg")],
+            b"\xFF\xD8still\xFF\xD9".to_vec(),
+        )
+    };
+    let camera =
+        common::serve_fake(axum::Router::new().route("/snapshot.jpg", axum::routing::get(picture)))
+            .await;
+    let (app, id) = workshop(&db, &format!("http://{camera}/snapshot.jpg")).await;
+    assert_eq!(
+        image(&app, id).await,
+        (502, json!({"error": "unsupported"}))
+    );
+}
+
+/// Everything this test binary logs. One subscriber for the whole binary, because tracing caches
+/// whether a log line is wanted across threads, which a subscriber held by one test can miss.
+#[derive(Clone, Default)]
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_failed_camera_is_logged_with_why_but_not_its_password() {
+    static LOG: std::sync::OnceLock<Log> = std::sync::OnceLock::new();
+    let log = LOG.get_or_init(|| {
+        let log = Log::default();
+        let writer = log.clone();
+        tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .init();
+        log
+    });
+    let db = common::database().await;
+    let camera = camera_page(false).await;
+    let (app, id) = workshop(
+        &db,
+        &format!("http://{SIGN_IN}@{camera}/webcam/webrtc?token=hidden"),
+    )
+    .await;
+    assert_eq!(image(&app, id).await.1, json!({"error": "page"}));
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let line = logged
+        .lines()
+        .find(|line| line.contains("camera could not be watched") && line.contains(&camera))
+        .unwrap_or_else(|| panic!("the failure is logged: {logged}"));
+    assert!(
+        line.contains(&format!("http://{camera}/webcam/webrtc")),
+        "{line}"
+    );
+    assert!(line.contains("no stream beside it"), "{line}");
+    assert!(
+        !line.contains("s3cret") && !line.contains("maker") && !line.contains("hidden"),
+        "{line}"
     );
 }

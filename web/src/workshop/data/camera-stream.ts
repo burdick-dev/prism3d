@@ -1,0 +1,118 @@
+/**
+ * Plays an RTSP camera that Prism3D passes on as fragmented MP4 over a WebSocket: first the codec
+ * as JSON text, then the init segment and one fragment per frame as binary messages. The video is
+ * kept close to live by jumping ahead when it falls behind.
+ */
+
+export type FeedState = "connecting" | "live" | "unreachable" | "unsupported" | "unplayable";
+
+/** How far behind the newest frame the video may fall before it jumps ahead, in seconds. */
+const MOST_BEHIND = 2;
+/** How much played video is kept before it is dropped, in seconds. */
+const KEPT = 20;
+
+type SourceClass = { new (): MediaSource; isTypeSupported(type: string): boolean };
+
+/** Safari on iOS has only `ManagedMediaSource`. */
+function mediaSource(): SourceClass | undefined {
+  const scope = window as unknown as { ManagedMediaSource?: SourceClass; MediaSource?: SourceClass };
+  return scope.ManagedMediaSource ?? scope.MediaSource;
+}
+
+export function streamUrl(printerId: string) {
+  const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+  return `${scheme}://${window.location.host}/api/printers/${encodeURIComponent(printerId)}/camera/stream`;
+}
+
+/** Plays printer `printerId`'s camera in `video`, saying how it goes. Returns what stops it. */
+export function playStream(printerId: string, video: HTMLVideoElement, onState: (state: FeedState) => void) {
+  const Source = mediaSource();
+  if (!Source) {
+    onState("unplayable");
+    return () => {};
+  }
+  const socket = new WebSocket(streamUrl(printerId));
+  socket.binaryType = "arraybuffer";
+  const queue: ArrayBuffer[] = [];
+  let buffer: SourceBuffer | null = null;
+  let objectUrl: string | null = null;
+  let over = false;
+
+  function fail(state: FeedState) {
+    if (over) return;
+    over = true;
+    onState(state);
+    socket.close();
+  }
+
+  function append() {
+    if (!buffer || buffer.updating || queue.length === 0) return;
+    try {
+      buffer.appendBuffer(queue.shift() as ArrayBuffer);
+    } catch {
+      fail("unplayable");
+    }
+  }
+
+  /** Jumps ahead when the video lags, and drops what was played long ago. */
+  function keepUp() {
+    const ranges = video.buffered;
+    if (!buffer || ranges.length === 0) return;
+    const newest = ranges.end(ranges.length - 1);
+    if (newest - video.currentTime > MOST_BEHIND) video.currentTime = newest - 0.3;
+    const oldest = ranges.start(0);
+    if (video.currentTime - oldest > KEPT * 1.5) buffer.remove(oldest, video.currentTime - KEPT);
+  }
+
+  /** Starts, or restarts after the camera's settings change, a source for `codec`. */
+  function start(codec: string) {
+    const type = `video/mp4; codecs="${codec}"`;
+    if (!Source?.isTypeSupported(type)) return fail("unplayable");
+    queue.length = 0;
+    buffer = null;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    const source = new Source();
+    objectUrl = URL.createObjectURL(source);
+    // Needed for ManagedMediaSource; harmless for MediaSource.
+    video.disableRemotePlayback = true;
+    video.src = objectUrl;
+    source.addEventListener(
+      "sourceopen",
+      () => {
+        const opened = source.addSourceBuffer(type);
+        opened.addEventListener("updateend", () => {
+          keepUp();
+          append();
+        });
+        buffer = opened;
+        append();
+      },
+      { once: true },
+    );
+  }
+
+  socket.onmessage = (event: MessageEvent) => {
+    if (typeof event.data !== "string") {
+      queue.push(event.data as ArrayBuffer);
+      return append();
+    }
+    const message = JSON.parse(event.data) as { codec?: string; error?: string };
+    if (message.error) return fail(message.error === "unsupported" ? "unsupported" : "unreachable");
+    if (message.codec) start(message.codec);
+  };
+  socket.onclose = () => fail("unreachable");
+  const playing = () => {
+    if (!over) onState("live");
+  };
+  video.addEventListener("playing", playing);
+
+  return () => {
+    over = true;
+    socket.onclose = null;
+    socket.close();
+    video.removeEventListener("playing", playing);
+    video.removeAttribute("src");
+    video.load();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  };
+}

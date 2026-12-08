@@ -101,7 +101,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
             light: light(print),
             details: Details {
                 units,
-                motion: Some(motion::motion(report, heaters.nozzle)),
+                motion: Some(motion::motion(report, heaters.extruding)),
                 ..device::details(print)
             },
         }),

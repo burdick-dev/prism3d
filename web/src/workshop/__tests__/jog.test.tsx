@@ -87,6 +87,20 @@ describe("jogging the toolhead", () => {
     );
   });
 
+  test("while a move is on its way, the arrows and Home say so and a press sends nothing more", async () => {
+    let answer: (reply: Answer) => void = () => {};
+    const api = workshop(homed);
+    api.route("POST /api/printers/1/controls", () => new Promise<Answer>((resolve) => (answer = resolve)));
+    const { user, panel } = await openPanel();
+    await user.click(panel.getByRole("button", { name: "X plus" }));
+    await waitFor(() => expect(panel.getByRole("button", { name: "Home" }).getAttribute("aria-disabled")).toBe("true"));
+    expect(panel.getByRole("button", { name: "X plus" }).getAttribute("aria-disabled")).toBe("true");
+    await user.click(panel.getByRole("button", { name: "Y plus" }));
+    answer({ status: 204 });
+    await waitFor(() => expect(panel.getByRole("button", { name: "Home" }).getAttribute("aria-disabled")).toBeNull());
+    expect(sentControls(api)).toEqual([{ control: "jog", axis: "x", distance: 10 }]);
+  });
+
   test("extruding waits for a hot nozzle and says the temperature it needs", async () => {
     const api = workshop(homed);
     const { panel } = await openPanel();

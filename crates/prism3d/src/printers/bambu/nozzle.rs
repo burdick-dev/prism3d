@@ -94,7 +94,7 @@ fn entries(device: &Value) -> impl Iterator<Item = (u64, &Value)> {
         .filter_map(|entry| Some((entry.get("id").and_then(bits)?, entry)))
 }
 
-fn extruder_count(device: &Value) -> usize {
+pub(super) fn extruder_count(device: &Value) -> usize {
     device
         .pointer("/extruder/info")
         .and_then(Value::as_array)

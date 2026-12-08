@@ -1,9 +1,10 @@
 // A stand-in for the Prism3D API in component tests. Routes answer by method and path; every
-// request is recorded so a test can check what the screen sent. Anything unrouted is a 404.
+// request is recorded so a test can check what the screen sent. Anything unrouted is a 404. A route
+// may answer later, by returning a promise.
 
 export type Sent = { method: string; path: string; body: unknown };
 type Reply = { status?: number; body?: unknown };
-type Route = Reply | ((sent: Sent) => Reply);
+type Route = Reply | ((sent: Sent) => Reply | Promise<Reply>);
 
 const realFetch = globalThis.fetch;
 let routes = new Map<string, Route>();
@@ -22,7 +23,7 @@ export function fakeApi(initial: Record<string, Route> = {}) {
     const request = { method, path: url.pathname, body };
     sent.push(request);
     const route = routes.get(`${method} ${url.pathname}`);
-    const reply = typeof route === "function" ? route(request) : (route ?? { status: 404 });
+    const reply = await (typeof route === "function" ? route(request) : (route ?? { status: 404 }));
     const status = reply.status ?? 200;
     const text = reply.body === undefined ? null : JSON.stringify(reply.body);
     return new Response(status === 204 ? null : text, { status });

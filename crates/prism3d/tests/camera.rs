@@ -136,10 +136,10 @@ async fn answer(
     open: Open,
 ) {
     match tls {
-        None => connection(stream, address, order, open).await,
+        None => connection(stream, address, order, false, open).await,
         Some(tls) => {
             if let Ok(stream) = tls.accept(stream).await {
-                connection(stream, address, order, open).await;
+                connection(stream, address, order, true, open).await;
             }
         }
     }
@@ -149,6 +149,8 @@ struct Request {
     method: String,
     cseq: String,
     signed_in: bool,
+    /// The request's address says `rtsps://`.
+    secure: bool,
 }
 
 /// Reads requests off the connection, skipping any interleaved data the client sends.
@@ -193,6 +195,7 @@ async fn requests(reader: impl tokio::io::AsyncRead + Unpin, sender: mpsc::Sende
             method: lines[0].split(' ').next().unwrap().to_string(),
             cseq: header("CSeq").unwrap_or_default(),
             signed_in: header("Authorization").is_some_and(|given| expected.contains(&given)),
+            secure: lines[0].contains(" rtsps://"),
         };
         if sender.send(request).await.is_err() {
             return;
@@ -243,7 +246,8 @@ fn packets(frame: &[Vec<u8>], sequence: &mut u16, timestamp: u32) -> Vec<u8> {
 }
 
 /// Answers one client: Basic sign-in for DESCRIBE, then the clip on a loop at ten frames a second.
-async fn connection<S>(stream: S, address: String, order: Order, _open: Open)
+/// Over TLS, a request whose address says `rtsp://` is redirected, as a Bambu printer does.
+async fn connection<S>(stream: S, address: String, order: Order, tls: bool, _open: Open)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static,
 {
@@ -261,6 +265,8 @@ where
                 let Some(request) = request else { return };
                 let cseq = &request.cseq;
                 match request.method.as_str() {
+                    _ if tls && !request.secure => reply(cseq, "301 Moved Permanently",
+                        &[format!("Location: rtsps://{address}/1")], ""),
                     "DESCRIBE" if !request.signed_in => reply(cseq, "401 Unauthorized",
                         &["WWW-Authenticate: Basic realm=\"camera\"".to_string()], ""),
                     "DESCRIBE" => reply(cseq, "200 OK", &[

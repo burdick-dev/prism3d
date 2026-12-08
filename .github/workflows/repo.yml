@@ -100,9 +100,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,13 +117,13 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test with coverage
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info
-      - name: Publish Rust coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - name: Keep Rust coverage for the coverage job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          files: lcov.info
-          flags: rust
-          use_oidc: true
-          disable_search: true
+          name: coverage-rust
+          path: lcov.info
+          if-no-files-found: error
+          retention-days: 1
 
   rust:
     needs: [changes, rust-build]
@@ -152,9 +149,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,13 +165,60 @@ jobs:
           bunx vite build
       - name: Count untested screens at zero
         run: bun scripts/web-coverage.ts web/coverage/lcov.info
-      - name: Publish web coverage
+      - name: Keep web coverage for the coverage job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-web
+          path: web/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  # Codecov holds its statuses (manual_trigger in codecov.yml) until this job has sent every
+  # report from a run whose tests passed, so it never judges a pull request on part of its
+  # coverage. A flag whose tests were skipped is carried forward from the base commit.
+  coverage:
+    needs: [changes, rust-build, web-build, e2e]
+    if: >-
+      always() && needs.changes.result == 'success'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && (needs.rust-build.result == 'success' || needs.web-build.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/coverage
+      - name: Publish Rust coverage
+        if: needs.rust-build.result == 'success'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: web/coverage/lcov.info
+          files: ${{ runner.temp }}/coverage/coverage-rust/lcov.info
+          flags: rust
+          use_oidc: true
+          disable_search: true
+          fail_ci_if_error: true
+      - name: Publish web coverage
+        if: needs.web-build.result == 'success'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: ${{ runner.temp }}/coverage/coverage-web/lcov.info
           flags: web
           use_oidc: true
           disable_search: true
+          fail_ci_if_error: true
+      - name: Let Codecov report on the pull request
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          run_command: send-notifications
+          use_oidc: true
+          fail_ci_if_error: true
 
   e2e:
     needs: changes

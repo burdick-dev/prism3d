@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../ui";
+import { CameraViewsContext, useCameraViews } from "./data/camera-views";
 import {
   addPrinter,
   controlPrinter,
@@ -39,6 +40,13 @@ export function WorkshopScreen() {
   const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [hideOffline, setHideOffline] = useState(false);
+  // The light follows a feed outside `run`, so a write already under way doesn't stop it.
+  const cameras = useCameraViews(async (printer, which, leaving) => {
+    const outcome = await controlPrinter(printer, which, leaving);
+    if (leaving) return;
+    if (!outcome.ok) setFlash(outcome.notice);
+    void reload();
+  });
 
   function show(next: View, message: string | null = null) {
     setNotice(null);
@@ -145,26 +153,28 @@ export function WorkshopScreen() {
           onSubmit={(event) => save(editing.id, event)}
         />
       ) : (
-        <Workshop
-          printers={printers}
-          query={query}
-          hideOffline={hideOffline}
-          onQuery={setQuery}
-          onHideOffline={setHideOffline}
-          onAdd={() => show({ kind: "add" })}
-          actionsFor={(printer) => ({
-            busy,
-            onEdit: () => show({ kind: "edit", id: printer.id }),
-            onRemove: () => confirm("remove", printer),
-            onStop: () => confirm("stop", printer),
-            onControl: (which) => control(printer, which),
-            onSetTemperature: (heater, target) => heat(printer, heater, target),
-            onSetFan: (fan, percent) => blow(printer, fan, percent),
-            onSetAirDuct: (mode) => duct(printer, mode),
-            onJog: (axis, distance) => move(() => jog(printer, axis, distance)),
-            onHome: () => move(() => home(printer)),
-          })}
-        />
+        <CameraViewsContext.Provider value={cameras}>
+          <Workshop
+            printers={printers}
+            query={query}
+            hideOffline={hideOffline}
+            onQuery={setQuery}
+            onHideOffline={setHideOffline}
+            onAdd={() => show({ kind: "add" })}
+            actionsFor={(printer) => ({
+              busy,
+              onEdit: () => show({ kind: "edit", id: printer.id }),
+              onRemove: () => confirm("remove", printer),
+              onStop: () => confirm("stop", printer),
+              onControl: (which) => control(printer, which),
+              onSetTemperature: (heater, target) => heat(printer, heater, target),
+              onSetFan: (fan, percent) => blow(printer, fan, percent),
+              onSetAirDuct: (mode) => duct(printer, mode),
+              onJog: (axis, distance) => move(() => jog(printer, axis, distance)),
+              onHome: () => move(() => home(printer)),
+            })}
+          />
+        </CameraViewsContext.Provider>
       )}
       {confirming?.kind === "remove" ? (
         <RemoveDialog

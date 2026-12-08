@@ -62,7 +62,7 @@ function workshop(overrides: Partial<Printer>) {
 async function openCamera() {
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Camera on U1" }));
-  return { user, dialog: within(screen.getByRole("dialog", { name: "U1 camera" })) };
+  return { user, feed: within(screen.getByRole("region", { name: "U1 camera" })) };
 }
 
 describe("the camera button", () => {
@@ -78,74 +78,75 @@ describe("the camera button", () => {
     expect(screen.queryByRole("button", { name: "Camera on U1" })).toBeNull();
   });
 
-  test("opens the feed in a dialog that × closes, returning to the button", async () => {
+  test("shows the feed in the card while pressed, and hides it when pressed again", async () => {
     workshop({ camera: mjpeg });
-    const { user, dialog } = await openCamera();
-    expect(dialog.getByRole("status").textContent).toBe("Connecting to the camera…");
-    expect(dialog.getByRole("img", { name: "Live camera" }).getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
-    const image = dialog.getByRole("img", { name: "Live camera" });
-    await user.click(dialog.getByRole("button", { name: "Close the camera" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const { user, feed } = await openCamera();
+    const button = screen.getByRole("button", { name: "Camera on U1" });
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(feed.getByRole("status").textContent).toBe("Connecting to the camera…");
+    const image = feed.getByRole("img", { name: "Live camera" });
+    expect(image.getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
+    expect(screen.queryByRole("button", { name: /close/i })).toBeNull();
+    await user.click(button);
+    expect(screen.queryByRole("region", { name: "U1 camera" })).toBeNull();
+    expect(button.getAttribute("aria-pressed")).toBe("false");
     // Without its source, the browser stops the request, so Prism3D sees the viewer leave.
     expect(image.getAttribute("src")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Camera on U1" }));
   });
 });
 
 describe("the camera feed", () => {
   test("an MJPEG camera shows as live once its first frame is in", async () => {
     workshop({ camera: mjpeg });
-    const { dialog } = await openCamera();
-    fireEvent.load(dialog.getByRole("img", { name: "Live camera" }));
-    expect(dialog.getByText("Live")).toBeTruthy();
-    expect(dialog.queryByRole("status")).toBeNull();
-    expect(dialog.getByText("MJPEG · through Prism3D")).toBeTruthy();
+    const { feed } = await openCamera();
+    fireEvent.load(feed.getByRole("img", { name: "Live camera" }));
+    expect(feed.getByText("Live")).toBeTruthy();
+    expect(feed.queryByRole("status")).toBeNull();
+    expect(feed.getByText("MJPEG · through Prism3D")).toBeTruthy();
   });
 
   test("a camera that cannot be reached says so, and Try again asks again", async () => {
     workshop({ camera: mjpeg });
-    const { user, dialog } = await openCamera();
-    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
-    expect((await dialog.findByRole("alert")).textContent).toContain("The camera could not be reached.");
-    expect(dialog.queryByRole("img")).toBeNull();
-    await user.click(dialog.getByRole("button", { name: "Try again" }));
-    expect(dialog.getByRole("img", { name: "Live camera" })).toBeTruthy();
-    expect(dialog.getByRole("status").textContent).toBe("Connecting to the camera…");
+    const { user, feed } = await openCamera();
+    fireEvent.error(feed.getByRole("img", { name: "Live camera" }));
+    expect((await feed.findByRole("alert")).textContent).toContain("The camera could not be reached.");
+    expect(feed.queryByRole("img")).toBeNull();
+    await user.click(feed.getByRole("button", { name: "Try again" }));
+    expect(feed.getByRole("img", { name: "Live camera" })).toBeTruthy();
+    expect(feed.getByRole("status").textContent).toBe("Connecting to the camera…");
   });
 
-  test("an RTSP camera is watched through Prism3D, and closing the dialog stops it", async () => {
+  test("an RTSP camera is watched through Prism3D, and hiding the feed stops it", async () => {
     workshop({ camera: rtsp });
-    const { dialog } = await openCamera();
+    const { user, feed } = await openCamera();
     expect(FakeSocket.opened.map((socket) => socket.url)).toEqual(["ws://localhost/api/printers/1/camera/stream"]);
-    expect(dialog.getByText("RTSP · through Prism3D · about a second behind")).toBeTruthy();
-    // What a browser sends a modal dialog on Escape; happy-dom does not.
-    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(feed.getByText("RTSP · through Prism3D · about a second behind")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Camera on U1" }));
     expect(FakeSocket.opened[0].closed).toBe(true);
   });
 
   test("an RTSP camera Prism3D cannot reach says so", async () => {
     workshop({ camera: rtsp });
-    const { dialog } = await openCamera();
+    const { feed } = await openCamera();
     FakeSocket.opened[0].say(JSON.stringify({ error: "unreachable" }));
-    await waitFor(() => expect(dialog.getByRole("alert").textContent).toContain("The camera could not be reached."));
+    await waitFor(() => expect(feed.getByRole("alert").textContent).toContain("The camera could not be reached."));
   });
 
   test("an RTSP camera whose video Prism3D cannot pass on says so", async () => {
     workshop({ camera: rtsp });
-    const { dialog } = await openCamera();
+    const { feed } = await openCamera();
     FakeSocket.opened[0].say(JSON.stringify({ error: "unsupported" }));
     await waitFor(() =>
-      expect(dialog.getByRole("alert").textContent).toBe("Prism3D can't show this camera's video format yet."),
+      expect(feed.getByRole("alert").textContent).toBe("Prism3D can't show this camera's video format yet."),
     );
   });
 
   test("a kind of camera Prism3D cannot show yet says which, without connecting", async () => {
     workshop({ camera: { kind: "unsupported", shown: "https://u1.local/live/index.m3u8" } });
-    const { dialog } = await openCamera();
-    expect(dialog.getByRole("alert").textContent).toBe("Prism3D can't show this kind of camera yet (HLS).");
+    const { feed } = await openCamera();
+    expect(feed.getByRole("alert").textContent).toBe("Prism3D can't show this kind of camera yet (HLS).");
     expect(FakeSocket.opened).toEqual([]);
-    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(feed.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });
 
@@ -153,21 +154,21 @@ describe("why an MJPEG camera failed", () => {
   test("an MJPEG address that is a web page says so, and asks for the stream's address", async () => {
     const api = workshop({ camera: mjpeg });
     api.route("GET /api/printers/1/camera/failure", { body: { error: "page" } });
-    const { dialog } = await openCamera();
-    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
-    expect((await dialog.findByRole("alert")).textContent).toBe(
+    const { feed } = await openCamera();
+    fireEvent.error(feed.getByRole("img", { name: "Live camera" }));
+    expect((await feed.findByRole("alert")).textContent).toBe(
       "That address is a web page, not a camera stream. Edit the printer and enter the camera's stream address.",
     );
-    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(feed.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   test("a failed image offers Try again while Prism3D has not said why", async () => {
     const api = workshop({ camera: mjpeg });
     api.route("GET /api/printers/1/camera/failure", () => new Promise(() => {}));
-    const { dialog } = await openCamera();
-    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
-    expect((await dialog.findByRole("alert")).textContent).toContain("The camera could not be reached.");
-    expect(dialog.getByRole("button", { name: "Try again" })).toBeTruthy();
+    const { feed } = await openCamera();
+    fireEvent.error(feed.getByRole("img", { name: "Live camera" }));
+    expect((await feed.findByRole("alert")).textContent).toContain("The camera could not be reached.");
+    expect(feed.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   test("why the last camera failed does not reach a camera saved since", async () => {
@@ -180,14 +181,14 @@ describe("why an MJPEG camera failed", () => {
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       await act(async () => {});
       await user.click(screen.getByRole("button", { name: "Camera on U1" }));
-      const dialog = within(screen.getByRole("dialog", { name: "U1 camera" }));
-      fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
+      const feed = within(screen.getByRole("region", { name: "U1 camera" }));
+      fireEvent.error(feed.getByRole("img", { name: "Live camera" }));
       api.route("GET /api/printers", { body: [printer({ name: "U1", camera: rtsp })] });
       await act(async () => jest.advanceTimersByTime(2000));
-      expect(dialog.getByText("RTSP · through Prism3D · about a second behind")).toBeTruthy();
+      expect(feed.getByText("RTSP · through Prism3D · about a second behind")).toBeTruthy();
       await act(async () => answer({ body: { error: "page" } }));
-      expect(dialog.getByRole("status").textContent).toBe("Connecting to the camera…");
-      expect(dialog.queryByRole("alert")).toBeNull();
+      expect(feed.getByRole("status").textContent).toBe("Connecting to the camera…");
+      expect(feed.queryByRole("alert")).toBeNull();
     } finally {
       jest.useRealTimers();
     }
@@ -196,9 +197,9 @@ describe("why an MJPEG camera failed", () => {
   test("an MJPEG camera whose answer Prism3D cannot read says so", async () => {
     const api = workshop({ camera: mjpeg });
     api.route("GET /api/printers/1/camera/failure", { body: { error: "unsupported" } });
-    const { dialog } = await openCamera();
-    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
-    expect((await dialog.findByRole("alert")).textContent).toBe("Prism3D can't show this camera's video format yet.");
+    const { feed } = await openCamera();
+    fireEvent.error(feed.getByRole("img", { name: "Live camera" }));
+    expect((await feed.findByRole("alert")).textContent).toBe("Prism3D can't show this camera's video format yet.");
   });
 });
 
@@ -207,14 +208,14 @@ describe("a Bambu printer's camera", () => {
 
   test("turned away by the printer, asks for LAN Mode Liveview, and Try again asks again", async () => {
     workshop({ camera: bambu });
-    const { user, dialog } = await openCamera();
+    const { user, feed } = await openCamera();
     FakeSocket.opened[0].say(JSON.stringify({ error: "liveview" }));
     await waitFor(() =>
-      expect(dialog.getByRole("alert").textContent).toContain(
+      expect(feed.getByRole("alert").textContent).toContain(
         "Turn on LAN Mode Liveview in the printer's network settings.",
       ),
     );
-    await user.click(dialog.getByRole("button", { name: "Try again" }));
+    await user.click(feed.getByRole("button", { name: "Try again" }));
     expect(FakeSocket.opened).toHaveLength(2);
   });
 });

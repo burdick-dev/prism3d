@@ -84,27 +84,35 @@ function CameraDialog({
   );
 }
 
-/** What a camera Prism3D does not show yet is, from its address. */
-function unsupportedName(shown: string) {
-  if (shown.startsWith("rtsps:")) return "RTSPS";
-  if (/\.m3u8$/i.test(shown)) return "HLS";
-  return "this address";
+/** Why Prism3D does not show a camera yet: its address, or for an RTSP camera, its video. */
+function notShown(camera: Camera) {
+  if (camera.shown.startsWith("rtsps:")) return "Prism3D can't show this kind of camera yet (RTSPS).";
+  if (/\.m3u8$/i.test(camera.shown)) return "Prism3D can't show this kind of camera yet (HLS).";
+  return "Prism3D can't show this camera's video format yet.";
 }
 
 function CameraFeed({ printerId, camera, onRetry }: { printerId: string; camera: Camera; onRetry: () => void }) {
   const [state, setState] = useState<FeedState>(camera.kind === "unsupported" ? "unsupported" : "connecting");
   const video = useRef<HTMLVideoElement>(null);
+  const image = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
     if (camera.kind !== "rtsp" || !video.current) return;
     return playStream(printerId, video.current, setState);
   }, [printerId, camera.kind]);
 
+  // Taking an image out of the page does not stop its request; clearing its source does, so
+  // Prism3D sees the viewer leave.
+  useEffect(() => {
+    const shown = image.current;
+    return () => shown?.removeAttribute("src");
+  }, []);
+
   const message = {
     connecting: "Connecting to the camera…",
     live: null,
     unreachable: "The camera could not be reached.",
-    unsupported: `Prism3D can't show this kind of camera yet (${unsupportedName(camera.shown)}).`,
+    unsupported: notShown(camera),
     unplayable: "This browser can't play the camera's video.",
   }[state];
   const failed = state === "unreachable" || state === "unsupported" || state === "unplayable";
@@ -115,7 +123,7 @@ function CameraFeed({ printerId, camera, onRetry }: { printerId: string; camera:
       {message ? (
         <div className="camera-status" role={failed ? "alert" : "status"}>
           <p>{message}</p>
-          {state === "unreachable" ? (
+          {state === "unreachable" || state === "unplayable" ? (
             <button type="button" onClick={onRetry}>
               Try again
             </button>
@@ -127,6 +135,7 @@ function CameraFeed({ printerId, camera, onRetry }: { printerId: string; camera:
       ) : null}
       {camera.kind === "mjpeg" && !failed ? (
         <img
+          ref={image}
           src={`/api/printers/${encodeURIComponent(printerId)}/camera/mjpeg`}
           alt="Live camera"
           onLoad={() => setState("live")}

@@ -40,7 +40,7 @@ pub fn parse(entered: &str) -> Option<Url> {
 pub fn kind(url: &Url) -> Kind {
     match url.scheme() {
         "rtsp" => Kind::Rtsp,
-        "http" | "https" if !url.path().ends_with(".m3u8") => Kind::Mjpeg,
+        "http" | "https" if !url.path().to_ascii_lowercase().ends_with(".m3u8") => Kind::Mjpeg,
         _ => Kind::Unsupported,
     }
 }
@@ -104,6 +104,7 @@ mod tests {
         assert_eq!(kind_of("http://camera/?action=stream"), Kind::Mjpeg);
         assert_eq!(kind_of("rtsps://camera/stream"), Kind::Unsupported);
         assert_eq!(kind_of("https://camera/live/index.m3u8"), Kind::Unsupported);
+        assert_eq!(kind_of("https://camera/live/INDEX.M3U8"), Kind::Unsupported);
     }
 
     #[test]

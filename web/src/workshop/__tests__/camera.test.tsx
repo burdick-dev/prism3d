@@ -83,8 +83,11 @@ describe("the camera button", () => {
     const { user, dialog } = await openCamera();
     expect(dialog.getByRole("status").textContent).toBe("Connecting to the camera…");
     expect(dialog.getByRole("img", { name: "Live camera" }).getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
+    const image = dialog.getByRole("img", { name: "Live camera" });
     await user.click(dialog.getByRole("button", { name: "Close the camera" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+    // Without its source, the browser stops the request, so Prism3D sees the viewer leave.
+    expect(image.getAttribute("src")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Camera on U1" }));
   });
 });
@@ -126,6 +129,15 @@ describe("the camera feed", () => {
     const { dialog } = await openCamera();
     FakeSocket.opened[0].say(JSON.stringify({ error: "unreachable" }));
     await waitFor(() => expect(dialog.getByRole("alert").textContent).toContain("The camera could not be reached."));
+  });
+
+  test("an RTSP camera whose video Prism3D cannot pass on says so", async () => {
+    workshop({ camera: rtsp });
+    const { dialog } = await openCamera();
+    FakeSocket.opened[0].say(JSON.stringify({ error: "unsupported" }));
+    await waitFor(() =>
+      expect(dialog.getByRole("alert").textContent).toBe("Prism3D can't show this camera's video format yet."),
+    );
   });
 
   test("a kind of camera Prism3D cannot show yet says which, without connecting", async () => {

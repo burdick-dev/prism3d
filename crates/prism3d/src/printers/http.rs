@@ -175,17 +175,22 @@ async fn edit(
             .await
             .map_err(refused)?;
     }
-    let saved = store::update(&state.pool, id, name, model, target, reconnect)
+    let camera = camera
+        .as_ref()
+        .map(|camera| camera.as_ref().map(url::Url::as_str));
+    let changes = store::Changes {
+        name,
+        model,
+        target,
+        reconnect,
+        camera,
+    };
+    let saved = store::update(&state.pool, id, changes)
         .await
         .map_err(internal("printer update"))?;
     if !saved {
         // Removed while the printer was being tested.
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
-    }
-    if let Some(camera) = camera {
-        store::set_camera(&state.pool, id, camera.as_ref().map(url::Url::as_str))
-            .await
-            .map_err(internal("camera update"))?;
     }
     if reconnect {
         state.sessions.stop(id);

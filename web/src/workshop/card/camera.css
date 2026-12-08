@@ -59,6 +59,11 @@
   font-size: 0.9rem;
 }
 
+.camera-dialog .camera-status p {
+  /* Over the shared dialog rule, which mutes paragraphs. */
+  color: #fff8f4;
+}
+
 .camera-status button {
   background: #fff8f4;
   color: #1c1916;

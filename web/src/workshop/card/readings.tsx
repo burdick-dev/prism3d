@@ -39,19 +39,3 @@ export function CardNozzles({ details }: { details: Details }) {
 function rackTitle(label: string) {
   return /^\d+$/.test(label) ? `Toolhead ${label}` : label;
 }
-
-export function CardFans({ details }: { details: Details }) {
-  if (details.fans.length === 0) return null;
-  return (
-    <CardSection title="Fans">
-      <div className="temps fans">
-        {details.fans.map((fan) => (
-          <p key={fan.label}>
-            <span>{fan.label}</span>
-            <strong>{Math.round(fan.percent)}%</strong>
-          </p>
-        ))}
-      </div>
-    </CardSection>
-  );
-}

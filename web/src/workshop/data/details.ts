@@ -12,9 +12,15 @@ export type Details = {
   wifi_dbm: number | null;
   /** Errors, warnings, and notices the printer has raised and not cleared. */
   notices: number | null;
+  /** A Bambu H2 or H3 printer's air duct; absent on printers without one. */
+  air_duct?: AirDuct | null;
 };
 
-export type Fan = { label: string; percent: number };
+/** A fan; `id` is what Prism3D sets it by, absent for a fan the firmware runs itself. */
+export type Fan = { label: string; percent: number; id?: string };
+
+/** The air duct's mode, 0 cooling or 1 heating, and the modes a person may switch to. */
+export type AirDuct = { mode: number; modes: number[] };
 export type Nozzle = {
   label: string;
   diameter: number | null;

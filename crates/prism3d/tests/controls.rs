@@ -68,7 +68,14 @@ fn moonraker(printer: Printer) -> axum::Router {
 }
 
 async fn objects(State(printer): State<Printer>) -> axum::Json<Value> {
-    let mut objects = vec!["print_stats", "virtual_sdcard", "extruder", "heater_bed"];
+    let mut objects = vec![
+        "print_stats",
+        "virtual_sdcard",
+        "extruder",
+        "heater_bed",
+        "fan",
+        "fan_generic exhaust_fan",
+    ];
     if printer.has_light.load(Ordering::Relaxed) {
         objects.push("led cavity_led");
     }
@@ -90,7 +97,9 @@ async fn query(State(printer): State<Printer>) -> axum::Json<Value> {
         "print_stats": {"state": job, "filename": "bracket.gcode"},
         "virtual_sdcard": {"progress": 0.5},
         "extruder": {"temperature": 210.0},
-        "heater_bed": {"temperature": 60.0}
+        "heater_bed": {"temperature": 60.0},
+        "fan": {"speed": 0.0},
+        "fan_generic exhaust_fan": {"speed": 0.25}
     });
     if printer.has_light.load(Ordering::Relaxed) {
         status["led cavity_led"] = json!({"color_data": [[0.0, 0.0, 0.0, level]]});
@@ -330,4 +339,87 @@ async fn a_print_that_starts_after_the_last_poll_still_stops_a_temperature() {
     assert_eq!(refused.status(), 409);
     assert_eq!(refused.text().await.unwrap(), r#"{"error":"printing"}"#);
     assert!(printer.sent().is_empty());
+}
+
+async fn set_fan(app: &App, id: Uuid, fan: &str, percent: f64) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .json(&json!({ "control": "set_fan", "fan": fan, "percent": percent }))
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn fans_are_set_while_printing_by_the_ids_the_card_lists() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    let listed = listed_when(&app, |printer| {
+        printer["job_state"] == "printing" && printer["details"]["fans"][0]["id"] == "fan"
+    })
+    .await;
+    assert_eq!(
+        listed["details"]["fans"],
+        json!([
+            {"label": "Part", "percent": 0.0, "id": "fan"},
+            {"label": "Exhaust", "percent": 25.0, "id": "fan_generic exhaust_fan"}
+        ])
+    );
+    assert_eq!(set_fan(&app, id, "fan", 50.0).await.status(), 204);
+    assert_eq!(
+        set_fan(&app, id, "fan_generic exhaust_fan", 100.0)
+            .await
+            .status(),
+        204
+    );
+    assert_eq!(
+        printer.sent(),
+        ["M106 S128", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1"]
+    );
+}
+
+#[tokio::test]
+async fn a_fan_the_printer_did_not_list_or_a_speed_past_100_is_refused() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| printer["details"]["fans"][0]["id"] == "fan").await;
+    let unknown = set_fan(&app, id, "heater_fan hotend", 50.0).await;
+    assert_eq!(unknown.status(), 422);
+    assert_eq!(unknown.text().await.unwrap(), r#"{"error":"fan"}"#);
+    let fast = set_fan(&app, id, "fan", 101.0).await;
+    assert_eq!(fast.text().await.unwrap(), r#"{"error":"out_of_range"}"#);
+    assert!(printer.sent().is_empty());
+}
+
+/// A session still polling a printer's old address once the printer points elsewhere saves
+/// nothing more, so the old machine's fans cannot be written back, and the session ends.
+#[tokio::test]
+async fn a_session_for_an_address_the_printer_no_longer_has_saves_nothing_and_ends() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| printer["details"]["fans"][0]["id"] == "fan").await;
+    sqlx::query(
+        r#"update printers set address = 'http://127.0.0.1:9',
+           details = '{"fans": [{"label": "Other", "percent": 0, "id": "fan_generic other"}]}'
+           where id = $1"#,
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    for _ in 0..40 {
+        if set_fan(&app, id, "fan_generic other", 50.0).await.status() == 404 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        set_fan(&app, id, "fan_generic other", 50.0).await.status(),
+        404
+    );
+    let listed = listed_when(&app, |_| true).await;
+    assert_eq!(listed["details"]["fans"][0]["id"], "fan_generic other");
 }

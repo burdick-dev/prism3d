@@ -215,3 +215,12 @@ export function availableControls(printer: Printer) {
 export function modelsLike(models: PrinterModel[] | null, printer: Printer) {
   return models?.filter((model) => model.protocol === printer.model.protocol) ?? null;
 }
+
+/**
+ * Whether the printer is idle, by its last job state as the service judges it, even when it is
+ * offline. An unknown job state is not: the service would refuse.
+ */
+export function idle(printer: Printer) {
+  const state = printer.job_state;
+  return state != null && state !== "printing" && state !== "paused";
+}

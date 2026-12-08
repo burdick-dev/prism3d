@@ -1,12 +1,12 @@
 //! The parts of a Bambu report beyond the job, the heaters, and the filament: the nozzle rack,
-//! fans, door, Wi-Fi, notices, and layers.
+//! fans and air duct (see `fans`), door, Wi-Fi, notices, and layers.
 
 use serde_json::Value;
 
+use super::fans;
 use super::nozzle;
 
 use crate::printers::status::Details;
-use crate::printers::status::Fan;
 
 /// A number sent as a JSON number or as a decimal string.
 pub(super) fn number(value: &Value) -> Option<f64> {
@@ -42,7 +42,8 @@ pub(super) fn details(print: &Value) -> Details {
             .get("gcode_file")
             .and_then(Value::as_str)
             .and_then(plate),
-        fans: fans(print),
+        fans: fans::fans(print),
+        air_duct: fans::air_duct(print),
         nozzles: nozzle::rack(print.get("device").unwrap_or(&Value::Null)),
         units: Vec::new(),
         door_open: door(print),
@@ -58,58 +59,6 @@ pub(super) fn details(print: &Value) -> Details {
 fn plate(file: &str) -> Option<u32> {
     let after = &file[file.rfind("plate_")? + "plate_".len()..];
     after.strip_suffix(".gcode")?.parse().ok()
-}
-
-const FAN_NAMES: [(u64, &str); 4] = [
-    (1, "Part"),
-    (2, "Auxiliary"),
-    (3, "Chamber"),
-    (10, "Auxiliary 2"),
-];
-
-/// Newer printers report fans in `device.airduct.parts`: the fan in bits 4 to 11 of `id`, and
-/// its percentage in the low byte of `state`. Older ones send 0 to 15 steps per fan.
-fn fans(print: &Value) -> Vec<Fan> {
-    let parts: Vec<(u64, f64)> = print
-        .pointer("/device/airduct/parts")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|part| {
-            let id = (part.get("id").and_then(bits)? >> 4) & 0xFF;
-            let percent = part.get("state").and_then(bits)? & 0xFF;
-            Some((id, percent as f64))
-        })
-        .collect();
-    let complete = [1, 2]
-        .iter()
-        .all(|id| parts.iter().any(|(part, _)| part == id));
-    if complete {
-        return FAN_NAMES
-            .iter()
-            .filter_map(|(id, label)| {
-                let (_, percent) = parts.iter().find(|(part, _)| part == id)?;
-                Some(Fan {
-                    label: (*label).to_string(),
-                    percent: *percent,
-                })
-            })
-            .collect();
-    }
-    [
-        ("cooling_fan_speed", "Part"),
-        ("big_fan1_speed", "Auxiliary"),
-        ("big_fan2_speed", "Chamber"),
-    ]
-    .iter()
-    .filter_map(|(key, label)| {
-        let steps = print.get(*key).and_then(number)?;
-        (0.0..=15.0).contains(&steps).then(|| Fan {
-            label: (*label).to_string(),
-            percent: (steps / 15.0 * 100.0).round(),
-        })
-    })
-    .collect()
 }
 
 /// `RRGGBB` or `RRGGBBAA` as `#RRGGBB`; nothing for an empty or transparent colour.
@@ -157,40 +106,6 @@ fn notices(list: &[Value]) -> u32 {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn fans_come_from_the_air_duct_when_it_is_complete_and_from_steps_otherwise() {
-        let duct = json!({"device": {"airduct": {"parts": [
-            {"id": 0x10, "state": 0x1_0032},
-            {"id": 0x20, "state": 100},
-            {"id": 0x30, "state": 0}
-        ]}}, "cooling_fan_speed": "15"});
-        let duct_fans: Vec<_> = fans(&duct)
-            .into_iter()
-            .map(|f| (f.label, f.percent))
-            .collect();
-        assert_eq!(
-            duct_fans,
-            [
-                ("Part".into(), 50.0),
-                ("Auxiliary".into(), 100.0),
-                ("Chamber".into(), 0.0)
-            ]
-        );
-        let steps = json!({"cooling_fan_speed": "15", "big_fan1_speed": "6", "big_fan2_speed": 0, "device": {"airduct": {"parts": [{"id": 0x10, "state": 5}]}}});
-        let step_fans: Vec<_> = fans(&steps)
-            .into_iter()
-            .map(|f| (f.label, f.percent))
-            .collect();
-        assert_eq!(
-            step_fans,
-            [
-                ("Part".into(), 100.0),
-                ("Auxiliary".into(), 40.0),
-                ("Chamber".into(), 0.0)
-            ]
-        );
-    }
 
     #[test]
     fn door_wifi_notices_layers_and_plate_are_read() {

@@ -1,6 +1,8 @@
 //! Printers: their connections, what they report, how they are stored, and their API.
 
 mod bambu;
+mod controls;
+mod fans;
 mod filaments;
 mod http;
 mod models;

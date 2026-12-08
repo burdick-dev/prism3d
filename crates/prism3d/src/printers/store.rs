@@ -154,16 +154,20 @@ pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> 
     Ok(rows.into_iter().filter_map(to_connection).collect())
 }
 
+/// Saves a changed printer. A printer reached at a new address, key, or serial may be another
+/// machine, so the fans and air duct read from the old one are forgotten until it reports.
 pub async fn update(
     pool: &PgPool,
     id: Uuid,
     name: &str,
     model: &super::Model,
     target: Target<'_>,
+    reconnect: bool,
 ) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
         "update printers
-         set name = $2, model = $3, address = $4, access_token = $5, access_user = $6, serial = $7
+         set name = $2, model = $3, address = $4, access_token = $5, access_user = $6, serial = $7,
+             details = CASE WHEN $8 THEN NULL ELSE details END
          where id = $1 and address is not null",
     )
     .bind(id)
@@ -173,6 +177,7 @@ pub async fn update(
     .bind(target.secret)
     .bind(target.username)
     .bind(target.serial)
+    .bind(reconnect)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)
@@ -201,11 +206,12 @@ pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Removed, sqlx::Error> {
     }
 }
 
-/// Saves one poll. `false` means no printer row matched, so the printer was removed.
+/// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
+/// a new address, key, or serial, so this poll is from a machine it no longer points at.
 /// When `readings` is `None` the heaters were not read, and the stored readings stay.
 pub(super) async fn record(
     pool: &PgPool,
-    id: Uuid,
+    printer: &Connection,
     update: &PrinterStatus,
 ) -> Result<bool, sqlx::Error> {
     let readings = update.readings.as_ref();
@@ -221,9 +227,10 @@ pub(super) async fn record(
              slots = CASE WHEN $6 THEN $12 ELSE slots END,
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
              details = CASE WHEN $6 THEN $15 ELSE details END
-         where id = $1",
+         where id = $1 and address = $16 and access_token is not distinct from $17
+           and serial is not distinct from $18",
     )
-    .bind(id)
+    .bind(printer.id)
     .bind(&update.state)
     .bind(&update.job_state)
     .bind(&update.job_name)
@@ -238,6 +245,9 @@ pub(super) async fn record(
     .bind(readings.and_then(|readings| readings.light))
     .bind(update.remaining_seconds)
     .bind(readings.map(|readings| Json(readings.details.clone())))
+    .bind(&printer.address)
+    .bind(&printer.token)
+    .bind(&printer.serial)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

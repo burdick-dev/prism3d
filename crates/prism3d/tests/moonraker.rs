@@ -561,6 +561,35 @@ async fn a_rename_and_a_new_model_keep_the_saved_key() {
     );
 }
 
+async fn plant_fan(pool: &PgPool, id: Uuid) {
+    sqlx::query(r#"update printers set details = '{"fans": [{"label": "Old", "percent": 0, "id": "fan_generic old"}]}' where id = $1"#)
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn has_planted_fan(pool: &PgPool, id: Uuid) -> bool {
+    sqlx::query_scalar("select coalesce(details::text like '%fan_generic old%', false) from printers where id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// A printer moved to a new address may be another machine, so fans read from the old one
+/// cannot be set on it.
+#[tokio::test]
+async fn a_new_address_forgets_the_fans_read_from_the_old_one() {
+    let db = common::database().await;
+    let Saved { app, moonraker, id } = saved_printer(&db).await;
+    plant_fan(&db.pool, id).await;
+    let port = moonraker.rsplit(':').next().unwrap();
+    let moved = edit(&app, id, &edit_body("Bench", &format!("localhost:{port}"))).await;
+    assert_eq!(moved.status(), 204);
+    assert!(!has_planted_fan(&db.pool, id).await);
+}
+
 #[tokio::test]
 async fn a_new_address_is_tested_and_a_refusal_changes_nothing() {
     let db = common::database().await;

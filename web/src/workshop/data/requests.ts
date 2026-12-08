@@ -24,6 +24,10 @@ export const notices = {
   idleOnly: "Temperatures can be set when the printer is idle.",
   outOfRange: "That temperature is outside what this heater allows.",
   noHeater: (name: string) => `${name} does not let Prism3D set that heater.`,
+  fanOutOfRange: "A fan's speed goes from 0 to 100%.",
+  noFan: (name: string) => `${name} does not let Prism3D set that fan.`,
+  airDuctIdleOnly: "The air duct can be switched when the printer is idle.",
+  noAirDuct: (name: string) => `${name} does not let Prism3D switch its air duct to that mode.`,
 };
 
 export type Outcome = { ok: true } | { ok: false; notice: string; gone?: boolean };
@@ -78,6 +82,24 @@ export function temperatureOutcome(status: number, error: string | undefined, na
   if (status === 422 && error === "out_of_range") return { ok: false, notice: notices.outOfRange };
   if ((status === 422 && error === "heater") || (status === 409 && error === "unsupported")) {
     return { ok: false, notice: notices.noHeater(name) };
+  }
+  return controlOutcome(status, error, name);
+}
+
+/** What a refused fan speed means. Other refusals read as for the other controls. */
+export function fanOutcome(status: number, error: string | undefined, name: string): Outcome {
+  if (status === 422 && error === "out_of_range") return { ok: false, notice: notices.fanOutOfRange };
+  if ((status === 422 && error === "fan") || (status === 409 && error === "unsupported")) {
+    return { ok: false, notice: notices.noFan(name) };
+  }
+  return controlOutcome(status, error, name);
+}
+
+/** What a refused air duct mode means. Other refusals read as for the other controls. */
+export function airDuctOutcome(status: number, error: string | undefined, name: string): Outcome {
+  if (status === 409 && error === "printing") return { ok: false, notice: notices.airDuctIdleOnly };
+  if ((status === 422 && error === "air_duct") || (status === 409 && error === "unsupported")) {
+    return { ok: false, notice: notices.noAirDuct(name) };
   }
   return controlOutcome(status, error, name);
 }

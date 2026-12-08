@@ -44,7 +44,7 @@ pub enum ProbeError {
 }
 
 /// A control a person can send from the card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Control {
     Pause,
     Resume,
@@ -55,6 +55,16 @@ pub enum Control {
     SetTemperature {
         heater: Heater,
         target: u16,
+    },
+    /// A fan's speed from 0 to 100 percent, by the id its printer reported it with. Checked
+    /// before it is sent, and allowed while printing.
+    SetFan {
+        fan: String,
+        percent: u8,
+    },
+    /// A Bambu air duct's mode, 0 for cooling and 1 for heating; only while idle.
+    SetAirDuct {
+        mode: u8,
     },
 }
 

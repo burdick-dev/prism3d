@@ -3,6 +3,7 @@ import { noDetails, plateAndLayer } from "../data/details";
 import {
   type Control,
   formatLeft,
+  idle,
   jobTitle,
   type Printer,
   progressPercent,
@@ -13,10 +14,11 @@ import {
 import type { Outcome } from "../data/requests";
 import { CardControls } from "./controls";
 import { CardFacts } from "./facts";
+import { CardFans } from "./fans";
 import { CardFilament } from "./filament";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
-import { CardFans, CardNozzles } from "./readings";
+import { CardNozzles } from "./readings";
 import { CardSection } from "./section";
 import { Temperatures } from "./temperatures";
 
@@ -27,6 +29,10 @@ export type CardActions = {
   onStop: () => void;
   /** Sets a heater's target; the setter shows a refusal. */
   onSetTemperature?: (heater: string, target: number) => Promise<Outcome>;
+  /** Sets a fan's speed; the setter shows a refusal. */
+  onSetFan?: (fan: string, percent: number) => Promise<Outcome>;
+  /** Switches the air duct's mode; a refusal shows under it. */
+  onSetAirDuct?: (mode: number) => Promise<Outcome>;
   busy: boolean;
 };
 
@@ -61,7 +67,14 @@ export function PrinterCard({ printer, actions }: { printer: Printer; actions?: 
       </CardSection>
       {online ? <Temperatures printer={printer} onSetTemperature={actions?.onSetTemperature} /> : null}
       {online ? <CardNozzles details={details} /> : null}
-      {online ? <CardFans details={details} /> : null}
+      {online ? (
+        <CardFans
+          details={details}
+          idle={idle(printer)}
+          onSetFan={actions?.onSetFan}
+          onSetAirDuct={actions?.onSetAirDuct}
+        />
+      ) : null}
       {online && printer.slots ? <CardFilament slots={printer.slots} units={details.units} /> : null}
       {actions ? (
         <CardControls printer={printer} busy={actions.busy} onControl={actions.onControl} onStop={actions.onStop} />

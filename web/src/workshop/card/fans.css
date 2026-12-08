@@ -1,0 +1,105 @@
+/* The fan tiles and the air duct control (Figma frame 23). The tiles share the temperature
+   tiles' look; see card.css and temperature-setter.css. */
+
+/* A fan the firmware runs itself: shown, but it does not open a setter. */
+.temps > .tile-anchor > p.firmware {
+  opacity: 0.55;
+}
+
+.air-duct {
+  position: relative;
+  align-self: center;
+}
+
+.air-duct > button {
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--sunken);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.air-duct > button::after {
+  content: " ▾";
+  color: var(--muted);
+}
+
+/* Opens under the button, centred on it; --shift keeps it inside the window, .above puts it
+   over the button when there is more room there, and --room is the height that fits. See
+   placement.ts. */
+.air-duct-panel {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 50%;
+  z-index: 11;
+  width: min(13rem, calc(100vw - 1rem));
+  max-height: var(--room, none);
+  overflow-y: auto;
+  padding: 0.35rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  transform: translateX(calc(-50% + var(--shift, 0px)));
+}
+
+.air-duct-panel.above {
+  top: auto;
+  bottom: calc(100% + 0.35rem);
+}
+
+.air-duct-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.air-duct-panel .air-duct-note {
+  margin: 0;
+  padding: 0.25rem 0.35rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.air-duct li button {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.air-duct li button:hover,
+.air-duct li button:focus-visible,
+.air-duct li button[aria-pressed="true"] {
+  background: var(--sunken);
+}
+
+.air-duct li button[aria-pressed="true"] strong {
+  color: var(--accent);
+}
+
+.air-duct li button[aria-pressed="true"] strong::after {
+  content: " ✓";
+}
+
+.air-duct li span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.air-duct [role="alert"] {
+  margin: 0.35rem 0 0;
+  font-size: 0.75rem;
+  color: var(--danger);
+}

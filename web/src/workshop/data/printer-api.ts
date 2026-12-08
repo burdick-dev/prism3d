@@ -1,6 +1,8 @@
 import type { Control, Printer } from "./printers";
 import {
+  airDuctOutcome,
   controlOutcome,
+  fanOutcome,
   notices,
   type Outcome,
   removedOutcome,
@@ -38,4 +40,16 @@ export async function setTemperature(printer: Printer, heater: string, target: n
   const body = { control: "set_temperature", heater, target };
   const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
   return sent ? temperatureOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
+export async function setFan(printer: Printer, fan: string, percent: number): Promise<Outcome> {
+  const body = { control: "set_fan", fan, percent };
+  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  return sent ? fanOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
+export async function setAirDuct(printer: Printer, mode: number): Promise<Outcome> {
+  const body = { control: "set_air_duct", mode };
+  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  return sent ? airDuctOutcome(sent.status, sent.error, printer.name) : lost;
 }

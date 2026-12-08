@@ -105,12 +105,26 @@ pub struct Details {
     pub wifi_dbm: Option<i32>,
     /// How many errors, warnings, and notices the printer has raised and not cleared.
     pub notices: Option<u32>,
+    /// A Bambu H2 or H3 printer's air duct, which switches between cooling and heating.
+    pub air_duct: Option<AirDuct>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AirDuct {
+    /// The current mode: 0 is cooling and 1 heating.
+    pub mode: u8,
+    /// The modes a person may switch to.
+    pub modes: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fan {
     pub label: String,
     pub percent: f64,
+    /// The name Prism3D sets this fan's speed by; none for a fan the firmware runs itself, such
+    /// as a hotend or controller fan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

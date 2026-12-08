@@ -109,7 +109,8 @@ async fn get_json(
     }
 }
 
-/// Pause, resume, and stop act on the current job by its id. PrusaLink has no light to switch.
+/// Pause, resume, and stop act on the current job by its id. PrusaLink has no light to switch,
+/// and sets no temperatures or fans.
 pub async fn control(
     http: &reqwest::Client,
     target: Target<'_>,
@@ -119,7 +120,11 @@ pub async fn control(
         Control::Pause => (Method::PUT, "/pause"),
         Control::Resume => (Method::PUT, "/resume"),
         Control::Stop => (Method::DELETE, ""),
-        Control::LightOn | Control::LightOff | Control::SetTemperature { .. } => {
+        Control::LightOn
+        | Control::LightOff
+        | Control::SetTemperature { .. }
+        | Control::SetFan { .. }
+        | Control::SetAirDuct { .. } => {
             return Err(ControlError::Unsupported);
         }
     };

@@ -9,11 +9,13 @@ use crate::printers::status::Fan;
 pub(super) const GENERIC_FAN: &str = "fan_generic ";
 
 /// The part fan as "Part", then each generic fan by its configured name, at 0 to 100 percent.
+/// Each is set by its Klipper object name; see `control::set_fan`.
 fn fans(status: &Value) -> Vec<Fan> {
     let speed = |value: &Value| value.get("speed").and_then(Value::as_f64);
     let part = status.get("fan").and_then(speed).map(|speed| Fan {
         label: "Part".to_string(),
         percent: (speed * 100.0).round(),
+        id: Some("fan".to_string()),
     });
     let mut generic: Vec<Fan> = status
         .as_object()
@@ -24,6 +26,7 @@ fn fans(status: &Value) -> Vec<Fan> {
             Some(Fan {
                 label: fan_label(label),
                 percent: (speed(value)? * 100.0).round(),
+                id: Some(name.clone()),
             })
         })
         .collect();

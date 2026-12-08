@@ -39,9 +39,9 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
   switcher.current = switchLight;
   const queues = useRef(new Map<string, Promise<unknown>>());
 
-  function send(printer: Printer, control: "light_on" | "light_off") {
+  function send(printer: Printer, control: "light_on" | "light_off", leaving = false) {
     const before = queues.current.get(printer.id) ?? Promise.resolve();
-    const next = before.then(() => switcher.current(printer, control, false)).catch(() => {});
+    const next = before.then(() => switcher.current(printer, control, leaving)).catch(() => {});
     queues.current.set(printer.id, next);
   }
   const sendRef = useRef(send);
@@ -50,9 +50,9 @@ export function useCameraViews(switchLight: SwitchLight): CameraViews {
   useEffect(() => {
     const turnedOn = lit.current;
     // A link to another page replaces the document without unmounting, so the light goes off as the
-    // page closes, with a request that outlives it.
+    // page closes, with a request that outlives it. It still waits its turn behind a light on.
     const leaving = () => {
-      for (const printer of turnedOn.values()) void switcher.current(printer, "light_off", true);
+      for (const printer of turnedOn.values()) sendRef.current(printer, "light_off", true);
       turnedOn.clear();
     };
     window.addEventListener("pagehide", leaving);

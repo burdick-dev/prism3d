@@ -32,12 +32,19 @@ pub async fn control(
             )
         }
         Control::SetAirDuct { .. } => return Err(ControlError::Unsupported),
-        Control::Jog { .. } | Control::Home => {
+        Control::Jog { .. } => {
             ensure_idle(http, address, token).await?;
-            format!(
-                "{address}/printer/gcode/script?script={}",
-                urlencoding::encode(&motion(&control))
-            )
+            let moved = post(http, &script(address, &motion(&control)), token).await;
+            // Klipper stops a script at its first error, so a refused move leaves the printer
+            // in relative mode until its saved state is restored on its own.
+            if moved == Err(ControlError::Refused) {
+                let _ = post(http, &script(address, RESTORE), token).await;
+            }
+            return moved;
+        }
+        Control::Home => {
+            ensure_idle(http, address, token).await?;
+            script(address, &motion(&control))
         }
         Control::SetFan { ref fan, percent } => {
             let script = set_fan(fan, percent)?;
@@ -55,6 +62,18 @@ pub async fn control(
             )
         }
     };
+    post(http, &url, token).await
+}
+
+fn script(address: &str, script: &str) -> String {
+    format!(
+        "{address}/printer/gcode/script?script={}",
+        urlencoding::encode(script)
+    )
+}
+
+/// Sends a control. Moonraker answers a G-code error with a 400.
+async fn post(http: &reqwest::Client, url: &str, token: Option<&str>) -> Result<(), ControlError> {
     let response = with_key(http.post(url), token)
         .send()
         .await
@@ -65,6 +84,9 @@ pub async fn control(
         _ => Err(ControlError::Unreachable),
     }
 }
+
+/// Puts back the G-code state a jog saved.
+const RESTORE: &str = "RESTORE_GCODE_STATE NAME=prism3d_jog";
 
 /// Asks the printer itself whether a job is running, just before a heater is set: the saved
 /// state the request was checked against can be up to a poll old.
@@ -129,9 +151,7 @@ fn motion(control: &Control) -> String {
         Axis::E => 300,
     };
     let axis = axis.gcode();
-    format!(
-        "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 {axis}{distance} F{feed}\nRESTORE_GCODE_STATE NAME=prism3d_jog"
-    )
+    format!("SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 {axis}{distance} F{feed}\n{RESTORE}")
 }
 
 /// Every channel at full or at zero, so it works for white, RGB, and RGBW lights alike.

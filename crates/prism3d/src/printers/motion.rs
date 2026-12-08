@@ -10,7 +10,7 @@ use super::temperatures::idle;
 /// The steps, in millimetres, a printer that takes any G-code move is offered.
 pub const STEPS: [f64; 3] = [1.0, 10.0, 50.0];
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
     /// The printer cannot be jogged or homed through Prism3D.
     Unsupported,

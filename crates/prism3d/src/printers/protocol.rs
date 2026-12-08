@@ -134,6 +134,8 @@ pub enum ControlError {
     Unreachable,
     /// A job is printing or paused, so a control meant for an idle printer was not sent.
     Busy,
+    /// A move the printer's latest report no longer allows, for this reason.
+    Motion(super::motion::Refusal),
 }
 
 impl Protocol {

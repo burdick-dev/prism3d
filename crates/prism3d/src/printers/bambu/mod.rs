@@ -155,9 +155,7 @@ fn refused(refusal: checks::Refusal) -> ControlError {
     match refusal {
         checks::Refusal::Printing => ControlError::Busy,
         checks::Refusal::Unsupported => ControlError::Unsupported,
-        checks::Refusal::NotHomed | checks::Refusal::Cold | checks::Refusal::OutOfRange => {
-            ControlError::Refused
-        }
+        other => ControlError::Motion(other),
     }
 }
 
@@ -316,13 +314,13 @@ mod tests {
         let unhomed = json!({"print": {"gcode_state": "IDLE", "home_flag": 0b100}});
         assert_eq!(
             request(&unhomed, jog(Axis::X, 10.0)),
-            Err(ControlError::Refused)
+            Err(ControlError::Motion(checks::Refusal::NotHomed))
         );
         assert!(request(&unhomed, jog(Axis::Z, 10.0)).is_ok());
         let cold = json!({"print": {"gcode_state": "IDLE", "nozzle_temper": 25.0}});
         assert_eq!(
             request(&cold, jog(Axis::E, 10.0)),
-            Err(ControlError::Refused)
+            Err(ControlError::Motion(checks::Refusal::Cold))
         );
         assert!(request(&cold, Control::Home).is_ok());
     }

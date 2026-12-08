@@ -5,6 +5,7 @@ import {
   controlOutcome,
   fanOutcome,
   formJson,
+  jogOutcome,
   notices,
   removedOutcome,
   savedOutcome,
@@ -104,5 +105,16 @@ describe("a temperature refusal", () => {
     expect(airDuctOutcome(409, "printing", "H2C")).toEqual({ ok: false, notice: notices.airDuctIdleOnly });
     expect(airDuctOutcome(422, "air_duct", "H2C")).toEqual({ ok: false, notice: notices.noAirDuct("H2C") });
     expect(airDuctOutcome(409, "refused", "H2C")).toEqual({ ok: false, notice: notices.controlRefused("H2C") });
+  });
+
+  test("a refused move or Home says why", () => {
+    expect(jogOutcome(204, undefined, "X1C")).toEqual({ ok: true });
+    expect(jogOutcome(409, "printing", "X1C")).toEqual({ ok: false, notice: notices.jogIdleOnly });
+    expect(jogOutcome(409, "not_homed", "X1C")).toEqual({ ok: false, notice: notices.notHomed });
+    expect(jogOutcome(409, "cold", "X1C")).toEqual({ ok: false, notice: notices.cold });
+    expect(jogOutcome(422, "out_of_range", "X1C")).toEqual({ ok: false, notice: notices.outOfBounds });
+    expect(jogOutcome(422, "jog", "X1C")).toEqual({ ok: false, notice: notices.noJog("X1C") });
+    expect(jogOutcome(409, "unsupported", "X1C")).toEqual({ ok: false, notice: notices.noJog("X1C") });
+    expect(jogOutcome(409, "refused", "X1C")).toEqual({ ok: false, notice: notices.controlRefused("X1C") });
   });
 });

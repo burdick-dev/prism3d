@@ -29,6 +29,11 @@ export const notices = {
   noFan: (name: string) => `${name} does not let Prism3D set that fan.`,
   airDuctIdleOnly: "The air duct can be switched when the printer is idle.",
   noAirDuct: (name: string) => `${name} does not let Prism3D switch its air duct to that mode.`,
+  jogIdleOnly: "The toolhead can be moved when the printer is idle.",
+  notHomed: "Home the printer before moving it.",
+  cold: "The nozzle is too cold to extrude or retract.",
+  outOfBounds: "That move would leave the build volume.",
+  noJog: (name: string) => `${name} does not let Prism3D move its toolhead.`,
 };
 
 export type Outcome = { ok: true } | { ok: false; notice: string; gone?: boolean };
@@ -102,6 +107,18 @@ export function airDuctOutcome(status: number, error: string | undefined, name: 
   if (status === 409 && error === "printing") return { ok: false, notice: notices.airDuctIdleOnly };
   if ((status === 422 && error === "air_duct") || (status === 409 && error === "unsupported")) {
     return { ok: false, notice: notices.noAirDuct(name) };
+  }
+  return controlOutcome(status, error, name);
+}
+
+/** What a refused move or Home means. Other refusals read as for the other controls. */
+export function jogOutcome(status: number, error: string | undefined, name: string): Outcome {
+  if (status === 409 && error === "printing") return { ok: false, notice: notices.jogIdleOnly };
+  if (status === 409 && error === "not_homed") return { ok: false, notice: notices.notHomed };
+  if (status === 409 && error === "cold") return { ok: false, notice: notices.cold };
+  if (status === 422 && error === "out_of_range") return { ok: false, notice: notices.outOfBounds };
+  if ((status === 422 && error === "jog") || (status === 409 && error === "unsupported")) {
+    return { ok: false, notice: notices.noJog(name) };
   }
   return controlOutcome(status, error, name);
 }

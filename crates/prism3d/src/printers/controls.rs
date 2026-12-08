@@ -13,6 +13,8 @@ use super::ControlError;
 use super::SendError;
 use super::fans;
 use super::models;
+use super::motion;
+use super::protocol::Axis;
 use super::store;
 use super::temperatures;
 use crate::app::AppState;
@@ -31,6 +33,8 @@ pub(super) enum Action {
     SetTemperature,
     SetFan,
     SetAirDuct,
+    Jog,
+    Home,
 }
 
 #[derive(Deserialize)]
@@ -46,10 +50,14 @@ pub(super) struct ControlBody {
     percent: Option<f64>,
     /// For `set_air_duct`: 0 for cooling, 1 for heating.
     mode: Option<u8>,
+    /// For `jog`: `x`, `y`, `z`, or `e`.
+    axis: Option<String>,
+    /// For `jog`: millimetres, negative to move back or retract.
+    distance: Option<f64>,
 }
 
-/// The control a body asks for. A temperature or fan speed is checked against the saved printer
-/// first.
+/// The control a body asks for. A temperature, fan speed, air duct mode, or move is checked
+/// against the saved printer first.
 async fn requested(state: &AppState, id: Uuid, body: ControlBody) -> ApiResult<Control> {
     let simple = match body.control {
         Action::Pause => Control::Pause,
@@ -97,8 +105,51 @@ async fn requested(state: &AppState, id: Uuid, body: ControlBody) -> ApiResult<C
                     other => fan_refusal(other),
                 });
         }
+        Action::Jog => {
+            let axis = body
+                .axis
+                .as_deref()
+                .and_then(axis)
+                .ok_or(ApiError::Refused("axis"))?;
+            let distance = body.distance.ok_or(ApiError::Refused("out_of_range"))?;
+            let printer = saved(state, id).await?;
+            let motion = printer.details.and_then(|json| json.0.motion);
+            return motion::check_jog(
+                motion.as_ref(),
+                printer.job_state.as_deref(),
+                axis,
+                distance,
+            )
+            .map_err(motion_refusal);
+        }
+        Action::Home => {
+            let printer = saved(state, id).await?;
+            let motion = printer.details.and_then(|json| json.0.motion);
+            return motion::check_home(motion.as_ref(), printer.job_state.as_deref())
+                .map_err(motion_refusal);
+        }
     };
     Ok(simple)
+}
+
+fn axis(name: &str) -> Option<Axis> {
+    match name {
+        "x" => Some(Axis::X),
+        "y" => Some(Axis::Y),
+        "z" => Some(Axis::Z),
+        "e" => Some(Axis::E),
+        _ => None,
+    }
+}
+
+fn motion_refusal(refusal: motion::Refusal) -> ApiError {
+    match refusal {
+        motion::Refusal::Unsupported => ApiError::Refused("jog"),
+        motion::Refusal::OutOfRange => ApiError::Refused("out_of_range"),
+        motion::Refusal::Printing => ApiError::Conflict("printing"),
+        motion::Refusal::NotHomed => ApiError::Conflict("not_homed"),
+        motion::Refusal::Cold => ApiError::Conflict("cold"),
+    }
 }
 
 /// The saved printer a control is checked against.
@@ -132,6 +183,7 @@ pub(super) async fn send(
             Err(ApiError::Conflict("unsupported"))
         }
         Err(SendError::Control(ControlError::Busy)) => Err(ApiError::Conflict("printing")),
+        Err(SendError::Control(ControlError::Motion(refusal))) => Err(motion_refusal(refusal)),
         Err(SendError::Control(ControlError::Unreachable)) => {
             Err(ApiError::Unavailable("unreachable"))
         }

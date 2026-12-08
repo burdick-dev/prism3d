@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::ams;
 use super::device;
 use super::heaters;
+use super::motion;
 use crate::printers::status::Details;
 use crate::printers::status::PrinterStatus;
 use crate::printers::status::Readings;
@@ -51,6 +52,15 @@ pub fn fun(report: &Value) -> Option<u64> {
     }
 }
 
+/// Whether the printer speaks Bambu Studio's newer protocol: its report carries `cfg`, `fun`,
+/// `aux`, and `stat`, at the root or under `print`.
+pub fn newer_protocol(report: &Value) -> bool {
+    let print = report.get("print").unwrap_or(&Value::Null);
+    ["cfg", "fun", "aux", "stat"]
+        .iter()
+        .all(|key| report.get(*key).or_else(|| print.get(*key)).is_some())
+}
+
 /// Bambu's print states, in the job-state words the rest of Prism3D uses.
 fn job_state(state: &str) -> &'static str {
     match state {
@@ -91,6 +101,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
             light: light(print),
             details: Details {
                 units,
+                motion: Some(motion::motion(report, heaters.extruding)),
                 ..device::details(print)
             },
         }),

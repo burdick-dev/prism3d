@@ -56,11 +56,13 @@ impl Printer {
         }
     }
 
-    /// An H2-style printer instead: its fans in an air duct, set with `set_fan`.
+    /// An H2-style printer instead: its fans in an air duct, set with `set_fan`, and homing and
+    /// jogging by command (`fun` bits 32 and 38).
     fn with_air_duct(self) -> Self {
         {
             let mut report = self.report.lock().unwrap();
             let print = &mut report["print"];
+            print["fun"] = json!("4141C18FFF");
             for key in ["cfg", "aux", "stat"] {
                 print[key] = json!("0");
             }
@@ -89,16 +91,27 @@ impl Printer {
         if request.pointer("/print/command") == Some(&json!("gcode_line")) {
             let line = request.pointer("/print/param").and_then(Value::as_str)?;
             self.sent.lock().unwrap().push(line.trim().to_string());
-            return None;
+            return (line.trim() == "G28").then(|| json!({"print": {"home_flag": 7}}));
         }
         if let Some(command) = request.pointer("/print/command").and_then(Value::as_str) {
             let print = &request["print"];
             let shown = match command {
                 "set_fan" => format!("set_fan {} {}", print["fan_index"], print["speed"]),
                 "set_airduct" => format!("set_airduct {}", print["modeId"]),
+                "xyz_ctrl" => format!(
+                    "xyz_ctrl {} {} {}",
+                    print["axis"], print["dir"], print["mode"]
+                ),
+                "set_extrusion_length" => format!(
+                    "set_extrusion_length {} {}",
+                    print["extruder_index"], print["length"]
+                ),
                 other => other.to_string(),
             };
             self.sent.lock().unwrap().push(shown);
+            if command == "back_to_center" {
+                return Some(json!({"print": {"home_flag": 7}}));
+            }
             let state = match command {
                 "pause" => "PAUSE",
                 "resume" => "RUNNING",
@@ -502,5 +515,92 @@ async fn an_h2_sets_fans_with_set_fan_and_switches_its_air_duct_only_when_idle()
     assert_eq!(
         received(&printer, 3).await,
         ["set_fan 1 70", "stop", "set_airduct 1"]
+    );
+}
+
+async fn jog(app: &App, id: &str, axis: &str, distance: f64) -> reqwest::Response {
+    post(
+        app,
+        id,
+        json!({"control": "jog", "axis": axis, "distance": distance}),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn an_x1c_homes_with_g28_and_then_jogs_by_gcode_with_its_soft_limits_on() {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+    listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    assert_eq!(jog(&app, id, "x", 10.0).await.status(), 409);
+    assert_eq!(control(&app, id, "stop").await.status(), 204);
+    let listed = listed_when(&app, |printer| printer["job_state"] == "error").await;
+    assert_eq!(listed["details"]["motion"]["homed"], "");
+    assert_eq!(
+        listed["details"]["motion"]["steps"],
+        json!([1.0, 10.0, 50.0])
+    );
+    assert_eq!(listed["details"]["motion"]["can_extrude"], true);
+    let not_homed = jog(&app, id, "x", 10.0).await;
+    assert_eq!(not_homed.text().await.unwrap(), r#"{"error":"not_homed"}"#);
+    assert_eq!(control(&app, id, "home").await.status(), 204);
+    listed_when(&app, |printer| {
+        printer["details"]["motion"]["homed"] == "xyz"
+    })
+    .await;
+    assert_eq!(jog(&app, id, "x", 50.0).await.status(), 204);
+    assert_eq!(jog(&app, id, "e", 10.0).await.status(), 204);
+    assert_eq!(
+        received(&printer, 4).await,
+        [
+            "stop",
+            "G28",
+            "M211 S \nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG91 \nG1 X50.0 F3000\nM1002 pop_ref_mode\nM211 R",
+            "M83 \nG0 E10.0 F900"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_h2_homes_and_jogs_by_command_in_1_and_10_mm_steps() {
+    let printer = Printer::printing(true).with_air_duct();
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+    listed_when(&app, |printer| printer["job_state"] == "printing").await;
+    assert_eq!(control(&app, id, "home").await.status(), 409);
+    assert_eq!(control(&app, id, "stop").await.status(), 204);
+    let listed = listed_when(&app, |printer| printer["job_state"] == "error").await;
+    assert_eq!(listed["details"]["motion"]["steps"], json!([1.0, 10.0]));
+    assert_eq!(control(&app, id, "home").await.status(), 204);
+    listed_when(&app, |printer| {
+        printer["details"]["motion"]["homed"] == "xyz"
+    })
+    .await;
+    assert_eq!(jog(&app, id, "y", -10.0).await.status(), 204);
+    assert_eq!(jog(&app, id, "z", 50.0).await.status(), 422);
+    assert_eq!(jog(&app, id, "e", -1.0).await.status(), 204);
+    assert_eq!(
+        received(&printer, 4).await,
+        [
+            "stop",
+            "back_to_center",
+            r#"xyz_ctrl "Y" -1 1"#,
+            "set_extrusion_length 0 -1"
+        ]
     );
 }

@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/api": "http://127.0.0.1:8080",
+      "/api": { target: "http://127.0.0.1:8080", ws: true },
       "/login/start": "http://127.0.0.1:8080",
       "/login/callback": "http://127.0.0.1:8080",
       "/logout": "http://127.0.0.1:8080",

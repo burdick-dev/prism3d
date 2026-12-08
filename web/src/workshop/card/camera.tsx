@@ -1,0 +1,139 @@
+import "./camera.css";
+import { useEffect, useId, useRef, useState } from "react";
+import { type FeedState, playStream } from "../data/camera-stream";
+import type { Camera } from "../data/printers";
+
+/** The camera button beside the card menu (Figma frame 25), and the dialog it opens. */
+export function CameraButton({ printerId, name, camera }: { printerId: string; name: string; camera: Camera }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="icon-button" aria-label={`Camera on ${name}`} onClick={() => setOpen(true)}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M2.5 5h2.2l1.2-1.6h4.2L11.3 5h2.2v7.5h-11z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <circle cx="8" cy="8.6" r="2.1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        </svg>
+      </button>
+      {open ? <CameraDialog printerId={printerId} name={name} camera={camera} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+const footers: Record<Camera["kind"], string> = {
+  rtsp: "RTSP · through Prism3D · about a second behind",
+  mjpeg: "MJPEG · through Prism3D",
+  unsupported: "Not shown yet",
+};
+
+/**
+ * The live feed in a native modal dialog. ×, Escape, or a click outside closes it, and closing
+ * stops the feed. Focus returns to the camera button.
+ */
+function CameraDialog({
+  printerId,
+  name,
+  camera,
+  onClose,
+}: {
+  printerId: string;
+  name: string;
+  camera: Camera;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const node = dialog.current;
+    if (node && !node.open) node.showModal();
+    return () => {
+      if (node?.open) node.close();
+      opener?.focus();
+    };
+  }, []);
+
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: a click on the backdrop closes; Escape closes through onCancel.
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      className="dialog camera-dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <header>
+        <h2 id={titleId}>{name} camera</h2>
+        <button type="button" className="icon-button" aria-label="Close the camera" onClick={onClose}>
+          <span aria-hidden="true">×</span>
+        </button>
+      </header>
+      <CameraFeed key={attempt} printerId={printerId} camera={camera} onRetry={() => setAttempt(attempt + 1)} />
+      <p className="camera-footer">{footers[camera.kind]}</p>
+    </dialog>
+  );
+}
+
+/** What a camera Prism3D does not show yet is, from its address. */
+function unsupportedName(shown: string) {
+  if (shown.startsWith("rtsps:")) return "RTSPS";
+  if (/\.m3u8$/i.test(shown)) return "HLS";
+  return "this address";
+}
+
+function CameraFeed({ printerId, camera, onRetry }: { printerId: string; camera: Camera; onRetry: () => void }) {
+  const [state, setState] = useState<FeedState>(camera.kind === "unsupported" ? "unsupported" : "connecting");
+  const video = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (camera.kind !== "rtsp" || !video.current) return;
+    return playStream(printerId, video.current, setState);
+  }, [printerId, camera.kind]);
+
+  const message = {
+    connecting: "Connecting to the camera…",
+    live: null,
+    unreachable: "The camera could not be reached.",
+    unsupported: `Prism3D can't show this kind of camera yet (${unsupportedName(camera.shown)}).`,
+    unplayable: "This browser can't play the camera's video.",
+  }[state];
+  const failed = state === "unreachable" || state === "unsupported" || state === "unplayable";
+
+  return (
+    <div className="camera-feed" aria-busy={state === "connecting"}>
+      {/* The status sits behind the picture, so the first frame covers it in any browser. */}
+      {message ? (
+        <div className="camera-status" role={failed ? "alert" : "status"}>
+          <p>{message}</p>
+          {state === "unreachable" ? (
+            <button type="button" onClick={onRetry}>
+              Try again
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {camera.kind === "rtsp" && !failed ? (
+        <video ref={video} muted autoPlay playsInline aria-label="Live camera" />
+      ) : null}
+      {camera.kind === "mjpeg" && !failed ? (
+        <img
+          src={`/api/printers/${encodeURIComponent(printerId)}/camera/mjpeg`}
+          alt="Live camera"
+          onLoad={() => setState("live")}
+          onError={() => setState("unreachable")}
+        />
+      ) : null}
+      {state === "live" ? <span className="camera-live">Live</span> : null}
+    </div>
+  );
+}

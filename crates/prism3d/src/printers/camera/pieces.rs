@@ -60,7 +60,9 @@ impl Feed {
                 head.truncate(n);
                 head.push(piece.clone());
             }
-            Keep::Appended => head.push(piece.clone()),
+            // Frames in the head follow a key frame, so a new viewer can decode the first one.
+            Keep::Appended if starts_at_key_frame(&head) => head.push(piece.clone()),
+            Keep::Appended => {}
             Keep::First(n) => head.truncate(n),
         }
         if head.iter().map(size).sum::<usize>() > BUDGET {
@@ -84,6 +86,12 @@ impl Feed {
     }
 }
 
+/// Whether the head holds a key frame for the frames appended after it.
+fn starts_at_key_frame(head: &[Piece]) -> bool {
+    head.iter()
+        .any(|piece| matches!(piece, Piece::Frame { key: true, .. }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,5 +111,13 @@ mod tests {
         let (head, _) = feed.subscribe();
         assert_eq!(head.len(), 1);
         assert!(matches!(head[0], Piece::Init(_)));
+        // Frames after the trim wait for the next key frame too.
+        feed.send(frame(false), Keep::Appended);
+        assert_eq!(feed.subscribe().0.len(), 1);
+        feed.send(frame(true), Keep::After(1));
+        feed.send(frame(false), Keep::Appended);
+        let (head, _) = feed.subscribe();
+        assert!(matches!(head[1], Piece::Frame { key: true, .. }));
+        assert_eq!(head.len(), 3);
     }
 }

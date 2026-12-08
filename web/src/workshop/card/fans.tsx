@@ -1,8 +1,9 @@
 import "./fans.css";
-import { type FocusEvent, type KeyboardEvent, useCallback, useRef, useState } from "react";
+import { type CSSProperties, type FocusEvent, type KeyboardEvent, useCallback, useRef, useState } from "react";
 import type { AirDuct, Details, Fan } from "../data/details";
 import type { Outcome } from "../data/requests";
 import { notices } from "../data/requests";
+import { usePlacement } from "./placement";
 import { CardSection } from "./section";
 import { TemperatureSetter } from "./temperature-setter";
 
@@ -33,7 +34,8 @@ export function CardFans({
 }) {
   const [setting, setSetting] = useState<string | null>(null);
   const close = useCallback(() => setSetting(null), []);
-  if (details.fans.length === 0) return null;
+  const duct = details.air_duct && onSetAirDuct ? details.air_duct : null;
+  if (details.fans.length === 0 && !duct) return null;
   const open = details.fans.find((fan) => fan.id != null && fan.id === setting);
   return (
     <CardSection title="Fans">
@@ -55,9 +57,7 @@ export function CardFans({
             ) : null}
           </div>
         ))}
-        {details.air_duct && onSetAirDuct ? (
-          <AirDuctControl duct={details.air_duct} idle={idle} onSet={onSetAirDuct} />
-        ) : null}
+        {duct && onSetAirDuct ? <AirDuctControl duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
       </div>
     </CardSection>
   );
@@ -97,6 +97,8 @@ function AirDuctControl({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; o
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const { shift, flipped, room } = usePlacement(open, panel, "below");
   function close() {
     setOpen(false);
     trigger.current?.focus();
@@ -134,20 +136,26 @@ function AirDuctControl({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; o
         Air duct: {modeName(duct.mode)}
       </button>
       {open ? (
-        idle ? (
-          <ul aria-label="Air duct mode">
-            {duct.modes.map((mode) => (
-              <li key={mode}>
-                <button type="button" aria-pressed={mode === duct.mode} onClick={() => void choose(mode)}>
-                  <strong>{modeName(mode)}</strong>
-                  {modes[mode] ? <span>{modes[mode].does}</span> : null}
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="air-duct-note">{notices.airDuctIdleOnly}</p>
-        )
+        <div
+          ref={panel}
+          className={flipped ? "air-duct-panel above" : "air-duct-panel"}
+          style={{ "--shift": `${shift}px`, "--room": room === undefined ? undefined : `${room}px` } as CSSProperties}
+        >
+          {idle ? (
+            <ul aria-label="Air duct mode">
+              {duct.modes.map((mode) => (
+                <li key={mode}>
+                  <button type="button" aria-pressed={mode === duct.mode} onClick={() => void choose(mode)}>
+                    <strong>{modeName(mode)}</strong>
+                    {modes[mode] ? <span>{modes[mode].does}</span> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="air-duct-note">{notices.airDuctIdleOnly}</p>
+          )}
+        </div>
       ) : null}
       {notice ? <p role="alert">{notice}</p> : null}
     </div>

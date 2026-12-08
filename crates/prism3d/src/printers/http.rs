@@ -160,7 +160,7 @@ async fn edit(
             .await
             .map_err(refused)?;
     }
-    let saved = store::update(&state.pool, id, name, model, target)
+    let saved = store::update(&state.pool, id, name, model, target, reconnect)
         .await
         .map_err(internal("printer update"))?;
     if !saved {

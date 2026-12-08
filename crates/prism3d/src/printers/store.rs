@@ -154,16 +154,20 @@ pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> 
     Ok(rows.into_iter().filter_map(to_connection).collect())
 }
 
+/// Saves a changed printer. A printer reached at a new address, key, or serial may be another
+/// machine, so the fans and air duct read from the old one are forgotten until it reports.
 pub async fn update(
     pool: &PgPool,
     id: Uuid,
     name: &str,
     model: &super::Model,
     target: Target<'_>,
+    reconnect: bool,
 ) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
         "update printers
-         set name = $2, model = $3, address = $4, access_token = $5, access_user = $6, serial = $7
+         set name = $2, model = $3, address = $4, access_token = $5, access_user = $6, serial = $7,
+             details = CASE WHEN $8 THEN NULL ELSE details END
          where id = $1 and address is not null",
     )
     .bind(id)
@@ -173,6 +177,7 @@ pub async fn update(
     .bind(target.secret)
     .bind(target.username)
     .bind(target.serial)
+    .bind(reconnect)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

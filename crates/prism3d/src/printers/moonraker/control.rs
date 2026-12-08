@@ -127,6 +127,17 @@ fn set_temperature(heater: Heater, target: u16) -> Result<String, ControlError> 
     ))
 }
 
+/// A `fan_generic`'s name, when it can go into `SET_FAN_SPEED` without carrying more G-code:
+/// letters, digits, `_`, `-`, and `.`.
+pub(super) fn settable_name(fan: &str) -> Option<&str> {
+    fan.strip_prefix(GENERIC_FAN).filter(|name| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    })
+}
+
 /// Klipper's command for a fan's speed: `M106` for the part fan (`fan`), and `SET_FAN_SPEED`
 /// for a `fan_generic`. A name that could carry more G-code is refused.
 fn set_fan(fan: &str, percent: u8) -> Result<String, ControlError> {
@@ -134,15 +145,7 @@ fn set_fan(fan: &str, percent: u8) -> Result<String, ControlError> {
         let value = (u16::from(percent) * 255 + 50) / 100;
         return Ok(format!("M106 S{value}"));
     }
-    let name = fan
-        .strip_prefix(GENERIC_FAN)
-        .filter(|name| {
-            !name.is_empty()
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        })
-        .ok_or(ControlError::Unsupported)?;
+    let name = settable_name(fan).ok_or(ControlError::Unsupported)?;
     let speed = f64::from(percent) / 100.0;
     Ok(format!("SET_FAN_SPEED FAN={name} SPEED={speed}"))
 }
@@ -165,6 +168,10 @@ mod tests {
         assert_eq!(
             set_fan("fan_generic cavity", 0),
             Ok("SET_FAN_SPEED FAN=cavity SPEED=0".to_string())
+        );
+        assert_eq!(
+            set_fan("fan_generic exhaust.fan", 100),
+            Ok("SET_FAN_SPEED FAN=exhaust.fan SPEED=1".to_string())
         );
     }
 

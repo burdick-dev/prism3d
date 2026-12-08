@@ -147,7 +147,7 @@ impl Session {
     async fn obey(&mut self, command: Command) {
         let result = self
             .live
-            .control(&self.http, self.printer.target(), command.control)
+            .control(&self.http, self.printer.target(), command.control.clone())
             .await;
         if let Err(error) = result {
             tracing::warn!(printer = %self.id, control = ?command.control, ?error, "control failed");

@@ -43,6 +43,7 @@ impl Printer {
             "nozzle_temper": 219.5, "nozzle_target_temper": 220.0, "bed_temper": 55.0, "chamber_temper": 31.0,
             "lights_report": [{"node": "chamber_light", "mode": "off"}],
             "wifi_signal": "-56dBm", "home_flag": 0x0080_0000, "layer_num": 12, "total_layer_num": 240,
+            "cooling_fan_speed": "15", "big_fan1_speed": "0",
             "hms": [{"attr": 0x0300_0100, "code": 0x0002_0001}],
             "ams": {"ams": [{"id": "0", "info": "1001", "humidity_raw": "34", "temp": "21.9", "tray": [
                 {"id": "0", "tray_type": "PLA", "tray_color": "FF8800FF", "remain": 94, "tray_info_idx": "GFA00"},
@@ -53,6 +54,21 @@ impl Printer {
             report: Arc::new(Mutex::new(report)),
             sent: Arc::default(),
         }
+    }
+
+    /// An H2-style printer instead: its fans in an air duct, set with `set_fan`.
+    fn with_air_duct(self) -> Self {
+        {
+            let mut report = self.report.lock().unwrap();
+            let print = &mut report["print"];
+            for key in ["cfg", "aux", "stat"] {
+                print[key] = json!("0");
+            }
+            print["device"] = json!({"airduct": {"modeCur": 0, "modeList": [
+                {"modeId": 0, "ctrl": [0x10, 0x20]}, {"modeId": 1, "ctrl": [0x20]}
+            ], "parts": [{"id": 0x10, "state": 0}, {"id": 0x20, "state": 40}]}});
+        }
+        self
     }
 
     fn sent(&self) -> Vec<String> {
@@ -76,11 +92,18 @@ impl Printer {
             return None;
         }
         if let Some(command) = request.pointer("/print/command").and_then(Value::as_str) {
-            self.sent.lock().unwrap().push(command.to_string());
+            let print = &request["print"];
+            let shown = match command {
+                "set_fan" => format!("set_fan {} {}", print["fan_index"], print["speed"]),
+                "set_airduct" => format!("set_airduct {}", print["modeId"]),
+                other => other.to_string(),
+            };
+            self.sent.lock().unwrap().push(shown);
             let state = match command {
                 "pause" => "PAUSE",
                 "resume" => "RUNNING",
-                _ => "FAILED",
+                "stop" => "FAILED",
+                _ => return None,
             };
             return Some(json!({"print": {"gcode_state": state}}));
         }
@@ -411,4 +434,73 @@ async fn an_idle_x1c_takes_a_nozzle_temperature_as_a_gcode_line_but_not_while_ru
     listed_when(&app, |printer| printer["job_state"] == "error").await;
     assert_eq!(set(220.0).await.unwrap().status(), 204);
     assert_eq!(received(&printer, 2).await, ["stop", "M104 S220"]);
+}
+
+async fn post(app: &App, id: &str, body: Value) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_x1c_fan_is_set_while_printing_with_m106() {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+    let listed = listed_when(&app, |printer| printer["details"]["fans"][0]["id"] == "1").await;
+    assert_eq!(
+        listed["details"]["fans"],
+        json!([
+            {"label": "Part", "percent": 100.0, "id": "1"},
+            {"label": "Auxiliary", "percent": 0.0, "id": "2"}
+        ])
+    );
+    let set = json!({"control": "set_fan", "fan": "2", "percent": 50});
+    assert_eq!(post(&app, id, set).await.status(), 204);
+    assert_eq!(received(&printer, 1).await, ["M106 P2 S128"]);
+}
+
+#[tokio::test]
+async fn an_h2_sets_fans_with_set_fan_and_switches_its_air_duct_only_when_idle() {
+    let printer = Printer::printing(true).with_air_duct();
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+    let listed = listed_when(&app, |printer| {
+        printer["job_state"] == "printing" && printer["details"]["air_duct"].is_object()
+    })
+    .await;
+    assert_eq!(
+        listed["details"]["air_duct"],
+        json!({"mode": 0, "modes": [0, 1]})
+    );
+    let fan = json!({"control": "set_fan", "fan": "1", "percent": 70});
+    assert_eq!(post(&app, id, fan).await.status(), 204);
+    let heating = json!({"control": "set_air_duct", "mode": 1});
+    let busy = post(&app, id, heating.clone()).await;
+    assert_eq!(busy.status(), 409);
+    assert_eq!(busy.text().await.unwrap(), r#"{"error":"printing"}"#);
+    assert_eq!(control(&app, id, "stop").await.status(), 204);
+    listed_when(&app, |printer| printer["job_state"] == "error").await;
+    assert_eq!(post(&app, id, heating).await.status(), 204);
+    assert_eq!(
+        received(&printer, 3).await,
+        ["set_fan 1 70", "stop", "set_airduct 1"]
+    );
 }

@@ -17,11 +17,9 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::Catalog;
-use super::Control;
-use super::ControlError;
 use super::Model;
 use super::ProbeError;
-use super::SendError;
+use super::controls;
 use super::models;
 use super::protocol::Target;
 use super::status::Details;
@@ -38,7 +36,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/printers", get(list).post(connect))
         .route("/api/printers/{id}", post(edit).delete(remove))
-        .route("/api/printers/{id}/controls", post(send_control))
+        .route("/api/printers/{id}/controls", post(controls::send))
         .route("/api/printer-models", get(printer_models))
 }
 
@@ -202,84 +200,6 @@ async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResul
             Err(ApiError::Status(StatusCode::NOT_FOUND))
         }
         store::Removed::HasHistory => Err(ApiError::Conflict("history")),
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Action {
-    Pause,
-    Resume,
-    Stop,
-    LightOn,
-    LightOff,
-    SetTemperature,
-}
-
-#[derive(Deserialize)]
-struct ControlBody {
-    control: Action,
-    /// For `set_temperature`: a toolhead's label, `bed`, or `chamber`.
-    heater: Option<String>,
-    /// For `set_temperature`: degrees; 0 turns the heater off.
-    target: Option<f64>,
-}
-
-/// The control a body asks for. A temperature is checked against the saved printer first.
-async fn requested(state: &AppState, id: Uuid, body: ControlBody) -> ApiResult<Control> {
-    let simple = match body.control {
-        Action::Pause => Control::Pause,
-        Action::Resume => Control::Resume,
-        Action::Stop => Control::Stop,
-        Action::LightOn => Control::LightOn,
-        Action::LightOff => Control::LightOff,
-        Action::SetTemperature => {
-            let (Some(heater), Some(target)) = (body.heater, body.target) else {
-                return Err(ApiError::Refused("heater"));
-            };
-            let printer = store::printer(&state.pool, id)
-                .await
-                .map_err(internal("printer read"))?
-                .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
-            let model = models::resolve(printer.model.as_deref());
-            let toolheads = printer.toolheads.map(|json| json.0).unwrap_or_default();
-            let bed = printer.bed_temp.is_some();
-            return temperatures::check(
-                model,
-                &toolheads,
-                bed,
-                printer.job_state.as_deref(),
-                &heater,
-                target,
-            )
-            .map_err(|refusal| match refusal {
-                temperatures::Refusal::Printing => ApiError::Conflict("printing"),
-                temperatures::Refusal::Unknown => ApiError::Refused("heater"),
-                temperatures::Refusal::OutOfRange => ApiError::Refused("out_of_range"),
-            });
-        }
-    };
-    Ok(simple)
-}
-
-/// Sends a control through the printer's session and answers once the printer has.
-async fn send_control(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-    Json(body): Json<ControlBody>,
-) -> ApiResult<StatusCode> {
-    let control = requested(&state, id, body).await?;
-    match state.sessions.send(id, control).await {
-        Ok(()) => Ok(StatusCode::NO_CONTENT),
-        Err(SendError::NotWatched) => Err(ApiError::Status(StatusCode::NOT_FOUND)),
-        Err(SendError::Control(ControlError::Refused)) => Err(ApiError::Conflict("refused")),
-        Err(SendError::Control(ControlError::Unsupported)) => {
-            Err(ApiError::Conflict("unsupported"))
-        }
-        Err(SendError::Control(ControlError::Busy)) => Err(ApiError::Conflict("printing")),
-        Err(SendError::Control(ControlError::Unreachable)) => {
-            Err(ApiError::Unavailable("unreachable"))
-        }
     }
 }
 

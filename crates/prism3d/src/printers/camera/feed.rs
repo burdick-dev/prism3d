@@ -18,6 +18,7 @@ use url::Url;
 
 use super::Kind;
 use super::WAIT;
+use super::chamber;
 use super::failure::Failure;
 use super::kind;
 use super::mjpeg;
@@ -137,8 +138,8 @@ struct Inner {
     linger: Duration,
     /// Without an overall timeout, which would cut an MJPEG stream short.
     http: reqwest::Client,
-    /// The port a Bambu printer serves its camera on.
-    bambu_port: u16,
+    /// The port every Bambu printer's camera is reached on, in place of its model's own.
+    bambu_port: Option<u16>,
     /// Why each camera last failed, for an image that cannot say, by a digest of its address so
     /// the address's secrets are not kept.
     failures: Mutex<HashMap<u64, Failure>>,
@@ -156,11 +157,16 @@ impl Cameras {
     /// Cameras that stay open for `linger` after their last viewer leaves, so a person who
     /// closes and reopens the camera does not wait for it to connect again.
     pub fn new(linger: Duration) -> Self {
-        Self::with_bambu_port(linger, super::bambu::PORT)
+        Self::reaching(linger, None)
     }
 
-    /// Cameras as `new` gives them, but reaching a Bambu printer's camera on `bambu_port`.
+    /// Cameras as `new` gives them, but reaching every Bambu printer's camera, of either kind, on
+    /// `bambu_port`, as a test's fake printer serves it.
     pub fn with_bambu_port(linger: Duration, bambu_port: u16) -> Self {
+        Self::reaching(linger, Some(bambu_port))
+    }
+
+    fn reaching(linger: Duration, bambu_port: Option<u16>) -> Self {
         let http = reqwest::Client::builder()
             .connect_timeout(WAIT)
             .build()
@@ -174,8 +180,8 @@ impl Cameras {
         }))
     }
 
-    /// The port a Bambu printer serves its camera on.
-    pub fn bambu_port(&self) -> u16 {
+    /// The port every Bambu printer's camera is reached on, in place of its model's own.
+    pub fn bambu_port(&self) -> Option<u16> {
         self.0.bambu_port
     }
 
@@ -230,6 +236,9 @@ impl Cameras {
         let task = tokio::spawn(async move {
             let failure = match kind(&url) {
                 Kind::Rtsp => rtsp::read(&url, &reading).await,
+                Kind::Mjpeg if url.scheme() == super::bambu::CHAMBER_SCHEME => {
+                    chamber::read(&url, &reading).await
+                }
                 Kind::Mjpeg => mjpeg::read(&cameras.0.http, &url, &reading).await,
                 Kind::Unsupported => Failure::Unsupported,
             };

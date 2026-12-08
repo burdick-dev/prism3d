@@ -1,6 +1,9 @@
 import { Button, Count, PageHeader } from "../ui";
+import { feedLight } from "./card/feed-controls";
+import { FloatingCamera } from "./card/floating-camera";
 import { type CardActions, PrinterCard } from "./card/printer-card";
-import { fleetCounts, type Printer, visiblePrinters } from "./data/printers";
+import { useCameraViewsHere } from "./data/camera-views";
+import { fleetCounts, type Printer, reach, visiblePrinters } from "./data/printers";
 
 export function Workshop({
   printers,
@@ -50,7 +53,25 @@ export function Workshop({
         </label>
       </div>
       <PrinterList printers={printers} shown={shown} onAdd={onAdd} actionsFor={actionsFor} />
+      <Floating printers={shown} actionsFor={actionsFor} />
     </>
+  );
+}
+
+/** The floating viewer, while a printer it holds is listed, reachable, and has a camera. */
+function Floating({ printers, actionsFor }: { printers: Printer[]; actionsFor: (printer: Printer) => CardActions }) {
+  const views = useCameraViewsHere();
+  const printer = printers.find((each) => each.id === views?.floating);
+  if (!views || !printer?.camera || reach(printer) === "offline") return null;
+  return (
+    <FloatingCamera
+      key={printer.id}
+      printerId={printer.id}
+      name={printer.name}
+      camera={printer.camera}
+      light={feedLight(printer, actionsFor(printer).onControl)}
+      onDock={views.dock}
+    />
   );
 }
 

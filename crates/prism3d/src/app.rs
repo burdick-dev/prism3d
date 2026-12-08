@@ -29,6 +29,7 @@ pub struct AppState {
     pub workshop_index: Option<String>,
     pub web_root: std::path::PathBuf,
     pub filaments: Arc<printers::Catalog>,
+    pub cameras: printers::Cameras,
 }
 
 pub fn web_root() -> std::path::PathBuf {

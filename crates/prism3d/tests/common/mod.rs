@@ -76,6 +76,7 @@ pub struct Options {
     pub workshop_index: Option<String>,
     pub web_root: std::path::PathBuf,
     pub filaments: Arc<prism3d::Catalog>,
+    pub cameras: prism3d::Cameras,
 }
 
 impl Default for Options {
@@ -85,6 +86,7 @@ impl Default for Options {
             workshop_index: None,
             web_root: std::path::PathBuf::from("web/dist"),
             filaments: Arc::default(),
+            cameras: prism3d::Cameras::new(Duration::from_millis(50)),
         }
     }
 }
@@ -110,6 +112,7 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         workshop_index: options.workshop_index,
         web_root: options.web_root,
         filaments: options.filaments,
+        cameras: options.cameras,
     };
     let router = prism3d::router(state.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });

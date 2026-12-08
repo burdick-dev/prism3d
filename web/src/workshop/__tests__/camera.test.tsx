@@ -202,6 +202,23 @@ describe("why an MJPEG camera failed", () => {
   });
 });
 
+describe("a Bambu printer's camera", () => {
+  const bambu: Camera = { kind: "rtsp", shown: "rtsps://192.168.19.80:322/streaming/live/1" };
+
+  test("turned away by the printer, asks for LAN Mode Liveview, and Try again asks again", async () => {
+    workshop({ camera: bambu });
+    const { user, dialog } = await openCamera();
+    FakeSocket.opened[0].say(JSON.stringify({ error: "liveview" }));
+    await waitFor(() =>
+      expect(dialog.getByRole("alert").textContent).toContain(
+        "Turn on LAN Mode Liveview in the printer's network settings.",
+      ),
+    );
+    await user.click(dialog.getByRole("button", { name: "Try again" }));
+    expect(FakeSocket.opened).toHaveLength(2);
+  });
+});
+
 describe("a printer's camera address", () => {
   async function edit(overrides: Partial<Printer>, answer: { status: number; body?: unknown } = { status: 204 }) {
     const api = workshop(overrides);

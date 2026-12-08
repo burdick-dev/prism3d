@@ -137,6 +137,8 @@ struct Inner {
     linger: Duration,
     /// Without an overall timeout, which would cut an MJPEG stream short.
     http: reqwest::Client,
+    /// The port a Bambu printer serves its camera on.
+    bambu_port: u16,
     /// Why each camera last failed, for an image that cannot say, by a digest of its address so
     /// the address's secrets are not kept.
     failures: Mutex<HashMap<u64, Failure>>,
@@ -154,6 +156,11 @@ impl Cameras {
     /// Cameras that stay open for `linger` after their last viewer leaves, so a person who
     /// closes and reopens the camera does not wait for it to connect again.
     pub fn new(linger: Duration) -> Self {
+        Self::with_bambu_port(linger, super::bambu::PORT)
+    }
+
+    /// Cameras as `new` gives them, but reaching a Bambu printer's camera on `bambu_port`.
+    pub fn with_bambu_port(linger: Duration, bambu_port: u16) -> Self {
         let http = reqwest::Client::builder()
             .connect_timeout(WAIT)
             .build()
@@ -161,9 +168,15 @@ impl Cameras {
         Self(Arc::new(Inner {
             open: Mutex::new(HashMap::new()),
             linger,
+            bambu_port,
             http,
             failures: Mutex::new(HashMap::new()),
         }))
+    }
+
+    /// The port a Bambu printer serves its camera on.
+    pub fn bambu_port(&self) -> u16 {
+        self.0.bambu_port
     }
 
     /// Starts watching the camera at `url`, opening it if nobody is watching it yet.

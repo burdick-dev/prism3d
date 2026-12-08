@@ -28,6 +28,9 @@ use uuid::Uuid;
 
 const CLIP: &[u8] = include_bytes!("fixtures/camera.h264");
 const SIGN_IN: &str = "maker:s3cret";
+/// A Bambu printer's LAN access code, and how its camera is signed in to with it.
+const ACCESS_CODE: &str = "1234abcd";
+const BAMBU_SIGN_IN: &str = "bblp:1234abcd";
 
 /// The clip's NAL units, grouped into frames: each frame ends at its slice.
 fn frames() -> Vec<Vec<Vec<u8>>> {
@@ -84,6 +87,30 @@ enum Order {
 }
 
 async fn camera_sending(order: Order) -> (String, Camera) {
+    camera_serving(order, None).await
+}
+
+/// A fake RTSP camera behind TLS with a self-signed certificate, as a Bambu printer serves it.
+async fn camera_over_tls() -> (String, Camera) {
+    let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
+    let key =
+        rustls::pki_types::PrivateKeyDer::Pkcs8(certificate.signing_key.serialize_der().into());
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate.cert.der().clone()], key)
+        .unwrap();
+    camera_serving(
+        Order::Shown,
+        Some(tokio_rustls::TlsAcceptor::from(Arc::new(config))),
+    )
+    .await
+}
+
+async fn camera_serving(order: Order, tls: Option<tokio_rustls::TlsAcceptor>) -> (String, Camera) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let camera = Camera::default();
@@ -94,10 +121,28 @@ async fn camera_sending(order: Order) -> (String, Camera) {
             counting.taken.fetch_add(1, Ordering::SeqCst);
             counting.open.fetch_add(1, Ordering::SeqCst);
             let open = Open(counting.open.clone());
-            tokio::spawn(connection(stream, base.clone(), order, open));
+            tokio::spawn(answer(stream, tls.clone(), base.clone(), order, open));
         }
     });
     (address, camera)
+}
+
+/// Answers one client, over TLS when the camera has `tls`.
+async fn answer(
+    stream: TcpStream,
+    tls: Option<tokio_rustls::TlsAcceptor>,
+    address: String,
+    order: Order,
+    open: Open,
+) {
+    match tls {
+        None => connection(stream, address, order, open).await,
+        Some(tls) => {
+            if let Ok(stream) = tls.accept(stream).await {
+                connection(stream, address, order, open).await;
+            }
+        }
+    }
 }
 
 struct Request {
@@ -107,9 +152,10 @@ struct Request {
 }
 
 /// Reads requests off the connection, skipping any interleaved data the client sends.
-async fn requests(reader: tokio::net::tcp::OwnedReadHalf, sender: mpsc::Sender<Request>) {
+async fn requests(reader: impl tokio::io::AsyncRead + Unpin, sender: mpsc::Sender<Request>) {
     let mut reader = BufReader::new(reader);
-    let expected = format!("Basic {}", STANDARD.encode(SIGN_IN));
+    let expected =
+        [SIGN_IN, BAMBU_SIGN_IN].map(|sign_in| format!("Basic {}", STANDARD.encode(sign_in)));
     loop {
         let Ok(buffer) = reader.fill_buf().await else {
             return;
@@ -146,7 +192,7 @@ async fn requests(reader: tokio::net::tcp::OwnedReadHalf, sender: mpsc::Sender<R
         let request = Request {
             method: lines[0].split(' ').next().unwrap().to_string(),
             cseq: header("CSeq").unwrap_or_default(),
-            signed_in: header("Authorization").as_deref() == Some(expected.as_str()),
+            signed_in: header("Authorization").is_some_and(|given| expected.contains(&given)),
         };
         if sender.send(request).await.is_err() {
             return;
@@ -197,8 +243,11 @@ fn packets(frame: &[Vec<u8>], sequence: &mut u16, timestamp: u32) -> Vec<u8> {
 }
 
 /// Answers one client: Basic sign-in for DESCRIBE, then the clip on a loop at ten frames a second.
-async fn connection(stream: TcpStream, address: String, order: Order, _open: Open) {
-    let (reader, mut writer) = stream.into_split();
+async fn connection<S>(stream: S, address: String, order: Order, _open: Open)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static,
+{
+    let (reader, mut writer) = tokio::io::split(stream);
     let (sender, mut received) = mpsc::channel(8);
     tokio::spawn(requests(reader, sender));
     let frames = frames();
@@ -722,4 +771,63 @@ async fn a_failed_camera_is_logged_with_why_but_not_its_password() {
         !line.contains("s3cret") && !line.contains("maker") && !line.contains("hidden"),
         "{line}"
     );
+}
+
+/// The app with one Bambu printer of `model`, whose camera it reaches on `camera_port`.
+async fn bambu_printer(db: &common::Database, model: &str, camera_port: u16) -> (App, Uuid) {
+    let options = common::Options {
+        cameras: prism3d::Cameras::with_bambu_port(Duration::from_millis(50), camera_port),
+        ..common::Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "insert into printers (id, name, protocol, address, access_token, status, model, access_user, serial)
+         values ($1, 'H3C', 'bambu', '127.0.0.1:9', $2, 'connected', $3, 'bblp', '0938AC5B0600334')",
+    )
+    .bind(id)
+    .bind(ACCESS_CODE)
+    .bind(model)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    (app, id)
+}
+
+#[tokio::test]
+async fn a_bambu_printer_is_watched_through_its_own_camera_over_tls() {
+    let db = common::database().await;
+    let (camera, _) = camera_over_tls().await;
+    let port = camera.rsplit_once(':').unwrap().1.parse().unwrap();
+    let (app, id) = bambu_printer(&db, "bambu-h3c", port).await;
+    assert_eq!(
+        listed(&app).await["camera"],
+        json!({"kind": "rtsp", "shown": "rtsps://127.0.0.1:322/streaming/live/1"})
+    );
+    let mut socket = watch(&app, id).await;
+    let Message::Text(codec) = next(&mut socket).await else {
+        panic!("the codec comes first");
+    };
+    assert!(codec.contains("avc1.42"), "{codec}");
+    assert_eq!(first_box(&next(&mut socket).await), "ftyp");
+    assert_eq!(first_box(&next(&mut socket).await), "moof");
+}
+
+#[tokio::test]
+async fn a_bambu_camera_that_turns_prism3d_away_asks_for_liveview() {
+    let db = common::database().await;
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = unused.local_addr().unwrap().port();
+    drop(unused);
+    let (app, id) = bambu_printer(&db, "bambu-x1c", port).await;
+    let mut socket = watch(&app, id).await;
+    let refusal = within(Duration::from_secs(10), first_error(&mut socket)).await;
+    assert_eq!(refusal, r#"{"error":"liveview"}"#);
+}
+
+#[tokio::test]
+async fn a_bambu_printer_whose_camera_is_not_rtsps_shows_none_yet() {
+    let db = common::database().await;
+    let (app, _) = bambu_printer(&db, "bambu-a1", 9).await;
+    assert_eq!(listed(&app).await["camera"], Value::Null);
 }

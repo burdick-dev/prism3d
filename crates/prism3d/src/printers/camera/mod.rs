@@ -1,12 +1,15 @@
 //! Printer cameras. Prism3D opens each camera once, however many people watch it, and passes it
-//! on: an RTSP camera as fragmented MP4 over a WebSocket, and an MJPEG camera as MJPEG. The
-//! camera's address, which may hold its password, stays on the server.
+//! on: an RTSP camera, or a Bambu printer's own camera over TLS, as fragmented MP4 over a
+//! WebSocket, and an MJPEG camera as MJPEG. The camera's address, which may hold its password,
+//! stays on the server.
 
+mod bambu;
 mod failure;
 mod feed;
 mod fmp4;
 mod http;
 mod mjpeg;
+mod relay;
 mod rtsp;
 
 use std::time::Duration;
@@ -27,7 +30,8 @@ const WAIT: Duration = Duration::from_secs(10);
 pub enum Kind {
     Rtsp,
     Mjpeg,
-    /// An address Prism3D can save but not yet show: RTSP over TLS, or an HLS playlist.
+    /// An address Prism3D can save but not yet show: RTSP over TLS entered by hand, or an HLS
+    /// playlist.
     Unsupported,
 }
 
@@ -38,9 +42,38 @@ pub fn parse(entered: &str) -> Option<Url> {
     (known && url.host_str().is_some_and(|host| !host.is_empty())).then_some(url)
 }
 
+/// The camera a printer is watched through: the one saved for it, or else a Bambu printer's own,
+/// reached on `bambu_port`.
+pub fn of(
+    saved: Option<&str>,
+    model: Option<&str>,
+    address: &str,
+    secret: Option<&str>,
+    bambu_port: u16,
+) -> Option<Url> {
+    match saved {
+        Some(saved) => parse(saved),
+        None => bambu::camera(model?, address, secret?, bambu_port),
+    }
+}
+
+/// What the card shows of a printer's camera, found as `of` finds it.
+pub fn shown_for(
+    saved: Option<&str>,
+    model: Option<&str>,
+    address: &str,
+    has_secret: bool,
+) -> Option<View> {
+    match saved {
+        Some(saved) => view(saved),
+        None if has_secret => bambu::view(model?, address),
+        None => None,
+    }
+}
+
 pub fn kind(url: &Url) -> Kind {
     match url.scheme() {
-        "rtsp" => Kind::Rtsp,
+        "rtsp" | bambu::SCHEME => Kind::Rtsp,
         "http" | "https" if !url.path().to_ascii_lowercase().ends_with(".m3u8") => Kind::Mjpeg,
         _ => Kind::Unsupported,
     }

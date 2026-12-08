@@ -129,8 +129,9 @@ impl Session {
         loop {
             let update = self.poll().await;
             reachable = self.note_reachability(reachable, &update);
-            match store::record(&self.pool, self.id, &update).await {
-                // The printer was removed while this poll ran. A database error is not that.
+            match store::record(&self.pool, &self.printer, &update).await {
+                // The printer was removed or pointed elsewhere while this poll ran, so this
+                // session is done. A database error is not that.
                 Ok(false) => return self.forget(),
                 Ok(true) => {}
                 Err(error) => {

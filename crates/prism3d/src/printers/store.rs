@@ -206,11 +206,12 @@ pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Removed, sqlx::Error> {
     }
 }
 
-/// Saves one poll. `false` means no printer row matched, so the printer was removed.
+/// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
+/// a new address, key, or serial, so this poll is from a machine it no longer points at.
 /// When `readings` is `None` the heaters were not read, and the stored readings stay.
 pub(super) async fn record(
     pool: &PgPool,
-    id: Uuid,
+    printer: &Connection,
     update: &PrinterStatus,
 ) -> Result<bool, sqlx::Error> {
     let readings = update.readings.as_ref();
@@ -226,9 +227,10 @@ pub(super) async fn record(
              slots = CASE WHEN $6 THEN $12 ELSE slots END,
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
              details = CASE WHEN $6 THEN $15 ELSE details END
-         where id = $1",
+         where id = $1 and address = $16 and access_token is not distinct from $17
+           and serial is not distinct from $18",
     )
-    .bind(id)
+    .bind(printer.id)
     .bind(&update.state)
     .bind(&update.job_state)
     .bind(&update.job_name)
@@ -243,6 +245,9 @@ pub(super) async fn record(
     .bind(readings.and_then(|readings| readings.light))
     .bind(update.remaining_seconds)
     .bind(readings.map(|readings| Json(readings.details.clone())))
+    .bind(&printer.address)
+    .bind(&printer.token)
+    .bind(&printer.serial)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

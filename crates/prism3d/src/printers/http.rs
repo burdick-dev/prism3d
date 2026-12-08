@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::Catalog;
 use super::Model;
 use super::ProbeError;
+use super::camera;
 use super::controls;
 use super::models;
 use super::protocol::Target;
@@ -38,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printers/{id}", post(edit).delete(remove))
         .route("/api/printers/{id}/controls", post(controls::send))
         .route("/api/printer-models", get(printer_models))
+        .merge(camera::routes())
 }
 
 async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>> {
@@ -115,6 +117,11 @@ struct EditBody {
     /// Forgets the saved key, unless a new one was entered.
     #[serde(default)]
     forget_token: bool,
+    /// A new camera address. Empty keeps the saved one.
+    camera: Option<String>,
+    /// Forgets the saved camera, unless a new one was entered.
+    #[serde(default)]
+    forget_camera: bool,
 }
 
 /// Saves a changed printer. A new address or key is tested first, the same as adding.
@@ -131,6 +138,14 @@ async fn edit(
         .filter(|model| model.protocol == existing.protocol)
         .ok_or(ApiError::Refused("model"))?;
     let name = required_name(&body.name)?;
+    // `None` keeps the saved camera; `Some(None)` forgets it.
+    let camera = match (entered(body.camera.as_deref()), body.forget_camera) {
+        (Some(entered), _) => Some(Some(
+            camera::parse(entered).ok_or(ApiError::Refused("camera"))?,
+        )),
+        (None, true) => Some(None),
+        (None, false) => None,
+    };
     let address = existing
         .protocol
         .normalize_address(&body.address)
@@ -160,7 +175,17 @@ async fn edit(
             .await
             .map_err(refused)?;
     }
-    let saved = store::update(&state.pool, id, name, model, target, reconnect)
+    let camera = camera
+        .as_ref()
+        .map(|camera| camera.as_ref().map(url::Url::as_str));
+    let changes = store::Changes {
+        name,
+        model,
+        target,
+        reconnect,
+        camera,
+    };
+    let saved = store::update(&state.pool, id, changes)
         .await
         .map_err(internal("printer update"))?;
     if !saved {
@@ -251,6 +276,7 @@ struct PrinterView {
     details: Details,
     /// The heaters a person can set: toolhead labels, `bed`, and `chamber`.
     settable: Vec<String>,
+    camera: Option<camera::View>,
 }
 
 /// What the card shows of a printer's details. The door bit means something only on models
@@ -306,6 +332,7 @@ impl PrinterView {
             serial: printer.serial,
             details,
             settable,
+            camera: printer.camera_url.as_deref().and_then(camera::view),
         }
     }
 }

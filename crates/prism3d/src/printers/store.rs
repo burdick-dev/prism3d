@@ -32,13 +32,17 @@ pub struct Printer {
     pub has_token: bool,
     pub serial: Option<String>,
     pub details: Option<Json<Details>>,
+    /// The camera's address. It may hold a password, so the card is sent only what `camera::view`
+    /// shows of it.
+    pub camera_url: Option<String>,
 }
 
 pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
-                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details
+                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details,
+                camera_url
          from printers
          where address is not null
          order by name",
@@ -53,7 +57,7 @@ pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::E
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
-                serial, details
+                serial, details, camera_url
          from printers
          where id = $1 and address is not null",
     )
@@ -154,20 +158,33 @@ pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> 
     Ok(rows.into_iter().filter_map(to_connection).collect())
 }
 
-/// Saves a changed printer. A printer reached at a new address, key, or serial may be another
-/// machine, so the fans and air duct read from the old one are forgotten until it reports.
-pub async fn update(
-    pool: &PgPool,
-    id: Uuid,
-    name: &str,
-    model: &super::Model,
-    target: Target<'_>,
-    reconnect: bool,
-) -> Result<bool, sqlx::Error> {
+/// What an edit saves.
+pub struct Changes<'a> {
+    pub name: &'a str,
+    pub model: &'a super::Model,
+    pub target: Target<'a>,
+    /// Reached at a new address, key, or serial: perhaps another machine.
+    pub reconnect: bool,
+    /// `None` keeps the saved camera; else the address to save, or `Some(None)` to forget it.
+    pub camera: Option<Option<&'a str>>,
+}
+
+/// Saves a changed printer in one statement, so a save happens whole or not at all. A printer
+/// that may be another machine has the fans and air duct read from the old one forgotten until
+/// it reports.
+pub async fn update(pool: &PgPool, id: Uuid, changes: Changes<'_>) -> Result<bool, sqlx::Error> {
+    let Changes {
+        name,
+        model,
+        target,
+        reconnect,
+        camera,
+    } = changes;
     let done = sqlx::query(
         "update printers
          set name = $2, model = $3, address = $4, access_token = $5, access_user = $6, serial = $7,
-             details = CASE WHEN $8 THEN NULL ELSE details END
+             details = CASE WHEN $8 THEN NULL ELSE details END,
+             camera_url = CASE WHEN $9 THEN $10 ELSE camera_url END
          where id = $1 and address is not null",
     )
     .bind(id)
@@ -178,9 +195,21 @@ pub async fn update(
     .bind(target.username)
     .bind(target.serial)
     .bind(reconnect)
+    .bind(camera.is_some())
+    .bind(camera.flatten())
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// A saved printer's camera address, if it has one.
+pub async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<String>, sqlx::Error> {
+    let row: Option<(Option<String>,)> =
+        sqlx::query_as("select camera_url from printers where id = $1 and address is not null")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.and_then(|(camera,)| camera))
 }
 
 #[derive(Debug, PartialEq, Eq)]

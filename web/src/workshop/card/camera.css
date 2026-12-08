@@ -1,0 +1,95 @@
+/* The camera button's dialog and its feed (Figma frame 25). The feed is dark in either theme,
+   as video is. */
+
+.card-tools {
+  display: flex;
+  gap: 0.5rem;
+  align-self: start;
+}
+
+.dialog.camera-dialog {
+  width: min(40rem, calc(100% - 2rem));
+  overflow: hidden;
+}
+
+.camera-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+}
+
+.camera-dialog h2 {
+  font-size: 1.05rem;
+}
+
+.camera-dialog header .icon-button {
+  border: none;
+  font-size: 1.3rem;
+  color: var(--ink);
+}
+
+.camera-feed {
+  position: relative;
+  display: grid;
+  aspect-ratio: 16 / 9;
+  background: #1c1916;
+  color: #fff8f4;
+}
+
+.camera-feed > * {
+  grid-area: 1 / 1;
+}
+
+.camera-feed video,
+.camera-feed img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.camera-status {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.8rem;
+  padding: 1.5rem;
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.camera-dialog .camera-status p {
+  /* Over the shared dialog rule, which mutes paragraphs. */
+  color: #fff8f4;
+}
+
+.camera-status button {
+  background: #fff8f4;
+  color: #1c1916;
+  border-radius: 0.45rem;
+  padding: 0.4rem 0.85rem;
+}
+
+.camera-live {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 1rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}
+
+.camera-live::before {
+  content: "● ";
+}
+
+.camera-footer {
+  padding: 0.75rem 1.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}

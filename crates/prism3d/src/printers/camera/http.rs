@@ -1,0 +1,172 @@
+//! The camera routes. An RTSP camera is watched over a WebSocket that sends the codec as text and
+//! then the init segment and frames as binary messages; an MJPEG camera is passed on as MJPEG.
+
+use std::convert::Infallible;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::Path;
+use axum::extract::State;
+use axum::extract::ws::Message;
+use axum::extract::ws::WebSocket;
+use axum::extract::ws::WebSocketUpgrade;
+use axum::http::HeaderMap;
+use axum::http::StatusCode;
+use axum::http::header;
+use axum::response::Response;
+use axum::routing::get;
+use bytes::Bytes;
+use url::Url;
+use uuid::Uuid;
+
+use super::Kind;
+use super::feed::Failure;
+use super::feed::Piece;
+use super::feed::Viewer;
+use super::kind;
+use super::parse;
+use crate::app::AppState;
+use crate::error::ApiError;
+use crate::error::ApiResult;
+use crate::error::internal;
+use crate::printers::store;
+
+const BOUNDARY: &str = "prism3d";
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/printers/{id}/camera/stream", get(stream))
+        .route("/api/printers/{id}/camera/mjpeg", get(mjpeg))
+}
+
+/// The printer's saved camera.
+async fn camera(state: &AppState, id: Uuid) -> Result<Url, ApiError> {
+    store::camera(&state.pool, id)
+        .await
+        .map_err(internal("camera lookup"))?
+        .as_deref()
+        .and_then(parse)
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
+}
+
+/// A browser sends cookies with a WebSocket from any page, so only this site's own pages may open
+/// one. A caller that is not a browser sends no `Origin`.
+fn same_origin(headers: &HeaderMap) -> Result<(), ApiError> {
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return Ok(());
+    };
+    let origin = origin
+        .to_str()
+        .ok()
+        .and_then(|origin| Url::parse(origin).ok());
+    let origin_host = origin.as_ref().and_then(|origin| {
+        let host = origin.host_str()?;
+        Some(match origin.port() {
+            Some(port) => format!("{host}:{port}"),
+            None => host.to_string(),
+        })
+    });
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok());
+    match (origin_host, host) {
+        (Some(origin), Some(host)) if origin.eq_ignore_ascii_case(host) => Ok(()),
+        _ => Err(ApiError::Status(StatusCode::FORBIDDEN)),
+    }
+}
+
+async fn stream(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> ApiResult<Response> {
+    same_origin(&headers)?;
+    let url = camera(&state, id).await?;
+    let viewer = (kind(&url) == Kind::Rtsp).then(|| state.cameras.watch(&url));
+    Ok(upgrade.on_upgrade(move |socket| relay(socket, viewer)))
+}
+
+fn failed(failure: Failure) -> Message {
+    Message::Text(
+        serde_json::json!({ "error": failure.code() })
+            .to_string()
+            .into(),
+    )
+}
+
+/// Passes the camera on until it fails or the browser goes.
+async fn relay(mut socket: WebSocket, viewer: Option<Viewer>) {
+    let Some(mut viewer) = viewer else {
+        let _ = socket.send(failed(Failure::Unsupported)).await;
+        return;
+    };
+    loop {
+        let piece = tokio::select! {
+            piece = viewer.next() => piece,
+            message = socket.recv() => match message {
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(_)) => continue,
+            },
+        };
+        let message = match piece {
+            None => return,
+            Some(Piece::Codec(text)) => Message::Text(text.as_ref().into()),
+            Some(Piece::Init(bytes) | Piece::Frame { bytes, .. }) => Message::Binary(bytes),
+            Some(Piece::Failed(failure)) => failed(failure),
+        };
+        if socket.send(message).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// The next JPEG, or `None` once the camera has failed.
+async fn next_frame(viewer: &mut Viewer) -> Option<Bytes> {
+    loop {
+        match viewer.next().await? {
+            Piece::Frame { bytes, .. } => return Some(bytes),
+            Piece::Failed(_) => return None,
+            Piece::Codec(_) | Piece::Init(_) => {}
+        }
+    }
+}
+
+fn part(jpeg: &Bytes) -> Bytes {
+    let mut part = format!(
+        "--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+        jpeg.len()
+    )
+    .into_bytes();
+    part.extend_from_slice(jpeg);
+    part.extend_from_slice(b"\r\n");
+    part.into()
+}
+
+/// The camera as MJPEG, for an `<img>`. It answers once the first frame is in, and with 502 if
+/// none comes, so the image fails rather than waits.
+async fn mjpeg(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
+    let url = camera(&state, id).await?;
+    if kind(&url) != Kind::Mjpeg {
+        return Err(ApiError::Status(StatusCode::NOT_FOUND));
+    }
+    let mut viewer = state.cameras.watch(&url);
+    let first = next_frame(&mut viewer)
+        .await
+        .ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?;
+    let frames = futures::stream::unfold((Some(first), viewer), |(first, mut viewer)| async move {
+        let jpeg = match first {
+            Some(jpeg) => jpeg,
+            None => next_frame(&mut viewer).await?,
+        };
+        Some((Ok::<_, Infallible>(part(&jpeg)), (None, viewer)))
+    });
+    Response::builder()
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/x-mixed-replace; boundary={BOUNDARY}"),
+        )
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from_stream(frames))
+        .map_err(internal("camera response"))
+}

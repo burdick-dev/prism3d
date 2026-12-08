@@ -25,7 +25,6 @@ use super::failure::Failure;
 use super::feed::Piece;
 use super::feed::Viewer;
 use super::kind;
-use super::parse;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -41,14 +40,20 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printers/{id}/camera/failure", get(failure))
 }
 
-/// The printer's saved camera.
+/// The printer's camera: the one saved for it, or a Bambu printer's own.
 async fn camera(state: &AppState, id: Uuid) -> Result<Url, ApiError> {
-    store::camera(&state.pool, id)
+    let source = store::camera(&state.pool, id)
         .await
         .map_err(internal("camera lookup"))?
-        .as_deref()
-        .and_then(parse)
-        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
+    super::of(
+        source.saved.as_deref(),
+        source.model.as_deref(),
+        &source.address,
+        source.secret.as_deref(),
+        state.cameras.bambu_port(),
+    )
+    .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
 }
 
 /// A browser sends cookies with a WebSocket from any page, so only this site's own pages may open

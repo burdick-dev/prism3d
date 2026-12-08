@@ -13,6 +13,8 @@ pub enum Failure {
     Unsupported,
     /// The address answered with a web page rather than a stream.
     Page,
+    /// A Bambu printer refused its camera's connection, as it does while LAN Mode Liveview is off.
+    Liveview,
 }
 
 impl Failure {
@@ -21,6 +23,7 @@ impl Failure {
             Failure::Unreachable => "unreachable",
             Failure::Unsupported => "unsupported",
             Failure::Page => "page",
+            Failure::Liveview => "liveview",
         }
     }
 }

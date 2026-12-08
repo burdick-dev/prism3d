@@ -3,6 +3,7 @@ import {
   airDuctOutcome,
   controlOutcome,
   fanOutcome,
+  jogOutcome,
   notices,
   type Outcome,
   removedOutcome,
@@ -52,4 +53,18 @@ export async function setAirDuct(printer: Printer, mode: number): Promise<Outcom
   const body = { control: "set_air_duct", mode };
   const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
   return sent ? airDuctOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
+export type Axis = "x" | "y" | "z" | "e";
+
+/** Moves one axis by `distance` millimetres; on E, positive extrudes. */
+export async function jog(printer: Printer, axis: Axis, distance: number): Promise<Outcome> {
+  const body = { control: "jog", axis, distance };
+  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });
+  return sent ? jogOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
+export async function home(printer: Printer): Promise<Outcome> {
+  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body: { control: "home" } });
+  return sent ? jogOutcome(sent.status, sent.error, printer.name) : lost;
 }

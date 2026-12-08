@@ -208,6 +208,7 @@ export function availableControls(printer: Printer) {
     resume: state === "paused",
     stop: state === "printing" || state === "paused",
     light: state !== "offline" && printer.light_on !== null,
+    online: state !== "offline",
   };
 }
 

@@ -3,6 +3,8 @@ import { Banner } from "../ui";
 import {
   addPrinter,
   controlPrinter,
+  home,
+  jog,
   removePrinter,
   savePrinter,
   setAirDuct,
@@ -10,7 +12,7 @@ import {
   setTemperature,
 } from "./data/printer-api";
 import { type Control, modelsLike, type Printer } from "./data/printers";
-import { formJson } from "./data/requests";
+import { formJson, type Outcome } from "./data/requests";
 import { useModels } from "./data/use-models";
 import { useOneAtATime } from "./data/use-one-at-a-time";
 import { usePrinters } from "./data/use-printers";
@@ -111,6 +113,13 @@ export function WorkshopScreen() {
     return outcome;
   }
 
+  /** Moves the toolhead or homes it; the panel shows a refusal, and the list reloads. */
+  async function move(request: () => Promise<Outcome>) {
+    const outcome = await request();
+    if (outcome.ok || outcome.gone) void reload();
+    return outcome;
+  }
+
   const editing = view.kind === "edit" ? printers?.find((printer) => printer.id === view.id) : undefined;
 
   return (
@@ -152,6 +161,8 @@ export function WorkshopScreen() {
             onSetTemperature: (heater, target) => heat(printer, heater, target),
             onSetFan: (fan, percent) => blow(printer, fan, percent),
             onSetAirDuct: (mode) => duct(printer, mode),
+            onJog: (axis, distance) => move(() => jog(printer, axis, distance)),
+            onHome: () => move(() => home(printer)),
           })}
         />
       )}

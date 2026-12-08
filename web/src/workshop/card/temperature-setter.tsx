@@ -5,9 +5,9 @@ import type { Outcome } from "../data/requests";
 import { usePlacement } from "./placement";
 
 /**
- * Sets one heater's temperature (Figma frame 22): Off, the presets, or a custom whole number of
- * degrees. Choosing sends at once and closes on success; a refusal stays and says why. Escape or
- * pressing elsewhere closes it without sending.
+ * Sets one heater's temperature (Figma frame 22) or one fan's speed (frame 23): Off, the
+ * presets, or a custom whole number of degrees or percent. Choosing sends at once and closes on
+ * success; a refusal stays and says why. Escape or pressing elsewhere closes it without sending.
  */
 export function TemperatureSetter({
   title,
@@ -17,6 +17,7 @@ export function TemperatureSetter({
   details,
   onSet,
   onClose,
+  unit = "°",
 }: {
   title: string;
   reading: number;
@@ -27,6 +28,8 @@ export function TemperatureSetter({
   details?: ReactNode;
   onSet: (target: number) => Promise<Outcome>;
   onClose: () => void;
+  /** Degrees for a heater, percent for a fan, which also goes no higher than 100. */
+  unit?: "°" | "%";
 }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,21 +98,32 @@ export function TemperatureSetter({
       <header>
         <h4>{title}</h4>
         <span>
-          {Math.round(reading)}°{target == null ? "" : ` → ${target ? `${Math.round(target)}°` : "off"}`}
+          {Math.round(reading)}
+          {unit}
+          {target == null ? "" : ` → ${target ? `${Math.round(target)}${unit}` : "off"}`}
         </span>
       </header>
       <div className="choices">
         {[0, ...presets.values].map((value) => (
           <button key={value} type="button" disabled={busy} onClick={() => void choose(value)}>
-            {value === 0 ? "Off" : `${value}°`}
+            {value === 0 ? "Off" : `${value}${unit}`}
           </button>
         ))}
       </div>
       <form onSubmit={submit}>
         <label htmlFor={field} className="visually-hidden">
-          Custom temperature in degrees
+          {unit === "%" ? "Custom fan speed in percent" : "Custom temperature in degrees"}
         </label>
-        <input id={field} type="number" inputMode="decimal" min={0} step="any" placeholder="Custom °" name="custom" />
+        <input
+          id={field}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          max={unit === "%" ? 100 : undefined}
+          step="any"
+          placeholder={`Custom ${unit}`}
+          name="custom"
+        />
         <button type="submit" disabled={busy}>
           Set
         </button>

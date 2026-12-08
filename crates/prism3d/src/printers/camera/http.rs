@@ -13,6 +13,7 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::header;
+use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use bytes::Bytes;
@@ -20,7 +21,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::Kind;
-use super::feed::Failure;
+use super::failure::Failure;
 use super::feed::Piece;
 use super::feed::Viewer;
 use super::kind;
@@ -37,6 +38,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/printers/{id}/camera/stream", get(stream))
         .route("/api/printers/{id}/camera/mjpeg", get(mjpeg))
+        .route("/api/printers/{id}/camera/failure", get(failure))
 }
 
 /// The printer's saved camera.
@@ -141,6 +143,16 @@ fn part(jpeg: &Bytes) -> Bytes {
     part.extend_from_slice(jpeg);
     part.extend_from_slice(b"\r\n");
     part.into()
+}
+
+/// Why the printer's camera last failed, for an image that cannot say: `{"error": code}`, or 204
+/// when it has not failed since it was last opened.
+async fn failure(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
+    let url = camera(&state, id).await?;
+    Ok(match state.cameras.failure(&url) {
+        Some(failure) => axum::Json(serde_json::json!({ "error": failure.code() })).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
 }
 
 /// The camera as MJPEG, for an `<img>`. It answers once the first frame is in, and with 502 if

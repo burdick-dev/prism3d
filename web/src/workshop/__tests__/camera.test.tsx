@@ -106,11 +106,30 @@ describe("the camera feed", () => {
     workshop({ camera: mjpeg });
     const { user, dialog } = await openCamera();
     fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
-    expect(dialog.getByRole("alert").textContent).toContain("The camera could not be reached.");
+    expect((await dialog.findByRole("alert")).textContent).toContain("The camera could not be reached.");
     expect(dialog.queryByRole("img")).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Try again" }));
     expect(dialog.getByRole("img", { name: "Live camera" })).toBeTruthy();
     expect(dialog.getByRole("status").textContent).toBe("Connecting to the camera…");
+  });
+
+  test("an MJPEG address that is a web page says so, and asks for the stream's address", async () => {
+    const api = workshop({ camera: mjpeg });
+    api.route("GET /api/printers/1/camera/failure", { body: { error: "page" } });
+    const { dialog } = await openCamera();
+    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe(
+      "That address is a web page, not a camera stream. Edit the printer and enter the camera's stream address.",
+    );
+    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("an MJPEG camera whose answer Prism3D cannot read says so", async () => {
+    const api = workshop({ camera: mjpeg });
+    api.route("GET /api/printers/1/camera/failure", { body: { error: "unsupported" } });
+    const { dialog } = await openCamera();
+    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Prism3D can't show this camera's video format yet.");
   });
 
   test("an RTSP camera is watched through Prism3D, and closing the dialog stops it", async () => {

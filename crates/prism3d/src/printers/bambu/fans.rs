@@ -11,6 +11,7 @@ use serde_json::json;
 
 use super::device::bits;
 use super::device::number;
+use super::report;
 use crate::printers::protocol::ControlError;
 use crate::printers::status::AirDuct;
 use crate::printers::status::Fan;
@@ -161,11 +162,7 @@ pub(super) fn set_fan(report: &Value, fan: &str, percent: u8) -> Result<Value, C
         return Err(ControlError::Unsupported);
     }
     let id: u8 = fan.parse().map_err(|_| ControlError::Unsupported)?;
-    let newer = duct(print).is_some()
-        && ["cfg", "fun", "aux", "stat"]
-            .iter()
-            .all(|key| report.get(*key).or_else(|| print.get(*key)).is_some());
-    if newer {
+    if duct(print).is_some() && report::newer_protocol(report) {
         let tens = (percent + 5) / 10 * 10;
         return Ok(json!({"print": {
             "sequence_id": "0", "command": "set_fan", "fan_index": id, "speed": tens

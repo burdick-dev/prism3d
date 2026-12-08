@@ -6,6 +6,7 @@ mod device;
 mod fans;
 mod heaters;
 mod link;
+mod motion;
 mod nozzle;
 mod report;
 mod tls;
@@ -17,6 +18,7 @@ use serde_json::json;
 
 use self::link::Link;
 use self::link::LinkError;
+use super::motion as checks;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::Heater;
@@ -133,6 +135,29 @@ fn request(report: &Value, control: Control) -> Result<Value, ControlError> {
             Err(ControlError::Busy)
         }
         Control::SetAirDuct { mode } => fans::set_air_duct(report, mode),
+        Control::Jog { axis, distance } => {
+            let latest = report::parse(report);
+            let motion = latest.readings.and_then(|readings| readings.details.motion);
+            checks::check_jog(motion.as_ref(), latest.job_state.as_deref(), axis, distance)
+                .map_err(refused)?;
+            motion::jog(report, axis, distance)
+        }
+        Control::Home if !idle(report::parse(report).job_state.as_deref()) => {
+            Err(ControlError::Busy)
+        }
+        Control::Home => Ok(motion::home(report)),
+    }
+}
+
+/// A move the printer's latest report no longer allows, which can be newer than the saved state
+/// the request was checked against.
+fn refused(refusal: checks::Refusal) -> ControlError {
+    match refusal {
+        checks::Refusal::Printing => ControlError::Busy,
+        checks::Refusal::Unsupported => ControlError::Unsupported,
+        checks::Refusal::NotHomed | checks::Refusal::Cold | checks::Refusal::OutOfRange => {
+            ControlError::Refused
+        }
     }
 }
 
@@ -167,6 +192,7 @@ fn temperature(report: &Value, heater: Heater, target: u16) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::printers::protocol::Axis;
 
     #[test]
     fn an_address_is_a_host_and_optional_port() {
@@ -276,5 +302,28 @@ mod tests {
             percent: 100,
         };
         assert!(request(&running, fan).is_ok());
+    }
+
+    #[test]
+    fn a_move_is_checked_again_against_the_printers_latest_report() {
+        let jog = |axis, distance| Control::Jog { axis, distance };
+        let running = json!({"print": {"gcode_state": "RUNNING", "home_flag": 7}});
+        assert_eq!(
+            request(&running, jog(Axis::X, 10.0)),
+            Err(ControlError::Busy)
+        );
+        assert_eq!(request(&running, Control::Home), Err(ControlError::Busy));
+        let unhomed = json!({"print": {"gcode_state": "IDLE", "home_flag": 0b100}});
+        assert_eq!(
+            request(&unhomed, jog(Axis::X, 10.0)),
+            Err(ControlError::Refused)
+        );
+        assert!(request(&unhomed, jog(Axis::Z, 10.0)).is_ok());
+        let cold = json!({"print": {"gcode_state": "IDLE", "nozzle_temper": 25.0}});
+        assert_eq!(
+            request(&cold, jog(Axis::E, 10.0)),
+            Err(ControlError::Refused)
+        );
+        assert!(request(&cold, Control::Home).is_ok());
     }
 }

@@ -7,6 +7,7 @@ mod filaments;
 mod http;
 mod models;
 mod moonraker;
+mod motion;
 mod nozzle_cache;
 mod protocol;
 mod prusalink;

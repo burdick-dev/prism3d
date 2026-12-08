@@ -11,9 +11,9 @@ use super::WAIT;
 use super::credentials;
 use super::failure::Failure;
 use super::failure::Problem;
-use super::feed::Feed;
-use super::feed::Keep;
-use super::feed::Piece;
+use super::pieces::Feed;
+use super::pieces::Keep;
+use super::pieces::Piece;
 use super::shown;
 
 /// The largest frame Prism3D waits for; past this, what is buffered is dropped.
@@ -216,8 +216,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_camera_that_sends_bytes_but_never_a_frame_counts_as_unreachable() {
         let url = frameless_camera().await;
-        let (sender, _) = tokio::sync::broadcast::channel(4);
-        let feed = Feed::new(sender);
+        let feed = Feed::new();
         let failure = read(&reqwest::Client::new(), &url, &feed).await;
         assert_eq!(failure, Failure::Unreachable);
     }

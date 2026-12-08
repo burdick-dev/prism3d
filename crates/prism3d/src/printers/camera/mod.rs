@@ -10,6 +10,8 @@ mod feed;
 mod fmp4;
 mod http;
 mod mjpeg;
+mod pieces;
+mod queue;
 mod relay;
 mod rtsp;
 

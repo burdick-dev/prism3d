@@ -32,13 +32,17 @@ pub struct Printer {
     pub has_token: bool,
     pub serial: Option<String>,
     pub details: Option<Json<Details>>,
+    /// The camera's address. It may hold a password, so the card is sent only what `camera::view`
+    /// shows of it.
+    pub camera_url: Option<String>,
 }
 
 pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
-                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details
+                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details,
+                camera_url
          from printers
          where address is not null
          order by name",
@@ -53,7 +57,7 @@ pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::E
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
-                serial, details
+                serial, details, camera_url
          from printers
          where id = $1 and address is not null",
     )
@@ -181,6 +185,26 @@ pub async fn update(
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// A saved printer's camera address, if it has one.
+pub async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<String>, sqlx::Error> {
+    let row: Option<(Option<String>,)> =
+        sqlx::query_as("select camera_url from printers where id = $1 and address is not null")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.and_then(|(camera,)| camera))
+}
+
+/// Saves, or with `None` forgets, a printer's camera address.
+pub async fn set_camera(pool: &PgPool, id: Uuid, camera: Option<&str>) -> Result<(), sqlx::Error> {
+    sqlx::query("update printers set camera_url = $2 where id = $1 and address is not null")
+        .bind(id)
+        .bind(camera)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 #[derive(Debug, PartialEq, Eq)]

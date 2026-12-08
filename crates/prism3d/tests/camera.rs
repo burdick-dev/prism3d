@@ -1,0 +1,513 @@
+//! Printer cameras, watched through Prism3D. The RTSP camera here is a fake that asks for Basic
+//! sign-in and sends a real H.264 clip as interleaved RTP; `fixtures/camera.h264` is ten frames of
+//! ffmpeg's test pattern, 64 by 48, baseline profile, a key frame every five, with SPS and PPS.
+
+mod common;
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use common::App;
+use futures::StreamExt;
+use serde_json::Value;
+use serde_json::json;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::io::BufReader;
+use tokio::net::TcpListener;
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use uuid::Uuid;
+
+const CLIP: &[u8] = include_bytes!("fixtures/camera.h264");
+const SIGN_IN: &str = "maker:s3cret";
+
+/// The clip's NAL units, grouped into frames: each frame ends at its slice.
+fn frames() -> Vec<Vec<Vec<u8>>> {
+    let mut starts = Vec::new();
+    for at in 0..CLIP.len() - 3 {
+        if CLIP[at..at + 3] == [0, 0, 1] {
+            starts.push(at + 3);
+        }
+    }
+    let mut frames = vec![Vec::new()];
+    for (index, &start) in starts.iter().enumerate() {
+        let end = starts.get(index + 1).map_or(CLIP.len(), |next| next - 3);
+        let mut nal = CLIP[start..end].to_vec();
+        while nal.last() == Some(&0) {
+            nal.pop();
+        }
+        let slice = matches!(nal[0] & 0x1F, 1 | 5);
+        frames.last_mut().unwrap().push(nal);
+        if slice {
+            frames.push(Vec::new());
+        }
+    }
+    frames.pop();
+    frames
+}
+
+/// Counts the connections the fake camera has taken, and those still open.
+#[derive(Clone, Default)]
+struct Camera {
+    taken: Arc<AtomicUsize>,
+    open: Arc<AtomicUsize>,
+}
+
+struct Open(Arc<AtomicUsize>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A fake RTSP camera on a free port, and its `host:port`.
+async fn rtsp_camera() -> (String, Camera) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let camera = Camera::default();
+    let counting = camera.clone();
+    let base = address.clone();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            counting.taken.fetch_add(1, Ordering::SeqCst);
+            counting.open.fetch_add(1, Ordering::SeqCst);
+            let open = Open(counting.open.clone());
+            tokio::spawn(connection(stream, base.clone(), open));
+        }
+    });
+    (address, camera)
+}
+
+struct Request {
+    method: String,
+    cseq: String,
+    signed_in: bool,
+}
+
+/// Reads requests off the connection, skipping any interleaved data the client sends.
+async fn requests(reader: tokio::net::tcp::OwnedReadHalf, sender: mpsc::Sender<Request>) {
+    let mut reader = BufReader::new(reader);
+    let expected = format!("Basic {}", STANDARD.encode(SIGN_IN));
+    loop {
+        let Ok(buffer) = reader.fill_buf().await else {
+            return;
+        };
+        if buffer.is_empty() {
+            return;
+        }
+        if buffer[0] == b'$' {
+            let mut header = [0; 4];
+            reader.read_exact(&mut header).await.unwrap();
+            let mut skipped = vec![0; usize::from(u16::from_be_bytes([header[2], header[3]]))];
+            reader.read_exact(&mut skipped).await.unwrap();
+            continue;
+        }
+        let mut lines = Vec::new();
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
+                return;
+            }
+            let line = line.trim_end().to_string();
+            if line.is_empty() {
+                break;
+            }
+            lines.push(line);
+        }
+        let header = |name: &str| {
+            lines.iter().find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.eq_ignore_ascii_case(name)
+                    .then(|| value.trim().to_string())
+            })
+        };
+        let request = Request {
+            method: lines[0].split(' ').next().unwrap().to_string(),
+            cseq: header("CSeq").unwrap_or_default(),
+            signed_in: header("Authorization").as_deref() == Some(expected.as_str()),
+        };
+        if sender.send(request).await.is_err() {
+            return;
+        }
+    }
+}
+
+fn reply(cseq: &str, status: &str, headers: &[String], body: &str) -> Vec<u8> {
+    let mut text = format!("RTSP/1.0 {status}\r\nCSeq: {cseq}\r\n");
+    for header in headers {
+        text.push_str(header);
+        text.push_str("\r\n");
+    }
+    text.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+    text.into_bytes()
+}
+
+fn sdp(frames: &[Vec<Vec<u8>>]) -> String {
+    let sps = &frames[0][0];
+    let pps = &frames[0][1];
+    let profile: String = sps[1..4].iter().map(|byte| format!("{byte:02x}")).collect();
+    format!(
+        "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=Prism3D test camera\r\nt=0 0\r\n\
+         m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n\
+         a=fmtp:96 packetization-mode=1;profile-level-id={profile};sprop-parameter-sets={},{}\r\n\
+         a=control:trackID=0\r\n",
+        STANDARD.encode(sps),
+        STANDARD.encode(pps)
+    )
+}
+
+/// One frame as interleaved RTP packets on channel 0, a NAL unit each, marked at the end.
+fn packets(frame: &[Vec<u8>], sequence: &mut u16, timestamp: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (index, nal) in frame.iter().enumerate() {
+        let marker = if index + 1 == frame.len() { 0x80 } else { 0 };
+        let mut packet = vec![0x80, marker | 96];
+        packet.extend_from_slice(&sequence.to_be_bytes());
+        packet.extend_from_slice(&timestamp.to_be_bytes());
+        packet.extend_from_slice(&0x5052_4933u32.to_be_bytes());
+        packet.extend_from_slice(nal);
+        *sequence = sequence.wrapping_add(1);
+        out.extend_from_slice(&[b'$', 0]);
+        out.extend_from_slice(&u16::try_from(packet.len()).unwrap().to_be_bytes());
+        out.extend_from_slice(&packet);
+    }
+    out
+}
+
+/// Answers one client: Basic sign-in for DESCRIBE, then the clip on a loop at ten frames a second.
+async fn connection(stream: TcpStream, address: String, _open: Open) {
+    let (reader, mut writer) = stream.into_split();
+    let (sender, mut received) = mpsc::channel(8);
+    tokio::spawn(requests(reader, sender));
+    let frames = frames();
+    let session = "Session: 5052;timeout=60".to_string();
+    let mut playing = false;
+    let mut ticker = tokio::time::interval(Duration::from_millis(100));
+    let (mut sequence, mut sent) = (1u16, 0u32);
+    loop {
+        let out = tokio::select! {
+            request = received.recv() => {
+                let Some(request) = request else { return };
+                let cseq = &request.cseq;
+                match request.method.as_str() {
+                    "DESCRIBE" if !request.signed_in => reply(cseq, "401 Unauthorized",
+                        &["WWW-Authenticate: Basic realm=\"camera\"".to_string()], ""),
+                    "DESCRIBE" => reply(cseq, "200 OK", &[
+                        "Content-Type: application/sdp".to_string(),
+                        format!("Content-Base: rtsp://{address}/stream/"),
+                    ], &sdp(&frames)),
+                    "SETUP" => reply(cseq, "200 OK", &[
+                        "Transport: RTP/AVP/TCP;unicast;interleaved=0-1".to_string(),
+                        session.clone(),
+                    ], ""),
+                    "PLAY" => {
+                        playing = true;
+                        reply(cseq, "200 OK", &[session.clone(),
+                            format!("RTP-Info: url=rtsp://{address}/stream/trackID=0;seq=1;rtptime=0")], "")
+                    }
+                    "TEARDOWN" => {
+                        let _ = writer.write_all(&reply(cseq, "200 OK", std::slice::from_ref(&session), "")).await;
+                        return;
+                    }
+                    _ => reply(cseq, "200 OK", &["Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER".to_string()], ""),
+                }
+            }
+            _ = ticker.tick(), if playing => {
+                let frame = &frames[sent as usize % frames.len()];
+                let timestamp = sent * 9000;
+                sent += 1;
+                packets(frame, &mut sequence, timestamp)
+            }
+        };
+        if writer.write_all(&out).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// The app with one saved printer whose camera is `camera`.
+async fn workshop(db: &common::Database, camera: &str) -> (App, Uuid) {
+    let app = common::serve(&db.pool).await;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "insert into printers (id, name, protocol, address, status, model)
+         values ($1, 'U1', 'moonraker', 'http://127.0.0.1:9', 'connected', 'snapmaker-u1')",
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let response = edit(&app, id, json!({ "camera": camera })).await;
+    assert_eq!(response.status(), 204);
+    (app, id)
+}
+
+/// Saves the printer as it is, with `change` on top.
+async fn edit(app: &App, id: Uuid, change: Value) -> reqwest::Response {
+    let mut body = json!({"name": "U1", "model": "snapmaker-u1", "address": "http://127.0.0.1:9"});
+    body.as_object_mut()
+        .unwrap()
+        .extend(change.as_object().unwrap().clone());
+    reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}", app.url))
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn listed(app: &App) -> Value {
+    let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    printers[0].clone()
+}
+
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;
+
+async fn watch(app: &App, id: Uuid) -> Socket {
+    let url = format!(
+        "{}/api/printers/{id}/camera/stream",
+        app.url.replace("http", "ws")
+    );
+    tokio_tungstenite::connect_async(url).await.unwrap().0
+}
+
+/// The next message, waiting at most a few seconds.
+async fn next(socket: &mut Socket) -> Message {
+    tokio::time::timeout(Duration::from_secs(10), socket.next())
+        .await
+        .expect("a message from the camera")
+        .unwrap()
+        .unwrap()
+}
+
+/// The kind of the first MP4 box in a binary message.
+fn first_box(message: &Message) -> String {
+    let Message::Binary(bytes) = message else {
+        panic!("expected a binary message, got {message:?}");
+    };
+    String::from_utf8(bytes[4..8].to_vec()).unwrap()
+}
+
+async fn until(ready: impl Fn() -> bool) {
+    for _ in 0..100 {
+        if ready() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the condition did not hold in time");
+}
+
+#[tokio::test]
+async fn the_card_sees_the_camera_kind_and_address_but_never_its_password() {
+    let db = common::database().await;
+    let (app, id) = workshop(&db, "rtsp://maker:s3cret@192.168.1.20:554/stream1?key=abc").await;
+    let printer = listed(&app).await;
+    assert_eq!(
+        printer["camera"],
+        json!({"kind": "rtsp", "shown": "rtsp://192.168.1.20:554/stream1"})
+    );
+    assert!(!printer.to_string().contains("s3cret"));
+
+    // Left empty, the camera is kept; forgotten, it is gone.
+    assert_eq!(edit(&app, id, json!({"camera": ""})).await.status(), 204);
+    assert_eq!(listed(&app).await["camera"]["kind"], "rtsp");
+    assert_eq!(
+        edit(&app, id, json!({"forget_camera": true}))
+            .await
+            .status(),
+        204
+    );
+    assert_eq!(listed(&app).await["camera"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_camera_address_prism3d_cannot_open_is_refused() {
+    let db = common::database().await;
+    let (app, id) = workshop(&db, "http://u1.local/webcam/?action=stream").await;
+    let refused = edit(&app, id, json!({"camera": "ftp://u1.local/webcam"})).await;
+    assert_eq!(refused.status(), 422);
+    let body: Value = refused.json().await.unwrap();
+    assert_eq!(body["error"], "camera");
+    assert_eq!(listed(&app).await["camera"]["kind"], "mjpeg");
+}
+
+#[tokio::test]
+async fn an_rtsp_camera_arrives_as_its_codec_an_init_segment_and_then_fragments() {
+    let db = common::database().await;
+    let (camera, _) = rtsp_camera().await;
+    let (app, id) = workshop(&db, &format!("rtsp://{SIGN_IN}@{camera}/stream")).await;
+    let mut socket = watch(&app, id).await;
+    let Message::Text(codec) = next(&mut socket).await else {
+        panic!("the codec comes first");
+    };
+    let codec: Value = serde_json::from_str(&codec).unwrap();
+    assert!(
+        codec["codec"].as_str().unwrap().starts_with("avc1.42"),
+        "{codec}"
+    );
+    assert_eq!(
+        (codec["width"].clone(), codec["height"].clone()),
+        (json!(64), json!(48))
+    );
+    assert_eq!(first_box(&next(&mut socket).await), "ftyp");
+    assert_eq!(first_box(&next(&mut socket).await), "moof");
+    assert_eq!(first_box(&next(&mut socket).await), "moof");
+}
+
+#[tokio::test]
+async fn people_watching_one_camera_share_one_connection_to_it_which_closes_after_they_go() {
+    let db = common::database().await;
+    let (address, camera) = rtsp_camera().await;
+    let (app, id) = workshop(&db, &format!("rtsp://{SIGN_IN}@{address}/stream")).await;
+    let mut first = watch(&app, id).await;
+    let mut second = watch(&app, id).await;
+    for socket in [&mut first, &mut second] {
+        assert!(matches!(next(socket).await, Message::Text(_)));
+        assert_eq!(first_box(&next(socket).await), "ftyp");
+        assert_eq!(first_box(&next(socket).await), "moof");
+    }
+    // retina's DESCRIBE is answered 401 first, on the same connection.
+    assert_eq!(camera.taken.load(Ordering::SeqCst), 1);
+    first.close(None).await.unwrap();
+    second.close(None).await.unwrap();
+    until(|| camera.open.load(Ordering::SeqCst) == 0).await;
+}
+
+#[tokio::test]
+async fn a_camera_that_does_not_answer_says_it_could_not_be_reached() {
+    let db = common::database().await;
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = unused.local_addr().unwrap();
+    drop(unused);
+    let (app, id) = workshop(&db, &format!("rtsp://{address}/stream")).await;
+    let mut socket = watch(&app, id).await;
+    assert_eq!(
+        next(&mut socket).await,
+        Message::Text(r#"{"error":"unreachable"}"#.into())
+    );
+}
+
+#[tokio::test]
+async fn another_site_cannot_open_the_camera_stream() {
+    let db = common::database().await;
+    let (app, id) = workshop(&db, "rtsp://192.168.1.20/stream").await;
+    let url = format!(
+        "{}/api/printers/{id}/camera/stream",
+        app.url.replace("http", "ws")
+    );
+    let mut request = url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", "http://elsewhere.example".parse().unwrap());
+    let refused = tokio_tungstenite::connect_async(request).await.unwrap_err();
+    let tokio_tungstenite::tungstenite::Error::Http(response) = refused else {
+        panic!("expected an HTTP refusal, got {refused}");
+    };
+    assert_eq!(response.status(), 403);
+}
+
+/// A fake MJPEG camera that wants Basic sign-in and sends two frames over and over.
+async fn mjpeg_camera() -> String {
+    async fn stream(headers: axum::http::HeaderMap) -> axum::response::Response {
+        let expected = format!("Basic {}", STANDARD.encode(SIGN_IN));
+        if headers
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            != Some(&expected)
+        {
+            return axum::http::StatusCode::UNAUTHORIZED.into_response();
+        }
+        let parts = futures::stream::iter(0..).then(|index: u32| async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let jpeg = format!("\u{FF}\u{D8}frame {}\u{FF}\u{D9}", index % 2);
+            let jpeg: Vec<u8> = jpeg.chars().map(|c| c as u8).collect();
+            let mut part = b"--cam\r\nContent-Type: image/jpeg\r\n\r\n".to_vec();
+            part.extend_from_slice(&jpeg);
+            part.extend_from_slice(b"\r\n");
+            Ok::<_, std::convert::Infallible>(part)
+        });
+        axum::response::Response::builder()
+            .header("content-type", "multipart/x-mixed-replace; boundary=cam")
+            .body(axum::body::Body::from_stream(parts))
+            .unwrap()
+    }
+    use axum::response::IntoResponse;
+    common::serve_fake(axum::Router::new().route("/stream", axum::routing::get(stream))).await
+}
+
+#[tokio::test]
+async fn an_mjpeg_camera_is_passed_on_as_mjpeg() {
+    let db = common::database().await;
+    let camera = mjpeg_camera().await;
+    let (app, id) = workshop(&db, &format!("http://{SIGN_IN}@{camera}/stream")).await;
+    let response = reqwest::get(format!("{}/api/printers/{id}/camera/mjpeg", app.url))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.headers()["content-type"],
+        "multipart/x-mixed-replace; boundary=prism3d"
+    );
+    let mut body = response.bytes_stream();
+    let mut seen = Vec::new();
+    while !seen.windows(9).any(|window| window == b"frame 1\xFF\xD9") {
+        let chunk = tokio::time::timeout(Duration::from_secs(10), body.next())
+            .await
+            .expect("frames from the camera")
+            .unwrap()
+            .unwrap();
+        seen.extend_from_slice(&chunk);
+    }
+    assert!(seen.starts_with(b"--prism3d\r\nContent-Type: image/jpeg\r\nContent-Length: "));
+}
+
+#[tokio::test]
+async fn an_mjpeg_camera_that_cannot_be_reached_fails_the_image() {
+    let db = common::database().await;
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = unused.local_addr().unwrap();
+    drop(unused);
+    let (app, id) = workshop(&db, &format!("http://{address}/stream")).await;
+    let response = reqwest::get(format!("{}/api/printers/{id}/camera/mjpeg", app.url))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 502);
+}
+
+#[tokio::test]
+async fn the_camera_needs_a_session_once_sign_in_is_required() {
+    let db = common::database().await;
+    let (app, id) = workshop(&db, "http://u1.local/webcam/?action=stream").await;
+    sqlx::query("update sign_in_policy set required = true")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let response = reqwest::get(format!("{}/api/printers/{id}/camera/mjpeg", app.url))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 401);
+    let refused = tokio_tungstenite::connect_async(format!(
+        "{}/api/printers/{id}/camera/stream",
+        app.url.replace("http", "ws")
+    ))
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(refused, tokio_tungstenite::tungstenite::Error::Http(ref r) if r.status() == 401)
+    );
+}

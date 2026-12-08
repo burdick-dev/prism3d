@@ -59,7 +59,7 @@ export function WorkshopScreen() {
 
   function save(id: string, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const body = formJson(event.currentTarget, ["forget_token"]);
+    const body = formJson(event.currentTarget, ["forget_token", "forget_camera"]);
     run(async () => {
       const outcome = await savePrinter(id, body);
       if (!outcome.ok && !outcome.gone) return setNotice(outcome.notice);

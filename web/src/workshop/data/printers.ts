@@ -50,6 +50,14 @@ export type Filament = {
   catalogued?: boolean;
 };
 
+/** A printer's camera as the card sees it: never its password. */
+export type Camera = {
+  /** `unsupported` is an address Prism3D saves but cannot show yet: RTSPS or HLS. */
+  kind: "rtsp" | "mjpeg" | "unsupported";
+  /** The address without its user name, password, or query. */
+  shown: string;
+};
+
 export type Printer = {
   id: string;
   name: string;
@@ -75,6 +83,7 @@ export type Printer = {
   details?: Details;
   /** The heaters a person can set: toolhead labels, `bed`, and `chamber`. */
   settable?: string[];
+  camera?: Camera | null;
 };
 
 export type Reach = "offline" | "printing" | "paused" | "finished" | "failed" | "idle";

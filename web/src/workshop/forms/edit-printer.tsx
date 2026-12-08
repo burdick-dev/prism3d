@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import "./forms.css";
 import { Banner, Button, Field, PageHeader } from "../../ui";
 import type { Printer, PrinterModel } from "../data/printers";
+import { CameraField } from "./camera-field";
 import { ModelPicker } from "./model-picker";
 import { savedKey, typeOf } from "./printer-types";
 
@@ -60,6 +61,8 @@ export function EditPrinter({
         />
         {/* A printer that requires its key cannot work without one, so it is not offered. */}
         {printer.has_token && !key.required ? <ForgetKey forget={forget} onChange={setForget} /> : null}
+        {/* Bambu cameras speak their own protocol, which Prism3D does not read yet. */}
+        {printer.model.protocol === "bambu" ? null : <CameraField saved={printer.camera} />}
         {models?.length ? (
           <ModelPicker models={models} initial={printer.model.id} />
         ) : (

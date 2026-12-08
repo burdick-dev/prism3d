@@ -1,0 +1,194 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../__tests__/fake-api";
+import type { Camera, Printer } from "../data/printers";
+import { notices } from "../data/requests";
+import { WorkshopScreen } from "../screen";
+import { printer, u1Model, x1cModel } from "./fixtures";
+
+const mjpeg: Camera = { kind: "mjpeg", shown: "http://u1.local/webcam/" };
+const rtsp: Camera = { kind: "rtsp", shown: "rtsp://192.168.1.20/stream" };
+
+/** Stands in for the browser's WebSocket, so a test can answer as Prism3D would. */
+class FakeSocket {
+  static opened: FakeSocket[] = [];
+  binaryType = "blob";
+  closed = false;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor(readonly url: string) {
+    FakeSocket.opened.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
+  say(text: string) {
+    act(() => this.onmessage?.({ data: text }));
+  }
+}
+
+/** A MediaSource that never opens: enough for the stream to start, without playing video. */
+class FakeMediaSource {
+  static isTypeSupported() {
+    return true;
+  }
+  addEventListener() {}
+}
+
+const scope = globalThis as unknown as Record<string, unknown>;
+const saved = { WebSocket: scope.WebSocket, MediaSource: scope.MediaSource };
+
+beforeEach(() => {
+  FakeSocket.opened = [];
+  scope.WebSocket = FakeSocket;
+  scope.MediaSource = FakeMediaSource;
+});
+
+afterEach(() => {
+  scope.WebSocket = saved.WebSocket;
+  scope.MediaSource = saved.MediaSource;
+});
+
+function workshop(overrides: Partial<Printer>) {
+  const api = fakeApi({
+    "GET /api/printers": { body: [printer({ name: "U1", ...overrides })] },
+    "GET /api/printer-models": { body: [u1Model, x1cModel] },
+  });
+  render(<WorkshopScreen />);
+  return api;
+}
+
+async function openCamera() {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Camera on U1" }));
+  return { user, dialog: within(screen.getByRole("dialog", { name: "U1 camera" })) };
+}
+
+describe("the camera button", () => {
+  test("shows on a reachable printer with a camera, and not on one without or one offline", async () => {
+    workshop({ camera: null });
+    await screen.findByRole("button", { name: "Actions for U1" });
+    expect(screen.queryByRole("button", { name: "Camera on U1" })).toBeNull();
+  });
+
+  test("is not offered while the printer cannot be reached", async () => {
+    workshop({ camera: mjpeg, status: "unavailable" });
+    await screen.findByText("Not reachable");
+    expect(screen.queryByRole("button", { name: "Camera on U1" })).toBeNull();
+  });
+
+  test("opens the feed in a dialog that × closes, returning to the button", async () => {
+    workshop({ camera: mjpeg });
+    const { user, dialog } = await openCamera();
+    expect(dialog.getByRole("status").textContent).toBe("Connecting to the camera…");
+    expect(dialog.getByRole("img", { name: "Live camera" }).getAttribute("src")).toBe("/api/printers/1/camera/mjpeg");
+    const image = dialog.getByRole("img", { name: "Live camera" });
+    await user.click(dialog.getByRole("button", { name: "Close the camera" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Without its source, the browser stops the request, so Prism3D sees the viewer leave.
+    expect(image.getAttribute("src")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Camera on U1" }));
+  });
+});
+
+describe("the camera feed", () => {
+  test("an MJPEG camera shows as live once its first frame is in", async () => {
+    workshop({ camera: mjpeg });
+    const { dialog } = await openCamera();
+    fireEvent.load(dialog.getByRole("img", { name: "Live camera" }));
+    expect(dialog.getByText("Live")).toBeTruthy();
+    expect(dialog.queryByRole("status")).toBeNull();
+    expect(dialog.getByText("MJPEG · through Prism3D")).toBeTruthy();
+  });
+
+  test("a camera that cannot be reached says so, and Try again asks again", async () => {
+    workshop({ camera: mjpeg });
+    const { user, dialog } = await openCamera();
+    fireEvent.error(dialog.getByRole("img", { name: "Live camera" }));
+    expect(dialog.getByRole("alert").textContent).toContain("The camera could not be reached.");
+    expect(dialog.queryByRole("img")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Try again" }));
+    expect(dialog.getByRole("img", { name: "Live camera" })).toBeTruthy();
+    expect(dialog.getByRole("status").textContent).toBe("Connecting to the camera…");
+  });
+
+  test("an RTSP camera is watched through Prism3D, and closing the dialog stops it", async () => {
+    workshop({ camera: rtsp });
+    const { dialog } = await openCamera();
+    expect(FakeSocket.opened.map((socket) => socket.url)).toEqual(["ws://localhost/api/printers/1/camera/stream"]);
+    expect(dialog.getByText("RTSP · through Prism3D · about a second behind")).toBeTruthy();
+    // What a browser sends a modal dialog on Escape; happy-dom does not.
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(FakeSocket.opened[0].closed).toBe(true);
+  });
+
+  test("an RTSP camera Prism3D cannot reach says so", async () => {
+    workshop({ camera: rtsp });
+    const { dialog } = await openCamera();
+    FakeSocket.opened[0].say(JSON.stringify({ error: "unreachable" }));
+    await waitFor(() => expect(dialog.getByRole("alert").textContent).toContain("The camera could not be reached."));
+  });
+
+  test("an RTSP camera whose video Prism3D cannot pass on says so", async () => {
+    workshop({ camera: rtsp });
+    const { dialog } = await openCamera();
+    FakeSocket.opened[0].say(JSON.stringify({ error: "unsupported" }));
+    await waitFor(() =>
+      expect(dialog.getByRole("alert").textContent).toBe("Prism3D can't show this camera's video format yet."),
+    );
+  });
+
+  test("a kind of camera Prism3D cannot show yet says which, without connecting", async () => {
+    workshop({ camera: { kind: "unsupported", shown: "https://u1.local/live/index.m3u8" } });
+    const { dialog } = await openCamera();
+    expect(dialog.getByRole("alert").textContent).toBe("Prism3D can't show this kind of camera yet (HLS).");
+    expect(FakeSocket.opened).toEqual([]);
+    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("a printer's camera address", () => {
+  async function edit(overrides: Partial<Printer>, answer: { status: number; body?: unknown } = { status: 204 }) {
+    const api = workshop(overrides);
+    api.route("POST /api/printers/1", answer);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Actions for U1" }));
+    await user.click(screen.getByRole("button", { name: "Edit printer" }));
+    return { api, user };
+  }
+
+  test("is entered on the edit form and sent with the printer", async () => {
+    const { api, user } = await edit({ camera: null });
+    await user.type(screen.getByLabelText("Camera URL (optional)"), "rtsp://maker:pw@192.168.1.20/stream");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({
+      camera: "rtsp://maker:pw@192.168.1.20/stream",
+    });
+  });
+
+  test("once saved, shows without its password, is kept when left empty, and can be forgotten", async () => {
+    const { api, user } = await edit({ camera: rtsp });
+    const field = screen.getByLabelText("Camera URL (optional)") as HTMLInputElement;
+    expect(field.value).toBe("");
+    expect(field.placeholder).toBe(rtsp.shown);
+    await user.click(screen.getByRole("button", { name: "Forget the saved camera" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ camera: "", forget_camera: true });
+  });
+
+  test("that Prism3D cannot open is refused on the form", async () => {
+    const { user } = await edit({ camera: null }, { status: 422, body: { error: "camera" } });
+    await user.type(screen.getByLabelText("Camera URL (optional)"), "ftp://camera.local/live");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(notices.badCamera);
+  });
+
+  test("is not asked of a Bambu printer", async () => {
+    await edit({ model: x1cModel, serial: "01S00A000000000" });
+    expect(screen.queryByLabelText("Camera URL (optional)")).toBeNull();
+  });
+});

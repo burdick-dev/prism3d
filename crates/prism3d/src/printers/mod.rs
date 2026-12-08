@@ -1,6 +1,7 @@
 //! Printers: their connections, what they report, how they are stored, and their API.
 
 mod bambu;
+mod camera;
 mod controls;
 mod fans;
 mod filaments;
@@ -16,6 +17,7 @@ mod status;
 mod store;
 mod temperatures;
 
+pub use camera::Cameras;
 pub use filaments::Catalog;
 pub use http::routes;
 pub use models::Model;

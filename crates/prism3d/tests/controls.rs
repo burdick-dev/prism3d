@@ -392,3 +392,34 @@ async fn a_fan_the_printer_did_not_list_or_a_speed_past_100_is_refused() {
     assert_eq!(fast.text().await.unwrap(), r#"{"error":"out_of_range"}"#);
     assert!(printer.sent().is_empty());
 }
+
+/// A session still polling a printer's old address once the printer points elsewhere saves
+/// nothing more, so the old machine's fans cannot be written back, and the session ends.
+#[tokio::test]
+async fn a_session_for_an_address_the_printer_no_longer_has_saves_nothing_and_ends() {
+    let db = database().await;
+    let printer = Printer::default();
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| printer["details"]["fans"][0]["id"] == "fan").await;
+    sqlx::query(
+        r#"update printers set address = 'http://127.0.0.1:9',
+           details = '{"fans": [{"label": "Other", "percent": 0, "id": "fan_generic other"}]}'
+           where id = $1"#,
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    for _ in 0..40 {
+        if set_fan(&app, id, "fan_generic other", 50.0).await.status() == 404 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        set_fan(&app, id, "fan_generic other", 50.0).await.status(),
+        404
+    );
+    let listed = listed_when(&app, |_| true).await;
+    assert_eq!(listed["details"]["fans"][0]["id"], "fan_generic other");
+}

@@ -22,9 +22,9 @@ use uuid::Uuid;
 
 use super::Kind;
 use super::failure::Failure;
-use super::feed::Piece;
 use super::feed::Viewer;
 use super::kind;
+use super::pieces::Piece;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;

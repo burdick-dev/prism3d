@@ -10,9 +10,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use bytes::Bytes;
-use tokio::sync::broadcast;
-use tokio::sync::broadcast::error::RecvError;
 use tokio::task::AbortHandle;
 use url::Url;
 
@@ -22,78 +19,17 @@ use super::chamber;
 use super::failure::Failure;
 use super::kind;
 use super::mjpeg;
+use super::pieces::Feed;
+use super::pieces::Keep;
+use super::pieces::Piece;
+use super::queue::Read;
+use super::queue::Reader;
 use super::rtsp;
-
-/// How many pieces a viewer may fall behind before it skips to the next key frame.
-const BEHIND: usize = 256;
-
-#[derive(Clone, Debug)]
-pub enum Piece {
-    /// The stream's codec and frame size, as JSON for the browser.
-    Codec(Arc<str>),
-    /// The fragmented MP4 init segment.
-    Init(Bytes),
-    /// A frame: an MP4 fragment, or a JPEG. A viewer can start at a key frame.
-    Frame { bytes: Bytes, key: bool },
-    /// The camera could not be watched. Nothing follows.
-    Failed(Failure),
-}
-
-/// What a feed keeps of a piece for viewers yet to come.
-pub enum Keep {
-    /// The first `n` pieces kept so far, then this one.
-    After(usize),
-    /// Everything kept so far, then this one.
-    Appended,
-    /// Only the first `n` pieces kept so far: viewers yet to come wait for the next key frame.
-    First(usize),
-}
-
-pub struct Feed {
-    sender: broadcast::Sender<Piece>,
-    head: Mutex<Vec<Piece>>,
-}
-
-impl Feed {
-    pub fn new(sender: broadcast::Sender<Piece>) -> Self {
-        Self {
-            sender,
-            head: Mutex::new(Vec::new()),
-        }
-    }
-
-    pub fn send(&self, piece: Piece, keep: Keep) {
-        let mut head = self.head.lock().expect("camera feed");
-        match keep {
-            Keep::After(n) => {
-                head.truncate(n);
-                head.push(piece.clone());
-            }
-            Keep::Appended => head.push(piece.clone()),
-            Keep::First(n) => head.truncate(n),
-        }
-        // No receivers is fine: the camera lingers a while after its last viewer.
-        let _ = self.sender.send(piece);
-    }
-
-    /// Whether the camera has sent a frame that a new viewer would start from.
-    fn showing(&self) -> bool {
-        let head = self.head.lock().expect("camera feed");
-        head.iter()
-            .any(|piece| matches!(piece, Piece::Frame { .. }))
-    }
-
-    /// What a viewer starts from and the pieces after it, taken together so none is missed.
-    fn subscribe(&self) -> (Vec<Piece>, broadcast::Receiver<Piece>) {
-        let head = self.head.lock().expect("camera feed");
-        (head.clone(), self.sender.subscribe())
-    }
-}
 
 /// One person watching a camera.
 pub struct Viewer {
     head: std::vec::IntoIter<Piece>,
-    receiver: broadcast::Receiver<Piece>,
+    receiver: Reader,
     /// Skipping frames until a key frame, after joining mid-way or falling behind.
     waiting: bool,
     done: bool,
@@ -108,22 +44,21 @@ impl Viewer {
         }
         let piece = match self.head.next() {
             Some(piece) => piece,
-            None => self.receive().await?,
+            None => self.receive().await,
         };
         self.done = matches!(piece, Piece::Failed(_));
         Some(piece)
     }
 
-    async fn receive(&mut self) -> Option<Piece> {
+    async fn receive(&mut self) -> Piece {
         loop {
-            match self.receiver.recv().await {
-                Ok(Piece::Frame { key: false, .. }) if self.waiting => {}
-                Ok(piece) => {
+            match self.receiver.read().await {
+                Read::Piece(Piece::Frame { key: false, .. }) if self.waiting => {}
+                Read::Piece(piece) => {
                     self.waiting &= !matches!(piece, Piece::Frame { .. });
-                    return Some(piece);
+                    return piece;
                 }
-                Err(RecvError::Lagged(_)) => self.waiting = true,
-                Err(RecvError::Closed) => return None,
+                Read::Skipped => self.waiting = true,
             }
         }
     }
@@ -229,8 +164,7 @@ impl Cameras {
     }
 
     fn open(&self, key: String, url: Url) -> Open {
-        let (sender, _) = broadcast::channel(BEHIND);
-        let feed = Arc::new(Feed::new(sender));
+        let feed = Arc::new(Feed::new());
         let cameras = self.clone();
         let reading = feed.clone();
         let task = tokio::spawn(async move {
@@ -313,13 +247,14 @@ impl Drop for Watch {
 
 #[cfg(test)]
 mod tests {
+    use bytes::Bytes;
+
     use super::*;
 
     /// Cameras with one open at `url` that reads nothing, so only viewers decide when it closes.
     fn open_camera(linger: Duration, url: &Url) -> (Cameras, Arc<Feed>) {
         let cameras = Cameras::new(linger);
-        let (sender, _) = broadcast::channel(BEHIND);
-        let feed = Arc::new(Feed::new(sender));
+        let feed = Arc::new(Feed::new());
         let task = tokio::spawn(std::future::pending::<()>()).abort_handle();
         let entry = Open {
             feed: feed.clone(),

@@ -20,9 +20,9 @@ use super::bambu;
 use super::credentials;
 use super::failure::Failure;
 use super::failure::Problem;
-use super::feed::Feed;
-use super::feed::Keep;
-use super::feed::Piece;
+use super::pieces::Feed;
+use super::pieces::Keep;
+use super::pieces::Piece;
 use super::relay;
 
 /// The largest frame Prism3D accepts.

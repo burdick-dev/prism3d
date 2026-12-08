@@ -3,6 +3,12 @@
 #   patch:   at least 80% of the lines a pull request adds or changes must be covered.
 # Rust and web are separate flags. A pull request that skips a job, such as a docs-only change,
 # carries that flag forward from the base commit instead of reporting it as zero.
+# Codecov posts its statuses only when CI's coverage job tells it to, after every test has passed
+# and every report is sent, so it never judges a pull request on part of its coverage.
+codecov:
+  notify:
+    manual_trigger: true
+
 coverage:
   precision: 1
   round: down

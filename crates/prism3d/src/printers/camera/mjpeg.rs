@@ -9,33 +9,107 @@ use url::Url;
 
 use super::WAIT;
 use super::credentials;
-use super::feed::Failure;
+use super::failure::Failure;
+use super::failure::Problem;
 use super::feed::Feed;
 use super::feed::Keep;
 use super::feed::Piece;
+use super::shown;
 
 /// The largest frame Prism3D waits for; past this, what is buffered is dropped.
 const LARGEST_FRAME: usize = 8 * 1024 * 1024;
 
+/// Where camera-streamer and v4l2-mpp serve MJPEG, beside the WebRTC page that Moonraker lists.
+const STREAMS_BESIDE_A_PAGE: [&str; 2] = ["stream.mjpg", "stream"];
+
 /// Reads the camera at `url` into `feed` until it fails, and says why.
 pub(super) async fn read(http: &reqwest::Client, url: &Url, feed: &Feed) -> Failure {
-    let (bare, user) = credentials(url);
-    let mut request = http.get(bare);
-    if let Some((username, password)) = user {
-        request = request.basic_auth(username, Some(password));
+    match stream(http, url, feed).await {
+        Ok(()) => Failure::Unreachable,
+        Err(problem) => problem.logged(url),
     }
-    let response = match tokio::time::timeout(WAIT, request.send()).await {
-        Ok(Ok(response)) if response.status().is_success() => response,
-        _ => return Failure::Unreachable,
-    };
-    let multipart = response
+}
+
+/// What a camera's response is.
+#[derive(Debug, PartialEq, Eq)]
+enum Answer {
+    Stream,
+    Page,
+    Other(String),
+}
+
+fn answer(response: &reqwest::Response) -> Answer {
+    let kind = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.trim_start().starts_with("multipart/"));
-    if !multipart {
-        return Failure::Unsupported;
+        .unwrap_or_default()
+        .trim_start()
+        .to_ascii_lowercase();
+    if kind.starts_with("multipart/") {
+        Answer::Stream
+    } else if kind.starts_with("text/html") {
+        Answer::Page
+    } else {
+        Answer::Other(kind)
     }
+}
+
+/// Asks for `url`, signed in as `user`.
+async fn get(
+    http: &reqwest::Client,
+    url: Url,
+    user: Option<&(String, String)>,
+) -> Result<reqwest::Response, Problem> {
+    let mut request = http.get(url);
+    if let Some((username, password)) = user {
+        request = request.basic_auth(username, Some(password));
+    }
+    match tokio::time::timeout(WAIT, request.send()).await {
+        Ok(Ok(response)) if response.status().is_success() => Ok(response),
+        Ok(Ok(response)) => Err(Problem::new(Failure::Unreachable, response.status())),
+        Ok(Err(error)) => Err(Problem::new(Failure::Unreachable, error.without_url())),
+        Err(_) => Err(Problem::new(
+            Failure::Unreachable,
+            format!("no answer in {WAIT:?}"),
+        )),
+    }
+}
+
+/// The camera's MJPEG response. An address that gives a web page, such as the WebRTC page
+/// Moonraker lists for camera-streamer, is tried for a stream beside it.
+async fn open(http: &reqwest::Client, url: &Url) -> Result<reqwest::Response, Problem> {
+    let (bare, user) = credentials(url);
+    let response = get(http, bare.clone(), user.as_ref()).await?;
+    match answer(&response) {
+        Answer::Stream => return Ok(response),
+        Answer::Other(kind) => {
+            return Err(Problem::new(
+                Failure::Unsupported,
+                format!("answered {kind:?}"),
+            ));
+        }
+        Answer::Page => {}
+    }
+    for beside in STREAMS_BESIDE_A_PAGE {
+        let Ok(stream) = bare.join(beside) else {
+            continue;
+        };
+        if let Ok(response) = get(http, stream.clone(), user.as_ref()).await
+            && answer(&response) == Answer::Stream
+        {
+            tracing::info!(camera = %shown(url), stream = %shown(&stream), "camera page led to its stream");
+            return Ok(response);
+        }
+    }
+    Err(Problem::new(
+        Failure::Page,
+        "answered with a web page and no stream beside it",
+    ))
+}
+
+async fn stream(http: &reqwest::Client, url: &Url, feed: &Feed) -> Result<(), Problem> {
+    let response = open(http, url).await?;
     let mut body = response.bytes_stream();
     let mut buffer = BytesMut::new();
     // Reset only by a whole frame, so a camera that sends bytes but no frames still fails.
@@ -43,7 +117,14 @@ pub(super) async fn read(http: &reqwest::Client, url: &Url, feed: &Feed) -> Fail
     loop {
         let chunk = match tokio::time::timeout_at(deadline, body.next()).await {
             Ok(Some(Ok(chunk))) => chunk,
-            _ => return Failure::Unreachable,
+            Ok(Some(Err(error))) => {
+                return Err(Problem::new(Failure::Unreachable, error.without_url()));
+            }
+            Ok(None) => return Err(Problem::new(Failure::Unreachable, "the stream ended")),
+            Err(_) => {
+                let detail = format!("no whole frame in {WAIT:?}");
+                return Err(Problem::new(Failure::Unreachable, detail));
+            }
         };
         buffer.extend_from_slice(&chunk);
         while let Some(frame) = take_frame(&mut buffer) {

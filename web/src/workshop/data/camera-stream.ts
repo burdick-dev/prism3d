@@ -4,7 +4,26 @@
  * kept close to live by jumping ahead when it falls behind.
  */
 
-export type FeedState = "connecting" | "live" | "unreachable" | "unsupported" | "unplayable";
+/** `page`: the address is a web page with no stream Prism3D could find beside it. */
+export type FeedState = "connecting" | "live" | "unreachable" | "unsupported" | "unplayable" | "page";
+
+/** The feed's state for a failure Prism3D gives by its code. */
+export function failedAs(code: string | undefined): FeedState {
+  if (code === "unsupported" || code === "page") return code;
+  return "unreachable";
+}
+
+/** Why printer `printerId`'s camera last failed, for an image, which cannot say. */
+export async function cameraFailure(printerId: string): Promise<FeedState> {
+  try {
+    const response = await fetch(`/api/printers/${encodeURIComponent(printerId)}/camera/failure`);
+    if (response.status !== 200) return "unreachable";
+    const body = (await response.json()) as { error?: string };
+    return failedAs(body.error);
+  } catch {
+    return "unreachable";
+  }
+}
 
 /** How far behind the newest frame the video may fall before it jumps ahead, in seconds. */
 const MOST_BEHIND = 2;
@@ -108,7 +127,7 @@ export function playStream(printerId: string, video: HTMLVideoElement, onState: 
       return append();
     }
     const message = JSON.parse(event.data) as { codec?: string; error?: string };
-    if (message.error) return fail(message.error === "unsupported" ? "unsupported" : "unreachable");
+    if (message.error) return fail(failedAs(message.error));
     if (message.codec) start(message.codec);
   };
   socket.onclose = () => fail("unreachable");

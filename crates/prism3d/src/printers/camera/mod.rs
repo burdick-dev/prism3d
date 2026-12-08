@@ -2,6 +2,7 @@
 //! on: an RTSP camera as fragmented MP4 over a WebSocket, and an MJPEG camera as MJPEG. The
 //! camera's address, which may hold its password, stays on the server.
 
+mod failure;
 mod feed;
 mod fmp4;
 mod http;
@@ -55,15 +56,20 @@ pub struct View {
 
 pub fn view(saved: &str) -> Option<View> {
     let url = parse(saved)?;
+    Some(View {
+        kind: kind(&url),
+        shown: shown(&url),
+    })
+}
+
+/// The address without the user name, password, or query, any of which may hold a secret.
+fn shown(url: &Url) -> String {
     let mut shown = url.clone();
     let _ = shown.set_username("");
     let _ = shown.set_password(None);
     shown.set_query(None);
     shown.set_fragment(None);
-    Some(View {
-        kind: kind(&url),
-        shown: shown.to_string(),
-    })
+    shown.to_string()
 }
 
 /// The address without its user name and password, and those, percent-decoded.

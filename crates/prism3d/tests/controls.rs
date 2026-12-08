@@ -28,6 +28,10 @@ struct Printer {
     refuses: Arc<AtomicBool>,
     broken: Arc<AtomicBool>,
     idle: Arc<AtomicBool>,
+    /// Homed once `G28` arrives.
+    homed: Arc<AtomicBool>,
+    /// The extruder is hot enough to extrude.
+    hot: Arc<AtomicBool>,
 }
 
 impl Printer {
@@ -73,6 +77,7 @@ async fn objects(State(printer): State<Printer>) -> axum::Json<Value> {
         "virtual_sdcard",
         "extruder",
         "heater_bed",
+        "toolhead",
         "fan",
         "fan_generic exhaust_fan",
     ];
@@ -99,8 +104,16 @@ async fn query(State(printer): State<Printer>) -> axum::Json<Value> {
         "extruder": {"temperature": 210.0},
         "heater_bed": {"temperature": 60.0},
         "fan": {"speed": 0.0},
-        "fan_generic exhaust_fan": {"speed": 0.25}
+        "fan_generic exhaust_fan": {"speed": 0.25},
+        "toolhead": {
+            "homed_axes": if printer.homed.load(Ordering::Relaxed) { "xyz" } else { "" },
+            "extruder": "extruder",
+            "position": [100.0, 100.0, 10.0, 0.0],
+            "axis_minimum": [0.0, 0.0, 0.0, 0.0],
+            "axis_maximum": [270.0, 270.0, 250.0, 0.0]
+        }
     });
+    status["extruder"]["can_extrude"] = json!(printer.hot.load(Ordering::Relaxed));
     if printer.has_light.load(Ordering::Relaxed) {
         status["led cavity_led"] = json!({"color_data": [[0.0, 0.0, 0.0, level]]});
     }
@@ -115,6 +128,9 @@ async fn script(
     printer
         .light_on
         .store(script.contains("WHITE=1"), Ordering::Relaxed);
+    if script == "G28" {
+        printer.homed.store(true, Ordering::Relaxed);
+    }
     printer.answer(script)
 }
 
@@ -422,4 +438,117 @@ async fn a_session_for_an_address_the_printer_no_longer_has_saves_nothing_and_en
     );
     let listed = listed_when(&app, |_| true).await;
     assert_eq!(listed["details"]["fans"][0]["id"], "fan_generic other");
+}
+
+async fn jog(app: &App, id: Uuid, axis: &str, distance: f64) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/controls", app.url))
+        .json(&json!({ "control": "jog", "axis": axis, "distance": distance }))
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn refusal(response: reqwest::Response) -> (u16, String) {
+    (response.status().as_u16(), response.text().await.unwrap())
+}
+
+#[tokio::test]
+async fn until_it_is_homed_an_idle_printer_takes_only_home_and_then_moves_by_a_step() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.idle.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| printer["details"]["motion"]["homed"] == "").await;
+    assert_eq!(
+        refusal(jog(&app, id, "x", 10.0).await).await,
+        (409, r#"{"error":"not_homed"}"#.to_string())
+    );
+    assert_eq!(control(&app, id, "home").await.status(), 204);
+    listed_when(&app, |printer| {
+        printer["details"]["motion"]["homed"] == "xyz"
+    })
+    .await;
+    assert_eq!(jog(&app, id, "x", -10.0).await.status(), 204);
+    assert_eq!(jog(&app, id, "z", 1.0).await.status(), 204);
+    assert_eq!(
+        printer.sent(),
+        [
+            "G28",
+            "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 X-10 F6000\nRESTORE_GCODE_STATE NAME=prism3d_jog",
+            "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 Z1 F600\nRESTORE_GCODE_STATE NAME=prism3d_jog"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_move_past_the_build_volume_an_odd_step_or_a_cold_extrude_is_refused() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.idle.store(true, Ordering::Relaxed);
+    printer.homed.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| {
+        printer["details"]["motion"]["homed"] == "xyz"
+    })
+    .await;
+    let out_of_range = (422, r#"{"error":"out_of_range"}"#.to_string());
+    assert_eq!(refusal(jog(&app, id, "z", -50.0).await).await, out_of_range);
+    assert_eq!(refusal(jog(&app, id, "x", 5.0).await).await, out_of_range);
+    assert_eq!(
+        refusal(jog(&app, id, "e", 10.0).await).await,
+        (409, r#"{"error":"cold"}"#.to_string())
+    );
+    assert_eq!(
+        refusal(jog(&app, id, "w", 10.0).await).await,
+        (422, r#"{"error":"axis"}"#.to_string())
+    );
+    assert!(printer.sent().is_empty());
+    printer.hot.store(true, Ordering::Relaxed);
+    listed_when(&app, |printer| {
+        printer["details"]["motion"]["can_extrude"] == true
+    })
+    .await;
+    assert_eq!(jog(&app, id, "e", -10.0).await.status(), 204);
+    assert!(printer.sent()[0].contains("G1 E-10 F300"));
+}
+
+#[tokio::test]
+async fn nothing_moves_or_homes_while_printing() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.homed.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| {
+        printer["job_state"] == "printing" && printer["details"]["motion"]["homed"] == "xyz"
+    })
+    .await;
+    let printing = (409, r#"{"error":"printing"}"#.to_string());
+    assert_eq!(refusal(jog(&app, id, "y", 1.0).await).await, printing);
+    assert_eq!(refusal(control(&app, id, "home").await).await, printing);
+    assert!(printer.sent().is_empty());
+}
+
+/// Klipper stops a script at its first error, so after a refused move the saved G-code state is
+/// put back on its own and the printer is not left moving relative to where it stopped.
+#[tokio::test]
+async fn a_move_klipper_refuses_still_restores_the_printers_gcode_state() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.idle.store(true, Ordering::Relaxed);
+    printer.homed.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| {
+        printer["details"]["motion"]["homed"] == "xyz"
+    })
+    .await;
+    printer.refuses.store(true, Ordering::Relaxed);
+    assert_eq!(
+        refusal(jog(&app, id, "x", 10.0).await).await,
+        (409, r#"{"error":"refused"}"#.to_string())
+    );
+    let sent = printer.sent();
+    assert_eq!(sent.len(), 2);
+    assert!(sent[0].contains("G1 X10 F6000"));
+    assert_eq!(sent[1], "RESTORE_GCODE_STATE NAME=prism3d_jog");
 }

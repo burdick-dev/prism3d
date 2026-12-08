@@ -22,6 +22,9 @@ fn packed(value: f64) -> (f64, Option<f64>) {
 
 pub(super) struct Heaters {
     pub nozzle: Option<f64>,
+    /// The temperature of the extruder an E move drives: the only one, or the active one of two.
+    /// Unknown when a printer with two does not say which is active.
+    pub extruding: Option<f64>,
     pub bed: Option<f64>,
     pub chamber: Option<f64>,
     pub toolheads: Vec<Toolhead>,
@@ -53,8 +56,16 @@ pub(super) fn heaters(print: &Value) -> Heaters {
         .find(|toolhead| toolhead.active)
         .or(toolheads.first())
         .and_then(|toolhead| toolhead.temperature);
+    let extruding = match toolheads.as_slice() {
+        [only] => only.temperature,
+        pair => pair
+            .iter()
+            .find(|toolhead| toolhead.active)
+            .and_then(|toolhead| toolhead.temperature),
+    };
     Heaters {
         nozzle,
+        extruding,
         bed: reading("/bed/info/temp", "bed_temper"),
         chamber: reading("/ctc/info/temp", "chamber_temper"),
         toolheads,
@@ -138,6 +149,18 @@ mod tests {
             (heaters.nozzle, heaters.bed, heaters.chamber),
             (Some(218.0), Some(58.0), Some(31.0))
         );
+        assert_eq!(heaters.extruding, Some(218.0));
+    }
+
+    #[test]
+    fn with_two_extruders_and_none_active_no_temperature_is_trusted_for_extruding() {
+        let print = json!({"device": {"extruder": {"info": [
+            {"id": 0, "temp": 25},
+            {"id": 1, "temp": 200}
+        ]}}});
+        let heaters = heaters(&print);
+        assert_eq!(heaters.nozzle, Some(200.0));
+        assert_eq!(heaters.extruding, None);
     }
 
     #[test]

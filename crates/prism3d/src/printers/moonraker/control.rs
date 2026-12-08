@@ -7,6 +7,7 @@ use super::details::GENERIC_FAN;
 use super::readings::light_object;
 use super::request;
 use super::with_key;
+use crate::printers::protocol::Axis;
 use crate::printers::protocol::Control;
 use crate::printers::protocol::ControlError;
 use crate::printers::protocol::Heater;
@@ -31,6 +32,20 @@ pub async fn control(
             )
         }
         Control::SetAirDuct { .. } => return Err(ControlError::Unsupported),
+        Control::Jog { .. } => {
+            ensure_idle(http, address, token).await?;
+            let moved = post(http, &script(address, &motion(&control)), token).await;
+            // Klipper stops a script at its first error, so a refused move leaves the printer
+            // in relative mode until its saved state is restored on its own.
+            if moved == Err(ControlError::Refused) {
+                let _ = post(http, &script(address, RESTORE), token).await;
+            }
+            return moved;
+        }
+        Control::Home => {
+            ensure_idle(http, address, token).await?;
+            script(address, &motion(&control))
+        }
         Control::SetFan { ref fan, percent } => {
             let script = set_fan(fan, percent)?;
             format!(
@@ -47,6 +62,18 @@ pub async fn control(
             )
         }
     };
+    post(http, &url, token).await
+}
+
+fn script(address: &str, script: &str) -> String {
+    format!(
+        "{address}/printer/gcode/script?script={}",
+        urlencoding::encode(script)
+    )
+}
+
+/// Sends a control. Moonraker answers a G-code error with a 400.
+async fn post(http: &reqwest::Client, url: &str, token: Option<&str>) -> Result<(), ControlError> {
     let response = with_key(http.post(url), token)
         .send()
         .await
@@ -57,6 +84,9 @@ pub async fn control(
         _ => Err(ControlError::Unreachable),
     }
 }
+
+/// Puts back the G-code state a jog saved.
+const RESTORE: &str = "RESTORE_GCODE_STATE NAME=prism3d_jog";
 
 /// Asks the printer itself whether a job is running, just before a heater is set: the saved
 /// state the request was checked against can be up to a poll old.
@@ -108,6 +138,22 @@ async fn find_light(
     Ok(name.to_string())
 }
 
+/// A relative move, keeping the printer's own G-code state as it was, or `G28`. Klipper refuses
+/// a move of an axis it has not homed, one past its limits, and extruding below its minimum
+/// temperature, and the refusal reaches the card.
+fn motion(control: &Control) -> String {
+    let Control::Jog { axis, distance } = *control else {
+        return "G28".to_string();
+    };
+    let feed = match axis {
+        Axis::X | Axis::Y => 6000,
+        Axis::Z => 600,
+        Axis::E => 300,
+    };
+    let axis = axis.gcode();
+    format!("SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 {axis}{distance} F{feed}\n{RESTORE}")
+}
+
 /// Every channel at full or at zero, so it works for white, RGB, and RGBW lights alike.
 fn set_light(name: &str, on: bool) -> String {
     let level = if on { 1 } else { 0 };
@@ -152,8 +198,11 @@ fn set_fan(fan: &str, percent: u8) -> Result<String, ControlError> {
 
 #[cfg(test)]
 mod tests {
+    use super::motion;
     use super::set_fan;
     use super::set_light;
+    use crate::printers::protocol::Axis;
+    use crate::printers::protocol::Control;
     use crate::printers::protocol::ControlError;
 
     #[test]
@@ -198,5 +247,31 @@ mod tests {
             set_light("cavity_led", false),
             "SET_LED LED=cavity_led RED=0 GREEN=0 BLUE=0 WHITE=0"
         );
+    }
+
+    #[test]
+    fn a_jog_is_one_relative_move_that_restores_the_gcode_state_and_home_is_g28() {
+        assert_eq!(
+            motion(&Control::Jog {
+                axis: Axis::X,
+                distance: -10.0
+            }),
+            "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 X-10 F6000\nRESTORE_GCODE_STATE NAME=prism3d_jog"
+        );
+        assert!(
+            motion(&Control::Jog {
+                axis: Axis::Z,
+                distance: 1.0
+            })
+            .contains("G1 Z1 F600")
+        );
+        assert!(
+            motion(&Control::Jog {
+                axis: Axis::E,
+                distance: 50.0
+            })
+            .contains("G1 E50 F300")
+        );
+        assert_eq!(motion(&Control::Home), "G28");
     }
 }

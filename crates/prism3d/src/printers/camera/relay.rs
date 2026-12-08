@@ -16,6 +16,7 @@ use rustls::ClientConfig;
 use rustls::pki_types::ServerName;
 use tokio::io::AsyncBufRead;
 use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWrite;
 use tokio::io::AsyncWriteExt;
@@ -92,17 +93,32 @@ pub(super) async fn open(
             return;
         };
         drop(listener);
-        let (from_retina, mut to_retina) = local.into_split();
-        let (mut from_camera, to_camera) = tokio::io::split(camera);
-        tokio::select! {
-            _ = requests(BufReader::new(from_retina), to_camera) => {}
-            _ = tokio::io::copy(&mut from_camera, &mut to_retina) => {}
-        }
+        pass(local, camera).await;
     });
     Ok(Relay {
         address,
         task: task.abort_handle(),
     })
+}
+
+/// Passes one session between retina and the camera until the camera closes. Once retina stops
+/// sending, the camera is told so, and its replies still reach retina, as a TEARDOWN's does.
+async fn pass(
+    retina: impl AsyncRead + AsyncWrite + Send,
+    camera: impl AsyncRead + AsyncWrite + Send,
+) {
+    let (from_retina, mut to_retina) = tokio::io::split(retina);
+    let (mut from_camera, mut to_camera) = tokio::io::split(camera);
+    let sending = async {
+        let _ = requests(BufReader::new(from_retina), &mut to_camera).await;
+        let _ = to_camera.shutdown().await;
+        // The camera's side decides when the session ends.
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        () = sending => {}
+        _ = tokio::io::copy(&mut from_camera, &mut to_retina) => {}
+    }
 }
 
 /// Passes retina's requests and interleaved data on to the camera, each request line saying
@@ -200,6 +216,34 @@ mod tests {
         assert_eq!(secure(secure_already), secure_already);
         let header = b"Authorization: Digest uri=\"rtsp://127.0.0.1:40000/1\"\r\n";
         assert_eq!(secure(header), header);
+    }
+
+    /// Waits for `reading`, which fails the test if it is still waiting once everything else is.
+    async fn finished<T>(reading: impl std::future::Future<Output = T>) -> T {
+        let limit = std::time::Duration::from_secs(5);
+        tokio::time::timeout(limit, reading)
+            .await
+            .expect("still waiting")
+    }
+
+    // The clock is paused, so a read that would wait forever fails at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_after_retina_stops_sending_still_reaches_it() {
+        let (mut retina, relay_retina) = tokio::io::duplex(1024);
+        let (relay_camera, mut camera) = tokio::io::duplex(1024);
+        tokio::spawn(pass(relay_retina, relay_camera));
+        let teardown = b"TEARDOWN rtsp://camera/1 RTSP/1.0\r\nCSeq: 5\r\n\r\n";
+        retina.write_all(teardown).await.unwrap();
+        retina.shutdown().await.unwrap();
+        let mut received = Vec::new();
+        finished(camera.read_to_end(&mut received)).await.unwrap();
+        assert_eq!(received, secure(teardown));
+        let reply = b"RTSP/1.0 200 OK\r\nCSeq: 5\r\n\r\n";
+        camera.write_all(reply).await.unwrap();
+        drop(camera);
+        let mut replied = Vec::new();
+        finished(retina.read_to_end(&mut replied)).await.unwrap();
+        assert_eq!(replied, reply);
     }
 
     #[tokio::test]

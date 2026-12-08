@@ -132,7 +132,7 @@ fn request(report: &Value, control: Control) -> Result<Value, ControlError> {
         Control::SetAirDuct { .. } if !idle(report::parse(report).job_state.as_deref()) => {
             Err(ControlError::Busy)
         }
-        Control::SetAirDuct { mode } => Ok(fans::set_air_duct(mode)),
+        Control::SetAirDuct { mode } => fans::set_air_duct(report, mode),
     }
 }
 
@@ -259,14 +259,14 @@ mod tests {
             heater: Heater::Bed,
             target: 60,
         };
-        let running = json!({"print": {"gcode_state": "RUNNING"}});
+        let running = json!({"print": {"gcode_state": "RUNNING", "cooling_fan_speed": "0"}});
         assert_eq!(request(&running, control.clone()), Err(ControlError::Busy));
         assert_eq!(request(&json!({}), control), Err(ControlError::Busy));
     }
 
     #[test]
     fn the_air_duct_is_not_switched_once_the_printer_reports_a_job_but_a_fan_is_set() {
-        let running = json!({"print": {"gcode_state": "RUNNING"}});
+        let running = json!({"print": {"gcode_state": "RUNNING", "cooling_fan_speed": "0"}});
         assert_eq!(
             request(&running, Control::SetAirDuct { mode: 1 }),
             Err(ControlError::Busy)

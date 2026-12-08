@@ -149,15 +149,22 @@ pub(super) fn air_duct(print: &Value) -> Option<AirDuct> {
 }
 
 /// A fan's speed: `set_fan` with a percentage in tens on a printer with an air duct that speaks
-/// Bambu Studio's newer protocol (its report carries `cfg`, `fun`, `aux`, and `stat`), and
-/// `M106 P<fan> S<0-255>` otherwise.
+/// Bambu Studio's newer protocol (its report carries `cfg`, `fun`, `aux`, and `stat`, at the root
+/// or under `print`), and `M106 P<fan> S<0-255>` otherwise. The fan must be one a person controls
+/// in the printer's latest report, whose duct mode may have changed since the saved one.
 pub(super) fn set_fan(report: &Value, fan: &str, percent: u8) -> Result<Value, ControlError> {
-    let id: u8 = fan.parse().map_err(|_| ControlError::Unsupported)?;
     let print = report.get("print").unwrap_or(&Value::Null);
+    if !fans(print)
+        .iter()
+        .any(|known| known.id.as_deref() == Some(fan))
+    {
+        return Err(ControlError::Unsupported);
+    }
+    let id: u8 = fan.parse().map_err(|_| ControlError::Unsupported)?;
     let newer = duct(print).is_some()
         && ["cfg", "fun", "aux", "stat"]
             .iter()
-            .all(|key| print.get(*key).is_some());
+            .all(|key| report.get(*key).or_else(|| print.get(*key)).is_some());
     if newer {
         let tens = (percent + 5) / 10 * 10;
         return Ok(json!({"print": {
@@ -170,9 +177,16 @@ pub(super) fn set_fan(report: &Value, fan: &str, percent: u8) -> Result<Value, C
     }}))
 }
 
-/// Switches the air duct's mode, leaving its filter setting as it is.
-pub(super) fn set_air_duct(mode: u8) -> Value {
-    json!({"print": {"sequence_id": "0", "command": "set_airduct", "modeId": mode, "submode": -1}})
+/// Switches the air duct's mode, leaving its filter setting as it is, when the printer's latest
+/// report still offers that mode.
+pub(super) fn set_air_duct(report: &Value, mode: u8) -> Result<Value, ControlError> {
+    let print = report.get("print").unwrap_or(&Value::Null);
+    if !air_duct(print).is_some_and(|duct| duct.modes.contains(&mode)) {
+        return Err(ControlError::Unsupported);
+    }
+    Ok(
+        json!({"print": {"sequence_id": "0", "command": "set_airduct", "modeId": mode, "submode": -1}}),
+    )
 }
 
 #[cfg(test)]
@@ -267,13 +281,22 @@ mod tests {
 
     #[test]
     fn a_fan_is_set_with_set_fan_where_the_printer_speaks_it_and_m106_otherwise() {
-        let newer = json!({"print": {"cfg": "0", "fun": "0", "aux": "0", "stat": "0",
-            "device": {"airduct": {}}}});
+        let mut print = h2();
+        for key in ["cfg", "aux", "stat"] {
+            print[key] = json!("0");
+        }
+        // `fun` may come at the root rather than under `print`.
+        let newer = json!({"fun": "0", "print": print});
         assert_eq!(
             set_fan(&newer, "2", 75).unwrap()["print"],
             json!({"sequence_id": "0", "command": "set_fan", "fan_index": 2, "speed": 80})
         );
-        let older = json!({"print": {"cooling_fan_speed": "0"}});
+        let without_fun = json!({"print": newer["print"].clone()});
+        assert_eq!(
+            set_fan(&without_fun, "2", 100).unwrap()["print"]["param"],
+            "M106 P2 S255\n"
+        );
+        let older = json!({"print": {"cooling_fan_speed": "0", "big_fan2_speed": "15"}});
         assert_eq!(
             set_fan(&older, "1", 50).unwrap()["print"]["param"],
             "M106 P1 S128\n"
@@ -286,9 +309,24 @@ mod tests {
     }
 
     #[test]
+    fn a_fan_or_duct_mode_the_latest_report_no_longer_offers_is_not_sent() {
+        // The part fan (1) is a person's in cooling mode but the firmware's in heating mode.
+        let mut heating = h2();
+        heating["device"]["airduct"]["modeCur"] = json!(1);
+        let report = json!({"print": heating});
+        assert_eq!(set_fan(&report, "1", 50), Err(ControlError::Unsupported));
+        assert!(set_fan(&report, "2", 50).is_ok());
+        // A printer that has not reported the auxiliary fan.
+        let older = json!({"print": {"cooling_fan_speed": "0"}});
+        assert_eq!(set_fan(&older, "2", 50), Err(ControlError::Unsupported));
+        assert_eq!(set_air_duct(&report, 2), Err(ControlError::Unsupported));
+        assert_eq!(set_air_duct(&older, 0), Err(ControlError::Unsupported));
+    }
+
+    #[test]
     fn the_air_duct_is_switched_with_set_airduct() {
         assert_eq!(
-            set_air_duct(1)["print"],
+            set_air_duct(&json!({"print": h2()}), 1).unwrap()["print"],
             json!({"sequence_id": "0", "command": "set_airduct", "modeId": 1, "submode": -1})
         );
     }

@@ -4,6 +4,7 @@ import {
   enclosureReadings,
   fleetCounts,
   formatLeft,
+  idle,
   jobTitle,
   progressPercent,
   reach,
@@ -21,6 +22,13 @@ describe("printer reach", () => {
       printer({ id: "3", name: "Shelf", status: "unavailable" }),
     ]);
     expect(counts).toEqual({ printing: 1, idle: 1, offline: 1 });
+  });
+
+  test("judges idleness by the last job state, as the service does, even when offline", () => {
+    expect(idle(printer({ job_state: "standby" }))).toBe(true);
+    expect(idle(printer({ status: "unavailable", job_state: "printing" }))).toBe(false);
+    expect(idle(printer({ status: "unavailable", job_state: "paused" }))).toBe(false);
+    expect(idle(printer({ job_state: null }))).toBe(false);
   });
 
   test("hides an offline printer and matches the search by name", () => {

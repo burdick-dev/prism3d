@@ -21,13 +21,12 @@ pub fn check(fans: &[Fan], fan: &str, percent: f64) -> Result<Control, Refusal> 
     if !fans.iter().any(|known| known.id.as_deref() == Some(fan)) {
         return Err(Refusal::Unknown);
     }
-    let rounded = percent.round();
-    if !rounded.is_finite() || !(0.0..=100.0).contains(&rounded) {
+    if !(0.0..=100.0).contains(&percent) {
         return Err(Refusal::OutOfRange);
     }
     Ok(Control::SetFan {
         fan: fan.to_string(),
-        percent: rounded as u8,
+        percent: percent.round() as u8,
     })
 }
 
@@ -97,13 +96,13 @@ mod tests {
             })
         );
         assert!(check(&fans(), "fan", 0.0).is_ok());
-        assert!(check(&fans(), "fan", 100.4).is_ok());
+        assert!(check(&fans(), "fan", 100.0).is_ok());
     }
 
     #[test]
     fn a_speed_outside_0_to_100_is_refused() {
-        assert_eq!(check(&fans(), "fan", 100.5), Err(Refusal::OutOfRange));
-        assert_eq!(check(&fans(), "fan", -1.0), Err(Refusal::OutOfRange));
+        assert_eq!(check(&fans(), "fan", 100.4), Err(Refusal::OutOfRange));
+        assert_eq!(check(&fans(), "fan", -0.4), Err(Refusal::OutOfRange));
         assert_eq!(check(&fans(), "fan", f64::NAN), Err(Refusal::OutOfRange));
     }
 

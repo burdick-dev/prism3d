@@ -28,24 +28,39 @@
   color: var(--muted);
 }
 
-.air-duct ul,
-.air-duct .air-duct-note {
+/* Opens under the button, centred on it; --shift keeps it inside the window, .above puts it
+   over the button when there is more room there, and --room is the height that fits. See
+   placement.ts. */
+.air-duct-panel {
   position: absolute;
   top: calc(100% + 0.35rem);
-  left: 0;
+  left: 50%;
   z-index: 11;
-  width: 13rem;
-  margin: 0;
+  width: min(13rem, calc(100vw - 1rem));
+  max-height: var(--room, none);
+  overflow-y: auto;
   padding: 0.35rem;
-  list-style: none;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 0.7rem;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  transform: translateX(calc(-50% + var(--shift, 0px)));
 }
 
-.air-duct .air-duct-note {
-  padding: 0.6rem 0.7rem;
+.air-duct-panel.above {
+  top: auto;
+  bottom: calc(100% + 0.35rem);
+}
+
+.air-duct-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.air-duct-panel .air-duct-note {
+  margin: 0;
+  padding: 0.25rem 0.35rem;
   font-size: 0.8rem;
   color: var(--muted);
 }

@@ -25,6 +25,7 @@ use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio::task::AbortHandle;
 use tokio_rustls::TlsConnector;
+use tokio_rustls::client::TlsStream;
 
 use super::WAIT;
 use super::failure::Failure;
@@ -51,6 +52,33 @@ pub(super) async fn open(
     tls: Arc<ClientConfig>,
     refused: Failure,
 ) -> Result<Relay, Problem> {
+    let camera = connect(host, port, tls, refused).await?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .map_err(|error| Problem::new(Failure::Unreachable, format!("relay: {error}")))?;
+    let address = listener
+        .local_addr()
+        .map_err(|error| Problem::new(Failure::Unreachable, format!("relay: {error}")))?;
+    let task = tokio::spawn(async move {
+        let Ok((local, _)) = listener.accept().await else {
+            return;
+        };
+        drop(listener);
+        pass(local, camera).await;
+    });
+    Ok(Relay {
+        address,
+        task: task.abort_handle(),
+    })
+}
+
+/// The camera at `host`:`port` over TLS. A camera that refuses the connection fails as `refused`.
+pub(super) async fn connect(
+    host: &str,
+    port: u16,
+    tls: Arc<ClientConfig>,
+    refused: Failure,
+) -> Result<TlsStream<TcpStream>, Problem> {
     let tcp = match tokio::time::timeout(WAIT, TcpStream::connect((host, port))).await {
         Ok(Ok(tcp)) => tcp,
         Ok(Err(error)) if error.kind() == ErrorKind::ConnectionRefused => {
@@ -82,23 +110,7 @@ pub(super) async fn open(
             ));
         }
     };
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .map_err(|error| Problem::new(Failure::Unreachable, format!("relay: {error}")))?;
-    let address = listener
-        .local_addr()
-        .map_err(|error| Problem::new(Failure::Unreachable, format!("relay: {error}")))?;
-    let task = tokio::spawn(async move {
-        let Ok((local, _)) = listener.accept().await else {
-            return;
-        };
-        drop(listener);
-        pass(local, camera).await;
-    });
-    Ok(Relay {
-        address,
-        task: task.abort_handle(),
-    })
+    Ok(camera)
 }
 
 /// Passes one session between retina and the camera until the camera closes. Once retina stops

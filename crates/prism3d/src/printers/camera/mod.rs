@@ -4,6 +4,7 @@
 //! stays on the server.
 
 mod bambu;
+mod chamber;
 mod failure;
 mod feed;
 mod fmp4;
@@ -43,13 +44,13 @@ pub fn parse(entered: &str) -> Option<Url> {
 }
 
 /// The camera a printer is watched through: the one saved for it, or else a Bambu printer's own,
-/// reached on `bambu_port`.
+/// on `bambu_port` if one is given rather than its model's own.
 pub fn of(
     saved: Option<&str>,
     model: Option<&str>,
     address: &str,
     secret: Option<&str>,
-    bambu_port: u16,
+    bambu_port: Option<u16>,
 ) -> Option<Url> {
     match saved {
         Some(saved) => parse(saved),
@@ -75,6 +76,7 @@ pub fn kind(url: &Url) -> Kind {
     match url.scheme() {
         "rtsp" | bambu::SCHEME => Kind::Rtsp,
         "http" | "https" if !url.path().to_ascii_lowercase().ends_with(".m3u8") => Kind::Mjpeg,
+        bambu::CHAMBER_SCHEME => Kind::Mjpeg,
         _ => Kind::Unsupported,
     }
 }

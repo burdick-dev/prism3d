@@ -78,7 +78,13 @@ function CameraDialog({
           <span aria-hidden="true">×</span>
         </button>
       </header>
-      <CameraFeed key={attempt} printerId={printerId} camera={camera} onRetry={() => setAttempt(attempt + 1)} />
+      {/* A new camera, or Try again, starts a new feed, so nothing pending for the last one reaches it. */}
+      <CameraFeed
+        key={`${attempt} ${camera.kind} ${camera.shown}`}
+        printerId={printerId}
+        camera={camera}
+        onRetry={() => setAttempt(attempt + 1)}
+      />
       <p className="camera-footer">{footers[camera.kind]}</p>
     </dialog>
   );
@@ -140,7 +146,11 @@ function CameraFeed({ printerId, camera, onRetry }: { printerId: string; camera:
           src={`/api/printers/${encodeURIComponent(printerId)}/camera/mjpeg`}
           alt="Live camera"
           onLoad={() => setState("live")}
-          onError={() => void cameraFailure(printerId).then(setState)}
+          onError={() => {
+            // Unreachable at once, with Try again, and more exact if Prism3D can say why.
+            setState("unreachable");
+            void cameraFailure(printerId).then(setState);
+          }}
         />
       ) : null}
       {state === "live" ? <span className="camera-live">Live</span> : null}

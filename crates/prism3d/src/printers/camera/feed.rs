@@ -3,6 +3,9 @@
 //! frame, or an MJPEG camera's last frame). A camera is closed a while after its last viewer leaves.
 
 use std::collections::HashMap;
+use std::hash::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -72,6 +75,13 @@ impl Feed {
         let _ = self.sender.send(piece);
     }
 
+    /// Whether the camera has sent a frame that a new viewer would start from.
+    fn showing(&self) -> bool {
+        let head = self.head.lock().expect("camera feed");
+        head.iter()
+            .any(|piece| matches!(piece, Piece::Frame { .. }))
+    }
+
     /// What a viewer starts from and the pieces after it, taken together so none is missed.
     fn subscribe(&self) -> (Vec<Piece>, broadcast::Receiver<Piece>) {
         let head = self.head.lock().expect("camera feed");
@@ -127,8 +137,9 @@ struct Inner {
     linger: Duration,
     /// Without an overall timeout, which would cut an MJPEG stream short.
     http: reqwest::Client,
-    /// Why each camera last failed, until it is opened again, for an image that cannot say.
-    failures: Mutex<HashMap<String, Failure>>,
+    /// Why each camera last failed, for an image that cannot say, by a digest of its address so
+    /// the address's secrets are not kept.
+    failures: Mutex<HashMap<u64, Failure>>,
 }
 
 struct Open {
@@ -183,18 +194,22 @@ impl Cameras {
         }
     }
 
-    /// Why the camera at `url` last failed, unless it has been opened since.
+    /// Why the camera at `url` last failed, unless it is showing frames now. Opening it again
+    /// does not forget why, so a viewer whose image failed still learns why after another opens it.
     pub fn failure(&self, url: &Url) -> Option<Failure> {
+        let open = self.0.open.lock().expect("open cameras");
+        if open
+            .get(url.as_str())
+            .is_some_and(|entry| entry.feed.showing())
+        {
+            return None;
+        }
+        drop(open);
         let failures = self.0.failures.lock().expect("camera failures");
-        failures.get(url.as_str()).copied()
+        failures.get(&digest(url)).copied()
     }
 
     fn open(&self, key: String, url: Url) -> Open {
-        self.0
-            .failures
-            .lock()
-            .expect("camera failures")
-            .remove(&key);
         let (sender, _) = broadcast::channel(BEHIND);
         let feed = Arc::new(Feed::new(sender));
         let cameras = self.clone();
@@ -209,7 +224,7 @@ impl Cameras {
             failures
                 .lock()
                 .expect("camera failures")
-                .insert(key.clone(), failure);
+                .insert(digest(&url), failure);
             reading.send(Piece::Failed(failure), Keep::After(0));
             cameras.close(&key, &reading, |_| true);
         });
@@ -231,6 +246,13 @@ impl Cameras {
             entry.task.abort();
         }
     }
+}
+
+/// What a camera's failure is kept by.
+fn digest(url: &Url) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    url.as_str().hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Counts a viewer while it lives, and starts the linger when the last one leaves.
@@ -294,6 +316,35 @@ mod tests {
 
     fn is_open(cameras: &Cameras, url: &Url) -> bool {
         cameras.0.open.lock().unwrap().contains_key(url.as_str())
+    }
+
+    fn failed(cameras: &Cameras, url: &Url, failure: Failure) {
+        let mut failures = cameras.0.failures.lock().unwrap();
+        failures.insert(digest(url), failure);
+    }
+
+    #[tokio::test]
+    async fn why_a_camera_failed_outlasts_opening_it_again() {
+        let url = Url::parse("http://maker:s3cret@127.0.0.1:9/webcam/webrtc").unwrap();
+        let cameras = Cameras::new(Duration::from_secs(10));
+        failed(&cameras, &url, Failure::Page);
+        // Another viewer opens it; this test does not yield, so the camera is not read yet.
+        let _viewer = cameras.watch(&url);
+        assert_eq!(cameras.failure(&url), Some(Failure::Page));
+    }
+
+    #[tokio::test]
+    async fn a_camera_showing_frames_has_not_failed() {
+        let url = Url::parse("http://maker:s3cret@camera/webcam/webrtc").unwrap();
+        let (cameras, feed) = open_camera(Duration::from_secs(10), &url);
+        failed(&cameras, &url, Failure::Page);
+        assert_eq!(cameras.failure(&url), Some(Failure::Page));
+        let frame = Piece::Frame {
+            bytes: Bytes::from_static(b"jpeg"),
+            key: true,
+        };
+        feed.send(frame, Keep::After(0));
+        assert_eq!(cameras.failure(&url), None);
     }
 
     #[tokio::test(start_paused = true)]

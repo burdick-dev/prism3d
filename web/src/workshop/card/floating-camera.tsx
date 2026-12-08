@@ -66,11 +66,18 @@ export function FloatingCamera({
       const box = node.getBoundingClientRect();
       if (box.width === 0) return;
       setPlace((was) =>
-        was && Math.abs(was.width - box.width) < 1 ? was : { left: box.left, top: box.top, width: box.width },
+        was && Math.abs(was.width - box.width) < 1 ? was : onScreen({ left: box.left, top: box.top, width: box.width }),
       );
     });
     watcher.observe(node);
     return () => watcher.disconnect();
+  }, []);
+
+  // A smaller window could leave the title bar out of reach.
+  useEffect(() => {
+    const fit = () => setPlace((was) => (was ? onScreen(was) : was));
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
   }, []);
 
   useEffect(() => {

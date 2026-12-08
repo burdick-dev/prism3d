@@ -31,8 +31,9 @@ export async function removePrinter(printer: Printer): Promise<Outcome> {
   return sent ? removedOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
-export async function controlPrinter(printer: Printer, control: Control): Promise<Outcome> {
-  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body: { control } });
+/** `keepalive` lets the request finish while the page is closing. */
+export async function controlPrinter(printer: Printer, control: Control, keepalive = false): Promise<Outcome> {
+  const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body: { control }, keepalive });
   return sent ? controlOutcome(sent.status, sent.error, printer.name) : lost;
 }
 

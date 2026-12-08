@@ -61,7 +61,29 @@ describe("the light while a feed shows", () => {
     const { user, controls, view } = workshop({ light_on: false });
     await watch(user);
     view.unmount();
+    await waitFor(() => expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]));
+  });
+
+  test("turns off when a link leaves the page, which closes it without unmounting", async () => {
+    const { user, controls } = workshop({ light_on: false });
+    await watch(user);
+    await waitFor(() => expect(controls()).toHaveLength(1));
+    window.dispatchEvent(new Event("pagehide"));
     expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]);
+  });
+
+  test("a quick open and close sends the light off only after the light on is answered", async () => {
+    const { api, user, controls } = workshop({ light_on: false });
+    let answer: () => void = () => {};
+    api.route(
+      "POST /api/printers/1/controls",
+      () => new Promise((resolve) => (answer = () => resolve({ status: 204 }))),
+    );
+    await watch(user);
+    await watch(user);
+    expect(controls()).toEqual([{ control: "light_on" }]);
+    answer();
+    await waitFor(() => expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]));
   });
 
   test("can be switched from the feed", async () => {
@@ -123,6 +145,23 @@ describe("the floating viewer", () => {
     expect([floating.style.left, floating.style.top]).toEqual(["0px", "0px"]);
   });
 
+  test("is brought back on screen when the window shrinks", async () => {
+    const saved = window.innerHeight;
+    localStorage.setItem("prism3d.floating-camera", JSON.stringify({ left: 40, top: 600, width: 500 }));
+    try {
+      const { user } = workshop({});
+      await watch(user);
+      await user.click(screen.getByRole("button", { name: "Float the camera" }));
+      const floating = screen.getByRole("region", { name: "U1 camera" });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 480 });
+      fireEvent(window, new Event("resize"));
+      expect(floating.style.top).toBe("432px");
+    } finally {
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: saved });
+      localStorage.removeItem("prism3d.floating-camera");
+    }
+  });
+
   test("opens where it was last left", async () => {
     localStorage.setItem("prism3d.floating-camera", JSON.stringify({ left: 40, top: 30, width: 500 }));
     try {
@@ -182,6 +221,17 @@ describe("zooming a feed", () => {
     fireEvent.pointerDown(picture, { pointerId: 2, clientX: 140, clientY: 100 });
     fireEvent.pointerMove(picture, { pointerId: 2, clientX: 180, clientY: 100 });
     expect(feed.getByText("200%")).toBeTruthy();
+  });
+
+  test("a slow pinch of many small moves adds up", async () => {
+    const { user } = workshop({});
+    await watch(user);
+    const feed = within(screen.getByRole("region", { name: "U1 camera" }));
+    const picture = feed.getByRole("img", { name: "Live camera" });
+    fireEvent.pointerDown(picture, { pointerId: 1, clientX: 0, clientY: 0 });
+    fireEvent.pointerDown(picture, { pointerId: 2, clientX: 100, clientY: 0 });
+    for (let x = 100.25; x <= 150; x += 0.25) fireEvent.pointerMove(picture, { pointerId: 2, clientX: x, clientY: 0 });
+    expect(feed.getByText("150%")).toBeTruthy();
   });
 });
 

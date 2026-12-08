@@ -44,6 +44,7 @@ pub(super) fn details(print: &Value) -> Details {
             .and_then(plate),
         fans: fans::fans(print),
         air_duct: fans::air_duct(print),
+        motion: None,
         nozzles: nozzle::rack(print.get("device").unwrap_or(&Value::Null)),
         units: Vec::new(),
         door_open: door(print),

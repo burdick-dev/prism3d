@@ -44,7 +44,7 @@ pub enum ProbeError {
 }
 
 /// A control a person can send from the card.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Control {
     Pause,
     Resume,
@@ -66,6 +66,49 @@ pub enum Control {
     SetAirDuct {
         mode: u8,
     },
+    /// A relative move of one axis, in millimetres; on E, positive extrudes. Only while idle.
+    Jog {
+        axis: Axis,
+        distance: f64,
+    },
+    /// Homes every axis. Only while idle.
+    Home,
+}
+
+/// An axis the toolhead moves along, or E for the extruder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+    E,
+}
+
+impl Axis {
+    /// The axis in G-code, such as `X`.
+    pub fn gcode(self) -> char {
+        match self {
+            Axis::X => 'X',
+            Axis::Y => 'Y',
+            Axis::Z => 'Z',
+            Axis::E => 'E',
+        }
+    }
+
+    /// The axis as a printer lists it among those homed, such as `x`; none for E.
+    pub fn letter(self) -> char {
+        self.gcode().to_ascii_lowercase()
+    }
+
+    /// X, Y, or Z's place in a position; none for E.
+    pub fn index(self) -> Option<usize> {
+        match self {
+            Axis::X => Some(0),
+            Axis::Y => Some(1),
+            Axis::Z => Some(2),
+            Axis::E => None,
+        }
+    }
 }
 
 /// A heater a temperature can be set on.
@@ -91,6 +134,8 @@ pub enum ControlError {
     Unreachable,
     /// A job is printing or paused, so a control meant for an idle printer was not sent.
     Busy,
+    /// A move the printer's latest report no longer allows, for this reason.
+    Motion(super::motion::Refusal),
 }
 
 impl Protocol {

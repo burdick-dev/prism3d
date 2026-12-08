@@ -107,6 +107,27 @@ pub struct Details {
     pub notices: Option<u32>,
     /// A Bambu H2 or H3 printer's air duct, which switches between cooling and heating.
     pub air_duct: Option<AirDuct>,
+    /// What the jog controls need, on a printer Prism3D can jog and home.
+    pub motion: Option<Motion>,
+}
+
+/// Where the toolhead may move, as the printer reports it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Motion {
+    /// The axes the printer has homed, of `x`, `y`, and `z`.
+    pub homed: String,
+    /// The toolhead's X, Y, and Z in millimetres, when the printer reports it.
+    pub position: Option<[f64; 3]>,
+    /// The lowest and highest X, Y, and Z the toolhead may reach, when the printer reports them.
+    pub minimum: Option<[f64; 3]>,
+    pub maximum: Option<[f64; 3]>,
+    /// Whether the active nozzle is hot enough to extrude.
+    pub can_extrude: bool,
+    /// The nozzle temperature extruding needs, when known.
+    pub extrude_from: Option<f64>,
+    /// The step sizes, in millimetres, the printer takes for one move.
+    pub steps: Vec<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

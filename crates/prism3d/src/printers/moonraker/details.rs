@@ -4,8 +4,10 @@
 use serde_json::Value;
 
 use super::control::settable_name;
+use crate::printers::motion::STEPS;
 use crate::printers::status::Details;
 use crate::printers::status::Fan;
+use crate::printers::status::Motion;
 
 pub(super) const GENERIC_FAN: &str = "fan_generic ";
 
@@ -46,6 +48,37 @@ fn fan_label(name: &str) -> String {
     })
 }
 
+/// Klipper's homed axes, position, and limits from `toolhead`, and whether the active extruder
+/// is hot enough to extrude (`can_extrude`, against its configured `min_extrude_temp`).
+fn motion(status: &Value) -> Option<Motion> {
+    let toolhead = status.get("toolhead")?;
+    let triple = |key: &str| -> Option<[f64; 3]> {
+        let values = toolhead.get(key)?.as_array()?;
+        let at = |index: usize| values.get(index)?.as_f64();
+        Some([at(0)?, at(1)?, at(2)?])
+    };
+    let extruder = toolhead
+        .get("extruder")
+        .and_then(Value::as_str)
+        .unwrap_or("extruder");
+    Some(Motion {
+        homed: toolhead
+            .get("homed_axes")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        position: triple("position"),
+        minimum: triple("axis_minimum"),
+        maximum: triple("axis_maximum"),
+        can_extrude: status
+            .pointer(&format!("/{extruder}/can_extrude"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        extrude_from: None,
+        steps: STEPS.to_vec(),
+    })
+}
+
 /// The layer and layer count, when the slicer wrote them into the file.
 pub(super) fn details(status: &Value) -> Details {
     let info = |key: &str| {
@@ -58,6 +91,7 @@ pub(super) fn details(status: &Value) -> Details {
         layer: info("current_layer"),
         total_layers: info("total_layer").filter(|total| *total > 0),
         fans: fans(status),
+        motion: motion(status),
         ..Details::default()
     }
 }
@@ -118,5 +152,32 @@ mod tests {
                 ("Odd;name".to_string(), None)
             ]
         );
+    }
+
+    #[test]
+    fn the_toolhead_gives_homed_axes_position_limits_and_whether_it_can_extrude() {
+        let status = serde_json::json!({
+            "toolhead": {
+                "homed_axes": "xy", "extruder": "extruder1",
+                "position": [10.0, 20.0, 30.0, 4.0],
+                "axis_minimum": [0.0, 0.0, -2.0, 0.0],
+                "axis_maximum": [270.0, 270.0, 250.0, 0.0]
+            },
+            "extruder": {"can_extrude": false},
+            "extruder1": {"can_extrude": true}
+        });
+        assert_eq!(
+            motion(&status),
+            Some(Motion {
+                homed: "xy".to_string(),
+                position: Some([10.0, 20.0, 30.0]),
+                minimum: Some([0.0, 0.0, -2.0]),
+                maximum: Some([270.0, 270.0, 250.0]),
+                can_extrude: true,
+                steps: vec![1.0, 10.0, 50.0],
+                ..Motion::default()
+            })
+        );
+        assert_eq!(motion(&serde_json::json!({"fan": {"speed": 0.0}})), None);
     }
 }

@@ -17,6 +17,7 @@ import { CardControls } from "./controls";
 import { CardFacts } from "./facts";
 import { CardFans } from "./fans";
 import { CardFilament } from "./filament";
+import type { Home, Jog } from "./jog";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
 import { CardNozzles } from "./readings";
@@ -34,6 +35,9 @@ export type CardActions = {
   onSetFan?: (fan: string, percent: number) => Promise<Outcome>;
   /** Switches the air duct's mode; a refusal shows under it. */
   onSetAirDuct?: (mode: number) => Promise<Outcome>;
+  /** Moves one axis, or homes; the jog panel shows a refusal. */
+  onJog?: Jog;
+  onHome?: Home;
   busy: boolean;
 };
 
@@ -83,7 +87,14 @@ export function PrinterCard({ printer, actions }: { printer: Printer; actions?: 
       ) : null}
       {online && printer.slots ? <CardFilament slots={printer.slots} units={details.units} /> : null}
       {actions ? (
-        <CardControls printer={printer} busy={actions.busy} onControl={actions.onControl} onStop={actions.onStop} />
+        <CardControls
+          printer={printer}
+          busy={actions.busy}
+          onControl={actions.onControl}
+          onStop={actions.onStop}
+          onJog={actions.onJog}
+          onHome={actions.onHome}
+        />
       ) : null}
     </article>
   );

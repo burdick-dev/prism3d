@@ -11,6 +11,7 @@ use std::io;
 use bytes::Bytes;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWrite;
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
@@ -42,10 +43,7 @@ async fn stream(url: &Url, feed: &Feed) -> Result<(), Problem> {
     let access_code = user.map(|(_, password)| password).unwrap_or_default();
     let tls = crate::printers::bambu::tls::config();
     let mut camera = relay::connect(host, port, tls, Failure::Liveview).await?;
-    camera
-        .write_all(&sign_in(&access_code))
-        .await
-        .map_err(|error| Problem::new(Failure::Unreachable, format!("sign-in: {error}")))?;
+    sign_in_to(&mut camera, &access_code).await?;
     loop {
         let frame = match tokio::time::timeout(WAIT, next_frame(&mut camera)).await {
             Ok(Ok(frame)) => frame,
@@ -67,6 +65,28 @@ async fn stream(url: &Url, feed: &Feed) -> Result<(), Problem> {
             },
             Keep::After(0),
         );
+    }
+}
+
+/// Send the sign-in and flush it, since TLS can hold the last bytes back until flushed.
+async fn sign_in_to(
+    camera: &mut (impl AsyncWrite + Unpin),
+    access_code: &str,
+) -> Result<(), Problem> {
+    let sending = async {
+        camera.write_all(&sign_in(access_code)).await?;
+        camera.flush().await
+    };
+    match tokio::time::timeout(WAIT, sending).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => Err(Problem::new(
+            Failure::Unreachable,
+            format!("sign-in: {error}"),
+        )),
+        Err(_) => Err(Problem::new(
+            Failure::Unreachable,
+            format!("sign-in took over {WAIT:?}"),
+        )),
     }
 }
 
@@ -128,6 +148,19 @@ mod tests {
     fn a_code_too_long_for_the_packet_is_cut_short() {
         let packet = sign_in(&"x".repeat(40));
         assert_eq!(&packet[48..80], "x".repeat(32).as_bytes());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_sign_in_reaches_a_camera_behind_a_buffer_that_holds_it_back() {
+        let (near, mut far) = tokio::io::duplex(1024);
+        let mut held = tokio::io::BufWriter::new(near);
+        sign_in_to(&mut held, "1234abcd").await.unwrap();
+        let mut received = [0; 80];
+        tokio::time::timeout(WAIT, far.read_exact(&mut received))
+            .await
+            .expect("the sign-in was never flushed")
+            .unwrap();
+        assert_eq!(received, sign_in("1234abcd"));
     }
 
     #[tokio::test]

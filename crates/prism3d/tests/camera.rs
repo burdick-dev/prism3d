@@ -71,6 +71,19 @@ impl Drop for Open {
 
 /// A fake RTSP camera on a free port, and its `host:port`.
 async fn rtsp_camera() -> (String, Camera) {
+    camera_sending(Order::Shown).await
+}
+
+/// The order the fake camera stamps its frames in.
+#[derive(Clone, Copy)]
+enum Order {
+    /// Each frame is shown after the one before it.
+    Shown,
+    /// The second and third frame of each five swap times, as B-frames do.
+    Reordered,
+}
+
+async fn camera_sending(order: Order) -> (String, Camera) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let camera = Camera::default();
@@ -81,7 +94,7 @@ async fn rtsp_camera() -> (String, Camera) {
             counting.taken.fetch_add(1, Ordering::SeqCst);
             counting.open.fetch_add(1, Ordering::SeqCst);
             let open = Open(counting.open.clone());
-            tokio::spawn(connection(stream, base.clone(), open));
+            tokio::spawn(connection(stream, base.clone(), order, open));
         }
     });
     (address, camera)
@@ -184,7 +197,7 @@ fn packets(frame: &[Vec<u8>], sequence: &mut u16, timestamp: u32) -> Vec<u8> {
 }
 
 /// Answers one client: Basic sign-in for DESCRIBE, then the clip on a loop at ten frames a second.
-async fn connection(stream: TcpStream, address: String, _open: Open) {
+async fn connection(stream: TcpStream, address: String, order: Order, _open: Open) {
     let (reader, mut writer) = stream.into_split();
     let (sender, mut received) = mpsc::channel(8);
     tokio::spawn(requests(reader, sender));
@@ -223,7 +236,12 @@ async fn connection(stream: TcpStream, address: String, _open: Open) {
             }
             _ = ticker.tick(), if playing => {
                 let frame = &frames[sent as usize % frames.len()];
-                let timestamp = sent * 9000;
+                let shown = match (order, sent % 5) {
+                    (Order::Reordered, 1) => sent + 1,
+                    (Order::Reordered, 2) => sent - 1,
+                    _ => sent,
+                };
+                let timestamp = shown * 9000;
                 sent += 1;
                 packets(frame, &mut sequence, timestamp)
             }
@@ -300,6 +318,24 @@ fn first_box(message: &Message) -> String {
         panic!("expected a binary message, got {message:?}");
     };
     String::from_utf8(bytes[4..8].to_vec()).unwrap()
+}
+
+/// The first error the stream sends, after whatever came before it.
+async fn first_error(socket: &mut Socket) -> String {
+    loop {
+        if let Message::Text(text) = next(socket).await
+            && text.contains("error")
+        {
+            return text.to_string();
+        }
+    }
+}
+
+/// `work`, which must finish within `limit`.
+async fn within<T>(limit: Duration, work: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(limit, work)
+        .await
+        .expect("finished in time")
 }
 
 async fn until(ready: impl Fn() -> bool) {
@@ -389,6 +425,16 @@ async fn people_watching_one_camera_share_one_connection_to_it_which_closes_afte
 }
 
 #[tokio::test]
+async fn a_camera_that_sends_b_frames_is_not_shown_yet() {
+    let db = common::database().await;
+    let (address, _) = camera_sending(Order::Reordered).await;
+    let (app, id) = workshop(&db, &format!("rtsp://{SIGN_IN}@{address}/stream")).await;
+    let mut socket = watch(&app, id).await;
+    let refusal = within(Duration::from_secs(10), first_error(&mut socket)).await;
+    assert_eq!(refusal, r#"{"error":"unsupported"}"#);
+}
+
+#[tokio::test]
 async fn a_camera_that_does_not_answer_says_it_could_not_be_reached() {
     let db = common::database().await;
     let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -465,14 +511,12 @@ async fn an_mjpeg_camera_is_passed_on_as_mjpeg() {
     );
     let mut body = response.bytes_stream();
     let mut seen = Vec::new();
-    while !seen.windows(9).any(|window| window == b"frame 1\xFF\xD9") {
-        let chunk = tokio::time::timeout(Duration::from_secs(10), body.next())
-            .await
-            .expect("frames from the camera")
-            .unwrap()
-            .unwrap();
-        seen.extend_from_slice(&chunk);
-    }
+    within(Duration::from_secs(10), async {
+        while !seen.windows(9).any(|window| window == b"frame 1\xFF\xD9") {
+            seen.extend_from_slice(&body.next().await.unwrap().unwrap());
+        }
+    })
+    .await;
     assert!(seen.starts_with(b"--prism3d\r\nContent-Type: image/jpeg\r\nContent-Length: "));
 }
 

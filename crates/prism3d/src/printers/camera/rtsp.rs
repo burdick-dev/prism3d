@@ -51,6 +51,30 @@ struct Pending {
     data: Vec<u8>,
 }
 
+/// Sends the codec and the init segment for the stream's current parameters, which a viewer needs
+/// before any frame.
+fn announce(
+    parameters: Option<ParametersRef<'_>>,
+    timescale: u32,
+    feed: &Feed,
+) -> Result<(), Failure> {
+    let Some(ParametersRef::Video(video)) = parameters else {
+        return Err(Failure::Unsupported);
+    };
+    let entry = video
+        .mp4_sample_entry()
+        .build()
+        .map_err(|_| Failure::Unsupported)?;
+    let (width, height) = video.pixel_dimensions();
+    let codec = serde_json::json!({
+        "codec": video.rfc6381_codec(), "width": width, "height": height
+    });
+    feed.send(Piece::Codec(codec.to_string().into()), Keep::After(0));
+    let init = fmp4::init(&entry, width, height, timescale);
+    feed.send(Piece::Init(init.into()), Keep::After(1));
+    Ok(())
+}
+
 async fn stream(url: &Url, feed: &Feed) -> Result<(), Failure> {
     let (bare, user) = credentials(url);
     let creds = user.map(|(username, password)| Credentials { username, password });
@@ -84,6 +108,11 @@ async fn stream(url: &Url, feed: &Feed) -> Result<(), Failure> {
         let timestamp = frame.timestamp();
         let key = frame.is_random_access_point();
         if let Some(last) = pending.take() {
+            // A frame shown before the one decoded ahead of it is a B-frame. The fragments carry
+            // no composition offsets, so such a stream would play out of order.
+            if timestamp.timestamp() < last.timestamp {
+                return Err(Failure::Unsupported);
+            }
             let duration = u32::try_from(timestamp.timestamp() - last.timestamp)
                 .unwrap_or(1)
                 .max(1);
@@ -109,20 +138,7 @@ async fn stream(url: &Url, feed: &Feed) -> Result<(), Failure> {
                 announced = false;
                 continue;
             }
-            let Some(ParametersRef::Video(video)) = frames.streams()[index].parameters() else {
-                return Err(Failure::Unsupported);
-            };
-            let entry = video
-                .mp4_sample_entry()
-                .build()
-                .map_err(|_| Failure::Unsupported)?;
-            let (width, height) = video.pixel_dimensions();
-            let codec = serde_json::json!({
-                "codec": video.rfc6381_codec(), "width": width, "height": height
-            });
-            feed.send(Piece::Codec(codec.to_string().into()), Keep::After(0));
-            let init = fmp4::init(&entry, width, height, timescale);
-            feed.send(Piece::Init(init.into()), Keep::After(1));
+            announce(frames.streams()[index].parameters(), timescale, feed)?;
             announced = true;
         }
         pending = Some(Pending {

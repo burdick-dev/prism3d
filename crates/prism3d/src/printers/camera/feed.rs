@@ -65,6 +65,13 @@ pub struct Feed {
 }
 
 impl Feed {
+    pub fn new(sender: broadcast::Sender<Piece>) -> Self {
+        Self {
+            sender,
+            head: Mutex::new(Vec::new()),
+        }
+    }
+
     pub fn send(&self, piece: Piece, keep: Keep) {
         let mut head = self.head.lock().expect("camera feed");
         match keep {
@@ -139,6 +146,8 @@ struct Inner {
 struct Open {
     feed: Arc<Feed>,
     viewers: usize,
+    /// Counts the lingers armed, so only the one armed by the latest leave may close the camera.
+    lingers: u64,
     task: AbortHandle,
 }
 
@@ -187,10 +196,7 @@ impl Cameras {
 
     fn open(&self, key: String, url: Url) -> Open {
         let (sender, _) = broadcast::channel(BEHIND);
-        let feed = Arc::new(Feed {
-            sender,
-            head: Mutex::new(Vec::new()),
-        });
+        let feed = Arc::new(Feed::new(sender));
         let cameras = self.clone();
         let reading = feed.clone();
         let task = tokio::spawn(async move {
@@ -205,6 +211,7 @@ impl Cameras {
         Open {
             feed,
             viewers: 0,
+            lingers: 0,
             task: task.abort_handle(),
         }
     }
@@ -241,12 +248,60 @@ impl Drop for Watch {
         if entry.viewers > 0 {
             return;
         }
+        entry.lingers += 1;
+        let armed = entry.lingers;
         let cameras = self.cameras.clone();
         let key = self.key.clone();
         let feed = self.feed.clone();
         tokio::spawn(async move {
             tokio::time::sleep(cameras.0.linger).await;
-            cameras.close(&key, &feed, |entry| entry.viewers == 0);
+            cameras.close(&key, &feed, |entry| {
+                entry.viewers == 0 && entry.lingers == armed
+            });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Cameras with one open at `url` that reads nothing, so only viewers decide when it closes.
+    fn open_camera(linger: Duration, url: &Url) -> (Cameras, Arc<Feed>) {
+        let cameras = Cameras::new(linger);
+        let (sender, _) = broadcast::channel(BEHIND);
+        let feed = Arc::new(Feed::new(sender));
+        let task = tokio::spawn(std::future::pending::<()>()).abort_handle();
+        let entry = Open {
+            feed: feed.clone(),
+            viewers: 0,
+            lingers: 0,
+            task,
+        };
+        cameras
+            .0
+            .open
+            .lock()
+            .unwrap()
+            .insert(url.to_string(), entry);
+        (cameras, feed)
+    }
+
+    fn is_open(cameras: &Cameras, url: &Url) -> bool {
+        cameras.0.open.lock().unwrap().contains_key(url.as_str())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_camera_stays_open_for_the_whole_linger_after_its_latest_viewer_leaves() {
+        let url = Url::parse("rtsp://camera/stream").unwrap();
+        let (cameras, _feed) = open_camera(Duration::from_secs(10), &url);
+        drop(cameras.watch(&url));
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        drop(cameras.watch(&url));
+        // The first leave's linger ends here; the second one's does not.
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        assert!(is_open(&cameras, &url));
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(!is_open(&cameras, &url));
     }
 }

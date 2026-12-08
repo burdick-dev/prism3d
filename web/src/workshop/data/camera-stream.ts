@@ -47,11 +47,22 @@ export function playStream(printerId: string, video: HTMLVideoElement, onState: 
 
   function append() {
     if (!buffer || buffer.updating || queue.length === 0) return;
+    const piece = queue.shift() as ArrayBuffer;
     try {
-      buffer.appendBuffer(queue.shift() as ArrayBuffer);
-    } catch {
-      fail("unplayable");
+      buffer.appendBuffer(piece);
+    } catch (error) {
+      // A full buffer makes room by dropping what was played, then takes the piece again.
+      if ((error as DOMException).name !== "QuotaExceededError" || !makeRoom()) return fail("unplayable");
+      queue.unshift(piece);
     }
+  }
+
+  /** Drops video already played, keeping a second; says whether there was any to drop. */
+  function makeRoom() {
+    const ranges = video.buffered;
+    if (!buffer || ranges.length === 0 || video.currentTime - ranges.start(0) <= 1) return false;
+    buffer.remove(ranges.start(0), video.currentTime - 1);
+    return true;
   }
 
   /** Jumps ahead when the video lags, and drops what was played long ago. */

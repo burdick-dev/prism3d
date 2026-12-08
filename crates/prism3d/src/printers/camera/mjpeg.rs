@@ -38,13 +38,16 @@ pub(super) async fn read(http: &reqwest::Client, url: &Url, feed: &Feed) -> Fail
     }
     let mut body = response.bytes_stream();
     let mut buffer = BytesMut::new();
+    // Reset only by a whole frame, so a camera that sends bytes but no frames still fails.
+    let mut deadline = tokio::time::Instant::now() + WAIT;
     loop {
-        let chunk = match tokio::time::timeout(WAIT, body.next()).await {
+        let chunk = match tokio::time::timeout_at(deadline, body.next()).await {
             Ok(Some(Ok(chunk))) => chunk,
             _ => return Failure::Unreachable,
         };
         buffer.extend_from_slice(&chunk);
         while let Some(frame) = take_frame(&mut buffer) {
+            deadline = tokio::time::Instant::now() + WAIT;
             feed.send(
                 Piece::Frame {
                     bytes: frame,
@@ -63,12 +66,20 @@ fn find(data: &[u8], marker: [u8; 2]) -> Option<usize> {
     data.windows(2).position(|pair| pair == marker)
 }
 
-/// The first whole JPEG in `buffer`, taken out with everything before it.
+/// The first whole JPEG in `buffer`, taken out with everything before it. A frame cut short, whose
+/// next start marker comes before its end marker, is dropped.
 fn take_frame(buffer: &mut BytesMut) -> Option<Bytes> {
-    let start = find(buffer, [0xFF, 0xD8])?;
-    let end = start + 2 + find(&buffer[start + 2..], [0xFF, 0xD9])? + 2;
-    buffer.advance(start);
-    Some(buffer.split_to(end - start).freeze())
+    loop {
+        let start = find(buffer, [0xFF, 0xD8])?;
+        buffer.advance(start);
+        let end = find(&buffer[2..], [0xFF, 0xD9]).map(|at| at + 4);
+        let next = find(&buffer[2..], [0xFF, 0xD8]).map(|at| at + 2);
+        match (end, next) {
+            (Some(end), Some(next)) if next < end => buffer.advance(next),
+            (Some(end), _) => return Some(buffer.split_to(end).freeze()),
+            (None, _) => return None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -90,5 +101,43 @@ mod tests {
             take_frame(&mut buffer).as_deref(),
             Some(&b"\xFF\xD8two\xFF\xD9"[..])
         );
+    }
+
+    #[test]
+    fn a_frame_cut_short_is_dropped_and_the_next_whole_one_kept() {
+        let mut buffer = BytesMut::from(&b"\xFF\xD8cut--frame\r\n\r\n\xFF\xD8whole\xFF\xD9"[..]);
+        assert_eq!(
+            take_frame(&mut buffer).as_deref(),
+            Some(&b"\xFF\xD8whole\xFF\xD9"[..])
+        );
+        assert!(buffer.is_empty());
+    }
+
+    /// A camera that answers as MJPEG but sends only part headers, a chunk a second.
+    async fn frameless_camera() -> Url {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let stream = || async {
+            let chunks = futures::stream::repeat(()).then(|()| async {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                Ok::<_, std::convert::Infallible>(&b"--frame\r\n\r\n"[..])
+            });
+            axum::response::Response::builder()
+                .header("content-type", "multipart/x-mixed-replace; boundary=frame")
+                .body(axum::body::Body::from_stream(chunks))
+                .unwrap()
+        };
+        let router = axum::Router::new().route("/", axum::routing::get(stream));
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        Url::parse(&format!("http://{address}/")).unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_camera_that_sends_bytes_but_never_a_frame_counts_as_unreachable() {
+        let url = frameless_camera().await;
+        let (sender, _) = tokio::sync::broadcast::channel(4);
+        let feed = Feed::new(sender);
+        let failure = read(&reqwest::Client::new(), &url, &feed).await;
+        assert_eq!(failure, Failure::Unreachable);
     }
 }

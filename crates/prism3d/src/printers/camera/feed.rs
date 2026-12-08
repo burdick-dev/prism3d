@@ -15,6 +15,7 @@ use url::Url;
 
 use super::Kind;
 use super::WAIT;
+use super::failure::Failure;
 use super::kind;
 use super::mjpeg;
 use super::rtsp;
@@ -32,21 +33,6 @@ pub enum Piece {
     Frame { bytes: Bytes, key: bool },
     /// The camera could not be watched. Nothing follows.
     Failed(Failure),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Failure {
-    Unreachable,
-    Unsupported,
-}
-
-impl Failure {
-    pub fn code(self) -> &'static str {
-        match self {
-            Failure::Unreachable => "unreachable",
-            Failure::Unsupported => "unsupported",
-        }
-    }
 }
 
 /// What a feed keeps of a piece for viewers yet to come.
@@ -141,6 +127,8 @@ struct Inner {
     linger: Duration,
     /// Without an overall timeout, which would cut an MJPEG stream short.
     http: reqwest::Client,
+    /// Why each camera last failed, until it is opened again, for an image that cannot say.
+    failures: Mutex<HashMap<String, Failure>>,
 }
 
 struct Open {
@@ -163,6 +151,7 @@ impl Cameras {
             open: Mutex::new(HashMap::new()),
             linger,
             http,
+            failures: Mutex::new(HashMap::new()),
         }))
     }
 
@@ -194,7 +183,18 @@ impl Cameras {
         }
     }
 
+    /// Why the camera at `url` last failed, unless it has been opened since.
+    pub fn failure(&self, url: &Url) -> Option<Failure> {
+        let failures = self.0.failures.lock().expect("camera failures");
+        failures.get(url.as_str()).copied()
+    }
+
     fn open(&self, key: String, url: Url) -> Open {
+        self.0
+            .failures
+            .lock()
+            .expect("camera failures")
+            .remove(&key);
         let (sender, _) = broadcast::channel(BEHIND);
         let feed = Arc::new(Feed::new(sender));
         let cameras = self.clone();
@@ -205,6 +205,11 @@ impl Cameras {
                 Kind::Mjpeg => mjpeg::read(&cameras.0.http, &url, &reading).await,
                 Kind::Unsupported => Failure::Unsupported,
             };
+            let failures = &cameras.0.failures;
+            failures
+                .lock()
+                .expect("camera failures")
+                .insert(key.clone(), failure);
             reading.send(Piece::Failed(failure), Keep::After(0));
             cameras.close(&key, &reading, |_| true);
         });

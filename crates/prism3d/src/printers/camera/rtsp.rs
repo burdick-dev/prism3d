@@ -5,6 +5,7 @@ use std::future::Future;
 
 use futures::StreamExt;
 use retina::client::Credentials;
+use retina::client::Demuxed;
 use retina::client::PlayOptions;
 use retina::client::Session;
 use retina::client::SessionOptions;
@@ -16,7 +17,8 @@ use url::Url;
 
 use super::WAIT;
 use super::credentials;
-use super::feed::Failure;
+use super::failure::Failure;
+use super::failure::Problem;
 use super::feed::Feed;
 use super::feed::Keep;
 use super::feed::Piece;
@@ -32,14 +34,25 @@ const PRELUDE: usize = 2;
 pub(super) async fn read(url: &Url, feed: &Feed) -> Failure {
     match stream(url, feed).await {
         Ok(()) => Failure::Unreachable,
-        Err(failure) => failure,
+        Err(problem) => problem.logged(url),
     }
 }
 
-async fn waited<T, E>(step: impl Future<Output = Result<T, E>>) -> Result<T, Failure> {
+/// `step`, named `what` for the log, which must answer within `WAIT`.
+async fn waited<T, E: std::fmt::Display>(
+    what: &str,
+    step: impl Future<Output = Result<T, E>>,
+) -> Result<T, Problem> {
     match tokio::time::timeout(WAIT, step).await {
         Ok(Ok(value)) => Ok(value),
-        _ => Err(Failure::Unreachable),
+        Ok(Err(error)) => Err(Problem::new(
+            Failure::Unreachable,
+            format!("{what}: {error}"),
+        )),
+        Err(_) => Err(Problem::new(
+            Failure::Unreachable,
+            format!("{what}: no answer in {WAIT:?}"),
+        )),
     }
 }
 
@@ -57,14 +70,14 @@ fn announce(
     parameters: Option<ParametersRef<'_>>,
     timescale: u32,
     feed: &Feed,
-) -> Result<(), Failure> {
+) -> Result<(), Problem> {
     let Some(ParametersRef::Video(video)) = parameters else {
-        return Err(Failure::Unsupported);
+        return Err(Problem::new(Failure::Unsupported, "no video parameters"));
     };
     let entry = video
         .mp4_sample_entry()
         .build()
-        .map_err(|_| Failure::Unsupported)?;
+        .map_err(|error| Problem::new(Failure::Unsupported, error))?;
     let (width, height) = video.pixel_dimensions();
     let codec = serde_json::json!({
         "codec": video.rfc6381_codec(), "width": width, "height": height
@@ -75,35 +88,55 @@ fn announce(
     Ok(())
 }
 
-async fn stream(url: &Url, feed: &Feed) -> Result<(), Failure> {
+/// The camera's first H.264 video, playing: its frames, the stream's index, and its clock rate.
+async fn play(url: &Url) -> Result<(Demuxed, usize, u32), Problem> {
     let (bare, user) = credentials(url);
     let creds = user.map(|(username, password)| Credentials { username, password });
     let options = SessionOptions::default()
         .creds(creds)
         .user_agent("Prism3D".to_string());
-    let mut session = waited(Session::describe(bare, options)).await?;
+    let mut session = waited("DESCRIBE", Session::describe(bare, options)).await?;
     let index = session
         .streams()
         .iter()
         .position(|stream| stream.media() == "video" && stream.encoding_name() == "h264")
-        .ok_or(Failure::Unsupported)?;
+        .ok_or_else(|| {
+            let offered: Vec<_> = session
+                .streams()
+                .iter()
+                .map(|stream| format!("{}/{}", stream.media(), stream.encoding_name()))
+                .collect();
+            Problem::new(
+                Failure::Unsupported,
+                format!("no H.264 video; offers {offered:?}"),
+            )
+        })?;
     let timescale = session.streams()[index].clock_rate_hz();
     let setup = SetupOptions::default().frame_format(FrameFormat::MP4);
-    waited(session.setup(index, setup)).await?;
-    let playing = waited(session.play(PlayOptions::default())).await?;
-    let mut frames = playing.demuxed().map_err(|_| Failure::Unsupported)?;
+    waited("SETUP", session.setup(index, setup)).await?;
+    let playing = waited("PLAY", session.play(PlayOptions::default())).await?;
+    let frames = playing
+        .demuxed()
+        .map_err(|error| Problem::new(Failure::Unsupported, error))?;
 
+    Ok((frames, index, timescale))
+}
+
+async fn stream(url: &Url, feed: &Feed) -> Result<(), Problem> {
+    let (mut frames, index, timescale) = play(url).await?;
     let mut announced = false;
     let mut pending: Option<Pending> = None;
     let mut sequence = 0u32;
     let mut kept = 0usize;
     loop {
-        let item = waited(async { frames.next().await.ok_or(()) }).await?;
-        let Ok(CodecItem::VideoFrame(frame)) = item else {
-            if item.is_err() {
-                return Err(Failure::Unreachable);
-            }
-            continue;
+        let item = waited("the next frame", async {
+            frames.next().await.ok_or("the stream ended")
+        })
+        .await?;
+        let frame = match item {
+            Ok(CodecItem::VideoFrame(frame)) => frame,
+            Ok(_) => continue,
+            Err(error) => return Err(Problem::new(Failure::Unreachable, error)),
         };
         let timestamp = frame.timestamp();
         let key = frame.is_random_access_point();
@@ -111,7 +144,10 @@ async fn stream(url: &Url, feed: &Feed) -> Result<(), Failure> {
             // A frame shown before the one decoded ahead of it is a B-frame. The fragments carry
             // no composition offsets, so such a stream would play out of order.
             if timestamp.timestamp() < last.timestamp {
-                return Err(Failure::Unsupported);
+                return Err(Problem::new(
+                    Failure::Unsupported,
+                    "B-frames (reordered timestamps)",
+                ));
             }
             let duration = u32::try_from(timestamp.timestamp() - last.timestamp)
                 .unwrap_or(1)

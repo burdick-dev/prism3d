@@ -1,0 +1,47 @@
+/* The floating viewer (Figma frame 27): one printer's camera, over the printers page. Its corner
+   resizes it, and the feed keeps its shape as it does. */
+
+.floating-camera {
+  position: fixed;
+  right: 2rem;
+  bottom: 2rem;
+  z-index: 20;
+  width: min(45rem, calc(100vw - 2rem));
+  min-width: 18rem;
+  max-width: calc(100vw - 1rem);
+  overflow: hidden;
+  resize: horizontal;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--surface);
+  box-shadow: 0 1rem 2.5rem rgb(28 25 22 / 22%);
+}
+
+.floating-camera header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.6rem 0.5rem 1rem;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.floating-camera header:active {
+  cursor: grabbing;
+}
+
+.floating-camera h2 {
+  flex: 1;
+  font-size: 0.95rem;
+}
+
+.floating-camera .grip {
+  width: 0.6rem;
+  height: 1rem;
+  background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.4px) 0 0 / 0.3rem 0.33rem;
+}
+
+.floating-camera .camera-footer {
+  padding: 0.5rem 1rem;
+}

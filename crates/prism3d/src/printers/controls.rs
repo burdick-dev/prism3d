@@ -183,6 +183,7 @@ pub(super) async fn send(
             Err(ApiError::Conflict("unsupported"))
         }
         Err(SendError::Control(ControlError::Busy)) => Err(ApiError::Conflict("printing")),
+        Err(SendError::Control(ControlError::Motion(refusal))) => Err(motion_refusal(refusal)),
         Err(SendError::Control(ControlError::Unreachable)) => {
             Err(ApiError::Unavailable("unreachable"))
         }

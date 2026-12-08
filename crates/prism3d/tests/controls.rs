@@ -528,3 +528,27 @@ async fn nothing_moves_or_homes_while_printing() {
     assert_eq!(refusal(control(&app, id, "home").await).await, printing);
     assert!(printer.sent().is_empty());
 }
+
+/// Klipper stops a script at its first error, so after a refused move the saved G-code state is
+/// put back on its own and the printer is not left moving relative to where it stopped.
+#[tokio::test]
+async fn a_move_klipper_refuses_still_restores_the_printers_gcode_state() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.idle.store(true, Ordering::Relaxed);
+    printer.homed.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    listed_when(&app, |printer| {
+        printer["details"]["motion"]["homed"] == "xyz"
+    })
+    .await;
+    printer.refuses.store(true, Ordering::Relaxed);
+    assert_eq!(
+        refusal(jog(&app, id, "x", 10.0).await).await,
+        (409, r#"{"error":"refused"}"#.to_string())
+    );
+    let sent = printer.sent();
+    assert_eq!(sent.len(), 2);
+    assert!(sent[0].contains("G1 X10 F6000"));
+    assert_eq!(sent[1], "RESTORE_GCODE_STATE NAME=prism3d_jog");
+}

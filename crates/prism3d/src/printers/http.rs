@@ -311,6 +311,12 @@ impl PrinterView {
             slots.iter_mut().for_each(|slot| filaments.describe(slot));
             slots
         });
+        let camera = camera::shown_for(
+            printer.camera_url.as_deref(),
+            printer.model.as_deref(),
+            &printer.address,
+            printer.has_token,
+        );
         Self {
             id: printer.id,
             name: printer.name,
@@ -332,7 +338,7 @@ impl PrinterView {
             serial: printer.serial,
             details,
             settable,
-            camera: printer.camera_url.as_deref().and_then(camera::view),
+            camera,
         }
     }
 }

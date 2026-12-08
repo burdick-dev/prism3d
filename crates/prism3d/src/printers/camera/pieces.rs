@@ -1,0 +1,107 @@
+//! What a camera sends, and what its feed keeps of it: the head a new viewer starts from, and the
+//! pieces its viewers have yet to read, each within a byte budget.
+
+use std::sync::Arc;
+use std::sync::Mutex;
+
+use bytes::Bytes;
+
+use super::failure::Failure;
+use super::queue::Queue;
+use super::queue::Reader;
+use super::queue::size;
+
+/// The bytes a feed keeps for viewers that have not read them yet. A viewer that falls further
+/// behind skips to the newest key frame. A JPEG frame can be up to 8 MiB, and the newest is always
+/// kept, so this holds a few such frames, or several seconds of H.264.
+const BUDGET: usize = 32 * 1024 * 1024;
+
+#[derive(Clone, Debug)]
+pub enum Piece {
+    /// The stream's codec and frame size, as JSON for the browser.
+    Codec(Arc<str>),
+    /// The fragmented MP4 init segment.
+    Init(Bytes),
+    /// A frame: an MP4 fragment, or a JPEG. A viewer can start at a key frame.
+    Frame { bytes: Bytes, key: bool },
+    /// The camera could not be watched. Nothing follows.
+    Failed(Failure),
+}
+
+/// What a feed keeps of a piece for viewers yet to come.
+pub enum Keep {
+    /// The first `n` pieces kept so far, then this one.
+    After(usize),
+    /// Everything kept so far, then this one.
+    Appended,
+    /// Only the first `n` pieces kept so far: viewers yet to come wait for the next key frame.
+    First(usize),
+}
+
+/// A camera's pieces, each read by every viewer, and the head a new viewer starts from. The head
+/// and the pieces not yet read are each kept within `BUDGET`.
+pub struct Feed {
+    queue: Arc<Queue>,
+    head: Mutex<Vec<Piece>>,
+}
+
+impl Feed {
+    pub fn new() -> Self {
+        Self {
+            queue: Queue::new(BUDGET),
+            head: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn send(&self, piece: Piece, keep: Keep) {
+        let mut head = self.head.lock().expect("camera feed");
+        match keep {
+            Keep::After(n) => {
+                head.truncate(n);
+                head.push(piece.clone());
+            }
+            Keep::Appended => head.push(piece.clone()),
+            Keep::First(n) => head.truncate(n),
+        }
+        if head.iter().map(size).sum::<usize>() > BUDGET {
+            // Viewers yet to come wait for the next key frame instead.
+            head.retain(|piece| !matches!(piece, Piece::Frame { .. }));
+        }
+        self.queue.push(piece);
+    }
+
+    /// Whether the camera has sent a frame that a new viewer would start from.
+    pub fn showing(&self) -> bool {
+        let head = self.head.lock().expect("camera feed");
+        head.iter()
+            .any(|piece| matches!(piece, Piece::Frame { .. }))
+    }
+
+    /// What a viewer starts from and the pieces after it, taken together so none is missed.
+    pub fn subscribe(&self) -> (Vec<Piece>, Reader) {
+        let head = self.head.lock().expect("camera feed");
+        (head.clone(), self.queue.reader())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn what_a_new_viewer_starts_from_stays_within_the_budget() {
+        let feed = Feed::new();
+        feed.send(Piece::Init(Bytes::from_static(b"init")), Keep::After(0));
+        let frame = |key| Piece::Frame {
+            bytes: Bytes::from(vec![0; 9 * 1024 * 1024]),
+            key,
+        };
+        feed.send(frame(true), Keep::After(1));
+        for _ in 0..3 {
+            feed.send(frame(false), Keep::Appended);
+        }
+        let (head, _) = feed.subscribe();
+        assert_eq!(head.len(), 1);
+        assert!(matches!(head[0], Piece::Init(_)));
+    }
+}

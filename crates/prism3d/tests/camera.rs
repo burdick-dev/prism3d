@@ -92,6 +92,11 @@ async fn camera_sending(order: Order) -> (String, Camera) {
 
 /// A fake RTSP camera behind TLS with a self-signed certificate, as a Bambu printer serves it.
 async fn camera_over_tls() -> (String, Camera) {
+    camera_serving(Order::Shown, Some(self_signed())).await
+}
+
+/// TLS with a self-signed certificate, as a Bambu printer serves its cameras.
+fn self_signed() -> tokio_rustls::TlsAcceptor {
     let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
     let key =
         rustls::pki_types::PrivateKeyDer::Pkcs8(certificate.signing_key.serialize_der().into());
@@ -103,11 +108,7 @@ async fn camera_over_tls() -> (String, Camera) {
         .with_no_client_auth()
         .with_single_cert(vec![certificate.cert.der().clone()], key)
         .unwrap();
-    camera_serving(
-        Order::Shown,
-        Some(tokio_rustls::TlsAcceptor::from(Arc::new(config))),
-    )
-    .await
+    tokio_rustls::TlsAcceptor::from(Arc::new(config))
 }
 
 async fn camera_serving(order: Order, tls: Option<tokio_rustls::TlsAcceptor>) -> (String, Camera) {
@@ -831,9 +832,99 @@ async fn a_bambu_camera_that_turns_prism3d_away_asks_for_liveview() {
     assert_eq!(refusal, r#"{"error":"liveview"}"#);
 }
 
+/// A fake A1 or P1 camera, as `host:port`: TLS, an 80-byte sign-in that must carry `bblp` and
+/// `access_code`, then a JPEG frame every 50 ms, each after a 16-byte header giving its length.
+async fn chamber_camera(access_code: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let tls = self_signed();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(chamber_connection(tls.clone(), stream, access_code));
+        }
+    });
+    address
+}
+
+async fn chamber_connection(tls: tokio_rustls::TlsAcceptor, stream: TcpStream, access_code: &str) {
+    let Ok(mut stream) = tls.accept(stream).await else {
+        return;
+    };
+    let mut sign_in = [0; 80];
+    if stream.read_exact(&mut sign_in).await.is_err() {
+        return;
+    }
+    let mut expected = [0; 80];
+    expected[0] = 0x40;
+    expected[5] = 0x30;
+    expected[16..20].copy_from_slice(b"bblp");
+    expected[48..48 + access_code.len()].copy_from_slice(access_code.as_bytes());
+    if sign_in != expected {
+        return;
+    }
+    for index in 0u32.. {
+        let jpeg = [
+            b"\xFF\xD8chamber ".as_slice(),
+            (index % 2).to_string().as_bytes(),
+            b"\xFF\xD9",
+        ]
+        .concat();
+        let mut frame = u32::try_from(jpeg.len()).unwrap().to_le_bytes().to_vec();
+        frame.extend_from_slice(&[0; 12]);
+        frame.extend_from_slice(&jpeg);
+        if stream.write_all(&frame).await.is_err() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test]
-async fn a_bambu_printer_whose_camera_is_not_rtsps_shows_none_yet() {
+async fn an_a1_is_watched_through_its_cameras_jpeg_frames_as_mjpeg() {
     let db = common::database().await;
-    let (app, _) = bambu_printer(&db, "bambu-a1", 9).await;
-    assert_eq!(listed(&app).await["camera"], Value::Null);
+    let camera = chamber_camera(ACCESS_CODE).await;
+    let port = camera.rsplit_once(':').unwrap().1.parse().unwrap();
+    let (app, id) = bambu_printer(&db, "bambu-a1", port).await;
+    assert_eq!(
+        listed(&app).await["camera"],
+        json!({"kind": "mjpeg", "shown": "bambu-chamber://127.0.0.1:6000/"})
+    );
+    let response = reqwest::get(format!("{}/api/printers/{id}/camera/mjpeg", app.url))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let mut body = response.bytes_stream();
+    let mut seen = Vec::new();
+    within(Duration::from_secs(10), async {
+        while !seen
+            .windows(11)
+            .any(|window| window == b"chamber 1\xFF\xD9")
+        {
+            seen.extend_from_slice(&body.next().await.unwrap().unwrap());
+        }
+    })
+    .await;
+    assert!(seen.starts_with(b"--prism3d\r\nContent-Type: image/jpeg\r\n"));
+}
+
+#[tokio::test]
+async fn a_p1_camera_that_turns_prism3d_away_asks_for_liveview() {
+    let db = common::database().await;
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = unused.local_addr().unwrap().port();
+    drop(unused);
+    let (app, id) = bambu_printer(&db, "bambu-p1s", port).await;
+    assert_eq!(image(&app, id).await, (502, json!({"error": "liveview"})));
+}
+
+#[tokio::test]
+async fn an_a1_camera_that_refuses_the_access_code_could_not_be_reached() {
+    let db = common::database().await;
+    let camera = chamber_camera("87654321").await;
+    let port = camera.rsplit_once(':').unwrap().1.parse().unwrap();
+    let (app, id) = bambu_printer(&db, "bambu-a1-mini", port).await;
+    assert_eq!(
+        image(&app, id).await,
+        (502, json!({"error": "unreachable"}))
+    );
 }

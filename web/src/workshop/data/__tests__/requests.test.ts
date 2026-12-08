@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { fakeApi } from "../../../__tests__/fake-api";
-import { controlOutcome, formJson, notices, removedOutcome, savedOutcome, send, temperatureOutcome } from "../requests";
+import {
+  airDuctOutcome,
+  controlOutcome,
+  fanOutcome,
+  formJson,
+  notices,
+  removedOutcome,
+  savedOutcome,
+  send,
+  temperatureOutcome,
+} from "../requests";
 
 describe("what a refused write means", () => {
   test("a refused save says why and keeps the form open", () => {
@@ -79,5 +89,20 @@ describe("a temperature refusal", () => {
     expect(temperatureOutcome(503, "unreachable", "U1")).toEqual({ ok: false, notice: notices.noAnswer("U1") });
     expect(temperatureOutcome(422, "heater", "U1")).toEqual({ ok: false, notice: notices.noHeater("U1") });
     expect(temperatureOutcome(409, "unsupported", "U1")).toEqual({ ok: false, notice: notices.noHeater("U1") });
+  });
+
+  test("a refused fan speed says why", () => {
+    expect(fanOutcome(204, undefined, "H2C")).toEqual({ ok: true });
+    expect(fanOutcome(422, "out_of_range", "H2C")).toEqual({ ok: false, notice: notices.fanOutOfRange });
+    expect(fanOutcome(422, "fan", "H2C")).toEqual({ ok: false, notice: notices.noFan("H2C") });
+    expect(fanOutcome(409, "unsupported", "H2C")).toEqual({ ok: false, notice: notices.noFan("H2C") });
+    expect(fanOutcome(503, "unreachable", "H2C")).toEqual({ ok: false, notice: notices.noAnswer("H2C") });
+  });
+
+  test("a refused air duct mode says why", () => {
+    expect(airDuctOutcome(204, undefined, "H2C")).toEqual({ ok: true });
+    expect(airDuctOutcome(409, "printing", "H2C")).toEqual({ ok: false, notice: notices.airDuctIdleOnly });
+    expect(airDuctOutcome(422, "air_duct", "H2C")).toEqual({ ok: false, notice: notices.noAirDuct("H2C") });
+    expect(airDuctOutcome(409, "refused", "H2C")).toEqual({ ok: false, notice: notices.controlRefused("H2C") });
   });
 });

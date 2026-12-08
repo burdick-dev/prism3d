@@ -3,17 +3,21 @@
 
 use serde_json::Value;
 
+use super::control::settable_name;
 use crate::printers::status::Details;
 use crate::printers::status::Fan;
 
 pub(super) const GENERIC_FAN: &str = "fan_generic ";
 
 /// The part fan as "Part", then each generic fan by its configured name, at 0 to 100 percent.
+/// Each is set by its Klipper object name, unless that name could carry more G-code; see
+/// `control::set_fan`.
 fn fans(status: &Value) -> Vec<Fan> {
     let speed = |value: &Value| value.get("speed").and_then(Value::as_f64);
     let part = status.get("fan").and_then(speed).map(|speed| Fan {
         label: "Part".to_string(),
         percent: (speed * 100.0).round(),
+        id: Some("fan".to_string()),
     });
     let mut generic: Vec<Fan> = status
         .as_object()
@@ -24,6 +28,7 @@ fn fans(status: &Value) -> Vec<Fan> {
             Some(Fan {
                 label: fan_label(label),
                 percent: (speed(value)? * 100.0).round(),
+                id: settable_name(name).map(|_| name.clone()),
             })
         })
         .collect();
@@ -91,5 +96,27 @@ mod tests {
         let unsliced =
             serde_json::json!({"print_stats": {"info": {"current_layer": null, "total_layer": 0}}});
         assert_eq!(parse_readings(&unsliced).details, Details::default());
+    }
+
+    #[test]
+    fn a_fan_whose_name_could_carry_more_gcode_is_shown_but_not_offered_for_setting() {
+        let status = serde_json::json!({
+            "fan_generic exhaust.fan": {"speed": 0.5},
+            "fan_generic odd;name": {"speed": 0.0}
+        });
+        let ids: Vec<_> = fans(&status)
+            .into_iter()
+            .map(|fan| (fan.label, fan.id))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                (
+                    "Exhaust.fan".to_string(),
+                    Some("fan_generic exhaust.fan".to_string())
+                ),
+                ("Odd;name".to_string(), None)
+            ]
+        );
     }
 }

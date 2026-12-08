@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useState } from "react";
 import { describes, tileStatus } from "../data/nozzle";
 import { presets } from "../data/presets";
-import { enclosureReadings, type Printer, type Reading, reach, toolheadReadings } from "../data/printers";
+import { enclosureReadings, idle as isIdle, type Printer, type Reading, toolheadReadings } from "../data/printers";
 import { notices, type Outcome } from "../data/requests";
 import { NozzleFacts, NozzleWithDetails } from "./nozzle-details";
 import { CardSection } from "./section";
@@ -20,9 +20,7 @@ export function Temperatures({ printer, onSetTemperature }: { printer: Printer; 
   const toolheads = toolheadReadings(printer);
   const enclosure = enclosureReadings(printer);
   if (toolheads.length === 0 && enclosure.length === 0) return null;
-  const state = reach(printer);
-  // An unknown job state is not idle: the service would refuse.
-  const idle = printer.job_state != null && state !== "printing" && state !== "paused";
+  const idle = isIdle(printer);
   const open = [...toolheads, ...enclosure].find((reading) => reading.heater === setting);
   const settable = (reading: Reading) =>
     !!onSetTemperature && !!reading.heater && (printer.settable ?? []).includes(reading.heater);

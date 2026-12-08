@@ -1,8 +1,9 @@
-//! Sends the simple controls: pause, resume, and stop through Moonraker's print API, and the
-//! chamber light through Klipper's `SET_LED`.
+//! Sends the controls: pause, resume, and stop through Moonraker's print API, and the chamber
+//! light, heaters, and fans through Klipper's G-code.
 
 use serde_json::Value;
 
+use super::details::GENERIC_FAN;
 use super::readings::light_object;
 use super::request;
 use super::with_key;
@@ -24,6 +25,14 @@ pub async fn control(
         Control::SetTemperature { heater, target } => {
             ensure_idle(http, address, token).await?;
             let script = set_temperature(heater, target)?;
+            format!(
+                "{address}/printer/gcode/script?script={}",
+                urlencoding::encode(&script)
+            )
+        }
+        Control::SetAirDuct { .. } => return Err(ControlError::Unsupported),
+        Control::SetFan { ref fan, percent } => {
+            let script = set_fan(fan, percent)?;
             format!(
                 "{address}/printer/gcode/script?script={}",
                 urlencoding::encode(&script)
@@ -118,9 +127,66 @@ fn set_temperature(heater: Heater, target: u16) -> Result<String, ControlError> 
     ))
 }
 
+/// A `fan_generic`'s name, when it can go into `SET_FAN_SPEED` without carrying more G-code:
+/// letters, digits, `_`, `-`, and `.`.
+pub(super) fn settable_name(fan: &str) -> Option<&str> {
+    fan.strip_prefix(GENERIC_FAN).filter(|name| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    })
+}
+
+/// Klipper's command for a fan's speed: `M106` for the part fan (`fan`), and `SET_FAN_SPEED`
+/// for a `fan_generic`. A name that could carry more G-code is refused.
+fn set_fan(fan: &str, percent: u8) -> Result<String, ControlError> {
+    if fan == "fan" {
+        let value = (u16::from(percent) * 255 + 50) / 100;
+        return Ok(format!("M106 S{value}"));
+    }
+    let name = settable_name(fan).ok_or(ControlError::Unsupported)?;
+    let speed = f64::from(percent) / 100.0;
+    Ok(format!("SET_FAN_SPEED FAN={name} SPEED={speed}"))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::set_fan;
     use super::set_light;
+    use crate::printers::protocol::ControlError;
+
+    #[test]
+    fn the_part_fan_is_set_out_of_255_and_a_generic_fan_as_a_fraction() {
+        assert_eq!(set_fan("fan", 100), Ok("M106 S255".to_string()));
+        assert_eq!(set_fan("fan", 50), Ok("M106 S128".to_string()));
+        assert_eq!(set_fan("fan", 0), Ok("M106 S0".to_string()));
+        assert_eq!(
+            set_fan("fan_generic exhaust_fan", 75),
+            Ok("SET_FAN_SPEED FAN=exhaust_fan SPEED=0.75".to_string())
+        );
+        assert_eq!(
+            set_fan("fan_generic cavity", 0),
+            Ok("SET_FAN_SPEED FAN=cavity SPEED=0".to_string())
+        );
+        assert_eq!(
+            set_fan("fan_generic exhaust.fan", 100),
+            Ok("SET_FAN_SPEED FAN=exhaust.fan SPEED=1".to_string())
+        );
+    }
+
+    #[test]
+    fn a_fan_name_that_could_carry_more_gcode_is_refused() {
+        assert_eq!(
+            set_fan("fan_generic x\nM112", 50),
+            Err(ControlError::Unsupported)
+        );
+        assert_eq!(
+            set_fan("heater_fan hotend", 50),
+            Err(ControlError::Unsupported)
+        );
+        assert_eq!(set_fan("fan_generic ", 50), Err(ControlError::Unsupported));
+    }
 
     #[test]
     fn the_light_is_set_on_every_channel() {

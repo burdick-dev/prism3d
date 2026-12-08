@@ -7,7 +7,9 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::nozzle::current_extruder;
+use super::nozzle::extruder_count;
 use super::report;
+use crate::printers::motion::Refusal;
 use crate::printers::motion::STEPS;
 use crate::printers::protocol::Axis;
 use crate::printers::protocol::ControlError;
@@ -63,9 +65,16 @@ pub(super) fn jog(report: &Value, axis: Axis, distance: f64) -> Result<Value, Co
     if axis == Axis::E {
         if report::newer_protocol(report) {
             let device = report.pointer("/print/device").unwrap_or(&Value::Null);
+            // The extruder whose temperature `motion` checked; unknown on a printer with two that
+            // does not say which is active, where `motion` already refuses as cold.
+            let index = match current_extruder(device) {
+                Some(index) => index,
+                None if extruder_count(device) == 0 => 0,
+                None => return Err(ControlError::Motion(Refusal::Cold)),
+            };
             return Ok(json!({"print": {
                 "sequence_id": "0", "command": "set_extrusion_length",
-                "extruder_index": current_extruder(device).unwrap_or(0), "length": distance as i64
+                "extruder_index": index, "length": distance as i64
             }}));
         }
         return Ok(gcode(format!("M83 \nG0 E{distance:.1} F900\n")));
@@ -167,6 +176,16 @@ mod tests {
             jog(&json!({}), Axis::E, 10.0).unwrap()["print"]["param"],
             "M83 \nG0 E10.0 F900\n"
         );
+    }
+
+    #[test]
+    fn a_printer_with_two_extruders_that_does_not_say_which_is_active_is_not_sent_an_e_move() {
+        let unknown = json!({"print": {"cfg": "0", "fun": "0", "aux": "0", "stat": "0",
+            "device": {"extruder": {"info": [{"id": 0}, {"id": 1}]}}}});
+        assert!(matches!(
+            jog(&unknown, Axis::E, 10.0),
+            Err(ControlError::Motion(Refusal::Cold))
+        ));
     }
 
     #[test]

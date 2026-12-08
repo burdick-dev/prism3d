@@ -87,7 +87,9 @@
   color: var(--surface);
 }
 
-.jog-panel[aria-busy="true"] .jog-pad button {
+/* A move is on its way; the next press waits for it. */
+.jog-pad button[aria-disabled="true"] {
+  opacity: 0.45;
   cursor: progress;
 }
 

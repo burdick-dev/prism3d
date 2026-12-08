@@ -86,13 +86,13 @@ export function JogControl({ motion, onJog, onHome }: { motion: Motion; onJog: J
           ref={panel}
           role="dialog"
           aria-label="Move the toolhead"
-          aria-busy={sending}
           className={flipped ? "jog-panel below" : "jog-panel"}
           style={{ "--shift": `${shift}px`, "--room": room === undefined ? undefined : `${room}px` } as CSSProperties}
         >
           <h4>Move the toolhead</h4>
           <JogPad
             motion={motion}
+            busy={sending}
             step={step}
             onStep={setStep}
             onJog={(axis, distance) => void send(() => onJog(axis, distance))}
@@ -108,12 +108,15 @@ export function JogControl({ motion, onJog, onHome }: { motion: Motion; onJog: J
 /** The arrows around Home, Z and E beside them, the notes on what waits, and the step choice. */
 function JogPad({
   motion,
+  busy,
   step,
   onStep,
   onJog,
   onHome,
 }: {
   motion: Motion;
+  /** A move is on its way. The buttons say so but keep focus, so a keyboard user can press again. */
+  busy: boolean;
   step: number;
   onStep: (step: number) => void;
   onJog: (axis: Axis, distance: number) => void;
@@ -131,6 +134,7 @@ function JogPad({
             aria-label={arrow.name}
             style={{ gridArea: arrow.area }}
             disabled={!offered(arrow)}
+            aria-disabled={busy || undefined}
             onClick={() => onJog(arrow.axis, arrow.sign * step)}
           >
             <span aria-hidden="true">{arrow.glyph}</span>
@@ -141,6 +145,7 @@ function JogPad({
           aria-label="Home"
           className={homed ? "home" : "home first"}
           style={{ gridArea: "home" }}
+          aria-disabled={busy || undefined}
           onClick={onHome}
         >
           <span aria-hidden="true">⌂</span>

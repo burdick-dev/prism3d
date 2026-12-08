@@ -16,6 +16,7 @@ use retina::codec::ParametersRef;
 use url::Url;
 
 use super::WAIT;
+use super::bambu;
 use super::credentials;
 use super::failure::Failure;
 use super::failure::Problem;
@@ -23,6 +24,8 @@ use super::feed::Feed;
 use super::feed::Keep;
 use super::feed::Piece;
 use super::fmp4;
+use super::relay;
+use super::relay::Relay;
 
 /// The most frames kept after a key frame for viewers yet to come. A camera that sends key frames
 /// further apart than this makes a new viewer wait for the next one.
@@ -88,9 +91,35 @@ fn announce(
     Ok(())
 }
 
-/// The camera's first H.264 video, playing: its frames, the stream's index, and its clock rate.
-async fn play(url: &Url) -> Result<(Demuxed, usize, u32), Problem> {
-    let (bare, user) = credentials(url);
+/// The camera's first H.264 video, playing.
+struct Playing {
+    frames: Demuxed,
+    index: usize,
+    timescale: u32,
+    /// The relay to a camera over TLS, which must outlive the session.
+    _relay: Option<Relay>,
+}
+
+/// Where retina connects for the camera at `url`: the camera itself, or for a Bambu printer's
+/// camera, a relay that holds the TLS connection to it.
+async fn dialled(url: &Url) -> Result<(Url, Option<Relay>), Problem> {
+    if url.scheme() != bambu::SCHEME {
+        return Ok((url.clone(), None));
+    }
+    let host = url.host_str().unwrap_or_default();
+    let port = url.port().unwrap_or(bambu::PORT);
+    let tls = crate::printers::bambu::tls::config();
+    let relay = relay::open(host, port, tls, Failure::Liveview).await?;
+    let mut local = Url::parse(&format!("rtsp://{}{}", relay.address, url.path()))
+        .map_err(|error| Problem::new(Failure::Unreachable, format!("relay: {error}")))?;
+    let _ = local.set_username(url.username());
+    let _ = local.set_password(url.password());
+    Ok((local, Some(relay)))
+}
+
+async fn play(url: &Url) -> Result<Playing, Problem> {
+    let (dialled, relay) = dialled(url).await?;
+    let (bare, user) = credentials(&dialled);
     let creds = user.map(|(username, password)| Credentials { username, password });
     let options = SessionOptions::default()
         .creds(creds)
@@ -119,11 +148,21 @@ async fn play(url: &Url) -> Result<(Demuxed, usize, u32), Problem> {
         .demuxed()
         .map_err(|error| Problem::new(Failure::Unsupported, error))?;
 
-    Ok((frames, index, timescale))
+    Ok(Playing {
+        frames,
+        index,
+        timescale,
+        _relay: relay,
+    })
 }
 
 async fn stream(url: &Url, feed: &Feed) -> Result<(), Problem> {
-    let (mut frames, index, timescale) = play(url).await?;
+    let Playing {
+        mut frames,
+        index,
+        timescale,
+        _relay,
+    } = play(url).await?;
     let mut announced = false;
     let mut pending: Option<Pending> = None;
     let mut sequence = 0u32;

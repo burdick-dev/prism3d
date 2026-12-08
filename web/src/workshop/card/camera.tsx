@@ -121,6 +121,7 @@ function CameraFeed({ printerId, camera, onRetry }: { printerId: string; camera:
     unsupported: notShown(camera),
     unplayable: "This browser can't play the camera's video.",
     page: "That address is a web page, not a camera stream. Edit the printer and enter the camera's stream address.",
+    liveview: "The printer turned the camera away. Turn on LAN Mode Liveview in the printer's network settings.",
   }[state];
   const failed = state !== "connecting" && state !== "live";
 
@@ -130,7 +131,7 @@ function CameraFeed({ printerId, camera, onRetry }: { printerId: string; camera:
       {message ? (
         <div className="camera-status" role={failed ? "alert" : "status"}>
           <p>{message}</p>
-          {state === "unreachable" || state === "unplayable" ? (
+          {state === "unreachable" || state === "unplayable" || state === "liveview" ? (
             <button type="button" onClick={onRetry}>
               Try again
             </button>

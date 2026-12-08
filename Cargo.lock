@@ -3162,6 +3162,7 @@ dependencies = [
  "sqlx",
  "testcontainers",
  "tokio",
+ "tokio-rustls 0.26.6",
  "tokio-tungstenite",
  "tower-http",
  "tracing",

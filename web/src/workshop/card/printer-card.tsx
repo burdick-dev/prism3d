@@ -12,7 +12,7 @@ import {
   secondsLeft,
 } from "../data/printers";
 import type { Outcome } from "../data/requests";
-import { CameraButton } from "./camera";
+import { CardCameraButton, CardCameraFeed } from "./card-camera";
 import { CardControls } from "./controls";
 import { CardFacts } from "./facts";
 import { CardFans } from "./fans";
@@ -62,12 +62,11 @@ export function PrinterCard({ printer, actions }: { printer: Printer; actions?: 
           </p>
         </div>
         <div className="card-tools">
-          {online && printer.camera ? (
-            <CameraButton printerId={printer.id} name={printer.name} camera={printer.camera} />
-          ) : null}
+          {online ? <CardCameraButton printer={printer} /> : null}
           {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
         </div>
       </header>
+      {online ? <CardCameraFeed printer={printer} onControl={actions?.onControl} /> : null}
       {online ? <CardFacts details={details} /> : null}
       <CardSection title="Job">
         <p className={`state ${state}`}>{reachLabel(state)}</p>

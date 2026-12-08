@@ -53,12 +53,15 @@ export function Workshop({
         </label>
       </div>
       <PrinterList printers={printers} shown={shown} onAdd={onAdd} actionsFor={actionsFor} />
-      <Floating printers={shown} actionsFor={actionsFor} />
+      <Floating printers={printers ?? []} actionsFor={actionsFor} />
     </>
   );
 }
 
-/** The floating viewer, while a printer it holds is listed, reachable, and has a camera. */
+/**
+ * The floating viewer, while the printer it holds is reachable and has a camera. It stays when a
+ * search or filter hides that printer's card, so the feed can still be closed.
+ */
 function Floating({ printers, actionsFor }: { printers: Printer[]; actionsFor: (printer: Printer) => CardActions }) {
   const views = useCameraViewsHere();
   const printer = printers.find((each) => each.id === views?.floating);

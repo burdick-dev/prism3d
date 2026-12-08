@@ -69,7 +69,22 @@ describe("the light while a feed shows", () => {
     await watch(user);
     await waitFor(() => expect(controls()).toHaveLength(1));
     window.dispatchEvent(new Event("pagehide"));
-    expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]);
+    await waitFor(() => expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]));
+  });
+
+  test("closing the page while the light on is unanswered sends the light off after it", async () => {
+    const { api, user, controls } = workshop({ light_on: false });
+    let answer: () => void = () => {};
+    api.route(
+      "POST /api/printers/1/controls",
+      () => new Promise((resolve) => (answer = () => resolve({ status: 204 }))),
+    );
+    await watch(user);
+    window.dispatchEvent(new Event("pagehide"));
+    await Promise.resolve();
+    expect(controls()).toEqual([{ control: "light_on" }]);
+    answer();
+    await waitFor(() => expect(controls()).toEqual([{ control: "light_on" }, { control: "light_off" }]));
   });
 
   test("a quick open and close sends the light off only after the light on is answered", async () => {
@@ -118,6 +133,19 @@ describe("the floating viewer", () => {
     await user.click(second);
     expect(screen.getByRole("region", { name: "U2 camera" }).className).toBe("floating-camera");
     expect(screen.getByRole("region", { name: "U1 camera" }).className).toBe("card-camera");
+  });
+
+  test("stays, with its way back, when a search hides its printer's card", async () => {
+    const { user, controls } = workshop({ light_on: false });
+    await watch(user);
+    await user.click(screen.getByRole("button", { name: "Float the camera" }));
+    await user.type(screen.getByRole("textbox", { name: "Find a printer" }), "nothing");
+    expect(screen.getByRole("heading", { name: "No matching printers" })).toBeTruthy();
+    const floating = screen.getByRole("region", { name: "U1 camera" });
+    await user.click(within(floating).getByRole("button", { name: "Light" }));
+    expect(controls().at(-1)).toEqual({ control: "light_off" });
+    await user.click(within(floating).getByRole("button", { name: "Back to the card" }));
+    expect(screen.queryByRole("region", { name: "U1 camera" })).toBeNull();
   });
 
   test("closes with the card's camera button, and the light goes off with it", async () => {

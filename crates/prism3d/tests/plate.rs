@@ -126,6 +126,17 @@ async fn a_job_seen_ending_is_timed_and_its_plate_waits_to_be_cleared_until_the_
         .await
         .unwrap();
     assert!(form.status().is_client_error(), "a form post is refused");
+    let keyless = reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/plate-cleared", app.url))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        keyless.status(),
+        reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+        "a body without ended_at is refused, not read as null"
+    );
     assert_eq!(
         listed_when(&app, |shown| shown["job_state"] == "cancelled").await["plate_cleared"],
         false

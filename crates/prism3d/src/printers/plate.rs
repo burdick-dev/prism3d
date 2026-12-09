@@ -19,6 +19,9 @@ use crate::error::internal;
 /// JSON only, as for every write: a cross-site form cannot send it without asking first.
 #[derive(Deserialize)]
 pub(super) struct Cleared {
+    /// Required, though it may be null: a body without it is refused rather than read as an end
+    /// Prism3D did not see, which would clear such a plate by mistake.
+    #[serde(deserialize_with = "Option::deserialize")]
     ended_at: Option<f64>,
 }
 

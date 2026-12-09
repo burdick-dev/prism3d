@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { printer } from "../../__tests__/fixtures";
+import { fakeApi } from "../../../__tests__/fake-api";
+import { history, printer } from "../../__tests__/fixtures";
 import { type NozzleInfo, noDetails } from "../../data/details";
 import type { Printer } from "../../data/printers";
 import { PrinterCard } from "../printer-card";
@@ -52,6 +53,7 @@ function single(overrides: Partial<Printer> = {}) {
 }
 
 function card(shown: Printer) {
+  fakeApi({ "GET /api/printers/1/history": { body: history() } });
   const answer = mock(async () => ({ ok: true }) as const);
   const actions = {
     busy: false,

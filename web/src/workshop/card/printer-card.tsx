@@ -96,6 +96,7 @@ function CardBody({ printer, state, actions }: Part) {
       {online ? <CardNozzles details={details} /> : null}
       {online ? (
         <CardFans
+          printerId={printer.id}
           details={details}
           idle={idle(printer)}
           onSetFan={actions?.onSetFan}

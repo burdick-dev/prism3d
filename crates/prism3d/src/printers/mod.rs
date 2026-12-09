@@ -5,6 +5,7 @@ mod camera;
 mod controls;
 mod fans;
 mod filaments;
+mod history;
 mod http;
 mod models;
 mod moonraker;

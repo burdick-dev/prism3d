@@ -9,7 +9,7 @@ import { PrinterCard } from "../printer-card";
 describe("the fans on a card without controls", () => {
   test("open their graph but offer no Set speed, and the air duct is not offered", async () => {
     const user = userEvent.setup();
-    fakeApi({ "GET /api/printers/1/history": { body: history } });
+    fakeApi({ "GET /api/printers/1/history": { body: history() } });
     const details = {
       ...noDetails,
       fans: [{ label: "Part", percent: 0, id: "1" }],
@@ -18,7 +18,8 @@ describe("the fans on a card without controls", () => {
     render(<PrinterCard printer={printer({ name: "H2C", details })} />);
     await user.click(screen.getByRole("button", { name: /^Part/ }));
     const panel = within(screen.getByRole("dialog", { name: "Part fan" }));
-    expect(await panel.findByRole("region", { name: "History" })).toBeTruthy();
+    const samples = await panel.findByRole("table", { name: "Part fan history" });
+    expect(within(samples).getAllByRole("row")[1].textContent).toContain("25%");
     expect(panel.queryByText("Details")).toBeNull();
     expect(panel.queryByRole("button", { name: "Set speed" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Air duct/ })).toBeNull();

@@ -39,11 +39,16 @@ export function useHistory(printerId: string, series: string, range: Range) {
   const [history, setHistory] = useState<History | null>(null);
   useEffect(() => {
     let live = true;
+    /** The newest request; an older answer that arrives after it, or after a range change, is dropped. */
+    let latest = 0;
     const url = `/api/printers/${encodeURIComponent(printerId)}/history?series=${encodeURIComponent(series)}&range=${range}`;
     async function load() {
+      const request = ++latest;
       try {
         const response = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
-        if (live && response.ok) setHistory((await response.json()) as History);
+        if (!response.ok) return;
+        const answer = (await response.json()) as History;
+        if (live && request === latest) setHistory(answer);
       } catch {
         // The next refresh tries again; the graph keeps what it showed.
       }
@@ -73,7 +78,12 @@ export function ticks(values: number[], percent: boolean): number[] {
   }
   const raw = (high - low) / 3;
   const magnitude = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((each) => each * magnitude).find((each) => each >= raw) ?? raw;
+  // The first round step that is at least a third of the span and, rounded out to whole steps,
+  // still covers it in three of them.
+  const covers = (each: number) => Math.ceil(high / each) * each - Math.floor(low / each) * each <= 3 * each + 1e-9;
+  const step =
+    [1, 2, 2.5, 5, 10, 20].map((each) => each * magnitude).find((each) => each >= raw && covers(each)) ??
+    20 * magnitude;
   const first = Math.floor(low / step) * step;
   const last = Math.ceil(high / step) * step;
   const list: number[] = [];

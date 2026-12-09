@@ -19,7 +19,8 @@ const WHILE_PRINTING: i64 = 10;
 const OTHERWISE: i64 = 60;
 /// Readings further apart than this have a gap between them, such as while the printer was off.
 const GAP: i64 = OTHERWISE * 5 / 2;
-/// The most points one answer carries; longer ranges are averaged down to this many.
+/// About the most points one answer carries; longer ranges are averaged down to this many, plus
+/// the gaps in them.
 const MOST_POINTS: usize = 360;
 
 #[derive(Clone)]
@@ -93,29 +94,15 @@ impl History {
         self.tracks.lock().expect("history").remove(&id);
     }
 
-    /// Keeps what one poll read, every 10 seconds during a print and every minute otherwise.
+    /// Keeps what one poll read, every 10 seconds during a print and every minute otherwise. A
+    /// printer that stops or starts answering is kept at once, so the graph shows the gap.
     pub fn note(&self, id: Uuid, status: &PrinterStatus, now: i64) {
-        let Some(readings) = status.readings.as_ref() else {
-            return;
-        };
         let mut tracks = self.tracks.lock().expect("history");
         let track = tracks.entry(id).or_default();
-        let current = matches!(status.job_state.as_deref(), Some("printing" | "paused"));
-        track.job = match track.job.take() {
-            Some((name, start)) if current && name == status.job_name => Some((name, start)),
-            _ if current => {
-                let printed = status.print_duration.unwrap_or(0.0).max(0.0);
-                Some((status.job_name.clone(), now - printed.round() as i64))
-            }
-            _ => None,
-        };
-        let every = if current { WHILE_PRINTING } else { OTHERWISE };
-        if track
-            .samples
-            .back()
-            .is_some_and(|last| now - last.at < every)
-        {
-            return;
+        let reachable = status.state != "unavailable";
+        // While the printer does not answer, its job is not known to have ended.
+        if reachable {
+            track.job = next_job(track.job.take(), status, now);
         }
         while track
             .samples
@@ -124,11 +111,32 @@ impl History {
         {
             track.samples.pop_front();
         }
-        let values = if status.state == "unavailable" {
-            Vec::new()
-        } else {
-            series(readings)
+        // A poll that did not read the heaters says nothing about them.
+        let Some(readings) = status.readings.as_ref() else {
+            return;
         };
+        let values = if reachable {
+            series(readings)
+        } else {
+            Vec::new()
+        };
+        let every = if track.job.is_some() {
+            WHILE_PRINTING
+        } else {
+            OTHERWISE
+        };
+        let changed = track
+            .samples
+            .back()
+            .is_none_or(|last| last.readings.is_empty() != values.is_empty());
+        if !changed
+            && track
+                .samples
+                .back()
+                .is_some_and(|last| now - last.at < every)
+        {
+            return;
+        }
         track.samples.push_back(Sample {
             at: now,
             readings: values,
@@ -143,7 +151,7 @@ impl History {
             .and_then(|track| track.job.as_ref())
             .map(|(_, start)| *start);
         let from = match (range, job_started) {
-            (Range::Print, Some(start)) => start.min(now),
+            (Range::Print, Some(start)) => start.clamp(now - KEPT, now),
             _ => now - KEPT,
         };
         let raw: Vec<Point> = track
@@ -162,8 +170,26 @@ impl History {
             to: now,
             job_started,
             stats: stats(&raw),
-            points: with_gaps(average(&raw, from, now), from, now),
+            points: average(&with_gaps(raw), from, now),
         }
+    }
+}
+
+/// The current job and when it started: the same job carries on, a new one starts at its printed
+/// time before now, and none is current once the printer reports no job printing or paused.
+fn next_job(
+    job: Option<(Option<String>, i64)>,
+    status: &PrinterStatus,
+    now: i64,
+) -> Option<(Option<String>, i64)> {
+    let current = matches!(status.job_state.as_deref(), Some("printing" | "paused"));
+    match job {
+        Some((name, start)) if current && name == status.job_name => Some((name, start)),
+        _ if current => {
+            let printed = status.print_duration.unwrap_or(0.0).max(0.0);
+            Some((status.job_name.clone(), now - printed.round() as i64))
+        }
+        _ => None,
     }
 }
 
@@ -213,8 +239,8 @@ fn stats(points: &[Point]) -> Option<Stats> {
     })
 }
 
-/// Averages the points into at most `MOST_POINTS` equal stretches of time. A stretch where the
-/// series had no reading at all is a gap.
+/// Averages the points into about `MOST_POINTS` equal stretches of time. A gap is never
+/// averaged away: it ends the stretch before it and stays a gap.
 fn average(points: &[Point], from: i64, to: i64) -> Vec<Point> {
     if points.len() <= MOST_POINTS {
         return points.to_vec();
@@ -225,12 +251,19 @@ fn average(points: &[Point], from: i64, to: i64) -> Vec<Point> {
     let mut index = None;
     for point in points {
         let this = (((point.at - from) as f64 / width) as i64).min(MOST_POINTS as i64 - 1);
-        if index.is_some_and(|index| index != this) {
-            out.push(merge(&bucket));
+        if point.value.is_none() || index.is_some_and(|index| index != this) {
+            if !bucket.is_empty() {
+                out.push(merge(&bucket));
+            }
             bucket.clear();
         }
-        index = Some(this);
-        bucket.push(point);
+        if point.value.is_none() {
+            out.push(point.clone());
+            index = None;
+        } else {
+            index = Some(this);
+            bucket.push(point);
+        }
     }
     if !bucket.is_empty() {
         out.push(merge(&bucket));
@@ -238,25 +271,23 @@ fn average(points: &[Point], from: i64, to: i64) -> Vec<Point> {
     out
 }
 
+/// One stretch's average; every point in it has a value.
 fn merge(bucket: &[&Point]) -> Point {
     let values: Vec<f64> = bucket.iter().filter_map(|point| point.value).collect();
     Point {
         at: bucket.last().map_or(0, |point| point.at),
-        value: (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64),
+        value: Some(values.iter().sum::<f64>() / values.len().max(1) as f64),
         target: bucket.iter().rev().find_map(|point| point.target),
     }
 }
 
-/// Puts a gap between points so far apart that the printer was not being read between them.
-/// After averaging, points are a stretch apart, so only a longer distance is a gap.
-fn with_gaps(points: Vec<Point>, from: i64, to: i64) -> Vec<Point> {
-    let stretch = (to - from) / MOST_POINTS as i64;
-    let gap = GAP.max(stretch * 2);
+/// Puts a gap between readings so far apart that the printer was not being read between them.
+fn with_gaps(points: Vec<Point>) -> Vec<Point> {
     let mut out: Vec<Point> = Vec::with_capacity(points.len());
     for point in points {
         if let Some(last) = out.last()
             && last.value.is_some()
-            && point.at - last.at > gap
+            && point.at - last.at > GAP
         {
             out.push(Point {
                 at: last.at + 1,

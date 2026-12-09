@@ -140,7 +140,7 @@ impl Session {
         loop {
             let update = self.poll().await;
             reachable = self.note_reachability(reachable, &update);
-            self.history.note(self.id, &update, unix_now());
+            self.keep(&update);
             match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
@@ -194,6 +194,19 @@ impl Session {
             _ => {}
         }
         now
+    }
+
+    /// Keeps the poll in the printer's history while this is still its session. Holding the
+    /// sessions lock while noting means a printer removed or re-pointed meanwhile, whose history
+    /// `stop` forgets after taking it out, cannot get the old session's reading back.
+    fn keep(&self, update: &PrinterStatus) {
+        let tasks = self.tasks.lock().expect("printer sessions");
+        let current = tasks
+            .get(&self.id)
+            .is_some_and(|handle| handle.task.id() == tokio::task::id());
+        if current {
+            self.history.note(self.id, update, unix_now());
+        }
     }
 
     /// Removes this session's entry, unless a newer session for the printer already replaced it.

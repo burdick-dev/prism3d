@@ -7,6 +7,10 @@ describe("the graph's axis", () => {
     expect(ticks([27, 220, 222], false)).toEqual([0, 100, 200, 300]);
   });
 
+  test("never more than four ticks, even when rounding out would add a step", () => {
+    expect(ticks([19, 81], false)).toEqual([0, 50, 100]);
+  });
+
   test("a flat line still gets a span, so it does not sit on an edge", () => {
     const flat = ticks([220, 220], false);
     expect(flat[0]).toBeLessThan(220);

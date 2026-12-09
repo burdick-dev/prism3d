@@ -289,3 +289,17 @@ test("cards pack into the columns the window allows, and follow it when it narro
     }).toPass();
   }
 });
+
+test("the workshop follows the system's light or dark setting", async ({ page }) => {
+  await signIn(page);
+  const body = page.locator("body");
+  const main = page.getByRole("main");
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(body).toHaveCSS("background-color", "rgb(31, 36, 44)");
+  await expect(main).toHaveCSS("color", "rgb(236, 238, 241)");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(body).toHaveCSS("background-color", "rgb(246, 241, 231)");
+  await expect(main).toHaveCSS("color", "rgb(35, 38, 45)");
+});

@@ -95,6 +95,7 @@ function HeaterMore({
           reading={reading.value}
           choices={heaterChoices(printer, heater, reading.target)}
           blocked={idle ? undefined : notices.idleOnly}
+          folded
           onSet={(target) => setTemperature(heater, target)}
           onDone={onDone}
         />

@@ -29,7 +29,7 @@ test("a person adds a printer", async ({ page }) => {
   await page.getByRole("button", { name: "Connect" }).click();
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "U1" }) });
   await expect(card).toBeVisible();
-  await expect(card.getByText("Enclosed four-toolhead")).toBeVisible();
+  await expect(card.getByText("Snapmaker U1", { exact: true })).toBeVisible();
   for (const tool of ["T1", "T2", "T3", "T4", "Bed", "Chamber"]) {
     await expect(card.getByText(tool, { exact: true })).toBeVisible();
   }
@@ -57,7 +57,7 @@ test("a person edits a printer and then removes it", async ({ page }) => {
 
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Spare", exact: true }) });
   await expect(card).toBeVisible();
-  await expect(card.getByText("Moonraker printer", { exact: true })).toBeVisible();
+  await expect(card.getByText("Other Moonraker printer", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Shelf", exact: true })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Actions for Spare" }).click();
@@ -181,12 +181,13 @@ test("on a phone, the menu shows the navigation and long names stay on one line"
     [file, card.getByText(file, { exact: true })],
   ] as const) {
     await expect(element).toHaveAttribute("title", text);
-    const line = await element.evaluate((node) => ({
-      height: node.clientHeight,
-      line: Number.parseFloat(getComputedStyle(node).lineHeight),
-      cut: node.scrollWidth > node.clientWidth,
-    }));
-    expect(line.height).toBeLessThanOrEqual(line.line + 1);
+    const line = await element.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+      return { lines: tops.size, cut: node.scrollWidth > node.clientWidth };
+    });
+    expect(line.lines).toBe(1);
     expect(line.cut).toBe(true);
   }
 

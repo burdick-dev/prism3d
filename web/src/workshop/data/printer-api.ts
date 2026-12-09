@@ -57,8 +57,10 @@ export async function setAirDuct(printer: Printer, mode: number): Promise<Outcom
 }
 
 /** Says the plate is clear after a job ended, so the card returns to Idle. */
+/** Says which ended job's plate is clear, by its end time, so a late request cannot clear a later one. */
 export async function clearPlate(printer: Printer): Promise<Outcome> {
-  const sent = await send(`/api/printers/${printer.id}/plate-cleared`, { method: "POST" });
+  const body = { ended_at: printer.job_ended_at ?? null };
+  const sent = await send(`/api/printers/${printer.id}/plate-cleared`, { method: "POST", body });
   return sent ? controlOutcome(sent.status, sent.error, printer.name) : lost;
 }
 

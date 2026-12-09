@@ -11,6 +11,7 @@ mod models;
 mod moonraker;
 mod motion;
 mod nozzle_cache;
+mod plate;
 mod protocol;
 mod prusalink;
 mod session;

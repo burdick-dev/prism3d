@@ -2,7 +2,8 @@
 // request is recorded so a test can check what the screen sent. Anything unrouted is a 404. A route
 // may answer later, by returning a promise.
 
-export type Sent = { method: string; path: string; body: unknown };
+/** `query` is the search string, such as "?range=day", or "" when there is none. */
+export type Sent = { method: string; path: string; body: unknown; query: string };
 type Reply = { status?: number; body?: unknown };
 type Route = Reply | ((sent: Sent) => Reply | Promise<Reply>);
 
@@ -20,7 +21,7 @@ export function fakeApi(initial: Record<string, Route> = {}) {
     const url = new URL(String(input), window.location.origin);
     const method = (init?.method ?? "GET").toUpperCase();
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-    const request = { method, path: url.pathname, body };
+    const request = { method, path: url.pathname, body, query: url.search };
     sent.push(request);
     const route = routes.get(`${method} ${url.pathname}`);
     const reply = await (typeof route === "function" ? route(request) : (route ?? { status: 404 }));

@@ -1,3 +1,4 @@
+import type { History } from "../data/history";
 import type { Printer, PrinterModel } from "../data/printers";
 
 export const u1Model: PrinterModel = {
@@ -54,3 +55,22 @@ export const x1cModel: PrinterModel = {
   protocol: "bambu",
   drawing: "enclosed",
 };
+
+/** The bed over a print's first five minutes: heating to 60°, with the service started before it. */
+export function history(overrides: Partial<History> = {}): History {
+  const from = 1_700_000_000;
+  return {
+    started: from - 3600,
+    from,
+    to: from + 300,
+    job_started: from,
+    points: [
+      { at: from, value: 25, target: 60 },
+      { at: from + 100, value: 45, target: 60 },
+      { at: from + 200, value: 59.6, target: 60 },
+      { at: from + 300, value: 60.1, target: 60 },
+    ],
+    stats: { now: 60.1, avg: 47.4, min: 25, max: 60.1 },
+    ...overrides,
+  };
+}

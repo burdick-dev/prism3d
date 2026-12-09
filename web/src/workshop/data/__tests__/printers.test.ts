@@ -27,6 +27,20 @@ describe("printer reach", () => {
     expect(counts).toEqual({ printing: 1, attention: 3, idle: 1, offline: 1 });
   });
 
+  test("a stopped job is Stopped, not Failed, and an ended job whose plate is cleared is Idle", () => {
+    expect(reach(printer({ job_state: "cancelled" }))).toBe("stopped");
+    expect(reach(printer({ job_state: "error" }))).toBe("failed");
+    expect(reach(printer({ job_state: "complete" }))).toBe("finished");
+    for (const job_state of ["complete", "cancelled", "error"]) {
+      expect(reach(printer({ job_state, plate_cleared: true }))).toBe("idle");
+    }
+    const counts = fleetCounts([
+      printer({ job_state: "cancelled" }),
+      printer({ id: "2", job_state: "complete", plate_cleared: true }),
+    ]);
+    expect(counts).toEqual({ printing: 0, attention: 1, idle: 1, offline: 0 });
+  });
+
   test("judges idleness by the last job state, as the service does, even when offline", () => {
     expect(idle(printer({ job_state: "standby" }))).toBe(true);
     expect(idle(printer({ status: "unavailable", job_state: "printing" }))).toBe(false);

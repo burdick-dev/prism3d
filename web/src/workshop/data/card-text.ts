@@ -28,13 +28,23 @@ function targetCaption({ value, target }: Reading, hasHeater: boolean): Caption 
   return { text: `→ ${goal}°`, tone: value < target ? "heat" : "cool" };
 }
 
-/** "Took 45 m" or "Took 2 h 5 m", for a finished job. */
-export function took(seconds: number) {
+/** "45 m" or "2 h 5 m": how long a job ran, to the minute. */
+export function duration(seconds: number) {
   const minutes = Math.max(1, Math.round(seconds / 60));
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (hours === 0) return `Took ${minutes} m`;
-  return rest === 0 ? `Took ${hours} h` : `Took ${hours} h ${rest} m`;
+  if (hours === 0) return `${minutes} m`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} m`;
+}
+
+/** "Took 45 m" or "Took 2 h 5 m", for a finished job. */
+export function took(seconds: number) {
+  return `Took ${duration(seconds)}`;
+}
+
+/** "19:52": a Unix time on the reader's own clock. */
+export function clockAt(seconds: number) {
+  return new Date(seconds * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 /** "done 19:40": the clock time `seconds` from `now`, in the reader's own clock format. */

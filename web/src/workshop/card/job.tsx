@@ -1,37 +1,64 @@
 import "./job.css";
-import { doneAt, took } from "../data/card-text";
+import { doneAt } from "../data/card-text";
 import { noDetails, plateAndLayer } from "../data/details";
 import { formatLeft, type Printer, progressPercent, type Reach, secondsLeft } from "../data/printers";
+import type { Outcome } from "../data/requests";
+import { EndedHeadline, endedDetail, isEnded, PlatePrompt } from "./job-end";
 
 const running: Reach[] = ["printing", "paused"];
 
 /**
- * The job (Figma card, top section): the state with its dot and the progress beside it; while
- * printing, the time left and when it will be done; the job's name on one line, whole in its
- * title; plate and layer, or how long a finished job took; and the bar, in the state's colour.
+ * The job (Figma card, top section, and Event workflows): the state with its dot and the progress
+ * beside it; a headline, which is the time left while printing, the step while preparing, or when
+ * and where an ended job stopped; the job's name on one line, whole in its title; a detail line;
+ * the bar, in the state's colour; and, after a job ends, Plate cleared.
  */
-export function CardJob({ printer, state }: { printer: Printer; state: Reach }) {
+export function CardJob({
+  printer,
+  state,
+  onPlateCleared,
+}: {
+  printer: Printer;
+  state: Reach;
+  /** Says the plate is clear; without it the prompt is not offered. */
+  onPlateCleared?: () => Promise<Outcome>;
+}) {
   const progress = progressPercent(printer);
-  const left = secondsLeft(printer);
+  const preparing = state === "printing" ? printer.details?.preparing : null;
   const name = printer.job_name?.trim();
   return (
     <section className="job-block" aria-label="Job">
       <p className="job-state">
         <span className={`state ${state}`}>
           <i aria-hidden="true" />
-          {reachLabel(state)}
+          {preparing ? "Preparing" : reachLabel(state)}
         </span>
-        {progress != null && state !== "finished" ? <strong>{progress}%</strong> : null}
+        {progress != null && !preparing ? <strong>{progress}%</strong> : null}
       </p>
-      {left != null ? (
-        <p className="job-left">
-          <strong>{formatLeft(left)}</strong> <span>{doneAt(left)}</span>
-        </p>
-      ) : null}
+      <Headline printer={printer} state={state} preparing={preparing} />
       <JobName name={name} state={state} />
-      <JobDetail printer={printer} state={state} />
-      {progress != null ? <Bar progress={progress} /> : null}
+      {preparing ? null : <JobDetail printer={printer} state={state} />}
+      {preparing ? <Bar /> : progress != null ? <Bar progress={progress} /> : null}
+      {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}
     </section>
+  );
+}
+
+function Headline({ printer, state, preparing }: { printer: Printer; state: Reach; preparing?: string | null }) {
+  if (preparing) {
+    return (
+      <p className="job-left">
+        <strong>{preparing}</strong>
+      </p>
+    );
+  }
+  if (isEnded(state)) return <EndedHeadline printer={printer} state={state} />;
+  const left = secondsLeft(printer);
+  if (left == null) return null;
+  return (
+    <p className="job-left">
+      <strong>{formatLeft(left)}</strong> <span>{doneAt(left)}</span>
+    </p>
   );
 }
 
@@ -46,15 +73,23 @@ function JobName({ name, state }: { name?: string; state: Reach }) {
 }
 
 function JobDetail({ printer, state }: { printer: Printer; state: Reach }) {
-  if (state === "finished") {
-    return printer.print_duration ? <p className="job-detail">{took(printer.print_duration)}</p> : null;
-  }
-  if (!running.includes(state) && state !== "failed") return null;
-  const detail = plateAndLayer(printer.details ?? noDetails);
+  const detail = isEnded(state)
+    ? endedDetail(printer, state)
+    : running.includes(state)
+      ? plateAndLayer(printer.details ?? noDetails)
+      : null;
   return detail ? <p className="job-detail">{detail}</p> : null;
 }
 
-function Bar({ progress }: { progress: number }) {
+/** The job's progress; with no progress, a moving segment while the printer prepares. */
+function Bar({ progress }: { progress?: number }) {
+  if (progress == null) {
+    return (
+      <div className="bar preparing" role="progressbar" aria-label="Preparing">
+        <span />
+      </div>
+    );
+  }
   return (
     <div
       className="bar"
@@ -77,6 +112,8 @@ export function reachLabel(state: Reach) {
       return "Paused";
     case "finished":
       return "Finished";
+    case "stopped":
+      return "Stopped";
     case "failed":
       return "Failed";
     case "offline":

@@ -1,24 +1,65 @@
+/* The card's actions (Figma card, bottom row): Pause or Resume, Stop outlined in red, Move, and
+   the light's switch at the right. */
+
+.card-controls {
+  align-items: center;
+}
+
 .card-controls > button {
-  flex: 1;
+  padding: 0.55rem 1.1rem;
 }
 
 .card-controls > button.stop {
   border: 1px solid var(--danger);
-  color: var(--ink);
+  background: transparent;
+  color: var(--danger);
 }
 
 .card-controls > button.light {
-  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  background: var(--sunken);
+  gap: 0.6rem;
+  margin-left: auto;
+  padding: 0.25rem 0;
+  background: transparent;
   color: var(--ink);
-  border: 1px solid var(--line);
 }
 
-.card-controls > button.light[aria-checked="true"] {
-  background: var(--surface);
-  color: var(--accent);
-  border: 1.5px solid var(--accent);
+.card-controls > button.light i {
+  position: relative;
+  width: 2.25rem;
+  height: 1.25rem;
+  border-radius: 999px;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background 0.15s;
+}
+
+.card-controls > button.light i::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.15s;
+}
+
+.card-controls > button.light[aria-checked="true"] i {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.card-controls > button.light[aria-checked="true"] i::after {
+  background: var(--on-accent);
+  transform: translateX(1rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-controls > button.light i,
+  .card-controls > button.light i::after {
+    transition: none;
+  }
 }

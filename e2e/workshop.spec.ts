@@ -33,7 +33,7 @@ test("a person adds a printer", async ({ page }) => {
   for (const tool of ["T1", "T2", "T3", "T4", "Bed", "Chamber"]) {
     await expect(card.getByText(tool, { exact: true })).toBeVisible();
   }
-  await expect(card.getByText("Active", { exact: true })).toBeVisible();
+  await expect(card.getByText(/^active/)).toBeVisible();
   await expect(card.getByText("PLA")).toBeVisible();
 });
 

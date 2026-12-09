@@ -105,17 +105,15 @@ export function reach(printer: Printer): Reach {
   }
 }
 
+/** Printing, idle, and offline, with paused, failed, and finished printers as needing attention. */
 export function fleetCounts(printers: Printer[]) {
-  return printers.reduce(
-    (counts, printer) => {
-      const state = reach(printer);
-      if (state === "offline") counts.offline += 1;
-      else if (state === "printing") counts.printing += 1;
-      else counts.idle += 1;
-      return counts;
-    },
-    { printing: 0, idle: 0, offline: 0 },
-  );
+  const counts = { printing: 0, attention: 0, idle: 0, offline: 0 };
+  for (const printer of printers) {
+    const state = reach(printer);
+    if (state === "printing" || state === "idle" || state === "offline") counts[state] += 1;
+    else counts.attention += 1;
+  }
+  return counts;
 }
 
 export function visiblePrinters(printers: Printer[], query: string, hideOffline: boolean) {

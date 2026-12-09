@@ -1,7 +1,100 @@
-/* The printer list (Figma: Printers at every width). One column below 720px, two from 720px,
-   three from 1800px. --columns is the count useMasonry reads; the grid's own tracks can include
-   implicit ones left by an earlier placement. With two or more, useMasonry packs each card under the shortest column and
-   marks the list data-packed: rows are then 1px, and each card spans its own height. */
+/* The page's header button, counts, and printer list (Figma: Printers at every width). The list
+   takes one column below 720px, two from 720px, three from 1800px. --columns is the count
+   useMasonry reads; the grid's own tracks can include implicit ones left by an earlier
+   placement. With two or more, useMasonry packs each card under the shortest column and marks
+   the list data-packed: rows are then 1px, and each card spans its own height. */
+
+.heading .add .short,
+.counts .short {
+  display: none;
+}
+
+/* The fleet counts: a dot, a label, and the number. On a phone they are chips. */
+.counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 9.5rem));
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+}
+
+.count {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.count > span {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  font: var(--type-secondary);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.count i {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--status-offline);
+}
+
+.count.printing i {
+  background: var(--status-printing);
+}
+
+.count.attention i {
+  background: var(--status-finished);
+}
+
+.count strong {
+  font: var(--type-reading);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 719px) {
+  .heading .add .long,
+  .counts .long {
+    display: none;
+  }
+
+  .heading .add .short,
+  .counts .short {
+    display: inline;
+  }
+
+  .heading {
+    align-items: center;
+  }
+
+  .heading p {
+    display: none;
+  }
+
+  .counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 1rem 0;
+  }
+
+  .count {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: 999px;
+  }
+
+  .count strong {
+    font: var(--type-body-strong);
+  }
+}
 
 .cards {
   --columns: 1;

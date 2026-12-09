@@ -1,9 +1,8 @@
 import "./fans.css";
-import { type CSSProperties, type FocusEvent, type KeyboardEvent, useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import type { AirDuct, Details, Fan } from "../data/details";
 import type { Outcome } from "../data/requests";
 import { notices } from "../data/requests";
-import { usePlacement } from "./placement";
 import { CardSection } from "./section";
 import { TemperatureSetter } from "./temperature-setter";
 
@@ -18,8 +17,8 @@ const fanPresets = {
 
 /**
  * The fan tiles (Figma frame 23). Pressing a fan the printer lets Prism3D set opens its setter,
- * printing or not; the firmware's own fans are shown faded and do not open. A printer with an
- * air duct shows its mode beside them.
+ * printing or not; the firmware's own fans say "auto" and do not open. A printer with an air duct
+ * shows its switch under them.
  */
 export function CardFans({
   details,
@@ -57,8 +56,8 @@ export function CardFans({
             ) : null}
           </div>
         ))}
-        {duct && onSetAirDuct ? <AirDuctControl duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
       </div>
+      {duct && onSetAirDuct ? <AirDuctControl duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
     </CardSection>
   );
 }
@@ -68,6 +67,7 @@ function FanTile({ fan, onPress }: { fan: Fan; onPress?: () => void }) {
     <>
       <span title={fan.label}>{fan.label}</span>
       <strong>{Math.round(fan.percent)}%</strong>
+      {fan.id ? null : <small>auto</small>}
     </>
   );
   if (onPress) {
@@ -77,86 +77,54 @@ function FanTile({ fan, onPress }: { fan: Fan; onPress?: () => void }) {
       </button>
     );
   }
-  return <p className={fan.id ? undefined : "firmware"}>{content}</p>;
+  return <p>{content}</p>;
 }
 
-/** What each air duct mode does, as the menu says it. */
-const modes: Record<number, { name: string; does: string }> = {
-  0: { name: "Cooling", does: "Fans draw cool air through the chamber" },
-  1: { name: "Heating", does: "Fans keep the chamber warm" },
+/** Each air duct mode's name, and its short name on a compact card. */
+const modes: Record<number, { name: string; short: string }> = {
+  0: { name: "Cooling", short: "Cool" },
+  1: { name: "Heating", short: "Heat" },
 };
 
-const modeName = (mode: number) => modes[mode]?.name ?? "Other";
-
 /**
- * "Air duct: Cooling", which opens a menu of the duct's modes while the printer is idle. Escape
- * or moving focus away closes it; a refusal shows under it.
+ * "Air duct", then a switch of its modes, each with its dot: cool or heat. Choosing one while the
+ * printer is idle switches the duct; while it prints, the switch says why it cannot. A refusal
+ * shows under it. A compact card shows the chosen mode's short name and the others' dots.
  */
 function AirDuctControl({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet: SetAirDuct }) {
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const { shift, flipped, room } = usePlacement(open, panel, "below");
-  function close() {
-    setOpen(false);
-    trigger.current?.focus();
-  }
-  function leave(event: FocusEvent<HTMLDivElement>) {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
-  }
-  function onKey(event: KeyboardEvent) {
-    if (event.key === "Escape" && open) {
-      event.stopPropagation();
-      close();
-    }
-  }
   async function choose(mode: number) {
-    close();
     if (mode === duct.mode) return;
+    if (!idle) return setNotice(notices.airDuctIdleOnly);
+    setNotice(null);
     setBusy(true);
     const outcome = await onSet(mode);
     setBusy(false);
     setNotice(outcome.ok ? null : outcome.notice);
   }
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: blur and Escape are handled once for the trigger and its menu.
-    <div className="air-duct" onBlur={leave} onKeyDown={onKey}>
-      <button
-        ref={trigger}
-        type="button"
-        aria-expanded={open}
-        disabled={busy}
-        onClick={() => {
-          setNotice(null);
-          setOpen(!open);
-        }}
-      >
-        Air duct: {modeName(duct.mode)}
-      </button>
-      {open ? (
-        <div
-          ref={panel}
-          className={flipped ? "air-duct-panel above" : "air-duct-panel"}
-          style={{ "--shift": `${shift}px`, "--room": room === undefined ? undefined : `${room}px` } as CSSProperties}
-        >
-          {idle ? (
-            <ul aria-label="Air duct mode">
-              {duct.modes.map((mode) => (
-                <li key={mode}>
-                  <button type="button" aria-pressed={mode === duct.mode} onClick={() => void choose(mode)}>
-                    <strong>{modeName(mode)}</strong>
-                    {modes[mode] ? <span>{modes[mode].does}</span> : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="air-duct-note">{notices.airDuctIdleOnly}</p>
-          )}
-        </div>
-      ) : null}
+    <div className="air-duct">
+      <div className="air-duct-switch">
+        <span className="air-duct-label" aria-hidden="true">
+          Air duct
+        </span>
+        {duct.modes.map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            className={mode === 0 ? "cool" : "heat"}
+            aria-pressed={mode === duct.mode}
+            aria-label={`Air duct: ${modes[mode]?.name ?? `mode ${mode}`}`}
+            disabled={busy}
+            onClick={() => void choose(mode)}
+          >
+            <i aria-hidden="true" />
+            <span className="long">{modes[mode]?.name ?? `Mode ${mode}`}</span>
+            <span className="short">{modes[mode]?.short ?? mode}</span>
+          </button>
+        ))}
+      </div>
       {notice ? <p role="alert">{notice}</p> : null}
     </div>
   );

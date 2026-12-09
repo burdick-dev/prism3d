@@ -1,4 +1,5 @@
-import { type ReactNode, useCallback, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useState } from "react";
+import { readingCaption } from "../data/card-text";
 import { describes, tileStatus } from "../data/nozzle";
 import { presets } from "../data/presets";
 import { enclosureReadings, idle as isIdle, type Printer, type Reading, toolheadReadings } from "../data/printers";
@@ -40,41 +41,42 @@ export function Temperatures({ printer, onSetTemperature }: { printer: Printer; 
   const tiles = {
     idle,
     settable,
+    heated: (reading: Reading) => !!reading.heater && (printer.settable ?? []).includes(reading.heater),
     onPress: (reading: Reading) => setSetting(reading.heater ?? null),
     open: setter ? setting : null,
     setter,
   };
   return (
     <CardSection title="Temperatures">
-      {toolheads.length ? <Tiles readings={toolheads} className="toolheads" {...tiles} /> : null}
-      {enclosure.length ? <Tiles readings={enclosure} className="enclosure" {...tiles} /> : null}
+      <Tiles readings={[...toolheads, ...enclosure]} {...tiles} />
     </CardSection>
   );
 }
 
 function Tiles({
   readings,
-  className,
   idle,
   settable,
+  heated,
   onPress,
   open,
   setter,
 }: {
   readings: Reading[];
-  className: string;
   idle: boolean;
   settable: (reading: Reading) => boolean;
+  /** Whether a reading has a heater Prism3D can set, so a missing target is unknown, not absent. */
+  heated: (reading: Reading) => boolean;
   onPress: (reading: Reading) => void;
   /** The heater whose setter is open, which opens beside its own tile. */
   open: string | null;
   setter: ReactNode;
 }) {
   return (
-    <div className={`temps ${className}`}>
+    <div className="temps" style={{ "--tiles": Math.min(4, readings.length) } as CSSProperties}>
       {readings.map((reading) => (
         <div key={reading.label} className="tile-anchor">
-          <Tile reading={reading} idle={idle} settable={settable(reading)} onPress={onPress} />
+          <Tile reading={reading} idle={idle} settable={settable(reading)} heated={heated(reading)} onPress={onPress} />
           {reading.heater === open ? setter : null}
         </div>
       ))}
@@ -86,19 +88,26 @@ function Tile({
   reading,
   idle,
   settable,
+  heated,
   onPress,
 }: {
   reading: Reading;
   idle: boolean;
   settable: boolean;
+  heated: boolean;
   onPress: (reading: Reading) => void;
 }) {
+  const caption = readingCaption(reading, heated || reading.target != null);
   const content = (
     <>
       <span title={reading.label}>{reading.label}</span>
-      {reading.active ? <em>Active</em> : null}
+      {reading.active && reading.several ? <i className="active-dot" aria-hidden="true" /> : null}
       <strong>{Math.round(reading.value)}°</strong>
-      {reading.target ? <small>→ {Math.round(reading.target)}°</small> : null}
+      {caption ? (
+        <small className={caption.tone} title={caption.text}>
+          {caption.text}
+        </small>
+      ) : null}
     </>
   );
   const press = settable && idle ? () => onPress(reading) : undefined;

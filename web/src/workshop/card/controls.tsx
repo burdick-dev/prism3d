@@ -5,7 +5,7 @@ import "./controls.css";
 import { type Home, type Jog, JogControl } from "./jog";
 
 /**
- * The buttons a card shows for its printer's current state. Stop asks first, through `onStop`.
+ * The buttons a card shows for its printer's current state, with the light's switch at the end. Stop asks first, through `onStop`.
  * Move shows while the printer is idle, on a printer Prism3D can jog.
  */
 export function CardControls({
@@ -55,15 +55,8 @@ export function CardControls({
           disabled={busy}
           onClick={() => onControl(printer.light_on ? "light_off" : "light_on")}
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path
-              d="M5.5 11.5h5M6.5 14h3M8 2a4 4 0 0 0-2.4 7.2c.5.4.9 1 .9 1.6V11h3v-.2c0-.6.4-1.2.9-1.6A4 4 0 0 0 8 2z"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-          </svg>
-          {printer.light_on ? "Light on" : "Light off"}
+          <span aria-hidden="true">Light</span>
+          <i aria-hidden="true" />
         </button>
       ) : null}
     </div>

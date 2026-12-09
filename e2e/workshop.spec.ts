@@ -130,7 +130,13 @@ test("a heater's panel opens beside its tile, stays inside the window, and is a 
   const below = await box(setter);
   const under = await box(tile);
   expect(below.y).toBeGreaterThanOrEqual(under.y + under.height);
-  // Its refusal reads as a note, not as another temperature tile.
+  // The graph shows what the printer service has read since it started watching the printer.
+  const history = setter.getByRole("region", { name: "History" });
+  await expect(history.getByRole("button", { name: "24 h" })).toHaveAttribute("aria-pressed", "true");
+  await expect(history.getByRole("term").first()).toHaveText("Now");
+  await expect(history.locator("path.reading, circle.lone").first()).toBeVisible();
+  // Set temperature is folded under it. Its refusal reads as a note, not as another tile.
+  await setter.getByText("Details and Set temperature").click();
   await setter.getByRole("button", { name: "Set temperature" }).click();
   await setter.getByLabel("Temperature in degrees").fill("999");
   await setter.getByRole("button", { name: "Heat to 999°" }).click();
@@ -227,11 +233,11 @@ test("cards pack into the columns the window allows, and follow it when it narro
     await page.getByRole("button", { name: "Connect" }).click();
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   }
-  // Pack D's fans have names wider than a card: one fan can be set, and one is only read.
+  // Pack D's fans have names wider than a card: one fan can be set, and the firmware runs the
+  // other, which says auto. Both open their graph.
   const fans = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Pack D", exact: true }) });
   await expect(fans.getByRole("button", { name: /^Rear electronics enclosure/ })).toBeVisible();
-  await expect(fans.getByText(/^Mainboard\+power supply enclosure/)).toBeVisible();
-  await expect(fans.getByRole("button", { name: /^Mainboard/ })).toHaveCount(0);
+  await expect(fans.getByRole("button", { name: /^Mainboard\+power supply enclosure.*auto$/ })).toBeVisible();
   const list = page.locator(".cards");
   const layout = () =>
     list.evaluate((grid) => {

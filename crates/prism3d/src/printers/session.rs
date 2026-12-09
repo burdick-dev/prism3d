@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+use super::history::History;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::Live;
@@ -22,6 +23,7 @@ use super::store;
 pub struct Sessions {
     tasks: Tasks,
     every: Duration,
+    history: History,
 }
 
 impl Default for Sessions {
@@ -35,6 +37,7 @@ impl Sessions {
         Self {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             every,
+            history: History::new(unix_now()),
         }
     }
 
@@ -43,6 +46,12 @@ impl Sessions {
         if let Some(handle) = self.tasks.lock().expect("printer sessions").remove(&id) {
             handle.task.abort();
         }
+        self.history.forget(id);
+    }
+
+    /// What each printer's session has read recently.
+    pub(crate) fn history(&self) -> &History {
+        &self.history
     }
 
     /// Asks a printer's session to send a control, and waits for the printer's answer.
@@ -86,6 +95,7 @@ impl Sessions {
             printer,
             every: self.every,
             tasks: self.tasks.clone(),
+            history: self.history.clone(),
         };
         let task = tokio::spawn(session.run(inbox));
         tasks.insert(id, Handle { task, commands });
@@ -120,6 +130,7 @@ struct Session {
     live: Live,
     every: Duration,
     tasks: Tasks,
+    history: History,
 }
 
 impl Session {
@@ -129,6 +140,7 @@ impl Session {
         loop {
             let update = self.poll().await;
             reachable = self.note_reachability(reachable, &update);
+            self.keep(&update);
             match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
@@ -184,6 +196,19 @@ impl Session {
         now
     }
 
+    /// Keeps the poll in the printer's history while this is still its session. Holding the
+    /// sessions lock while noting means a printer removed or re-pointed meanwhile, whose history
+    /// `stop` forgets after taking it out, cannot get the old session's reading back.
+    fn keep(&self, update: &PrinterStatus) {
+        let tasks = self.tasks.lock().expect("printer sessions");
+        let current = tasks
+            .get(&self.id)
+            .is_some_and(|handle| handle.task.id() == tokio::task::id());
+        if current {
+            self.history.note(self.id, update, unix_now());
+        }
+    }
+
     /// Removes this session's entry, unless a newer session for the printer already replaced it.
     fn forget(&self) {
         let mut tasks = self.tasks.lock().expect("printer sessions");
@@ -192,8 +217,16 @@ impl Session {
             .is_some_and(|handle| handle.task.id() == tokio::task::id());
         if current {
             tasks.remove(&self.id);
+            self.history.forget(self.id);
         }
     }
+}
+
+/// Seconds since the Unix epoch, by the wall clock.
+pub(crate) fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64)
 }
 
 /// Starts a session for every saved printer. Called once at startup.

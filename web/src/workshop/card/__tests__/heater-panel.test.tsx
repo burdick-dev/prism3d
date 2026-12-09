@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { printer } from "../../__tests__/fixtures";
+import { fakeApi } from "../../../__tests__/fake-api";
+import { history, printer } from "../../__tests__/fixtures";
 import type { NozzleInfo } from "../../data/details";
 import type { Printer, Slot } from "../../data/printers";
 import { notices, type Outcome } from "../../data/requests";
@@ -42,6 +43,7 @@ function h2c(overrides: Partial<Printer> = {}) {
 }
 
 function card(shown: Printer, answer: Outcome | (() => Promise<Outcome>) = { ok: true }) {
+  fakeApi({ "GET /api/printers/1/history": { body: history() } });
   const onSetTemperature = mock((_heater: string, _target: number) =>
     typeof answer === "function" ? answer() : Promise.resolve(answer),
   );

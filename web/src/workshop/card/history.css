@@ -1,0 +1,222 @@
+/* A panel's History (Figma, History): the range switch, the graph, the legend, and the stats. */
+
+.history {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.history-head h5 {
+  margin: 0;
+  font: var(--type-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* This print · 24 h: a sunken track with the chosen range raised. */
+.history-range {
+  display: flex;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0.125rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sunken);
+}
+
+.history-range button {
+  padding: 0.25rem 0.625rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: var(--type-secondary);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.history-range button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.history-chart {
+  position: relative;
+  min-width: 0;
+  height: 8rem;
+}
+
+.history-chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.history-chart text {
+  font: 400 0.6875rem / 1rem var(--font);
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-chart .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+/* Overrides the panel's icon strokes, which share its svg path rule. */
+.panel .history-chart path.reading {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.panel .history-chart path.target {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  stroke-linecap: butt;
+}
+
+.history-chart .lone {
+  fill: var(--ink);
+}
+
+.history-chart .restart rect {
+  fill: var(--sunken);
+}
+
+.history-chart .restart text {
+  font-size: 0.625rem;
+}
+
+.history-chart .hover line {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.history-chart .hover circle {
+  fill: var(--ink);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.history-chart .hit {
+  fill: transparent;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+
+/* The reading at the hovered time, beside the point. */
+.history-tip {
+  position: absolute;
+  display: grid;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--ink);
+  color: var(--bg);
+  white-space: nowrap;
+  pointer-events: none;
+  --tip-x: 0.625rem;
+  --tip-y: 0.6875rem;
+  transform: translate(var(--tip-x), var(--tip-y));
+}
+
+/* Under the point and beside it, as in Figma; left of it past the middle, above it low down. */
+.history-tip.left {
+  --tip-x: calc(-100% - 0.625rem);
+}
+
+.history-tip.above {
+  --tip-y: calc(-100% - 0.6875rem);
+}
+
+.history-tip small {
+  font: var(--type-secondary);
+}
+
+.history-tip strong {
+  font: var(--type-body-strong);
+}
+
+.history-legend {
+  display: flex;
+  gap: 0.875rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+.history-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.history-legend i {
+  width: 0.875rem;
+  border-top: 2px solid var(--ink);
+}
+
+.history-legend i.dashed {
+  border-top: 1.5px dashed var(--muted);
+}
+
+.history-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.history-stats > div {
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--sunken);
+}
+
+.history-stats dt {
+  font: var(--type-label);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.history-stats dd {
+  margin: 0;
+  font: var(--type-reading-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* "Details and Set temperature": a sunken row that opens to the rest of the panel. */
+.panel-more summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.5rem;
+  padding: 0 0.875rem;
+  border-radius: 0.625rem;
+  background: var(--sunken);
+  font: var(--type-body-strong);
+  list-style: none;
+  cursor: pointer;
+}
+
+.panel-more summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel-more[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.panel-more-body {
+  display: grid;
+  gap: 1rem;
+  padding-top: 0.75rem;
+}

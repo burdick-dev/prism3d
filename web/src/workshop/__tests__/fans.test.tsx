@@ -100,52 +100,50 @@ describe("setting a fan's speed", () => {
     expect((await shown.findByRole("alert")).textContent).toBe(notices.noFan("H2C"));
   });
 
-  test("a fan the firmware runs is shown but does not open", async () => {
+  test("a fan the firmware runs says auto and does not open", async () => {
     workshop();
-    expect(await screen.findByText("Heatbreak")).toBeTruthy();
+    const heatbreak = await screen.findByText("Heatbreak");
+    expect(within(heatbreak.parentElement as HTMLElement).getByText("auto")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Heatbreak/ })).toBeNull();
   });
 });
 
 describe("the air duct", () => {
+  const mode = (name: string) => screen.getByRole("button", { name: `Air duct: ${name}` });
+
   test("shows its mode, and switches to another while the printer is idle", async () => {
     const user = userEvent.setup();
     const api = workshop({ job_state: "standby" });
-    await user.click(await screen.findByRole("button", { name: "Air duct: Cooling" }));
-    const menu = within(screen.getByRole("list", { name: "Air duct mode" }));
-    expect(menu.getByRole("button", { name: /^Cooling/ }).getAttribute("aria-pressed")).toBe("true");
-    await user.click(menu.getByRole("button", { name: /^Heating/ }));
+    expect((await screen.findByRole("button", { name: "Air duct: Cooling" })).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(mode("Heating").getAttribute("aria-pressed")).toBe("false");
+    await user.click(mode("Heating"));
     expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({ control: "set_air_duct", mode: 1 });
-    expect(screen.queryByRole("list", { name: "Air duct mode" })).toBeNull();
-    expect(await screen.findByRole("button", { name: "Air duct: Heating" })).toBeTruthy();
+    await waitFor(() => expect(mode("Heating").getAttribute("aria-pressed")).toBe("true"));
   });
 
   test("choosing the current mode sends nothing", async () => {
     const user = userEvent.setup();
     const api = workshop({ job_state: "standby" });
     await user.click(await screen.findByRole("button", { name: "Air duct: Cooling" }));
-    await user.click(screen.getByRole("button", { name: /^Cooling/ }));
     expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
   });
 
-  test("while printing it says the mode can be switched when idle, and offers none", async () => {
+  test("while printing, choosing another mode says it can be switched when idle, and sends nothing", async () => {
     const user = userEvent.setup();
-    workshop();
-    await user.click(await screen.findByRole("button", { name: "Air duct: Cooling" }));
-    expect(screen.getByText(notices.airDuctIdleOnly)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Heating/ })).toBeNull();
+    const api = workshop();
+    await user.click(await screen.findByRole("button", { name: "Air duct: Heating" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(notices.airDuctIdleOnly);
+    expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
+    expect(mode("Cooling").getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("a refusal shows under it, and Escape closes the menu", async () => {
+  test("a refusal shows under it", async () => {
     const user = userEvent.setup();
     workshop({ job_state: "standby" }, { status: 409, body: { error: "printing" } });
-    await user.click(await screen.findByRole("button", { name: "Air duct: Cooling" }));
-    await user.click(screen.getByRole("button", { name: /^Heating/ }));
+    await user.click(await screen.findByRole("button", { name: "Air duct: Heating" }));
     expect((await screen.findByRole("alert")).textContent).toBe(notices.airDuctIdleOnly);
-    await user.click(screen.getByRole("button", { name: "Air duct: Cooling" }));
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("list", { name: "Air duct mode" })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Air duct: Cooling" }));
   });
 
   test("a duct is offered even when the printer lists no fans", async () => {

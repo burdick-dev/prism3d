@@ -70,9 +70,13 @@ describe("a printer card's detail", () => {
     expect(screen.getByLabelText("No notices from the printer")).toBeTruthy();
   });
 
-  test("shows the plate and layer under the job", () => {
-    render(<PrinterCard printer={h3c()} />);
+  test("shows the plate and layer while printing, and how long a finished job took", () => {
+    const { rerender } = render(<PrinterCard printer={h3c({ job_state: "printing", job_progress: 0.5 })} />);
     expect(screen.getByText("Plate 10 · layer 212 of 212")).toBeTruthy();
+    rerender(<PrinterCard printer={h3c({ print_duration: 2700 })} />);
+    expect(screen.getByText("Finished")).toBeTruthy();
+    expect(screen.getByText("Took 45 m")).toBeTruthy();
+    expect(screen.queryByText("Plate 10 · layer 212 of 212")).toBeNull();
   });
 
   test("lists every toolhead with its nozzle size and marks the one in use", () => {

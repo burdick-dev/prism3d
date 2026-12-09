@@ -62,13 +62,6 @@ h1 {
   margin-top: 0.25rem;
 }
 
-.counts {
-  display: flex;
-  gap: 0.7rem;
-  margin: 1.2rem 0;
-}
-
-.counts div,
 .card,
 .empty,
 form {
@@ -77,15 +70,6 @@ form {
   border-radius: 1rem;
 }
 
-.counts div {
-  min-width: 6.5rem;
-  padding: 0.7rem 0.9rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.counts span,
 .temps span,
 h3 {
   color: var(--muted);
@@ -93,10 +77,6 @@ h3 {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-
-.counts strong {
-  font-size: 1.4rem;
 }
 
 .tools {

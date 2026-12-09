@@ -9,27 +9,39 @@
   list-style: none;
 }
 
-.facts li,
-.unit header span {
+.facts li {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
   padding: 0.15rem 0.55rem;
   border-radius: 999px;
   background: var(--sunken);
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 500;
+  color: var(--ink);
+  font: var(--type-secondary);
 }
 
-.facts svg {
-  width: 0.85rem;
-  height: 0.85rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.facts .fact-name {
+  margin-right: 0.3rem;
+  color: var(--muted);
+}
+
+.facts li.alert {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.facts .short {
+  display: none;
+}
+
+@container card (width < 420px) {
+  .facts .long {
+    display: none;
+  }
+
+  .facts .short {
+    display: inline;
+  }
 }
 
 .job-detail {
@@ -82,30 +94,60 @@
   border-style: dashed;
 }
 
+/* A filament unit (Figma card, Filament): "AMS 1" and its climate, around its slots. */
 .unit {
   margin-top: 0.5rem;
-  padding: 0.5rem;
+  padding: 0.625rem 0.75rem 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 0.8rem;
+  border-radius: 0.75rem;
 }
 
 .unit header {
   display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin-bottom: 0.45rem;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
 }
 
 .unit h4 {
-  flex: 1;
   margin: 0;
-  font-size: 0.85rem;
+  font: var(--type-body);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.unit header p {
+  font: var(--type-secondary);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* External spools: the slot, with what it is beside it. */
+.external {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.external .slots {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.external > p {
+  padding-left: 0.5rem;
+  font: var(--type-secondary);
+  color: var(--muted);
 }
 
 .remaining {
   display: grid;
-  gap: 0.2rem;
-  font-size: 0.72rem;
+  gap: 0.25rem;
+  margin-top: 0.2rem;
+  font: var(--type-secondary);
   color: var(--muted);
 }
 
@@ -114,13 +156,21 @@
   height: 0.25rem;
   border-radius: 999px;
   background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
 }
 
 .remaining > b > b {
   display: block;
   height: 100%;
-  background: var(--accent);
+  border-radius: 999px;
+  background: var(--ink);
+}
+
+@container card (width < 420px) {
+  .remaining {
+    font-size: 0;
+  }
 }
 
 /* Read by screen readers, not shown. */

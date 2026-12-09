@@ -202,6 +202,7 @@ test("cards pack into the columns the window allows, and follow it when it narro
     ["Pack A", "sandbox-token"],
     ["Pack B", "idle-token"],
     ["Pack C", "idle-token"],
+    ["Pack D", "long-job-token"],
   ]) {
     await page.getByRole("button", { name: "Add printer" }).first().click();
     await page.getByLabel("Printer name").fill(name);
@@ -210,6 +211,11 @@ test("cards pack into the columns the window allows, and follow it when it narro
     await page.getByRole("button", { name: "Connect" }).click();
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   }
+  // Pack D's fans have names wider than a card: one fan can be set, and one is only read.
+  const fans = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Pack D", exact: true }) });
+  await expect(fans.getByRole("button", { name: /^Rear electronics enclosure/ })).toBeVisible();
+  await expect(fans.getByText(/^Mainboard\+power supply enclosure/)).toBeVisible();
+  await expect(fans.getByRole("button", { name: /^Mainboard/ })).toHaveCount(0);
   const list = page.locator(".cards");
   const layout = () =>
     list.evaluate((grid) => {
@@ -237,10 +243,13 @@ test("cards pack into the columns the window allows, and follow it when it narro
       };
     });
 
+  // Standard cards at 1900, 1280 and 600; compact ones at 720 and 390.
   for (const [width, columns] of [
     [1900, 3],
     [1280, 2],
+    [720, 2],
     [600, 1],
+    [390, 1],
     [1280, 2],
   ] as const) {
     await page.setViewportSize({ width, height: 1000 });

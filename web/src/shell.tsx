@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Mark } from "./brand/mark";
+import "./shell.css";
 
 const destinations = [
   { label: "Printers", href: "/" },

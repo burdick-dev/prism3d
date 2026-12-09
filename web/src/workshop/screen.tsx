@@ -3,6 +3,7 @@ import { Banner } from "../ui";
 import { CameraViewsContext, useCameraViews } from "./data/camera-views";
 import {
   addPrinter,
+  clearPlate,
   controlPrinter,
   home,
   jog,
@@ -172,6 +173,7 @@ export function WorkshopScreen() {
               onSetAirDuct: (mode) => duct(printer, mode),
               onJog: (axis, distance) => move(() => jog(printer, axis, distance)),
               onHome: () => move(() => home(printer)),
+              onPlateCleared: () => move(() => clearPlate(printer)),
             })}
           />
         </CameraViewsContext.Provider>

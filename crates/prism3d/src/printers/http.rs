@@ -41,8 +41,30 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printers/{id}", post(edit).delete(remove))
         .route("/api/printers/{id}/controls", post(controls::send))
         .route("/api/printers/{id}/history", get(history))
+        .route("/api/printers/{id}/plate-cleared", post(plate_cleared))
         .route("/api/printer-models", get(printer_models))
         .merge(camera::routes())
+}
+
+/// A person says the plate is clear after a job ended, so the card can return to Idle. Prism3D
+/// keeps this itself; the printer is not told. 409 while no ended job is on the plate.
+async fn plate_cleared(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    if store::clear_plate(&state.pool, id)
+        .await
+        .map_err(internal("plate cleared"))?
+    {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let saved = store::printer(&state.pool, id)
+        .await
+        .map_err(internal("printer lookup"))?;
+    Err(match saved {
+        Some(_) => ApiError::Conflict("plate"),
+        None => ApiError::Status(StatusCode::NOT_FOUND),
+    })
 }
 
 #[derive(Deserialize)]
@@ -305,6 +327,10 @@ struct PrinterView {
     /// The heaters a person can set: toolhead labels, `bed`, and `chamber`.
     settable: Vec<String>,
     camera: Option<camera::View>,
+    /// When Prism3D saw the last job end, in Unix seconds, or `None` when it did not see it end.
+    job_ended_at: Option<f64>,
+    /// Whether a person has said the plate is clear since the last job ended.
+    plate_cleared: bool,
 }
 
 /// What the card shows of a printer's details. The door bit means something only on models
@@ -367,6 +393,8 @@ impl PrinterView {
             details,
             settable,
             camera,
+            job_ended_at: printer.job_ended_at,
+            plate_cleared: printer.plate_cleared,
         }
     }
 }

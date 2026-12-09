@@ -9,6 +9,7 @@ mod link;
 mod motion;
 mod nozzle;
 mod report;
+mod stage;
 pub(super) mod tls;
 
 use std::time::Duration;

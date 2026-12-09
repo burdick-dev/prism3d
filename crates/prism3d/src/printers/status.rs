@@ -109,6 +109,9 @@ pub struct Details {
     pub air_duct: Option<AirDuct>,
     /// What the jog controls need, on a printer Prism3D can jog and home.
     pub motion: Option<Motion>,
+    /// The step a printer is on before its first layer, such as "Auto bed levelling", on a
+    /// printer that reports one.
+    pub preparing: Option<String>,
 }
 
 /// Where the toolhead may move, as the printer reports it.

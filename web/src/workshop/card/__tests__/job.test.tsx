@@ -1,0 +1,94 @@
+import { describe, expect, mock, test } from "bun:test";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { printer } from "../../__tests__/fixtures";
+import { clockAt } from "../../data/card-text";
+import { noDetails } from "../../data/details";
+import type { Printer } from "../../data/printers";
+import type { Outcome } from "../../data/requests";
+import { PrinterCard } from "../printer-card";
+
+const ended = 1_765_300_320;
+
+function card(overrides: Partial<Printer>, answer: Outcome = { ok: true }) {
+  const onPlateCleared = mock(async () => answer);
+  const actions = { busy: false, onEdit() {}, onRemove() {}, onControl() {}, onStop() {}, onPlateCleared };
+  render(<PrinterCard printer={printer({ name: "H2D", job_name: "Bracket", ...overrides })} actions={actions} />);
+  return { job: within(screen.getByRole("region", { name: "Job" })), onPlateCleared };
+}
+
+describe("a job before its first layer", () => {
+  test("says Preparing and the printer's step, with a moving bar and no percent", () => {
+    const { job } = card({
+      job_state: "printing",
+      job_progress: 0,
+      details: { ...noDetails, layer: 0, total_layers: 268, preparing: "Auto bed levelling" },
+    });
+    expect(job.getByText("Preparing")).toBeTruthy();
+    expect(job.getByText("Auto bed levelling")).toBeTruthy();
+    expect(job.queryByText("0%")).toBeNull();
+    expect(job.queryByText(/Layer 0/)).toBeNull();
+    expect(job.getByRole("progressbar", { name: "Preparing" })).toBeTruthy();
+  });
+});
+
+describe("a job that ended", () => {
+  test("finished: when it was done, how long it took, and the plate prompt", () => {
+    const { job } = card({ job_state: "complete", job_progress: 1, job_ended_at: ended, print_duration: 4620 });
+    expect(job.getByText("Finished")).toBeTruthy();
+    expect(job.getByText("100%")).toBeTruthy();
+    expect(job.getByText(`Done at ${clockAt(ended)}`)).toBeTruthy();
+    expect(job.getByText("took 1 h 17 m")).toBeTruthy();
+    expect(job.getByText("Clear the plate before the next print")).toBeTruthy();
+  });
+
+  test("finished while Prism3D was not watching: no time is made up, only how long it took", () => {
+    const { job } = card({ job_state: "complete", job_progress: 1, print_duration: 4620 });
+    expect(job.queryByText(/^Done at/)).toBeNull();
+    expect(job.getByText("Took 1 h 17 m")).toBeTruthy();
+  });
+
+  test("stopped: grey, at which layer and when, and how long it ran", () => {
+    const { job } = card({
+      job_state: "cancelled",
+      job_progress: 0.42,
+      job_ended_at: ended,
+      print_duration: 2700,
+      details: { ...noDetails, layer: 112 },
+    });
+    expect(job.getByText("Stopped").className).toContain("stopped");
+    expect(job.getByText("Stopped at layer 112")).toBeTruthy();
+    expect(job.getByText(clockAt(ended))).toBeTruthy();
+    expect(job.getByText("Ran 45 m")).toBeTruthy();
+    expect(job.getByText("42%")).toBeTruthy();
+  });
+
+  test("failed: at which layer, and the plate prompt", () => {
+    const { job } = card({ job_state: "error", job_ended_at: ended, details: { ...noDetails, layer: 112 } });
+    expect(job.getByText("Failed at layer 112")).toBeTruthy();
+    expect(job.getByRole("button", { name: "Plate cleared" })).toBeTruthy();
+  });
+
+  test("with no layer, the headline says when it stopped", () => {
+    const { job } = card({ job_state: "cancelled", job_ended_at: ended });
+    expect(job.getByText(`Stopped at ${clockAt(ended)}`)).toBeTruthy();
+  });
+
+  test("Plate cleared is sent, and a refusal stays under the prompt", async () => {
+    const { job, onPlateCleared } = card(
+      { job_state: "complete" },
+      { ok: false, notice: "H2D did not accept that. The card shows what it is doing now." },
+    );
+    await userEvent.setup().click(job.getByRole("button", { name: "Plate cleared" }));
+    expect(onPlateCleared).toHaveBeenCalledTimes(1);
+    expect((await job.findByRole("alert")).textContent).toBe(
+      "H2D did not accept that. The card shows what it is doing now.",
+    );
+  });
+
+  test("a card without controls shows the ended job but offers no Plate cleared", () => {
+    render(<PrinterCard printer={printer({ job_state: "complete" })} />);
+    expect(screen.getByText("Finished")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Plate cleared" })).toBeNull();
+  });
+});

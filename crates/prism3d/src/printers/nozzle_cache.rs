@@ -77,6 +77,7 @@ mod tests {
             state: "connected".to_string(),
             job_state: None,
             job_name: None,
+            job_id: None,
             job_progress: None,
             print_duration: None,
             remaining_seconds: None,

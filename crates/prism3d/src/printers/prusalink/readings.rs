@@ -37,6 +37,10 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             .and_then(Value::as_str)
             .map(|state| job_state(state).to_string()),
         job_name,
+        job_id: job
+            .and_then(|job| job.get("id"))
+            .and_then(Value::as_u64)
+            .map(|id| id.to_string()),
         job_progress: number(job, "progress").map(|percent| percent / 100.0),
         print_duration: number(job, "time_printing"),
         remaining_seconds: number(job, "time_remaining"),
@@ -90,6 +94,7 @@ mod tests {
         });
         let parsed = parse_status(&status, Some("Spice_Harvester_0.3mm_PLA.gcode".to_string()));
         assert_eq!(parsed.job_state.as_deref(), Some("printing"));
+        assert_eq!(parsed.job_id.as_deref(), Some("420"));
         assert_eq!(parsed.job_progress, Some(0.42));
         assert_eq!(parsed.print_duration, Some(526.0));
         assert_eq!(parsed.remaining_seconds, Some(520.0));

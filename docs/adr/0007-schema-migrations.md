@@ -75,3 +75,13 @@ This sentence is struck:
 ~~There is one Postgres database, owned by the server. The filament crate does not have its own database.~~
 
 There is one Postgres server, not one database server per service. The printer service owns printers, jobs, and job events. The filament service owns places, spools, and drying entries, and it is the only writer of those rows. Each service applies its own pending migrations before it listens and refuses to start if one fails. A shipped migration is still never edited. The migration that already created the spool tables is not rewritten. Later spool changes are new filament-service migrations. The shared event log lives in this same server. Tests apply a service's migrations to a disposable Postgres.
+
+### Amendment 2
+
+- Date: 2026-12-09
+
+This sentence is struck:
+
+~~A job keeps started, paused, failed, finished, and filament-used as event rows.~~
+
+A job keeps started, paused, resumed, stopped, failed, finished, and filament-used as event rows. Stopped is a job a person cancelled. Failed is one the printer ended on an error. A job also keeps its name, the printer's own id for it when the printer gives one, when it started and ended, and the printer's name. Removing a printer neither deletes its jobs nor is refused because of them: the jobs stay, unlinked from the printer, and keep its name (#7).

@@ -36,15 +36,15 @@ describe("editing and removing a printer", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(notices.gone);
   });
 
-  test("removing asks first, and a printer with history stays", async () => {
+  test("removing asks first, and a removal that fails leaves the printer", async () => {
     const api = workshop();
-    api.route("DELETE /api/printers/1", { status: 409, body: { error: "history" } });
+    api.route("DELETE /api/printers/1", { status: 500 });
     const user = userEvent.setup();
     await openMenu(user);
     await user.click(screen.getByRole("button", { name: "Remove printer" }));
     const dialog = screen.getByRole("alertdialog", { name: "Remove U1?" });
     await user.click(within(dialog).getByRole("button", { name: "Remove printer" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(notices.history("U1"));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(notices.failed);
   });
 
   test("a confirmed removal closes the dialog and the printer leaves the list", async () => {

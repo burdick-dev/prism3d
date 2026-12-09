@@ -28,7 +28,7 @@ export async function savePrinter(id: string, body: unknown): Promise<Outcome> {
 
 export async function removePrinter(printer: Printer): Promise<Outcome> {
   const sent = await send(`/api/printers/${printer.id}`, { method: "DELETE" });
-  return sent ? removedOutcome(sent.status, sent.error, printer.name) : lost;
+  return sent ? removedOutcome(sent.status) : lost;
 }
 
 /** `keepalive` lets the request finish while the page is closing. */

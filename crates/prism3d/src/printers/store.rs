@@ -233,23 +233,24 @@ pub struct CameraSource {
 pub enum Removed {
     Yes,
     Missing,
-    /// Jobs still point at this printer.
-    HasHistory,
 }
 
+/// Removes a printer. Its jobs stay, unlinked, keeping the printer's name; one still open ends.
 pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Removed, sqlx::Error> {
-    match sqlx::query("delete from printers where id = $1 and address is not null")
+    let mut tx = pool.begin().await?;
+    sqlx::query("update jobs set ended_at = now() where printer_id = $1 and ended_at is null")
         .bind(id)
-        .execute(pool)
-        .await
-    {
-        Ok(done) if done.rows_affected() == 0 => Ok(Removed::Missing),
-        Ok(_) => Ok(Removed::Yes),
-        Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("23503") => {
-            Ok(Removed::HasHistory)
-        }
-        Err(error) => Err(error),
+        .execute(&mut *tx)
+        .await?;
+    let done = sqlx::query("delete from printers where id = $1 and address is not null")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    if done.rows_affected() == 0 {
+        return Ok(Removed::Missing);
     }
+    tx.commit().await?;
+    Ok(Removed::Yes)
 }
 
 /// Says the plate is clear after a job that ended: finished, stopped, or failed. `false` when the

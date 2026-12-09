@@ -23,30 +23,41 @@ export function CardFilament({ slots, units }: { slots: Slot[]; units: Unit[] })
           slots={slots.filter((slot) => slot.unit === place)}
         />
       ))}
-      {external.length ? <FilamentUnit name="External" slots={external} /> : null}
+      {external.length ? (
+        <section className="external" aria-label="External">
+          <Slots slots={external} />
+          <p>{external.length === 1 ? "External spool" : "External spools"}</p>
+        </section>
+      ) : null}
     </CardSection>
   );
 }
 
-function FilamentUnit({ name, unit, slots }: { name: string; unit?: Unit; slots: Slot[] }) {
+/** A filament unit, "AMS 1", with its humidity and temperature as "18% RH · 27°". */
+function FilamentUnit({ name, unit, slots }: { name: string; unit: Unit; slots: Slot[] }) {
+  const climate = [
+    unit.humidity != null
+      ? { text: `${Math.round(unit.humidity)}% RH`, spoken: `Humidity ${Math.round(unit.humidity)}%` }
+      : null,
+    unit.temperature != null ? { text: `${unit.temperature}°`, spoken: `Temperature ${unit.temperature}°` } : null,
+  ].filter((part) => part != null);
   return (
     <section className="unit" aria-label={name}>
       <header>
         <h4>{name}</h4>
-        {unit?.humidity != null ? (
-          <span>
-            <span className="visually-hidden">Humidity </span>
-            {Math.round(unit.humidity)}%
-          </span>
-        ) : null}
-        {unit?.temperature != null ? (
-          <span>
-            <span className="visually-hidden">Temperature </span>
-            {unit.temperature}°
-          </span>
+        {climate.length ? (
+          <p>
+            {climate.map((part, index) => (
+              <span key={part.spoken}>
+                {index > 0 ? <span aria-hidden="true"> · </span> : null}
+                <span aria-hidden="true">{part.text}</span>
+                <span className="visually-hidden">{part.spoken}</span>
+              </span>
+            ))}
+          </p>
         ) : null}
       </header>
-      <Slots slots={slots} unit={unit ? name : undefined} />
+      <Slots slots={slots} unit={name} />
     </section>
   );
 }
@@ -81,18 +92,19 @@ function SlotContent({ slot }: { slot: Slot }) {
         {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
         {slot.external ? `Ext ${slot.index}` : slot.index}
       </span>
-      <strong>{slotLabel(slot)}</strong>
-      {slot.remaining != null ? <Remaining percent={slot.remaining} /> : null}
+      <strong title={slotLabel(slot)}>{slotLabel(slot)}</strong>
+      {slot.remaining != null ? <Remaining percent={slot.remaining} color={slot.color} /> : null}
     </>
   );
 }
 
-function Remaining({ percent }: { percent: number }) {
+/** How much is left, as a bar in the filament's own colour and a percentage. */
+function Remaining({ percent, color }: { percent: number; color: string | null }) {
   const rounded = Math.round(percent);
   return (
     <small className="remaining">
       <b aria-hidden="true">
-        <b style={{ width: `${rounded}%` }} />
+        <b style={{ width: `${rounded}%`, background: color ?? undefined }} />
       </b>
       {rounded}%<span className="visually-hidden"> left</span>
     </small>

@@ -15,13 +15,16 @@ import {
 } from "../printers";
 
 describe("printer reach", () => {
-  test("counts a printing machine separately from an idle one and an offline one", () => {
+  test("counts printing, idle, and offline machines, and paused, failed, and finished ones as needing attention", () => {
     const counts = fleetCounts([
       printer({ job_state: "printing", job_name: "bracket.gcode", job_progress: 0.64 }),
       printer({ id: "2", name: "Bench" }),
       printer({ id: "3", name: "Shelf", status: "unavailable" }),
+      printer({ id: "4", job_state: "paused" }),
+      printer({ id: "5", job_state: "error" }),
+      printer({ id: "6", job_state: "complete" }),
     ]);
-    expect(counts).toEqual({ printing: 1, idle: 1, offline: 1 });
+    expect(counts).toEqual({ printing: 1, attention: 3, idle: 1, offline: 1 });
   });
 
   test("judges idleness by the last job state, as the service does, even when offline", () => {

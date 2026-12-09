@@ -7,9 +7,9 @@
 
 .jog-open {
   height: 100%;
-  background: var(--sunken);
+  background: transparent;
   color: var(--ink);
-  border: 1px solid var(--line);
+  border: 1px solid var(--ink);
 }
 
 /* Opens over the button, centred on it; --shift keeps it inside the window, .below puts it under

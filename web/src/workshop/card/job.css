@@ -1,0 +1,88 @@
+/* The job (Figma card, top section): the state and progress, time left, name, detail, and the bar
+   in the state's colour. */
+.job-block {
+  --tone: var(--status-offline);
+  display: grid;
+  gap: 0.35rem;
+}
+
+.job-block:has(.state.printing) {
+  --tone: var(--status-printing);
+}
+
+.job-block:has(.state.paused) {
+  --tone: var(--status-paused);
+}
+
+.job-block:has(.state.finished) {
+  --tone: var(--status-finished);
+}
+
+.job-block:has(.state.failed) {
+  --tone: var(--status-failed);
+}
+
+.job-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: var(--type-body-strong);
+}
+
+.state i {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.job-state strong {
+  font: var(--type-reading-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.job-left {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.job-left strong {
+  font: var(--type-headline);
+}
+
+.job-left span,
+.job-note,
+.job-detail {
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+.job {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--type-body);
+}
+
+.bar {
+  margin-top: 0.25rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--tone);
+}

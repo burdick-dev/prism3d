@@ -1,111 +1,73 @@
-/* The fan tiles and the air duct control (Figma frame 23). The tiles share the temperature
+/* The fan tiles and the air duct switch (Figma card, Fans). The tiles share the temperature
    tiles' look; see card.css and temperature-setter.css. */
 
-/* A fan the firmware runs itself: shown, but it does not open a setter. */
-.temps > .tile-anchor > p.firmware {
-  opacity: 0.55;
+/* Fan names run longer than heater names, so a tile is never too narrow for "Auxiliary 2" whole.
+   A longer name is cut short, and is whole in its title. */
+.temps.fans {
+  grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
 }
 
+/* "Air duct", then the modes as one switch: the chosen one raised, each with its dot. */
 .air-duct {
-  position: relative;
-  align-self: center;
+  margin-top: 0.75rem;
 }
 
-.air-duct > button {
-  padding: 0.45rem 0.65rem;
-  white-space: nowrap;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--sunken);
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 500;
-  cursor: pointer;
+.air-duct-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 
-.air-duct > button::after {
-  content: " ▾";
+.air-duct-label {
+  margin-right: 0.5rem;
+  font: var(--type-secondary);
   color: var(--muted);
 }
 
-/* Opens under the button, centred on it; --shift keeps it inside the window, .above puts it
-   over the button when there is more room there, and --room is the height that fits. See
-   placement.ts. */
-.air-duct-panel {
-  position: absolute;
-  top: calc(100% + 0.35rem);
-  left: 50%;
-  z-index: 11;
-  width: min(13rem, calc(100vw - 1rem));
-  max-height: var(--room, none);
-  overflow-y: auto;
-  padding: 0.35rem;
+.air-duct-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.air-duct-switch button[aria-pressed="true"] {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 0.7rem;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
-  transform: translateX(calc(-50% + var(--shift, 0px)));
-}
-
-.air-duct-panel.above {
-  top: auto;
-  bottom: calc(100% + 0.35rem);
-}
-
-.air-duct-panel ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.air-duct-panel .air-duct-note {
-  margin: 0;
-  padding: 0.25rem 0.35rem;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.air-duct li button {
-  display: grid;
-  gap: 0.15rem;
-  width: 100%;
-  padding: 0.55rem 0.65rem;
-  border: 0;
-  border-radius: 0.45rem;
-  background: transparent;
+  border-color: var(--ink);
   color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
-.air-duct li button:hover,
-.air-duct li button:focus-visible,
-.air-duct li button[aria-pressed="true"] {
-  background: var(--sunken);
+.air-duct-switch i {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
 }
 
-.air-duct li button[aria-pressed="true"] strong {
-  color: var(--accent);
+.air-duct-switch .cool i {
+  background: var(--thermal-cool);
 }
 
-.air-duct li button[aria-pressed="true"] strong::after {
-  content: " ✓";
+.air-duct-switch .heat i {
+  background: var(--thermal-heat);
 }
 
-.air-duct li span {
-  font-size: 0.75rem;
-  color: var(--muted);
+.air-duct-switch .short {
+  display: none;
 }
 
 .air-duct [role="alert"] {
   margin: 0.35rem 0 0;
-  font-size: 0.75rem;
+  font: var(--type-secondary);
   color: var(--danger);
 }
 
-/* S: the fans become a row of chips, "Part 40%". */
+/* S: the fans become a row of chips, "Part 80%", and the air duct one chip: the chosen mode's
+   short name, and the other modes' dots. */
 @container card (width < 420px) {
   .temps.fans {
     display: flex;
@@ -122,9 +84,47 @@
     border-radius: 999px;
   }
 
+  .temps.fans > .tile-anchor > p > span,
+  .temps.fans .tile > span {
+    padding: 0;
+    font: var(--type-secondary);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
   .temps.fans > .tile-anchor > p strong,
   .temps.fans .tile strong {
     font: var(--type-body-strong);
     font-variant-numeric: tabular-nums;
+  }
+
+  .temps.fans small,
+  .air-duct-label {
+    display: none;
+  }
+
+  .air-duct-switch {
+    display: inline-flex;
+    padding: 0.2rem;
+    border-radius: 999px;
+    background: var(--sunken);
+  }
+
+  .air-duct-switch button {
+    padding: 0.3rem 0.65rem;
+  }
+
+  .air-duct-switch button[aria-pressed="false"] {
+    padding: 0.3rem 0.4rem;
+  }
+
+  .air-duct-switch button[aria-pressed="false"] .long,
+  .air-duct-switch button .long,
+  .air-duct-switch button[aria-pressed="false"] .short {
+    display: none;
+  }
+
+  .air-duct-switch button[aria-pressed="true"] .short {
+    display: inline;
   }
 }

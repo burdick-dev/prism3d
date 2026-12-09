@@ -1,8 +1,11 @@
+import "./workshop.css";
+import { useRef } from "react";
 import { Button, Count, PageHeader } from "../ui";
 import { feedLight } from "./card/feed-controls";
 import { FloatingCamera } from "./card/floating-camera";
 import { type CardActions, PrinterCard } from "./card/printer-card";
 import { useCameraViewsHere } from "./data/camera-views";
+import { useMasonry } from "./data/masonry";
 import { fleetCounts, type Printer, reach, visiblePrinters } from "./data/printers";
 
 export function Workshop({
@@ -108,8 +111,15 @@ function PrinterList({
       </section>
     );
   }
+  return <Cards shown={shown} actionsFor={actionsFor} />;
+}
+
+/** The cards, packed into masonry columns; the list order is the reading order. */
+function Cards({ shown, actionsFor }: { shown: Printer[]; actionsFor: (printer: Printer) => CardActions }) {
+  const grid = useRef<HTMLElement>(null);
+  useMasonry(grid, shown.map((printer) => printer.id).join(" "));
   return (
-    <section className="cards">
+    <section ref={grid} className="cards">
       {shown.map((printer) => (
         <PrinterCard key={printer.id} printer={printer} actions={actionsFor(printer)} />
       ))}

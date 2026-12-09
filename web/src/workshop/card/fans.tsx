@@ -15,7 +15,8 @@ type SetAirDuct = (mode: number) => Promise<Outcome>;
 
 /**
  * The fan tiles (Figma frame 23). Pressing one opens its panel (Figma, History): the speed, its
- * graph, and under Details, Set speed for a fan the printer lets Prism3D set, printing or not.
+ * graph, and folded under Details, the speed setter for a fan the printer lets Prism3D set,
+ * printing or not.
  * The firmware's own fans say "auto". A printer with an air duct shows its switch under them.
  */
 export function CardFans({
@@ -92,6 +93,7 @@ function FanPanel({
                 unit="%"
                 reading={fan.percent}
                 choices={fanChoices(fan.percent)}
+                folded
                 onSet={(percent) => onSetFan(id, percent)}
                 onDone={done}
               />

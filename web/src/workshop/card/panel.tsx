@@ -45,6 +45,21 @@ export function Panel({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const modal = useSheet();
+  // Shown before usePlacement measures it below: a dialog not yet shown measures nothing, so it
+  // would be placed as if it had no height and only flipped over its tile a moment later.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    // A sheet goes in the top layer, over everything; beside its tile it stays in the card. Shown
+    // the other way already, as when the window crosses the width, it is closed first.
+    if (element.open && typeof element.close === "function") element.close();
+    // Beside its tile it is opened by its attribute, not show(): show() focuses the close button
+    // with scrolling, which moves the page before the panel is placed.
+    if (modal && typeof element.showModal === "function") element.showModal();
+    else element.setAttribute("open", "");
+    // Without scrolling: beside its tile it may hang past the window until it is placed.
+    if (!modal) element.focus({ preventScroll: true });
+  }, [modal]);
   const { shift, flipped, room } = usePlacement(!modal, dialog, "below");
   /** What had focus when the panel opened: its tile, which gets it back. */
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
@@ -63,18 +78,6 @@ export function Panel({
       if (current === self) current = null;
     };
   }, []);
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    // A sheet goes in the top layer, over everything; beside its tile it stays in the card. Shown
-    // the other way already, as when the window crosses the width, it is closed first.
-    if (element.open && typeof element.close === "function") element.close();
-    if (modal && typeof element.showModal === "function") element.showModal();
-    else if (typeof element.show === "function") element.show();
-    else element.setAttribute("open", "");
-    // Without scrolling: beside its tile it may hang past the window until it is placed.
-    if (!modal) element.focus({ preventScroll: true });
-  }, [modal]);
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") done.current();

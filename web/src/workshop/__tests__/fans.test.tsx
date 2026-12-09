@@ -54,12 +54,13 @@ function workshop(overrides: Partial<Printer> = {}, answer?: Answer) {
 
 const panel = (name: string) => screen.queryByRole("dialog", { name });
 
-/** Opens a fan's panel, its Details, and its Set speed. */
+/** Opens a fan's panel and its Details, which hold the speed setter straight away. */
 async function openSpeed(user: ReturnType<typeof userEvent.setup>, fan: RegExp, title: string) {
   await user.click(await screen.findByRole("button", { name: fan }));
   const shown = within(panel(title) as HTMLElement);
   await user.click(shown.getByText("Details"));
-  await user.click(shown.getByRole("button", { name: "Set speed" }));
+  expect(shown.queryByRole("button", { name: "Set speed" })).toBeNull();
+  expect(shown.getByRole("form", { name: "Set speed" })).toBeTruthy();
   return shown;
 }
 

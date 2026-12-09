@@ -1,7 +1,7 @@
 /* Design tokens from the Prism3D foundations (#89). docs/design/tokens.md lists each one and
-   what it is for. Only the light values ship until the dark views are drawn. */
+   what it is for. The dark values follow the reader's system setting. */
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
 
   --bg: #f6f1e7;
   --surface: #fffdf8;
@@ -36,6 +36,9 @@
   --scrim: #23262d;
   --on-scrim: #fffdf8;
 
+  /* Dark text on a light filament colour band, in either theme. */
+  --on-band-light: #23262d;
+
   --font: "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif;
   --type-page-title: 700 1.75rem / 2.125rem var(--font);
   --type-headline: 700 1.25rem / 1.625rem var(--font);
@@ -46,4 +49,30 @@
   --type-label: 600 0.6875rem / 0.875rem var(--font);
   --type-reading: 600 1.375rem / 1.625rem var(--font);
   --type-reading-small: 600 1rem / 1.25rem var(--font);
+}
+
+/* The foundations' Dark mode. The spectrum, the scrim and type are the same in both. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f242c;
+    --surface: #272d37;
+    --sunken: #313844;
+    --ink: #eceef1;
+    --muted: #a4abb7;
+    --line: #3d4552;
+    --accent: #e6e9ee;
+    --on-accent: #1f242c;
+    --danger: #f2807a;
+    --danger-bg: #3a2a2d;
+    --field: #7d8796;
+
+    --status-printing: #6ca8ee;
+    --status-paused: #f0b45a;
+    --status-finished: #5dc98a;
+    --status-failed: #f2807a;
+    --status-offline: #8e95a1;
+
+    --thermal-heat: #f59a5b;
+    --thermal-cool: #62b6e6;
+  }
 }

@@ -64,10 +64,14 @@
   gap: 0.5rem;
 }
 
-/* Tiles in a row are the same height, as in Figma. */
+/* Tiles in a row are the same height, as in Figma. The one column can shrink below the tile's
+   content, so a long name is cut short instead of widening the tile. */
 .temps > .tile-anchor,
 .temps > .tile-anchor > .hover-wrap {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .temps > .tile-anchor > p,

@@ -16,14 +16,21 @@ const nonces = new Map<string, string>();
 /**
  * The fake printers, by API key: one printing with its chamber light off, one idle, whose
  * heaters can be set, and one printing a file whose name is too long for a phone-width card.
+ * That one also has fans with names wider than a card: one that can be set, and one whose
+ * name ("+") can't go into G-code, so it is only read.
  */
-const printers: Record<string, { job: string; light: boolean; file?: string }> = {
+const printers: Record<string, { job: string; light: boolean; file?: string; fans?: Record<string, number> }> = {
   [printerToken]: { job: "printing", light: false },
   "idle-token": { job: "standby", light: false },
   "long-job-token": {
     job: "printing",
     light: false,
     file: "enclosure-lid-with-hinges-and-cable-pass-through-v12-final.gcode",
+    fans: {
+      fan: 0.5,
+      "fan_generic rear_electronics_enclosure_circulation_and_cable_chain_exhaust_fan": 1,
+      "fan_generic mainboard+power_supply_enclosure_cooling_and_cable_chain_exhaust_fan": 0.3,
+    },
   },
 };
 
@@ -93,7 +100,8 @@ const server = createServer(
     }),
   ),
   http.get("/printer/objects/list", ({ request }) => {
-    if (!printerFor(request)) return new HttpResponse(null, { status: 401 });
+    const printer = printerFor(request);
+    if (!printer) return new HttpResponse(null, { status: 401 });
     return HttpResponse.json({
       result: {
         objects: [
@@ -108,6 +116,7 @@ const server = createServer(
           "temperature_sensor cavity",
           "print_task_config",
           "led cavity_led",
+          ...Object.keys(printer.fans ?? {}),
         ],
       },
     });
@@ -133,6 +142,7 @@ const server = createServer(
               filament_type: ["PLA", "NONE", "NONE", "NONE"],
               filament_color_rgba: ["FF8800FF", "FFFFFFFF", "FFFFFFFF", "FFFFFFFF"],
             },
+            ...Object.fromEntries(Object.entries(printer.fans ?? {}).map(([name, speed]) => [name, { speed }])),
           },
         },
       });

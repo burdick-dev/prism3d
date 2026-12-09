@@ -14,12 +14,17 @@ jwk.use = "sig";
 const nonces = new Map<string, string>();
 
 /**
- * The fake printers, by API key: one printing with its chamber light off, and one idle, whose
- * heaters can be set.
+ * The fake printers, by API key: one printing with its chamber light off, one idle, whose
+ * heaters can be set, and one printing a file whose name is too long for a phone-width card.
  */
-const printers: Record<string, { job: string; light: boolean }> = {
+const printers: Record<string, { job: string; light: boolean; file?: string }> = {
   [printerToken]: { job: "printing", light: false },
   "idle-token": { job: "standby", light: false },
+  "long-job-token": {
+    job: "printing",
+    light: false,
+    file: "enclosure-lid-with-hinges-and-cable-pass-through-v12-final.gcode",
+  },
 };
 
 function printerFor(request: Request) {
@@ -135,7 +140,7 @@ const server = createServer(
     return HttpResponse.json({
       result: {
         status: {
-          print_stats: { state: printer.job, filename: "bracket.gcode", print_duration: 600 },
+          print_stats: { state: printer.job, filename: printer.file ?? "bracket.gcode", print_duration: 600 },
           virtual_sdcard: { progress: 0.4 },
         },
       },

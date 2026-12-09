@@ -70,8 +70,8 @@ function NozzleDetails({
   );
 }
 
-/** A nozzle's rows, each left out when not reported: in its details, and in a setter's Details. */
-export function NozzleFacts({ nozzle }: { nozzle?: NozzleInfo }) {
+/** A nozzle's rows, each left out when not reported. */
+function NozzleFacts({ nozzle }: { nozzle?: NozzleInfo }) {
   const rows = nozzleRows(nozzle);
   const filament = filamentText(nozzle);
   return (

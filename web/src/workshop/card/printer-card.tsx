@@ -87,7 +87,12 @@ function CardBody({ printer, state, actions }: Part) {
   return (
     <>
       <CardJob printer={printer} state={state} />
-      {online ? <Temperatures printer={printer} onSetTemperature={actions?.onSetTemperature} /> : null}
+      {online ? (
+        <Temperatures
+          printer={printer}
+          actions={{ onSetTemperature: actions?.onSetTemperature, onSetAirDuct: actions?.onSetAirDuct }}
+        />
+      ) : null}
       {online ? <CardNozzles details={details} /> : null}
       {online ? (
         <CardFans

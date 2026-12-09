@@ -49,20 +49,13 @@ export function HistoryChart({ history, unit, name }: { history: History; unit: 
             </text>
           </g>
         ))}
-        {restarted != null ? (
-          <g className="restart">
-            <rect x={restarted - 2} y={0} width={4} height={BOTTOM} />
-            <text x={restarted + 6} y={TOP + 6}>
-              Prism3D restarted
-            </text>
-          </g>
-        ) : null}
+        {restarted != null ? <RestartMark x={restarted} middle={(LEFT + width) / 2} /> : null}
         {runs(history.points.map((point) => ({ ...point, value: point.target ?? null }))).map((run) => (
           <path key={`t${run[0]?.at}`} className="target" d={stepPath(run, x, y)} />
         ))}
         {runs(history.points).map((run) =>
           run.length === 1 && run[0] ? (
-            <circle key={`v${run[0].at}`} className="lone" cx={x(run[0].at)} cy={y(run[0].value ?? 0)} r={1.5} />
+            <circle key={`v${run[0].at}`} className="lone" cx={x(run[0].at)} cy={y(run[0].value ?? 0)} r={2} />
           ) : (
             <path key={`v${run[0]?.at}`} className="reading" d={percent ? stepPath(run, x, y) : linePath(run, x, y)} />
           ),
@@ -117,30 +110,46 @@ export function HistoryChart({ history, unit, name }: { history: History; unit: 
   );
 }
 
+/** Where Prism3D restarted: a band, labelled on whichever side has room. */
+function RestartMark({ x, middle }: { x: number; middle: number }) {
+  const left = x > middle;
+  return (
+    <g className="restart">
+      <rect x={x - 2} y={0} width={4} height={BOTTOM} />
+      <text x={left ? x - 6 : x + 6} y={TOP + 6} textAnchor={left ? "end" : "start"}>
+        Prism3D restarted
+      </text>
+    </g>
+  );
+}
+
 function SampleTable({ history, unit, name }: { history: History; unit: "°" | "%"; name: string }) {
   const targets = history.points.some((point) => point.target != null);
+  // A table's caption is laid out outside the table's own box, so the wrapper hides both.
   return (
-    <table className="visually-hidden">
-      <caption>{`${name} history`}</caption>
-      <thead>
-        <tr>
-          <th scope="col">Time</th>
-          <th scope="col">{name}</th>
-          {targets ? <th scope="col">Target</th> : null}
-        </tr>
-      </thead>
-      <tbody>
-        {history.points
-          .filter((point) => point.value != null)
-          .map((point) => (
-            <tr key={point.at}>
-              <th scope="row">{clock(point.at)}</th>
-              <td>{format(point.value ?? 0, unit)}</td>
-              {targets ? <td>{point.target == null ? "None" : format(point.target, unit)}</td> : null}
-            </tr>
-          ))}
-      </tbody>
-    </table>
+    <div className="visually-hidden">
+      <table>
+        <caption>{`${name} history`}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Time</th>
+            <th scope="col">{name}</th>
+            {targets ? <th scope="col">Target</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {history.points
+            .filter((point) => point.value != null)
+            .map((point) => (
+              <tr key={point.at}>
+                <th scope="row">{clock(point.at)}</th>
+                <td>{format(point.value ?? 0, unit)}</td>
+                {targets ? <td>{point.target == null ? "None" : format(point.target, unit)}</td> : null}
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

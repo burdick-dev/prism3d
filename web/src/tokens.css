@@ -1,0 +1,49 @@
+/* Design tokens from the Prism3D foundations (#89). docs/design/tokens.md lists each one and
+   what it is for. Only the light values ship until the dark views are drawn. */
+:root {
+  color-scheme: light;
+
+  --bg: #f6f1e7;
+  --surface: #fffdf8;
+  --sunken: #efe8da;
+  --ink: #23262d;
+  --muted: #5f646e;
+  --line: #ddd3c1;
+  --accent: #2e3440;
+  --on-accent: #ffffff;
+  --danger: #b42318;
+  --danger-bg: #fbe9e6;
+  --field: #8a8172;
+
+  --status-printing: #1f6fb8;
+  --status-paused: #a15c07;
+  --status-finished: #2c7a4b;
+  --status-failed: #b42318;
+  --status-offline: #6b6f78;
+
+  --thermal-heat: #c2410c;
+  --thermal-cool: #0b6fa4;
+
+  /* The logo's spectrum. It is not a status or a series palette. */
+  --spectrum-red: #e5484d;
+  --spectrum-orange: #f76b15;
+  --spectrum-yellow: #ffc53d;
+  --spectrum-green: #30a46c;
+  --spectrum-blue: #0090ff;
+  --spectrum-violet: #8e4ec6;
+
+  /* Controls laid over a camera picture stay dark in either theme. */
+  --scrim: #23262d;
+  --on-scrim: #fffdf8;
+
+  --font: "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif;
+  --type-page-title: 700 1.75rem / 2.125rem var(--font);
+  --type-headline: 700 1.25rem / 1.625rem var(--font);
+  --type-card-title: 600 1.125rem / 1.5rem var(--font);
+  --type-body-strong: 500 0.875rem / 1.25rem var(--font);
+  --type-body: 400 0.875rem / 1.25rem var(--font);
+  --type-secondary: 400 0.75rem / 1rem var(--font);
+  --type-label: 600 0.6875rem / 0.875rem var(--font);
+  --type-reading: 600 1.375rem / 1.625rem var(--font);
+  --type-reading-small: 600 1rem / 1.25rem var(--font);
+}

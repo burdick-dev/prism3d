@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { Mark } from "./brand/mark";
+import "./shell.css";
 
 const destinations = [
   { label: "Printers", href: "/" },
@@ -12,7 +14,7 @@ export function Shell({ current, children }: { current: string; children: ReactN
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="mark" aria-hidden="true" />
+          <Mark className="mark" />
           <span>Prism3D</span>
         </div>
         <nav>

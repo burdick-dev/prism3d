@@ -1,15 +1,5 @@
 :root {
-  color-scheme: light;
-  --bg: #f3f0ea;
-  --surface: #fff8f4;
-  --sunken: #e8e2d8;
-  --ink: #1c1916;
-  --muted: #5c554c;
-  --line: #d9d2c6;
-  --accent: #9e4524;
-  --on-accent: #fff8f4;
-  --danger: #8c2f2c;
-  font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+  font-family: var(--font);
   background: var(--bg);
   color: var(--ink);
 }
@@ -44,54 +34,6 @@ button:disabled {
   background: var(--sunken);
   color: var(--muted);
   cursor: default;
-}
-
-.shell {
-  display: grid;
-  grid-template-columns: 220px 1fr;
-  min-height: 100vh;
-}
-
-.sidebar {
-  background: var(--surface);
-  border-right: 1px solid var(--line);
-  padding: 1.4rem 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  font-weight: 650;
-}
-
-.mark {
-  width: 1.4rem;
-  height: 1.4rem;
-  border-radius: 0.35rem;
-  background: var(--accent);
-}
-
-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-nav a,
-nav span {
-  padding: 0.45rem 0.6rem;
-  border-radius: 0.6rem;
-  color: var(--muted);
-  text-decoration: none;
-}
-
-nav a.current {
-  background: var(--sunken);
-  color: var(--ink);
 }
 
 main {
@@ -237,7 +179,7 @@ form label {
 
 .banner {
   color: var(--danger);
-  background: #f8ebe7;
+  background: var(--danger-bg);
   border-radius: 0.7rem;
   padding: 0.7rem 0.8rem;
 }

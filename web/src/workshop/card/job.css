@@ -86,3 +86,51 @@
   border-radius: 999px;
   background: var(--tone);
 }
+
+.job-block:has(.state.stopped) {
+  --tone: var(--status-offline);
+}
+
+/* While the printer prepares there is no progress yet: a segment moves along the bar. */
+.bar.preparing span {
+  width: 22%;
+  margin-left: 30%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar.preparing span {
+    animation: preparing 1.6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes preparing {
+  from {
+    margin-left: 0;
+  }
+
+  to {
+    margin-left: 78%;
+  }
+}
+
+/* After a job ends (Figma, Event workflows): a sunken box with a rule on its left. */
+.plate-prompt {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  border-left: 3px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--sunken);
+}
+
+.plate-prompt p {
+  margin: 0;
+  font: var(--type-body);
+}
+
+.plate-prompt [role="alert"] {
+  font: var(--type-secondary);
+  color: var(--status-failed);
+}

@@ -1,0 +1,87 @@
+//! What a Bambu printer is doing before its first layer, and whether a failed job was cancelled.
+//! The stage codes are the ones `stg_cur` reports, as the community has documented them; Bambu
+//! does not publish them.
+
+use serde_json::Value;
+
+/// The `print_error` a Bambu printer reports when a person cancels the job: the job then ends as
+/// `FAILED`, but nothing went wrong.
+const CANCELLED: u64 = 0x0300_400C;
+
+/// Whether a `FAILED` job was cancelled by a person rather than ended by an error.
+pub(super) fn cancelled(print: &Value) -> bool {
+    print.get("print_error").and_then(Value::as_u64) == Some(CANCELLED)
+}
+
+/// The preparation step the printer is on, such as "Auto bed levelling", while the job has not
+/// reached its first layer. `None` once it is printing, or for a step that is not preparation.
+pub(super) fn preparing(print: &Value) -> Option<&'static str> {
+    let state = print.get("gcode_state").and_then(Value::as_str)?;
+    let layer = print.get("layer_num").and_then(Value::as_u64).unwrap_or(0);
+    let before_first_layer =
+        matches!(state, "PREPARE" | "SLICING") || (state == "RUNNING" && layer == 0);
+    if !before_first_layer {
+        return None;
+    }
+    step(print.get("stg_cur").and_then(Value::as_i64)?)
+}
+
+fn step(code: i64) -> Option<&'static str> {
+    Some(match code {
+        1 => "Auto bed levelling",
+        2 => "Heating the bed",
+        3 => "Sweeping XY mech mode",
+        7 => "Heating the nozzle",
+        8 | 19 => "Calibrating extrusion",
+        9 => "Scanning the bed surface",
+        10 => "Inspecting the first layer",
+        11 => "Identifying the build plate",
+        12 | 18 => "Calibrating the micro lidar",
+        13 => "Homing the toolhead",
+        14 => "Cleaning the nozzle tip",
+        15 => "Checking the extruder temperature",
+        22 => "Unloading filament",
+        24 => "Loading filament",
+        25 => "Calibrating motor noise",
+        29 => "Cooling the chamber",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_job_a_person_cancelled_is_told_apart_from_one_that_failed() {
+        assert!(cancelled(
+            &json!({"gcode_state": "FAILED", "print_error": 50_348_044})
+        ));
+        assert!(!cancelled(
+            &json!({"gcode_state": "FAILED", "print_error": 50_364_418})
+        ));
+        assert!(!cancelled(&json!({"gcode_state": "FAILED"})));
+    }
+
+    #[test]
+    fn a_step_is_named_only_before_the_first_layer() {
+        let prepare = json!({"gcode_state": "PREPARE", "stg_cur": 1});
+        assert_eq!(preparing(&prepare), Some("Auto bed levelling"));
+        let starting = json!({"gcode_state": "RUNNING", "stg_cur": 7, "layer_num": 0});
+        assert_eq!(preparing(&starting), Some("Heating the nozzle"));
+        let printing = json!({"gcode_state": "RUNNING", "stg_cur": 0, "layer_num": 0});
+        assert_eq!(preparing(&printing), None, "stage 0 is printing");
+        let later = json!({"gcode_state": "RUNNING", "stg_cur": 4, "layer_num": 12});
+        assert_eq!(
+            preparing(&later),
+            None,
+            "a filament change mid-print is not preparation"
+        );
+        assert_eq!(
+            preparing(&json!({"gcode_state": "IDLE", "stg_cur": 1})),
+            None
+        );
+    }
+}

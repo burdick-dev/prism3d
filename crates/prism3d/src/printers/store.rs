@@ -32,6 +32,10 @@ pub struct Printer {
     pub has_token: bool,
     pub serial: Option<String>,
     pub details: Option<Json<Details>>,
+    /// When Prism3D saw the last job end, in Unix seconds; `None` when it did not see it end.
+    pub job_ended_at: Option<f64>,
+    /// Whether a person has said the plate is clear since the last job ended.
+    pub plate_cleared: bool,
     /// The camera's address. It may hold a password, so the card is sent only what `camera::view`
     /// shows of it.
     pub camera_url: Option<String>,
@@ -42,7 +46,7 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details,
-                camera_url
+                camera_url, extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared
          from printers
          where address is not null
          order by name",
@@ -57,7 +61,8 @@ pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::E
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
-                serial, details, camera_url
+                serial, details, camera_url,
+                extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared
          from printers
          where id = $1 and address is not null",
     )
@@ -250,6 +255,19 @@ pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Removed, sqlx::Error> {
 /// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
 /// a new address, key, or serial, so this poll is from a machine it no longer points at.
 /// When `readings` is `None` the heaters were not read, and the stored readings stay.
+/// Says the plate is clear after a job that ended: finished, stopped, or failed. `false` when the
+/// printer is not saved or its last job has not ended.
+pub(super) async fn clear_plate(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "update printers set plate_cleared = true
+         where id = $1 and job_state in ('complete', 'cancelled', 'error')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
 pub(super) async fn record(
     pool: &PgPool,
     printer: &Connection,
@@ -261,6 +279,12 @@ pub(super) async fn record(
          set status = $2, job_state = $3, job_name = $4, job_progress = $5,
              print_duration = $9,
              remaining_seconds = $14,
+             job_ended_at = CASE
+                 WHEN $3 IN ('complete', 'cancelled', 'error')
+                     AND job_state IN ('printing', 'paused') THEN now()
+                 WHEN $3 IN ('printing', 'paused') THEN NULL
+                 ELSE job_ended_at END,
+             plate_cleared = CASE WHEN $3 IN ('printing', 'paused') THEN false ELSE plate_cleared END,
              nozzle_temp = CASE WHEN $6 THEN $7 ELSE nozzle_temp END,
              bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END,
              chamber_temp = CASE WHEN $6 THEN $10 ELSE chamber_temp END,

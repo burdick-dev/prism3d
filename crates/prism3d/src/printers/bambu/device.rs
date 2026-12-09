@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::fans;
 use super::nozzle;
+use super::stage;
 
 use crate::printers::status::Details;
 
@@ -45,6 +46,7 @@ pub(super) fn details(print: &Value) -> Details {
         fans: fans::fans(print),
         air_duct: fans::air_duct(print),
         motion: None,
+        preparing: stage::preparing(print).map(str::to_string),
         nozzles: nozzle::rack(print.get("device").unwrap_or(&Value::Null)),
         units: Vec::new(),
         door_open: door(print),

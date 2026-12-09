@@ -56,9 +56,9 @@ function loadedRow(printer: Printer, label: string, nozzle: NozzleInfo): Row | n
     const detail = [slot.filament?.name, slotPlace(printer, slot)].filter(Boolean).join(" · ");
     return { name: "Loaded", value, detail, color: slot.color };
   }
-  const named = nozzle.filament ?? nozzle.filament_id;
-  if (!named && !nozzle.filament_color) return null;
-  return { name: "Loaded", value: named ?? "Filament", color: nozzle.filament_color };
+  // With no name, the colour code is the only text that says which filament it is.
+  const named = nozzle.filament ?? nozzle.filament_id ?? nozzle.filament_color;
+  return named ? { name: "Loaded", value: named, color: nozzle.filament_color } : null;
 }
 
 /** A nozzle's rows: Diameter, Type with its flow, and the loaded filament; each left out when unknown. */

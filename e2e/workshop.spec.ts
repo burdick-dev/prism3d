@@ -151,17 +151,21 @@ test("a heater's panel opens beside its tile, stays inside the window, and is a 
   await expect(async () => {
     expect((await box(setter)).y).toBeGreaterThanOrEqual((await box(tile)).y);
   }).toPass();
-  await page.keyboard.press("Escape");
 
-  // On a phone it is a sheet across the bottom of the window, and pressing above it closes it.
+  // Narrowed to a phone while open, it becomes a sheet across the bottom of the window, and
+  // pressing above it closes it. Opened on a phone, it is a sheet from the start.
   await page.setViewportSize({ width: 390, height: 844 });
-  await tile.click();
-  const sheet = await box(setter);
-  expect(Math.round(sheet.x)).toBe(0);
-  expect(Math.round(sheet.width)).toBe(390);
-  expect(Math.round(sheet.y + sheet.height)).toBe(844);
-  await page.mouse.click(195, 40);
-  await expect(setter).toHaveCount(0);
+  for (const opened of [false, true]) {
+    if (opened) await tile.click();
+    await expect(async () => {
+      const sheet = await box(setter);
+      expect(Math.round(sheet.x)).toBe(0);
+      expect(Math.round(sheet.width)).toBe(390);
+      expect(Math.round(sheet.y + sheet.height)).toBe(844);
+    }).toPass();
+    await page.mouse.click(195, 40);
+    await expect(setter).toHaveCount(0);
+  }
 });
 
 test("on a phone, the menu shows the navigation and long names stay on one line", async ({ page }) => {

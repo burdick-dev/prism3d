@@ -34,7 +34,9 @@ export function HeaterPanel({
   const heated = !!heater && (printer.settable ?? []).includes(heater);
   const settable = heated && !!actions.onSetTemperature;
   const chamber = heater === "chamber" || reading.label === "Chamber";
-  const rows = chamber ? chamberRows(printer, heated) : nozzleRows(printer, reading.label, reading.nozzle);
+  const rows = chamber
+    ? chamberRows(printer, heated)
+    : nozzleRows(printer, reading.heater ?? reading.label, reading.nozzle);
   const duct: AirDuct | null | undefined = chamber && actions.onSetAirDuct ? printer.details?.air_duct : null;
   const badge = reading.several && reading.active && reading.activeKnown !== false ? "Active" : undefined;
   return (

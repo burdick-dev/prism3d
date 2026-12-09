@@ -33,8 +33,10 @@ export function AirDuctToggle({
       mounted.current = false;
     };
   }, []);
-  const now = modes.find((each) => each.mode === duct.mode) ?? modes[0];
-  const next = modes.find((each) => each.mode !== now.mode && duct.modes.includes(each.mode));
+  // A mode the printer reports that is neither is shown by its number, not as Exhaust.
+  const known = modes.find((each) => each.mode === duct.mode);
+  const now = known ?? { mode: duct.mode, name: `Mode ${duct.mode}`, tone: "unknown", detail: null };
+  const next = modes.find((each) => each.mode !== duct.mode && duct.modes.includes(each.mode));
   async function flip() {
     if (!next || busy) return;
     if (!idle) return setNotice(notices.airDuctIdleOnly);
@@ -58,25 +60,33 @@ export function AirDuctToggle({
           onClick={() => void flip()}
         >
           <span className={busy ? "knob busy" : "knob"}>
-            {now.mode === 0 ? (
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                <path d="M8.5 3H3V13H8.5" />
-                <path d="M6.5 8H14M11.5 10.5L14 8L11.5 5.5" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                <path d="M12.2 9.5A4.5 4.5 0 1 1 11 4.6" />
-                <path d="M11.5 2V5H8.5" />
-              </svg>
-            )}
+            {now.mode === 0 ? <ExhaustIcon /> : now.mode === 1 ? <RecirculateIcon /> : null}
           </span>
         </button>
         <p>
           <strong>Air duct · {now.name}</strong>
-          <small>{now.detail}</small>
+          {now.detail ? <small>{now.detail}</small> : null}
         </p>
       </div>
       {notice ? <p role="alert">{notice}</p> : null}
     </div>
+  );
+}
+
+function ExhaustIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M8.5 3H3V13H8.5" />
+      <path d="M6.5 8H14M11.5 10.5L14 8L11.5 5.5" />
+    </svg>
+  );
+}
+
+function RecirculateIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M12.2 9.5A4.5 4.5 0 1 1 11 4.6" />
+      <path d="M11.5 2V5H8.5" />
+    </svg>
   );
 }

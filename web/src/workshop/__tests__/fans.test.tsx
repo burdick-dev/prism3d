@@ -51,39 +51,50 @@ function workshop(overrides: Partial<Printer> = {}, answer?: Answer) {
   return api;
 }
 
-const setter = (name: string) => screen.queryByRole("dialog", { name });
+const panel = (name: string) => screen.queryByRole("dialog", { name });
+
+/** Opens a fan's panel and its Set speed. */
+async function openSpeed(user: ReturnType<typeof userEvent.setup>, fan: RegExp, title: string) {
+  await user.click(await screen.findByRole("button", { name: fan }));
+  const shown = within(panel(title) as HTMLElement);
+  await user.click(shown.getByRole("button", { name: "Set speed" }));
+  return shown;
+}
 
 describe("setting a fan's speed", () => {
-  test("pressing a fan opens its setter while printing, and the card shows the new speed", async () => {
+  test("pressing a fan opens its panel while printing, and the card shows the new speed", async () => {
     const user = userEvent.setup();
     const api = workshop();
-    await user.click(await screen.findByRole("button", { name: /^Part/ }));
-    const shown = within(setter("Set part fan speed") as HTMLElement);
-    expect(shown.getAllByRole("button").map((button) => button.textContent)).toEqual([
-      "Off",
-      "50%",
-      "75%",
-      "100%",
-      "Set",
-    ]);
+    const shown = await openSpeed(user, /^Part/, "Part fan");
+    expect(shown.getByText("0%")).toBeTruthy();
+    const chips = ["Off", "50%", "75%", "100%"].map((name) => shown.getByRole("button", { name }));
+    expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
     expect(shown.getByText("The slicer may change this again at the next layer.")).toBeTruthy();
     await user.click(shown.getByRole("button", { name: "75%" }));
+    await user.click(shown.getByRole("button", { name: "Set to 75%" }));
     expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({
       control: "set_fan",
       fan: "1",
       percent: 75,
     });
-    await waitFor(() => expect(setter("Set part fan speed")).toBeNull());
+    await waitFor(() => expect(panel("Part fan")).toBeNull());
     expect((await screen.findByRole("button", { name: /^Part/ })).textContent).toBe("Part75%");
   });
 
-  test("a custom speed is sent as a whole percent", async () => {
+  test("a typed speed is sent as a whole percent, and the stepper stays within 0 to 100", async () => {
     const user = userEvent.setup();
     const api = workshop();
-    await user.click(await screen.findByRole("button", { name: /^Auxiliary/ }));
-    const shown = within(setter("Set auxiliary fan speed") as HTMLElement);
-    await user.type(shown.getByLabelText("Custom fan speed in percent"), "33.4");
-    await user.click(shown.getByRole("button", { name: "Set" }));
+    const shown = await openSpeed(user, /^Auxiliary/, "Auxiliary fan");
+    const field = shown.getByLabelText("Fan speed in percent");
+    expect((field as HTMLInputElement).value).toBe("40");
+    expect(shown.getByText("Custom")).toBeTruthy();
+    await user.clear(field);
+    await user.type(field, "98");
+    await user.click(shown.getByRole("button", { name: "Raise by 5%" }));
+    expect((field as HTMLInputElement).value).toBe("100");
+    await user.clear(field);
+    await user.type(field, "33.4");
+    await user.click(shown.getByRole("button", { name: "Set to 33%" }));
     expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({
       control: "set_fan",
       fan: "2",
@@ -91,13 +102,13 @@ describe("setting a fan's speed", () => {
     });
   });
 
-  test("a refusal stays in the setter and says why", async () => {
+  test("a refusal stays in the panel and says why", async () => {
     const user = userEvent.setup();
     workshop({}, { status: 422, body: { error: "fan" } });
-    await user.click(await screen.findByRole("button", { name: /^Part/ }));
-    await user.click(screen.getByRole("button", { name: "Off" }));
-    const shown = within(setter("Set part fan speed") as HTMLElement);
+    const shown = await openSpeed(user, /^Part/, "Part fan");
+    await user.click(shown.getByRole("button", { name: "Set to 0%" }));
     expect((await shown.findByRole("alert")).textContent).toBe(notices.noFan("H2C"));
+    expect(panel("Part fan")).toBeTruthy();
   });
 
   test("a fan the firmware runs says auto and does not open", async () => {
@@ -155,5 +166,42 @@ describe("the air duct", () => {
     workshop({ details: { ...details, air_duct: null } });
     await screen.findByRole("button", { name: /^Part/ });
     expect(screen.queryByRole("button", { name: /^Air duct/ })).toBeNull();
+  });
+});
+
+describe("the air duct in the chamber's panel", () => {
+  async function openChamber(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("button", { name: /^Chamber/ }));
+    return within(screen.getByRole("dialog", { name: "Chamber" }));
+  }
+
+  test("shows its mode as one switch, and flips it with a tap while the printer is idle", async () => {
+    const user = userEvent.setup();
+    const api = workshop({ job_state: "standby", chamber_temp: 41 });
+    const chamber = await openChamber(user);
+    expect(chamber.getByText("Air duct · Exhaust")).toBeTruthy();
+    expect(chamber.getByText("Cooling: venting chamber air out")).toBeTruthy();
+    await user.click(chamber.getByRole("button", { name: "Air duct: Exhaust" }));
+    expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({ control: "set_air_duct", mode: 1 });
+    expect(await chamber.findByRole("button", { name: "Air duct: Recirculate" })).toBeTruthy();
+    expect(chamber.getByText("Heating: keeping warm air in")).toBeTruthy();
+  });
+
+  test("while printing, a tap says it can be switched when idle, and sends nothing", async () => {
+    const user = userEvent.setup();
+    const api = workshop({ chamber_temp: 41 });
+    const chamber = await openChamber(user);
+    await user.click(chamber.getByRole("button", { name: "Air duct: Exhaust" }));
+    expect((await chamber.findByRole("alert")).textContent).toBe(notices.airDuctIdleOnly);
+    expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
+  });
+
+  test("a refusal shows under the switch, which keeps its mode", async () => {
+    const user = userEvent.setup();
+    workshop({ job_state: "standby", chamber_temp: 41 }, { status: 409, body: { error: "printing" } });
+    const chamber = await openChamber(user);
+    await user.click(chamber.getByRole("button", { name: "Air duct: Exhaust" }));
+    expect((await chamber.findByRole("alert")).textContent).toBe(notices.airDuctIdleOnly);
+    expect(chamber.getByRole("button", { name: "Air duct: Exhaust" })).toBeTruthy();
   });
 });

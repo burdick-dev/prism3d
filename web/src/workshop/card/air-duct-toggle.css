@@ -1,0 +1,101 @@
+/* The air duct switch in the chamber's panel (Figma, Air duct toggle): the track takes the mode's
+   thermal colour, and the knob, left for Exhaust and right for Recirculate, carries its icon. */
+
+.duct-toggle {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+}
+
+.duct-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.duct-row p {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+}
+
+.duct-row strong {
+  font: var(--type-body-strong);
+}
+
+.duct-row small {
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+.duct-switch {
+  --tone: var(--thermal-cool);
+  position: relative;
+  flex: none;
+  width: 3.5rem;
+  height: 1.875rem;
+  padding: 0;
+  border: 1px solid var(--tone);
+  border-radius: 999px;
+  background: var(--tone);
+  cursor: pointer;
+}
+
+.duct-switch.heat {
+  --tone: var(--thermal-heat);
+}
+
+.duct-switch:disabled {
+  cursor: default;
+}
+
+.knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--tone);
+  transition: left 0.15s;
+}
+
+.duct-switch.heat .knob {
+  left: calc(100% - 1.5rem - 2px);
+}
+
+/* While the printer confirms: a ring turning round the knob. */
+.knob.busy::after {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid transparent;
+  border-top-color: var(--surface);
+  border-radius: 50%;
+  animation: duct-spin 0.8s linear infinite;
+  content: "";
+}
+
+@keyframes duct-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .knob,
+  .knob.busy::after {
+    transition: none;
+    animation-duration: 2.4s;
+  }
+}
+
+.duct-toggle [role="alert"] {
+  margin: 0;
+  font: var(--type-secondary);
+  color: var(--danger);
+}

@@ -152,13 +152,14 @@ test("a heater's setter opens beside its tile and stays inside the window", asyn
   }).toPass();
 });
 
-test("on a phone, the menu shows the navigation and a long name stays on one line", async ({ page }) => {
+test("on a phone, the menu shows the navigation and long names stay on one line", async ({ page }) => {
   await signIn(page);
   const long = "Garage enclosure printer by the back door";
+  const file = "enclosure-lid-with-hinges-and-cable-pass-through-v12-final.gcode";
   await page.getByRole("button", { name: "Add printer" }).first().click();
   await page.getByLabel("Printer name").fill(long);
   await page.getByLabel("Address").fill("127.0.0.1:9090");
-  await page.getByLabel("API key").fill("idle-token");
+  await page.getByLabel("API key").fill("long-job-token");
   await page.getByRole("button", { name: "Connect" }).click();
   const name = page.getByRole("heading", { name: long, exact: true });
   await expect(name).toBeVisible();
@@ -173,18 +174,21 @@ test("on a phone, the menu shows the navigation and a long name stays on one lin
   await expect(settings).toBeHidden();
   await expect(menu).toBeFocused();
 
-  // Cut short on one line, with the whole name in its title.
-  await expect(name).toHaveAttribute("title", long);
-  const line = await name.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      height: element.clientHeight,
-      line: Number.parseFloat(style.lineHeight),
-      cut: element.scrollWidth > element.clientWidth,
-    };
-  });
-  expect(line.height).toBeLessThanOrEqual(line.line + 1);
-  expect(line.cut).toBe(true);
+  // The printer's name and its job's file are each cut short on one line, whole in their title.
+  const card = page.getByRole("article").filter({ has: name });
+  for (const [text, element] of [
+    [long, name],
+    [file, card.getByText(file, { exact: true })],
+  ] as const) {
+    await expect(element).toHaveAttribute("title", text);
+    const line = await element.evaluate((node) => ({
+      height: node.clientHeight,
+      line: Number.parseFloat(getComputedStyle(node).lineHeight),
+      cut: node.scrollWidth > node.clientWidth,
+    }));
+    expect(line.height).toBeLessThanOrEqual(line.line + 1);
+    expect(line.cut).toBe(true);
+  }
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(menu).toBeHidden();

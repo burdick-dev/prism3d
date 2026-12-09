@@ -83,22 +83,34 @@ export function plateAndLayer(details: Details) {
   return line ? line[0].toUpperCase() + line.slice(1) : null;
 }
 
-export type Fact = { kind: "wifi" | "door" | "notices"; text: string; label: string };
+/**
+ * One chip in the facts row: "Wi-Fi −48 dBm", "Door closed", "1 notice". A compact card shows only
+ * `short`. `alert` marks notices the printer has not cleared.
+ */
+export type Fact = {
+  kind: "wifi" | "door" | "notices";
+  name?: string;
+  value: string;
+  short: string;
+  label: string;
+  alert?: boolean;
+};
 
 /** The facts row: signal, door, and notices, each only when reported. */
 export function facts(details: Details): Fact[] {
   const list: Fact[] = [];
   if (details.wifi_dbm != null) {
-    const text = `${details.wifi_dbm.toString().replace("-", "−")} dBm`;
-    list.push({ kind: "wifi", text, label: `Wi-Fi signal ${text}` });
+    const value = `${details.wifi_dbm.toString().replace("-", "−")} dBm`;
+    list.push({ kind: "wifi", name: "Wi-Fi", value, short: value, label: `Wi-Fi signal ${value}` });
   }
   if (details.door_open != null) {
-    const text = details.door_open ? "Door open" : "Door closed";
-    list.push({ kind: "door", text, label: text });
+    const value = details.door_open ? "open" : "closed";
+    list.push({ kind: "door", name: "Door", value, short: value, label: `Door ${value}` });
   }
   if (details.notices != null) {
-    const text = noticeText(details.notices);
-    list.push({ kind: "notices", text, label: `${text} from the printer` });
+    const value = noticeText(details.notices);
+    const alert = details.notices > 0;
+    list.push({ kind: "notices", value, short: String(details.notices), label: `${value} from the printer`, alert });
   }
   return list;
 }

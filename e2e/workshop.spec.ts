@@ -29,11 +29,11 @@ test("a person adds a printer", async ({ page }) => {
   await page.getByRole("button", { name: "Connect" }).click();
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "U1" }) });
   await expect(card).toBeVisible();
-  await expect(card.getByText("Enclosed four-toolhead")).toBeVisible();
+  await expect(card.getByText("Snapmaker U1", { exact: true })).toBeVisible();
   for (const tool of ["T1", "T2", "T3", "T4", "Bed", "Chamber"]) {
     await expect(card.getByText(tool, { exact: true })).toBeVisible();
   }
-  await expect(card.getByText("Active", { exact: true })).toBeVisible();
+  await expect(card.getByText(/^active/)).toBeVisible();
   await expect(card.getByText("PLA")).toBeVisible();
 });
 
@@ -57,7 +57,7 @@ test("a person edits a printer and then removes it", async ({ page }) => {
 
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Spare", exact: true }) });
   await expect(card).toBeVisible();
-  await expect(card.getByText("Moonraker printer", { exact: true })).toBeVisible();
+  await expect(card.getByText("Other Moonraker printer", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Shelf", exact: true })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Actions for Spare" }).click();
@@ -181,12 +181,13 @@ test("on a phone, the menu shows the navigation and long names stay on one line"
     [file, card.getByText(file, { exact: true })],
   ] as const) {
     await expect(element).toHaveAttribute("title", text);
-    const line = await element.evaluate((node) => ({
-      height: node.clientHeight,
-      line: Number.parseFloat(getComputedStyle(node).lineHeight),
-      cut: node.scrollWidth > node.clientWidth,
-    }));
-    expect(line.height).toBeLessThanOrEqual(line.line + 1);
+    const line = await element.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+      return { lines: tops.size, cut: node.scrollWidth > node.clientWidth };
+    });
+    expect(line.lines).toBe(1);
     expect(line.cut).toBe(true);
   }
 
@@ -201,6 +202,7 @@ test("cards pack into the columns the window allows, and follow it when it narro
     ["Pack A", "sandbox-token"],
     ["Pack B", "idle-token"],
     ["Pack C", "idle-token"],
+    ["Pack D", "long-job-token"],
   ]) {
     await page.getByRole("button", { name: "Add printer" }).first().click();
     await page.getByLabel("Printer name").fill(name);
@@ -209,6 +211,11 @@ test("cards pack into the columns the window allows, and follow it when it narro
     await page.getByRole("button", { name: "Connect" }).click();
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   }
+  // Pack D's fans have names wider than a card: one fan can be set, and one is only read.
+  const fans = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Pack D", exact: true }) });
+  await expect(fans.getByRole("button", { name: /^Rear electronics enclosure/ })).toBeVisible();
+  await expect(fans.getByText(/^Mainboard\+power supply enclosure/)).toBeVisible();
+  await expect(fans.getByRole("button", { name: /^Mainboard/ })).toHaveCount(0);
   const list = page.locator(".cards");
   const layout = () =>
     list.evaluate((grid) => {
@@ -224,14 +231,25 @@ test("cards pack into the columns the window allows, and follow it when it narro
         columns: new Set(cards.map((card) => Math.round(card.left))).size,
         overlap,
         inside: cards.every((card) => card.left >= outer.left - 1 && card.right <= outer.right + 1),
+        // Nothing in a card, such as a tile with a long name, reaches past the card's edges.
+        contained: Array.from(grid.children).every((card) => {
+          const edge = card.getBoundingClientRect();
+          return Array.from(card.querySelectorAll("*")).every((part) => {
+            const box = part.getBoundingClientRect();
+            return box.width === 0 || (box.left >= edge.left - 1 && box.right <= edge.right + 1);
+          });
+        }),
         count: cards.length,
       };
     });
 
+  // Standard cards at 1900, 1280 and 600; compact ones at 720 and 390.
   for (const [width, columns] of [
     [1900, 3],
     [1280, 2],
+    [720, 2],
     [600, 1],
+    [390, 1],
     [1280, 2],
   ] as const) {
     await page.setViewportSize({ width, height: 1000 });
@@ -240,6 +258,7 @@ test("cards pack into the columns the window allows, and follow it when it narro
       expect(now.columns).toBe(Math.min(columns, now.count));
       expect(now.overlap).toBe(false);
       expect(now.inside).toBe(true);
+      expect(now.contained).toBe(true);
     }).toPass();
   }
 });

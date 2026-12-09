@@ -33,15 +33,17 @@ export function Workshop({
         title="Printers"
         detail="A live view of the machines in your workshop."
         action={
-          <Button type="button" onClick={onAdd}>
-            Add printer
+          <Button type="button" className="add" aria-label="Add printer" onClick={onAdd}>
+            <span className="long">Add printer</span>
+            <span className="short">+ Add</span>
           </Button>
         }
       />
       <section className="counts" aria-label="Fleet">
-        <Count label="Printing" value={counts.printing} />
-        <Count label="Idle" value={counts.idle} />
-        <Count label="Offline" value={counts.offline} />
+        <Count label="Printing" tone="printing" value={counts.printing} />
+        <Count label="Needs attention" short="Attention" tone="attention" value={counts.attention} />
+        <Count label="Idle" tone="idle" value={counts.idle} />
+        <Count label="Offline" tone="offline" value={counts.offline} />
       </section>
       <div className="tools">
         <input

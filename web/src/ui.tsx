@@ -67,10 +67,18 @@ export function PageHeader({ title, detail, action }: { title: string; detail?: 
   );
 }
 
-export function Count({ label, value }: { label: string; value: number }) {
+/**
+ * A fleet count with its status dot. `short` is the label on a phone, where the counts are chips;
+ * the stylesheet shows one label or the other.
+ */
+export function Count({ label, short, tone, value }: { label: string; short?: string; tone: string; value: number }) {
   return (
-    <div>
-      <span>{label}</span>
+    <div className={`count ${tone}`}>
+      <span>
+        <i aria-hidden="true" />
+        <span className="long">{label}</span>
+        <span className="short">{short ?? label}</span>
+      </span>
       <strong>{value}</strong>
     </div>
   );

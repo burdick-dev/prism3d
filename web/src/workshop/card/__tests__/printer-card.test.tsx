@@ -35,13 +35,18 @@ describe("a printer card", () => {
       />,
     );
     expect(screen.getByRole("heading", { name: "U1" })).toBeTruthy();
-    expect(screen.getByText("Enclosed four-toolhead")).toBeTruthy();
+    expect(screen.getByText("Snapmaker U1")).toBeTruthy();
+    expect(screen.getByText("Printing")).toBeTruthy();
+    expect(screen.getByText("64%")).toBeTruthy();
     expect(screen.getByText("drawer-pull.gcode")).toBeTruthy();
     expect(screen.getByRole("progressbar", { name: "Job progress" }).getAttribute("aria-valuenow")).toBe("64");
     expect(screen.getByText("1 h 12 m left")).toBeTruthy();
+    expect(screen.getByText(/^done /)).toBeTruthy();
     for (const label of ["T1", "T2", "T3", "T4", "Bed", "Chamber"]) expect(screen.getByText(label)).toBeTruthy();
-    expect(screen.getAllByText("Active")).toHaveLength(1);
     expect(screen.getByText("210°")).toBeTruthy();
+    // The active toolhead says so; it is still cooling from 210°, and the others are off.
+    expect(screen.getByText("active · cooling")).toBeTruthy();
+    expect(screen.getAllByText("off")).toHaveLength(3);
     expect(screen.getByText("PLA")).toBeTruthy();
     expect(screen.getByText("Empty")).toBeTruthy();
   });
@@ -57,14 +62,15 @@ describe("a printer card", () => {
         })}
       />,
     );
-    expect(screen.getByText("Not reachable")).toBeTruthy();
+    expect(screen.getByText("Offline")).toBeTruthy();
+    expect(screen.getByText("Not reporting")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Temperatures" })).toBeNull();
     expect(screen.queryByText("PLA")).toBeNull();
   });
 
-  test("a single-nozzle printer shows its model's description and one nozzle", () => {
+  test("a single-nozzle printer shows its model and one nozzle", () => {
     render(<PrinterCard printer={printer({ model: genericModel, nozzle_temp: 200 })} />);
-    expect(screen.getByText("Moonraker printer")).toBeTruthy();
+    expect(screen.getByText(genericModel.name)).toBeTruthy();
     expect(screen.getByText("Nozzle")).toBeTruthy();
     expect(screen.queryByText("T1")).toBeNull();
   });
@@ -79,9 +85,10 @@ describe("a printer card", () => {
         })}
       />,
     );
-    expect(screen.getByText("Enclosed CoreXY")).toBeTruthy();
+    expect(screen.getByText(coreOneModel.name)).toBeTruthy();
     expect(screen.getByText("Nozzle")).toBeTruthy();
     expect(screen.getByText("215°")).toBeTruthy();
+    expect(screen.getByText("at 215°")).toBeTruthy();
     expect(screen.queryByText("Chamber")).toBeNull();
   });
 

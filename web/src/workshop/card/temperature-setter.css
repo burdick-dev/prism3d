@@ -121,9 +121,3 @@
 .setter details dd {
   margin: 0;
 }
-
-.temps .tile small,
-.temps > .tile-anchor > p small {
-  font-size: 0.72rem;
-  color: var(--muted);
-}

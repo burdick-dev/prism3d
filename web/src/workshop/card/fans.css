@@ -13,6 +13,7 @@
 
 .air-duct > button {
   padding: 0.45rem 0.65rem;
+  white-space: nowrap;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   background: var(--sunken);
@@ -102,4 +103,28 @@
   margin: 0.35rem 0 0;
   font-size: 0.75rem;
   color: var(--danger);
+}
+
+/* S: the fans become a row of chips, "Part 40%". */
+@container card (width < 420px) {
+  .temps.fans {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .temps.fans > .tile-anchor > p,
+  .temps.fans .tile {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+  }
+
+  .temps.fans > .tile-anchor > p strong,
+  .temps.fans .tile strong {
+    font: var(--type-body-strong);
+    font-variant-numeric: tabular-nums;
+  }
 }

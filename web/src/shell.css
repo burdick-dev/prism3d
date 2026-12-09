@@ -1,0 +1,47 @@
+.shell {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  min-height: 100vh;
+}
+
+.sidebar {
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: 1.4rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.sidebar .brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  font-size: 1.125rem;
+}
+
+.sidebar .mark {
+  width: 1.6rem;
+  height: 1.6rem;
+  flex: none;
+}
+
+.sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.sidebar nav a,
+.sidebar nav span {
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.6rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.sidebar nav a.current {
+  background: var(--sunken);
+  color: var(--ink);
+}

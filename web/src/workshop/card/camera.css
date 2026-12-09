@@ -28,8 +28,8 @@
   display: grid;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  background: #1c1916;
-  color: #fff8f4;
+  background: var(--scrim);
+  color: var(--on-scrim);
 }
 
 .camera-feed > * {
@@ -60,8 +60,8 @@
   gap: 0.15rem;
   padding: 0.25rem;
   border-radius: 1rem;
-  background: rgb(28 25 22 / 78%);
-  color: #fff8f4;
+  background: color-mix(in srgb, var(--scrim) 78%, transparent);
+  color: var(--on-scrim);
 }
 
 .feed-controls button {
@@ -107,7 +107,7 @@
   width: 1px;
   height: 1rem;
   margin: 0 0.2rem;
-  background: rgb(255 248 244 / 30%);
+  background: color-mix(in srgb, var(--on-scrim) 30%, transparent);
 }
 
 .camera-status {
@@ -121,12 +121,12 @@
 }
 
 .camera-status p {
-  color: #fff8f4;
+  color: var(--on-scrim);
 }
 
 .camera-status button {
-  background: #fff8f4;
-  color: #1c1916;
+  background: var(--on-scrim);
+  color: var(--scrim);
   border-radius: 0.45rem;
   padding: 0.4rem 0.85rem;
 }
@@ -139,8 +139,9 @@
   border-radius: 1rem;
   background: var(--accent);
   color: var(--on-accent);
-  font-family: "IBM Plex Mono", monospace;
   font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 

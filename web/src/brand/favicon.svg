@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 49" fill="none">
+  <title>Prism3D</title>
+  <path d="M24 20.01 25.913 23.427h-3.826Z" fill="#e5484d"/>
+  <path d="M21.359 24.727h5.282l1.914 3.416h-9.11Z" fill="#f76b15"/>
+  <path d="M18.717 29.443h10.566l1.913 3.417H16.804Z" fill="#ffc53d"/>
+  <path d="M16.076 34.16h15.848l1.913 3.417H14.163Z" fill="#30a46c"/>
+  <path d="M13.435 38.877h21.13l1.914 3.416H11.521Z" fill="#0090ff"/>
+  <path d="M10.793 43.593h26.414l1.913 3.417H8.88Z" fill="#8e4ec6"/>
+  <path d="M15.6 7.56H24v9.45ZM24 7.56h8.4L24 17.01Z" fill="#23262d"/>
+  <rect x="18.225" width="11.55" height="6.3" rx="1.68" fill="#23262d"/>
+</svg>

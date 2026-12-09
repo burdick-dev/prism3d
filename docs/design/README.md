@@ -1,6 +1,6 @@
 # Design mandates
 
-These are rules for how the workshop behaves. They are not a visual design. There is no color, type, or layout system until a screen exists to design.
+These are rules for how the workshop behaves. The colours, type and logo are in [tokens.md](tokens.md); the Figma file they come from is linked there.
 
 ## The screen
 

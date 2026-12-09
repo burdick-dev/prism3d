@@ -14,7 +14,7 @@
   border: 1px solid var(--line);
   border-radius: 0.9rem;
   background: var(--surface);
-  box-shadow: 0 1rem 2.5rem rgb(28 25 22 / 22%);
+  box-shadow: 0 1rem 2.5rem color-mix(in srgb, var(--ink) 22%, transparent);
 }
 
 .floating-camera header {

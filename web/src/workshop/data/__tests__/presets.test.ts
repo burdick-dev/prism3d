@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { printer } from "../../__tests__/fixtures";
-import { fanChoices, heaterChoices } from "../presets";
+import { fanChoices, heaterChoices, slotFeeding } from "../presets";
 import type { Slot } from "../printers";
 
 const pla: Slot = {
@@ -77,6 +77,18 @@ describe("a heater's choices", () => {
     expect(labels(choices)).toEqual(["PLA · 210°", "Off"]);
   });
 
+  test("a filament that wants more than the heater allows starts at the limit, which is its chip", () => {
+    const hot = printer({
+      slots: [pla],
+      toolheads: [
+        { label: "T1", temperature: 22, target: 0, active: true, nozzle: { ...nozzle("GFA00"), max_temp: 200 } },
+      ],
+    });
+    const choices = heaterChoices(hot, "T1", 0);
+    expect(choices.start).toBe(200);
+    expect(choices.chips[0]).toEqual({ label: "PLA · 200°", value: 200, color: "#1F4FBF" });
+  });
+
   test("a material the filament belongs to is not offered twice", () => {
     const silk = printer({ ...loaded, slots: [{ ...pla, material: "PLA Silk+" }] });
     expect(labels(heaterChoices(silk, "Right", 0))).toEqual(["PLA Silk+ · 210°", "Off", "PETG 250°", "ABS 260°"]);
@@ -88,4 +100,27 @@ test("a fan's choices start at its speed and go up to 100%", () => {
   expect(choices.start).toBe(42);
   expect(labels(choices)).toEqual(["Off", "50%", "75%", "100%"]);
   expect(choices.limit).toBe(100);
+});
+
+describe("the slot feeding a nozzle", () => {
+  const twin: Slot = { ...pla, index: 2, color: "#D63B2F" };
+  const nozzleWith = (filament_color: string | null) => ({ ...nozzle("GFA00"), filament_color });
+  const two = (filament_color: string | null) =>
+    printer({
+      slots: [pla, twin],
+      toolheads: [{ label: "T1", temperature: 22, target: 0, active: true, nozzle: nozzleWith(filament_color) }],
+    });
+
+  test("is the one slot with the filament's id", () => {
+    expect(slotFeeding(loaded, "Right")).toBe(pla);
+  });
+
+  test("among slots with the same filament, is the one whose colour the nozzle reports", () => {
+    expect(slotFeeding(two("#d63b2fff"), "T1")).toBe(twin);
+  });
+
+  test("is unknown when the colour does not say which", () => {
+    expect(slotFeeding(two(null), "T1")).toBeUndefined();
+    expect(slotFeeding(two("#00FF00"), "T1")).toBeUndefined();
+  });
 });

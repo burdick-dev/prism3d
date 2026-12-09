@@ -196,6 +196,19 @@ describe("the air duct in the chamber's panel", () => {
     expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
   });
 
+  test("a mode that is neither is shown by its number, and a tap switches to one the printer offers", async () => {
+    const user = userEvent.setup();
+    const api = workshop({
+      job_state: "standby",
+      chamber_temp: 41,
+      details: { ...details, air_duct: { mode: 2, modes: [0, 1] } },
+    });
+    const chamber = await openChamber(user);
+    expect(chamber.getByText("Air duct · Mode 2")).toBeTruthy();
+    await user.click(chamber.getByRole("button", { name: "Air duct: Mode 2" }));
+    expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({ control: "set_air_duct", mode: 0 });
+  });
+
   test("a refusal shows under the switch, which keeps its mode", async () => {
     const user = userEvent.setup();
     workshop({ job_state: "standby", chamber_temp: 41 }, { status: 409, body: { error: "printing" } });

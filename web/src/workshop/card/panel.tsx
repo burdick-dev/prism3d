@@ -6,11 +6,29 @@ import { usePlacement } from "./placement";
 /** Below this width a panel opens as a bottom sheet over the page, as on phones. */
 const sheet = "(max-width: 599.98px)";
 
+/** The panel open now, on any card: opening another closes it, so one is open at a time. */
+let current: { close: () => void } | null = null;
+
+/** Whether the window is phone-width now, following it as it changes. */
+function useSheet() {
+  const query = () => (typeof window.matchMedia === "function" ? window.matchMedia(sheet) : null);
+  const [matches, setMatches] = useState(() => query()?.matches ?? false);
+  useEffect(() => {
+    const list = query();
+    if (!list) return;
+    const change = () => setMatches(list.matches);
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  }, []);
+  return matches;
+}
+
 /**
  * A temperature or fan tile's panel (Figma, Temperature panel): its title, the reading, then
  * whatever the tile has to say. Beside its tile it opens under it, or over it when there is more
- * room there; on a phone it is a sheet along the bottom of the window. Escape, the close button,
- * or pressing outside it closes it. Escape and the close button give focus back to the tile.
+ * room there; on a phone it is a sheet along the bottom of the window, and it becomes one or the
+ * other as the window crosses that width. Escape, the close button, pressing outside it, or
+ * opening another panel closes it. Escape and the close button give focus back to the tile.
  */
 export function Panel({
   title,
@@ -26,7 +44,7 @@ export function Panel({
   children: (close: () => void) => ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [modal] = useState(() => typeof window.matchMedia === "function" && window.matchMedia(sheet).matches);
+  const modal = useSheet();
   const { shift, flipped, room } = usePlacement(!modal, dialog, "below");
   /** What had focus when the panel opened: its tile, which gets it back. */
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
@@ -35,10 +53,22 @@ export function Panel({
     onClose();
     opener?.focus();
   };
+  const closing = useRef(onClose);
+  closing.current = onClose;
+  useEffect(() => {
+    current?.close();
+    const self = { close: () => closing.current() };
+    current = self;
+    return () => {
+      if (current === self) current = null;
+    };
+  }, []);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    // A sheet goes in the top layer, over everything; beside its tile it stays in the card.
+    // A sheet goes in the top layer, over everything; beside its tile it stays in the card. Shown
+    // the other way already, as when the window crosses the width, it is closed first.
+    if (element.open && typeof element.close === "function") element.close();
     if (modal && typeof element.showModal === "function") element.showModal();
     else if (typeof element.show === "function") element.show();
     else element.setAttribute("open", "");

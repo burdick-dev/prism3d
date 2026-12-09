@@ -81,6 +81,15 @@ describe("a nozzle's rows", () => {
     ]);
   });
 
+  test("name a filament the nozzle gives only a colour for by that colour", () => {
+    const colourOnly = { ...nozzle, filament: null, filament_id: null, filament_color: "#1F4FBF" };
+    expect(nozzleRows(printer(), "Left", colourOnly).at(-1)).toEqual({
+      name: "Loaded",
+      value: "#1F4FBF",
+      color: "#1F4FBF",
+    });
+  });
+
   test("leave out what the nozzle does not report", () => {
     const bare = { ...nozzle, diameter: null, material: null, filament: null, filament_id: null, filament_color: null };
     expect(nozzleRows(printer(), "Left", bare)).toEqual([]);

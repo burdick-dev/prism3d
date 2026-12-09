@@ -74,7 +74,12 @@ export function SetTarget({
         aria-expanded={open}
         aria-controls={body}
         disabled={!!blocked}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => {
+          if (open) return close();
+          // From what it is now: a poll since the panel opened may have changed it.
+          setEntered(String(choices.start));
+          setOpen(true);
+        }}
       >
         {name}
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">

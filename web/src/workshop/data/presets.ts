@@ -15,12 +15,25 @@ const materials: { name: string; nozzle: number; bed: number }[] = [
 
 const chamber = [35, 45, 60];
 
-/** The loaded slot holding the filament a nozzle reports, matched by the printer's filament id. */
+/** "#1f4fbf" from "#1F4FBFFF" or "#1f4fbf", to compare colours the printer and the AMS report. */
+function colour(value: string | null | undefined) {
+  return value ? value.toLowerCase().slice(0, 7) : null;
+}
+
+/**
+ * The loaded slot holding the filament a nozzle reports: the one slot with its filament id, or,
+ * when several hold that filament, the one slot whose colour the nozzle also reports. When that
+ * still leaves more than one, it is not known which slot it is.
+ */
 export function slotFeeding(printer: Printer, label: string): Slot | undefined {
-  const toolhead = printer.toolheads.find((each) => each.label === label);
-  const id = toolhead?.nozzle?.filament_id;
+  const nozzle = printer.toolheads.find((each) => each.label === label)?.nozzle;
+  const id = nozzle?.filament_id;
   if (!id) return undefined;
-  return (printer.slots ?? []).find((slot) => slot.loaded && slot.filament?.id === id);
+  const same = (printer.slots ?? []).filter((slot) => slot.loaded && slot.filament?.id === id);
+  if (same.length <= 1) return same[0];
+  const shade = colour(nozzle.filament_color);
+  const matched = shade ? same.filter((slot) => colour(slot.color) === shade) : [];
+  return matched.length === 1 ? matched[0] : undefined;
 }
 
 /** The highest target the service accepts for a heater, so nothing is offered that it refuses. */
@@ -74,9 +87,11 @@ export function heaterChoices(printer: Printer, heater: string, target: number |
   const limit = heaterLimit(printer, heater);
   const found = loaded(printer, heater);
   const chips: Chip[] = [];
+  // The filament's temperature, or the heater's limit when the filament wants more.
+  const start = found ? Math.min(found.value, limit) : Math.max(0, Math.round(target ?? 0));
   if (found) {
     const name = found.slot.material ?? found.slot.filament?.name ?? "Loaded";
-    chips.push({ label: `${name} · ${found.value}°`, value: found.value, color: found.slot.color });
+    chips.push({ label: `${name} · ${start}°`, value: start, color: found.slot.color });
   }
   chips.push({ label: "Off", value: 0 });
   if (heater === "chamber") {
@@ -93,7 +108,7 @@ export function heaterChoices(printer: Printer, heater: string, target: number |
   );
   const most = `Up to ${limit} °C for ${heaterName(heater)}.`;
   return {
-    start: found ? Math.min(found.value, limit) : Math.max(0, Math.round(target ?? 0)),
+    start,
     chips: offered,
     limit,
     note: found ? `Starts at the loaded filament's temperature. ${most}` : most,

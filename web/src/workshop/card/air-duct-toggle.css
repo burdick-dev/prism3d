@@ -47,6 +47,15 @@
   --tone: var(--thermal-heat);
 }
 
+/* A mode that is neither: grey, with the knob in the middle. */
+.duct-switch.unknown {
+  --tone: var(--status-offline);
+}
+
+.duct-switch.unknown .knob {
+  left: calc(50% - 0.75rem);
+}
+
 .duct-switch:disabled {
   cursor: default;
 }

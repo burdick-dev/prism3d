@@ -4,6 +4,29 @@ import type { Choices } from "../data/presets";
 /** Degrees or percent each press of − or + moves the value. */
 export const step = 5;
 
+/**
+ * What the field holds, judged against `choices`: whether it is a number, the whole value,
+ * whether it is below the floor (and not 0, which is off), and whether it differs from now.
+ */
+export function judge(entered: string, choices: Choices) {
+  const value = entered.trim() === "" ? Number.NaN : Number(entered);
+  const valid = Number.isFinite(value);
+  const whole = valid ? Math.round(value) : 0;
+  const low = valid && whole !== 0 && whole < choices.floor;
+  const changed = valid && whole !== choices.start;
+  return { valid, whole, low, ready: changed && !low && whole >= 0 };
+}
+
+/**
+ * One press of − or + from `whole`: between off and the floor there is nothing, so − goes to off
+ * and + goes to the first step at or above the floor.
+ */
+export function stepFrom(whole: number, by: number, choices: Choices) {
+  const next = Math.min(choices.limit, Math.max(0, whole + by));
+  if (next === 0 || next >= choices.floor) return next;
+  return by > 0 ? Math.min(choices.limit, Math.ceil(choices.floor / step) * step) : 0;
+}
+
 /** The presets, the one matching `value` chosen, and a Custom chip when it matches none. */
 export function Presets({
   chips,

@@ -108,7 +108,8 @@ describe("setting a fan's speed", () => {
     const user = userEvent.setup();
     workshop({}, { status: 422, body: { error: "fan" } });
     const shown = await openSpeed(user, /^Part/, "Part fan");
-    await user.click(shown.getByRole("button", { name: "Set to 0%" }));
+    await user.click(shown.getByRole("button", { name: "50%" }));
+    await user.click(shown.getByRole("button", { name: "Set to 50%" }));
     expect((await shown.findByRole("alert")).textContent).toBe(notices.noFan("H2C"));
     expect(panel("Part fan")).toBeTruthy();
   });

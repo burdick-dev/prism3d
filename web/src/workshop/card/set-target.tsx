@@ -3,7 +3,7 @@ import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } fr
 import { actionLabel } from "../data/panel-text";
 import type { Choices } from "../data/presets";
 import type { Outcome } from "../data/requests";
-import { Presets, Stepper } from "./set-target-parts";
+import { judge, Presets, Stepper, stepFrom } from "./set-target-parts";
 
 /**
  * "Set temperature" or "Set speed", which opens to a − value + stepper, the presets, a line about
@@ -61,10 +61,8 @@ export function SetTarget({
     setNotice(null);
   };
   useFoldClosed(root, folded, restart);
-  const value = entered.trim() === "" ? Number.NaN : Number(entered);
-  const valid = Number.isFinite(value);
-  const whole = valid ? Math.round(value) : 0;
-  const move = (by: number) => setEntered(String(Math.min(choices.limit, Math.max(0, whole + by))));
+  const { valid, whole, low, ready } = judge(entered, choices);
+  const move = (by: number) => setEntered(String(stepFrom(whole, by, choices)));
   function close() {
     setOpen(false);
     restart();
@@ -73,7 +71,7 @@ export function SetTarget({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!valid || busy) return;
+    if (!ready || busy) return;
     setBusy(true);
     const outcome = await onSet(whole);
     if (!mounted.current) return;
@@ -112,16 +110,8 @@ export function SetTarget({
             busy={busy}
             onPick={(picked) => setEntered(String(picked))}
           />
-          <p className="set-note">{choices.note}</p>
-          {notice ? <p role="alert">{notice}</p> : null}
-          <div className="set-actions">
-            <button type="button" onClick={close}>
-              Cancel
-            </button>
-            <button type="submit" className="primary" disabled={!valid || busy}>
-              {actionLabel(whole, reading, unit)}
-            </button>
-          </div>
+          <SetNotes note={choices.note} low={low ? choices.floor : null} notice={notice} />
+          <SetActions label={ready ? actionLabel(whole, reading, unit) : null} busy={busy} onCancel={close} />
         </form>
       ) : null}
     </div>
@@ -172,4 +162,36 @@ function useFoldClosed(root: RefObject<HTMLElement | null>, folded: boolean, onC
     fold.addEventListener("toggle", closed);
     return () => fold.removeEventListener("toggle", closed);
   }, [root, folded]);
+}
+
+/**
+ * The line under the presets; when the value is between off and the floor (`low`), why that is not
+ * offered; and a refusal, which stays and says why.
+ */
+function SetNotes({ note, low, notice }: { note: string; low: number | null; notice: string | null }) {
+  return (
+    <>
+      <p className="set-note">{note}</p>
+      {low != null ? (
+        <p className="set-note">{`Nothing between Off and ${low}°: it cannot hold a temperature below what is around it.`}</p>
+      ) : null}
+      {notice ? <p role="alert">{notice}</p> : null}
+    </>
+  );
+}
+
+/** Cancel, and the change itself once there is one to make. */
+function SetActions({ label, busy, onCancel }: { label: string | null; busy: boolean; onCancel: () => void }) {
+  return (
+    <div className="set-actions">
+      <button type="button" onClick={onCancel}>
+        Cancel
+      </button>
+      {label ? (
+        <button type="submit" className="primary" disabled={busy}>
+          {label}
+        </button>
+      ) : null}
+    </div>
+  );
 }

@@ -90,6 +90,15 @@ describe("a heater's choices", () => {
     expect(choices.chips[0]).toEqual({ label: "PLA · 200°", value: 200, color: "#1F4FBF" });
   });
 
+  test("take nothing between off and what is around the heater: the chamber, else the room", () => {
+    expect(heaterChoices(loaded, "bed", null).floor).toBe(25);
+    const warm = printer({ ...loaded, chamber_temp: 58.2 });
+    const bed = heaterChoices(warm, "bed", null);
+    expect(bed.floor).toBe(59);
+    expect(labels(bed)).toEqual(["Off", "PETG 75°", "ABS 90°"]);
+    expect(heaterChoices(warm, "chamber", null).floor).toBe(25);
+  });
+
   test("a material the filament belongs to is not offered twice", () => {
     const silk = printer({ ...loaded, slots: [{ ...pla, material: "PLA Silk+" }] });
     expect(labels(heaterChoices(silk, "Right", 0))).toEqual(["PLA Silk+ · 210°", "Off", "PETG 250°", "ABS 260°"]);

@@ -21,7 +21,7 @@ describe("the fans on a card without controls", () => {
     const samples = await panel.findByRole("table", { name: "Part fan history" });
     expect(within(samples).getAllByRole("row")[1].textContent).toContain("25%");
     expect(panel.queryByText("Details")).toBeNull();
-    expect(panel.queryByRole("button", { name: "Set speed" })).toBeNull();
+    expect(panel.queryByRole("form", { name: "Set speed" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Air duct/ })).toBeNull();
   });
 });

@@ -101,7 +101,7 @@ function CardHeader({ printer, state, actions }: Part) {
 function CardBody({ printer, state, actions }: Part) {
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
-  const side = online && printer.slots ? printer.slots : null;
+  const side = online && printer.slots?.length ? printer.slots : null;
   return (
     <div className={side ? "card-body with-side" : "card-body"}>
       <div className="card-main">

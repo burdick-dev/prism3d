@@ -1,23 +1,25 @@
 /* The printer list (Figma: Printers at every width). One column below 720px, two from 720px,
-   three from 1800px. With two or more, useMasonry packs each card under the shortest column and
+   three from 1800px. --columns is the count useMasonry reads; the grid's own tracks can include
+   implicit ones left by an earlier placement. With two or more, useMasonry packs each card under the shortest column and
    marks the list data-packed: rows are then 1px, and each card spans its own height. */
 
 .cards {
+  --columns: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   gap: 1.25rem;
   align-items: start;
 }
 
 @media (min-width: 720px) {
   .cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --columns: 2;
   }
 }
 
 @media (min-width: 1800px) {
   .cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    --columns: 3;
   }
 }
 

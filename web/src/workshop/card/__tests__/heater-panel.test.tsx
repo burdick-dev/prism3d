@@ -130,7 +130,35 @@ describe("a temperature tile's panel, setting", () => {
     const chips = ["Off", "PLA 55°", "PETG 75°", "ABS 90°"].map((name) => shown.getByRole("button", { name }));
     expect(chips[0].getAttribute("aria-pressed")).toBe("true");
     expect(shown.getByText("Up to 120 °C for the bed.")).toBeTruthy();
-    expect(shown.getByRole("button", { name: "Turn off" })).toBeTruthy();
+  });
+
+  test("offers no change until one is made, and nothing between off and the room's temperature", async () => {
+    const user = userEvent.setup();
+    const { onSetTemperature } = card(h2c({ slots: [] }));
+    await user.click(tile(/^Bed/));
+    const shown = within(panel("Bed") as HTMLElement);
+    await user.click(fold(shown));
+    const field = shown.getByLabelText("Temperature in degrees") as HTMLInputElement;
+    const action = () => shown.queryByRole("button", { name: /^(Heat|Cool|Turn)/ });
+    expect(field.value).toBe("0");
+    expect(action()).toBeNull();
+    expect(shown.getByRole("button", { name: "Cancel" })).toBeTruthy();
+
+    await user.click(shown.getByRole("button", { name: "Raise by 5°" }));
+    expect(field.value).toBe("25");
+    expect(action()?.textContent).toBe("Heat to 25°");
+    await user.click(shown.getByRole("button", { name: "Lower by 5°" }));
+    expect(field.value).toBe("0");
+    expect(action()).toBeNull();
+
+    await user.clear(field);
+    await user.type(field, "5");
+    expect(shown.getByText(/^Nothing between Off and 25°/)).toBeTruthy();
+    expect(action()).toBeNull();
+    await user.click(shown.getByRole("button", { name: "PLA 55°" }));
+    expect(shown.queryByText(/^Nothing between Off/)).toBeNull();
+    await user.click(shown.getByRole("button", { name: "Heat to 55°" }));
+    expect(onSetTemperature.mock.calls).toEqual([["bed", 55]]);
   });
 
   test("while printing, Set temperature says temperatures wait for idle", async () => {

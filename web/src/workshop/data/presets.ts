@@ -3,8 +3,24 @@ import type { Printer, Slot } from "./printers";
 /** A quick choice in a setter: the loaded filament, Off, a material, or a fixed value. */
 export type Chip = { label: string; value: number; color?: string | null };
 
-/** What a setter starts at and offers, how high it goes, and the line under its presets. */
-export type Choices = { start: number; chips: Chip[]; limit: number; note: string };
+/**
+ * What a setter starts at and offers, the lowest value it takes other than 0 (off), how high it
+ * goes, and the line under its presets.
+ */
+export type Choices = { start: number; chips: Chip[]; floor: number; limit: number; note: string };
+
+/** The room's temperature when the printer reports no chamber, so has nothing better to go by. */
+export const room = 25;
+
+/**
+ * The lowest target a heater takes other than off: a heater cannot cool below its surroundings.
+ * Those are the chamber for the bed and nozzles when the printer reports one, and the room
+ * otherwise.
+ */
+export function heaterFloor(printer: Printer, heater: string) {
+  const around = heater !== "chamber" && printer.chamber_temp != null ? printer.chamber_temp : room;
+  return Math.ceil(Math.max(around, 1));
+}
 
 /** Common materials' nozzle and bed temperatures, offered after the loaded filament. */
 const materials: { name: string; nozzle: number; bed: number }[] = [
@@ -81,12 +97,13 @@ function heaterName(heater: string) {
 /**
  * A heater's setter (Figma, Temperature panel): it starts at the heater's target now, so Off when
  * it is off. The loaded filament's temperature is offered first with its colour, then Off and the
- * other materials. Nothing is offered above the heater's limit.
+ * other materials. Nothing is offered above the heater's limit or below its surroundings.
  */
 export function heaterChoices(printer: Printer, heater: string, target: number | null | undefined): Choices {
   const limit = heaterLimit(printer, heater);
   const found = loaded(printer, heater);
   const chips: Chip[] = [];
+  const floor = heaterFloor(printer, heater);
   const start = Math.min(limit, Math.max(0, Math.round(target ?? 0)));
   if (found) {
     // The filament's temperature, or the heater's limit when the filament wants more.
@@ -105,9 +122,12 @@ export function heaterChoices(printer: Printer, heater: string, target: number |
     }
   }
   const offered = chips.filter(
-    (chip, place) => chip.value <= limit && chips.findIndex((each) => each.value === chip.value) === place,
+    (chip, place) =>
+      chip.value <= limit &&
+      (chip.value === 0 || chip.value >= floor) &&
+      chips.findIndex((each) => each.value === chip.value) === place,
   );
-  return { start, chips: offered, limit, note: `Up to ${limit} °C for ${heaterName(heater)}.` };
+  return { start, chips: offered, floor, limit, note: `Up to ${limit} °C for ${heaterName(heater)}.` };
 }
 
 /** A fan's setter: Off and three speeds, starting at its speed now. */
@@ -115,6 +135,7 @@ export function fanChoices(percent: number): Choices {
   return {
     start: Math.round(percent),
     chips: [0, 50, 75, 100].map((value) => ({ label: value === 0 ? "Off" : `${value}%`, value })),
+    floor: 1,
     limit: 100,
     note: "The slicer may change this again at the next layer.",
   };

@@ -46,45 +46,12 @@ export function PrinterCard({ printer, actions }: { printer: Printer; actions?: 
   const state = reach(printer);
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
-  const detail = plateAndLayer(details);
   return (
     <article className={`card ${state}`}>
-      <header>
-        <span className="well">
-          <Machine drawing={printer.model.drawing} />
-        </span>
-        <div>
-          <h2>{printer.name}</h2>
-          <p>{printer.model.description}</p>
-          <p className={state === "offline" ? "reachable lost" : "reachable"}>
-            <i aria-hidden="true" />
-            {state === "offline" ? "Not reachable" : "Reachable"}
-          </p>
-        </div>
-        <div className="card-tools">
-          {online ? <CardCameraButton printer={printer} /> : null}
-          {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
-        </div>
-      </header>
+      <CardHeader printer={printer} state={state} actions={actions} />
       {online ? <CardCameraFeed printer={printer} onControl={actions?.onControl} /> : null}
       {online ? <CardFacts details={details} /> : null}
-      <CardSection title="Job">
-        <p className={`state ${state}`}>{reachLabel(state)}</p>
-        <p className="job">{jobTitle(printer)}</p>
-        {online && detail ? <p className="job-detail">{detail}</p> : null}
-        <Progress printer={printer} />
-      </CardSection>
-      {online ? <Temperatures printer={printer} onSetTemperature={actions?.onSetTemperature} /> : null}
-      {online ? <CardNozzles details={details} /> : null}
-      {online ? (
-        <CardFans
-          details={details}
-          idle={idle(printer)}
-          onSetFan={actions?.onSetFan}
-          onSetAirDuct={actions?.onSetAirDuct}
-        />
-      ) : null}
-      {online && printer.slots ? <CardFilament slots={printer.slots} units={details.units} /> : null}
+      <CardBody printer={printer} state={state} actions={actions} />
       {actions ? (
         <CardControls
           printer={printer}
@@ -96,6 +63,82 @@ export function PrinterCard({ printer, actions }: { printer: Printer; actions?: 
         />
       ) : null}
     </article>
+  );
+}
+
+type Part = { printer: Printer; state: Reach; actions?: CardActions };
+
+/** The picture, name, model and reach, with the camera button and the menu. */
+function CardHeader({ printer, state, actions }: Part) {
+  const online = state !== "offline";
+  return (
+    <header>
+      <span className="well">
+        <Machine drawing={printer.model.drawing} />
+      </span>
+      <div>
+        <h2 title={printer.name}>{printer.name}</h2>
+        <p className="model" title={printer.model.description}>
+          {printer.model.description}
+        </p>
+        <p className={online ? "reachable" : "reachable lost"}>
+          <i aria-hidden="true" />
+          {online ? "Reachable" : "Not reachable"}
+        </p>
+      </div>
+      <div className="card-tools">
+        {online ? <CardCameraButton printer={printer} /> : null}
+        {actions ? <CardMenu name={printer.name} onEdit={actions.onEdit} onRemove={actions.onRemove} /> : null}
+      </div>
+    </header>
+  );
+}
+
+/**
+ * The job, temperatures, toolheads and fans, with the filament beside them on a wide card (600px
+ * and over) and under them otherwise.
+ */
+function CardBody({ printer, state, actions }: Part) {
+  const details = printer.details ?? noDetails;
+  const online = state !== "offline";
+  const side = online && printer.slots?.length ? printer.slots : null;
+  return (
+    <div className={side ? "card-body with-side" : "card-body"}>
+      <div className="card-main">
+        <CardJob printer={printer} state={state} />
+        {online ? <Temperatures printer={printer} onSetTemperature={actions?.onSetTemperature} /> : null}
+        {online ? <CardNozzles details={details} /> : null}
+        {online ? (
+          <CardFans
+            details={details}
+            idle={idle(printer)}
+            onSetFan={actions?.onSetFan}
+            onSetAirDuct={actions?.onSetAirDuct}
+          />
+        ) : null}
+      </div>
+      {side ? (
+        <div className="card-side">
+          <CardFilament slots={side} units={details.units} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The state, the job's name on one line (the full name is its title), plate and layer, and progress. */
+function CardJob({ printer, state }: Part) {
+  const detail = state === "offline" ? null : plateAndLayer(printer.details ?? noDetails);
+  const title = jobTitle(printer);
+  return (
+    <CardSection title="Job">
+      <p className={`state ${state}`}>{reachLabel(state)}</p>
+      <p className="job" title={title}>
+        {title}
+      </p>
+      {detail ? <p className="job-detail">{detail}</p> : null}
+      <Progress printer={printer} />
+    </CardSection>
   );
 }
 

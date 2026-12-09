@@ -24,6 +24,7 @@ use super::camera;
 use super::controls;
 use super::history;
 use super::models;
+use super::plate;
 use super::protocol::Target;
 use super::status::Details;
 use super::status::Slot;
@@ -41,30 +42,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printers/{id}", post(edit).delete(remove))
         .route("/api/printers/{id}/controls", post(controls::send))
         .route("/api/printers/{id}/history", get(history))
-        .route("/api/printers/{id}/plate-cleared", post(plate_cleared))
+        .route("/api/printers/{id}/plate-cleared", post(plate::cleared))
         .route("/api/printer-models", get(printer_models))
         .merge(camera::routes())
-}
-
-/// A person says the plate is clear after a job ended, so the card can return to Idle. Prism3D
-/// keeps this itself; the printer is not told. 409 while no ended job is on the plate.
-async fn plate_cleared(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> ApiResult<StatusCode> {
-    if store::clear_plate(&state.pool, id)
-        .await
-        .map_err(internal("plate cleared"))?
-    {
-        return Ok(StatusCode::NO_CONTENT);
-    }
-    let saved = store::printer(&state.pool, id)
-        .await
-        .map_err(internal("printer lookup"))?;
-    Err(match saved {
-        Some(_) => ApiError::Conflict("plate"),
-        None => ApiError::Status(StatusCode::NOT_FOUND),
-    })
 }
 
 #[derive(Deserialize)]

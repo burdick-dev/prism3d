@@ -82,9 +82,10 @@ async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
     panic!("the printer never reached the expected state");
 }
 
-async fn clear(app: &App, id: &str) -> reqwest::StatusCode {
+async fn clear(app: &App, id: &str, ended_at: &Value) -> reqwest::StatusCode {
     reqwest::Client::new()
         .post(format!("{}/api/printers/{id}/plate-cleared", app.url))
+        .json(&json!({ "ended_at": ended_at }))
         .send()
         .await
         .unwrap()
@@ -98,7 +99,7 @@ async fn a_job_seen_ending_is_timed_and_its_plate_waits_to_be_cleared_until_the_
     let (app, id) = workshop(&db, &printer).await;
     listed_when(&app, |shown| shown["job_state"] == "printing").await;
     assert_eq!(
-        clear(&app, &id).await,
+        clear(&app, &id, &Value::Null).await,
         reqwest::StatusCode::CONFLICT,
         "nothing has ended yet"
     );
@@ -111,7 +112,40 @@ async fn a_job_seen_ending_is_timed_and_its_plate_waits_to_be_cleared_until_the_
     );
     assert_eq!(stopped["plate_cleared"], false);
 
-    assert_eq!(clear(&app, &id).await, reqwest::StatusCode::NO_CONTENT);
+    let ended = &stopped["job_ended_at"];
+    let earlier = json!(ended.as_f64().unwrap() - 60.0);
+    assert_eq!(
+        clear(&app, &id, &earlier).await,
+        reqwest::StatusCode::CONFLICT,
+        "a request for another ended job"
+    );
+    let form = reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/plate-cleared", app.url))
+        .form(&[("ended_at", "")])
+        .send()
+        .await
+        .unwrap();
+    assert!(form.status().is_client_error(), "a form post is refused");
+    let keyless = reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}/plate-cleared", app.url))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        keyless.status(),
+        reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+        "a body without ended_at is refused, not read as null"
+    );
+    assert_eq!(
+        listed_when(&app, |shown| shown["job_state"] == "cancelled").await["plate_cleared"],
+        false
+    );
+
+    assert_eq!(
+        clear(&app, &id, ended).await,
+        reqwest::StatusCode::NO_CONTENT
+    );
     let cleared = listed_when(&app, |shown| shown["plate_cleared"] == true).await;
     assert_eq!(cleared["job_ended_at"], stopped["job_ended_at"]);
 
@@ -125,10 +159,15 @@ async fn a_job_seen_ending_is_timed_and_its_plate_waits_to_be_cleared_until_the_
 async fn a_job_that_had_ended_before_prism3d_saw_it_has_no_end_time() {
     let db = database().await;
     let printer = Printer(Arc::new(Mutex::new("complete")));
-    let (app, _) = workshop(&db, &printer).await;
+    let (app, id) = workshop(&db, &printer).await;
     let finished = listed_when(&app, |shown| shown["job_state"] == "complete").await;
     assert!(finished["job_ended_at"].is_null());
     assert_eq!(finished["plate_cleared"], false);
+    assert_eq!(
+        clear(&app, &id, &Value::Null).await,
+        reqwest::StatusCode::NO_CONTENT,
+        "an end Prism3D did not see is matched as null"
+    );
 }
 
 #[tokio::test]
@@ -136,5 +175,8 @@ async fn an_unknown_printer_cannot_have_its_plate_cleared() {
     let db = database().await;
     let app = common::serve(&db.pool).await;
     let unknown = uuid::Uuid::new_v4().to_string();
-    assert_eq!(clear(&app, &unknown).await, reqwest::StatusCode::NOT_FOUND);
+    assert_eq!(
+        clear(&app, &unknown, &Value::Null).await,
+        reqwest::StatusCode::NOT_FOUND
+    );
 }

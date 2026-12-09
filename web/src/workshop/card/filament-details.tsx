@@ -25,7 +25,10 @@ function FilamentDetails({ id, slot, unit }: { id: string; slot: Slot; unit?: st
   const filament = slot.filament;
   return (
     <section id={id} className="details-panel filament-details" aria-label={`Filament in ${slotPlace(slot, unit)}`}>
-      <header className={textOn(slot.color)} style={slot.color ? { background: slot.color } : undefined}>
+      <header
+        className={slot.color ? textOn(slot.color) : undefined}
+        style={slot.color ? { background: slot.color } : undefined}
+      >
         <h4>{filamentTitle(slot)}</h4>
         {filament?.brand ? <span className="brand">{filament.brand}</span> : null}
         <p>{slotPlace(slot, unit)}</p>

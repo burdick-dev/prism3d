@@ -54,6 +54,8 @@ function card(shown: Printer, answer: Outcome | (() => Promise<Outcome>) = { ok:
 
 const panel = (name: string) => screen.queryByRole("dialog", { name });
 const tile = (name: RegExp) => screen.getByRole("button", { name });
+/** Opens the fold under the graph, where Set temperature is. */
+const fold = (shown: ReturnType<typeof within>) => shown.getByText("Details and Set temperature");
 
 describe("a temperature tile's panel", () => {
   test("shows the reading, the target, and the nozzle's details, with the toolhead in use marked Active", async () => {
@@ -69,20 +71,24 @@ describe("a temperature tile's panel", () => {
     expect(shown.getByText("High flow")).toBeTruthy();
   });
 
-  test("Set temperature starts at the loaded filament's temperature and sends it", async () => {
+  test("Set temperature opens straight under its fold at the target now, Off, and sends a chosen preset", async () => {
     const user = userEvent.setup();
     const { onSetTemperature } = card(h2c());
     await user.click(tile(/^Right/));
     const shown = within(panel("Right nozzle") as HTMLElement);
     expect(shown.queryByText("Active")).toBeNull();
-    expect(shown.getByText("Off")).toBeTruthy();
+    expect(shown.getByText("Off", { selector: "small" })).toBeTruthy();
     expect(shown.getByText("ABS · Black")).toBeTruthy();
     expect(shown.getByText("Bambu ABS · slot 1")).toBeTruthy();
-    await user.click(shown.getByRole("button", { name: "Set temperature" }));
-    expect((shown.getByLabelText("Temperature in degrees") as HTMLInputElement).value).toBe("255");
-    expect(shown.getByRole("button", { name: "ABS · 255°" }).getAttribute("aria-pressed")).toBe("true");
+    await user.click(fold(shown));
+    expect(shown.queryByRole("button", { name: "Set temperature" })).toBeNull();
+    expect(shown.getByRole("form", { name: "Set temperature" })).toBeTruthy();
+    expect((shown.getByLabelText("Temperature in degrees") as HTMLInputElement).value).toBe("0");
+    expect(shown.getByRole("button", { name: "Off" }).getAttribute("aria-pressed")).toBe("true");
+    expect(shown.getByRole("button", { name: "ABS · 255°" }).getAttribute("aria-pressed")).toBe("false");
     expect(shown.queryByRole("button", { name: /^ABS 2/ })).toBeNull();
-    expect(shown.getByText("Starts at the loaded filament's temperature. Up to 300 °C for this nozzle.")).toBeTruthy();
+    expect(shown.getByText("Up to 300 °C for this nozzle.")).toBeTruthy();
+    await user.click(shown.getByRole("button", { name: "ABS · 255°" }));
     await user.click(shown.getByRole("button", { name: "Raise by 5°" }));
     expect(shown.getByText("Custom")).toBeTruthy();
     await user.click(shown.getByRole("button", { name: "Heat to 260°" }));
@@ -91,33 +97,36 @@ describe("a temperature tile's panel", () => {
     expect(document.activeElement).toBe(tile(/^Right/));
   });
 
-  test("a refusal stays and says why; Cancel puts the value back, and Escape closes without sending", async () => {
+  test("a refusal stays and says why; Cancel folds it and puts the value back, and Escape closes without sending", async () => {
     const user = userEvent.setup();
     const { onSetTemperature } = card(h2c(), { ok: false, notice: "Too hot for this nozzle." });
     await user.click(tile(/^Right/));
     const shown = within(panel("Right nozzle") as HTMLElement);
-    await user.click(shown.getByRole("button", { name: "Set temperature" }));
+    await user.click(fold(shown));
     const field = shown.getByLabelText("Temperature in degrees");
     await user.clear(field);
     await user.type(field, "999");
     await user.click(shown.getByRole("button", { name: "Heat to 999°" }));
     expect((await shown.findByRole("alert")).textContent).toBe("Too hot for this nozzle.");
     await user.click(shown.getByRole("button", { name: "Cancel" }));
-    expect(shown.queryByLabelText("Temperature in degrees")).toBeNull();
-    await user.click(shown.getByRole("button", { name: "Set temperature" }));
-    expect((shown.getByLabelText("Temperature in degrees") as HTMLInputElement).value).toBe("255");
+    expect((fold(shown).closest("details") as HTMLDetailsElement).open).toBe(false);
+    await user.click(fold(shown));
+    expect((shown.getByLabelText("Temperature in degrees") as HTMLInputElement).value).toBe("0");
+    expect(shown.queryByRole("alert")).toBeNull();
     await user.keyboard("{Escape}");
     expect(panel("Right nozzle")).toBeNull();
     expect(onSetTemperature).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(tile(/^Right/));
   });
+});
 
+describe("a temperature tile's panel, setting", () => {
   test("the bed starts at its target and offers fixed presets when no filament range is known", async () => {
     const user = userEvent.setup();
     card(h2c({ slots: [] }));
     await user.click(tile(/^Bed/));
     const shown = within(panel("Bed") as HTMLElement);
-    await user.click(shown.getByRole("button", { name: "Set temperature" }));
+    await user.click(fold(shown));
     const chips = ["Off", "PLA 55°", "PETG 75°", "ABS 90°"].map((name) => shown.getByRole("button", { name }));
     expect(chips[0].getAttribute("aria-pressed")).toBe("true");
     expect(shown.getByText("Up to 120 °C for the bed.")).toBeTruthy();
@@ -129,15 +138,18 @@ describe("a temperature tile's panel", () => {
     card(h2c({ job_state: "printing" }));
     await user.click(tile(/^Right/));
     const shown = within(panel("Right nozzle") as HTMLElement);
-    expect((shown.getByRole("button", { name: "Set temperature" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(fold(shown));
     expect(shown.getByText(notices.idleOnly)).toBeTruthy();
+    expect(shown.queryByRole("form", { name: "Set temperature" })).toBeNull();
   });
 
   test("a heater Prism3D cannot set shows its reading and details only", async () => {
     const user = userEvent.setup();
     card(h2c({ settable: [], chamber_temp: 41 }));
     await user.click(tile(/^Left/));
-    expect(within(panel("Left nozzle") as HTMLElement).queryByRole("button", { name: "Set temperature" })).toBeNull();
+    const left = within(panel("Left nozzle") as HTMLElement);
+    expect(left.getByText("Details")).toBeTruthy();
+    expect(left.queryByRole("form", { name: "Set temperature" })).toBeNull();
     await user.click(tile(/^Chamber/));
     const chamber = within(panel("Chamber") as HTMLElement);
     expect(chamber.getByText("No target set")).toBeTruthy();
@@ -170,7 +182,9 @@ describe("a temperature tile's panel, more", () => {
     const late = () => new Promise<Outcome>((resolve) => (answer = resolve));
     const { view, actions } = card(h2c(), late);
     await user.click(tile(/^Right/));
-    await user.click(within(panel("Right nozzle") as HTMLElement).getByRole("button", { name: "Set temperature" }));
+    const shown = within(panel("Right nozzle") as HTMLElement);
+    await user.click(fold(shown));
+    await user.click(shown.getByRole("button", { name: "ABS · 255°" }));
     await user.click(screen.getByRole("button", { name: "Heat to 255°" }));
     await user.click(tile(/^Left/));
     await user.click(tile(/^Right/));

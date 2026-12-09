@@ -3,8 +3,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Shell } from "../shell";
 
+// Whether the navigation is shown at a phone width is in e2e/workshop.spec.ts.
 describe("the shell's menu button", () => {
-  test("shows and hides the navigation, and Escape closes it back onto the button", async () => {
+  test("reports whether it is open, and Escape closes it back onto the button", async () => {
     const user = userEvent.setup();
     render(
       <Shell current="Printers">
@@ -18,7 +19,6 @@ describe("the shell's menu button", () => {
 
     await user.click(menu);
     expect(menu.getAttribute("aria-expanded")).toBe("true");
-    expect(nav.classList.contains("open")).toBe(true);
 
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "Printers" }));

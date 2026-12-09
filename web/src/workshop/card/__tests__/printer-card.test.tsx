@@ -92,11 +92,10 @@ describe("a printer card", () => {
     expect(screen.getByRole("button", { name: "Actions for U1" })).toBeTruthy();
   });
 
-  test("keeps a long job name on one line, with the whole name in its title", () => {
+  test("gives a job name its whole text as a title, for when the card cuts it short", () => {
     const name = "enclosure-lid-with-hinges-and-cable-pass-through-v12-final.gcode";
     render(<PrinterCard printer={printer({ name: "U1", job_state: "printing", job_name: name, job_progress: 0.2 })} />);
     const job = screen.getByText(name);
     expect(job.getAttribute("title")).toBe(name);
-    expect(job.className).toBe("job");
   });
 });

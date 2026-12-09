@@ -19,7 +19,7 @@ export function pack(heights: number[], columns: number, gap: number): Slot[] {
 
 /**
  * Packs a grid's children into masonry columns, packing again when any card or the grid changes
- * size. The stylesheet decides how many columns there are; the cards stay in list order in the
+ * size. The stylesheet's --columns decides how many columns there are; the cards stay in list order in the
  * page, so the keyboard and a screen reader still follow the list. `key` changes when the list does.
  */
 export function useMasonry(grid: RefObject<HTMLElement | null>, key: string) {
@@ -29,7 +29,9 @@ export function useMasonry(grid: RefObject<HTMLElement | null>, key: string) {
     const arrange = () => {
       const cards = Array.from(element.children) as HTMLElement[];
       const style = getComputedStyle(element);
-      const columns = style.gridTemplateColumns.split(" ").filter(Boolean).length;
+      // The declared count, not the grid's tracks: cards placed in a third column leave an
+      // implicit track behind when the window narrows to two.
+      const columns = Number.parseInt(style.getPropertyValue("--columns"), 10) || 1;
       if (columns < 2) return unpack(element, cards);
       const gap = Number.parseFloat(style.columnGap) || 0;
       const slots = pack(

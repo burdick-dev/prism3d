@@ -151,3 +151,91 @@ test("a heater's setter opens beside its tile and stays inside the window", asyn
     expect((await box(setter)).y).toBeGreaterThanOrEqual((await box(tile)).y);
   }).toPass();
 });
+
+test("on a phone, the menu shows the navigation and a long name stays on one line", async ({ page }) => {
+  await signIn(page);
+  const long = "Garage enclosure printer by the back door";
+  await page.getByRole("button", { name: "Add printer" }).first().click();
+  await page.getByLabel("Printer name").fill(long);
+  await page.getByLabel("Address").fill("127.0.0.1:9090");
+  await page.getByLabel("API key").fill("idle-token");
+  await page.getByRole("button", { name: "Connect" }).click();
+  const name = page.getByRole("heading", { name: long, exact: true });
+  await expect(name).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const menu = page.getByRole("button", { name: "Menu" });
+  const settings = page.getByRole("link", { name: "Settings" });
+  await expect(settings).toBeHidden();
+  await menu.click();
+  await expect(settings).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  await expect(menu).toBeFocused();
+
+  // Cut short on one line, with the whole name in its title.
+  await expect(name).toHaveAttribute("title", long);
+  const line = await name.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      height: element.clientHeight,
+      line: Number.parseFloat(style.lineHeight),
+      cut: element.scrollWidth > element.clientWidth,
+    };
+  });
+  expect(line.height).toBeLessThanOrEqual(line.line + 1);
+  expect(line.cut).toBe(true);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(menu).toBeHidden();
+  await expect(settings).toBeVisible();
+});
+
+test("cards pack into the columns the window allows, and follow it when it narrows", async ({ page }) => {
+  await signIn(page);
+  for (const [name, token] of [
+    ["Pack A", "sandbox-token"],
+    ["Pack B", "idle-token"],
+    ["Pack C", "idle-token"],
+  ]) {
+    await page.getByRole("button", { name: "Add printer" }).first().click();
+    await page.getByLabel("Printer name").fill(name);
+    await page.getByLabel("Address").fill("127.0.0.1:9090");
+    await page.getByLabel("API key").fill(token);
+    await page.getByRole("button", { name: "Connect" }).click();
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  }
+  const list = page.locator(".cards");
+  const layout = () =>
+    list.evaluate((grid) => {
+      const outer = grid.getBoundingClientRect();
+      const cards = Array.from(grid.children).map((card) => card.getBoundingClientRect());
+      const overlap = cards.some((a, i) =>
+        cards.some(
+          (b, j) =>
+            i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1,
+        ),
+      );
+      return {
+        columns: new Set(cards.map((card) => Math.round(card.left))).size,
+        overlap,
+        inside: cards.every((card) => card.left >= outer.left - 1 && card.right <= outer.right + 1),
+        count: cards.length,
+      };
+    });
+
+  for (const [width, columns] of [
+    [1900, 3],
+    [1280, 2],
+    [600, 1],
+    [1280, 2],
+  ] as const) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(async () => {
+      const now = await layout();
+      expect(now.columns).toBe(Math.min(columns, now.count));
+      expect(now.overlap).toBe(false);
+      expect(now.inside).toBe(true);
+    }).toPass();
+  }
+});

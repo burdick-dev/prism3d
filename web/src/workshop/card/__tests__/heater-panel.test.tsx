@@ -1,0 +1,183 @@
+import { describe, expect, mock, test } from "bun:test";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { printer } from "../../__tests__/fixtures";
+import type { NozzleInfo } from "../../data/details";
+import type { Printer, Slot } from "../../data/printers";
+import { notices, type Outcome } from "../../data/requests";
+import { PrinterCard } from "../printer-card";
+
+const nozzle = (filament_id: string | null): NozzleInfo => ({
+  diameter: 0.4,
+  material: "Hardened steel",
+  flow: "High flow",
+  wear: null,
+  max_temp: null,
+  serial: null,
+  filament: null,
+  filament_id,
+  filament_color: null,
+});
+const abs: Slot = {
+  index: 1,
+  loaded: true,
+  material: "ABS",
+  color: "#1A1A1C",
+  filament: { name: "Bambu ABS", color_name: "Black", id: "GFB00", nozzle_min: 240, nozzle_max: 270, k: null },
+};
+
+function h2c(overrides: Partial<Printer> = {}) {
+  return printer({
+    name: "h2c",
+    job_state: "standby",
+    bed_temp: 21,
+    slots: [abs],
+    toolheads: [
+      { label: "Left", temperature: 220, target: 220, active: true, nozzle: nozzle(null) },
+      { label: "Right", temperature: 38, target: 0, active: false, nozzle: nozzle("GFB00") },
+    ],
+    settable: ["Left", "Right", "bed"],
+    ...overrides,
+  });
+}
+
+function card(shown: Printer, answer: Outcome | (() => Promise<Outcome>) = { ok: true }) {
+  const onSetTemperature = mock((_heater: string, _target: number) =>
+    typeof answer === "function" ? answer() : Promise.resolve(answer),
+  );
+  const actions = { busy: false, onEdit() {}, onRemove() {}, onControl() {}, onStop() {}, onSetTemperature };
+  const view = render(<PrinterCard printer={shown} actions={actions} />);
+  return { onSetTemperature, view, actions };
+}
+
+const panel = (name: string) => screen.queryByRole("dialog", { name });
+const tile = (name: RegExp) => screen.getByRole("button", { name });
+
+describe("a temperature tile's panel", () => {
+  test("shows the reading, the target, and the nozzle's details, with the toolhead in use marked Active", async () => {
+    const user = userEvent.setup();
+    card(h2c());
+    await user.click(tile(/^Left/));
+    expect(tile(/^Left/).getAttribute("aria-expanded")).toBe("true");
+    const shown = within(panel("Left nozzle") as HTMLElement);
+    expect(shown.getByText("Active")).toBeTruthy();
+    expect(shown.getByText("At target")).toBeTruthy();
+    expect(shown.getByText("0.4 mm")).toBeTruthy();
+    expect(shown.getByText("Hardened steel")).toBeTruthy();
+    expect(shown.getByText("High flow")).toBeTruthy();
+  });
+
+  test("Set temperature starts at the loaded filament's temperature and sends it", async () => {
+    const user = userEvent.setup();
+    const { onSetTemperature } = card(h2c());
+    await user.click(tile(/^Right/));
+    const shown = within(panel("Right nozzle") as HTMLElement);
+    expect(shown.queryByText("Active")).toBeNull();
+    expect(shown.getByText("Off")).toBeTruthy();
+    expect(shown.getByText("ABS · Black")).toBeTruthy();
+    expect(shown.getByText("Bambu ABS · slot 1")).toBeTruthy();
+    await user.click(shown.getByRole("button", { name: "Set temperature" }));
+    expect((shown.getByLabelText("Temperature in degrees") as HTMLInputElement).value).toBe("255");
+    expect(shown.getByRole("button", { name: "ABS · 255°" }).getAttribute("aria-pressed")).toBe("true");
+    expect(shown.queryByRole("button", { name: /^ABS 2/ })).toBeNull();
+    expect(shown.getByText("Starts at the loaded filament's temperature. Up to 300 °C for this nozzle.")).toBeTruthy();
+    await user.click(shown.getByRole("button", { name: "Raise by 5°" }));
+    expect(shown.getByText("Custom")).toBeTruthy();
+    await user.click(shown.getByRole("button", { name: "Heat to 260°" }));
+    expect(onSetTemperature.mock.calls).toEqual([["Right", 260]]);
+    expect(panel("Right nozzle")).toBeNull();
+    expect(document.activeElement).toBe(tile(/^Right/));
+  });
+
+  test("a refusal stays and says why; Cancel puts the value back, and Escape closes without sending", async () => {
+    const user = userEvent.setup();
+    const { onSetTemperature } = card(h2c(), { ok: false, notice: "Too hot for this nozzle." });
+    await user.click(tile(/^Right/));
+    const shown = within(panel("Right nozzle") as HTMLElement);
+    await user.click(shown.getByRole("button", { name: "Set temperature" }));
+    const field = shown.getByLabelText("Temperature in degrees");
+    await user.clear(field);
+    await user.type(field, "999");
+    await user.click(shown.getByRole("button", { name: "Heat to 999°" }));
+    expect((await shown.findByRole("alert")).textContent).toBe("Too hot for this nozzle.");
+    await user.click(shown.getByRole("button", { name: "Cancel" }));
+    expect(shown.queryByLabelText("Temperature in degrees")).toBeNull();
+    await user.click(shown.getByRole("button", { name: "Set temperature" }));
+    expect((shown.getByLabelText("Temperature in degrees") as HTMLInputElement).value).toBe("255");
+    await user.keyboard("{Escape}");
+    expect(panel("Right nozzle")).toBeNull();
+    expect(onSetTemperature).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(tile(/^Right/));
+  });
+
+  test("the bed starts at its target and offers fixed presets when no filament range is known", async () => {
+    const user = userEvent.setup();
+    card(h2c({ slots: [] }));
+    await user.click(tile(/^Bed/));
+    const shown = within(panel("Bed") as HTMLElement);
+    await user.click(shown.getByRole("button", { name: "Set temperature" }));
+    const chips = ["Off", "PLA 55°", "PETG 75°", "ABS 90°"].map((name) => shown.getByRole("button", { name }));
+    expect(chips[0].getAttribute("aria-pressed")).toBe("true");
+    expect(shown.getByText("Up to 120 °C for the bed.")).toBeTruthy();
+    expect(shown.getByRole("button", { name: "Turn off" })).toBeTruthy();
+  });
+
+  test("while printing, Set temperature says temperatures wait for idle", async () => {
+    const user = userEvent.setup();
+    card(h2c({ job_state: "printing" }));
+    await user.click(tile(/^Right/));
+    const shown = within(panel("Right nozzle") as HTMLElement);
+    expect((shown.getByRole("button", { name: "Set temperature" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(shown.getByText(notices.idleOnly)).toBeTruthy();
+  });
+
+  test("a heater Prism3D cannot set shows its reading and details only", async () => {
+    const user = userEvent.setup();
+    card(h2c({ settable: [], chamber_temp: 41 }));
+    await user.click(tile(/^Left/));
+    expect(within(panel("Left nozzle") as HTMLElement).queryByRole("button", { name: "Set temperature" })).toBeNull();
+    await user.click(tile(/^Chamber/));
+    const chamber = within(panel("Chamber") as HTMLElement);
+    expect(chamber.getByText("No target set")).toBeTruthy();
+    expect(chamber.queryByText("Heater")).toBeNull();
+  });
+});
+
+describe("a temperature tile's panel, more", () => {
+  test("one is open at a time; its own tile, the close button, or pressing elsewhere closes it", async () => {
+    const user = userEvent.setup();
+    card(h2c());
+    await user.click(tile(/^Left/));
+    await user.click(tile(/^Right/));
+    expect(panel("Left nozzle")).toBeNull();
+    expect(panel("Right nozzle")).toBeTruthy();
+    await user.click(tile(/^Right/));
+    expect(panel("Right nozzle")).toBeNull();
+    await user.click(tile(/^Bed/));
+    await user.click(within(panel("Bed") as HTMLElement).getByRole("button", { name: "Close" }));
+    expect(panel("Bed")).toBeNull();
+    expect(document.activeElement).toBe(tile(/^Bed/));
+    await user.click(tile(/^Bed/));
+    await user.click(screen.getByRole("heading", { name: "h2c" }));
+    expect(panel("Bed")).toBeNull();
+  });
+
+  test("follows the live reading, and a late answer cannot close a panel opened since", async () => {
+    const user = userEvent.setup();
+    let answer: (outcome: Outcome) => void = () => {};
+    const late = () => new Promise<Outcome>((resolve) => (answer = resolve));
+    const { view, actions } = card(h2c(), late);
+    await user.click(tile(/^Right/));
+    await user.click(within(panel("Right nozzle") as HTMLElement).getByRole("button", { name: "Set temperature" }));
+    await user.click(screen.getByRole("button", { name: "Heat to 255°" }));
+    await user.click(tile(/^Left/));
+    await user.click(tile(/^Right/));
+    await act(async () => answer({ ok: true }));
+    expect(panel("Right nozzle")).toBeTruthy();
+    const warmer = h2c();
+    warmer.toolheads = [warmer.toolheads[0], { ...warmer.toolheads[1], temperature: 120 }];
+    view.rerender(<PrinterCard printer={warmer} actions={actions} />);
+    expect(within(panel("Right nozzle") as HTMLElement).getByText("120°")).toBeTruthy();
+    expect(within(panel("Right nozzle") as HTMLElement).getByText("Cooling")).toBeTruthy();
+  });
+});

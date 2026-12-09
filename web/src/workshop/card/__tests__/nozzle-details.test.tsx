@@ -48,7 +48,7 @@ function h2c() {
               status: "docked",
               info: { ...plain, flow: "High flow" },
             },
-            { label: "2", diameter: 0.4, color: null, active: true, status: "in_use", info: plain },
+            { label: "2", diameter: 0.4, color: null, active: true, status: "in_use", info: right },
           ],
         },
       })}
@@ -59,30 +59,7 @@ function h2c() {
 const tile = (name: RegExp) => screen.getByRole("button", { name });
 const details = (name: string) => screen.queryByRole("region", { name });
 
-describe("a nozzle's details", () => {
-  test("open from a toolhead's temperature tile and show that nozzle alone", async () => {
-    const user = userEvent.setup();
-    h2c();
-    await user.hover(tile(/^Right/));
-    const shown = within(details("Nozzle Right") as HTMLElement);
-    expect(shown.getByRole("heading", { name: "Right" })).toBeTruthy();
-    expect(shown.getByText("In use")).toBeTruthy();
-    expect(shown.getByText("128%")).toBeTruthy();
-    expect(shown.getByText("Generic PETG")).toBeTruthy();
-    expect(details("Nozzle Left")).toBeNull();
-  });
-
-  test("mark the other toolhead Idle and leave out what it does not report", async () => {
-    const user = userEvent.setup();
-    h2c();
-    await user.hover(tile(/^Left/));
-    const shown = within(details("Nozzle Left") as HTMLElement);
-    expect(shown.getByText("Idle")).toBeTruthy();
-    expect(shown.getByText("Tungsten carbide")).toBeTruthy();
-    expect(shown.queryByText("Serial")).toBeNull();
-    expect(shown.queryByText("Filament")).toBeNull();
-  });
-
+describe("a nozzle's details in the rack", () => {
   test("open from a nozzle in the rack, with its status", async () => {
     const user = userEvent.setup();
     h2c();
@@ -90,101 +67,41 @@ describe("a nozzle's details", () => {
     const shown = within(details("Nozzle Toolhead 1") as HTMLElement);
     expect(shown.getByText("Docked")).toBeTruthy();
     expect(shown.getByText("High flow")).toBeTruthy();
+    expect(shown.queryByText("Serial")).toBeNull();
+    expect(shown.queryByText("Filament")).toBeNull();
   });
 
-  test("a printer's only nozzle shows its details without a status", async () => {
-    const user = userEvent.setup();
-    render(
-      <PrinterCard
-        printer={printer({ toolheads: [{ label: "T1", temperature: 220, target: 220, active: false, nozzle: plain }] })}
-      />,
-    );
-    await user.hover(tile(/^Nozzle/));
-    const shown = within(details("Nozzle") as HTMLElement);
-    expect(shown.getByText("0.4 mm")).toBeTruthy();
-    expect(shown.queryByText(/In use|Idle/)).toBeNull();
-  });
-
-  test("a nozzle the printer lists with nothing to show opens nothing", () => {
-    const empty = { ...plain, diameter: null };
-    render(
-      <PrinterCard
-        printer={printer({ toolheads: [{ label: "T1", temperature: 220, target: 220, active: false, nozzle: empty }] })}
-      />,
-    );
-    expect(screen.queryByRole("button", { name: /^Nozzle/ })).toBeNull();
-  });
-
-  test("show a loaded filament's colour and id when the printer gives no name", async () => {
-    const user = userEvent.setup();
-    const colourOnly = { ...plain, diameter: null, filament_color: "#1F4FBF" };
-    const idOnly = { ...plain, diameter: null, filament_id: "GFX01", filament_color: "#D9D9D6" };
-    render(
-      <PrinterCard
-        printer={printer({
-          toolheads: [
-            { label: "T1", temperature: 22, target: 0, active: false, nozzle: colourOnly },
-            { label: "T2", temperature: 22, target: 0, active: true, nozzle: idOnly },
-          ],
-        })}
-      />,
-    );
-    await user.hover(tile(/^T1/));
-    expect(within(details("Nozzle T1") as HTMLElement).getByText("#1F4FBF")).toBeTruthy();
-    await user.hover(tile(/^T2/));
-    expect(within(details("Nozzle T2") as HTMLElement).getByText("GFX01")).toBeTruthy();
-  });
-
-  test("a heater the printer does not describe opens nothing", () => {
-    render(
-      <PrinterCard printer={printer({ toolheads: [{ label: "T1", temperature: 220, target: 220, active: false }] })} />,
-    );
-    expect(screen.queryByRole("button", { name: /^Nozzle/ })).toBeNull();
-    expect(screen.getByText("Nozzle")).toBeTruthy();
-  });
-});
-
-describe("a nozzle's details, more", () => {
   test("show a long serial whole in its tooltip, and say the filament's colour to screen readers", async () => {
     const user = userEvent.setup();
     h2c();
-    await user.hover(tile(/^Right/));
-    const shown = within(details("Nozzle Right") as HTMLElement);
+    await user.hover(tile(/^2/));
+    const shown = within(details("Nozzle Toolhead 2") as HTMLElement);
+    expect(shown.getByText("In use")).toBeTruthy();
+    expect(shown.getByText("128%")).toBeTruthy();
+    expect(shown.getByText("Generic PETG")).toBeTruthy();
     expect(shown.getByText("20D06A611028206").getAttribute("title")).toBe("20D06A611028206");
     expect(shown.getByText(", colour #D9D9D6")).toBeTruthy();
   });
 
-  test("give no status when the printer does not say which toolhead is active", async () => {
+  test("a temperature tile opens its panel instead, not hover details", async () => {
     const user = userEvent.setup();
-    render(
-      <PrinterCard
-        printer={printer({
-          toolheads: [
-            { label: "Left", temperature: 23, target: null, active: false, nozzle: left },
-            { label: "Right", temperature: 28, target: null, active: false, nozzle: right },
-          ],
-        })}
-      />,
-    );
-    await user.hover(tile(/^Left/));
-    expect(within(details("Nozzle Left") as HTMLElement).queryByText(/Idle|In use/)).toBeNull();
+    h2c();
+    await user.hover(tile(/^Right/));
+    expect(details("Nozzle Right")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
+});
 
+describe("a nozzle's details in the rack, more", () => {
   test("Escape leaves focus where it was when the details were opened by the pointer", async () => {
     const user = userEvent.setup();
-    render(
-      <>
-        <button type="button">Elsewhere</button>
-        <PrinterCard
-          printer={printer({ toolheads: [{ label: "T1", temperature: 22, target: 0, active: false, nozzle: right }] })}
-        />
-      </>,
-    );
+    render(<button type="button">Elsewhere</button>);
+    h2c();
     const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
     elsewhere.focus();
-    await user.hover(tile(/^Nozzle/));
+    await user.hover(tile(/^1/));
     await user.keyboard("{Escape}");
-    expect(details("Nozzle")).toBeNull();
+    expect(details("Nozzle Toolhead 1")).toBeNull();
     expect(document.activeElement).toBe(elsewhere);
   });
 
@@ -193,11 +110,11 @@ describe("a nozzle's details, more", () => {
     try {
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       h2c();
-      await user.hover(tile(/^Right/));
-      await user.unhover(tile(/^Right/));
-      act(() => tile(/^Right/).focus());
+      await user.hover(tile(/^1/));
+      await user.unhover(tile(/^1/));
+      act(() => tile(/^1/).focus());
       act(() => jest.advanceTimersByTime(300));
-      expect(details("Nozzle Right")).toBeTruthy();
+      expect(details("Nozzle Toolhead 1")).toBeTruthy();
     } finally {
       jest.useRealTimers();
     }
@@ -208,15 +125,15 @@ describe("a nozzle's details, more", () => {
     try {
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       h2c();
-      await user.hover(tile(/^Right/));
+      await user.hover(tile(/^1/));
       await user.keyboard("{Escape}");
-      await user.unhover(tile(/^Right/));
+      await user.unhover(tile(/^1/));
       act(() => jest.advanceTimersByTime(300));
-      act(() => tile(/^Right/).focus());
-      expect(details("Nozzle Right")).toBeTruthy();
+      act(() => tile(/^1/).focus());
+      expect(details("Nozzle Toolhead 1")).toBeTruthy();
       await user.hover(screen.getByRole("heading", { name: "h2c" }));
       act(() => jest.advanceTimersByTime(300));
-      expect(details("Nozzle Right")).toBeNull();
+      expect(details("Nozzle Toolhead 1")).toBeNull();
     } finally {
       jest.useRealTimers();
     }

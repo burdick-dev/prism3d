@@ -89,7 +89,7 @@ describe("controlling a printer", () => {
 });
 
 describe("setting a temperature from the screen", () => {
-  test("sends the heater and target, and closes the setter once the printer accepts it", async () => {
+  test("sends the heater and target, and closes the panel once the printer accepts it", async () => {
     let current = printer({
       name: "U1",
       job_state: "standby",
@@ -108,9 +108,10 @@ describe("setting a temperature from the screen", () => {
     const user = userEvent.setup();
     render(<WorkshopScreen />);
     await user.click(await screen.findByRole("button", { name: /^Nozzle/ }));
-    await user.click(
-      within(screen.getByRole("dialog", { name: "Set nozzle temperature" })).getByRole("button", { name: "220°" }),
-    );
+    const panel = within(screen.getByRole("dialog", { name: "Nozzle" }));
+    await user.click(panel.getByRole("button", { name: "Set temperature" }));
+    await user.click(panel.getByRole("button", { name: "PLA 220°" }));
+    await user.click(panel.getByRole("button", { name: "Heat to 220°" }));
     expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({
       control: "set_temperature",
       heater: "T1",

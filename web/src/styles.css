@@ -57,7 +57,7 @@ h1 {
 
 .heading p,
 .quiet,
-.card header p {
+.card > header p {
   color: var(--muted);
   margin-top: 0.25rem;
 }
@@ -70,7 +70,6 @@ form {
   border-radius: 1rem;
 }
 
-.temps span,
 h3 {
   color: var(--muted);
   font-size: 0.78rem;

@@ -1,24 +1,20 @@
 import "./fans.css";
 import { useCallback, useState } from "react";
 import type { AirDuct, Details, Fan } from "../data/details";
+import { fanChoices } from "../data/presets";
 import type { Outcome } from "../data/requests";
 import { notices } from "../data/requests";
+import { Panel, PanelValue } from "./panel";
 import { CardSection } from "./section";
-import { TemperatureSetter } from "./temperature-setter";
+import { SetTarget } from "./set-target";
 
 type SetFan = (fan: string, percent: number) => Promise<Outcome>;
 type SetAirDuct = (mode: number) => Promise<Outcome>;
 
-/** The presets a fan's setter offers besides Off; the slicer may change any of them. */
-const fanPresets = {
-  values: [50, 75, 100],
-  source: "The slicer may change this again at the next layer.",
-};
-
 /**
- * The fan tiles (Figma frame 23). Pressing a fan the printer lets Prism3D set opens its setter,
- * printing or not; the firmware's own fans say "auto" and do not open. A printer with an air duct
- * shows its switch under them.
+ * The fan tiles (Figma frame 23). Pressing a fan the printer lets Prism3D set opens its panel,
+ * printing or not, with Set speed; the firmware's own fans say "auto" and do not open. A printer
+ * with an air duct shows its switch under them.
  */
 export function CardFans({
   details,
@@ -41,18 +37,27 @@ export function CardFans({
       <div className="temps fans">
         {details.fans.map((fan) => (
           <div key={fan.label + (fan.id ?? "")} className="tile-anchor">
-            <FanTile fan={fan} onPress={onSetFan && fan.id ? () => setSetting(fan.id ?? null) : undefined} />
+            <FanTile
+              fan={fan}
+              open={fan === open}
+              onPress={onSetFan && fan.id ? () => setSetting(fan.id === setting ? null : (fan.id ?? null)) : undefined}
+            />
             {open && onSetFan && fan === open ? (
-              <TemperatureSetter
-                key={open.id}
-                title={`Set ${open.label.toLowerCase()} fan speed`}
-                reading={open.percent}
-                target={null}
-                presets={fanPresets}
-                unit="%"
-                onSet={(percent) => onSetFan(open.id as string, percent)}
-                onClose={close}
-              />
+              <Panel key={open.id} title={`${open.label} fan`} onClose={close}>
+                {(done) => (
+                  <>
+                    <PanelValue value={open.percent} unit="%" />
+                    <SetTarget
+                      name="Set speed"
+                      unit="%"
+                      reading={open.percent}
+                      choices={fanChoices(open.percent)}
+                      onSet={(percent) => onSetFan(open.id as string, percent)}
+                      onDone={done}
+                    />
+                  </>
+                )}
+              </Panel>
             ) : null}
           </div>
         ))}
@@ -62,7 +67,7 @@ export function CardFans({
   );
 }
 
-function FanTile({ fan, onPress }: { fan: Fan; onPress?: () => void }) {
+function FanTile({ fan, open, onPress }: { fan: Fan; open: boolean; onPress?: () => void }) {
   const content = (
     <>
       <span title={fan.label}>{fan.label}</span>
@@ -72,7 +77,7 @@ function FanTile({ fan, onPress }: { fan: Fan; onPress?: () => void }) {
   );
   if (onPress) {
     return (
-      <button type="button" className="tile" onClick={onPress}>
+      <button type="button" className="tile" aria-haspopup="dialog" aria-expanded={open} onClick={onPress}>
         {content}
       </button>
     );

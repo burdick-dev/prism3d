@@ -104,7 +104,7 @@ test("a person pauses, resumes, lights, and stops a print", async ({ page }) => 
   await expect(card.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });
 
-test("a heater's setter opens beside its tile and stays inside the window", async ({ page }) => {
+test("a heater's panel opens beside its tile, stays inside the window, and is a sheet on a phone", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: "Add printer" }).first().click();
   await page.getByRole("combobox", { name: "Model" }).click();
@@ -115,7 +115,7 @@ test("a heater's setter opens beside its tile and stays inside the window", asyn
   await page.getByRole("button", { name: "Connect" }).click();
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Idle", exact: true }) });
   const tile = card.getByRole("button", { name: /^T1/ });
-  const setter = page.getByRole("dialog", { name: "Set T1 temperature" });
+  const setter = page.getByRole("dialog", { name: "T1" });
   const box = async (element: typeof tile) => {
     const found = await element.boundingBox();
     if (!found) throw new Error("not on screen");
@@ -131,8 +131,9 @@ test("a heater's setter opens beside its tile and stays inside the window", asyn
   const under = await box(tile);
   expect(below.y).toBeGreaterThanOrEqual(under.y + under.height);
   // Its refusal reads as a note, not as another temperature tile.
-  await setter.getByLabel("Custom temperature in degrees").fill("999");
-  await setter.getByRole("button", { name: "Set" }).click();
+  await setter.getByRole("button", { name: "Set temperature" }).click();
+  await setter.getByLabel("Temperature in degrees").fill("999");
+  await setter.getByRole("button", { name: "Heat to 999°" }).click();
   await expect(setter.getByRole("alert")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
   await expect(setter).toHaveCount(0);
@@ -150,6 +151,21 @@ test("a heater's setter opens beside its tile and stays inside the window", asyn
   await expect(async () => {
     expect((await box(setter)).y).toBeGreaterThanOrEqual((await box(tile)).y);
   }).toPass();
+
+  // Narrowed to a phone while open, it becomes a sheet across the bottom of the window, and
+  // pressing above it closes it. Opened on a phone, it is a sheet from the start.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const opened of [false, true]) {
+    if (opened) await tile.click();
+    await expect(async () => {
+      const sheet = await box(setter);
+      expect(Math.round(sheet.x)).toBe(0);
+      expect(Math.round(sheet.width)).toBe(390);
+      expect(Math.round(sheet.y + sheet.height)).toBe(844);
+    }).toPass();
+    await page.mouse.click(195, 40);
+    await expect(setter).toHaveCount(0);
+  }
 });
 
 test("on a phone, the menu shows the navigation and long names stay on one line", async ({ page }) => {

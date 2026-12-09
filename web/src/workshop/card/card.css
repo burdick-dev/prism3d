@@ -1,5 +1,5 @@
 /* The printer card (Figma frames 04 to 08 and 18, and Printers at every width). Its parts follow
-   the card's own width, not the window's: S under 420px, M from 420px, L from 600px. */
+   the card's own width, not the window's: S under 420px, M from 420px. */
 
 .card {
   container: card / inline-size;
@@ -128,6 +128,23 @@
   padding: 0.55rem 0.7rem;
 }
 
+/* A tile never grows past its share of the row: a long label is cut short, whole in its title. */
+.temps > *,
+.slots > *,
+.temps .tile > *,
+.temps > .tile-anchor > p > *,
+.slots .slot > * {
+  min-width: 0;
+}
+
+.temps .tile > span,
+.temps > .tile-anchor > p > span,
+.slots .slot > strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .temps > .tile-anchor > p strong,
 .temps .tile strong {
   font: var(--type-reading);
@@ -148,7 +165,7 @@
 
 .slots {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
 }
 
@@ -215,16 +232,6 @@
 .card-menu li button:hover,
 .card-menu li button:focus-visible {
   background: var(--sunken);
-}
-
-/* L: job, temperatures, toolheads and fans on the left; filament on the right. */
-@container card (width >= 600px) {
-  .card-body.with-side {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: 1.25rem;
-    align-items: start;
-  }
 }
 
 /* S: tighter spacing, a smaller picture, and small readings. */

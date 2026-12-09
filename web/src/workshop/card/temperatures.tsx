@@ -95,7 +95,7 @@ function Tile({
 }) {
   const content = (
     <>
-      <span>{reading.label}</span>
+      <span title={reading.label}>{reading.label}</span>
       {reading.active ? <em>Active</em> : null}
       <strong>{Math.round(reading.value)}°</strong>
       {reading.target ? <small>→ {Math.round(reading.target)}°</small> : null}

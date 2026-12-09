@@ -66,7 +66,7 @@ export function CardFans({
 function FanTile({ fan, onPress }: { fan: Fan; onPress?: () => void }) {
   const content = (
     <>
-      <span>{fan.label}</span>
+      <span title={fan.label}>{fan.label}</span>
       <strong>{Math.round(fan.percent)}%</strong>
     </>
   );

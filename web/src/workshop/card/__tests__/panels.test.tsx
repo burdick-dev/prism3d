@@ -80,7 +80,7 @@ describe("panels", () => {
     expect(shown.getByText("PLA Basic · AMS 1 · slot 2")).toBeTruthy();
   });
 
-  test("Set temperature opens at the target the printer reports each time its fold opens", async () => {
+  test("Set temperature opens at the target the printer reports each time its fold opens, dropping what was typed", async () => {
     const user = userEvent.setup();
     const { view, actions } = card(single({ slots: [] }));
     await user.click(screen.getByRole("button", { name: /^Nozzle/ }));
@@ -92,6 +92,9 @@ describe("panels", () => {
     await user.click(fold);
     const field = () => (shown.getByLabelText("Temperature in degrees") as HTMLInputElement).value;
     expect(field()).toBe("230");
+    await user.clear(shown.getByLabelText("Temperature in degrees"));
+    await user.type(shown.getByLabelText("Temperature in degrees"), "260");
+    expect(field()).toBe("260");
     await user.click(fold);
     const off = single({ slots: [] });
     off.toolheads = [{ ...off.toolheads[0], target: 0 }];

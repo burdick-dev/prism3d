@@ -6,7 +6,7 @@ import { type Details, noDetails } from "../data/details";
 import type { Printer } from "../data/printers";
 import { notices } from "../data/requests";
 import { WorkshopScreen } from "../screen";
-import { printer, u1Model } from "./fixtures";
+import { history, printer, u1Model } from "./fixtures";
 
 /** An H2C, with two fans a person sets, the firmware's heatbreak fan, and an air duct. */
 const details: Details = {
@@ -30,6 +30,7 @@ function workshop(overrides: Partial<Printer> = {}, answer?: Answer) {
   const api = fakeApi({
     "GET /api/printers": () => ({ body: [current] }),
     "GET /api/printer-models": { body: [u1Model] },
+    "GET /api/printers/1/history": { body: history() },
     "POST /api/printers/1/controls": (sent) => {
       if (answer) return answer;
       const body = sent.body as { control: string; fan?: string; percent?: number; mode?: number };
@@ -53,10 +54,11 @@ function workshop(overrides: Partial<Printer> = {}, answer?: Answer) {
 
 const panel = (name: string) => screen.queryByRole("dialog", { name });
 
-/** Opens a fan's panel and its Set speed. */
+/** Opens a fan's panel, its Details, and its Set speed. */
 async function openSpeed(user: ReturnType<typeof userEvent.setup>, fan: RegExp, title: string) {
   await user.click(await screen.findByRole("button", { name: fan }));
   const shown = within(panel(title) as HTMLElement);
+  await user.click(shown.getByText("Details"));
   await user.click(shown.getByRole("button", { name: "Set speed" }));
   return shown;
 }
@@ -66,7 +68,7 @@ describe("setting a fan's speed", () => {
     const user = userEvent.setup();
     const api = workshop();
     const shown = await openSpeed(user, /^Part/, "Part fan");
-    expect(shown.getByText("0%")).toBeTruthy();
+    expect(shown.getByText("0%", { selector: "strong" })).toBeTruthy();
     const chips = ["Off", "50%", "75%", "100%"].map((name) => shown.getByRole("button", { name }));
     expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
     expect(shown.getByText("The slicer may change this again at the next layer.")).toBeTruthy();
@@ -111,11 +113,24 @@ describe("setting a fan's speed", () => {
     expect(panel("Part fan")).toBeTruthy();
   });
 
-  test("a fan the firmware runs says auto and does not open", async () => {
+  test("a fan the firmware runs says auto, and its panel has the graph but no Set speed", async () => {
+    const user = userEvent.setup();
+    const api = workshop();
+    const heatbreak = await screen.findByRole("button", { name: /^Heatbreak/ });
+    expect(within(heatbreak).getByText("auto")).toBeTruthy();
+    await user.click(heatbreak);
+    const shown = within(panel("Heatbreak fan") as HTMLElement);
+    expect(shown.getByText("Auto")).toBeTruthy();
+    expect(await shown.findByRole("table", { name: "Heatbreak fan history" })).toBeTruthy();
+    expect(shown.queryByText("Details")).toBeNull();
+    expect(api.sent("GET", "/api/printers/1/history").length).toBeGreaterThan(0);
+  });
+
+  test("a fan the print runs says so in its panel", async () => {
+    const user = userEvent.setup();
     workshop();
-    const heatbreak = await screen.findByText("Heatbreak");
-    expect(within(heatbreak.parentElement as HTMLElement).getByText("auto")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Heatbreak/ })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: /^Part/ }));
+    expect(within(panel("Part fan") as HTMLElement).getByText("Auto · set by the print")).toBeTruthy();
   });
 });
 

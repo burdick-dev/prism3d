@@ -1,0 +1,182 @@
+import { type PointerEvent, useLayoutEffect, useRef, useState } from "react";
+import { clock, type History, type Point, runs, ticks } from "../data/history";
+
+const HEIGHT = 128;
+/** The plot's left edge, after the y labels, and its bottom, above the x labels. */
+const LEFT = 38;
+const TOP = 8;
+const BOTTOM = 110;
+
+/**
+ * The graph (Figma, History): the reading as a solid line, its target as a dashed step line, one
+ * axis with three or four ticks, the start, middle and "now" along the bottom, and a band where
+ * Prism3D restarted. Hover or touch shows the reading at that time. A table lists the samples for
+ * screen readers.
+ */
+export function HistoryChart({ history, unit, name }: { history: History; unit: "°" | "%"; name: string }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const width = useWidth(frame);
+  const [hover, setHover] = useState<Point | null>(null);
+  const percent = unit === "%";
+  const values = history.points.flatMap((point) => [point.value, point.target]).filter((v): v is number => v != null);
+  const axis = ticks(values, percent);
+  const low = axis[0] ?? 0;
+  const high = axis[axis.length - 1] ?? 100;
+  const span = Math.max(1, history.to - history.from);
+  const x = (at: number) => LEFT + ((at - history.from) / span) * (width - LEFT);
+  const y = (value: number) => BOTTOM - ((value - low) / Math.max(1, high - low)) * (BOTTOM - TOP);
+  const restarted = history.started > history.from ? x(history.started) : null;
+  const shown = history.points.filter((point) => point.value != null);
+
+  function pick(event: PointerEvent<SVGRectElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const at = history.from + ((event.clientX - box.left) / Math.max(1, box.width)) * span;
+    let best: Point | null = null;
+    for (const point of shown) if (!best || Math.abs(point.at - at) < Math.abs(best.at - at)) best = point;
+    setHover(best);
+  }
+
+  const middle = history.from + span / 2;
+  return (
+    <div className="history-chart" ref={frame}>
+      <svg width={width} height={HEIGHT} aria-hidden="true">
+        {axis.map((tick) => (
+          <g key={tick}>
+            <line className="grid" x1={LEFT} x2={width} y1={y(tick)} y2={y(tick)} />
+            <text className="y" x={LEFT - 6} y={y(tick)} dy="0.35em" textAnchor="end">
+              {tick}
+              {unit}
+            </text>
+          </g>
+        ))}
+        {restarted != null ? (
+          <g className="restart">
+            <rect x={restarted - 2} y={0} width={4} height={BOTTOM} />
+            <text x={restarted + 6} y={TOP + 6}>
+              Prism3D restarted
+            </text>
+          </g>
+        ) : null}
+        {runs(history.points.map((point) => ({ ...point, value: point.target ?? null }))).map((run) => (
+          <path key={`t${run[0]?.at}`} className="target" d={stepPath(run, x, y)} />
+        ))}
+        {runs(history.points).map((run) =>
+          run.length === 1 && run[0] ? (
+            <circle key={`v${run[0].at}`} className="lone" cx={x(run[0].at)} cy={y(run[0].value ?? 0)} r={1.5} />
+          ) : (
+            <path key={`v${run[0]?.at}`} className="reading" d={percent ? stepPath(run, x, y) : linePath(run, x, y)} />
+          ),
+        )}
+        <text className="x" x={LEFT} y={HEIGHT - 2}>
+          {clock(history.from)}
+        </text>
+        <text className="x" x={(LEFT + width) / 2} y={HEIGHT - 2} textAnchor="middle">
+          {clock(middle)}
+        </text>
+        <text className="x" x={width} y={HEIGHT - 2} textAnchor="end">
+          now
+        </text>
+        {hover?.value != null ? (
+          <g className="hover">
+            <line x1={x(hover.at)} x2={x(hover.at)} y1={0} y2={BOTTOM} />
+            <circle cx={x(hover.at)} cy={y(hover.value)} r={5} />
+          </g>
+        ) : null}
+        <rect
+          className="hit"
+          x={LEFT}
+          y={0}
+          width={Math.max(0, width - LEFT)}
+          height={BOTTOM}
+          onPointerMove={pick}
+          onPointerDown={pick}
+          onPointerLeave={() => setHover(null)}
+        />
+      </svg>
+      {hover?.value != null ? (
+        <div
+          className={[
+            "history-tip",
+            x(hover.at) > (LEFT + width) / 2 ? "left" : "",
+            y(hover.value) > BOTTOM / 2 ? "above" : "",
+          ]
+            .join(" ")
+            .trim()}
+          style={{ left: x(hover.at), top: y(hover.value) }}
+          aria-hidden="true"
+        >
+          <small>{clock(hover.at)}</small>
+          <strong>
+            {format(hover.value, unit)}
+            {hover.target != null ? ` · target ${format(hover.target, unit)}` : ""}
+          </strong>
+        </div>
+      ) : null}
+      <SampleTable history={history} unit={unit} name={name} />
+    </div>
+  );
+}
+
+function SampleTable({ history, unit, name }: { history: History; unit: "°" | "%"; name: string }) {
+  const targets = history.points.some((point) => point.target != null);
+  return (
+    <table className="visually-hidden">
+      <caption>{`${name} history`}</caption>
+      <thead>
+        <tr>
+          <th scope="col">Time</th>
+          <th scope="col">{name}</th>
+          {targets ? <th scope="col">Target</th> : null}
+        </tr>
+      </thead>
+      <tbody>
+        {history.points
+          .filter((point) => point.value != null)
+          .map((point) => (
+            <tr key={point.at}>
+              <th scope="row">{clock(point.at)}</th>
+              <td>{format(point.value ?? 0, unit)}</td>
+              {targets ? <td>{point.target == null ? "None" : format(point.target, unit)}</td> : null}
+            </tr>
+          ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function format(value: number, unit: "°" | "%") {
+  return unit === "%" ? `${Math.round(value)}%` : `${Math.round(value * 10) / 10}°`;
+}
+
+type Scale = (value: number) => number;
+
+function linePath(run: Point[], x: Scale, y: Scale) {
+  return run.map((point, index) => `${index === 0 ? "M" : "L"}${x(point.at)},${y(point.value ?? 0)}`).join("");
+}
+
+/** Holds each value until the next one, as a setting does. */
+function stepPath(run: Point[], x: Scale, y: Scale) {
+  return run
+    .map((point, index) =>
+      index === 0 ? `M${x(point.at)},${y(point.value ?? 0)}` : `H${x(point.at)}V${y(point.value ?? 0)}`,
+    )
+    .join("");
+}
+
+/** The chart's width in pixels, so its text stays its own size on a phone's wider sheet. */
+function useWidth(frame: React.RefObject<HTMLDivElement | null>) {
+  const [width, setWidth] = useState(300);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const measure = () => {
+      if (element.clientWidth > 0) setWidth(element.clientWidth);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [frame]);
+  return width;
+}

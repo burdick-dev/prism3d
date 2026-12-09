@@ -7,6 +7,7 @@
 use axum::Json;
 use axum::Router;
 use axum::extract::Path;
+use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -21,6 +22,7 @@ use super::Model;
 use super::ProbeError;
 use super::camera;
 use super::controls;
+use super::history;
 use super::models;
 use super::protocol::Target;
 use super::status::Details;
@@ -38,8 +40,34 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printers", get(list).post(connect))
         .route("/api/printers/{id}", post(edit).delete(remove))
         .route("/api/printers/{id}/controls", post(controls::send))
+        .route("/api/printers/{id}/history", get(history))
         .route("/api/printer-models", get(printer_models))
         .merge(camera::routes())
+}
+
+#[derive(Deserialize)]
+struct HistoryQuery {
+    /// A toolhead's label, `nozzle`, `bed`, `chamber`, or `fan:` and a fan's label.
+    series: String,
+    range: history::Range,
+}
+
+/// One series' recent readings, for a panel's graph.
+async fn history(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Query(query): Query<HistoryQuery>,
+) -> ApiResult<Json<history::View>> {
+    if !state.sessions.is_watching(id) {
+        return Err(ApiError::Status(StatusCode::NOT_FOUND));
+    }
+    let now = super::session::unix_now();
+    Ok(Json(state.sessions.history().series(
+        id,
+        &query.series,
+        query.range,
+        now,
+    )))
 }
 
 async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>> {

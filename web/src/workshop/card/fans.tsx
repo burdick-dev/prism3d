@@ -1,9 +1,11 @@
 import "./fans.css";
 import { useCallback, useState } from "react";
 import type { AirDuct, Details, Fan } from "../data/details";
+import { fanSeries } from "../data/history";
 import { fanChoices } from "../data/presets";
 import type { Outcome } from "../data/requests";
 import { notices } from "../data/requests";
+import { PanelHistory, PanelMore } from "./history";
 import { Panel, PanelValue } from "./panel";
 import { CardSection } from "./section";
 import { SetTarget } from "./set-target";
@@ -12,26 +14,28 @@ type SetFan = (fan: string, percent: number) => Promise<Outcome>;
 type SetAirDuct = (mode: number) => Promise<Outcome>;
 
 /**
- * The fan tiles (Figma frame 23). Pressing a fan the printer lets Prism3D set opens its panel,
- * printing or not, with Set speed; the firmware's own fans say "auto" and do not open. A printer
- * with an air duct shows its switch under them.
+ * The fan tiles (Figma frame 23). Pressing one opens its panel (Figma, History): the speed, its
+ * graph, and under Details, Set speed for a fan the printer lets Prism3D set, printing or not.
+ * The firmware's own fans say "auto". A printer with an air duct shows its switch under them.
  */
 export function CardFans({
+  printerId,
   details,
   idle,
   onSetFan,
   onSetAirDuct,
 }: {
+  printerId: string;
   details: Details;
   idle: boolean;
   onSetFan?: SetFan;
   onSetAirDuct?: SetAirDuct;
 }) {
-  const [setting, setSetting] = useState<string | null>(null);
-  const close = useCallback(() => setSetting(null), []);
+  /** The fan whose panel is open, by label; its speed is looked up afresh on each poll. */
+  const [opened, setOpened] = useState<string | null>(null);
+  const close = useCallback(() => setOpened(null), []);
   const duct = details.air_duct && onSetAirDuct ? details.air_duct : null;
   if (details.fans.length === 0 && !duct) return null;
-  const open = details.fans.find((fan) => fan.id != null && fan.id === setting);
   return (
     <CardSection title="Fans">
       <div className="temps fans">
@@ -39,25 +43,18 @@ export function CardFans({
           <div key={fan.label + (fan.id ?? "")} className="tile-anchor">
             <FanTile
               fan={fan}
-              open={fan === open}
-              onPress={onSetFan && fan.id ? () => setSetting(fan.id === setting ? null : (fan.id ?? null)) : undefined}
+              open={opened === fan.label}
+              onPress={() => setOpened(opened === fan.label ? null : fan.label)}
             />
-            {open && onSetFan && fan === open ? (
-              <Panel key={open.id} title={`${open.label} fan`} onClose={close}>
-                {(done) => (
-                  <>
-                    <PanelValue value={open.percent} unit="%" />
-                    <SetTarget
-                      name="Set speed"
-                      unit="%"
-                      reading={open.percent}
-                      choices={fanChoices(open.percent)}
-                      onSet={(percent) => onSetFan(open.id as string, percent)}
-                      onDone={done}
-                    />
-                  </>
-                )}
-              </Panel>
+            {opened === fan.label ? (
+              <FanPanel
+                key={fan.label}
+                printerId={printerId}
+                fan={fan}
+                idle={idle}
+                onSetFan={onSetFan}
+                onClose={close}
+              />
             ) : null}
           </div>
         ))}
@@ -67,22 +64,62 @@ export function CardFans({
   );
 }
 
-function FanTile({ fan, open, onPress }: { fan: Fan; open: boolean; onPress?: () => void }) {
-  const content = (
-    <>
+function FanPanel({
+  printerId,
+  fan,
+  idle,
+  onSetFan,
+  onClose,
+}: {
+  printerId: string;
+  fan: Fan;
+  idle: boolean;
+  onSetFan?: SetFan;
+  onClose: () => void;
+}) {
+  const id = fan.id;
+  const title = `${fan.label} fan`;
+  return (
+    <Panel title={title} onClose={onClose}>
+      {(done) => (
+        <>
+          <PanelValue value={fan.percent} unit="%" reading={{ target: null, caption: fanCaption(fan, idle) }} />
+          <PanelHistory printerId={printerId} series={fanSeries(fan.label)} name={title} unit="%" />
+          {id && onSetFan ? (
+            <PanelMore title="Details">
+              <SetTarget
+                name="Set speed"
+                unit="%"
+                reading={fan.percent}
+                choices={fanChoices(fan.percent)}
+                onSet={(percent) => onSetFan(id, percent)}
+                onDone={done}
+              />
+            </PanelMore>
+          ) : null}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/**
+ * "Auto" on a fan the firmware runs, as its tile says; "Auto · set by the print" on one the print
+ * is running (Figma, History); nothing on an idle printer's fan, which stays where it was set.
+ */
+function fanCaption(fan: Fan, idle: boolean) {
+  if (!fan.id) return "Auto";
+  return idle ? null : "Auto · set by the print";
+}
+
+function FanTile({ fan, open, onPress }: { fan: Fan; open: boolean; onPress: () => void }) {
+  return (
+    <button type="button" className="tile" aria-haspopup="dialog" aria-expanded={open} onClick={onPress}>
       <span title={fan.label}>{fan.label}</span>
       <strong>{Math.round(fan.percent)}%</strong>
       {fan.id ? null : <small>auto</small>}
-    </>
+    </button>
   );
-  if (onPress) {
-    return (
-      <button type="button" className="tile" aria-haspopup="dialog" aria-expanded={open} onClick={onPress}>
-        {content}
-      </button>
-    );
-  }
-  return <p>{content}</p>;
 }
 
 /** Each air duct mode's name, and its short name on a compact card. */

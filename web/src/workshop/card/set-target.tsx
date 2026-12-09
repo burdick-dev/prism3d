@@ -1,11 +1,9 @@
 import "./set-target.css";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { actionLabel } from "../data/panel-text";
 import type { Choices } from "../data/presets";
 import type { Outcome } from "../data/requests";
-
-/** Degrees or percent each press of − or + moves the value. */
-const step = 5;
+import { Presets, Stepper } from "./set-target-parts";
 
 /**
  * "Set temperature" or "Set speed", which opens to a − value + stepper, the presets, a line about
@@ -13,6 +11,11 @@ const step = 5;
  * Temperature panel). The value starts where `choices` says; the preset it matches is chosen,
  * and a Custom chip shows when it matches none. A refusal stays and says why; a change made
  * closes the panel. While `blocked` says why it cannot open, it shows that instead.
+ *
+ * Inside a fold that already names it, such as "Details and Set temperature", it is `folded`: it
+ * has no row of its own, Cancel folds it, and folding it drops what was typed.
+ *
+ * Until a value is typed or picked, it shows where `choices` starts, so it follows the printer.
  */
 export function SetTarget({
   name,
@@ -20,6 +23,7 @@ export function SetTarget({
   reading,
   choices,
   blocked,
+  folded = false,
   onSet,
   onDone,
 }: {
@@ -29,15 +33,19 @@ export function SetTarget({
   reading: number;
   choices: Choices;
   blocked?: string;
+  /** In a fold that names it: no row of its own, and always open while the fold is. */
+  folded?: boolean;
   onSet: (value: number) => Promise<Outcome>;
   onDone: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [entered, setEntered] = useState(String(choices.start));
+  const [opened, setOpen] = useState(false);
+  const open = folded || opened;
+  /** What was typed or picked; until then, where `choices` starts now. */
+  const [draft, setEntered] = useState<string | null>(null);
+  const entered = draft ?? String(choices.start);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const body = useId();
-  const field = useId();
   /** False once the panel is gone, so a late answer cannot close a panel opened since. */
   const mounted = useRef(true);
   useEffect(() => {
@@ -46,15 +54,22 @@ export function SetTarget({
       mounted.current = false;
     };
   }, []);
+  const root = useRef<HTMLDivElement>(null);
+  // Back to following the printer, so it opens at what the printer reports then.
+  const restart = () => {
+    setEntered(null);
+    setNotice(null);
+  };
+  useFoldClosed(root, folded, restart);
   const value = entered.trim() === "" ? Number.NaN : Number(entered);
   const valid = Number.isFinite(value);
   const whole = valid ? Math.round(value) : 0;
-  const matched = choices.chips.some((chip) => chip.value === whole);
   const move = (by: number) => setEntered(String(Math.min(choices.limit, Math.max(0, whole + by))));
   function close() {
     setOpen(false);
-    setNotice(null);
-    setEntered(String(choices.start));
+    restart();
+    const fold = folded ? root.current?.closest("details") : null;
+    if (fold) fold.open = false;
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,69 +82,36 @@ export function SetTarget({
     else setNotice(outcome.notice);
   }
   return (
-    <div className="set-target">
-      <button
-        type="button"
-        className="set-toggle"
-        aria-expanded={open}
-        aria-controls={body}
-        disabled={!!blocked}
-        onClick={() => {
-          if (open) return close();
-          // From what it is now: a poll since the panel opened may have changed it.
-          setEntered(String(choices.start));
-          setOpen(true);
-        }}
-      >
-        {name}
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d="M4 6l4 4 4-4" />
-        </svg>
-      </button>
+    <div className="set-target" ref={root}>
+      {folded ? null : (
+        <SetToggle
+          name={name}
+          open={open}
+          body={body}
+          blocked={!!blocked}
+          onToggle={() => {
+            if (open) return close();
+            restart();
+            setOpen(true);
+          }}
+        />
+      )}
       {blocked ? <p className="set-note">{blocked}</p> : null}
       {open && !blocked ? (
-        <form id={body} className="set-body" noValidate onSubmit={(event) => void submit(event)}>
-          <div className="stepper">
-            <button type="button" aria-label={`Lower by ${step}${unit}`} disabled={busy} onClick={() => move(-step)}>
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                <path d="M3.5 8h9" />
-              </svg>
-            </button>
-            <label htmlFor={field}>
-              <input
-                id={field}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={choices.limit}
-                step="any"
-                value={entered}
-                aria-label={unit === "%" ? "Fan speed in percent" : "Temperature in degrees"}
-                onChange={(event) => setEntered(event.target.value)}
-              />
-              <span aria-hidden="true">{unit === "%" ? "%" : "°C"}</span>
-            </label>
-            <button type="button" aria-label={`Raise by ${step}${unit}`} disabled={busy} onClick={() => move(step)}>
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                <path d="M8 3.5v9M3.5 8h9" />
-              </svg>
-            </button>
-          </div>
-          <div className="chips">
-            {choices.chips.map((chip) => (
-              <button
-                key={chip.label}
-                type="button"
-                aria-pressed={valid && chip.value === whole}
-                disabled={busy}
-                onClick={() => setEntered(String(chip.value))}
-              >
-                {chip.color ? <i style={{ background: chip.color }} aria-hidden="true" /> : null}
-                {chip.label}
-              </button>
-            ))}
-            {valid && !matched ? <span className="custom">Custom</span> : null}
-          </div>
+        <form
+          id={body}
+          className="set-body"
+          aria-label={folded ? name : undefined}
+          noValidate
+          onSubmit={(event) => void submit(event)}
+        >
+          <Stepper unit={unit} entered={entered} limit={choices.limit} busy={busy} onEnter={setEntered} onMove={move} />
+          <Presets
+            chips={choices.chips}
+            value={valid ? whole : null}
+            busy={busy}
+            onPick={(picked) => setEntered(String(picked))}
+          />
           <p className="set-note">{choices.note}</p>
           {notice ? <p role="alert">{notice}</p> : null}
           <div className="set-actions">
@@ -144,4 +126,50 @@ export function SetTarget({
       ) : null}
     </div>
   );
+}
+
+/** The row that opens and closes the setter, when no fold already names it. */
+function SetToggle({
+  name,
+  open,
+  body,
+  blocked,
+  onToggle,
+}: {
+  name: string;
+  open: boolean;
+  body: string;
+  blocked: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="set-toggle"
+      aria-expanded={open}
+      aria-controls={body}
+      disabled={blocked}
+      onClick={onToggle}
+    >
+      {name}
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M4 6l4 4 4-4" />
+      </svg>
+    </button>
+  );
+}
+
+/** Calls `onClosed` each time the fold around `root` closes, when the setter is folded. */
+function useFoldClosed(root: RefObject<HTMLElement | null>, folded: boolean, onClosed: () => void) {
+  const latest = useRef(onClosed);
+  latest.current = onClosed;
+  useEffect(() => {
+    const fold = folded ? root.current?.closest("details") : null;
+    if (!fold) return;
+    const closed = () => {
+      if (!fold.open) latest.current();
+    };
+    fold.addEventListener("toggle", closed);
+    return () => fold.removeEventListener("toggle", closed);
+  }, [root, folded]);
 }

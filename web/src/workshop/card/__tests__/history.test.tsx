@@ -117,7 +117,8 @@ describe("a panel's history", () => {
     expect(more.open).toBe(false);
     await userEvent.setup().click(panel.getByText("Details and Set temperature"));
     expect(more.open).toBe(true);
-    expect(within(more).getByRole("button", { name: "Set temperature" })).toBeTruthy();
+    expect(within(more).getByRole("form", { name: "Set temperature" })).toBeTruthy();
+    expect(within(more).queryByRole("button", { name: "Set temperature" })).toBeNull();
   });
 });
 

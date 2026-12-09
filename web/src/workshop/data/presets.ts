@@ -79,19 +79,20 @@ function heaterName(heater: string) {
 }
 
 /**
- * A heater's setter (Figma, Temperature panel): it starts at the loaded filament's temperature,
- * offered first with its colour, then Off and the other materials. Without a known filament it
- * starts at the current target, and Off comes first. Nothing is offered above the heater's limit.
+ * A heater's setter (Figma, Temperature panel): it starts at the heater's target now, so Off when
+ * it is off. The loaded filament's temperature is offered first with its colour, then Off and the
+ * other materials. Nothing is offered above the heater's limit.
  */
 export function heaterChoices(printer: Printer, heater: string, target: number | null | undefined): Choices {
   const limit = heaterLimit(printer, heater);
   const found = loaded(printer, heater);
   const chips: Chip[] = [];
-  // The filament's temperature, or the heater's limit when the filament wants more.
-  const start = found ? Math.min(found.value, limit) : Math.max(0, Math.round(target ?? 0));
+  const start = Math.min(limit, Math.max(0, Math.round(target ?? 0)));
   if (found) {
+    // The filament's temperature, or the heater's limit when the filament wants more.
+    const value = Math.min(found.value, limit);
     const name = found.slot.material ?? found.slot.filament?.name ?? "Loaded";
-    chips.push({ label: `${name} · ${start}°`, value: start, color: found.slot.color });
+    chips.push({ label: `${name} · ${value}°`, value, color: found.slot.color });
   }
   chips.push({ label: "Off", value: 0 });
   if (heater === "chamber") {
@@ -106,13 +107,7 @@ export function heaterChoices(printer: Printer, heater: string, target: number |
   const offered = chips.filter(
     (chip, place) => chip.value <= limit && chips.findIndex((each) => each.value === chip.value) === place,
   );
-  const most = `Up to ${limit} °C for ${heaterName(heater)}.`;
-  return {
-    start,
-    chips: offered,
-    limit,
-    note: found ? `Starts at the loaded filament's temperature. ${most}` : most,
-  };
+  return { start, chips: offered, limit, note: `Up to ${limit} °C for ${heaterName(heater)}.` };
 }
 
 /** A fan's setter: Off and three speeds, starting at its speed now. */

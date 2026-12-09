@@ -109,7 +109,7 @@ describe("setting a temperature from the screen", () => {
     render(<WorkshopScreen />);
     await user.click(await screen.findByRole("button", { name: /^Nozzle/ }));
     const panel = within(screen.getByRole("dialog", { name: "Nozzle" }));
-    await user.click(panel.getByRole("button", { name: "Set temperature" }));
+    await user.click(panel.getByText("Details and Set temperature"));
     await user.click(panel.getByRole("button", { name: "PLA 220°" }));
     await user.click(panel.getByRole("button", { name: "Heat to 220°" }));
     expect(api.sent("POST", "/api/printers/1/controls")[0].body).toEqual({

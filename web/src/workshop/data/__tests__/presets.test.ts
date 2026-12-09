@@ -41,12 +41,13 @@ const loaded = printer({
 const labels = (choices: { chips: { label: string }[] }) => choices.chips.map((chip) => chip.label);
 
 describe("a heater's choices", () => {
-  test("start at the loaded filament's temperature, offered first with its colour, then Off and other materials", () => {
+  test("start at the heater's target, so Off when it is off, and offer the loaded filament first with its colour", () => {
     const choices = heaterChoices(loaded, "Right", 0);
-    expect(choices.start).toBe(210);
+    expect(choices.start).toBe(0);
     expect(choices.chips[0]).toEqual({ label: "PLA · 210°", value: 210, color: "#1F4FBF" });
     expect(labels(choices)).toEqual(["PLA · 210°", "Off", "PETG 250°", "ABS 260°"]);
-    expect(choices.note).toBe("Starts at the loaded filament's temperature. Up to 300 °C for this nozzle.");
+    expect(choices.note).toBe("Up to 300 °C for this nozzle.");
+    expect(heaterChoices(loaded, "Right", 210).start).toBe(210);
   });
 
   test("without a known filament start at the target, with Off first", () => {
@@ -77,14 +78,14 @@ describe("a heater's choices", () => {
     expect(labels(choices)).toEqual(["PLA · 210°", "Off"]);
   });
 
-  test("a filament that wants more than the heater allows starts at the limit, which is its chip", () => {
+  test("a filament that wants more than the heater allows is offered at the limit, and no start passes it", () => {
     const hot = printer({
       slots: [pla],
       toolheads: [
         { label: "T1", temperature: 22, target: 0, active: true, nozzle: { ...nozzle("GFA00"), max_temp: 200 } },
       ],
     });
-    const choices = heaterChoices(hot, "T1", 0);
+    const choices = heaterChoices(hot, "T1", 230);
     expect(choices.start).toBe(200);
     expect(choices.chips[0]).toEqual({ label: "PLA · 200°", value: 200, color: "#1F4FBF" });
   });

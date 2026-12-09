@@ -32,7 +32,7 @@ export function textOn(hex: string | null): "light" | "dark" {
   return contrast(band, 1) > contrast(band, ink) ? "light" : "dark";
 }
 
-/** The relative luminance of `--ink` (#23262D), the dark text colour. */
+/** The relative luminance of `--on-band-light` (#23262D), the dark text on a light band. */
 const ink = 0.0193;
 
 /** WCAG relative luminance, from sRGB channels linearised. */

@@ -52,6 +52,10 @@
   color: #fff;
 }
 
+.hover-wrap .details-panel > header.dark {
+  color: var(--on-band-light);
+}
+
 .hover-wrap .details-panel > header > h4 {
   flex: 1;
   margin: 0;

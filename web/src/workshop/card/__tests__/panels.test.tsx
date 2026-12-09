@@ -80,7 +80,7 @@ describe("panels", () => {
     expect(shown.getByText("PLA Basic · AMS 1 · slot 2")).toBeTruthy();
   });
 
-  test("Set temperature opens at the target the printer reports then, not when the panel opened", async () => {
+  test("Set temperature opens at the target the printer reports each time its fold opens", async () => {
     const user = userEvent.setup();
     const { view, actions } = card(single({ slots: [] }));
     await user.click(screen.getByRole("button", { name: /^Nozzle/ }));
@@ -88,8 +88,16 @@ describe("panels", () => {
     warmer.toolheads = [{ ...warmer.toolheads[0], target: 230 }];
     view.rerender(<PrinterCard printer={warmer} actions={actions} />);
     const shown = within(panel("Nozzle") as HTMLElement);
-    await user.click(shown.getByRole("button", { name: "Set temperature" }));
-    expect((shown.getByLabelText("Temperature in degrees") as HTMLInputElement).value).toBe("230");
+    const fold = shown.getByText("Details and Set temperature");
+    await user.click(fold);
+    const field = () => (shown.getByLabelText("Temperature in degrees") as HTMLInputElement).value;
+    expect(field()).toBe("230");
+    await user.click(fold);
+    const off = single({ slots: [] });
+    off.toolheads = [{ ...off.toolheads[0], target: 0 }];
+    view.rerender(<PrinterCard printer={off} actions={actions} />);
+    await user.click(fold);
+    expect(field()).toBe("0");
   });
 
   test("opening a fan's panel from the keyboard closes a temperature panel that is open", async () => {

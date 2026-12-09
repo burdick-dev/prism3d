@@ -1,15 +1,5 @@
 :root {
-  color-scheme: light;
-  --bg: #f3f0ea;
-  --surface: #fff8f4;
-  --sunken: #e8e2d8;
-  --ink: #1c1916;
-  --muted: #5c554c;
-  --line: #d9d2c6;
-  --accent: #9e4524;
-  --on-accent: #fff8f4;
-  --danger: #8c2f2c;
-  font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+  font-family: var(--font);
   background: var(--bg);
   color: var(--ink);
 }
@@ -64,15 +54,15 @@ button:disabled {
 .brand {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  font-weight: 650;
+  gap: 0.5rem;
+  font-weight: 600;
+  font-size: 1.125rem;
 }
 
 .mark {
-  width: 1.4rem;
-  height: 1.4rem;
-  border-radius: 0.35rem;
-  background: var(--accent);
+  width: 1.6rem;
+  height: 1.6rem;
+  flex: none;
 }
 
 nav {
@@ -237,7 +227,7 @@ form label {
 
 .banner {
   color: var(--danger);
-  background: #f8ebe7;
+  background: var(--danger-bg);
   border-radius: 0.7rem;
   padding: 0.7rem 0.8rem;
 }

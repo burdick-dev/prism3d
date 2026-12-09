@@ -27,7 +27,7 @@
   border: 1px solid var(--line);
   border-radius: 0.75rem;
   background: var(--surface);
-  box-shadow: 0 0.5rem 1.5rem rgb(28 25 22 / 16%);
+  box-shadow: 0 0.5rem 1.5rem color-mix(in srgb, var(--ink) 16%, transparent);
   transform: translateX(calc(-50% + var(--shift, 0px)));
 }
 
@@ -125,7 +125,7 @@
   border-radius: 0.45rem;
   background: var(--sunken);
   color: var(--ink);
-  font-family: var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
   font-size: 0.8rem;
   cursor: pointer;
 }

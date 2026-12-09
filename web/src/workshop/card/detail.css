@@ -67,7 +67,7 @@
 }
 
 .nozzles strong {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
   font-size: 0.85rem;
 }
 

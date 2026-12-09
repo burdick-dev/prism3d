@@ -9,7 +9,7 @@
 }
 
 .dialog::backdrop {
-  background: rgb(28 25 22 / 0.35);
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
 }
 
 .dialog-body {

@@ -1,5 +1,5 @@
 /* The fan tiles and the air duct switch (Figma card, Fans). The tiles share the temperature
-   tiles' look; see card.css and temperature-setter.css. */
+   tiles' look; see card.css and panel.css. */
 
 /* Fan names run longer than heater names, so a tile is never too narrow for "Auxiliary 2" whole.
    A longer name is cut short, and is whole in its title. */
@@ -98,7 +98,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .temps.fans small,
+  .temps.fans :is(.tile, .tile-anchor > p) small,
   .air-duct-label {
     display: none;
   }

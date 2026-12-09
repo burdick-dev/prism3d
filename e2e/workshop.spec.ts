@@ -75,7 +75,7 @@ test("a person edits a printer and then removes it", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Spare", exact: true })).toHaveCount(0);
 });
 
-test("a person pauses, resumes, lights, and stops a print", async ({ page }) => {
+test("a person pauses, resumes, lights, and stops a print, then clears the plate", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: "Add printer" }).first().click();
   await page.getByLabel("Printer name").fill("Lit");
@@ -100,8 +100,12 @@ test("a person pauses, resumes, lights, and stops a print", async ({ page }) => 
   await expect(card.getByRole("button", { name: "Stop" })).toBeFocused();
   await card.getByRole("button", { name: "Stop" }).click();
   await dialog.getByRole("button", { name: "Stop print" }).click();
-  await expect(card.getByText("Failed")).toBeVisible();
+  await expect(card.getByText("Stopped", { exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "Stop" })).toHaveCount(0);
+
+  await card.getByRole("button", { name: "Plate cleared" }).click();
+  await expect(card.getByText("Idle", { exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Plate cleared" })).toHaveCount(0);
 });
 
 test("a heater's panel opens beside its tile, stays inside the window, and is a sheet on a phone", async ({ page }) => {

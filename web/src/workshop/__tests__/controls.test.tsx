@@ -26,6 +26,10 @@ describe("controlling a printer", () => {
         current = { ...current, ...next[control] };
         return { status: 204 };
       },
+      "POST /api/printers/1/plate-cleared": () => {
+        current = { ...current, plate_cleared: true };
+        return { status: 204 };
+      },
     });
     render(<WorkshopScreen />);
     return api;
@@ -49,13 +53,26 @@ describe("controlling a printer", () => {
     expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
   });
 
-  test("a confirmed stop ends the job and the controls go away", async () => {
+  test("a confirmed stop shows Stopped, not Failed, and the controls go away", async () => {
     live();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Stop" }));
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stop print" }));
-    expect(await screen.findByText("Failed")).toBeTruthy();
+    expect(await screen.findByText("Stopped")).toBeTruthy();
+    expect(screen.queryByText("Failed")).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  test("after a stop, Plate cleared returns the card to Idle", async () => {
+    const api = live();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stop print" }));
+    expect(await screen.findByText("Clear the plate before the next print")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Plate cleared" }));
+    expect(api.sent("POST", "/api/printers/1/plate-cleared")).toHaveLength(1);
+    expect(await screen.findByText("Ready to print")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Plate cleared" })).toBeNull();
   });
 
   test("the light switch turns the light on", async () => {

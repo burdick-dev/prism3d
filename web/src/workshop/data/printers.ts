@@ -84,28 +84,31 @@ export type Printer = {
   /** The heaters a person can set: toolhead labels, `bed`, and `chamber`. */
   settable?: string[];
   camera?: Camera | null;
+  /** When Prism3D saw the last job end, in Unix seconds; null when it did not see it end. */
+  job_ended_at?: number | null;
+  /** Whether a person has said the plate is clear since the last job ended. */
+  plate_cleared?: boolean;
 };
 
-export type Reach = "offline" | "printing" | "paused" | "finished" | "failed" | "idle";
+export type Reach = "offline" | "printing" | "paused" | "finished" | "stopped" | "failed" | "idle";
 
+/** A job that ended, by how: it finished, a person stopped it, or the printer ended it with an error. */
+const ended: Record<string, Reach> = { complete: "finished", cancelled: "stopped", error: "failed" };
+
+/** A job that ended stays on the card until a person says its plate is clear; then it is Idle. */
 export function reach(printer: Printer): Reach {
   if (printer.status === "unavailable") return "offline";
-  switch (printer.job_state) {
-    case "printing":
-      return "printing";
-    case "paused":
-      return "paused";
-    case "complete":
-      return "finished";
-    case "error":
-    case "cancelled":
-      return "failed";
-    default:
-      return "idle";
-  }
+  const state = printer.job_state ?? "";
+  if (state === "printing" || state === "paused") return state;
+  const end = ended[state];
+  if (end) return printer.plate_cleared ? "idle" : end;
+  return "idle";
 }
 
-/** Printing, idle, and offline, with paused, failed, and finished printers as needing attention. */
+/**
+ * Printing, idle, and offline, with paused printers, and ended jobs whose plate is not yet
+ * cleared, as needing attention.
+ */
 export function fleetCounts(printers: Printer[]) {
   const counts = { printing: 0, attention: 0, idle: 0, offline: 0 };
   for (const printer of printers) {

@@ -16,6 +16,8 @@ export type Details = {
   air_duct?: AirDuct | null;
   /** What the jog controls need, on a printer Prism3D can jog and home. */
   motion?: Motion | null;
+  /** The step the printer is on before its first layer, such as "Auto bed levelling". */
+  preparing?: string | null;
 };
 
 /** A fan; `id` is what Prism3D sets it by, absent for a fan the firmware runs itself. */

@@ -7,6 +7,7 @@ use super::ams;
 use super::device;
 use super::heaters;
 use super::motion;
+use super::stage;
 use crate::printers::status::Details;
 use crate::printers::status::PrinterStatus;
 use crate::printers::status::Readings;
@@ -61,12 +62,14 @@ pub fn newer_protocol(report: &Value) -> bool {
         .all(|key| report.get(*key).or_else(|| print.get(*key)).is_some())
 }
 
-/// Bambu's print states, in the job-state words the rest of Prism3D uses.
-fn job_state(state: &str) -> &'static str {
+/// Bambu's print states, in the job-state words the rest of Prism3D uses. A job a person
+/// cancelled ends as `FAILED` on the printer, and as `cancelled` here.
+fn job_state(state: &str, print: &Value) -> &'static str {
     match state {
         "RUNNING" | "PREPARE" | "SLICING" => "printing",
         "PAUSE" => "paused",
         "FINISH" => "complete",
+        "FAILED" if stage::cancelled(print) => "cancelled",
         "FAILED" => "error",
         _ => "standby",
     }
@@ -85,7 +88,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
     let (units, slots) = ams::filament(print);
     PrinterStatus {
         state: "connected".to_string(),
-        job_state: text("gcode_state").map(|state| job_state(state).to_string()),
+        job_state: text("gcode_state").map(|state| job_state(state, print).to_string()),
         job_name: text("subtask_name")
             .or_else(|| text("gcode_file"))
             .map(str::to_string),
@@ -171,7 +174,7 @@ mod tests {
             ("FINISH", "complete"),
             ("FAILED", "error"),
         ] {
-            assert_eq!(job_state(bambu), ours, "{bambu}");
+            assert_eq!(job_state(bambu, &serde_json::Value::Null), ours, "{bambu}");
         }
     }
 

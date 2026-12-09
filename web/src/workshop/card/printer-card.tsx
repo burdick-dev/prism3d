@@ -28,6 +28,8 @@ export type CardActions = {
   /** Moves one axis, or homes; the jog panel shows a refusal. */
   onJog?: Jog;
   onHome?: Home;
+  /** Says the plate is clear after a job ended; a refusal shows under the prompt. */
+  onPlateCleared?: () => Promise<Outcome>;
   busy: boolean;
 };
 
@@ -86,7 +88,7 @@ function CardBody({ printer, state, actions }: Part) {
   const online = state !== "offline";
   return (
     <>
-      <CardJob printer={printer} state={state} />
+      <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} />
       {online ? (
         <Temperatures
           printer={printer}

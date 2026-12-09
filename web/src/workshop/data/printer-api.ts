@@ -56,6 +56,12 @@ export async function setAirDuct(printer: Printer, mode: number): Promise<Outcom
   return sent ? airDuctOutcome(sent.status, sent.error, printer.name) : lost;
 }
 
+/** Says the plate is clear after a job ended, so the card returns to Idle. */
+export async function clearPlate(printer: Printer): Promise<Outcome> {
+  const sent = await send(`/api/printers/${printer.id}/plate-cleared`, { method: "POST" });
+  return sent ? controlOutcome(sent.status, sent.error, printer.name) : lost;
+}
+
 export type Axis = "x" | "y" | "z" | "e";
 
 /** Moves one axis by `distance` millimetres; on E, positive extrudes. */

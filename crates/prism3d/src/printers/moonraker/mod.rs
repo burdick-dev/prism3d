@@ -3,6 +3,7 @@
 mod config;
 mod control;
 mod details;
+mod job_id;
 mod readings;
 
 pub use control::control;
@@ -93,10 +94,12 @@ pub async fn probe(
     }
 }
 
-/// A session's view of one Moonraker printer: its configured nozzles, read once per connection.
+/// A session's view of one Moonraker printer: its configured nozzles, read once per connection,
+/// and its id for the current job.
 #[derive(Default)]
 pub struct Live {
     nozzles: NozzleCache,
+    jobs: job_id::JobIds,
 }
 
 impl Live {
@@ -109,11 +112,13 @@ impl Live {
         let Ok(mut status) = status(http, address, token).await else {
             // Klipper may have restarted with a new configuration by the time it answers again.
             self.nozzles.forget();
+            self.jobs.forget();
             return Err(());
         };
         self.nozzles
             .fit(&mut status, config::nozzles(http, address, token))
             .await;
+        status.job_id = self.jobs.id(http, address, token, &status).await;
         Ok(status)
     }
 }
@@ -145,6 +150,7 @@ pub async fn status(
         state: "connected".to_string(),
         job_state: stats.as_ref().and_then(|stats| stats.state.clone()),
         job_name: stats.as_ref().and_then(|stats| stats.filename.clone()),
+        job_id: None,
         job_progress: progress,
         print_duration: stats.as_ref().and_then(|stats| stats.print_duration),
         remaining_seconds: None,

@@ -1,0 +1,361 @@
+//! A print a desktop slicer started, recorded as a job with its events (#7), against a fake
+//! Moonraker whose print the test moves along.
+
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::response::IntoResponse;
+use axum::routing::get;
+use common::App;
+use common::Database;
+use prism3d::Sessions;
+use serde_json::Value;
+use serde_json::json;
+use uuid::Uuid;
+
+mod common;
+
+/// What the fake printer is doing: its print state, file, and history job id. `None` for the
+/// state means it does not answer.
+#[derive(Clone, Default)]
+struct Print {
+    state: Option<&'static str>,
+    file: &'static str,
+    job_id: Option<&'static str>,
+}
+
+type Printer = Arc<Mutex<Print>>;
+
+fn set(
+    printer: &Printer,
+    state: Option<&'static str>,
+    file: &'static str,
+    job_id: Option<&'static str>,
+) {
+    *printer.lock().unwrap() = Print {
+        state,
+        file,
+        job_id,
+    };
+}
+
+async fn fake_moonraker(printer: Printer) -> String {
+    let router = axum::Router::new()
+        .route(
+            "/server/info",
+            get(|| async {
+                axum::Json(json!({"result": {"klippy_state": "ready", "components": []}}))
+            }),
+        )
+        .route(
+            "/printer/objects/query",
+            get(|State(printer): State<Printer>| async move {
+                let print = printer.lock().unwrap().clone();
+                let Some(state) = print.state else {
+                    return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
+                };
+                axum::Json(json!({"result": {"status": {
+                    "print_stats": {"state": state, "filename": print.file, "print_duration": 60.0},
+                    "virtual_sdcard": {"progress": 0.5}
+                }}}))
+                .into_response()
+            }),
+        )
+        .route(
+            "/server/history/list",
+            get(|State(printer): State<Printer>| async move {
+                let print = printer.lock().unwrap().clone();
+                let jobs: Vec<Value> = print
+                    .job_id
+                    .map(
+                        |id| json!({"job_id": id, "filename": print.file, "status": "in_progress"}),
+                    )
+                    .into_iter()
+                    .collect();
+                axum::Json(json!({"result": {"count": jobs.len(), "jobs": jobs}}))
+            }),
+        )
+        .with_state(printer);
+    common::serve_fake(router).await
+}
+
+struct Bench {
+    app: App,
+    printer: Printer,
+    id: Uuid,
+}
+
+async fn bench(db: &Database, print: Print) -> Bench {
+    let printer: Printer = Arc::new(Mutex::new(print));
+    let address = fake_moonraker(printer.clone()).await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = common::client()
+        .post(format!("{}/api/printers", app.url))
+        .json(&json!({ "name": "Bench U1", "address": address, "model": "snapmaker-u1" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap().parse().unwrap();
+    Bench { app, printer, id }
+}
+
+/// Each job of the printer, oldest first: its name, the printer's id for it, whether it ended,
+/// and its events in order.
+async fn jobs(
+    db: &Database,
+    printer: Uuid,
+) -> Vec<(Option<String>, Option<String>, bool, Vec<String>)> {
+    let rows: Vec<(Uuid, Option<String>, Option<String>, bool)> = sqlx::query_as(
+        "select id, name, printer_job_id, ended_at is not null from jobs
+         where printer_id = $1 order by started_at, created_at",
+    )
+    .bind(printer)
+    .fetch_all(&db.pool)
+    .await
+    .unwrap();
+    let mut out = Vec::new();
+    for (id, name, printer_job_id, ended) in rows {
+        let events: Vec<String> = sqlx::query_scalar(
+            "select kind from job_events where job_id = $1 order by occurred_at, created_at",
+        )
+        .bind(id)
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        out.push((name, printer_job_id, ended, events));
+    }
+    out
+}
+
+/// Waits, a poll at a time, until the printer's jobs are `want`.
+async fn until_jobs(db: &Database, printer: Uuid, want: &[(&str, Option<&str>, bool, &[&str])]) {
+    let want: Vec<_> = want
+        .iter()
+        .map(|(name, id, ended, events)| {
+            (
+                Some((*name).to_string()),
+                id.map(str::to_string),
+                *ended,
+                events
+                    .iter()
+                    .map(|kind| (*kind).to_string())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    let mut seen = Vec::new();
+    for _ in 0..200 {
+        seen = jobs(db, printer).await;
+        if seen == want {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("jobs were {seen:?}, not {want:?}");
+}
+
+const PRINTING: Option<&str> = Some("printing");
+
+#[tokio::test]
+async fn a_print_is_recorded_from_start_through_pause_and_resume_to_its_finish() {
+    let db = common::database().await;
+    let print = Print {
+        state: PRINTING,
+        file: "bracket.gcode",
+        job_id: Some("0000A1"),
+    };
+    let Bench { printer, id, .. } = bench(&db, print).await;
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("0000A1"), false, &["started"])],
+    )
+    .await;
+
+    set(&printer, Some("paused"), "bracket.gcode", Some("0000A1"));
+    until_jobs(
+        &db,
+        id,
+        &[(
+            "bracket.gcode",
+            Some("0000A1"),
+            false,
+            &["started", "paused"],
+        )],
+    )
+    .await;
+
+    set(&printer, PRINTING, "bracket.gcode", Some("0000A1"));
+    let resumed: &[&str] = &["started", "paused", "resumed"];
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("0000A1"), false, resumed)],
+    )
+    .await;
+
+    set(&printer, Some("complete"), "bracket.gcode", Some("0000A1"));
+    let finished: &[&str] = &["started", "paused", "resumed", "finished"];
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("0000A1"), true, finished)],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_stopped_print_and_a_failed_one_end_differently() {
+    let db = common::database().await;
+    let print = Print {
+        state: PRINTING,
+        file: "bracket.gcode",
+        job_id: Some("1"),
+    };
+    let Bench { printer, id, .. } = bench(&db, print).await;
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("1"), false, &["started"])],
+    )
+    .await;
+    set(&printer, Some("cancelled"), "bracket.gcode", Some("1"));
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("1"), true, &["started", "stopped"])],
+    )
+    .await;
+
+    set(&printer, PRINTING, "lid.gcode", Some("2"));
+    until_jobs(
+        &db,
+        id,
+        &[
+            ("bracket.gcode", Some("1"), true, &["started", "stopped"]),
+            ("lid.gcode", Some("2"), false, &["started"]),
+        ],
+    )
+    .await;
+    set(&printer, Some("error"), "lid.gcode", Some("2"));
+    until_jobs(
+        &db,
+        id,
+        &[
+            ("bracket.gcode", Some("1"), true, &["started", "stopped"]),
+            ("lid.gcode", Some("2"), true, &["started", "failed"]),
+        ],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_printer_that_stops_answering_mid_print_keeps_its_one_job() {
+    let db = common::database().await;
+    let print = Print {
+        state: PRINTING,
+        file: "bracket.gcode",
+        job_id: None,
+    };
+    let Bench { printer, id, app } = bench(&db, print).await;
+    until_jobs(&db, id, &[("bracket.gcode", None, false, &["started"])]).await;
+
+    set(&printer, None, "bracket.gcode", None);
+    let gone = |printers: &Value| printers[0]["status"] == "unavailable";
+    until_list(&app, gone).await;
+    set(&printer, PRINTING, "bracket.gcode", None);
+    until_list(&app, |printers| printers[0]["status"] == "connected").await;
+
+    set(&printer, Some("complete"), "bracket.gcode", None);
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", None, true, &["started", "finished"])],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_restarted_service_carries_on_with_the_job_it_left_open() {
+    let db = common::database().await;
+    let print = Print {
+        state: PRINTING,
+        file: "bracket.gcode",
+        job_id: Some("7"),
+    };
+    let Bench { printer, id, app } = bench(&db, print).await;
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("7"), false, &["started"])],
+    )
+    .await;
+    app.state.sessions.stop(id);
+
+    let restarted = Sessions::new(Duration::from_millis(50));
+    prism3d::resume(&db.pool, &reqwest::Client::new(), &restarted)
+        .await
+        .unwrap();
+    set(&printer, Some("complete"), "bracket.gcode", Some("7"));
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("7"), true, &["started", "finished"])],
+    )
+    .await;
+    restarted.stop(id);
+}
+
+#[tokio::test]
+async fn removing_a_printer_keeps_its_jobs_with_its_name() {
+    let db = common::database().await;
+    let print = Print {
+        state: PRINTING,
+        file: "bracket.gcode",
+        job_id: Some("9"),
+    };
+    let Bench { id, app, .. } = bench(&db, print).await;
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("9"), false, &["started"])],
+    )
+    .await;
+
+    let removed = common::client()
+        .delete(format!("{}/api/printers/{id}", app.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), 204);
+    let kept: Vec<(Option<Uuid>, Option<String>, bool)> =
+        sqlx::query_as("select printer_id, printer_name, ended_at is not null from jobs")
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, vec![(None, Some("Bench U1".to_string()), true)]);
+}
+
+/// Waits until the printer list passes `check`.
+async fn until_list(app: &App, check: impl Fn(&Value) -> bool) {
+    for _ in 0..200 {
+        let printers: Value = common::client()
+            .get(format!("{}/api/printers", app.url))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if check(&printers) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the printer list never changed");
+}

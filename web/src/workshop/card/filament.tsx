@@ -81,7 +81,7 @@ function SlotContent({ slot }: { slot: Slot }) {
         {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
         {slot.external ? `Ext ${slot.index}` : slot.index}
       </span>
-      <strong>{slotLabel(slot)}</strong>
+      <strong title={slotLabel(slot)}>{slotLabel(slot)}</strong>
       {slot.remaining != null ? <Remaining percent={slot.remaining} /> : null}
     </>
   );

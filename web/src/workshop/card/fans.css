@@ -1,6 +1,12 @@
 /* The fan tiles and the air duct control (Figma frame 23). The tiles share the temperature
    tiles' look; see card.css and temperature-setter.css. */
 
+/* Fan names run longer than heater names ("Auxiliary 2", "Circulation"), so the tiles wrap onto
+   another row before they would cut a name short. */
+.temps.fans {
+  grid-template-columns: repeat(auto-fill, minmax(6.75rem, 1fr));
+}
+
 /* A fan the firmware runs itself: shown, but it does not open a setter. */
 .temps > .tile-anchor > p.firmware {
   opacity: 0.55;

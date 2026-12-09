@@ -94,35 +94,25 @@ function CardHeader({ printer, state, actions }: Part) {
   );
 }
 
-/**
- * The job, temperatures, toolheads and fans, with the filament beside them on a wide card (600px
- * and over) and under them otherwise.
- */
+/** The job, temperatures, toolheads, fans and filament, one under another. */
 function CardBody({ printer, state, actions }: Part) {
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
-  const side = online && printer.slots?.length ? printer.slots : null;
   return (
-    <div className={side ? "card-body with-side" : "card-body"}>
-      <div className="card-main">
-        <CardJob printer={printer} state={state} />
-        {online ? <Temperatures printer={printer} onSetTemperature={actions?.onSetTemperature} /> : null}
-        {online ? <CardNozzles details={details} /> : null}
-        {online ? (
-          <CardFans
-            details={details}
-            idle={idle(printer)}
-            onSetFan={actions?.onSetFan}
-            onSetAirDuct={actions?.onSetAirDuct}
-          />
-        ) : null}
-      </div>
-      {side ? (
-        <div className="card-side">
-          <CardFilament slots={side} units={details.units} />
-        </div>
+    <>
+      <CardJob printer={printer} state={state} />
+      {online ? <Temperatures printer={printer} onSetTemperature={actions?.onSetTemperature} /> : null}
+      {online ? <CardNozzles details={details} /> : null}
+      {online ? (
+        <CardFans
+          details={details}
+          idle={idle(printer)}
+          onSetFan={actions?.onSetFan}
+          onSetAirDuct={actions?.onSetAirDuct}
+        />
       ) : null}
-    </div>
+      {online && printer.slots ? <CardFilament slots={printer.slots} units={details.units} /> : null}
+    </>
   );
 }
 

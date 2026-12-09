@@ -224,6 +224,14 @@ test("cards pack into the columns the window allows, and follow it when it narro
         columns: new Set(cards.map((card) => Math.round(card.left))).size,
         overlap,
         inside: cards.every((card) => card.left >= outer.left - 1 && card.right <= outer.right + 1),
+        // Nothing in a card, such as a tile with a long name, reaches past the card's edges.
+        contained: Array.from(grid.children).every((card) => {
+          const edge = card.getBoundingClientRect();
+          return Array.from(card.querySelectorAll("*")).every((part) => {
+            const box = part.getBoundingClientRect();
+            return box.width === 0 || (box.left >= edge.left - 1 && box.right <= edge.right + 1);
+          });
+        }),
         count: cards.length,
       };
     });
@@ -240,6 +248,7 @@ test("cards pack into the columns the window allows, and follow it when it narro
       expect(now.columns).toBe(Math.min(columns, now.count));
       expect(now.overlap).toBe(false);
       expect(now.inside).toBe(true);
+      expect(now.contained).toBe(true);
     }).toPass();
   }
 });

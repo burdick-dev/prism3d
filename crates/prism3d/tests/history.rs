@@ -82,12 +82,21 @@ async fn each_reading_a_session_polls_is_kept_for_the_panels_graphs() {
         "the job began before this service did"
     );
 
-    let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    // History is noted as the poll arrives and the printer row is saved apart from it, so wait for
+    // the saved toolheads rather than assume they landed first.
+    let mut printers = Value::Null;
+    for _ in 0..40 {
+        printers = reqwest::get(format!("{}/api/printers", app.url))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if printers[0]["toolheads"][0]["label"].is_string() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let label = printers[0]["toolheads"][0]["label"]
         .as_str()
         .unwrap()

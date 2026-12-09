@@ -252,22 +252,30 @@ pub async fn remove(pool: &PgPool, id: Uuid) -> Result<Removed, sqlx::Error> {
     }
 }
 
-/// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
-/// a new address, key, or serial, so this poll is from a machine it no longer points at.
-/// When `readings` is `None` the heaters were not read, and the stored readings stay.
 /// Says the plate is clear after a job that ended: finished, stopped, or failed. `false` when the
-/// printer is not saved or its last job has not ended.
-pub(super) async fn clear_plate(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
+/// printer is not saved, its last job has not ended, or that job's end is not `ended_at`, the end
+/// the person saw (null for an end Prism3D did not see), so another job has ended since.
+pub(super) async fn clear_plate(
+    pool: &PgPool,
+    id: Uuid,
+    ended_at: Option<f64>,
+) -> Result<bool, sqlx::Error> {
+    // The same expression `list` shows, so the end the person saw compares exactly.
     let done = sqlx::query(
         "update printers set plate_cleared = true
-         where id = $1 and job_state in ('complete', 'cancelled', 'error')",
+         where id = $1 and job_state in ('complete', 'cancelled', 'error')
+           and extract(epoch from job_ended_at)::float8 is not distinct from $2",
     )
     .bind(id)
+    .bind(ended_at)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)
 }
 
+/// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
+/// a new address, key, or serial, so this poll is from a machine it no longer points at.
+/// When `readings` is `None` the heaters were not read, and the stored readings stay.
 pub(super) async fn record(
     pool: &PgPool,
     printer: &Connection,

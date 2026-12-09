@@ -19,7 +19,7 @@ describe("controlling a printer", () => {
         const next: Record<string, Partial<typeof current>> = {
           pause: { job_state: "paused" },
           resume: { job_state: "printing" },
-          stop: { job_state: "cancelled" },
+          stop: { job_state: "cancelled", job_ended_at: 1_700_000_000 },
           light_on: { light_on: true },
           light_off: { light_on: false },
         };
@@ -70,7 +70,9 @@ describe("controlling a printer", () => {
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stop print" }));
     expect(await screen.findByText("Clear the plate before the next print")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Plate cleared" }));
-    expect(api.sent("POST", "/api/printers/1/plate-cleared")).toHaveLength(1);
+    expect(api.sent("POST", "/api/printers/1/plate-cleared").map((sent) => sent.body)).toEqual([
+      { ended_at: 1_700_000_000 },
+    ]);
     expect(await screen.findByText("Ready to print")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Plate cleared" })).toBeNull();
   });

@@ -9,8 +9,8 @@ use reqwest::StatusCode;
 use serde_json::Value;
 
 use super::nozzle_cache::NozzleCache;
+use super::plate_image;
 use super::plate_image::Image;
-use super::plate_image::MAX_BYTES;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::ProbeError;
@@ -95,21 +95,21 @@ pub async fn status(http: &reqwest::Client, target: Target<'_>) -> Result<Printe
     Ok(readings::parse_status(&status, job_name))
 }
 
-/// The current job's thumbnail, which PrusaLink links from the job's file.
-pub async fn thumbnail(http: &reqwest::Client, target: Target<'_>) -> Option<Image> {
+/// The thumbnail PrusaLink links from the current job's file, while that job is still `expected`.
+pub async fn thumbnail(
+    http: &reqwest::Client,
+    target: Target<'_>,
+    expected: &str,
+) -> Option<Image> {
     let job = get_json(http, target, "/api/v1/job").await.ok()??;
+    if readings::job_name(&job)?.trim() != expected {
+        return None;
+    }
     let path = job.pointer("/file/refs/thumbnail")?.as_str()?;
     if !path.starts_with('/') || path.contains("..") {
         return None;
     }
-    let response = digest::send(http, Method::GET, target, path).await.ok()?;
-    if response
-        .content_length()
-        .is_some_and(|length| length > MAX_BYTES as u64)
-    {
-        return None;
-    }
-    Image::new(response.error_for_status().ok()?.bytes().await.ok()?)
+    plate_image::read(digest::send(http, Method::GET, target, path).await.ok()?).await
 }
 
 /// `None` when the printer answered 204 No Content, which it does for `/api/v1/job` when idle.

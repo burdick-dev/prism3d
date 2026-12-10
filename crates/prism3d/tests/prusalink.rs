@@ -321,8 +321,9 @@ async fn the_jobs_thumbnail_is_signed_for_like_any_other_request() {
     let prusa = Prusa::with(Auth::Digest, "PRINTING");
     let (_db, app, address) = workshop(&prusa).await;
     let id = core_one(&app, &address).await;
-    listed_when(&app, |printer| printer["plate_image"].is_string()).await;
-    let url = format!("{}/api/printers/{id}/plate-image", app.url);
+    let listed = listed_when(&app, |printer| printer["plate_image"].is_string()).await;
+    let key = listed["plate_image"].as_str().unwrap();
+    let url = format!("{}/api/printers/{id}/plate-image?image={key}", app.url);
     let image = reqwest::get(url).await.unwrap().bytes().await.unwrap();
     assert_eq!(image.as_ref(), b"\x89PNG\r\n\x1a\nspice");
 }

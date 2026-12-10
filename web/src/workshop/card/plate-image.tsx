@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from "react";
 
 /**
  * The slicer's plate image beside the job's name (Figma, Event workflows), so what is printing
- * shows at a glance. Pressing it opens a larger view. Its address carries the job, so a cached
- * image is never another job's.
+ * shows at a glance. Pressing it opens a larger view. Its address carries the image's own key, so
+ * it never shows a later job's image.
  */
-export function PlateImage({ printerId, job, name }: { printerId: string; job: string; name: string }) {
+export function PlateImage({ printerId, image, name }: { printerId: string; image: string; name: string }) {
   const [open, setOpen] = useState(false);
-  const src = `/api/printers/${encodeURIComponent(printerId)}/plate-image?job=${encodeURIComponent(job)}`;
+  const src = `/api/printers/${encodeURIComponent(printerId)}/plate-image?image=${encodeURIComponent(image)}`;
   return (
     <>
       <button

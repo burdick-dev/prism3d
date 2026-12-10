@@ -130,10 +130,12 @@ async fn api(State(prusa): State<Prusa>, method: Method, uri: Uri, headers: Head
         }
         ("GET", "/api/v1/job") if prusa.printing() => axum::Json(json!({
             "id": 420, "state": *prusa.state.lock().unwrap(), "progress": 42.0, "time_printing": 526,
-            "file": {"name": "SPICE~1.GCO", "display_name": "Spice_Harvester_0.3mm_PLA.gcode", "path": "/usb"}
+            "file": {"name": "SPICE~1.GCO", "display_name": "Spice_Harvester_0.3mm_PLA.gcode", "path": "/usb",
+                     "refs": {"thumbnail": "/thumb/l/usb/SPICE~1.GCO"}}
         }))
         .into_response(),
         ("GET", "/api/v1/job") => StatusCode::NO_CONTENT.into_response(),
+        ("GET", "/thumb/l/usb/SPICE~1.GCO") => b"\x89PNG\r\n\x1a\nspice".as_slice().into_response(),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -312,6 +314,17 @@ async fn a_printer_that_wants_digest_signs_in_as_maker_with_the_api_key() {
     assert_eq!(listed["job_state"], "printing");
     assert_eq!(control(&app, &id, "pause").await.status(), 204);
     assert_eq!(prusa.sent(), ["PUT 420/pause"]);
+}
+
+#[tokio::test]
+async fn the_jobs_thumbnail_is_signed_for_like_any_other_request() {
+    let prusa = Prusa::with(Auth::Digest, "PRINTING");
+    let (_db, app, address) = workshop(&prusa).await;
+    let id = core_one(&app, &address).await;
+    listed_when(&app, |printer| printer["plate_image"].is_string()).await;
+    let url = format!("{}/api/printers/{id}/plate-image", app.url);
+    let image = reqwest::get(url).await.unwrap().bytes().await.unwrap();
+    assert_eq!(image.as_ref(), b"\x89PNG\r\n\x1a\nspice");
 }
 
 #[tokio::test]

@@ -4,14 +4,16 @@ import { noDetails, plateAndLayer } from "../data/details";
 import { formatLeft, type Printer, progressPercent, type Reach, secondsLeft } from "../data/printers";
 import type { Outcome } from "../data/requests";
 import { EndedHeadline, endedDetail, isEnded, PlatePrompt } from "./job-end";
+import { PlateImage } from "./plate-image";
 
 const running: Reach[] = ["printing", "paused"];
 
 /**
  * The job (Figma card, top section, and Event workflows): the state with its dot and the progress
  * beside it; a headline, which is the time left while printing, the step while preparing, or when
- * and where an ended job stopped; the job's name on one line, whole in its title; a detail line;
- * the bar, in the state's colour; and, after a job ends, Plate cleared.
+ * and where an ended job stopped; the job's name on one line, whole in its title, beside the
+ * slicer's plate image when there is one; a detail line; the bar, in the state's colour; and, after
+ * a job ends, Plate cleared.
  */
 export function CardJob({
   printer,
@@ -36,8 +38,7 @@ export function CardJob({
         {progress != null && !preparing ? <strong>{progress}%</strong> : null}
       </p>
       <Headline printer={printer} state={state} preparing={preparing} />
-      <JobName name={name} state={state} />
-      {preparing ? null : <JobDetail printer={printer} state={state} />}
+      <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
       {preparing ? <Bar /> : progress != null ? <Bar progress={progress} /> : null}
       {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}
     </section>
@@ -59,6 +60,34 @@ function Headline({ printer, state, preparing }: { printer: Printer; state: Reac
     <p className="job-left">
       <strong>{formatLeft(left)}</strong> <span>{doneAt(left)}</span>
     </p>
+  );
+}
+
+/** The name and detail line; with a plate image, both sit beside it. */
+function JobLine({
+  printer,
+  state,
+  name,
+  preparing,
+}: {
+  printer: Printer;
+  state: Reach;
+  name?: string;
+  preparing: boolean;
+}) {
+  const lines = (
+    <>
+      <JobName name={name} state={state} />
+      {preparing ? null : <JobDetail printer={printer} state={state} />}
+    </>
+  );
+  const job = printer.plate_image;
+  if (!name || !job || !(running.includes(state) || isEnded(state))) return lines;
+  return (
+    <div className="job-with-image">
+      <PlateImage printerId={printer.id} job={job} name={name} />
+      <div>{lines}</div>
+    </div>
   );
 }
 

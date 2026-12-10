@@ -36,6 +36,10 @@ Chosen option: "Prism3D's own messages and levels, with the maker's code beside 
   - **Info:** nothing is wrong.
 - **Raising a level:** the printer's state can raise the most serious error's level, and nothing lowers it. A paused job makes it at least Act, and a job the printer ended on an error makes it Stop.
 - **Job events:** each error is written to its job's events once, with the message, its level at that moment, and the printer's code or words.
+- **Actions:**
+  - Pause, Resume, Stop, the light, jogging and heaters live only in the card's controls, which follow the job's state rather than the error.
+  - The error panel says what happened and what to do, and offers only actions that belong to that error, such as Retry or "Filament extruded, continue", once Prism3D can send them (#110).
+  - Plate cleared stays the ended job's own prompt.
 
 ### Consequences
 
@@ -47,6 +51,7 @@ Chosen option: "Prism3D's own messages and levels, with the maker's code beside 
 
 - The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, and `said`.
 - No maker's message text appears in the repository.
+- The error panel has no Pause, Resume, or Stop button.
 - Error events in `job_events` have kind `error`.
 
 ## Pros and Cons of the Options

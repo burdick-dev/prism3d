@@ -22,20 +22,14 @@ export function CardJob({
   printer,
   state,
   onPlateCleared,
-  onResume,
-  busy,
 }: {
   printer: Printer;
   state: Reach;
   /** Says the plate is clear; without it the prompt is not offered. */
   onPlateCleared?: () => Promise<Outcome>;
-  /** Resumes a paused job from its error's panel; without it the panel offers no action. */
-  onResume?: () => void;
-  busy?: boolean;
 }) {
   const progress = progressPercent(printer);
   const error = panelError(printer, state);
-  const resume = error?.level === "act" && state === "paused" ? onResume : undefined;
   const preparing = state === "printing" ? printer.details?.preparing : null;
   const name = printer.job_name?.trim();
   return (
@@ -53,7 +47,7 @@ export function CardJob({
       <Headline printer={printer} state={state} preparing={preparing} />
       <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
       {preparing ? <Bar /> : progress != null ? <Bar progress={progress} /> : null}
-      {error ? <ErrorPanel error={error} onResume={resume} busy={busy} /> : null}
+      {error ? <ErrorPanel error={error} /> : null}
       {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}
       <p className="visually-hidden" role="status">
         {announced(printer, state)}

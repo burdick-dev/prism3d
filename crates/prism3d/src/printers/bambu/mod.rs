@@ -4,6 +4,7 @@
 mod ams;
 mod archive;
 mod device;
+mod errors;
 mod fans;
 mod ftps;
 mod heaters;

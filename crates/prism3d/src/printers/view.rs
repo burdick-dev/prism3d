@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::Catalog;
 use super::Model;
 use super::camera;
+use super::errors;
 use super::models;
 use super::status::Details;
 use super::status::Slot;
@@ -36,6 +37,8 @@ pub(super) struct PrinterView {
     /// A Bambu printer's serial number. It is printed on the printer, so it is not a secret.
     serial: Option<String>,
     details: Details,
+    /// The errors the printer reports, in Prism3D's words with their levels, most serious first.
+    errors: Vec<errors::Shown>,
     /// The heaters a person can set: toolhead labels, `bed`, and `chamber`.
     settable: Vec<String>,
     camera: Option<camera::View>,
@@ -85,6 +88,8 @@ impl PrinterView {
             .nozzles
             .iter_mut()
             .for_each(|nozzle| filaments.name_nozzle(&mut nozzle.info));
+        let raised = printer.errors.map(|json| json.0).unwrap_or_default();
+        let errors = errors::shown(&raised, printer.job_state.as_deref());
         let settable = temperatures::settable(model, &toolheads, printer.bed_temp.is_some());
         let slots = printer.slots.map(|json| {
             let mut slots = json.0;
@@ -117,6 +122,7 @@ impl PrinterView {
             has_token: printer.has_token,
             serial: printer.serial,
             details,
+            errors,
             settable,
             camera,
             job_ended_at: printer.job_ended_at,

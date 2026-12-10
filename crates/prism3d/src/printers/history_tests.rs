@@ -10,6 +10,7 @@ const START: i64 = 1_000_000;
 fn status(job: Option<&str>, printed: Option<f64>, nozzle: f64) -> PrinterStatus {
     PrinterStatus {
         state: "ready".to_string(),
+        errors: Vec::new(),
         job_state: job.map(str::to_string),
         job_name: job.map(|_| "benchy.gcode".to_string()),
         job_id: None,
@@ -199,6 +200,7 @@ fn bed_chamber_and_fans_are_series_too_and_an_unknown_one_is_empty() {
 fn unavailable() -> PrinterStatus {
     PrinterStatus {
         state: "unavailable".to_string(),
+        errors: Vec::new(),
         job_state: None,
         job_name: None,
         job_id: None,

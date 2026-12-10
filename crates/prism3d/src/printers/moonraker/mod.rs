@@ -12,6 +12,7 @@ pub use thumbnail::thumbnail;
 
 use serde::Deserialize;
 
+use super::errors::Raised;
 use super::nozzle_cache::NozzleCache;
 use super::protocol::ProbeError;
 use super::status::PrinterStatus;
@@ -150,6 +151,7 @@ pub async fn status(
         .and_then(|card| card.progress);
     Ok(PrinterStatus {
         state: "connected".to_string(),
+        errors: stats.as_ref().map(errors).unwrap_or_default(),
         job_state: stats.as_ref().and_then(|stats| stats.state.clone()),
         job_name: stats.as_ref().and_then(|stats| stats.filename.clone()),
         job_id: None,
@@ -199,6 +201,26 @@ struct PrintStats {
     state: Option<String>,
     filename: Option<String>,
     print_duration: Option<f64>,
+    /// Klipper's words for why a print ended on an error.
+    message: Option<String>,
+}
+
+/// Klipper gives text rather than a code: a job it ended on an error is a failed print, with
+/// Klipper's own words beside it. A NUL, which Postgres cannot store, is left out of them.
+fn errors(stats: &PrintStats) -> Vec<Raised> {
+    if stats.state.as_deref() != Some("error") {
+        return Vec::new();
+    }
+    let said = stats.message.as_deref().map(|text| text.replace('\0', ""));
+    let failed = Raised::new("printer.failed");
+    vec![match said
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    {
+        Some(said) => failed.saying(said.to_string()),
+        None => failed,
+    }]
 }
 
 #[derive(Deserialize)]
@@ -208,6 +230,25 @@ struct VirtualSdcard {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_job_klipper_ended_on_an_error_is_a_failed_print_in_klippers_words() {
+        let stats = |state: &str, message: &str| super::PrintStats {
+            state: Some(state.to_string()),
+            filename: None,
+            print_duration: None,
+            message: Some(message.to_string()),
+        };
+        let failed = super::errors(&stats("error", " Heater extruder\0 not heating "));
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].message, "printer.failed");
+        assert_eq!(
+            failed[0].said.as_deref(),
+            Some("Heater extruder not heating")
+        );
+        assert_eq!(super::errors(&stats("error", "  "))[0].said, None);
+        assert!(super::errors(&stats("printing", "")).is_empty());
+    }
+
     use super::*;
 
     #[test]

@@ -1,6 +1,7 @@
 //! The jobs a printer runs, as its session sees them (#7). A job opens when the printer starts
-//! printing and records started, paused, resumed, and how it ended: finished, stopped by a person,
-//! or failed. The printer service does not have to have started the print.
+//! printing and records started, paused, resumed, the errors the printer raised, and how it ended:
+//! finished, stopped by a person, or failed. The printer service does not have to have started the
+//! print.
 //!
 //! A poll from a printer that cannot be reached changes nothing, so a dropped connection neither
 //! ends a job nor starts another. A job is matched by the printer's own id for it when the printer
@@ -9,12 +10,18 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::errors;
 use super::status::PrinterStatus;
+
+/// An error as one job records it once: Prism3D's message, and the printer's code or words.
+type Noted = (String, Option<String>, Option<String>);
 
 /// One printer's open job, kept by its session.
 pub(super) struct Jobs {
     printer: Uuid,
     open: Option<Open>,
+    /// The errors the open job has recorded.
+    noted: Vec<Noted>,
     /// False until the job left open by an earlier session has been read.
     loaded: bool,
 }
@@ -47,7 +54,7 @@ impl End {
 }
 
 /// What one poll means for the open job.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Nothing,
     Start,
@@ -65,6 +72,7 @@ impl Jobs {
         Self {
             printer,
             open: None,
+            noted: Vec::new(),
             loaded: false,
         }
     }
@@ -77,9 +85,37 @@ impl Jobs {
     ) -> Result<(), sqlx::Error> {
         if !self.loaded {
             self.open = open_job(pool, self.printer).await?;
+            if let Some(open) = &self.open {
+                self.noted = noted(pool, open.id).await?;
+            }
             self.loaded = true;
         }
-        match step(self.open.as_ref(), update) {
+        let step = step(self.open.as_ref(), update);
+        if !matches!(step, Step::Start | Step::Replace | Step::Close) {
+            self.try_note_errors(pool, update).await;
+        }
+        self.take(pool, update, step).await?;
+        if matches!(step, Step::Start | Step::Replace) {
+            self.try_note_errors(pool, update).await;
+        }
+        Ok(())
+    }
+
+    /// Records the poll's errors without holding up the job's own start, pause, or end. An error
+    /// that is not written is tried again on the next poll while its job is open.
+    async fn try_note_errors(&mut self, pool: &PgPool, update: &PrinterStatus) {
+        if let Err(error) = self.note_errors(pool, update).await {
+            tracing::warn!(printer = %self.printer, %error, "printer error was not recorded");
+        }
+    }
+
+    async fn take(
+        &mut self,
+        pool: &PgPool,
+        update: &PrinterStatus,
+        step: Step,
+    ) -> Result<(), sqlx::Error> {
+        match step {
             Step::Nothing => self.identify(pool, update).await,
             Step::Start => self.start(pool, update).await,
             Step::Replace => {
@@ -101,6 +137,32 @@ impl Jobs {
 
     async fn start(&mut self, pool: &PgPool, update: &PrinterStatus) -> Result<(), sqlx::Error> {
         self.open = Some(insert_job(pool, self.printer, update).await?);
+        self.noted.clear();
+        Ok(())
+    }
+
+    /// Records each error `update` reports that the open job has not recorded yet, with its level
+    /// as the printer's state then makes it.
+    async fn note_errors(
+        &mut self,
+        pool: &PgPool,
+        update: &PrinterStatus,
+    ) -> Result<(), sqlx::Error> {
+        let Some(open) = self.open.as_ref() else {
+            return Ok(());
+        };
+        for error in errors::shown(&update.errors, update.job_state.as_deref()) {
+            let key = (
+                error.message.to_string(),
+                error.code.clone(),
+                error.said.clone(),
+            );
+            if self.noted.contains(&key) {
+                continue;
+            }
+            insert_error(pool, open.id, &error).await?;
+            self.noted.push(key);
+        }
         Ok(())
     }
 
@@ -121,6 +183,7 @@ impl Jobs {
         };
         close(pool, open.id, end).await?;
         self.open = None;
+        self.noted.clear();
         Ok(())
     }
 
@@ -243,6 +306,32 @@ async fn close(pool: &PgPool, job: Uuid, end: Option<End>) -> Result<(), sqlx::E
         .execute(&mut *tx)
         .await?;
     tx.commit().await
+}
+
+/// The errors a job has recorded.
+async fn noted(pool: &PgPool, job: Uuid) -> Result<Vec<Noted>, sqlx::Error> {
+    sqlx::query_as(
+        "select message, code, said from job_events where job_id = $1 and kind = 'error'",
+    )
+    .bind(job)
+    .fetch_all(pool)
+    .await
+}
+
+async fn insert_error(pool: &PgPool, job: Uuid, error: &errors::Shown) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "insert into job_events (id, job_id, kind, occurred_at, message, level, code, said)
+         values ($1, $2, 'error', now(), $3, $4, $5, $6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(job)
+    .bind(error.message)
+    .bind(error.level.as_str())
+    .bind(&error.code)
+    .bind(&error.said)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 async fn insert_event(

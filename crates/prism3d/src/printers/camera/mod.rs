@@ -61,6 +61,24 @@ pub fn of(
     }
 }
 
+/// The printer's camera, found as the camera routes find it, or `None` when it has none.
+pub(crate) async fn of_printer(
+    pool: &sqlx::PgPool,
+    cameras: &Cameras,
+    id: uuid::Uuid,
+) -> Result<Option<Url>, sqlx::Error> {
+    let Some(source) = crate::printers::store::camera(pool, id).await? else {
+        return Ok(None);
+    };
+    Ok(of(
+        source.saved.as_deref(),
+        source.model.as_deref(),
+        &source.address,
+        source.secret.as_deref(),
+        cameras.bambu_port(),
+    ))
+}
+
 /// What the card shows of a printer's camera, found as `of` finds it.
 pub fn shown_for(
     saved: Option<&str>,

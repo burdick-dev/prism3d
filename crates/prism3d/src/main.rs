@@ -80,6 +80,7 @@ async fn run() -> Result<(), String> {
             .map_err(|error| format!("identity provider bootstrap failed: {error}"))?;
     }
     let web_root = prism3d::web_root();
+    let cameras = prism3d::Cameras::new(std::time::Duration::from_secs(10));
     let state = AppState {
         pool,
         session_key: Arc::new(config.session_key),
@@ -88,8 +89,8 @@ async fn run() -> Result<(), String> {
             .timeout(std::time::Duration::from_secs(10))
             .build()
             .map_err(|error| format!("http client failed: {error}"))?,
-        sessions: prism3d::Sessions::default(),
-        cameras: prism3d::Cameras::new(std::time::Duration::from_secs(10)),
+        sessions: prism3d::Sessions::default().seeing(cameras.clone()),
+        cameras,
         workshop_index: std::fs::read_to_string(web_root.join("index.html")).ok(),
         web_root,
         filaments: Arc::new(prism3d::Catalog::load(std::path::Path::new(

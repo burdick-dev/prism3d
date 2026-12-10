@@ -351,7 +351,7 @@ impl Session {
                 .is_some_and(|handle| handle.task.id() == tokio::task::id());
             current.then(|| self.history.note(self.id, update, unix_now()))
         };
-        history::keep(&self.pool, self.id, sample.flatten()).await;
+        history::keep(&self.pool, &self.printer, sample.flatten()).await;
     }
 
     /// Keeps a picture while this is still the printer's session, as `keep` does readings.

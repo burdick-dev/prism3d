@@ -23,6 +23,9 @@ export function PanelHistory({
   const [range, setRange] = useState<Range>("print");
   const history = useHistory(printerId, series, range);
   const job = history?.job_started != null;
+  // This print is chosen only as the panel opens during a job: once an answer shows none, 24 h
+  // stays chosen, so a job that starts later does not change the graph unasked.
+  if (history && !job && range === "print") setRange("24h");
   const shown: Range = job || range !== "print" ? range : "24h";
   const targets = !!history?.points.some((point) => point.target != null);
   return (

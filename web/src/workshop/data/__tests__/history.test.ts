@@ -48,13 +48,19 @@ describe("times along a graph", () => {
     expect(tick(at, 7 * 24 * hour)).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/);
   });
 
-  test("a stretch with no readings runs from the reading before it to the one after", () => {
+  test("a stretch with no readings runs from the reading before it to the one after, or to the end", () => {
     const points = [
       { at: 0, value: 20, target: null },
       { at: 61, value: null, target: null },
       { at: 600, value: 21, target: null },
     ];
-    expect(gaps(points)).toEqual([[0, 600]]);
-    expect(gaps(points.filter((point) => point.value != null))).toEqual([]);
+    expect(gaps(points, 900)).toEqual([[0, 600]]);
+    expect(
+      gaps(
+        points.filter((point) => point.value != null),
+        900,
+      ),
+    ).toEqual([]);
+    expect(gaps(points.slice(0, 2), 900)).toEqual([[0, 900]]);
   });
 });

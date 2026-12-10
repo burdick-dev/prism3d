@@ -48,7 +48,10 @@ export function HistoryChart({ history, unit, name }: { history: History; unit: 
             </text>
           </g>
         ))}
-        <NoReadings bands={gaps(history.points).map(([from, to]) => [x(from), x(to)])} middle={(LEFT + width) / 2} />
+        <NoReadings
+          bands={gaps(history.points, history.to).map(([from, to]) => [x(from), x(to)])}
+          middle={(LEFT + width) / 2}
+        />
         {runs(history.points.map((point) => ({ ...point, value: point.target ?? null }))).map((run) => (
           <path key={`t${run[0]?.at}`} className="target" d={stepPath(run, x, y)} />
         ))}

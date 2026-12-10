@@ -242,14 +242,27 @@ async fn edit(
     };
     let (http, pool) = (state.http.clone(), state.pool.clone());
     if reconnect {
-        // Perhaps another machine: nothing read from the old one carries over.
-        state.sessions.stop(id);
-        state.sessions.watch(http, pool, connection);
+        repoint(&state, http, pool, connection).await?;
     } else if model.door_sensor != existing.door_sensor {
         // A session raises an open door only for a model with a door sensor.
         state.sessions.restart(http, pool, connection);
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Starts a printer's session again at a new address, key, or serial. Perhaps it is another
+/// machine, so nothing read from the old one carries over.
+async fn repoint(
+    state: &AppState,
+    http: reqwest::Client,
+    pool: sqlx::PgPool,
+    connection: store::Connection,
+) -> ApiResult<()> {
+    let id = connection.id;
+    state.sessions.stop(id);
+    let cleared = history::clear(&state.pool, id).await;
+    state.sessions.watch(http, pool, connection);
+    cleared.map_err(internal("printer history"))
 }
 
 /// The session is stopped only once the row is gone, so a refused delete keeps it running.

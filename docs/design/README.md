@@ -12,7 +12,7 @@ Power is shown with the printer. The spool is not filed here. The screen does no
 
 Settings is its own route. The filament app is its own build on this origin. The phone opens it directly, and the shell can load it. The slicer and CAD are module-federation remotes. None of these is a separate site. WebAssembly is the slicer engine and the CAD kernel, not the page.
 
-A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second.
+A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second. For the history graphs, the printer service samples each reading once a minute and keeps the samples for 7 days ([ADR 0013](../adr/0013-sampled-readings.md)).
 
 ## Starting a print
 

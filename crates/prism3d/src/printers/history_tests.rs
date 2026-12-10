@@ -47,6 +47,7 @@ fn sampled_at(
 ) -> Vec<i64> {
     polls
         .filter_map(|(at, status)| history.note(id, &status, START + at))
+        .filter(|sample| !sample.readings.is_empty())
         .map(|sample| sample.at - START)
         .collect()
 }
@@ -105,6 +106,19 @@ fn no_sample_is_taken_while_the_printer_does_not_answer_or_its_heaters_were_not_
         (120, status(None, None, 25.0)),
     ];
     assert_eq!(sampled_at(&history, id, polls.into_iter()), [120]);
+}
+
+#[test]
+fn old_samples_are_deleted_once_an_interval_even_while_the_printer_does_not_answer() {
+    let history = History::default();
+    let id = Uuid::new_v4();
+    let expiries: Vec<i64> = (0..180)
+        .step_by(2)
+        .filter_map(|at| history.note(id, &PrinterStatus::unavailable(), START + at))
+        .inspect(|due| assert!(due.readings.is_empty()))
+        .map(|due| due.at - START)
+        .collect();
+    assert_eq!(expiries, [0, 60, 120]);
 }
 
 #[test]
@@ -201,6 +215,15 @@ fn samples_further_apart_than_a_few_intervals_are_not_joined() {
         None,
     );
     assert_eq!(values(&far), [Some(25.0), None, Some(27.0)]);
+}
+
+#[test]
+fn samples_that_stopped_well_before_now_end_in_a_gap() {
+    let samples = || vec![point(0, 25.0), point(EVERY, 26.0)];
+    let current = shape(samples(), START, START + EVERY + GAP, None);
+    assert_eq!(values(&current), [Some(25.0), Some(26.0)]);
+    let stopped = shape(samples(), START, START + EVERY + GAP + 1, None);
+    assert_eq!(values(&stopped), [Some(25.0), Some(26.0), None]);
 }
 
 #[test]

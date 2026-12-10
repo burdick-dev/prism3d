@@ -177,4 +177,16 @@ describe("the range switch", () => {
     expect(panel.getByRole("button", { name: "24 h" }).getAttribute("aria-pressed")).toBe("true");
     expect(panel.getByRole("button", { name: "6 h" })).toBeTruthy();
   });
+
+  test("a job that starts once the panel is open is offered, but the graph stays on 24 h", async () => {
+    let answers = 0;
+    const api = card(() => history({ job_started: answers++ === 0 ? null : 1_700_000_000 }), { job_state: "standby" });
+    const panel = await open(/^Bed/, "Bed");
+    await panel.findByRole("button", { name: "This print" });
+    expect(panel.getByRole("button", { name: "24 h" }).getAttribute("aria-pressed")).toBe("true");
+    const ranges = api
+      .sent("GET", "/api/printers/1/history")
+      .map((sent) => new URLSearchParams(sent.query).get("range"));
+    expect(ranges.at(-1)).toBe("24h");
+  });
 });

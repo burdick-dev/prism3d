@@ -121,13 +121,17 @@ export function stamp(seconds: number, span: number) {
   return span <= DAY ? clock(seconds) : `${DAYS[new Date(seconds * 1000).getDay()]} ${clock(seconds)}`;
 }
 
-/** Each stretch with no readings, from the last reading before it to the first after it. */
-export function gaps(points: Point[]): [number, number][] {
+/**
+ * Each stretch with no readings, from the last reading before it to the first after it, or to `to`
+ * when the readings stopped and have not started again.
+ */
+export function gaps(points: Point[], to: number): [number, number][] {
   const out: [number, number][] = [];
   points.forEach((point, index) => {
     const before = points[index - 1];
     const after = points[index + 1];
-    if (point.value == null && before?.value != null && after?.value != null) out.push([before.at, after.at]);
+    const end = after ? after.value != null && after.at : to;
+    if (point.value == null && before?.value != null && end !== false) out.push([before.at, end]);
   });
   return out;
 }

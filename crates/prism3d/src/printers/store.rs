@@ -36,6 +36,14 @@ pub struct Printer {
     pub job_ended_at: Option<f64>,
     /// Whether a person has said the plate is clear since the last job ended.
     pub plate_cleared: bool,
+    /// When Prism3D last heard from the printer before it stopped answering, in Unix seconds.
+    pub offline_since: Option<f64>,
+    /// How long the printer was gone, in seconds, for a minute after it answers again.
+    pub offline_for: Option<f64>,
+    /// When the job resumed, in Unix seconds, for a minute after it does.
+    pub resumed_at: Option<f64>,
+    /// How long the job was paused, in seconds, for a minute after it resumes.
+    pub paused_for: Option<f64>,
     /// The camera's address. It may hold a password, so the card is sent only what `camera::view`
     /// shows of it.
     pub camera_url: Option<String>,
@@ -46,7 +54,14 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details,
-                camera_url, extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared
+                camera_url, extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,
+                extract(epoch from offline_since)::float8 as offline_since,
+                CASE WHEN back_at > now() - interval '1 minute'
+                    THEN extract(epoch from back_at - offline_since)::float8 END as offline_for,
+                CASE WHEN resumed_at > now() - interval '1 minute'
+                    THEN extract(epoch from resumed_at)::float8 END as resumed_at,
+                CASE WHEN resumed_at > now() - interval '1 minute'
+                    THEN extract(epoch from resumed_at - paused_at)::float8 END as paused_for
          from printers
          where address is not null
          order by name",
@@ -62,7 +77,14 @@ pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::E
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
                 serial, details, camera_url,
-                extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared
+                extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,
+                extract(epoch from offline_since)::float8 as offline_since,
+                CASE WHEN back_at > now() - interval '1 minute'
+                    THEN extract(epoch from back_at - offline_since)::float8 END as offline_for,
+                CASE WHEN resumed_at > now() - interval '1 minute'
+                    THEN extract(epoch from resumed_at)::float8 END as resumed_at,
+                CASE WHEN resumed_at > now() - interval '1 minute'
+                    THEN extract(epoch from resumed_at - paused_at)::float8 END as paused_for
          from printers
          where id = $1 and address is not null",
     )
@@ -288,18 +310,40 @@ pub(super) async fn record(
     printer: &Connection,
     update: &PrinterStatus,
 ) -> Result<bool, sqlx::Error> {
-    let readings = update.readings.as_ref();
+    // A printer that does not answer says nothing new: its last job and readings stay, timed by
+    // when it was last seen.
+    let answered = update.state != "unavailable";
+    let readings = update.readings.as_ref().filter(|_| answered);
     let done = sqlx::query(
         "update printers
-         set status = $2, job_state = $3, job_name = $4, job_progress = $5,
-             print_duration = $9,
-             remaining_seconds = $14,
+         set status = $2,
+             job_state = CASE WHEN $19 THEN $3 ELSE job_state END,
+             job_name = CASE WHEN $19 THEN $4 ELSE job_name END,
+             job_progress = CASE WHEN $19 THEN $5 ELSE job_progress END,
+             print_duration = CASE WHEN $19 THEN $9 ELSE print_duration END,
+             remaining_seconds = CASE WHEN $19 THEN $14 ELSE remaining_seconds END,
              job_ended_at = CASE
                  WHEN $3 IN ('complete', 'cancelled', 'error')
-                     AND job_state IN ('printing', 'paused') THEN now()
+                     AND job_state IN ('printing', 'paused') AND status IS DISTINCT FROM 'unavailable'
+                     THEN now()
                  WHEN $3 IN ('printing', 'paused') THEN NULL
                  ELSE job_ended_at END,
              plate_cleared = CASE WHEN $3 IN ('printing', 'paused') THEN false ELSE plate_cleared END,
+             seen_at = CASE WHEN $19 THEN now() ELSE seen_at END,
+             offline_since = CASE
+                 WHEN NOT $19 AND status IS DISTINCT FROM 'unavailable' THEN coalesce(seen_at, now())
+                 ELSE offline_since END,
+             back_at = CASE
+                 WHEN $19 AND status = 'unavailable' AND offline_since IS NOT NULL THEN now()
+                 ELSE back_at END,
+             paused_at = CASE
+                 WHEN $3 = 'paused' AND job_state IS DISTINCT FROM 'paused'
+                     AND status IS DISTINCT FROM 'unavailable' THEN now()
+                 ELSE paused_at END,
+             resumed_at = CASE
+                 WHEN $3 = 'printing' AND job_state = 'paused'
+                     AND status IS DISTINCT FROM 'unavailable' THEN now()
+                 ELSE resumed_at END,
              nozzle_temp = CASE WHEN $6 THEN $7 ELSE nozzle_temp END,
              bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END,
              chamber_temp = CASE WHEN $6 THEN $10 ELSE chamber_temp END,
@@ -328,6 +372,7 @@ pub(super) async fn record(
     .bind(&printer.address)
     .bind(&printer.token)
     .bind(&printer.serial)
+    .bind(answered)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

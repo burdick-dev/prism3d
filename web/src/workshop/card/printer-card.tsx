@@ -12,7 +12,7 @@ import type { Home, Jog } from "./jog";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
 import { CardNozzles } from "./readings";
-import { Temperatures } from "./temperatures";
+import { LastTemperatures, Temperatures } from "./temperatures";
 
 export type CardActions = {
   onEdit: () => void;
@@ -94,7 +94,9 @@ function CardBody({ printer, state, actions }: Part) {
           printer={printer}
           actions={{ onSetTemperature: actions?.onSetTemperature, onSetAirDuct: actions?.onSetAirDuct }}
         />
-      ) : null}
+      ) : (
+        <LastTemperatures printer={printer} />
+      )}
       {online ? <CardNozzles details={details} /> : null}
       {online ? (
         <CardFans

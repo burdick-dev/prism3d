@@ -6,7 +6,8 @@ import { type Home, type Jog, JogControl } from "./jog";
 
 /**
  * The buttons a card shows for its printer's current state, with the light's switch at the end. Stop asks first, through `onStop`.
- * Move shows while the printer is idle, on a printer Prism3D can jog.
+ * Move shows while the printer is idle, on a printer Prism3D can jog. An offline printer's job
+ * controls stay, disabled until it is back (Figma, Event workflows).
  */
 export function CardControls({
   printer,
@@ -25,23 +26,24 @@ export function CardControls({
 }) {
   const can = availableControls(printer);
   const motion = (printer.details ?? noDetails).motion;
+  const off = busy || !can.online;
   const move = can.online && idle(printer) && motion && onJog && onHome ? { motion, onJog, onHome } : null;
   if (!can.pause && !can.resume && !can.stop && !can.light && !move) return null;
   return (
     <div className="actions card-controls">
       {move ? <JogControl motion={move.motion} onJog={move.onJog} onHome={move.onHome} /> : null}
       {can.pause ? (
-        <Button type="button" disabled={busy} onClick={() => onControl("pause")}>
+        <Button type="button" disabled={off} onClick={() => onControl("pause")}>
           Pause
         </Button>
       ) : null}
       {can.resume ? (
-        <Button type="button" disabled={busy} onClick={() => onControl("resume")}>
+        <Button type="button" disabled={off} onClick={() => onControl("resume")}>
           Resume
         </Button>
       ) : null}
       {can.stop ? (
-        <Button type="button" variant="secondary" className="stop" disabled={busy} onClick={onStop}>
+        <Button type="button" variant="secondary" className="stop" disabled={off} onClick={onStop}>
           Stop
         </Button>
       ) : null}

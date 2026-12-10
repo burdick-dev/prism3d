@@ -14,10 +14,8 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::routing::post;
 use serde::Deserialize;
-use serde::Serialize;
 use uuid::Uuid;
 
-use super::Catalog;
 use super::Model;
 use super::ProbeError;
 use super::camera;
@@ -28,11 +26,8 @@ use super::models;
 use super::plate;
 use super::plate_image;
 use super::protocol::Target;
-use super::status::Details;
-use super::status::Slot;
-use super::status::Toolhead;
 use super::store;
-use super::temperatures;
+use super::view::PrinterView;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -291,107 +286,4 @@ fn refused(error: ProbeError) -> ApiError {
         ProbeError::DeveloperModeOff => "developer_mode",
         ProbeError::Silent => "silent",
     })
-}
-
-#[derive(Serialize)]
-struct PrinterView {
-    id: Uuid,
-    name: String,
-    address: String,
-    status: Option<String>,
-    job_state: Option<String>,
-    job_name: Option<String>,
-    job_progress: Option<f64>,
-    nozzle_temp: Option<f64>,
-    bed_temp: Option<f64>,
-    model: &'static Model,
-    toolheads: Vec<Toolhead>,
-    chamber_temp: Option<f64>,
-    print_duration: Option<f64>,
-    remaining_seconds: Option<f64>,
-    slots: Option<Vec<Slot>>,
-    light_on: Option<bool>,
-    has_token: bool,
-    /// A Bambu printer's serial number. It is printed on the printer, so it is not a secret.
-    serial: Option<String>,
-    details: Details,
-    /// The heaters a person can set: toolhead labels, `bed`, and `chamber`.
-    settable: Vec<String>,
-    camera: Option<camera::View>,
-    /// When Prism3D saw the last job end, in Unix seconds, or `None` when it did not see it end.
-    job_ended_at: Option<f64>,
-    /// Whether a person has said the plate is clear since the last job ended.
-    plate_cleared: bool,
-    /// The key of the listed job's plate image, which `/plate-image` serves, when there is one.
-    plate_image: Option<String>,
-    /// The key of the listed job's finish photo, which `/finish-photo` serves, when there is one.
-    finish_photo: Option<String>,
-}
-
-/// What the card shows of a printer's details. The door bit means something only on models
-/// with a door sensor.
-fn shown(model: &Model, details: Details) -> Details {
-    Details {
-        door_open: details.door_open.filter(|_| model.door_sensor),
-        ..details
-    }
-}
-
-impl PrinterView {
-    /// The printer as the card shows it, with its slots described from the filament catalogue.
-    fn new(printer: store::Printer, filaments: &Catalog) -> Self {
-        let model = models::resolve(printer.model.as_deref());
-        let mut toolheads = printer.toolheads.map(|json| json.0).unwrap_or_default();
-        toolheads
-            .iter_mut()
-            .filter_map(|toolhead| toolhead.nozzle.as_mut())
-            .for_each(|nozzle| filaments.name_nozzle(nozzle));
-        let mut details = shown(
-            model,
-            printer.details.map(|json| json.0).unwrap_or_default(),
-        );
-        details
-            .nozzles
-            .iter_mut()
-            .for_each(|nozzle| filaments.name_nozzle(&mut nozzle.info));
-        let settable = temperatures::settable(model, &toolheads, printer.bed_temp.is_some());
-        let slots = printer.slots.map(|json| {
-            let mut slots = json.0;
-            slots.iter_mut().for_each(|slot| filaments.describe(slot));
-            slots
-        });
-        let camera = camera::shown_for(
-            printer.camera_url.as_deref(),
-            printer.model.as_deref(),
-            &printer.address,
-            printer.has_token,
-        );
-        Self {
-            id: printer.id,
-            name: printer.name,
-            address: printer.address,
-            status: printer.status,
-            job_state: printer.job_state,
-            job_name: printer.job_name,
-            job_progress: printer.job_progress,
-            nozzle_temp: printer.nozzle_temp,
-            bed_temp: printer.bed_temp,
-            model,
-            toolheads,
-            chamber_temp: printer.chamber_temp,
-            print_duration: printer.print_duration,
-            remaining_seconds: printer.remaining_seconds,
-            slots,
-            light_on: printer.light_on,
-            has_token: printer.has_token,
-            serial: printer.serial,
-            details,
-            settable,
-            camera,
-            job_ended_at: printer.job_ended_at,
-            plate_cleared: printer.plate_cleared,
-            plate_image: None,
-            finish_photo: None,
-        }
-    }
 }

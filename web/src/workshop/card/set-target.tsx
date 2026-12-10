@@ -42,6 +42,8 @@ export function SetTarget({
   const open = folded || opened;
   /** What was typed or picked; until then, where `choices` starts now. */
   const [draft, setEntered] = useState<string | null>(null);
+  // A heater found faulty while its setter is open drops what was picked, so it can't come back.
+  if (draft !== null && choices.limit === 0) setEntered(null);
   const entered = shownValue(draft, choices);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);

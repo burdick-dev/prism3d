@@ -58,11 +58,6 @@
   font: var(--type-headline);
 }
 
-/* With no notice, the status region stays for screen readers but takes no room. */
-.job-notice:empty {
-  position: absolute;
-}
-
 /* Offline: when Prism3D last heard from the printer, where the progress would be. */
 .job-since {
   font: var(--type-body-strong);

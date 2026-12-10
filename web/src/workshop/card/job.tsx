@@ -45,6 +45,9 @@ export function CardJob({
       <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
       {preparing ? <Bar /> : progress != null ? <Bar progress={progress} /> : null}
       {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}
+      <p className="visually-hidden" role="status">
+        {passing(printer, state)}
+      </p>
     </section>
   );
 }
@@ -98,7 +101,7 @@ function JobLine({
   const lines = (
     <>
       <JobName name={name} state={state} />
-      {preparing ? null : <JobDetail printer={printer} state={state} />}
+      <JobDetail printer={printer} state={state} preparing={preparing} />
     </>
   );
   const image = printer.plate_image;
@@ -127,21 +130,12 @@ function JobName({ name, state }: { name?: string; state: Reach }) {
 }
 
 /**
- * The detail line. A connection or resume notice goes in a polite status region that stays in
- * place, so a screen reader announces it as it comes; the usual line, which changes with every
- * layer, is not announced.
+ * The detail line: a connection or resume notice, else the usual line, which a preparing printer
+ * does not have. The notice is announced from the job's status region, which stays in place.
  */
-function JobDetail({ printer, state }: { printer: Printer; state: Reach }) {
-  const notice = passing(printer, state);
-  const usual = notice ? null : lasting(printer, state);
-  return (
-    <>
-      <p className="job-detail job-notice" role="status">
-        {notice}
-      </p>
-      {usual ? <p className="job-detail">{usual}</p> : null}
-    </>
-  );
+function JobDetail({ printer, state, preparing }: { printer: Printer; state: Reach; preparing: boolean }) {
+  const detail = passing(printer, state) ?? (preparing ? null : lasting(printer, state));
+  return detail ? <p className="job-detail">{detail}</p> : null;
 }
 
 /**

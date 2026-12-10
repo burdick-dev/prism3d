@@ -41,7 +41,8 @@ describe("a printer card as its printer comes and goes", () => {
     expect(screen.getByText(`since ${at}`)).toBeTruthy();
     expect(screen.getByText("Was printing · 42%")).toBeTruthy();
     expect(screen.getByText("bracket.gcode")).toBeTruthy();
-    expect(screen.getByText(`Trying to reconnect · last seen ${at}`)).toBeTruthy();
+    expect(screen.getAllByText(`Trying to reconnect · last seen ${at}`)).toHaveLength(2);
+    expect(screen.getByRole("status").textContent).toBe(`Trying to reconnect · last seen ${at}`);
     expect(screen.queryByText(/left$/)).toBeNull();
     expect(screen.queryByRole("progressbar")).toBeNull();
     // Each reading is a dash, with its last value and time under it; nothing opens.
@@ -56,7 +57,7 @@ describe("a printer card as its printer comes and goes", () => {
 
   test("an offline printer that was idle says only that it is trying to reconnect", () => {
     render(<PrinterCard printer={printer({ status: "unavailable", job_state: "standby" })} />);
-    expect(screen.getByText("Trying to reconnect")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Trying to reconnect");
     expect(screen.queryByText(/^Was /)).toBeNull();
     expect(screen.queryByText("Ready to print")).toBeNull();
   });
@@ -93,5 +94,19 @@ describe("a printer card as its printer comes and goes", () => {
     );
     expect(screen.getByRole("status").textContent).toBe("");
     expect(screen.getByText(/layer 112/)).toBeTruthy();
+  });
+
+  test("the status region stays in place as the printer starts preparing and its plate image arrives", () => {
+    const job = { job_state: "printing", job_name: "bracket.gcode", job_progress: 0 };
+    const { rerender } = render(<PrinterCard printer={printer(job)} />);
+    const region = screen.getByRole("status");
+    const preparing = { ...noDetails, preparing: "Auto bed levelling" };
+    rerender(<PrinterCard printer={printer({ ...job, details: preparing, offline_for: 240 })} />);
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region.textContent).toBe("Back online · offline for 4 m");
+    // While preparing, the notice still shows under the job.
+    expect(screen.getAllByText("Back online · offline for 4 m")).toHaveLength(2);
+    rerender(<PrinterCard printer={printer({ ...job, details: preparing, offline_for: 240, plate_image: "k" })} />);
+    expect(screen.getByRole("status")).toBe(region);
   });
 });

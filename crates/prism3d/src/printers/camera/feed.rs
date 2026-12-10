@@ -52,8 +52,13 @@ impl Viewer {
         Some(piece)
     }
 
-    /// The camera's newest picture, once it has sent a frame a viewer can start from.
+    /// The camera's newest picture: the one it already holds, or else the first it sends. A
+    /// camera with key frames far apart can hold one that a new viewer could not start from.
+    /// A camera that failed is forgotten, so a viewer of one starts a new feed with none.
     async fn still(&mut self) -> Result<Still, Failure> {
+        if let Some(still) = self.watch.feed.still() {
+            return Ok(still);
+        }
         loop {
             match self.next().await {
                 Some(Piece::Frame { .. }) => {}
@@ -333,6 +338,16 @@ mod tests {
         };
         feed.send(frame, Keep::After(0));
         assert_eq!(cameras.failure(&url), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_snapshot_gives_the_picture_a_camera_holds_without_waiting_for_its_next_frame() {
+        let url = Url::parse("rtsp://camera/stream").unwrap();
+        let (cameras, feed) = open_camera(Duration::from_secs(10), &url);
+        let jpeg = Bytes::from_static(b"\xff\xd8 held");
+        // Held, though no frame a new viewer could start from has been sent.
+        feed.keep_still(Still::Jpeg(jpeg.clone()));
+        assert_eq!(cameras.snapshot(&url).await, Ok(jpeg));
     }
 
     #[tokio::test(start_paused = true)]

@@ -26,6 +26,8 @@ struct Print {
     job_id: Option<&'static str>,
     /// The history has not listed this print yet: its newest entry is still this earlier one.
     lag: Option<&'static str>,
+    /// Klipper's message, which it sets when a print ends on an error.
+    message: &'static str,
 }
 
 type Printer = Arc<Mutex<Print>>;
@@ -40,7 +42,7 @@ fn set(
         state,
         file,
         job_id,
-        lag: None,
+        ..Print::default()
     };
 }
 
@@ -53,6 +55,10 @@ async fn fake_moonraker(printer: Printer) -> String {
             }),
         )
         .route(
+            "/printer/objects/list",
+            get(|| async { axum::Json(json!({"result": {"objects": ["print_stats"]}})) }),
+        )
+        .route(
             "/printer/objects/query",
             get(|State(printer): State<Printer>| async move {
                 let print = printer.lock().unwrap().clone();
@@ -60,7 +66,7 @@ async fn fake_moonraker(printer: Printer) -> String {
                     return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
                 };
                 axum::Json(json!({"result": {"status": {
-                    "print_stats": {"state": state, "filename": print.file, "print_duration": 60.0},
+                    "print_stats": {"state": state, "filename": print.file, "print_duration": 60.0, "message": print.message},
                     "virtual_sdcard": {"progress": 0.5}
                 }}}))
                 .into_response()
@@ -256,10 +262,63 @@ async fn a_stopped_print_and_a_failed_one_end_differently() {
         id,
         &[
             ("bracket.gcode", Some("1"), true, &["started", "stopped"]),
-            ("lid.gcode", Some("2"), true, &["started", "failed"]),
+            (
+                "lid.gcode",
+                Some("2"),
+                true,
+                &["started", "error", "failed"],
+            ),
         ],
     )
     .await;
+}
+
+#[tokio::test]
+async fn a_print_klipper_ends_on_an_error_records_it_in_klippers_words_and_shows_it_as_stop() {
+    let db = common::database().await;
+    let print = Print {
+        state: PRINTING,
+        file: "lid.gcode",
+        job_id: Some("3"),
+        ..Print::default()
+    };
+    let Bench { printer, id, app } = bench(&db, print).await;
+    until_jobs(&db, id, &[("lid.gcode", Some("3"), false, &["started"])]).await;
+    *printer.lock().unwrap() = Print {
+        state: Some("error"),
+        file: "lid.gcode",
+        job_id: Some("3"),
+        message: "Heater extruder not heating at expected rate",
+        ..Print::default()
+    };
+    until_jobs(
+        &db,
+        id,
+        &[(
+            "lid.gcode",
+            Some("3"),
+            true,
+            &["started", "error", "failed"],
+        )],
+    )
+    .await;
+    let recorded: (String, String, Option<String>, Option<String>) =
+        sqlx::query_as("select message, level, code, said from job_events where kind = 'error'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        recorded,
+        (
+            "printer.failed".to_string(),
+            "stop".to_string(),
+            None,
+            Some("Heater extruder not heating at expected rate".to_string())
+        )
+    );
+    let shown = until_list(&app, |printers| printers[0]["errors"][0].is_object()).await;
+    assert_eq!(shown[0]["errors"][0]["level"], "stop");
+    assert_eq!(shown[0]["errors"][0]["title"], "Print failed");
 }
 
 #[tokio::test]
@@ -353,7 +412,7 @@ async fn removing_a_printer_keeps_its_jobs_with_its_name() {
 }
 
 /// Waits until the printer list passes `check`.
-async fn until_list(app: &App, check: impl Fn(&Value) -> bool) {
+async fn until_list(app: &App, check: impl Fn(&Value) -> bool) -> Value {
     for _ in 0..200 {
         let printers: Value = common::client()
             .get(format!("{}/api/printers", app.url))
@@ -364,7 +423,7 @@ async fn until_list(app: &App, check: impl Fn(&Value) -> bool) {
             .await
             .unwrap();
         if check(&printers) {
-            return;
+            return printers;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -402,6 +461,7 @@ async fn a_reprint_of_the_same_file_is_a_new_job_even_before_the_history_lists_i
         file: "bracket.gcode",
         job_id: Some("2"),
         lag: Some("1"),
+        ..Print::default()
     };
     until_jobs(
         &db,

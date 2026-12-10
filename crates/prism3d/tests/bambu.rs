@@ -386,6 +386,62 @@ async fn pause_resume_stop_and_the_light_are_sent_and_followed() {
     assert_eq!(printer.sent(), ["pause", "light on", "resume", "stop"]);
 }
 
+/// The events the printer's one job has recorded, in order, as `kind` or `kind message level`.
+async fn job_events(db: &common::Database, printer: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "select concat_ws(' ', kind, message, level) from job_events
+         join jobs on jobs.id = job_events.job_id
+         where jobs.printer_id = $1::uuid order by occurred_at, job_events.created_at",
+    )
+    .bind(printer)
+    .fetch_all(&db.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() {
+    let printer = Printer::printing(true);
+    printer.report.lock().unwrap()["print"]["hms"] =
+        json!([{"attr": 0x0300_A100, "code": 0x0001_0001}]);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+
+    let shown = listed_when(&app, |printer| printer["errors"][0].is_object()).await;
+    let error = &shown["errors"][0];
+    assert_eq!(error["message"], "temperature.chamber_hot");
+    assert_eq!(
+        (&error["category"], &error["level"]),
+        (&json!("temperature"), &json!("act"))
+    );
+    assert_eq!(error["title"], "Chamber is too hot");
+    assert_eq!(error["code"], "HMS 0300-A100-0001-0001");
+    assert_eq!(
+        error["link"],
+        "https://e.bambulab.com/index.php?e=0300A10000010001&s=device_hms&lang=en"
+    );
+    assert!(shown["details"].get("errors").is_none());
+
+    assert_eq!(control(&app, id, "pause").await.status(), 204);
+    for _ in 0..60 {
+        if job_events(&db, id).await.last().map(String::as_str) == Some("paused") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        job_events(&db, id).await,
+        ["started", "error temperature.chamber_hot act", "paused"]
+    );
+}
+
 #[tokio::test]
 async fn a_saved_x1cs_spool_is_described_from_the_filament_catalogue() {
     let catalogue = r##"{"version": "test", "attribution": "", "filaments": [{"brand": "Bambu Lab",

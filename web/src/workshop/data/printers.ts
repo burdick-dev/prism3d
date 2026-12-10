@@ -1,4 +1,5 @@
 import type { Details, NozzleInfo } from "./details";
+import { type PrinterError, panelError } from "./errors";
 
 export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
 
@@ -81,6 +82,8 @@ export type Printer = {
   /** A Bambu printer's serial number. */
   serial?: string | null;
   details?: Details;
+  /** The errors the printer reports, in Prism3D's words, most serious first. */
+  errors?: PrinterError[];
   /** The heaters a person can set: toolhead labels, `bed`, and `chamber`. */
   settable?: string[];
   camera?: Camera | null;
@@ -115,15 +118,13 @@ export function reach(printer: Printer): Reach {
   return "idle";
 }
 
-/**
- * Printing, idle, and offline, with paused printers, and ended jobs whose plate is not yet
- * cleared, as needing attention.
- */
+/** Printing, idle, and offline; a pause, an ended job on the plate, or a Stop or Act error needs attention. */
 export function fleetCounts(printers: Printer[]) {
   const counts = { printing: 0, attention: 0, idle: 0, offline: 0 };
   for (const printer of printers) {
     const state = reach(printer);
-    if (state === "printing" || state === "idle" || state === "offline") counts[state] += 1;
+    if (state === "printing" && panelError(printer, state)) counts.attention += 1;
+    else if (state === "printing" || state === "idle" || state === "offline") counts[state] += 1;
     else counts.attention += 1;
   }
   return counts;

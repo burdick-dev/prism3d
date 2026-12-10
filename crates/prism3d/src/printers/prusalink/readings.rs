@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use crate::printers::errors::Raised;
 use crate::printers::status::Details;
 use crate::printers::status::NozzleInfo;
 use crate::printers::status::PrinterStatus;
@@ -57,8 +58,21 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             }],
             slots: None,
             light: None,
-            details: Details::default(),
+            details: Details {
+                errors: errors(printer.get("state").and_then(Value::as_str)),
+                ..Details::default()
+            },
         }),
+    }
+}
+
+/// PrusaLink says that the printer is waiting for a person or has stopped on an error, but not
+/// why, so these are the general messages, without a code.
+fn errors(state: Option<&str>) -> Vec<Raised> {
+    match state {
+        Some("ATTENTION") => vec![Raised::new("printer.needs_person")],
+        Some("ERROR") => vec![Raised::new("printer.failed")],
+        _ => Vec::new(),
     }
 }
 
@@ -104,6 +118,21 @@ mod tests {
         assert_eq!(readings.toolheads.len(), 1);
         assert_eq!(readings.light, None);
         assert_eq!(readings.slots, None);
+    }
+
+    #[test]
+    fn a_printer_waiting_for_a_person_or_stopped_on_an_error_raises_a_general_message() {
+        let raised = |state: &str| {
+            let status = serde_json::json!({"printer": {"state": state}});
+            let errors = parse_status(&status, None).readings.unwrap().details.errors;
+            errors
+                .into_iter()
+                .map(|error| error.message)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(raised("ATTENTION"), ["printer.needs_person"]);
+        assert_eq!(raised("ERROR"), ["printer.failed"]);
+        assert!(raised("PRINTING").is_empty());
     }
 
     #[test]

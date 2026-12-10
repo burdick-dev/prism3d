@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use bytes::Bytes;
 use tokio::task::AbortHandle;
 use url::Url;
 
@@ -25,6 +26,7 @@ use super::pieces::Piece;
 use super::queue::Read;
 use super::queue::Reader;
 use super::rtsp;
+use super::still::Still;
 
 /// One person watching a camera.
 pub struct Viewer {
@@ -33,7 +35,7 @@ pub struct Viewer {
     /// Skipping frames until a key frame, after joining mid-way or falling behind.
     waiting: bool,
     done: bool,
-    _watch: Watch,
+    watch: Watch,
 }
 
 impl Viewer {
@@ -48,6 +50,26 @@ impl Viewer {
         };
         self.done = matches!(piece, Piece::Failed(_));
         Some(piece)
+    }
+
+    /// The camera's newest picture: the one it already holds, or else the first it sends. A
+    /// camera with key frames far apart can hold one that a new viewer could not start from.
+    /// A camera that failed is forgotten, so a viewer of one starts a new feed with none.
+    async fn still(&mut self) -> Result<Still, Failure> {
+        if let Some(still) = self.watch.feed.still() {
+            return Ok(still);
+        }
+        loop {
+            match self.next().await {
+                Some(Piece::Frame { .. }) => {}
+                Some(Piece::Failed(failure)) => return Err(failure),
+                None => return Err(Failure::Unreachable),
+                Some(Piece::Codec(_) | Piece::Init(_)) => continue,
+            }
+            if let Some(still) = self.watch.feed.still() {
+                return Ok(still);
+            }
+        }
     }
 
     async fn receive(&mut self) -> Piece {
@@ -140,12 +162,26 @@ impl Cameras {
             receiver,
             waiting,
             done: false,
-            _watch: Watch {
+            watch: Watch {
                 cameras: self.clone(),
                 key,
                 feed,
             },
         }
+    }
+
+    /// The camera's newest picture as a JPEG, opening the camera for a moment if nobody is
+    /// watching it. An H.264 camera's newest key frame is decoded.
+    pub async fn snapshot(&self, url: &Url) -> Result<Bytes, Failure> {
+        let mut viewer = self.watch(url);
+        let still = tokio::time::timeout(WAIT, viewer.still())
+            .await
+            .map_err(|_| Failure::Unreachable)??;
+        tokio::task::spawn_blocking(move || still.jpeg())
+            .await
+            .ok()
+            .flatten()
+            .ok_or(Failure::Unsupported)
     }
 
     /// Why the camera at `url` last failed, unless it is showing frames now. Opening it again
@@ -302,6 +338,16 @@ mod tests {
         };
         feed.send(frame, Keep::After(0));
         assert_eq!(cameras.failure(&url), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_snapshot_gives_the_picture_a_camera_holds_without_waiting_for_its_next_frame() {
+        let url = Url::parse("rtsp://camera/stream").unwrap();
+        let (cameras, feed) = open_camera(Duration::from_secs(10), &url);
+        let jpeg = Bytes::from_static(b"\xff\xd8 held");
+        // Held, though no frame a new viewer could start from has been sent.
+        feed.keep_still(Still::Jpeg(jpeg.clone()));
+        assert_eq!(cameras.snapshot(&url).await, Ok(jpeg));
     }
 
     #[tokio::test(start_paused = true)]

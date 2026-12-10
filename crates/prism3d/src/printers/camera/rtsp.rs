@@ -3,6 +3,7 @@
 
 use std::future::Future;
 
+use bytes::Bytes;
 use futures::StreamExt;
 use retina::client::Credentials;
 use retina::client::Demuxed;
@@ -26,6 +27,8 @@ use super::pieces::Keep;
 use super::pieces::Piece;
 use super::relay;
 use super::relay::Relay;
+use super::still;
+use super::still::Still;
 
 /// The most frames kept after a key frame for viewers yet to come. A camera that sends key frames
 /// further apart than this makes a new viewer wait for the next one.
@@ -68,12 +71,12 @@ struct Pending {
 }
 
 /// Sends the codec and the init segment for the stream's current parameters, which a viewer needs
-/// before any frame.
+/// before any frame, and gives the parameters a snapshot decodes a key frame with.
 fn announce(
     parameters: Option<ParametersRef<'_>>,
     timescale: u32,
     feed: &Feed,
-) -> Result<(), Problem> {
+) -> Result<Option<(Bytes, usize)>, Problem> {
     let Some(ParametersRef::Video(video)) = parameters else {
         return Err(Problem::new(Failure::Unsupported, "no video parameters"));
     };
@@ -88,7 +91,7 @@ fn announce(
     feed.send(Piece::Codec(codec.to_string().into()), Keep::After(0));
     let init = fmp4::init(&entry, width, height, timescale);
     feed.send(Piece::Init(init.into()), Keep::After(1));
-    Ok(())
+    Ok(still::parameters(video.extra_data()))
 }
 
 /// The camera's first H.264 video, playing.
@@ -167,6 +170,7 @@ async fn stream(url: &Url, feed: &Feed) -> Result<(), Problem> {
     let mut pending: Option<Pending> = None;
     let mut sequence = 0u32;
     let mut kept = 0usize;
+    let mut decoding = None;
     loop {
         let item = waited("the next frame", async {
             frames.next().await.ok_or("the stream ended")
@@ -213,8 +217,15 @@ async fn stream(url: &Url, feed: &Feed) -> Result<(), Problem> {
                 announced = false;
                 continue;
             }
-            announce(frames.streams()[index].parameters(), timescale, feed)?;
+            decoding = announce(frames.streams()[index].parameters(), timescale, feed)?;
             announced = true;
+        }
+        if key && let Some((parameters, length)) = &decoding {
+            feed.keep_still(Still::H264 {
+                parameters: parameters.clone(),
+                length: *length,
+                frame: Bytes::copy_from_slice(frame.data()),
+            });
         }
         pending = Some(Pending {
             timestamp: timestamp.timestamp(),

@@ -15,6 +15,7 @@ use super::pieces::Feed;
 use super::pieces::Keep;
 use super::pieces::Piece;
 use super::shown;
+use super::still::Still;
 
 /// The largest frame Prism3D waits for; past this, what is buffered is dropped.
 const LARGEST_FRAME: usize = 8 * 1024 * 1024;
@@ -129,6 +130,7 @@ async fn stream(http: &reqwest::Client, url: &Url, feed: &Feed) -> Result<(), Pr
         buffer.extend_from_slice(&chunk);
         while let Some(frame) = take_frame(&mut buffer) {
             deadline = tokio::time::Instant::now() + WAIT;
+            feed.keep_still(Still::Jpeg(frame.clone()));
             feed.send(
                 Piece::Frame {
                     bytes: frame,

@@ -928,3 +928,83 @@ async fn an_a1_camera_that_refuses_the_access_code_could_not_be_reached() {
         (502, json!({"error": "unreachable"}))
     );
 }
+
+async fn snapshot(app: &App, id: Uuid) -> reqwest::Response {
+    reqwest::get(format!("{}/api/printers/{id}/camera/snapshot", app.url))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_rtsp_cameras_snapshot_is_its_newest_key_frame_as_a_jpeg_of_its_size() {
+    let db = common::database().await;
+    let (address, camera) = rtsp_camera().await;
+    let (app, id) = workshop(&db, &format!("rtsp://{SIGN_IN}@{address}/stream")).await;
+    let response = snapshot(&app, id).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["content-type"], "image/jpeg");
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let jpeg = response.bytes().await.unwrap();
+    assert!(jpeg.starts_with(b"\xff\xd8\xff"));
+    let at = jpeg
+        .windows(2)
+        .position(|pair| pair == b"\xff\xc0")
+        .unwrap();
+    assert_eq!(&jpeg[at + 5..at + 9], &[0, 48, 0, 64], "48 high, 64 wide");
+    // The camera was opened for the snapshot only, and closes again after its linger.
+    until(|| camera.open.load(Ordering::SeqCst) == 0).await;
+}
+
+#[tokio::test]
+async fn an_mjpeg_cameras_snapshot_is_a_frame_as_it_sent_it() {
+    let db = common::database().await;
+    let camera = mjpeg_camera().await;
+    let (app, id) = workshop(&db, &format!("http://{SIGN_IN}@{camera}/stream")).await;
+    let response = snapshot(&app, id).await;
+    assert_eq!(response.status(), 200);
+    let jpeg = response.bytes().await.unwrap();
+    assert!(
+        [
+            &b"\xff\xd8frame 0\xff\xd9"[..],
+            &b"\xff\xd8frame 1\xff\xd9"[..]
+        ]
+        .contains(&&jpeg[..]),
+        "{jpeg:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_camera_that_cannot_give_a_snapshot_says_why() {
+    let db = common::database().await;
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = unused.local_addr().unwrap();
+    drop(unused);
+    let (app, id) = workshop(&db, &format!("rtsp://{address}/stream")).await;
+    let response = snapshot(&app, id).await;
+    assert_eq!(response.status(), 502);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"error": "unreachable"})
+    );
+}
+
+#[tokio::test]
+async fn an_a1s_snapshot_is_its_cameras_jpeg_frame_and_a_p1_without_liveview_says_so() {
+    let db = common::database().await;
+    let camera = chamber_camera(ACCESS_CODE).await;
+    let port = camera.rsplit_once(':').unwrap().1.parse().unwrap();
+    let (app, id) = bambu_printer(&db, "bambu-a1", port).await;
+    let jpeg = snapshot(&app, id).await.bytes().await.unwrap();
+    assert!(jpeg.starts_with(b"\xff\xd8") && jpeg.windows(7).any(|w| w == b"chamber"));
+
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = unused.local_addr().unwrap().port();
+    drop(unused);
+    let (app, id) = bambu_printer(&db, "bambu-p1s", port).await;
+    let response = snapshot(&app, id).await;
+    assert_eq!(response.status(), 502);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"error": "liveview"})
+    );
+}

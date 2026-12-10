@@ -230,23 +230,23 @@ async fn edit(
         // Removed while the printer was being tested.
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
-    // A session raises an open door only for a model with a door sensor, so it starts again
-    // when that changes.
-    if reconnect || model.door_sensor != existing.door_sensor {
+    let connection = store::Connection {
+        id,
+        protocol: existing.protocol,
+        address,
+        username,
+        token,
+        serial,
+        door_sensor: model.door_sensor,
+    };
+    let (http, pool) = (state.http.clone(), state.pool.clone());
+    if reconnect {
+        // Perhaps another machine: nothing read from the old one carries over.
         state.sessions.stop(id);
-        state.sessions.watch(
-            state.http.clone(),
-            state.pool.clone(),
-            store::Connection {
-                id,
-                protocol: existing.protocol,
-                address,
-                username,
-                token,
-                serial,
-                door_sensor: model.door_sensor,
-            },
-        );
+        state.sessions.watch(http, pool, connection);
+    } else if model.door_sensor != existing.door_sensor {
+        // A session raises an open door only for a model with a door sensor.
+        state.sessions.restart(http, pool, connection);
     }
     Ok(StatusCode::NO_CONTENT)
 }

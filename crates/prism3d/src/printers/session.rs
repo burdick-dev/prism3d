@@ -24,7 +24,6 @@ use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::Live;
 use super::status::PrinterStatus;
-use super::status::Readings;
 use super::store;
 
 #[derive(Clone)]
@@ -87,14 +86,26 @@ impl Sessions {
         }
     }
 
-    /// Ends the session for one printer. A later `watch` starts a new one.
+    /// Ends the session for one printer, and forgets what it read and photographed. A later
+    /// `watch` starts a new one.
     pub fn stop(&self, id: Uuid) {
-        if let Some(handle) = self.tasks.lock().expect("printer sessions").remove(&id) {
-            handle.task.abort();
-        }
+        self.end(id);
         self.history.forget(id);
         self.plate_images.forget(id);
         self.finish_photos.forget(id);
+    }
+
+    /// Starts one printer's session again as `printer`, at the same address, keeping what it has
+    /// read and photographed.
+    pub(crate) fn restart(&self, http: reqwest::Client, pool: PgPool, printer: store::Connection) {
+        self.end(printer.id);
+        self.watch(http, pool, printer);
+    }
+
+    fn end(&self, id: Uuid) {
+        if let Some(handle) = self.tasks.lock().expect("printer sessions").remove(&id) {
+            handle.task.abort();
+        }
     }
 
     /// What each printer's session has read recently.
@@ -313,17 +324,7 @@ impl Session {
             .status(&self.http, self.printer.target())
             .await
             .map(|status| errors::with_door(status, door_sensor))
-            .unwrap_or_else(|()| PrinterStatus {
-                state: "unavailable".to_string(),
-                errors: Vec::new(),
-                job_state: None,
-                job_name: None,
-                job_id: None,
-                job_progress: None,
-                print_duration: None,
-                remaining_seconds: None,
-                readings: Some(Readings::default()),
-            })
+            .unwrap_or_else(|()| PrinterStatus::unavailable())
     }
 
     /// Logs only the moment a printer stops or starts answering, not every failed poll.

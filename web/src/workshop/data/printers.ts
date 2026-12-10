@@ -1,5 +1,5 @@
 import type { Details, NozzleInfo } from "./details";
-import { type PrinterError, panelError } from "./errors";
+import { needsPerson, type PrinterError } from "./errors";
 
 export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
 
@@ -125,7 +125,7 @@ export function fleetCounts(printers: Printer[]) {
   const counts = { printing: 0, attention: 0, idle: 0, offline: 0 };
   for (const printer of printers) {
     const state = reach(printer);
-    if (state === "printing" && panelError(printer, state)) counts.attention += 1;
+    if (state === "printing" && needsPerson(printer)) counts.attention += 1;
     else if (state === "printing" || state === "idle" || state === "offline") counts[state] += 1;
     else counts.attention += 1;
   }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import type { PrinterError } from "../data/errors";
 import type { Camera, Printer } from "../data/printers";
 import { WorkshopScreen } from "../screen";
 import { printer, u1Model } from "./fixtures";
@@ -294,5 +295,23 @@ describe("full screen", () => {
       document.exitFullscreen = saved.exit;
       Reflect.deleteProperty(document, "fullscreenElement");
     }
+  });
+});
+
+describe("the floating viewer and a message about the camera", () => {
+  test("keeps a message about the camera under the view when it floats", async () => {
+    const monitoringOff: PrinterError = {
+      message: "monitor.unavailable",
+      category: "monitor",
+      level: "info",
+      place: "camera",
+      title: "Print monitoring is off",
+      detail: "A camera or sensor isn't working, so the printer can't watch this print.",
+    };
+    const { user } = workshop({ errors: [monitoringOff] });
+    await watch(user);
+    await user.click(screen.getByRole("button", { name: "Float the camera" }));
+    const floating = within(screen.getByRole("region", { name: "U1 camera" }));
+    expect(floating.getByRole("region", { name: "Print monitoring is off" })).toBeTruthy();
   });
 });

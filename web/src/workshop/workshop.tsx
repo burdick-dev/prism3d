@@ -5,6 +5,7 @@ import { feedLight } from "./card/feed-controls";
 import { FloatingCamera } from "./card/floating-camera";
 import { type CardActions, PrinterCard } from "./card/printer-card";
 import { useCameraViewsHere } from "./data/camera-views";
+import { aboutCamera } from "./data/errors";
 import { useMasonry } from "./data/masonry";
 import { fleetCounts, type Printer, reach, visiblePrinters } from "./data/printers";
 
@@ -78,6 +79,7 @@ function Floating({ printers, actionsFor }: { printers: Printer[]; actionsFor: (
       name={printer.name}
       camera={printer.camera}
       light={feedLight(printer, actionsFor(printer).onControl)}
+      message={printer.errors?.find(aboutCamera)}
       onDock={views.dock}
     />
   );

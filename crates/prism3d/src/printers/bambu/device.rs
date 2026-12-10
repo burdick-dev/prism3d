@@ -1,5 +1,5 @@
 //! The parts of a Bambu report beyond the job, the heaters, and the filament: the nozzle rack,
-//! fans and air duct (see `fans`), door, Wi-Fi, notices, and layers.
+//! fans and air duct (see `fans`), door, Wi-Fi, and layers.
 
 use serde_json::Value;
 
@@ -27,7 +27,7 @@ pub(super) fn bits(value: &Value) -> Option<u64> {
     u64::from_str_radix(value.as_str()?.trim().trim_start_matches("0x"), 16).ok()
 }
 
-/// The card's detail: layers, plate, fans, the nozzle rack, door, Wi-Fi, and notices.
+/// The card's detail: layers, plate, fans, the nozzle rack, door, and Wi-Fi.
 pub(super) fn details(print: &Value) -> Details {
     let count = |key: &str| {
         print
@@ -51,10 +51,6 @@ pub(super) fn details(print: &Value) -> Details {
         units: Vec::new(),
         door_open: door(print),
         wifi_dbm: print.get("wifi_signal").and_then(wifi),
-        notices: print
-            .get("hms")
-            .and_then(Value::as_array)
-            .map(|list| notices(list)),
     }
 }
 
@@ -95,23 +91,13 @@ fn wifi(value: &Value) -> Option<i32> {
     (dbm != -90 && dbm < 0).then_some(dbm)
 }
 
-/// Entries in `hms` whose level, the top 16 bits of `code`, is an error, warning, or notice.
-fn notices(list: &[Value]) -> u32 {
-    let raised = list
-        .iter()
-        .filter_map(|entry| entry.get("code").and_then(bits))
-        .filter(|code| (1..=3).contains(&(code >> 16)))
-        .count();
-    u32::try_from(raised).unwrap_or(u32::MAX)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
     #[test]
-    fn door_wifi_notices_layers_and_plate_are_read() {
+    fn door_wifi_layers_and_plate_are_read() {
         let print = json!({
             "stat": "46A58008", "home_flag": 0,
             "wifi_signal": "-56dBm",
@@ -122,7 +108,6 @@ mod tests {
         let read = details(&print);
         assert_eq!(read.door_open, Some(true));
         assert_eq!(read.wifi_dbm, Some(-56));
-        assert_eq!(read.notices, Some(1));
         assert_eq!(
             (read.layer, read.total_layers, read.plate),
             (Some(212), Some(212), Some(10))
@@ -132,7 +117,6 @@ mod tests {
         );
         assert_eq!(quiet.door_open, Some(false));
         assert_eq!(quiet.wifi_dbm, None);
-        assert_eq!(quiet.notices, Some(0));
         assert_eq!(quiet.total_layers, None);
         assert_eq!(plate("Benchy.gcode.3mf"), None);
     }

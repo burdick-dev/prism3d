@@ -13,6 +13,9 @@ use uuid::Uuid;
 
 use super::history::History;
 use super::jobs::Jobs;
+use super::plate_image::Fetched;
+use super::plate_image::Image;
+use super::plate_image::PlateImages;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::Live;
@@ -25,6 +28,7 @@ pub struct Sessions {
     tasks: Tasks,
     every: Duration,
     history: History,
+    plate_images: PlateImages,
 }
 
 impl Default for Sessions {
@@ -39,6 +43,7 @@ impl Sessions {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             every,
             history: History::new(unix_now()),
+            plate_images: PlateImages::default(),
         }
     }
 
@@ -48,11 +53,17 @@ impl Sessions {
             handle.task.abort();
         }
         self.history.forget(id);
+        self.plate_images.forget(id);
     }
 
     /// What each printer's session has read recently.
     pub(crate) fn history(&self) -> &History {
         &self.history
+    }
+
+    /// Each printer's current plate image.
+    pub(crate) fn plate_images(&self) -> &PlateImages {
+        &self.plate_images
     }
 
     /// Asks a printer's session to send a control, and waits for the printer's answer.
@@ -97,6 +108,8 @@ impl Sessions {
             every: self.every,
             tasks: self.tasks.clone(),
             history: self.history.clone(),
+            plate_images: self.plate_images.clone(),
+            fetched: Fetched::default(),
         };
         let task = tokio::spawn(session.run(inbox, Jobs::new(id)));
         tasks.insert(id, Handle { task, commands });
@@ -122,6 +135,9 @@ struct Command {
 
 type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, Handle>>>;
 
+/// The longest a plate image fetch may hold up the next poll.
+const PLATE_IMAGE_WAIT: Duration = Duration::from_secs(5);
+
 /// One printer's connection: poll, record, sleep, until the printer row is gone.
 struct Session {
     http: reqwest::Client,
@@ -132,6 +148,8 @@ struct Session {
     every: Duration,
     tasks: Tasks,
     history: History,
+    plate_images: PlateImages,
+    fetched: Fetched,
 }
 
 impl Session {
@@ -143,14 +161,23 @@ impl Session {
             let update = self.poll().await;
             reachable = self.note_reachability(reachable, &update);
             self.keep(&update);
-            match store::record(&self.pool, &self.printer, &update).await {
+            let pending = match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
                 Ok(false) => return self.forget(),
-                Ok(true) => self.track(&mut jobs, &update).await,
+                Ok(true) => {
+                    self.track(&mut jobs, &update).await;
+                    self.fetch_plate_image(&update, &mut inbox).await
+                }
                 Err(error) => {
                     tracing::warn!(printer = %self.id, %error, "printer status was not saved");
+                    None
                 }
+            };
+            // A control that arrived mid-fetch is obeyed at once, and polled for at once.
+            if let Some(command) = pending {
+                self.obey(command).await;
+                continue;
             }
             tokio::select! {
                 () = tokio::time::sleep(self.every) => {}
@@ -163,6 +190,32 @@ impl Session {
         if let Err(error) = jobs.observe(&self.pool, update).await {
             tracing::warn!(printer = %self.id, %error, "printer job was not recorded");
         }
+    }
+
+    /// Fetches the plate image for each job, and drops it once the printer has no job. A control
+    /// sent meanwhile wins: the fetch is dropped without counting as a try, the control is
+    /// returned to be obeyed, and the next poll asks again.
+    async fn fetch_plate_image(
+        &mut self,
+        update: &PrinterStatus,
+        inbox: &mut mpsc::Receiver<Command>,
+    ) -> Option<Command> {
+        let job = self.fetched.wanted(&self.plate_images, self.id, update)?;
+        let fetch = self
+            .live
+            .plate_image(&self.http, self.printer.target(), &job);
+        let image = tokio::select! {
+            image = tokio::time::timeout(PLATE_IMAGE_WAIT, fetch) => image.ok().flatten(),
+            Some(command) = inbox.recv() => {
+                self.fetched.interrupted();
+                return Some(command);
+            }
+        };
+        if let Some(image) = image {
+            self.fetched.done();
+            self.keep_plate_image(job, image);
+        }
+        None
     }
 
     async fn obey(&mut self, command: Command) {
@@ -218,6 +271,17 @@ impl Session {
         }
     }
 
+    /// Keeps the plate image while this is still the printer's session, as `keep` does readings.
+    fn keep_plate_image(&self, job: String, image: Image) {
+        let tasks = self.tasks.lock().expect("printer sessions");
+        let current = tasks
+            .get(&self.id)
+            .is_some_and(|handle| handle.task.id() == tokio::task::id());
+        if current {
+            self.plate_images.keep(self.id, job, image);
+        }
+    }
+
     /// Removes this session's entry, unless a newer session for the printer already replaced it.
     fn forget(&self) {
         let mut tasks = self.tasks.lock().expect("printer sessions");
@@ -227,6 +291,7 @@ impl Session {
         if current {
             tasks.remove(&self.id);
             self.history.forget(self.id);
+            self.plate_images.forget(self.id);
         }
     }
 }

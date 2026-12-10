@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import { printer } from "../../__tests__/fixtures";
 import { clockAt } from "../../data/card-text";
+import { noDetails } from "../../data/details";
 import { PrinterCard } from "../printer-card";
 
 function actions() {
@@ -64,7 +65,7 @@ describe("a printer card as its printer comes and goes", () => {
     const back = { job_state: "printing", job_name: "bracket.gcode", job_progress: 0.48 };
     render(<PrinterCard printer={printer({ ...back, offline_for: 240 })} />);
     expect(screen.getByText("Printing")).toBeTruthy();
-    expect(screen.getByText("Back online · offline for 4 m")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Back online · offline for 4 m");
   });
 
   test("a resumed job says when it resumed and how long it was paused", () => {
@@ -80,6 +81,17 @@ describe("a printer card as its printer comes and goes", () => {
         })}
       />,
     );
-    expect(screen.getByText(`Resumed ${clockAt(resumed)} · paused for 3 m`)).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(`Resumed ${clockAt(resumed)} · paused for 3 m`);
+  });
+
+  test("the usual plate and layer line is not announced; the status region waits, empty", () => {
+    const details = { ...noDetails, plate: 2, layer: 112, total_layers: 268 };
+    render(
+      <PrinterCard
+        printer={printer({ job_state: "printing", job_name: "bracket.gcode", job_progress: 0.42, details })}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(screen.getByText(/layer 112/)).toBeTruthy();
   });
 });

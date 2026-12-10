@@ -153,3 +153,23 @@ async fn a_job_that_ends_while_the_printer_is_quiet_has_no_end_time() {
         "Prism3D did not see when it ended"
     );
 }
+
+#[tokio::test]
+async fn a_pause_first_seen_after_an_outage_is_not_timed_from_an_earlier_pause() {
+    let printer: Printer = Arc::new(Mutex::new(Some(("printing", 60.0))));
+    let (_db, app) = bench(&printer).await;
+    until(&app, |printer| printer["job_state"] == "printing").await;
+    *printer.lock().unwrap() = Some(("paused", 60.0));
+    until(&app, |printer| printer["job_state"] == "paused").await;
+    *printer.lock().unwrap() = Some(("printing", 60.0));
+    until(&app, |printer| printer["resumed_at"].is_f64()).await;
+
+    // It pauses while Prism3D cannot reach it, and resumes after it answers again.
+    *printer.lock().unwrap() = None;
+    until(&app, |printer| printer["status"] == "unavailable").await;
+    *printer.lock().unwrap() = Some(("paused", 60.0));
+    until(&app, |printer| printer["job_state"] == "paused").await;
+    *printer.lock().unwrap() = Some(("printing", 60.0));
+    let resumed = until(&app, |printer| printer["job_state"] == "printing").await;
+    assert_eq!(resumed["paused_for"], Value::Null, "{resumed}");
+}

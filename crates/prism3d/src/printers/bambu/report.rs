@@ -92,6 +92,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
         job_name: text("subtask_name")
             .or_else(|| text("gcode_file"))
             .map(str::to_string),
+        job_id: job_id(print),
         job_progress: number("mc_percent").map(|percent| percent / 100.0),
         print_duration: None,
         remaining_seconds: number("mc_remaining_time").map(|minutes| minutes * 60.0),
@@ -109,6 +110,19 @@ pub fn parse(report: &Value) -> PrinterStatus {
             },
         }),
     }
+}
+
+/// The printer's id for this print: the subtask, else the task. A print sent over the LAN may
+/// report neither, as `"0"`, and is then told apart by name.
+fn job_id(print: &Value) -> Option<String> {
+    ["subtask_id", "task_id"]
+        .iter()
+        .filter_map(|key| match print.get(*key)? {
+            Value::String(id) => Some(id.clone()),
+            Value::Number(id) => Some(id.to_string()),
+            _ => None,
+        })
+        .find(|id| !id.is_empty() && id != "0")
 }
 
 fn light(print: &Value) -> Option<bool> {
@@ -162,6 +176,25 @@ mod tests {
         assert_eq!(slots[0].color.as_deref(), Some("#FF8800"));
         assert!(!slots[1].loaded);
         assert_eq!(slots[1].color, None);
+    }
+
+    #[test]
+    fn the_job_id_is_the_subtask_else_the_task_and_a_lan_print_has_none() {
+        let id = |print: Value| parse(&json!({ "print": print })).job_id;
+        assert_eq!(
+            id(json!({"subtask_id": "2201", "task_id": "1100"})).as_deref(),
+            Some("2201")
+        );
+        assert_eq!(
+            id(json!({"subtask_id": "0", "task_id": 1100})).as_deref(),
+            Some("1100")
+        );
+        assert_eq!(id(json!({"subtask_id": "0", "task_id": "0"})), None);
+        assert_eq!(
+            id(json!({"subtask_id": null, "task_id": "1100"})).as_deref(),
+            Some("1100")
+        );
+        assert_eq!(id(json!({})), None);
     }
 
     #[test]

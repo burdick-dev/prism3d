@@ -7,6 +7,7 @@ mod fans;
 mod filaments;
 mod history;
 mod http;
+mod jobs;
 mod models;
 mod moonraker;
 mod motion;

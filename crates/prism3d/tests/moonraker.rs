@@ -649,19 +649,24 @@ async fn an_edit_to_an_unknown_model_or_a_missing_printer_is_refused() {
 }
 
 #[tokio::test]
-async fn a_printer_with_job_history_is_kept_and_still_watched() {
+async fn a_printer_with_job_history_is_removed_and_its_jobs_are_kept() {
     let db = common::database().await;
     let Saved { app, id, .. } = saved_printer(&db).await;
-    sqlx::query("insert into jobs (id, printer_id) values ($1, $2)")
+    sqlx::query("insert into jobs (id, printer_id, printer_name) values ($1, $2, 'U1')")
         .bind(Uuid::new_v4())
         .bind(id)
         .execute(&db.pool)
         .await
         .unwrap();
-    let kept = remove(&app, id).await;
-    assert_eq!(kept.status(), 409);
-    assert_eq!(kept.text().await.unwrap(), "{\"error\":\"history\"}");
-    assert!(app.state.sessions.is_watching(id));
+    let removed = remove(&app, id).await;
+    assert_eq!(removed.status(), 204);
+    assert!(!app.state.sessions.is_watching(id));
+    let kept: (Option<Uuid>, bool) =
+        sqlx::query_as("select printer_id, ended_at is not null from jobs")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, (None, true));
 }
 
 #[tokio::test]

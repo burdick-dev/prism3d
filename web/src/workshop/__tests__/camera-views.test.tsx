@@ -125,22 +125,6 @@ describe("the floating viewer", () => {
     expect(screen.getByRole("region", { name: "U1 camera" }).className).toBe("card-camera");
   });
 
-  test("keeps a message about the camera under the view when it floats", async () => {
-    const monitoringOff: PrinterError = {
-      message: "monitor.unavailable",
-      category: "monitor",
-      level: "info",
-      place: "camera",
-      title: "Print monitoring is off",
-      detail: "A camera or sensor isn't working, so the printer can't watch this print.",
-    };
-    const { user } = workshop({ errors: [monitoringOff] });
-    await watch(user);
-    await user.click(screen.getByRole("button", { name: "Float the camera" }));
-    const floating = within(screen.getByRole("region", { name: "U1 camera" }));
-    expect(floating.getByRole("region", { name: "Print monitoring is off" })).toBeTruthy();
-  });
-
   test("holds one printer: floating another sends the first back to its card", async () => {
     const { user } = workshop({}, {});
     await watch(user, "U1");
@@ -311,5 +295,23 @@ describe("full screen", () => {
       document.exitFullscreen = saved.exit;
       Reflect.deleteProperty(document, "fullscreenElement");
     }
+  });
+});
+
+describe("the floating viewer and a message about the camera", () => {
+  test("keeps a message about the camera under the view when it floats", async () => {
+    const monitoringOff: PrinterError = {
+      message: "monitor.unavailable",
+      category: "monitor",
+      level: "info",
+      place: "camera",
+      title: "Print monitoring is off",
+      detail: "A camera or sensor isn't working, so the printer can't watch this print.",
+    };
+    const { user } = workshop({ errors: [monitoringOff] });
+    await watch(user);
+    await user.click(screen.getByRole("button", { name: "Float the camera" }));
+    const floating = within(screen.getByRole("region", { name: "U1 camera" }));
+    expect(floating.getByRole("region", { name: "Print monitoring is off" })).toBeTruthy();
   });
 });

@@ -88,13 +88,7 @@ function CardBody({ printer, state, actions }: Part) {
   const online = state !== "offline";
   return (
     <>
-      <CardJob
-        printer={printer}
-        state={state}
-        onPlateCleared={actions?.onPlateCleared}
-        onResume={actions ? () => actions.onControl("resume") : undefined}
-        busy={actions?.busy}
-      />
+      <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} />
       {online ? (
         <Temperatures
           printer={printer}

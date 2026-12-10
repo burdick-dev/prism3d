@@ -53,7 +53,7 @@ describe("a printer card with an error", () => {
     expect(screen.getByRole("status").textContent).toBe("Stop: Nozzle may be clogged");
   });
 
-  test("a paused job's Act error offers Resume, which resumes the job", async () => {
+  test("a paused job's Act error leaves Resume to the controls, which resume the job", async () => {
     const sent: Control[] = [];
     render(
       <PrinterCard printer={printer({ ...job, job_state: "paused", errors: [ranOut] })} actions={actions(sent)} />,
@@ -61,7 +61,10 @@ describe("a printer card with an error", () => {
     const panel = screen.getByRole("region", { name: "Filament ran out" });
     expect(within(panel).getByText("Act")).toBeTruthy();
     expect(within(panel).queryByRole("link")).toBeNull();
-    await userEvent.click(within(panel).getByRole("button", { name: "Resume" }));
+    expect(within(panel).queryByRole("button")).toBeNull();
+    const resume = screen.getAllByRole("button", { name: "Resume" });
+    expect(resume).toHaveLength(1);
+    await userEvent.click(resume[0] as HTMLElement);
     expect(sent).toEqual(["resume"]);
   });
 

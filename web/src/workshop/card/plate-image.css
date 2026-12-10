@@ -1,0 +1,51 @@
+/* The plate image beside the job's name (Figma, Event workflows): 56 px, on sunken, with a line. */
+.job-with-image {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.job-with-image > div {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.plate-image {
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+  padding: 0;
+  overflow: hidden;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  cursor: zoom-in;
+}
+
+.plate-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.plate-view {
+  width: min(24rem, calc(100% - 2rem));
+  padding: 1rem;
+}
+
+.plate-view img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.75rem;
+  background: var(--sunken);
+  border-radius: 0.5rem;
+}
+
+.plate-view button {
+  display: block;
+  margin-left: auto;
+}

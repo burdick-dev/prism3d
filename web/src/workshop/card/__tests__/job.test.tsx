@@ -92,3 +92,27 @@ describe("a job that ended", () => {
     expect(screen.queryByRole("button", { name: "Plate cleared" })).toBeNull();
   });
 });
+
+describe("the plate image", () => {
+  test("sits beside the job's name and opens larger, then closes", async () => {
+    const { job } = card({ id: "7", job_state: "printing", job_progress: 0.4, plate_image: "Bracket" });
+    const thumb = job.getByRole("button", { name: "Plate image for Bracket, larger" });
+    expect(thumb.querySelector("img")?.getAttribute("src")).toBe("/api/printers/7/plate-image?job=Bracket");
+    await userEvent.setup().click(thumb);
+    const view = screen.getByRole("dialog", { name: "Plate image for Bracket" });
+    expect(within(view).getByRole("img", { name: "Bracket on the plate, as the slicer drew it" })).toBeTruthy();
+    await userEvent.setup().click(within(view).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Plate image for Bracket" })).toBeNull();
+  });
+
+  test("is not shown when the printer has none", () => {
+    const { job } = card({ job_state: "printing", job_progress: 0.4, plate_image: null });
+    expect(job.getByText("Bracket")).toBeTruthy();
+    expect(job.queryByRole("button", { name: /Plate image/ })).toBeNull();
+  });
+
+  test("is not shown once the plate is cleared and the printer is idle", () => {
+    const { job } = card({ job_state: "complete", plate_cleared: true, plate_image: "Bracket" });
+    expect(job.queryByRole("button", { name: /Plate image/ })).toBeNull();
+  });
+});

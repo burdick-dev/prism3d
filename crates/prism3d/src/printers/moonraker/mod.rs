@@ -5,8 +5,10 @@ mod control;
 mod details;
 mod job_id;
 mod readings;
+mod thumbnail;
 
 pub use control::control;
+pub use thumbnail::thumbnail;
 
 use serde::Deserialize;
 

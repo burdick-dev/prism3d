@@ -1,5 +1,6 @@
 //! The protocols Prism3D can speak to a printer. A new protocol is a new variant and module.
 
+use super::plate_image::Image;
 use serde::Serialize;
 
 use super::bambu;
@@ -202,6 +203,23 @@ impl Live {
             Live::Moonraker(live) => live.status(http, target.address, target.secret).await,
             Live::PrusaLink(live) => live.status(http, target).await,
             Live::Bambu(live) => live.status(target).await,
+        }
+    }
+
+    /// The slicer's plate image for the job `status` names. Bambu's comes from the job's 3MF over
+    /// FTPS, which is not read yet.
+    pub async fn plate_image(
+        &mut self,
+        http: &reqwest::Client,
+        target: Target<'_>,
+        job: &str,
+    ) -> Option<Image> {
+        match self {
+            Live::Moonraker(_) => {
+                moonraker::thumbnail(http, target.address, target.secret, job).await
+            }
+            Live::PrusaLink(_) => prusalink::thumbnail(http, target).await,
+            Live::Bambu(_) => None,
         }
     }
 

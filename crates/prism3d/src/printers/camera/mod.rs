@@ -14,6 +14,7 @@ mod pieces;
 mod queue;
 mod relay;
 mod rtsp;
+mod still;
 
 use std::time::Duration;
 

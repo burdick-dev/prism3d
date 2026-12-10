@@ -24,6 +24,7 @@ use super::pieces::Feed;
 use super::pieces::Keep;
 use super::pieces::Piece;
 use super::relay;
+use super::still::Still;
 
 /// The largest frame Prism3D accepts.
 const LARGEST_FRAME: usize = 8 * 1024 * 1024;
@@ -58,6 +59,7 @@ async fn stream(url: &Url, feed: &Feed) -> Result<(), Problem> {
                 return Err(Problem::new(Failure::Unreachable, detail));
             }
         };
+        feed.keep_still(Still::Jpeg(frame.clone()));
         feed.send(
             Piece::Frame {
                 bytes: frame,

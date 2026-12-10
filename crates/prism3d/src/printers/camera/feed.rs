@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use bytes::Bytes;
 use tokio::task::AbortHandle;
 use url::Url;
 
@@ -25,6 +26,7 @@ use super::pieces::Piece;
 use super::queue::Read;
 use super::queue::Reader;
 use super::rtsp;
+use super::still::Still;
 
 /// One person watching a camera.
 pub struct Viewer {
@@ -33,7 +35,7 @@ pub struct Viewer {
     /// Skipping frames until a key frame, after joining mid-way or falling behind.
     waiting: bool,
     done: bool,
-    _watch: Watch,
+    watch: Watch,
 }
 
 impl Viewer {
@@ -48,6 +50,21 @@ impl Viewer {
         };
         self.done = matches!(piece, Piece::Failed(_));
         Some(piece)
+    }
+
+    /// The camera's newest picture, once it has sent a frame a viewer can start from.
+    async fn still(&mut self) -> Result<Still, Failure> {
+        loop {
+            match self.next().await {
+                Some(Piece::Frame { .. }) => {}
+                Some(Piece::Failed(failure)) => return Err(failure),
+                None => return Err(Failure::Unreachable),
+                Some(Piece::Codec(_) | Piece::Init(_)) => continue,
+            }
+            if let Some(still) = self.watch.feed.still() {
+                return Ok(still);
+            }
+        }
     }
 
     async fn receive(&mut self) -> Piece {
@@ -140,12 +157,26 @@ impl Cameras {
             receiver,
             waiting,
             done: false,
-            _watch: Watch {
+            watch: Watch {
                 cameras: self.clone(),
                 key,
                 feed,
             },
         }
+    }
+
+    /// The camera's newest picture as a JPEG, opening the camera for a moment if nobody is
+    /// watching it. An H.264 camera's newest key frame is decoded.
+    pub async fn snapshot(&self, url: &Url) -> Result<Bytes, Failure> {
+        let mut viewer = self.watch(url);
+        let still = tokio::time::timeout(WAIT, viewer.still())
+            .await
+            .map_err(|_| Failure::Unreachable)??;
+        tokio::task::spawn_blocking(move || still.jpeg())
+            .await
+            .ok()
+            .flatten()
+            .ok_or(Failure::Unsupported)
     }
 
     /// Why the camera at `url` last failed, unless it is showing frames now. Opening it again

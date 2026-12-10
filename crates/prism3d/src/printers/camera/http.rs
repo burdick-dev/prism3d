@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printers/{id}/camera/stream", get(stream))
         .route("/api/printers/{id}/camera/mjpeg", get(mjpeg))
         .route("/api/printers/{id}/camera/failure", get(failure))
+        .route("/api/printers/{id}/camera/snapshot", get(snapshot))
 }
 
 /// The printer's camera: the one saved for it, or a Bambu printer's own.
@@ -157,6 +158,28 @@ async fn failure(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResu
     Ok(match state.cameras.failure(&url) {
         Some(failure) => axum::Json(serde_json::json!({ "error": failure.code() })).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+/// The camera's newest picture as a JPEG, for a finish photo or a notification. 502 says why when
+/// the camera cannot give one.
+async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
+    let url = camera(&state, id).await?;
+    Ok(match state.cameras.snapshot(&url).await {
+        Ok(jpeg) => (
+            [
+                (header::CONTENT_TYPE, "image/jpeg"),
+                (header::CACHE_CONTROL, "no-store"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            jpeg,
+        )
+            .into_response(),
+        Err(failure) => (
+            StatusCode::BAD_GATEWAY,
+            axum::Json(serde_json::json!({ "error": failure.code() })),
+        )
+            .into_response(),
     })
 }
 

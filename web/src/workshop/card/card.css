@@ -87,6 +87,13 @@
   padding: 0.625rem 0.625rem 0.625rem 0.75rem;
 }
 
+/* A temperature or fan tile's content sits 10px from its edge, as in Figma, where a stroke takes no
+   room: the transparent border is taken off the padding. */
+.temps > .tile-anchor > p,
+.temps .tile {
+  padding: calc(0.625rem - 1px);
+}
+
 /* A tile never grows past its share of the row: a long label is cut short, whole in its title. */
 .temps > *,
 .slots > *,
@@ -156,8 +163,8 @@
 
 .temps .active-dot {
   position: absolute;
-  top: 0.75rem;
-  right: 0.75rem;
+  top: calc(0.84375rem - 1px);
+  right: calc(0.625rem - 1px);
   width: 0.4rem;
   height: 0.4rem;
   border-radius: 50%;
@@ -275,7 +282,7 @@
 
   .temps > .tile-anchor > p,
   .temps .tile {
-    padding: 0.5rem 0.625rem;
+    padding: calc(0.5rem - 1px);
   }
 
   .temps > .tile-anchor > p strong,
@@ -285,7 +292,7 @@
   }
 
   .temps .active-dot {
-    top: 0.6rem;
-    right: 0.6rem;
+    top: calc(0.71875rem - 1px);
+    right: calc(0.5rem - 1px);
   }
 }

@@ -224,9 +224,7 @@ async fn edit(
         reconnect,
         camera,
     };
-    let saved = store::update(&state.pool, id, changes)
-        .await
-        .map_err(internal("printer update"))?;
+    let saved = save(&state.pool, id, changes).await?;
     if !saved {
         // Removed while the printer was being tested.
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
@@ -242,7 +240,9 @@ async fn edit(
     };
     let (http, pool) = (state.http.clone(), state.pool.clone());
     if reconnect {
-        repoint(&state, http, pool, connection).await?;
+        // Perhaps another machine: nothing read from the old one carries over.
+        state.sessions.stop(id);
+        state.sessions.watch(http, pool, connection);
     } else if model.door_sensor != existing.door_sensor {
         // A session raises an open door only for a model with a door sensor.
         state.sessions.restart(http, pool, connection);
@@ -250,19 +250,21 @@ async fn edit(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Starts a printer's session again at a new address, key, or serial. Perhaps it is another
-/// machine, so nothing read from the old one carries over.
-async fn repoint(
-    state: &AppState,
-    http: reqwest::Client,
-    pool: sqlx::PgPool,
-    connection: store::Connection,
-) -> ApiResult<()> {
-    let id = connection.id;
-    state.sessions.stop(id);
-    let cleared = history::clear(&state.pool, id).await;
-    state.sessions.watch(http, pool, connection);
-    cleared.map_err(internal("printer history"))
+/// Saves an edit. One that points the printer at what may be another machine deletes its samples
+/// with it, so the edit and the delete happen together or not at all.
+async fn save(pool: &sqlx::PgPool, id: Uuid, changes: store::Changes<'_>) -> ApiResult<bool> {
+    let reconnect = changes.reconnect;
+    let mut tx = pool.begin().await.map_err(internal("printer update"))?;
+    let saved = store::update(&mut *tx, id, changes)
+        .await
+        .map_err(internal("printer update"))?;
+    if saved && reconnect {
+        history::clear(&mut *tx, id)
+            .await
+            .map_err(internal("printer history"))?;
+    }
+    tx.commit().await.map_err(internal("printer update"))?;
+    Ok(saved)
 }
 
 /// The session is stopped only once the row is gone, so a refused delete keeps it running.

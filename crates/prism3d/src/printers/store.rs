@@ -1,5 +1,6 @@
 //! The `printers` table. Handlers and sessions read and write printers only through here.
 
+use sqlx::PgExecutor;
 use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -211,7 +212,7 @@ pub struct Changes<'a> {
 /// Saves a changed printer in one statement, so a save happens whole or not at all. A printer
 /// that may be another machine has the fans and air duct read from the old one forgotten until
 /// it reports.
-pub async fn update(pool: &PgPool, id: Uuid, changes: Changes<'_>) -> Result<bool, sqlx::Error> {
+pub async fn update(db: impl PgExecutor<'_>, id: Uuid, changes: Changes<'_>) -> sqlx::Result<bool> {
     let Changes {
         name,
         model,
@@ -238,7 +239,7 @@ pub async fn update(pool: &PgPool, id: Uuid, changes: Changes<'_>) -> Result<boo
     .bind(reconnect)
     .bind(camera.is_some())
     .bind(camera.flatten())
-    .execute(pool)
+    .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)
 }

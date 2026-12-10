@@ -402,8 +402,11 @@ async fn job_events(db: &common::Database, printer: &str) -> Vec<String> {
 #[tokio::test]
 async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() {
     let printer = Printer::printing(true);
-    printer.report.lock().unwrap()["print"]["hms"] =
-        json!([{"attr": 0x0300_A100, "code": 0x0001_0001}]);
+    {
+        let print = &mut printer.report.lock().unwrap()["print"];
+        print["hms"] = json!([{"attr": 0x0300_A100, "code": 0x0001_0001}]);
+        print["home_flag"] = json!(0);
+    }
     let address = broker(&printer);
     let db = database().await;
     let app = common::serve(&db.pool).await;
@@ -445,6 +448,173 @@ async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() {
         [paused.as_slice(), &["resumed"]].concat()
     );
     restarted.stop(uuid);
+}
+
+#[tokio::test]
+async fn a_door_opened_during_a_print_is_a_check_with_its_time_and_act_once_the_print_pauses() {
+    let printer = Printer::printing(true);
+    printer.report.lock().unwrap()["print"]["hms"] = json!([]);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+
+    let open = listed_when(&app, |printer| printer["door_opened_at"].is_number()).await;
+    let error = &open["errors"][0];
+    assert_eq!(
+        (&error["message"], &error["level"], &error["title"]),
+        (
+            &json!("enclosure.door_open"),
+            &json!("check"),
+            &json!("Door is open")
+        )
+    );
+    assert_eq!(control(&app, id, "pause").await.status(), 204);
+    let paused = listed_when(&app, |printer| printer["job_state"] == "paused").await;
+    assert_eq!(paused["errors"][0]["level"], "act");
+    assert_eq!(paused["door_opened_at"], open["door_opened_at"]);
+    assert_eq!(
+        events_until(&db, id, "paused").await,
+        ["started", "error enclosure.door_open check", "paused"]
+    );
+
+    // The fake sends a full report only when a session connects, so a new one sees the door shut.
+    printer.report.lock().unwrap()["print"]["home_flag"] = json!(0);
+    let uuid = id.parse().unwrap();
+    app.state.sessions.stop(uuid);
+    let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));
+    prism3d::resume(&db.pool, &reqwest::Client::new(), &restarted)
+        .await
+        .unwrap();
+    let closed = listed_when(&app, |printer| printer["door_opened_at"].is_null()).await;
+    assert_eq!(closed["errors"], json!([]));
+    assert_eq!(closed["details"]["door_open"], false);
+    restarted.stop(uuid);
+}
+
+#[tokio::test]
+async fn a_model_without_a_door_sensor_stops_raising_the_door_and_keeps_what_was_read() {
+    let printer = Printer::printing(true);
+    printer.report.lock().unwrap()["print"]["hms"] = json!([]);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+    listed_when(&app, |printer| printer["door_opened_at"].is_number()).await;
+    let bed = |app: &App| {
+        let url = format!("{}/api/printers/{id}/history?series=bed&range=day", app.url);
+        async move {
+            reqwest::get(url)
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(bed(&app).await["points"][0]["value"], 55.0);
+
+    // The restarted session reads 70°. History keeps a sample every 10 seconds, so a kept history
+    // still shows the 55° read before the edit.
+    printer.report.lock().unwrap()["print"]["bed_temper"] = json!(70.0);
+    let edited = reqwest::Client::new()
+        .post(format!("{}/api/printers/{id}", app.url))
+        .json(&json!({"name": "P1S", "address": address, "model": "bambu-p1s"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(edited.status(), 204);
+    let edited = listed_when(&app, |printer| printer["bed_temp"] == 70.0).await;
+    assert_eq!(edited["errors"], json!([]));
+    assert!(edited["door_opened_at"].is_null());
+    assert_eq!(bed(&app).await["points"][0]["value"], 55.0);
+}
+
+#[tokio::test]
+async fn a_new_job_does_not_take_the_door_time_of_the_job_before() {
+    let printer = Printer::printing(true);
+    printer.report.lock().unwrap()["print"]["hms"] = json!([]);
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+    listed_when(&app, |printer| printer["door_opened_at"].is_number()).await;
+    // The door has been open for an hour.
+    sqlx::query("update printers set door_opened_at = now() - interval '1 hour'")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let hour_ago = listed_when(&app, |_| true).await["door_opened_at"].clone();
+    let restart = |name: &'static str, percent: u32| {
+        let print = &mut printer.report.lock().unwrap()["print"];
+        print["subtask_name"] = json!(name);
+        print["mc_percent"] = json!(percent);
+        let uuid = id.parse().unwrap();
+        app.state.sessions.stop(uuid);
+        let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));
+        let pool = db.pool.clone();
+        async move {
+            prism3d::resume(&pool, &reqwest::Client::new(), &restarted)
+                .await
+                .unwrap();
+            restarted
+        }
+    };
+
+    // The same job, seen again after a restart, keeps its time.
+    let same = restart("Benchy", 50).await;
+    let seen = listed_when(&app, |printer| printer["job_progress"] == 0.5).await;
+    assert_eq!(seen["door_opened_at"], hour_ago);
+    same.stop(id.parse().unwrap());
+
+    // A new job with the door still open is timed from its start.
+    let next = restart("Calibration cube", 1).await;
+    let recent = |printer: &Value| {
+        printer["job_name"] == "Calibration cube"
+            && printer["door_opened_at"].as_f64().unwrap_or(0.0)
+                > hour_ago.as_f64().unwrap() + 600.0
+    };
+    listed_when(&app, recent).await;
+    next.stop(id.parse().unwrap());
+}
+
+#[tokio::test]
+async fn an_ams_runout_pauses_the_card_and_names_the_slot_it_came_from() {
+    let printer = Printer::printing(true);
+    {
+        let print = &mut printer.report.lock().unwrap()["print"];
+        print["gcode_state"] = json!("PAUSE");
+        print["home_flag"] = json!(0);
+        print["hms"] = json!([{"attr": 0x0700_2100, "code": 0x0002_0001}]);
+    }
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    let paused = listed_when(&app, |printer| printer["errors"][0].is_object()).await;
+    let error = &paused["errors"][0];
+    assert_eq!(
+        (&error["message"], &error["level"]),
+        (&json!("filament.ran_out"), &json!("act"))
+    );
+    assert_eq!(error["slot"], json!({"unit": 0, "index": 2}));
+    assert_eq!(paused["slots"][1]["unit"], 0);
+    assert_eq!(paused["slots"][1]["index"], 2);
 }
 
 /// The job's events once the last is `last`, waiting a poll at a time.

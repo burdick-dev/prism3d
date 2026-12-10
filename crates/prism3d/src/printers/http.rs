@@ -137,6 +137,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
             username: target.username.map(str::to_string),
             token: target.secret.map(str::to_string),
             serial: target.serial.map(str::to_string),
+            door_sensor: model.door_sensor,
         },
     );
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response())
@@ -229,20 +230,23 @@ async fn edit(
         // Removed while the printer was being tested.
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
+    let connection = store::Connection {
+        id,
+        protocol: existing.protocol,
+        address,
+        username,
+        token,
+        serial,
+        door_sensor: model.door_sensor,
+    };
+    let (http, pool) = (state.http.clone(), state.pool.clone());
     if reconnect {
+        // Perhaps another machine: nothing read from the old one carries over.
         state.sessions.stop(id);
-        state.sessions.watch(
-            state.http.clone(),
-            state.pool.clone(),
-            store::Connection {
-                id,
-                protocol: existing.protocol,
-                address,
-                username,
-                token,
-                serial,
-            },
-        );
+        state.sessions.watch(http, pool, connection);
+    } else if model.door_sensor != existing.door_sensor {
+        // A session raises an open door only for a model with a door sensor.
+        state.sessions.restart(http, pool, connection);
     }
     Ok(StatusCode::NO_CONTENT)
 }

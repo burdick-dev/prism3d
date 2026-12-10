@@ -276,6 +276,14 @@ async fn insert_job(
     .execute(&mut *tx)
     .await?;
     insert_event(&mut tx, id, "started").await?;
+    // A door already open when the job starts is timed from the start, not from an earlier job.
+    sqlx::query(
+        "update printers set door_opened_at = CASE WHEN door_opened_at IS NOT NULL THEN now() END
+         where id = $1",
+    )
+    .bind(printer)
+    .execute(&mut *tx)
+    .await?;
     let paused = update.job_state.as_deref() == Some("paused");
     if paused {
         insert_event(&mut tx, id, "paused").await?;

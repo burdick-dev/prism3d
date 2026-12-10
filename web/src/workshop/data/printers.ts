@@ -101,6 +101,8 @@ export type Printer = {
   resumed_at?: number | null;
   /** For a minute after a job resumes: how long it was paused, in seconds. */
   paused_for?: number | null;
+  /** While the door is open during a job: when it opened, in Unix seconds. */
+  door_opened_at?: number | null;
 };
 
 export type Reach = "offline" | "printing" | "paused" | "finished" | "stopped" | "failed" | "idle";
@@ -240,8 +242,7 @@ export function modelsLike(models: PrinterModel[] | null, printer: Printer) {
 }
 
 /**
- * Whether the printer is idle, by its last job state as the service judges it, even when it is
- * offline. An unknown job state is not: the service would refuse.
+ * Whether the printer is idle by its last job state, even offline. An unknown one is not: the service would refuse.
  */
 export function idle(printer: Printer) {
   const state = printer.job_state;

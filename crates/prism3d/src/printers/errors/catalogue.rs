@@ -36,7 +36,7 @@ const MESSAGES: &[Message] = &[
         "filament",
         Level::Act,
         "Filament ran out",
-        "Load the same filament in that slot, then resume.",
+        "Load the same filament, then resume.",
     ),
     m(
         "filament.tangled",
@@ -177,6 +177,13 @@ const MESSAGES: &[Message] = &[
         Level::Act,
         "Printer needs a person",
         "The printer has paused and is waiting for someone at the printer.",
+    ),
+    m(
+        "enclosure.door_open",
+        "enclosure",
+        Level::Check,
+        "Door is open",
+        "Close the door.",
     ),
     m(
         "printer.message",

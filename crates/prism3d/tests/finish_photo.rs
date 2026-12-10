@@ -1,5 +1,8 @@
 //! The finish photo (#7): a fake Moonraker printer in its last stretch, watched by a fake MJPEG
 //! camera, finishes its job, and the job's newest photo is kept as its finish photo.
+//!
+//! The camera closes between photos here, so each photo opens it again and shows which open it
+//! came from: the first photo taken is never the one kept once another has been.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -16,7 +19,13 @@ use serde_json::json;
 
 mod common;
 
-const PHOTO: &[u8] = b"\xff\xd8\xff photo of the lid \xff\xd9";
+/// The picture the camera shows the `open`th time it is opened.
+fn photo(open: usize) -> Vec<u8> {
+    let mut photo = b"\xff\xd8\xff".to_vec();
+    photo.extend_from_slice(format!(" photo {open} of the lid ").as_bytes());
+    photo.extend_from_slice(b"\xff\xd9");
+    photo
+}
 
 /// The fake's print state and how much of it is done.
 type Print = Arc<Mutex<(&'static str, f64)>>;
@@ -41,13 +50,13 @@ async fn fake_moonraker(print: Print) -> String {
     common::serve_fake(router).await
 }
 
-/// A fake MJPEG camera that counts the times it is opened.
+/// A fake MJPEG camera that counts the times it is opened, and shows each open's own picture.
 async fn camera(opened: Arc<AtomicUsize>) -> String {
     let stream = |State(opened): State<Arc<AtomicUsize>>| async move {
-        opened.fetch_add(1, Ordering::SeqCst);
-        let parts = futures::stream::repeat_with(|| {
+        let open = opened.fetch_add(1, Ordering::SeqCst) + 1;
+        let parts = futures::stream::repeat_with(move || {
             let mut part = b"--cam\r\nContent-Type: image/jpeg\r\n\r\n".to_vec();
-            part.extend_from_slice(PHOTO);
+            part.extend_from_slice(&photo(open));
             part.extend_from_slice(b"\r\n");
             Ok::<_, std::convert::Infallible>(part)
         })
@@ -98,7 +107,13 @@ async fn a_finished_job_keeps_the_newest_photo_of_its_last_stretch() {
     let opened = Arc::new(AtomicUsize::new(0));
     let camera = camera(opened.clone()).await;
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let options = common::Options {
+        sessions: prism3d::Sessions::new(Duration::from_millis(50))
+            .photographing_every(Duration::from_millis(100)),
+        cameras: prism3d::Cameras::new(Duration::ZERO),
+        ..common::Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
     let body = json!({"name": "U1", "address": address, "model": "snapmaker-u1"});
     let created: Value = common::client()
         .post(format!("{}/api/printers", app.url))
@@ -124,16 +139,17 @@ async fn a_finished_job_keeps_the_newest_photo_of_its_last_stretch() {
     until(&app, |printer| printer["job_progress"] == 0.5).await;
     assert_eq!(opened.load(Ordering::SeqCst), 0);
 
+    // In the last stretch, a photo is taken now and then, and the camera let go between them.
     print.lock().unwrap().1 = 0.98;
     for _ in 0..200 {
-        if opened.load(Ordering::SeqCst) > 0 {
+        if opened.load(Ordering::SeqCst) > 1 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     assert!(
-        opened.load(Ordering::SeqCst) > 0,
-        "no photo was taken in the last stretch"
+        opened.load(Ordering::SeqCst) > 1,
+        "a second photo was never taken in the last stretch"
     );
     assert_eq!(listed(&app).await["finish_photo"], Value::Null);
 
@@ -148,7 +164,12 @@ async fn a_finished_job_keeps_the_newest_photo_of_its_last_stretch() {
     assert_eq!(served.status(), 200);
     assert_eq!(served.headers()["content-type"], "image/jpeg");
     assert_eq!(served.headers()["cache-control"], "no-store");
-    assert_eq!(served.bytes().await.unwrap().as_ref(), PHOTO);
+    let kept = served.bytes().await.unwrap();
+    let newest = opened.load(Ordering::SeqCst);
+    assert!(
+        (2..=newest).any(|open| kept.as_ref() == photo(open)),
+        "the kept photo is not one taken after the first: {kept:?}"
+    );
 
     // The next print drops it.
     *print.lock().unwrap() = ("printing", 0.1);

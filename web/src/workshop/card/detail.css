@@ -30,6 +30,19 @@
   color: var(--danger);
 }
 
+/* A door open during a job: the paused dot, and the whole chip in ink. */
+.facts li.warn::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-paused);
+}
+
+.facts li.warn .fact-name {
+  color: var(--ink);
+}
+
 .facts .short {
   display: none;
 }
@@ -181,4 +194,18 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The slot a runout names: Empty, with the paused dot. */
+.slots .slot.ran-out strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.slots .slot.ran-out strong i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-paused);
 }

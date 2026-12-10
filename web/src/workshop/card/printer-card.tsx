@@ -1,5 +1,6 @@
 import "./card.css";
 import { noDetails } from "../data/details";
+import { doorRaised, ranOutSlot } from "../data/errors";
 import { type Control, idle, type Printer, type Reach, reach } from "../data/printers";
 import type { Outcome } from "../data/requests";
 import { CardCameraButton, CardCameraFeed } from "./card-camera";
@@ -42,7 +43,7 @@ export function PrinterCard({ printer, actions }: { printer: Printer; actions?: 
     <article className={`card ${state}`}>
       <CardHeader printer={printer} state={state} actions={actions} />
       {online ? <CardCameraFeed printer={printer} onControl={actions?.onControl} /> : null}
-      {online ? <CardFacts details={details} /> : null}
+      {online ? <CardFacts details={details} doorRaised={doorRaised(printer)} /> : null}
       <CardBody printer={printer} state={state} actions={actions} />
       {actions ? (
         <CardControls
@@ -107,7 +108,9 @@ function CardBody({ printer, state, actions }: Part) {
           onSetAirDuct={actions?.onSetAirDuct}
         />
       ) : null}
-      {online && printer.slots ? <CardFilament slots={printer.slots} units={details.units} /> : null}
+      {online && printer.slots ? (
+        <CardFilament slots={printer.slots} units={details.units} ranOut={ranOutSlot(printer)} />
+      ) : null}
     </>
   );
 }

@@ -76,4 +76,16 @@ Chosen option: "Prism3D's own messages and levels, with the maker's code beside 
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-10
+
+This sentence is struck:
+
+~~The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, and `said`.~~
+
+The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, `said`, and `slot`. `slot` names the filament slot an error is about, by its unit's place and its number, when the printer says which, such as the slot a Bambu AMS runout names.
+
+An open door is raised by Prism3D itself, not the maker's mapping: on a model with a door sensor, a door open while a job prints or is paused is `enclosure.door_open` at Check. Like any error, a pause raises it to Act and it is written to the job's events once. The card also shows when the door opened.

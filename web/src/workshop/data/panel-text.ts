@@ -42,7 +42,7 @@ function flowText(flow: string | null) {
 }
 
 /** Where a slot is: "AMS 1 · slot 2", or "External spool". */
-function slotPlace(printer: Printer, slot: Slot) {
+export function slotPlace(printer: Printer, slot: Slot) {
   if (slot.external) return "External spool";
   const unit = slot.unit == null ? null : (printer.details?.units[slot.unit]?.name ?? `AMS ${slot.unit + 1}`);
   return [unit, `slot ${slot.index}`].filter(Boolean).join(" · ");

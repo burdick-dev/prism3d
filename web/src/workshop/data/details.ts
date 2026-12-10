@@ -87,7 +87,7 @@ export function plateAndLayer(details: Details) {
 
 /**
  * One chip in the facts row: "Wi-Fi −48 dBm", "Door closed", "1 notice". A compact card shows only
- * `short`. `alert` marks notices the printer has not cleared.
+ * `short`. `alert` marks notices the printer has not cleared, and `warn` a door open during a job.
  */
 export type Fact = {
   kind: "wifi" | "door" | "notices";
@@ -96,10 +96,11 @@ export type Fact = {
   short: string;
   label: string;
   alert?: boolean;
+  warn?: boolean;
 };
 
-/** The facts row: signal, door, and notices, each only when reported. */
-export function facts(details: Details): Fact[] {
+/** The facts row: signal, door, and notices, each only when reported. `doorRaised` marks the door. */
+export function facts(details: Details, doorRaised = false): Fact[] {
   const list: Fact[] = [];
   if (details.wifi_dbm != null) {
     const value = `${details.wifi_dbm.toString().replace("-", "−")} dBm`;
@@ -107,7 +108,8 @@ export function facts(details: Details): Fact[] {
   }
   if (details.door_open != null) {
     const value = details.door_open ? "open" : "closed";
-    list.push({ kind: "door", name: "Door", value, short: value, label: `Door ${value}` });
+    const warn = details.door_open && doorRaised;
+    list.push({ kind: "door", name: "Door", value, short: value, label: `Door ${value}`, warn });
   }
   if (details.notices != null) {
     const value = noticeText(details.notices);

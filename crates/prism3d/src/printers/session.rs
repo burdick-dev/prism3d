@@ -11,11 +11,14 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+use super::camera::Cameras;
+use super::finish_photo;
+use super::finish_photo::Finish;
 use super::history::History;
 use super::jobs::Jobs;
+use super::pictures::Image;
+use super::pictures::Pictures;
 use super::plate_image::Fetched;
-use super::plate_image::Image;
-use super::plate_image::PlateImages;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::Live;
@@ -28,7 +31,10 @@ pub struct Sessions {
     tasks: Tasks,
     every: Duration,
     history: History,
-    plate_images: PlateImages,
+    plate_images: Pictures,
+    finish_photos: Pictures,
+    cameras: Option<Cameras>,
+    photo_every: Duration,
     bambu_files: Option<u16>,
 }
 
@@ -44,8 +50,30 @@ impl Sessions {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             every,
             history: History::new(unix_now()),
-            plate_images: PlateImages::default(),
+            plate_images: Pictures::default(),
+            finish_photos: Pictures::default(),
+            cameras: None,
+            photo_every: finish_photo::EVERY,
             bambu_files: None,
+        }
+    }
+
+    /// These sessions, taking finish photos through `cameras`. Without, they take none.
+    #[must_use]
+    pub fn seeing(self, cameras: Cameras) -> Self {
+        Self {
+            cameras: Some(cameras),
+            ..self
+        }
+    }
+
+    /// These sessions, taking a finish photo every `every` in a print's last stretch rather than
+    /// every 15 seconds, as a test does.
+    #[must_use]
+    pub fn photographing_every(self, every: Duration) -> Self {
+        Self {
+            photo_every: every,
+            ..self
         }
     }
 
@@ -65,6 +93,7 @@ impl Sessions {
         }
         self.history.forget(id);
         self.plate_images.forget(id);
+        self.finish_photos.forget(id);
     }
 
     /// What each printer's session has read recently.
@@ -73,8 +102,13 @@ impl Sessions {
     }
 
     /// Each printer's current plate image.
-    pub(crate) fn plate_images(&self) -> &PlateImages {
+    pub(crate) fn plate_images(&self) -> &Pictures {
         &self.plate_images
+    }
+
+    /// Each printer's finish photo of its last job, while the card still shows that job.
+    pub(crate) fn finish_photos(&self) -> &Pictures {
+        &self.finish_photos
     }
 
     /// Asks a printer's session to send a control, and waits for the printer's answer.
@@ -125,6 +159,9 @@ impl Sessions {
             history: self.history.clone(),
             plate_images: self.plate_images.clone(),
             fetched: Fetched::default(),
+            finish_photos: self.finish_photos.clone(),
+            cameras: self.cameras.clone(),
+            finish: Finish::new(self.photo_every),
         };
         let task = tokio::spawn(session.run(inbox, Jobs::new(id)));
         tasks.insert(id, Handle { task, commands });
@@ -160,8 +197,11 @@ struct Session {
     every: Duration,
     tasks: Tasks,
     history: History,
-    plate_images: PlateImages,
+    plate_images: Pictures,
     fetched: Fetched,
+    finish_photos: Pictures,
+    cameras: Option<Cameras>,
+    finish: Finish,
 }
 
 impl Session {
@@ -179,7 +219,7 @@ impl Session {
                 Ok(false) => return self.forget(),
                 Ok(true) => {
                     self.track(&mut jobs, &update).await;
-                    self.fetch_plate_image(&update, &mut inbox).await
+                    self.pictures(&update, &mut inbox).await
                 }
                 Err(error) => {
                     tracing::warn!(printer = %self.id, %error, "printer status was not saved");
@@ -204,6 +244,22 @@ impl Session {
         }
     }
 
+    /// The job's pictures: its plate image, and in its last stretch, photos for its finish photo,
+    /// each taken on a task of its own.
+    async fn pictures(
+        &mut self,
+        update: &PrinterStatus,
+        inbox: &mut mpsc::Receiver<Command>,
+    ) -> Option<Command> {
+        let command = self.fetch_plate_image(update, inbox).await;
+        let camera = self.cameras.as_ref().map(|cameras| (&self.pool, cameras));
+        let photos = &self.finish_photos;
+        if let Some((job, image)) = self.finish.after_poll(photos, self.id, update, camera) {
+            self.keep_picture(&self.finish_photos, job, image);
+        }
+        command
+    }
+
     /// Fetches the plate image for each job, and drops it once the printer has no job. A control
     /// sent meanwhile wins: the fetch is dropped without counting as a try, the control is
     /// returned to be obeyed, and the next poll asks again.
@@ -226,7 +282,7 @@ impl Session {
         };
         if let Some(image) = image {
             self.fetched.done();
-            self.keep_plate_image(job, image);
+            self.keep_picture(&self.plate_images, job, image);
         }
         None
     }
@@ -284,14 +340,14 @@ impl Session {
         }
     }
 
-    /// Keeps the plate image while this is still the printer's session, as `keep` does readings.
-    fn keep_plate_image(&self, job: String, image: Image) {
+    /// Keeps a picture while this is still the printer's session, as `keep` does readings.
+    fn keep_picture(&self, pictures: &Pictures, job: String, image: Image) {
         let tasks = self.tasks.lock().expect("printer sessions");
         let current = tasks
             .get(&self.id)
             .is_some_and(|handle| handle.task.id() == tokio::task::id());
         if current {
-            self.plate_images.keep(self.id, job, image);
+            pictures.keep(self.id, job, image);
         }
     }
 
@@ -305,6 +361,7 @@ impl Session {
             tasks.remove(&self.id);
             self.history.forget(self.id);
             self.plate_images.forget(self.id);
+            self.finish_photos.forget(self.id);
         }
     }
 }

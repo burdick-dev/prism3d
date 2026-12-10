@@ -8,7 +8,7 @@ use super::device;
 use super::ftps::Files;
 use super::link::split_port;
 use super::report;
-use crate::printers::plate_image::Image;
+use crate::printers::pictures::Image;
 use crate::printers::protocol::Target;
 
 /// Where a print sent from a slicer leaves its 3MF: `/cache` for one sent through Bambu's cloud,

@@ -17,3 +17,7 @@ alter table job_events
         (kind = 'error' and message is not null and level is not null)
         or (kind <> 'error' and message is null and level is null and code is null and said is null)
     );
+
+-- The errors a printer last reported, read from the same answer as its job state. A poll it does
+-- not answer keeps them.
+alter table printers add column errors jsonb;

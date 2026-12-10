@@ -55,10 +55,6 @@ async fn fake_moonraker(printer: Printer) -> String {
             }),
         )
         .route(
-            "/printer/objects/list",
-            get(|| async { axum::Json(json!({"result": {"objects": ["print_stats"]}})) }),
-        )
-        .route(
             "/printer/objects/query",
             get(|State(printer): State<Printer>| async move {
                 let print = printer.lock().unwrap().clone();

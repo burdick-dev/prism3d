@@ -90,19 +90,20 @@ fn ams_hms(part: u64, error: u64) -> &'static str {
     }
 }
 
-/// The printer's error code for its job, when it has one and a person did not cancel the job.
-/// Bambu's help pages are for HMS codes, so this one is shown without a link.
+/// The printer's error code for its job, while the job is paused or failed and a person did not
+/// cancel it. A report keeps the last code it was sent, so in any other state the code may be an
+/// earlier job's. Bambu's help pages are for HMS codes, so this one is shown without a link (#112).
 fn print_error(print: &Value) -> Option<Raised> {
     let error = print.get("print_error").and_then(bits)?;
+    let general = match print.get("gcode_state").and_then(Value::as_str) {
+        Some("FAILED") => "printer.failed",
+        Some("PAUSE") => "printer.needs_person",
+        _ => return None,
+    };
     if error == 0 || super::stage::cancelled(print) {
         return None;
     }
-    let state = print.get("gcode_state").and_then(Value::as_str);
-    let message = print_error_message(error >> 24, error & 0xFFFF).unwrap_or(match state {
-        Some("FAILED") => "printer.failed",
-        Some("PAUSE") => "printer.needs_person",
-        _ => "printer.message",
-    });
+    let message = print_error_message(error >> 24, error & 0xFFFF).unwrap_or(general);
     let shown = format!("{:04X}-{:04X}", error >> 16, error & 0xFFFF);
     Some(Raised::new(message).with_code(shown, None))
 }
@@ -209,8 +210,17 @@ mod tests {
     }
 
     #[test]
+    fn a_print_error_left_from_an_earlier_job_is_not_raised_while_printing() {
+        let running = json!({"gcode_state": "RUNNING", "print_error": 0x0300_8016});
+        assert!(errors(&running).is_empty());
+        let idle = json!({"gcode_state": "IDLE", "print_error": 0x0300_8016});
+        assert!(errors(&idle).is_empty());
+    }
+
+    #[test]
     fn a_cancelled_job_and_no_error_raise_nothing() {
         assert!(errors(&json!({"gcode_state": "FAILED", "print_error": 0x0300_400C})).is_empty());
+        assert!(errors(&json!({"gcode_state": "FAILED", "print_error": "0300400C"})).is_empty());
         assert!(errors(&json!({"gcode_state": "RUNNING", "print_error": 0, "hms": []})).is_empty());
     }
 }

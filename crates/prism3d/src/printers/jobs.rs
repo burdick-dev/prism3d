@@ -92,13 +92,21 @@ impl Jobs {
         }
         let step = step(self.open.as_ref(), update);
         if !matches!(step, Step::Start | Step::Replace | Step::Close) {
-            self.note_errors(pool, update).await?;
+            self.try_note_errors(pool, update).await;
         }
         self.take(pool, update, step).await?;
         if matches!(step, Step::Start | Step::Replace) {
-            self.note_errors(pool, update).await?;
+            self.try_note_errors(pool, update).await;
         }
         Ok(())
+    }
+
+    /// Records the poll's errors without holding up the job's own start, pause, or end. An error
+    /// that is not written is tried again on the next poll while its job is open.
+    async fn try_note_errors(&mut self, pool: &PgPool, update: &PrinterStatus) {
+        if let Err(error) = self.note_errors(pool, update).await {
+            tracing::warn!(printer = %self.printer, %error, "printer error was not recorded");
+        }
     }
 
     async fn take(
@@ -143,11 +151,7 @@ impl Jobs {
         let Some(open) = self.open.as_ref() else {
             return Ok(());
         };
-        let raised = update
-            .readings
-            .as_ref()
-            .map_or(&[][..], |readings| readings.details.errors.as_slice());
-        for error in errors::shown(raised, update.job_state.as_deref()) {
+        for error in errors::shown(&update.errors, update.job_state.as_deref()) {
             let key = (
                 error.message.to_string(),
                 error.code.clone(),

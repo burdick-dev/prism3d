@@ -128,6 +128,7 @@ mod tests {
     fn status(state: Option<&str>, name: Option<&str>) -> PrinterStatus {
         PrinterStatus {
             state: "connected".to_string(),
+            errors: Vec::new(),
             job_state: state.map(str::to_string),
             job_name: name.map(str::to_string),
             job_id: None,

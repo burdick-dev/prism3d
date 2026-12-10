@@ -5,6 +5,7 @@ use super::*;
 fn poll(state: Option<&str>, name: &str, id: Option<&str>) -> PrinterStatus {
     PrinterStatus {
         state: "connected".to_string(),
+        errors: Vec::new(),
         job_state: state.map(str::to_string),
         job_name: Some(name.to_string()),
         job_id: id.map(str::to_string),

@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 
+use super::errors::Raised;
 use super::protocol::Protocol;
 use super::protocol::Target;
 use super::status::Details;
@@ -32,6 +33,8 @@ pub struct Printer {
     pub has_token: bool,
     pub serial: Option<String>,
     pub details: Option<Json<Details>>,
+    /// The errors the printer last reported.
+    pub errors: Option<Json<Vec<Raised>>>,
     /// When Prism3D saw the last job end, in Unix seconds; `None` when it did not see it end.
     pub job_ended_at: Option<f64>,
     /// Whether a person has said the plate is clear since the last job ended.
@@ -53,7 +56,7 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
     sqlx::query_as(
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
-                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details,
+                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details, errors,
                 camera_url, extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,
                 extract(epoch from offline_since)::float8 as offline_since,
                 CASE WHEN back_at > now() - interval '1 minute'
@@ -76,7 +79,7 @@ pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::E
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
-                serial, details, camera_url,
+                serial, details, errors, camera_url,
                 extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,
                 extract(epoch from offline_since)::float8 as offline_since,
                 CASE WHEN back_at > now() - interval '1 minute'
@@ -211,6 +214,7 @@ pub async fn update(pool: &PgPool, id: Uuid, changes: Changes<'_>) -> Result<boo
         "update printers
          set name = $2, model = $3, address = $4, access_token = $5, access_user = $6, serial = $7,
              details = CASE WHEN $8 THEN NULL ELSE details END,
+             errors = CASE WHEN $8 THEN NULL ELSE errors END,
              camera_url = CASE WHEN $9 THEN $10 ELSE camera_url END
          where id = $1 and address is not null",
     )
@@ -351,7 +355,8 @@ pub(super) async fn record(
              toolheads = CASE WHEN $6 THEN $11 ELSE toolheads END,
              slots = CASE WHEN $6 THEN $12 ELSE slots END,
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
-             details = CASE WHEN $6 THEN $15 ELSE details END
+             details = CASE WHEN $6 THEN $15 ELSE details END,
+             errors = CASE WHEN $19 THEN $20 ELSE errors END
          where id = $1 and address = $16 and access_token is not distinct from $17
            and serial is not distinct from $18",
     )
@@ -374,6 +379,7 @@ pub(super) async fn record(
     .bind(&printer.token)
     .bind(&printer.serial)
     .bind(answered)
+    .bind(Json(&update.errors))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

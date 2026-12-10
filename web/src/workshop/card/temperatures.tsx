@@ -72,8 +72,7 @@ function Tile({
       <strong>{Math.round(reading.value)}°</strong>
       {caption ? (
         <small className={reached ? "reached" : caption.tone} title={caption.text}>
-          {caption.text}
-          {reached ? <span aria-hidden="true"> ✓</span> : null}
+          {reached ? `${caption.text} ✓` : caption.text}
         </small>
       ) : null}
     </button>

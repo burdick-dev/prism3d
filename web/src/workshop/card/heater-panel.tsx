@@ -2,7 +2,7 @@ import type { AirDuct } from "../data/details";
 import type { PrinterError } from "../data/errors";
 import { heaterSeries } from "../data/history";
 import { chamberRows, nozzleRows, panelReading, panelTitle, type Row } from "../data/panel-text";
-import { heaterChoices } from "../data/presets";
+import { heaterChoices, offOnly } from "../data/presets";
 import type { Printer, Reading } from "../data/printers";
 import { notices, type Outcome } from "../data/requests";
 import { AirDuctToggle } from "./air-duct-toggle";
@@ -21,7 +21,7 @@ export type HeaterActions = {
  * its graph, then folded under it the heater's details, the chamber's air duct, and Set
  * temperature when Prism3D can set this heater. While the
  * printer prints, Set temperature says it waits for idle. A message about the heater shows under
- * the reading, and while it is raised Set temperature says why it is not offered.
+ * the reading, and while it is raised Set temperature offers Off alone.
  */
 export function HeaterPanel({
   printer,
@@ -56,7 +56,8 @@ export function HeaterPanel({
             heated={heated}
             chamber={chamber}
             idle={idle}
-            blocked={setBlocked(idle, message)}
+            blocked={idle ? undefined : notices.idleOnly}
+            faulted={!!message}
             actions={actions}
             onDone={close}
           />
@@ -74,6 +75,7 @@ function HeaterMore({
   chamber,
   idle,
   blocked,
+  faulted,
   actions,
   onDone,
 }: {
@@ -84,6 +86,8 @@ function HeaterMore({
   idle: boolean;
   /** Why Set temperature is not offered now, if it isn't. */
   blocked?: string;
+  /** Whether the printer reports a fault on this heater, so only Off is offered. */
+  faulted: boolean;
   actions: HeaterActions;
   onDone: () => void;
 }) {
@@ -103,7 +107,7 @@ function HeaterMore({
           name="Set temperature"
           unit="°"
           reading={reading.value}
-          choices={heaterChoices(printer, heater, reading.target)}
+          choices={setChoices(printer, heater, reading.target, faulted)}
           blocked={blocked}
           folded
           onSet={(target) => setTemperature(heater, target)}
@@ -114,10 +118,10 @@ function HeaterMore({
   );
 }
 
-/** Why Set temperature waits: a fault on the heater, or a job on the printer. */
-function setBlocked(idle: boolean, message: PrinterError | null) {
-  if (message) return notices.heaterFault;
-  return idle ? undefined : notices.idleOnly;
+/** The setter's choices: Off alone while the printer reports a fault on the heater. */
+function setChoices(printer: Printer, heater: string, target: number | null | undefined, faulted: boolean) {
+  const choices = heaterChoices(printer, heater, target);
+  return faulted ? offOnly(choices, notices.heaterFault) : choices;
 }
 
 /** The chamber's air duct, when the printer has one and Prism3D can switch it. */

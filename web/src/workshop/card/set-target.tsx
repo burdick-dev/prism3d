@@ -3,7 +3,7 @@ import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } fr
 import { actionLabel } from "../data/panel-text";
 import type { Choices } from "../data/presets";
 import type { Outcome } from "../data/requests";
-import { judge, Presets, Stepper, stepFrom } from "./set-target-parts";
+import { judge, Presets, Stepper, shownValue, stepFrom } from "./set-target-parts";
 
 /**
  * "Set temperature" or "Set speed", which opens to a − value + stepper, the presets, a line about
@@ -42,7 +42,9 @@ export function SetTarget({
   const open = folded || opened;
   /** What was typed or picked; until then, where `choices` starts now. */
   const [draft, setEntered] = useState<string | null>(null);
-  const entered = draft ?? String(choices.start);
+  // A heater found faulty while its setter is open drops what was picked, so it can't come back.
+  if (draft !== null && choices.limit === 0) setEntered(null);
+  const entered = shownValue(draft, choices);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const body = useId();

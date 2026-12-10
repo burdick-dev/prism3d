@@ -7,7 +7,11 @@ export type Chip = { label: string; value: number; color?: string | null };
  * What a setter starts at and offers, the lowest value it takes other than 0 (off), how high it
  * goes, and the line under its presets.
  */
-export type Choices = { start: number; chips: Chip[]; floor: number; limit: number; note: string };
+/**
+ * What a setter offers. `start` is the value now; the setter opens at `opens` when given, such as
+ * Off for a heater that can only be turned off, and otherwise at `start`.
+ */
+export type Choices = { start: number; opens?: number; chips: Chip[]; floor: number; limit: number; note: string };
 
 /** The room's temperature when the printer reports no chamber, so has nothing better to go by. */
 export const room = 25;
@@ -128,6 +132,14 @@ export function heaterChoices(printer: Printer, heater: string, target: number |
       chips.findIndex((each) => each.value === chip.value) === place,
   );
   return { start, chips: offered, floor, limit, note: `Up to ${limit} °C for ${heaterName(heater)}.` };
+}
+
+/**
+ * A heater's setter while the printer reports a fault on it: Off alone, since turning a faulty
+ * heater off is the one safe change (ADR 0012 Amendment 4).
+ */
+export function offOnly(choices: Choices, note: string): Choices {
+  return { ...choices, opens: 0, chips: choices.chips.filter((chip) => chip.value === 0), limit: 0, note };
 }
 
 /** A fan's setter: Off and three speeds, starting at its speed now. */

@@ -701,6 +701,38 @@ async fn an_idle_x1c_takes_a_nozzle_temperature_as_a_gcode_line_but_not_while_ru
     assert_eq!(received(&printer, 2).await, ["stop", "M104 S220"]);
 }
 
+#[tokio::test]
+async fn a_bed_the_printer_reports_a_heater_fault_on_can_only_be_turned_off() {
+    // The fake's HMS entry 0300-0100-0001-0001 is a fault on the bed heater.
+    let printer = Printer::printing(true);
+    printer.report.lock().unwrap()["print"]["gcode_state"] = json!("IDLE");
+    let address = broker(&printer);
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    let created: Value = add(&app, &address, Some(SERIAL), Some(CODE))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+    listed_when(&app, |printer| printer["errors"][0]["place"] == "heater").await;
+    let set = |target: f64| {
+        post(
+            &app,
+            id,
+            json!({ "control": "set_temperature", "heater": "bed", "target": target }),
+        )
+    };
+    let refused = set(60.0).await;
+    assert_eq!(refused.status(), 422);
+    assert_eq!(
+        refused.json::<Value>().await.unwrap()["error"],
+        "heater_fault"
+    );
+    assert_eq!(set(0.0).await.status(), 204);
+    assert_eq!(received(&printer, 1).await, ["M140 S0"]);
+}
+
 async fn post(app: &App, id: &str, body: Value) -> reqwest::Response {
     reqwest::Client::new()
         .post(format!("{}/api/printers/{id}/controls", app.url))

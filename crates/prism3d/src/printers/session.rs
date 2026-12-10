@@ -29,6 +29,7 @@ pub struct Sessions {
     every: Duration,
     history: History,
     plate_images: PlateImages,
+    bambu_files: Option<u16>,
 }
 
 impl Default for Sessions {
@@ -44,6 +45,16 @@ impl Sessions {
             every,
             history: History::new(unix_now()),
             plate_images: PlateImages::default(),
+            bambu_files: None,
+        }
+    }
+
+    /// Sessions as `new` gives them, but reaching every Bambu printer's files on `port`, as a
+    /// test's fake printer serves them.
+    pub fn with_bambu_files_port(every: Duration, port: u16) -> Self {
+        Self {
+            bambu_files: Some(port),
+            ..Self::new(every)
         }
     }
 
@@ -99,11 +110,15 @@ impl Sessions {
             return;
         }
         let (commands, inbox) = mpsc::channel(8);
+        let mut live = printer.protocol.live();
+        if let Some(port) = self.bambu_files {
+            live.reach_bambu_files_on(port);
+        }
         let session = Session {
             http,
             pool,
             id,
-            live: printer.protocol.live(),
+            live,
             printer,
             every: self.every,
             tasks: self.tasks.clone(),
@@ -134,9 +149,6 @@ struct Command {
 }
 
 type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, Handle>>>;
-
-/// The longest a plate image fetch may hold up the next poll.
-const PLATE_IMAGE_WAIT: Duration = Duration::from_secs(5);
 
 /// One printer's connection: poll, record, sleep, until the printer row is gone.
 struct Session {
@@ -201,11 +213,12 @@ impl Session {
         inbox: &mut mpsc::Receiver<Command>,
     ) -> Option<Command> {
         let job = self.fetched.wanted(&self.plate_images, self.id, update)?;
+        let wait = self.live.plate_image_wait();
         let fetch = self
             .live
             .plate_image(&self.http, self.printer.target(), &job);
         let image = tokio::select! {
-            image = tokio::time::timeout(PLATE_IMAGE_WAIT, fetch) => image.ok().flatten(),
+            image = tokio::time::timeout(wait, fetch) => image.ok().flatten(),
             Some(command) = inbox.recv() => {
                 self.fetched.interrupted();
                 return Some(command);

@@ -2,12 +2,15 @@
 //! Developer Mode on; it is reached with its address, serial number, and LAN access code.
 
 mod ams;
+mod archive;
 mod device;
 mod fans;
+mod ftps;
 mod heaters;
 mod link;
 mod motion;
 mod nozzle;
+mod plate_image;
 mod report;
 mod stage;
 pub(super) mod tls;
@@ -27,6 +30,7 @@ use super::protocol::ProbeError;
 use super::protocol::Target;
 use super::status::PrinterStatus;
 use super::temperatures::idle;
+use crate::printers::plate_image::Image;
 
 /// How long a new connection waits for the printer's full report.
 const FIRST_REPORT: Duration = Duration::from_secs(10);
@@ -68,12 +72,32 @@ async fn open(target: Target<'_>) -> Result<Link, ProbeError> {
 }
 
 /// A session's connection to one printer, opened on first use and again after it drops.
-#[derive(Default)]
 pub struct Live {
     link: Option<Link>,
+    files_port: u16,
+}
+
+impl Default for Live {
+    fn default() -> Self {
+        Self {
+            link: None,
+            files_port: ftps::PORT,
+        }
+    }
 }
 
 impl Live {
+    /// Reaches the printer's files on `port` rather than 990, as a test's fake printer serves them.
+    pub fn reach_files_on(&mut self, port: u16) {
+        self.files_port = port;
+    }
+
+    /// The slicer's plate image for `job`, from the job's 3MF on the printer.
+    pub async fn plate_image(&mut self, target: Target<'_>, job: &str) -> Option<Image> {
+        let report = self.link(target).await?.report(FIRST_REPORT).await?;
+        plate_image::plate_image(&report, target, self.files_port, job).await
+    }
+
     async fn link(&mut self, target: Target<'_>) -> Option<&Link> {
         if !self.link.as_ref().is_some_and(Link::is_alive) {
             self.link = open(target).await.ok();

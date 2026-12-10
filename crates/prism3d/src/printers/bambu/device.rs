@@ -59,7 +59,7 @@ pub(super) fn details(print: &Value) -> Details {
 }
 
 /// The plate number in a path such as `/data/Metadata/plate_10.gcode`.
-fn plate(file: &str) -> Option<u32> {
+pub(super) fn plate(file: &str) -> Option<u32> {
     let after = &file[file.rfind("plate_")? + "plate_".len()..];
     after.strip_suffix(".gcode")?.parse().ok()
 }

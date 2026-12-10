@@ -1,10 +1,12 @@
 //! The protocols Prism3D can speak to a printer. A new protocol is a new variant and module.
 
-use super::plate_image::Image;
+use std::time::Duration;
+
 use serde::Serialize;
 
 use super::bambu;
 use super::moonraker;
+use super::plate_image::Image;
 use super::prusalink;
 use super::status::PrinterStatus;
 
@@ -207,7 +209,24 @@ impl Live {
     }
 
     /// The slicer's plate image for the job `status` names. Bambu's comes from the job's 3MF over
-    /// FTPS, which is not read yet.
+    /// FTPS.
+    /// The longest a plate image fetch may take. Bambu's opens three TLS connections to a printer
+    /// that is slow to shake hands.
+    pub fn plate_image_wait(&self) -> Duration {
+        match self {
+            Live::Bambu(_) => Duration::from_secs(20),
+            Live::Moonraker(_) | Live::PrusaLink(_) => Duration::from_secs(5),
+        }
+    }
+
+    /// Reaches a Bambu printer's files on `port` rather than 990, as a test's fake printer serves
+    /// them. Other printers have no such port.
+    pub fn reach_bambu_files_on(&mut self, port: u16) {
+        if let Live::Bambu(live) = self {
+            live.reach_files_on(port);
+        }
+    }
+
     pub async fn plate_image(
         &mut self,
         http: &reqwest::Client,
@@ -219,7 +238,7 @@ impl Live {
                 moonraker::thumbnail(http, target.address, target.secret, job).await
             }
             Live::PrusaLink(_) => prusalink::thumbnail(http, target, job).await,
-            Live::Bambu(_) => None,
+            Live::Bambu(live) => live.plate_image(target, job).await,
         }
     }
 

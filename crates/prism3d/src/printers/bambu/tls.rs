@@ -1,5 +1,6 @@
-//! TLS for Bambu's MQTT broker. The printer's certificate comes from Bambu's own authority, so it
-//! is accepted without a chain check; signatures in the handshake are still verified.
+//! TLS for a Bambu printer's MQTT broker and FTPS server. The printer's certificate comes from
+//! Bambu's own authority, so it is accepted without a chain check; signatures in the handshake
+//! are still verified.
 
 use std::sync::Arc;
 
@@ -15,18 +16,27 @@ use rustls::pki_types::ServerName;
 use rustls::pki_types::UnixTime;
 
 pub fn config() -> Arc<ClientConfig> {
+    Arc::new(build(rustls::DEFAULT_VERSIONS))
+}
+
+/// For the printer's FTPS server: TLS 1.2 only, which some printers' firmware needs, and one
+/// config for a whole visit, so a data connection resumes the control connection's session.
+pub fn files_config() -> Arc<ClientConfig> {
+    Arc::new(build(&[&rustls::version::TLS12]))
+}
+
+fn build(versions: &[&'static rustls::SupportedProtocolVersion]) -> ClientConfig {
     // ring is the provider this service already uses. rustls deprecates it for lacking
     // post-quantum key exchange, which Bambu printers do not offer anyway.
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let algorithms = provider.signature_verification_algorithms;
-    let config = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .expect("ring supports the default TLS versions")
+    ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .expect("ring supports TLS 1.2 and 1.3")
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(BambuCertificate(algorithms)))
-        .with_no_client_auth();
-    Arc::new(config)
+        .with_no_client_auth()
 }
 
 #[derive(Debug)]

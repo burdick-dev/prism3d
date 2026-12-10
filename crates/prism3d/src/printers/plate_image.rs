@@ -120,12 +120,20 @@ impl PlateImages {
 /// How many times a session asks for one job's image before it gives up on that job.
 const TRIES: u8 = 3;
 
-/// One session's part: the job it is fetching an image for, told apart by the printer's job id
-/// where it has one, and how many times it has asked.
+/// One session's part: the job it is fetching an image for, and how many times it has asked.
 #[derive(Default)]
 pub(super) struct Fetched {
-    job: Option<(Option<String>, String)>,
+    job: Option<Job>,
     tries: u8,
+}
+
+/// A job as far as its image goes: its name, told apart by the printer's job id where it has one,
+/// and by the plate, since one project can print its plates one after another under one name.
+#[derive(Clone, PartialEq, Eq)]
+struct Job {
+    id: Option<String>,
+    plate: Option<u32>,
+    name: String,
 }
 
 impl Fetched {
@@ -152,13 +160,28 @@ impl Fetched {
             images.forget(printer);
             return None;
         };
-        let id = update.job_id.clone();
+        let seen = Job {
+            id: update.job_id.clone(),
+            plate: update
+                .readings
+                .as_ref()
+                .and_then(|readings| readings.details.plate),
+            name: job.to_string(),
+        };
         match &mut self.job {
-            Some((known, name)) if name == job && *known == id => {}
+            Some(known) if *known == seen => {}
             // Moonraker can learn the job's id a poll after its name.
-            Some((known @ None, name)) if name == job => *known = id,
+            Some(known)
+                if known.id.is_none()
+                    && Job {
+                        id: None,
+                        ..seen.clone()
+                    } == *known =>
+            {
+                known.id = seen.id;
+            }
             _ => {
-                self.job = Some((id, job.to_string()));
+                self.job = Some(seen);
                 self.tries = 0;
                 images.forget(printer);
             }
@@ -331,6 +354,29 @@ mod tests {
             Some("bracket.gcode")
         );
         assert_eq!(images.shown(printer, Some("bracket.gcode")), None);
+    }
+
+    #[test]
+    fn the_next_plate_of_the_same_project_is_fetched_again() {
+        let images = PlateImages::default();
+        let printer = Uuid::nil();
+        let mut fetched = Fetched::default();
+        let on_plate = |plate| {
+            let mut update = status(Some("printing"), Some("tray"));
+            let mut readings = crate::printers::status::Readings::default();
+            readings.details.plate = Some(plate);
+            update.readings = Some(readings);
+            update
+        };
+        assert!(fetched.wanted(&images, printer, &on_plate(1)).is_some());
+        images.keep(printer, "tray".to_string(), png());
+        fetched.done();
+        assert_eq!(fetched.wanted(&images, printer, &on_plate(1)), None);
+        assert_eq!(
+            fetched.wanted(&images, printer, &on_plate(2)).as_deref(),
+            Some("tray")
+        );
+        assert_eq!(images.shown(printer, Some("tray")), None);
     }
 
     #[test]

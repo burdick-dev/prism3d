@@ -604,3 +604,214 @@ async fn an_h2_homes_and_jogs_by_command_in_1_and_10_mm_steps() {
         ]
     );
 }
+
+/// The fake printer's FTPS server: implicit TLS, `bblp` with `CODE`, and passive transfers that
+/// must resume the control connection's TLS session, as a Bambu printer's must.
+#[derive(Clone)]
+struct Files {
+    files: Arc<HashMap<String, Vec<u8>>>,
+    /// The offset of each transfer, and whether its data connection resumed the session.
+    transfers: Arc<Mutex<Vec<(u64, bool)>>>,
+}
+
+impl Files {
+    /// Serves `files` on a free port, and gives the port.
+    async fn serve(files: HashMap<String, Vec<u8>>) -> (Self, u16) {
+        let certificate =
+            rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+        let key =
+            rustls::pki_types::PrivateKeyDer::Pkcs8(certificate.signing_key.serialize_der().into());
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS12])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate.cert.der().clone()], key)
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = Self {
+            files: Arc::new(files),
+            transfers: Arc::default(),
+        };
+        tokio::spawn(server.clone().accept(acceptor, listener));
+        (server, port)
+    }
+
+    async fn accept(self, acceptor: tokio_rustls::TlsAcceptor, listener: tokio::net::TcpListener) {
+        while let Ok((tcp, _)) = listener.accept().await {
+            tokio::spawn(self.clone().control(acceptor.clone(), tcp));
+        }
+    }
+
+    fn transfers(&self) -> Vec<(u64, bool)> {
+        self.transfers.lock().unwrap().clone()
+    }
+
+    async fn control(self, acceptor: tokio_rustls::TlsAcceptor, tcp: tokio::net::TcpStream) {
+        use tokio::io::AsyncBufReadExt;
+        use tokio::io::AsyncWriteExt;
+        let Ok(tls) = acceptor.accept(tcp).await else {
+            return;
+        };
+        let (read, mut write) = tokio::io::split(tls);
+        let mut lines = tokio::io::BufReader::new(read).lines();
+        let (mut passive, mut rest) = (None, 0_u64);
+        write.write_all(b"220 Bambu FTP\r\n").await.unwrap();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let (verb, argument) = line.split_once(' ').unwrap_or((&line, ""));
+            let reply = match verb {
+                "USER" if argument == "bblp" => "331 password".to_string(),
+                "PASS" if argument == CODE => "230 signed in".to_string(),
+                "PASS" => "530 refused".to_string(),
+                "PBSZ" | "PROT" | "TYPE" => "200 ok".to_string(),
+                "SIZE" => match self.files.get(argument) {
+                    Some(file) => format!("213 {}", file.len()),
+                    None => "550 no such file".to_string(),
+                },
+                "PASV" => {
+                    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                    let port = listener.local_addr().unwrap().port();
+                    passive = Some(listener);
+                    format!(
+                        "227 Entering Passive Mode (10,9,9,9,{},{})",
+                        port / 256,
+                        port % 256
+                    )
+                }
+                "REST" => {
+                    rest = argument.parse().unwrap();
+                    "350 restarting".to_string()
+                }
+                "RETR" => {
+                    let reply = self
+                        .retrieve(&acceptor, argument, passive.take(), rest, &mut write)
+                        .await;
+                    rest = 0;
+                    reply
+                }
+                _ => "502 not here".to_string(),
+            };
+            write
+                .write_all(format!("{reply}\r\n").as_bytes())
+                .await
+                .unwrap();
+        }
+    }
+}
+
+impl Files {
+    /// Sends the file from `rest` over a private data connection, after the 150 that tells the
+    /// client to start TLS on it, and gives the closing reply.
+    async fn retrieve(
+        &self,
+        acceptor: &tokio_rustls::TlsAcceptor,
+        path: &str,
+        passive: Option<tokio::net::TcpListener>,
+        rest: u64,
+        control: &mut (impl tokio::io::AsyncWrite + Unpin),
+    ) -> String {
+        use tokio::io::AsyncWriteExt;
+        let (Some(file), Some(listener)) = (self.files.get(path), passive) else {
+            return "550 no".to_string();
+        };
+        control.write_all(b"150 sending\r\n").await.unwrap();
+        let (data, _) = listener.accept().await.unwrap();
+        let Ok(mut data) = acceptor.accept(data).await else {
+            return "425 no data connection".to_string();
+        };
+        let resumed = data.get_ref().1.handshake_kind() == Some(rustls::HandshakeKind::Resumed);
+        self.transfers.lock().unwrap().push((rest, resumed));
+        if !resumed {
+            return "522 the data connection must resume the session".to_string();
+        }
+        let start = usize::try_from(rest).unwrap().min(file.len());
+        let sent = data.write_all(&file[start..]).await;
+        let _ = data.shutdown().await;
+        match sent {
+            Ok(()) => "226 sent".to_string(),
+            Err(_) => "426 cut short".to_string(),
+        }
+    }
+}
+
+/// A zip archive of `files`, stored as they are, as a 3MF is laid out.
+fn three_mf(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let (mut archive, mut directory) = (Vec::new(), Vec::new());
+    for (name, contents) in files {
+        let offset = u32::try_from(archive.len()).unwrap();
+        let size = u32::try_from(contents.len()).unwrap().to_le_bytes();
+        let name_len = u16::try_from(name.len()).unwrap().to_le_bytes();
+        archive.extend_from_slice(b"PK\x03\x04\x14\x00\x00\x00\x00\x00");
+        archive.extend_from_slice(&[0; 8]);
+        archive.extend_from_slice(&[size, size].concat());
+        archive.extend_from_slice(&name_len);
+        archive.extend_from_slice(&[0, 0]);
+        archive.extend_from_slice(name.as_bytes());
+        archive.extend_from_slice(contents);
+        directory.extend_from_slice(b"PK\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00");
+        directory.extend_from_slice(&[0; 8]);
+        directory.extend_from_slice(&[size, size].concat());
+        directory.extend_from_slice(&name_len);
+        directory.extend_from_slice(&[0; 12]);
+        directory.extend_from_slice(&offset.to_le_bytes());
+        directory.extend_from_slice(name.as_bytes());
+    }
+    let offset = u32::try_from(archive.len()).unwrap();
+    let count = u16::try_from(files.len()).unwrap().to_le_bytes();
+    archive.extend_from_slice(&directory);
+    archive.extend_from_slice(b"PK\x05\x06\x00\x00\x00\x00");
+    archive.extend_from_slice(&[count, count].concat());
+    archive.extend_from_slice(&u32::try_from(directory.len()).unwrap().to_le_bytes());
+    archive.extend_from_slice(&offset.to_le_bytes());
+    archive.extend_from_slice(&[0, 0]);
+    archive
+}
+
+#[tokio::test]
+async fn the_plate_being_printed_is_read_from_the_jobs_3mf_over_ftps_without_the_rest() {
+    let printer = Printer::printing(true);
+    printer.report.lock().unwrap()["print"]["gcode_file"] = json!("/data/Metadata/plate_2.gcode");
+    let address = broker(&printer);
+    let (first, second) = (b"\x89PNG\r\n\x1a\nfirst", b"\x89PNG\r\n\x1a\nsecond");
+    let model = vec![b'm'; 2 * 1024 * 1024];
+    let three_mf = three_mf(&[
+        ("3D/3dmodel.model", &model),
+        ("Metadata/plate_1.png", first),
+        ("Metadata/plate_2.png", second),
+    ]);
+    let size = three_mf.len() as u64;
+    let (files, port) = Files::serve(HashMap::from([(
+        "/cache/Benchy.gcode.3mf".to_string(),
+        three_mf,
+    )]))
+    .await;
+    let db = database().await;
+    let options = common::Options {
+        sessions: prism3d::Sessions::with_bambu_files_port(
+            std::time::Duration::from_millis(50),
+            port,
+        ),
+        ..common::Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
+    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+
+    let listed = listed_when(&app, |printer| printer["plate_image"].is_string()).await;
+    let url = format!(
+        "{}/api/printers/{}/plate-image?image={}",
+        app.url,
+        listed["id"].as_str().unwrap(),
+        listed["plate_image"].as_str().unwrap()
+    );
+    let image = reqwest::get(url).await.unwrap().bytes().await.unwrap();
+    assert_eq!(image.as_ref(), second);
+    // The archive's end, then the one entry, which lies past the model: never the whole 3MF,
+    // and every transfer private.
+    let transfers = files.transfers();
+    assert_eq!(transfers.len(), 2, "{transfers:?}");
+    assert_eq!(transfers[0], (size - 65_557, true));
+    assert!(transfers[1].0 > model.len() as u64 && transfers[1].1);
+}

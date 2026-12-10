@@ -1,7 +1,7 @@
 import type { Reading } from "./printers";
 
-/** A tile's line under its reading, such as "active · at 220°", and its colour. */
-export type Caption = { text: string; tone?: "heat" | "cool" };
+/** A tile's line under its reading, such as "active · at 220°", its colour, and whether it is at its target. */
+export type Caption = { text: string; tone?: "heat" | "cool"; at?: boolean };
 
 /** How near a reading must be to its target to be at it, in degrees. */
 const near = 2;
@@ -24,7 +24,7 @@ function targetCaption({ value, target }: Reading, hasHeater: boolean): Caption 
   if (target == null) return hasHeater ? null : { text: "no target" };
   if (target <= 0) return value > warm ? { text: "cooling", tone: "cool" } : { text: "off" };
   const goal = Math.round(target);
-  if (Math.abs(value - target) <= near) return { text: `at ${goal}°` };
+  if (Math.abs(value - target) <= near) return { text: `at ${goal}°`, at: true };
   return { text: `→ ${goal}°`, tone: value < target ? "heat" : "cool" };
 }
 

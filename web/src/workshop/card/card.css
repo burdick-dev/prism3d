@@ -132,6 +132,10 @@
   color: var(--thermal-cool);
 }
 
+.temps .tile small.reached {
+  color: var(--status-finished);
+}
+
 .temps :is(.tile, .tile-anchor > p) small.heat::before,
 .temps :is(.tile, .tile-anchor > p) small.cool::before {
   content: "";

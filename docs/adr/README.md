@@ -25,3 +25,4 @@ Copy [the template](template.md). Status is `proposed` until the pull request th
 - [0009 Hand a sliced file to the print workflow with an event](0009-sliced-file-event.md)
 - [0010 Run the workshop as separate services](0010-running-services.md)
 - [0011 Keep each setting in the service that acts on it](0011-settings.md)
+- [0012 Describe printer errors in Prism3D's own messages and levels](0012-printer-errors.md)

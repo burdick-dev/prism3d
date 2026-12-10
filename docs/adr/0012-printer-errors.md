@@ -1,0 +1,74 @@
+# Describe printer errors in Prism3D's own messages and levels
+
+- Status: proposed
+- Deciders: coffeehorn
+- Date: 2026-12-10
+
+## Context and Problem Statement
+
+Each maker reports errors in its own way. Bambu sends HMS and `print_error` codes, PrusaLink says only that the printer needs attention or has an error, and Klipper sends a line of text. How should the card and the job record describe an error?
+
+## Decision Drivers
+
+- Every maker should get the same treatment.
+- The text will be localised later (#109).
+- The image Prism3D ships should not carry a copy of a maker's message catalogue.
+- What a person has to do matters more than how the maker grades the error.
+- An error is part of the job it happened in.
+
+## Considered Options
+
+- Download and bundle each maker's catalogue at build time, and show its text
+- Prism3D's own messages and levels, with the maker's code beside them
+- Show only the maker's raw code or text
+
+## Decision Outcome
+
+Chosen option: "Prism3D's own messages and levels, with the maker's code beside them", because it treats every maker the same, keeps the text in one place for localisation, and ships no maker's text.
+
+- **Messages:** Prism3D has categories. Each category holds messages, and each message has an id such as `filament.ran_out`, a default level, and English text the service owns.
+- **Mapping:** a table Prism3D owns maps each maker's code to a message. A code the table does not list gets its module's general message, or the printer message.
+- **Codes:** the card always shows the maker's code, linked to the maker's page for it where there is one. Bambu's HMS help page is linked without the printer's serial.
+- **Levels:** there are four, by what the print needs:
+  - **Stop:** the print has to stop, or the printer has stopped it.
+  - **Act:** the print waits for a person.
+  - **Check:** something may be wrong.
+  - **Info:** nothing is wrong.
+- **Raising a level:** the printer's state can raise the most serious error's level, and nothing lowers it. A paused job makes it at least Act, and a job the printer ended on an error makes it Stop.
+- **Job events:** each error is written to its job's events once, with the message, its level at that moment, and the printer's code or words.
+
+### Consequences
+
+- Good, because a person reads the same message for the same problem, whichever printer raised it.
+- Good, because localisation has one place to look up text by id.
+- Bad, because the mapping table needs upkeep as makers add codes; an unlisted code still shows, but with a general message.
+
+### Confirmation
+
+- The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, and `said`.
+- No maker's message text appears in the repository.
+- Error events in `job_events` have kind `error`.
+
+## Pros and Cons of the Options
+
+### Download and bundle each maker's catalogue at build time, and show its text
+
+- Good, because every code has the maker's full text.
+- Bad, because the card would read differently for each maker, and the image would carry and redistribute the maker's text.
+
+### Show only the maker's raw code or text
+
+- Good, because there is nothing to maintain.
+- Bad, because a code tells a person nothing about what to do.
+
+## More Information
+
+- Decision and Figma updates: #89.
+- Localisation: #109.
+- Actions printers offer that Prism3D cannot send yet: #110.
+
+## Amendments
+
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
+
+None.

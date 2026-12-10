@@ -1,8 +1,10 @@
 import "./job.css";
 import { clockAt, doneAt, duration } from "../data/card-text";
 import { noDetails, plateAndLayer } from "../data/details";
+import { levelLabel, panelError } from "../data/errors";
 import { formatLeft, type Printer, progressPercent, type Reach, secondsLeft } from "../data/printers";
 import type { Outcome } from "../data/requests";
+import { ErrorPanel } from "./error-panel";
 import { EndedHeadline, endedDetail, isEnded, PlatePrompt } from "./job-end";
 import { PlateImage } from "./plate-image";
 
@@ -12,21 +14,28 @@ const running: Reach[] = ["printing", "paused"];
  * The job (Figma card, top section, and Event workflows): the state with its dot and the progress
  * beside it; a headline, which is the time left while printing, the step while preparing, or when
  * and where an ended job stopped; the job's name on one line, whole in its title, beside the
- * slicer's plate image when there is one; a detail line; the bar, in the state's colour; and, after
- * a job ends, Plate cleared. Offline, it is the last job Prism3D saw, timed by when it last heard
+ * slicer's plate image when there is one; a detail line; the bar, in the state's colour; a Stop or
+ * Act error's panel; and, after a job ends, Plate cleared. Offline, it is the last job Prism3D saw, timed by when it last heard
  * from the printer; for a minute after the printer is back, or its job resumes, the detail says so.
  */
 export function CardJob({
   printer,
   state,
   onPlateCleared,
+  onResume,
+  busy,
 }: {
   printer: Printer;
   state: Reach;
   /** Says the plate is clear; without it the prompt is not offered. */
   onPlateCleared?: () => Promise<Outcome>;
+  /** Resumes a paused job from its error's panel; without it the panel offers no action. */
+  onResume?: () => void;
+  busy?: boolean;
 }) {
   const progress = progressPercent(printer);
+  const error = panelError(printer, state);
+  const resume = error?.level === "act" && state === "paused" ? onResume : undefined;
   const preparing = state === "printing" ? printer.details?.preparing : null;
   const name = printer.job_name?.trim();
   return (
@@ -44,9 +53,10 @@ export function CardJob({
       <Headline printer={printer} state={state} preparing={preparing} />
       <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
       {preparing ? <Bar /> : progress != null ? <Bar progress={progress} /> : null}
+      {error ? <ErrorPanel error={error} onResume={resume} busy={busy} /> : null}
       {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}
       <p className="visually-hidden" role="status">
-        {passing(printer, state)}
+        {announced(printer, state)}
       </p>
     </section>
   );
@@ -152,6 +162,12 @@ function passing(printer: Printer, state: Reach) {
     return `Resumed ${clockAt(printer.resumed_at)} · paused for ${duration(printer.paused_for)}`;
   }
   return null;
+}
+
+/** What the job's status region says: a passing notice, else the panel's error with its level. */
+function announced(printer: Printer, state: Reach) {
+  const error = panelError(printer, state);
+  return passing(printer, state) ?? (error ? `${levelLabel[error.level]}: ${error.title}` : null);
 }
 
 /** The usual line: how an ended job ended, or the plate and layer of a running one. */

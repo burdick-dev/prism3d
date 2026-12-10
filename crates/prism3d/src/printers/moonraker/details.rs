@@ -1,9 +1,10 @@
-//! The card's detail from Klipper: the part fan and generic fans, and the layer from
-//! `print_stats.info`.
+//! The card's detail from Klipper: the part fan and generic fans, the layer from
+//! `print_stats.info`, and an error that ended the job.
 
 use serde_json::Value;
 
 use super::control::settable_name;
+use crate::printers::errors::Raised;
 use crate::printers::motion::STEPS;
 use crate::printers::status::Details;
 use crate::printers::status::Fan;
@@ -92,8 +93,31 @@ pub(super) fn details(status: &Value) -> Details {
         total_layers: info("total_layer").filter(|total| *total > 0),
         fans: fans(status),
         motion: motion(status),
+        errors: errors(status),
         ..Details::default()
     }
+}
+
+/// Klipper gives text rather than a code: a job it ended on an error is a failed print, with
+/// Klipper's own words beside it.
+fn errors(status: &Value) -> Vec<Raised> {
+    let stats = status.get("print_stats");
+    let state = stats
+        .and_then(|stats| stats.get("state"))
+        .and_then(Value::as_str);
+    if state != Some("error") {
+        return Vec::new();
+    }
+    let said = stats
+        .and_then(|stats| stats.get("message"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    let failed = Raised::new("printer.failed");
+    vec![match said {
+        Some(said) => failed.saying(said.to_string()),
+        None => failed,
+    }]
 }
 
 #[cfg(test)]
@@ -130,6 +154,20 @@ mod tests {
         let unsliced =
             serde_json::json!({"print_stats": {"info": {"current_layer": null, "total_layer": 0}}});
         assert_eq!(parse_readings(&unsliced).details, Details::default());
+    }
+
+    #[test]
+    fn a_job_klipper_ended_on_an_error_is_a_failed_print_in_klippers_words() {
+        let status = serde_json::json!({"print_stats": {"state": "error", "message": "Heater extruder not heating at expected rate"}});
+        let errors = parse_readings(&status).details.errors;
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].message, "printer.failed");
+        assert_eq!(
+            errors[0].said.as_deref(),
+            Some("Heater extruder not heating at expected rate")
+        );
+        let printing = serde_json::json!({"print_stats": {"state": "printing", "message": ""}});
+        assert!(parse_readings(&printing).details.errors.is_empty());
     }
 
     #[test]

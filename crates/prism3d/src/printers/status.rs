@@ -3,6 +3,8 @@
 use serde::Deserialize;
 use serde::Serialize;
 
+use super::errors::Raised;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrinterStatus {
     pub state: String,
@@ -115,6 +117,9 @@ pub struct Details {
     /// The step a printer is on before its first layer, such as "Auto bed levelling", on a
     /// printer that reports one.
     pub preparing: Option<String>,
+    /// The errors the printer reports now, in Prism3D's terms.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<Raised>,
 }
 
 /// Where the toolhead may move, as the printer reports it.

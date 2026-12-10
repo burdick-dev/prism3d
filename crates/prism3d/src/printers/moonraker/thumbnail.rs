@@ -4,6 +4,7 @@
 use serde::Deserialize;
 
 use super::request;
+use crate::printers::plate_image;
 use crate::printers::plate_image::Image;
 use crate::printers::plate_image::MAX_BYTES;
 
@@ -35,15 +36,7 @@ pub async fn thumbnail(
             segments.push(segment);
         }
     }
-    let response = request(http, url.as_str(), token).send().await.ok()?;
-    if response
-        .content_length()
-        .is_some_and(|length| length > MAX_BYTES as u64)
-    {
-        return None;
-    }
-    let bytes = response.error_for_status().ok()?.bytes().await.ok()?;
-    Image::new(bytes)
+    plate_image::read(request(http, url.as_str(), token).send().await.ok()?).await
 }
 
 #[derive(Deserialize)]

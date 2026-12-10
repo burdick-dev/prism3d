@@ -82,11 +82,11 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
         printers
             .into_iter()
             .map(|printer| {
-                let plate_image = state.sessions.plate_images().job(printer.id);
-                PrinterView {
-                    plate_image,
-                    ..PrinterView::new(printer, &state.filaments)
-                }
+                let id = printer.id;
+                let mut view = PrinterView::new(printer, &state.filaments);
+                let images = state.sessions.plate_images();
+                view.plate_image = images.shown(id, view.job_name.as_deref());
+                view
             })
             .collect(),
     ))
@@ -318,7 +318,7 @@ struct PrinterView {
     job_ended_at: Option<f64>,
     /// Whether a person has said the plate is clear since the last job ended.
     plate_cleared: bool,
-    /// The job whose plate image `/plate-image` serves, when there is one.
+    /// The key of the listed job's plate image, which `/plate-image` serves, when there is one.
     plate_image: Option<String>,
 }
 

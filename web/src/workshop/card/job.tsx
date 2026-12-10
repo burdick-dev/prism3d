@@ -81,11 +81,11 @@ function JobLine({
       {preparing ? null : <JobDetail printer={printer} state={state} />}
     </>
   );
-  const job = printer.plate_image;
-  if (!name || !job || !(running.includes(state) || isEnded(state))) return lines;
+  const image = printer.plate_image;
+  if (!name || !image || !(running.includes(state) || isEnded(state))) return lines;
   return (
     <div className="job-with-image">
-      <PlateImage printerId={printer.id} job={job} name={name} />
+      <PlateImage printerId={printer.id} image={image} name={name} />
       <div>{lines}</div>
     </div>
   );

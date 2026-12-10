@@ -1,6 +1,7 @@
-//! The slicer's plate image for each printer's current job (#7, Figma Event workflows). It is
-//! fetched once per job by the printer's session, held in memory while the job is current, and
-//! served to the card. Keeping it with the job's record waits for object storage (#15).
+//! The slicer's plate image for each printer's current job (#7, Figma Event workflows). The
+//! printer's session fetches it once per job, retrying a few times, holds it in memory while the
+//! job is current, and serves it to the card. Keeping it with the job's record waits for object
+//! storage (#15).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,6 +9,7 @@ use std::sync::Mutex;
 
 use axum::Router;
 use axum::extract::Path;
+use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::header;
@@ -15,6 +17,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use bytes::Bytes;
+use serde::Deserialize;
 use uuid::Uuid;
 
 use super::status::PrinterStatus;
@@ -50,28 +53,63 @@ impl Image {
     }
 }
 
-/// Each printer's plate image, by printer, with the job it belongs to.
+/// Reads a printer's answer as a plate image, stopping as soon as it is larger than `MAX_BYTES`,
+/// whether or not the printer said how long it is.
+pub(crate) async fn read(mut response: reqwest::Response) -> Option<Image> {
+    if !response.status().is_success()
+        || response
+            .content_length()
+            .is_some_and(|length| length > MAX_BYTES as u64)
+    {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > MAX_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Image::new(Bytes::from(bytes))
+}
+
+/// A printer's plate image, the job it was fetched for, and a key of its own that the card puts
+/// in the image's address.
+struct Kept {
+    job: String,
+    key: String,
+    image: Image,
+}
+
+/// Each printer's plate image, by printer.
 #[derive(Clone, Default)]
-pub(crate) struct PlateImages(Arc<Mutex<HashMap<Uuid, (String, Image)>>>);
+pub(crate) struct PlateImages(Arc<Mutex<HashMap<Uuid, Kept>>>);
 
 impl PlateImages {
-    /// The job the printer's image belongs to, which the card puts in the image's address.
-    pub(crate) fn job(&self, printer: Uuid) -> Option<String> {
+    /// The image's key, when the printer has an image for `job`, the job the card shows.
+    pub(crate) fn shown(&self, printer: Uuid, job: Option<&str>) -> Option<String> {
+        let job = job.map(str::trim)?;
         let images = self.0.lock().expect("plate images");
-        images.get(&printer).map(|(job, _)| job.clone())
+        images
+            .get(&printer)
+            .filter(|kept| kept.job == job)
+            .map(|kept| kept.key.clone())
     }
 
-    fn image(&self, printer: Uuid) -> Option<Image> {
+    /// The image whose key is `key`, so an address never gets a later image than its own.
+    fn image(&self, printer: Uuid, key: &str) -> Option<Image> {
         let images = self.0.lock().expect("plate images");
-        images.get(&printer).map(|(_, image)| image.clone())
+        images
+            .get(&printer)
+            .filter(|kept| kept.key == key)
+            .map(|kept| kept.image.clone())
     }
 
-    fn keep(&self, printer: Uuid, job: String, image: Option<Image>) {
-        let mut images = self.0.lock().expect("plate images");
-        match image {
-            Some(image) => images.insert(printer, (job, image)),
-            None => images.remove(&printer),
-        };
+    /// Keeps `job`'s image under a new key, so a reprint's image never shares an address.
+    pub(super) fn keep(&self, printer: Uuid, job: String, image: Image) {
+        let key = Uuid::new_v4().simple().to_string();
+        let kept = Kept { job, key, image };
+        self.0.lock().expect("plate images").insert(printer, kept);
     }
 
     pub(crate) fn forget(&self, printer: Uuid) {
@@ -79,13 +117,21 @@ impl PlateImages {
     }
 }
 
-/// One session's part: which job it last fetched an image for, so each job is asked about once.
+/// How many times a session asks for one job's image before it gives up on that job.
+const TRIES: u8 = 3;
+
+/// One session's part: the job it is fetching an image for, told apart by the printer's job id
+/// where it has one, and how many times it has asked.
 #[derive(Default)]
-pub(super) struct Fetched(Option<String>);
+pub(super) struct Fetched {
+    job: Option<(Option<String>, String)>,
+    tries: u8,
+}
 
 impl Fetched {
-    /// The job whose image `update` calls for, when it is not the one already fetched. A printer
-    /// with no job, or no job name, has no image; one that cannot be reached keeps the last.
+    /// The job whose image `update` calls for, until it is fetched or asked for `TRIES` times. A
+    /// printer with no job, or no job name, has no image; one that cannot be reached keeps the
+    /// last. A new job drops the last job's image.
     pub(super) fn wanted(
         &mut self,
         images: &PlateImages,
@@ -102,19 +148,31 @@ impl Fetched {
             .filter(|name| !name.is_empty())
             .filter(|_| !matches!(update.job_state.as_deref(), None | Some("standby")));
         let Some(job) = job else {
-            self.0 = None;
+            self.job = None;
             images.forget(printer);
             return None;
         };
-        if self.0.as_deref() == Some(job) {
+        let id = update.job_id.clone();
+        match &mut self.job {
+            Some((known, name)) if name == job && *known == id => {}
+            // Moonraker can learn the job's id a poll after its name.
+            Some((known @ None, name)) if name == job => *known = id,
+            _ => {
+                self.job = Some((id, job.to_string()));
+                self.tries = 0;
+                images.forget(printer);
+            }
+        }
+        if self.tries >= TRIES {
             return None;
         }
-        self.0 = Some(job.to_string());
+        self.tries += 1;
         Some(job.to_string())
     }
 
-    pub(super) fn keep(images: &PlateImages, printer: Uuid, job: String, image: Option<Image>) {
-        images.keep(printer, job, image);
+    /// The image arrived, so the job is not asked about again.
+    pub(super) fn done(&mut self) {
+        self.tries = TRIES;
     }
 }
 
@@ -122,16 +180,29 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new().route("/api/printers/{id}/plate-image", get(plate_image))
 }
 
-/// The current job's plate image, or 404 when the printer has none. Its address carries the job,
-/// so a cached image is never another job's.
-async fn plate_image(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    let Some(image) = state.sessions.plate_images().image(id) else {
+#[derive(Deserialize)]
+struct ImageQuery {
+    image: Option<String>,
+}
+
+/// The plate image the address names, or 404 when the printer no longer has that image.
+async fn plate_image(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Query(query): Query<ImageQuery>,
+) -> Response {
+    let image = query
+        .image
+        .and_then(|key| state.sessions.plate_images().image(id, &key));
+    let Some(image) = image else {
         return StatusCode::NOT_FOUND.into_response();
     };
     (
         [
             (header::CONTENT_TYPE, image.content_type),
-            (header::CACHE_CONTROL, "private, max-age=3600"),
+            // Like the camera's frames: nothing of the workshop stays in the browser after
+            // signing out.
+            (header::CACHE_CONTROL, "no-store"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
         image.bytes,
@@ -175,41 +246,83 @@ mod tests {
         assert_eq!(Image::new(Bytes::from(big)), None);
     }
 
+    fn png() -> Image {
+        Image::new(Bytes::from_static(PNG)).unwrap()
+    }
+
     #[test]
-    fn each_job_is_fetched_once_and_an_idle_printer_has_no_image() {
+    fn a_job_is_fetched_until_its_image_arrives_and_an_idle_printer_has_none() {
         let images = PlateImages::default();
         let printer = Uuid::nil();
         let mut fetched = Fetched::default();
         let printing = status(Some("printing"), Some("bracket.gcode"));
-        assert_eq!(
-            fetched.wanted(&images, printer, &printing).as_deref(),
-            Some("bracket.gcode")
-        );
-        Fetched::keep(
-            &images,
-            printer,
-            "bracket.gcode".to_string(),
-            Image::new(Bytes::from_static(PNG)),
-        );
+        for _ in 0..TRIES {
+            assert_eq!(
+                fetched.wanted(&images, printer, &printing).as_deref(),
+                Some("bracket.gcode")
+            );
+        }
+        assert_eq!(fetched.wanted(&images, printer, &printing), None);
+
+        let mut fetched = Fetched::default();
+        assert!(fetched.wanted(&images, printer, &printing).is_some());
+        images.keep(printer, "bracket.gcode".to_string(), png());
+        fetched.done();
         assert_eq!(fetched.wanted(&images, printer, &printing), None);
         let ended = status(Some("complete"), Some("bracket.gcode"));
         assert_eq!(fetched.wanted(&images, printer, &ended), None);
-        assert_eq!(images.job(printer).as_deref(), Some("bracket.gcode"));
+        assert!(images.shown(printer, Some("bracket.gcode")).is_some());
 
         let mut gone = status(None, None);
         gone.state = "unavailable".to_string();
         assert_eq!(fetched.wanted(&images, printer, &gone), None);
-        assert!(images.job(printer).is_some());
+        assert!(images.shown(printer, Some("bracket.gcode")).is_some());
 
         assert_eq!(
             fetched.wanted(&images, printer, &status(Some("standby"), Some(""))),
             None
         );
-        assert_eq!(images.job(printer), None);
+        assert_eq!(images.shown(printer, Some("bracket.gcode")), None);
         let next = status(Some("printing"), Some("lid.gcode"));
         assert_eq!(
             fetched.wanted(&images, printer, &next).as_deref(),
             Some("lid.gcode")
         );
+    }
+
+    #[test]
+    fn a_reprint_of_the_same_file_is_fetched_again_but_a_late_id_is_not_a_reprint() {
+        let images = PlateImages::default();
+        let printer = Uuid::nil();
+        let mut fetched = Fetched::default();
+        let mut first = status(Some("printing"), Some("bracket.gcode"));
+        assert!(fetched.wanted(&images, printer, &first).is_some());
+        images.keep(printer, "bracket.gcode".to_string(), png());
+        fetched.done();
+        first.job_id = Some("41".to_string());
+        assert_eq!(fetched.wanted(&images, printer, &first), None);
+        assert!(images.shown(printer, Some("bracket.gcode")).is_some());
+
+        let mut reprint = first.clone();
+        reprint.job_id = Some("42".to_string());
+        assert_eq!(
+            fetched.wanted(&images, printer, &reprint).as_deref(),
+            Some("bracket.gcode")
+        );
+        assert_eq!(images.shown(printer, Some("bracket.gcode")), None);
+    }
+
+    #[test]
+    fn an_image_is_shown_and_served_only_for_its_own_job_and_key() {
+        let images = PlateImages::default();
+        let printer = Uuid::nil();
+        images.keep(printer, "bracket.gcode".to_string(), png());
+        assert_eq!(images.shown(printer, Some("lid.gcode")), None);
+        assert_eq!(images.shown(printer, None), None);
+        let key = images.shown(printer, Some(" bracket.gcode ")).unwrap();
+        assert_eq!(images.image(printer, &key), Some(png()));
+
+        images.keep(printer, "bracket.gcode".to_string(), png());
+        assert_eq!(images.image(printer, &key), None);
     }
 }

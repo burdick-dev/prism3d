@@ -218,7 +218,7 @@ impl Live {
             Live::Moonraker(_) => {
                 moonraker::thumbnail(http, target.address, target.secret, job).await
             }
-            Live::PrusaLink(_) => prusalink::thumbnail(http, target).await,
+            Live::PrusaLink(_) => prusalink::thumbnail(http, target, job).await,
             Live::Bambu(_) => None,
         }
     }

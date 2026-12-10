@@ -88,7 +88,7 @@ export type Printer = {
   job_ended_at?: number | null;
   /** Whether a person has said the plate is clear since the last job ended. */
   plate_cleared?: boolean;
-  /** The job whose slicer plate image the printer serves, when it has one. */
+  /** The key of the listed job's slicer plate image, which `/plate-image` serves, when it has one. */
   plate_image?: string | null;
 };
 

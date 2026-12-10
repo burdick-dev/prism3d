@@ -36,7 +36,7 @@ Chosen option: "Sample Prism3D's readings into Postgres at a fixed interval, and
 
   Another reading the card shows as a tile can join under the same rules.
 - **Where:** the printer service writes and reads them in its own Postgres schema. The screen gets them through the service's history API, never from the telemetry store.
-- **How often:** one sample per interval for each connected printer, whatever it is doing. The sample is the reading at that time. The printer service sets the interval, coarse enough that a printer's samples stay far below one per poll.
+- **How often:** one sample per interval for each connected printer, whatever it is doing. The sample is the reading at that time. The printer service sets the interval: coarse enough that a printer's samples stay far below one per poll, and fine enough that the view's shortest range still holds enough samples to draw a line.
 - **Gaps:** no sample is written while a printer is unreachable. Where samples are further apart than a few intervals, the graph breaks its line.
 - **How long:** the printer service sets the retention period, at least as long as the view's longest range, and deletes older samples. Removing a printer deletes its samples.
 - **Jobs:** samples are not part of a job's record. A job keeps its events (ADR 0007), and the history view finds a job's stretch of samples by its start and end.
@@ -54,7 +54,7 @@ Chosen option: "Sample Prism3D's readings into Postgres at a fixed interval, and
 
 - History is read from a Postgres table that holds Prism3D's series keys, values, and targets, with no column for a printer's payload.
 - No sample is older than the retention period, and no printer has two samples in the same interval.
-- The retention period is at least the view's longest range.
+- The retention period is at least the view's longest range, and the interval leaves the shortest range enough samples to draw a line.
 - The screen's history requests go to the printer service, not to the telemetry store.
 - Review rejects storing every poll, keeping samples without pruning them, and storing a printer's raw payload as history.
 

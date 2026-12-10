@@ -129,6 +129,20 @@ fn only_a_finished_job_keeps_its_newest_photo() {
 }
 
 #[test]
+fn a_finished_jobs_photo_waits_again_when_its_poll_is_not_saved() {
+    let photos = Pictures::default();
+    let printer = Uuid::nil();
+    let lid = status("complete", "lid");
+    let mut finish = taken(&lid);
+    let (_, image) = finish.settle(&photos, printer, &lid).unwrap();
+    finish.unsaved(Some(image));
+    assert_eq!(
+        finish.settle(&photos, printer, &lid),
+        Some(("lid".to_string(), photo()))
+    );
+}
+
+#[test]
 fn a_finished_job_whose_name_is_not_known_yet_keeps_its_photo_waiting() {
     let photos = Pictures::default();
     let printer = Uuid::nil();

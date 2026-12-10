@@ -162,6 +162,14 @@ impl Finish {
         }
     }
 
+    /// The poll that finished a job was not saved, so its photo was not kept: it waits again for
+    /// the next poll that is.
+    pub(super) fn unsaved(&mut self, image: Option<Image>) {
+        if let (Some(image), Some(job)) = (image, self.kept.take()) {
+            self.taken = Some((job, image));
+        }
+    }
+
     /// Takes the photo the camera has given, if it has.
     fn collect(&mut self) {
         if !self

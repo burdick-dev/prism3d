@@ -9,8 +9,8 @@ use reqwest::StatusCode;
 use serde_json::Value;
 
 use super::nozzle_cache::NozzleCache;
-use super::plate_image;
-use super::plate_image::Image;
+use super::pictures;
+use super::pictures::Image;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::ProbeError;
@@ -109,7 +109,7 @@ pub async fn thumbnail(
     if !path.starts_with('/') || path.contains("..") {
         return None;
     }
-    plate_image::read(digest::send(http, Method::GET, target, path).await.ok()?).await
+    pictures::read(digest::send(http, Method::GET, target, path).await.ok()?).await
 }
 
 /// `None` when the printer answered 204 No Content, which it does for `/api/v1/job` when idle.

@@ -108,7 +108,7 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         session_key: Arc::new(SESSION_KEY.to_vec()),
         public_url: url.clone(),
         http: reqwest::Client::new(),
-        sessions: options.sessions,
+        sessions: options.sessions.seeing(options.cameras.clone()),
         workshop_index: options.workshop_index,
         web_root: options.web_root,
         filaments: options.filaments,

@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::bambu;
 use super::moonraker;
-use super::plate_image::Image;
+use super::pictures::Image;
 use super::prusalink;
 use super::status::PrinterStatus;
 

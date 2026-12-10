@@ -4,9 +4,9 @@
 use serde::Deserialize;
 
 use super::request;
-use crate::printers::plate_image;
-use crate::printers::plate_image::Image;
-use crate::printers::plate_image::MAX_BYTES;
+use crate::printers::pictures;
+use crate::printers::pictures::Image;
+use crate::printers::pictures::MAX_BYTES;
 
 /// The largest thumbnail the slicer put in `file`, as a PNG or JPEG.
 pub async fn thumbnail(
@@ -36,7 +36,7 @@ pub async fn thumbnail(
             segments.push(segment);
         }
     }
-    plate_image::read(request(http, url.as_str(), token).send().await.ok()?).await
+    pictures::read(request(http, url.as_str(), token).send().await.ok()?).await
 }
 
 #[derive(Deserialize)]

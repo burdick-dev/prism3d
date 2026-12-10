@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 
+use super::errors::DOOR_OPEN;
 use super::errors::Raised;
 use super::protocol::Protocol;
 use super::protocol::Target;
@@ -47,6 +48,8 @@ pub struct Printer {
     pub resumed_at: Option<f64>,
     /// How long the job was paused, in seconds, for a minute after it resumes.
     pub paused_for: Option<f64>,
+    /// When the door opened during the current job, in Unix seconds, while it is open.
+    pub door_opened_at: Option<f64>,
     /// The camera's address. It may hold a password, so the card is sent only what `camera::view`
     /// shows of it.
     pub camera_url: Option<String>,
@@ -64,7 +67,8 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
                 CASE WHEN resumed_at > now() - interval '1 minute'
                     THEN extract(epoch from resumed_at)::float8 END as resumed_at,
                 CASE WHEN resumed_at > now() - interval '1 minute'
-                    THEN extract(epoch from resumed_at - paused_at)::float8 END as paused_for
+                    THEN extract(epoch from resumed_at - paused_at)::float8 END as paused_for,
+                extract(epoch from door_opened_at)::float8 as door_opened_at
          from printers
          where address is not null
          order by name",
@@ -87,7 +91,8 @@ pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::E
                 CASE WHEN resumed_at > now() - interval '1 minute'
                     THEN extract(epoch from resumed_at)::float8 END as resumed_at,
                 CASE WHEN resumed_at > now() - interval '1 minute'
-                    THEN extract(epoch from resumed_at - paused_at)::float8 END as paused_for
+                    THEN extract(epoch from resumed_at - paused_at)::float8 END as paused_for,
+                extract(epoch from door_opened_at)::float8 as door_opened_at
          from printers
          where id = $1 and address is not null",
     )
@@ -128,6 +133,8 @@ pub struct Connection {
     pub username: Option<String>,
     pub token: Option<String>,
     pub serial: Option<String>,
+    /// Whether the model's door sensor means something, so an open door is raised as an error.
+    pub door_sensor: bool,
 }
 
 impl Connection {
@@ -148,10 +155,11 @@ type ConnectionRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 
 fn to_connection(
-    (id, protocol, address, username, token, serial): ConnectionRow,
+    (id, protocol, address, username, token, serial, model): ConnectionRow,
 ) -> Option<Connection> {
     let Some(protocol) = Protocol::parse(&protocol) else {
         tracing::warn!(printer = %id, %protocol, "printer uses a protocol this build does not know");
@@ -165,12 +173,13 @@ fn to_connection(
         username,
         token,
         serial,
+        door_sensor: super::models::resolve(model.as_deref()).door_sensor,
     })
 }
 
 pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, sqlx::Error> {
     let row: Option<ConnectionRow> = sqlx::query_as(
-        "select id, protocol, address, access_user, access_token, serial from printers
+        "select id, protocol, address, access_user, access_token, serial, model from printers
          where id = $1 and address is not null",
     )
     .bind(id)
@@ -181,7 +190,7 @@ pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, s
 
 pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> {
     let rows: Vec<ConnectionRow> = sqlx::query_as(
-        "select id, protocol, address, access_user, access_token, serial from printers where address is not null",
+        "select id, protocol, address, access_user, access_token, serial, model from printers where address is not null",
     )
     .fetch_all(pool)
     .await?;
@@ -215,6 +224,7 @@ pub async fn update(pool: &PgPool, id: Uuid, changes: Changes<'_>) -> Result<boo
          set name = $2, model = $3, address = $4, access_token = $5, access_user = $6, serial = $7,
              details = CASE WHEN $8 THEN NULL ELSE details END,
              errors = CASE WHEN $8 THEN NULL ELSE errors END,
+             door_opened_at = CASE WHEN $8 THEN NULL ELSE door_opened_at END,
              camera_url = CASE WHEN $9 THEN $10 ELSE camera_url END
          where id = $1 and address is not null",
     )
@@ -356,7 +366,8 @@ pub(super) async fn record(
              slots = CASE WHEN $6 THEN $12 ELSE slots END,
              light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
              details = CASE WHEN $6 THEN $15 ELSE details END,
-             errors = CASE WHEN $19 THEN $20 ELSE errors END
+             errors = CASE WHEN $19 THEN $20 ELSE errors END,
+             door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END
          where id = $1 and address = $16 and access_token is not distinct from $17
            and serial is not distinct from $18",
     )
@@ -380,6 +391,7 @@ pub(super) async fn record(
     .bind(&printer.serial)
     .bind(answered)
     .bind(Json(&update.errors))
+    .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

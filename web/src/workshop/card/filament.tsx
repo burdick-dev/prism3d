@@ -7,20 +7,22 @@ import { CardSection } from "./section";
 /**
  * The loaded filament. A printer with units, such as Bambu AMS units, shows each unit with its
  * humidity and temperature, then any external spools; one without shows its slots as they are.
+ * The slot a runout names shows Empty with the paused dot until the error clears.
  */
-export function CardFilament({ slots, units }: { slots: Slot[]; units: Unit[] }) {
+export function CardFilament({ slots, units, ranOut }: { slots: Slot[]; units: Unit[]; ranOut?: Slot | null }) {
   if (slots.length === 0) return null;
   const external = slots.filter((slot) => slot.external);
   const loose = slots.filter((slot) => !slot.external && slot.unit == null);
   return (
     <CardSection title="Filament">
-      {loose.length ? <Slots slots={loose} /> : null}
+      {loose.length ? <Slots slots={loose} ranOut={ranOut} /> : null}
       {units.map((unit, place) => (
         <FilamentUnit
           key={unit.name}
           name={unit.name}
           unit={unit}
           slots={slots.filter((slot) => slot.unit === place)}
+          ranOut={ranOut}
         />
       ))}
       {external.length ? (
@@ -34,7 +36,17 @@ export function CardFilament({ slots, units }: { slots: Slot[]; units: Unit[] })
 }
 
 /** A filament unit, "AMS 1", with its humidity and temperature as "18% RH · 27°". */
-function FilamentUnit({ name, unit, slots }: { name: string; unit: Unit; slots: Slot[] }) {
+function FilamentUnit({
+  name,
+  unit,
+  slots,
+  ranOut,
+}: {
+  name: string;
+  unit: Unit;
+  slots: Slot[];
+  ranOut?: Slot | null;
+}) {
   const climate = [
     unit.humidity != null
       ? { text: `${Math.round(unit.humidity)}% RH`, spoken: `Humidity ${Math.round(unit.humidity)}%` }
@@ -57,16 +69,27 @@ function FilamentUnit({ name, unit, slots }: { name: string; unit: Unit; slots: 
           </p>
         ) : null}
       </header>
-      <Slots slots={slots} unit={name} />
+      <Slots slots={slots} unit={name} ranOut={ranOut} />
     </section>
   );
 }
 
-function Slots({ slots, unit }: { slots: Slot[]; unit?: string }) {
+function Slots({ slots, unit, ranOut }: { slots: Slot[]; unit?: string; ranOut?: Slot | null }) {
   return (
     <div className="slots">
       {slots.map((slot) => {
         const key = `${slot.unit ?? "-"}-${slot.external ? "x" : ""}${slot.index}`;
+        if (slot === ranOut) {
+          return (
+            <p key={key} className="slot empty-slot ran-out">
+              <span>{slot.index}</span>
+              <strong>
+                <i aria-hidden="true" />
+                Empty<span className="visually-hidden">, ran out</span>
+              </strong>
+            </p>
+          );
+        }
         const content = <SlotContent slot={slot} />;
         if (!slot.loaded) {
           return (

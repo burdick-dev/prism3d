@@ -25,6 +25,23 @@ pub struct PrinterStatus {
     pub errors: Vec<Raised>,
 }
 
+impl PrinterStatus {
+    /// A poll the printer did not answer: it says nothing new.
+    pub fn unavailable() -> Self {
+        Self {
+            state: "unavailable".to_string(),
+            job_state: None,
+            job_name: None,
+            job_id: None,
+            job_progress: None,
+            print_duration: None,
+            remaining_seconds: None,
+            readings: Some(Readings::default()),
+            errors: Vec::new(),
+        }
+    }
+}
+
 impl Readings {
     /// On a printer whose feed channels each serve one toolhead, such as the U1, puts each loaded
     /// channel's material and colour on its toolhead's nozzle.

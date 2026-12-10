@@ -174,6 +174,11 @@ impl Fetched {
     pub(super) fn done(&mut self) {
         self.tries = TRIES;
     }
+
+    /// A control cut the fetch short. The printer did not refuse it, so it is not a try.
+    pub(super) fn interrupted(&mut self) {
+        self.tries = self.tries.saturating_sub(1);
+    }
 }
 
 pub(super) fn routes() -> Router<AppState> {
@@ -288,6 +293,22 @@ mod tests {
             fetched.wanted(&images, printer, &next).as_deref(),
             Some("lid.gcode")
         );
+    }
+
+    #[test]
+    fn a_fetch_cut_short_by_a_control_is_not_a_try() {
+        let images = PlateImages::default();
+        let printer = Uuid::nil();
+        let mut fetched = Fetched::default();
+        let printing = status(Some("printing"), Some("bracket.gcode"));
+        for _ in 0..TRIES * 2 {
+            assert!(fetched.wanted(&images, printer, &printing).is_some());
+            fetched.interrupted();
+        }
+        for _ in 0..TRIES {
+            assert!(fetched.wanted(&images, printer, &printing).is_some());
+        }
+        assert_eq!(fetched.wanted(&images, printer, &printing), None);
     }
 
     #[test]

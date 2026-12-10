@@ -193,8 +193,8 @@ impl Session {
     }
 
     /// Fetches the plate image for each job, and drops it once the printer has no job. A control
-    /// sent meanwhile wins: the fetch is dropped, the control is returned to be obeyed, and the
-    /// next poll asks again.
+    /// sent meanwhile wins: the fetch is dropped without counting as a try, the control is
+    /// returned to be obeyed, and the next poll asks again.
     async fn fetch_plate_image(
         &mut self,
         update: &PrinterStatus,
@@ -206,7 +206,10 @@ impl Session {
             .plate_image(&self.http, self.printer.target(), &job);
         let image = tokio::select! {
             image = tokio::time::timeout(PLATE_IMAGE_WAIT, fetch) => image.ok().flatten(),
-            Some(command) = inbox.recv() => return Some(command),
+            Some(command) = inbox.recv() => {
+                self.fetched.interrupted();
+                return Some(command);
+            }
         };
         if let Some(image) = image {
             self.fetched.done();

@@ -201,6 +201,23 @@
   opacity: 0.55;
 }
 
+/* Offline (Figma, Event workflows): the last job and readings, greyed; each reading a dash. */
+.card.offline :is(.state, .job-left strong, .job, .temps.last strong) {
+  color: var(--muted);
+}
+
+.temps.last strong {
+  font: var(--type-reading-small);
+}
+
+/* Its job's controls stay, outlined and faded, until it is back. */
+.card.offline .card-controls > button:disabled {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  opacity: 0.45;
+}
+
 .card-menu {
   position: relative;
   align-self: start;

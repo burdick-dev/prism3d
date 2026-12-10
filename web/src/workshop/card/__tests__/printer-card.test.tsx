@@ -51,23 +51,6 @@ describe("a printer card", () => {
     expect(screen.getByText("Empty")).toBeTruthy();
   });
 
-  test("an offline printer says so and shows no stale readings or slots", () => {
-    render(
-      <PrinterCard
-        printer={printer({
-          status: "unavailable",
-          toolheads,
-          chamber_temp: 35,
-          slots: [{ index: 1, loaded: true, material: "PLA", color: null }],
-        })}
-      />,
-    );
-    expect(screen.getByText("Offline")).toBeTruthy();
-    expect(screen.getByText("Not reporting")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Temperatures" })).toBeNull();
-    expect(screen.queryByText("PLA")).toBeNull();
-  });
-
   test("a single-nozzle printer shows its model and one nozzle", () => {
     render(<PrinterCard printer={printer({ model: genericModel, nozzle_temp: 200 })} />);
     expect(screen.getByText(genericModel.name)).toBeTruthy();

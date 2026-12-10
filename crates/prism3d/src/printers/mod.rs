@@ -22,6 +22,7 @@ mod session;
 mod status;
 mod store;
 mod temperatures;
+mod view;
 
 pub use camera::Cameras;
 pub use filaments::Catalog;

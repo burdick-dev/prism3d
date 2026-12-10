@@ -1,5 +1,5 @@
 import "./job.css";
-import { doneAt } from "../data/card-text";
+import { clockAt, doneAt, duration } from "../data/card-text";
 import { noDetails, plateAndLayer } from "../data/details";
 import { formatLeft, type Printer, progressPercent, type Reach, secondsLeft } from "../data/printers";
 import type { Outcome } from "../data/requests";
@@ -13,7 +13,8 @@ const running: Reach[] = ["printing", "paused"];
  * beside it; a headline, which is the time left while printing, the step while preparing, or when
  * and where an ended job stopped; the job's name on one line, whole in its title, beside the
  * slicer's plate image when there is one; a detail line; the bar, in the state's colour; and, after
- * a job ends, Plate cleared.
+ * a job ends, Plate cleared. Offline, it is the last job Prism3D saw, timed by when it last heard
+ * from the printer; for a minute after the printer is back, or its job resumes, the detail says so.
  */
 export function CardJob({
   printer,
@@ -36,11 +37,17 @@ export function CardJob({
           {preparing ? "Preparing" : reachLabel(state)}
         </span>
         {progress != null && !preparing ? <strong>{progress}%</strong> : null}
+        {state === "offline" && printer.offline_since != null ? (
+          <span className="job-since">since {clockAt(printer.offline_since)}</span>
+        ) : null}
       </p>
       <Headline printer={printer} state={state} preparing={preparing} />
       <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
       {preparing ? <Bar /> : progress != null ? <Bar progress={progress} /> : null}
       {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}
+      <p className="visually-hidden" role="status">
+        {passing(printer, state)}
+      </p>
     </section>
   );
 }
@@ -54,11 +61,27 @@ function Headline({ printer, state, preparing }: { printer: Printer; state: Reac
     );
   }
   if (isEnded(state)) return <EndedHeadline printer={printer} state={state} />;
+  if (state === "offline") return <WasHeadline printer={printer} />;
   const left = secondsLeft(printer);
   if (left == null) return null;
   return (
     <p className="job-left">
       <strong>{formatLeft(left)}</strong> <span>{doneAt(left)}</span>
+    </p>
+  );
+}
+
+/** Offline mid-job: "Was printing · 42%", what the printer was last seen doing. */
+function WasHeadline({ printer }: { printer: Printer }) {
+  const job = printer.job_state;
+  if (job !== "printing" && job !== "paused") return null;
+  const progress = printer.job_progress == null ? null : Math.round(printer.job_progress * 100);
+  return (
+    <p className="job-left was">
+      <strong>
+        Was {job}
+        {progress != null ? ` · ${progress}%` : null}
+      </strong>
     </p>
   );
 }
@@ -78,11 +101,11 @@ function JobLine({
   const lines = (
     <>
       <JobName name={name} state={state} />
-      {preparing ? null : <JobDetail printer={printer} state={state} />}
+      <JobDetail printer={printer} state={state} preparing={preparing} />
     </>
   );
   const image = printer.plate_image;
-  if (!name || !image || !(running.includes(state) || isEnded(state))) return lines;
+  if (!name || !image || !(running.includes(state) || isEnded(state) || state === "offline")) return lines;
   return (
     <div className="job-with-image">
       <PlateImage printerId={printer.id} image={image} name={name} />
@@ -92,7 +115,12 @@ function JobLine({
 }
 
 function JobName({ name, state }: { name?: string; state: Reach }) {
-  if (state === "offline") return <p className="job-note">Not reporting</p>;
+  if (state === "offline")
+    return name ? (
+      <p className="job" title={name}>
+        {name}
+      </p>
+    ) : null;
   if (state === "idle" || !name) return <p className="job-note">Ready to print</p>;
   return (
     <p className="job" title={name}>
@@ -101,13 +129,35 @@ function JobName({ name, state }: { name?: string; state: Reach }) {
   );
 }
 
-function JobDetail({ printer, state }: { printer: Printer; state: Reach }) {
-  const detail = isEnded(state)
-    ? endedDetail(printer, state)
-    : running.includes(state)
-      ? plateAndLayer(printer.details ?? noDetails)
-      : null;
+/**
+ * The detail line: a connection or resume notice, else the usual line, which a preparing printer
+ * does not have. The notice is announced from the job's status region, which stays in place.
+ */
+function JobDetail({ printer, state, preparing }: { printer: Printer; state: Reach; preparing: boolean }) {
+  const detail = passing(printer, state) ?? (preparing ? null : lasting(printer, state));
   return detail ? <p className="job-detail">{detail}</p> : null;
+}
+
+/**
+ * What the printer is doing about its connection, or what just happened: trying to reconnect,
+ * back online, or resumed. The service sends the last two only for their minute.
+ */
+function passing(printer: Printer, state: Reach) {
+  if (state === "offline") {
+    const since = printer.offline_since;
+    return since == null ? "Trying to reconnect" : `Trying to reconnect · last seen ${clockAt(since)}`;
+  }
+  if (printer.offline_for != null) return `Back online · offline for ${duration(printer.offline_for)}`;
+  if (state === "printing" && printer.resumed_at != null && printer.paused_for != null) {
+    return `Resumed ${clockAt(printer.resumed_at)} · paused for ${duration(printer.paused_for)}`;
+  }
+  return null;
+}
+
+/** The usual line: how an ended job ended, or the plate and layer of a running one. */
+function lasting(printer: Printer, state: Reach) {
+  if (isEnded(state)) return endedDetail(printer, state);
+  return running.includes(state) ? plateAndLayer(printer.details ?? noDetails) : null;
 }
 
 /** The job's progress; with no progress, a moving segment while the printer prepares. */

@@ -128,8 +128,6 @@ pub struct Details {
     pub units: Vec<Unit>,
     pub door_open: Option<bool>,
     pub wifi_dbm: Option<i32>,
-    /// How many errors, warnings, and notices the printer has raised and not cleared.
-    pub notices: Option<u32>,
     /// A Bambu H2 or H3 printer's air duct, which switches between cooling and heating.
     pub air_duct: Option<AirDuct>,
     /// What the jog controls need, on a printer Prism3D can jog and home.

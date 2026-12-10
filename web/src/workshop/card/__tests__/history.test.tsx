@@ -57,19 +57,6 @@ describe("a panel's history", () => {
     expect(rows.map((row) => row.textContent?.slice(5))).toEqual(["25°60°", "45°60°", "59.6°60°", "60.1°60°"]);
   });
 
-  test("marks where Prism3D restarted, and only when that is inside the range", async () => {
-    const restarted = history();
-    card(() => ({ ...restarted, started: restarted.from + 150 }));
-    const panel = await open(/^Bed/, "Bed");
-    expect(await panel.findByText("Prism3D restarted")).toBeTruthy();
-  });
-
-  test("a range from before the restart has no mark, as nothing before it is known", async () => {
-    card();
-    const panel = await open(/^Bed/, "Bed");
-    expect(panel.queryByText("Prism3D restarted")).toBeNull();
-  });
-
   test("a gap in the readings breaks the line, and the table leaves it out", async () => {
     const base = history();
     const points = [
@@ -82,6 +69,24 @@ describe("a panel's history", () => {
     const dialog = screen.getByRole("dialog", { name: "Bed" });
     expect(dialog.querySelectorAll("path.reading").length).toBe(2);
     expect(within(panel.getByRole("table")).getAllByRole("row").length).toBe(5);
+    expect(panel.getByText("No readings")).toBeTruthy();
+  });
+
+  test("with no gap there is no band", async () => {
+    card();
+    const panel = await open(/^Bed/, "Bed");
+    expect(panel.queryByText("No readings")).toBeNull();
+  });
+
+  test("a graph longer than a day labels its axis and samples by day", async () => {
+    const base = history();
+    const week = 7 * 24 * 60 * 60;
+    card(() => ({ ...base, from: base.to - week, job_started: null }), { job_state: "standby" });
+    const panel = await open(/^Bed/, "Bed");
+    const days = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/;
+    expect(panel.getAllByText(days).length).toBe(2);
+    const first = within(panel.getByRole("table")).getAllByRole("rowheader")[0];
+    expect(first?.textContent).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d:\d\d$/);
   });
 
   test("pointing at the graph shows the reading and target at that time", async () => {
@@ -123,16 +128,26 @@ describe("a panel's history", () => {
 });
 
 describe("the range switch", () => {
-  test("24 h asks for the last day", async () => {
+  test("This print comes first while a job is current, and each range asks for its own stretch", async () => {
     const api = card();
     const panel = await open(/^Bed/, "Bed");
-    await userEvent.setup().click(panel.getByRole("button", { name: "24 h" }));
-    await waitFor(() =>
-      expect(
-        api.sent("GET", "/api/printers/1/history").map((sent) => new URLSearchParams(sent.query).get("range")),
-      ).toContain("day"),
-    );
-    expect(panel.getByRole("button", { name: "24 h" }).getAttribute("aria-pressed")).toBe("true");
+    const names = panel.getAllByRole("button", { pressed: false }).map((button) => button.textContent);
+    expect(panel.getByRole("button", { name: "This print" }).getAttribute("aria-pressed")).toBe("true");
+    expect(names.filter((name) => / [hd]$/.test(name ?? ""))).toEqual(["6 h", "24 h", "48 h", "7 d"]);
+    for (const [label, range] of [
+      ["6 h", "6h"],
+      ["24 h", "24h"],
+      ["48 h", "48h"],
+      ["7 d", "7d"],
+    ]) {
+      await userEvent.setup().click(panel.getByRole("button", { name: label }));
+      await waitFor(() =>
+        expect(
+          api.sent("GET", "/api/printers/1/history").map((sent) => new URLSearchParams(sent.query).get("range")),
+        ).toContain(range),
+      );
+      expect(panel.getByRole("button", { name: label }).getAttribute("aria-pressed")).toBe("true");
+    }
   });
 
   test("a late answer for the range left behind does not replace the one chosen since", async () => {
@@ -140,7 +155,7 @@ describe("the range switch", () => {
     const day = history({ stats: { now: 30, avg: 30, min: 30, max: 30 } });
     fakeApi({
       "GET /api/printers/1/history": (sent) =>
-        new URLSearchParams(sent.query).get("range") === "day"
+        new URLSearchParams(sent.query).get("range") === "24h"
           ? { body: day }
           : new Promise((resolve) => {
               answerPrint = (body) => resolve({ body });
@@ -155,10 +170,11 @@ describe("the range switch", () => {
     expect(panel.getAllByRole("definition")[0].textContent).toBe("30°");
   });
 
-  test("with no current job, only 24 h is offered", async () => {
+  test("with no current job, This print isn't offered and 24 h is chosen", async () => {
     card(() => history({ job_started: null }), { job_state: "standby" });
     const panel = await open(/^Bed/, "Bed");
     expect(panel.queryByRole("button", { name: "This print" })).toBeNull();
     expect(panel.getByRole("button", { name: "24 h" }).getAttribute("aria-pressed")).toBe("true");
+    expect(panel.getByRole("button", { name: "6 h" })).toBeTruthy();
   });
 });

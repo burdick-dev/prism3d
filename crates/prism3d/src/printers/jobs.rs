@@ -86,8 +86,14 @@ impl Jobs {
                 self.end(pool, None).await?;
                 self.start(pool, update).await
             }
-            Step::Pause => self.pause(pool, true).await,
-            Step::Resume => self.pause(pool, false).await,
+            Step::Pause => {
+                self.identify(pool, update).await?;
+                self.pause(pool, true).await
+            }
+            Step::Resume => {
+                self.identify(pool, update).await?;
+                self.pause(pool, false).await
+            }
             Step::End(end) => self.end(pool, Some(end)).await,
             Step::Close => self.end(pool, None).await,
         }
@@ -108,11 +114,14 @@ impl Jobs {
         Ok(())
     }
 
+    /// Forgets the open job only once it is closed, so a failed write is tried again.
     async fn end(&mut self, pool: &PgPool, end: Option<End>) -> Result<(), sqlx::Error> {
-        let Some(open) = self.open.take() else {
+        let Some(open) = self.open.as_ref() else {
             return Ok(());
         };
-        close(pool, open.id, end).await
+        close(pool, open.id, end).await?;
+        self.open = None;
+        Ok(())
     }
 
     /// Saves the printer's id for the open job once the printer gives one it did not at the start.
@@ -162,9 +171,11 @@ fn step(open: Option<&Open>, update: &PrinterStatus) -> Step {
 }
 
 /// Whether `update` is about the open job: by the printer's id when both have one, else by name.
+/// A poll that names no job, as PrusaLink's does once a print is stopped, is about the open one.
 fn same(open: &Open, update: &PrinterStatus) -> bool {
     match (&open.printer_job_id, &update.job_id) {
         (Some(open), Some(now)) => open == now,
+        _ if update.job_id.is_none() && update.job_name.is_none() => true,
         _ => open.name == update.job_name,
     }
 }
@@ -202,12 +213,16 @@ async fn insert_job(
     .execute(&mut *tx)
     .await?;
     insert_event(&mut tx, id, "started").await?;
+    let paused = update.job_state.as_deref() == Some("paused");
+    if paused {
+        insert_event(&mut tx, id, "paused").await?;
+    }
     tx.commit().await?;
     Ok(Open {
         id,
         printer_job_id: update.job_id.clone(),
         name: update.job_name.clone(),
-        paused: update.job_state.as_deref() == Some("paused"),
+        paused,
     })
 }
 

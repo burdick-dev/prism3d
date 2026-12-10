@@ -126,9 +126,22 @@ function JobName({ name, state }: { name?: string; state: Reach }) {
   );
 }
 
+/**
+ * The detail line. A connection or resume notice goes in a polite status region that stays in
+ * place, so a screen reader announces it as it comes; the usual line, which changes with every
+ * layer, is not announced.
+ */
 function JobDetail({ printer, state }: { printer: Printer; state: Reach }) {
-  const detail = passing(printer, state) ?? lasting(printer, state);
-  return detail ? <p className="job-detail">{detail}</p> : null;
+  const notice = passing(printer, state);
+  const usual = notice ? null : lasting(printer, state);
+  return (
+    <>
+      <p className="job-detail job-notice" role="status">
+        {notice}
+      </p>
+      {usual ? <p className="job-detail">{usual}</p> : null}
+    </>
+  );
 }
 
 /**

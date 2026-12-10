@@ -311,7 +311,8 @@ pub(super) async fn record(
     update: &PrinterStatus,
 ) -> Result<bool, sqlx::Error> {
     // A printer that does not answer says nothing new: its last job and readings stay, timed by
-    // when it was last seen.
+    // when it was last seen. A pause, resume or end first seen after it answers again happened
+    // at a time Prism3D did not see, so it is not given one.
     let answered = update.state != "unavailable";
     let readings = update.readings.as_ref().filter(|_| answered);
     let done = sqlx::query(
@@ -337,12 +338,12 @@ pub(super) async fn record(
                  WHEN $19 AND status = 'unavailable' AND offline_since IS NOT NULL THEN now()
                  ELSE back_at END,
              paused_at = CASE
-                 WHEN $3 = 'paused' AND job_state IS DISTINCT FROM 'paused'
-                     AND status IS DISTINCT FROM 'unavailable' THEN now()
+                 WHEN $3 = 'paused' AND job_state IS DISTINCT FROM 'paused' THEN
+                     CASE WHEN status IS DISTINCT FROM 'unavailable' THEN now() END
                  ELSE paused_at END,
              resumed_at = CASE
-                 WHEN $3 = 'printing' AND job_state = 'paused'
-                     AND status IS DISTINCT FROM 'unavailable' THEN now()
+                 WHEN $3 = 'printing' AND job_state = 'paused' THEN
+                     CASE WHEN status IS DISTINCT FROM 'unavailable' THEN now() END
                  ELSE resumed_at END,
              nozzle_temp = CASE WHEN $6 THEN $7 ELSE nozzle_temp END,
              bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END,

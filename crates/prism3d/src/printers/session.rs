@@ -222,6 +222,7 @@ impl Session {
                 Ok(true) => self.saved(&mut jobs, &update, finished, &mut inbox).await,
                 Err(error) => {
                     tracing::warn!(printer = %self.id, %error, "printer status was not saved");
+                    self.finish.unsaved(finished.map(|(_, image)| image));
                     None
                 }
             };

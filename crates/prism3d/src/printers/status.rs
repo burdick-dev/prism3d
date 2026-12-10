@@ -3,6 +3,8 @@
 use serde::Deserialize;
 use serde::Serialize;
 
+use super::errors::Raised;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrinterStatus {
     pub state: String,
@@ -18,6 +20,9 @@ pub struct PrinterStatus {
     pub remaining_seconds: Option<f64>,
     /// `None` means this poll did not read the heaters, so the stored values stay.
     pub readings: Option<Readings>,
+    /// The errors the printer reports, in Prism3D's terms, read from the same answer as the job
+    /// state. A printer that does not answer reports none, and the stored ones stay.
+    pub errors: Vec<Raised>,
 }
 
 impl Readings {

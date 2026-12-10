@@ -8,6 +8,7 @@ use crate::printers::status::Readings;
 fn status(state: &str, name: &str) -> PrinterStatus {
     PrinterStatus {
         state: "connected".to_string(),
+        errors: Vec::new(),
         job_state: Some(state.to_string()),
         job_name: Some(name.to_string()),
         job_id: None,

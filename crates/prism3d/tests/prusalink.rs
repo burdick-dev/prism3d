@@ -291,6 +291,31 @@ async fn a_failed_job_name_lookup_keeps_the_rest_of_the_status() {
 }
 
 #[tokio::test]
+async fn a_prusa_waiting_for_a_person_or_stopped_on_an_error_shows_a_general_message_without_a_code()
+ {
+    let prusa = Prusa::new("ATTENTION");
+    let (_db, app, address) = workshop(&prusa).await;
+    core_one(&app, &address).await;
+    let waiting = listed_when(&app, |printer| printer["errors"][0].is_object()).await;
+    let error = &waiting["errors"][0];
+    assert_eq!(waiting["job_state"], "paused");
+    assert_eq!(
+        (&error["message"], &error["level"]),
+        (&json!("printer.needs_person"), &json!("act"))
+    );
+    assert!(error.get("code").is_none() && error.get("link").is_none());
+
+    *prusa.state.lock().unwrap() = "ERROR";
+    let failed = listed_when(&app, |printer| printer["job_state"] == "error").await;
+    let error = &failed["errors"][0];
+    assert_eq!(
+        (&error["message"], &error["level"]),
+        (&json!("printer.failed"), &json!("stop"))
+    );
+    assert!(error.get("code").is_none() && error.get("link").is_none());
+}
+
+#[tokio::test]
 async fn an_idle_prusa_has_no_job() {
     let prusa = Prusa::new("IDLE");
     let (_db, app, address) = workshop(&prusa).await;

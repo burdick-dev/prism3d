@@ -198,17 +198,7 @@ fn bed_chamber_and_fans_are_series_too_and_an_unknown_one_is_empty() {
 }
 
 fn unavailable() -> PrinterStatus {
-    PrinterStatus {
-        state: "unavailable".to_string(),
-        errors: Vec::new(),
-        job_state: None,
-        job_name: None,
-        job_id: None,
-        job_progress: None,
-        print_duration: None,
-        remaining_seconds: None,
-        readings: Some(Readings::default()),
-    }
+    PrinterStatus::unavailable()
 }
 
 fn values(view: &View) -> Vec<Option<f64>> {

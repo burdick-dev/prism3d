@@ -54,6 +54,8 @@ pub(super) struct PrinterView {
     resumed_at: Option<f64>,
     /// How long the job was paused, in seconds, for a minute after it resumes.
     paused_for: Option<f64>,
+    /// When the door opened during the job, in Unix seconds, while it stays open.
+    door_opened_at: Option<f64>,
     /// The key of the listed job's plate image, which `/plate-image` serves, when there is one.
     pub(super) plate_image: Option<String>,
     /// The key of the listed job's finish photo, which `/finish-photo` serves, when there is one.
@@ -131,6 +133,7 @@ impl PrinterView {
             offline_for: printer.offline_for.filter(|_| !offline),
             resumed_at: printer.resumed_at.filter(|_| printing),
             paused_for: printer.paused_for.filter(|_| printing),
+            door_opened_at: printer.door_opened_at.filter(|_| !offline),
             plate_image: None,
             finish_photo: None,
         }

@@ -10,7 +10,9 @@
 use serde_json::Value;
 
 use super::device::bits;
+use super::device::number;
 use crate::printers::errors::Raised;
+use crate::printers::errors::SlotPlace;
 
 /// The modules Prism3D tells apart: an AMS of any kind, and the rest by their number.
 const AMS: [u64; 3] = [0x07, 0x12, 0x18];
@@ -23,7 +25,7 @@ pub(super) fn errors(print: &Value) -> Vec<Raised> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(hms)
+        .filter_map(|entry| hms(entry, print))
         .collect();
     if let Some(error) = print_error(print) {
         raised.push(error);
@@ -31,12 +33,15 @@ pub(super) fn errors(print: &Value) -> Vec<Raised> {
     raised
 }
 
-fn hms(entry: &Value) -> Option<Raised> {
+fn hms(entry: &Value, print: &Value) -> Option<Raised> {
     let attr = entry.get("attr").and_then(bits)?;
     let code = entry.get("code").and_then(bits)?;
     let module = attr >> 24;
     let part = (attr >> 8) & 0xFF;
     let message = hms_message(module, part, code & 0xFFFF);
+    let slot = (message == "filament.ran_out")
+        .then(|| ams_slot(print, module, (attr >> 16) & 0xFF, part & 0xF))
+        .flatten();
     let digits = format!("{attr:08X}{code:08X}");
     let shown = format!(
         "{}-{}-{}-{}",
@@ -46,7 +51,30 @@ fn hms(entry: &Value) -> Option<Raised> {
         &digits[12..]
     );
     let link = format!("https://e.bambulab.com/index.php?e={digits}&s=device_hms&lang=en");
-    Some(Raised::new(message).with_code(format!("HMS {shown}"), Some(link)))
+    Some(
+        Raised::new(message)
+            .with_code(format!("HMS {shown}"), Some(link))
+            .in_slot(slot),
+    )
+}
+
+/// The slot an AMS entry names, by the unit's place in the report's AMS list. An AMS HT's unit
+/// is listed from 128, so a code that counts it from 0 is moved up.
+fn ams_slot(print: &Value, module: u64, unit: u64, slot: u64) -> Option<SlotPlace> {
+    let id = if module == 0x18 && unit < 0x80 {
+        0x80 + unit
+    } else {
+        unit
+    };
+    let place = print
+        .pointer("/ams/ams")?
+        .as_array()?
+        .iter()
+        .position(|listed| listed.get("id").and_then(number) == Some(id as f64))?;
+    Some(SlotPlace {
+        unit: place,
+        index: slot as usize + 1,
+    })
 }
 
 fn hms_message(module: u64, part: u64, error: u64) -> &'static str {
@@ -165,6 +193,30 @@ mod tests {
                     "extrusion.clogged".into(),
                     Some("HMS 0C00-0300-0002-001C".into())
                 ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_runout_names_its_slot_by_the_units_place_in_the_ams_list() {
+        let print = json!({
+            "ams": {"ams": [{"id": "0"}, {"id": "2"}, {"id": "128"}]},
+            "hms": [
+                {"attr": 0x0702_2100_u32, "code": 0x0002_0001},
+                {"attr": 0x1800_2300_u32, "code": 0x0002_0001},
+                {"attr": 0x0703_2000_u32, "code": 0x0002_0001},
+                {"attr": 0x0702_6100_u32, "code": 0x0002_0001},
+            ]
+        });
+        let slots: Vec<Option<SlotPlace>> =
+            errors(&print).iter().map(|raised| raised.slot).collect();
+        assert_eq!(
+            slots,
+            [
+                Some(SlotPlace { unit: 1, index: 2 }),
+                Some(SlotPlace { unit: 2, index: 4 }),
+                None,
+                None,
             ]
         );
     }

@@ -1,7 +1,7 @@
 import "./job.css";
 import { clockAt, doneAt, duration } from "../data/card-text";
 import { noDetails, plateAndLayer } from "../data/details";
-import { levelLabel, panelError } from "../data/errors";
+import { errorDetail, levelLabel, panelError, RAN_OUT } from "../data/errors";
 import { formatLeft, type Printer, progressPercent, type Reach, secondsLeft } from "../data/printers";
 import type { Outcome } from "../data/requests";
 import { ErrorPanel } from "./error-panel";
@@ -47,7 +47,7 @@ export function CardJob({
       <Headline printer={printer} state={state} preparing={preparing} />
       <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
       {preparing ? <Bar /> : progress != null ? <Bar progress={progress} /> : null}
-      {error ? <ErrorPanel error={error} /> : null}
+      {error ? <ErrorPanel error={{ ...error, detail: errorDetail(printer, error) }} /> : null}
       {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}
       <p className="visually-hidden" role="status">
         {announced(printer, state)}
@@ -66,6 +66,13 @@ function Headline({ printer, state, preparing }: { printer: Printer; state: Reac
   }
   if (isEnded(state)) return <EndedHeadline printer={printer} state={state} />;
   if (state === "offline") return <WasHeadline printer={printer} />;
+  if (state === "paused" && panelError(printer, state)?.message === RAN_OUT) {
+    return (
+      <p className="job-left">
+        <strong>Waiting for filament</strong>
+      </p>
+    );
+  }
   const left = secondsLeft(printer);
   if (left == null) return null;
   return (
@@ -134,11 +141,12 @@ function JobName({ name, state }: { name?: string; state: Reach }) {
 }
 
 /**
- * The detail line: a connection or resume notice, else the usual line, which a preparing printer
- * does not have. The notice is announced from the job's status region, which stays in place.
+ * The detail line: a connection or resume notice, else when the door opened, else the usual line,
+ * which a preparing printer does not have. The notice is announced from the job's status region,
+ * which stays in place.
  */
 function JobDetail({ printer, state, preparing }: { printer: Printer; state: Reach; preparing: boolean }) {
-  const detail = passing(printer, state) ?? (preparing ? null : lasting(printer, state));
+  const detail = passing(printer, state) ?? doorOpened(printer, state) ?? (preparing ? null : lasting(printer, state));
   return detail ? <p className="job-detail">{detail}</p> : null;
 }
 
@@ -160,11 +168,18 @@ function passing(printer: Printer, state: Reach) {
 
 /**
  * What the job's status region says: the panel's error with its level, which a passing notice such
- * as Back online does not hold back, else the passing notice.
+ * as Back online does not hold back, else the passing notice, else when the door opened.
  */
 function announced(printer: Printer, state: Reach) {
   const error = panelError(printer, state);
-  return error ? `${levelLabel[error.level]}: ${error.title}` : passing(printer, state);
+  if (error) return `${levelLabel[error.level]}: ${error.title}`;
+  return passing(printer, state) ?? doorOpened(printer, state);
+}
+
+/** "Door opened 19:21", while the door of a running job stays open (Figma, Door opens during a print). */
+function doorOpened(printer: Printer, state: Reach) {
+  const at = printer.door_opened_at;
+  return at != null && running.includes(state) ? `Door opened ${clockAt(at)}` : null;
 }
 
 /** The usual line: how an ended job ended, or the plate and layer of a running one. */

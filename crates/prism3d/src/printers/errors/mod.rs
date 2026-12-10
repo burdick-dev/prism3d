@@ -11,6 +11,8 @@ mod catalogue;
 use serde::Deserialize;
 use serde::Serialize;
 
+use super::status::PrinterStatus;
+
 pub use catalogue::message;
 
 /// What the print needs, from least to most.
@@ -52,6 +54,16 @@ pub struct Raised {
     /// The printer's own words, for a printer that gives text rather than a code, such as Klipper.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
+    /// The slot it is about, such as the one that ran out, when the printer says which.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<SlotPlace>,
+}
+
+/// A slot as the card's filament list names it: its unit by place, and its number from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlotPlace {
+    pub unit: usize,
+    pub index: usize,
 }
 
 impl Raised {
@@ -61,6 +73,7 @@ impl Raised {
             code: None,
             link: None,
             said: None,
+            slot: None,
         }
     }
 
@@ -74,6 +87,29 @@ impl Raised {
         self.said = Some(said);
         self
     }
+
+    pub fn in_slot(mut self, slot: Option<SlotPlace>) -> Self {
+        self.slot = slot;
+        self
+    }
+}
+
+/// The message for a door open during a job.
+pub const DOOR_OPEN: &str = "enclosure.door_open";
+
+/// `status` with the door raised as an error while a job is printing or paused with it open, on
+/// a printer whose door sensor means something.
+pub fn with_door(mut status: PrinterStatus, door_sensor: bool) -> PrinterStatus {
+    let open = status
+        .readings
+        .as_ref()
+        .and_then(|readings| readings.details.door_open)
+        == Some(true);
+    let running = matches!(status.job_state.as_deref(), Some("printing" | "paused"));
+    if door_sensor && open && running {
+        status.errors.push(Raised::new(DOOR_OPEN));
+    }
+    status
 }
 
 /// An error with its message described and its level settled, most serious first.
@@ -90,6 +126,8 @@ pub struct Shown {
     pub link: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<SlotPlace>,
 }
 
 /// `raised` with their levels, most serious first. Among errors of one level, one of Prism3D's
@@ -123,6 +161,7 @@ fn describe(raised: &Raised) -> Shown {
         code: raised.code.clone(),
         link: raised.link.clone(),
         said: raised.said.clone(),
+        slot: raised.slot,
     }
 }
 
@@ -160,6 +199,38 @@ mod tests {
             shown(&raised, Some("error"))[0].message,
             "extrusion.clogged"
         );
+    }
+
+    fn door(job_state: &str, open: Option<bool>, door_sensor: bool) -> Vec<String> {
+        let mut readings = crate::printers::status::Readings::default();
+        readings.details.door_open = open;
+        let status = PrinterStatus {
+            state: "connected".into(),
+            job_state: Some(job_state.into()),
+            job_name: None,
+            job_id: None,
+            job_progress: None,
+            print_duration: None,
+            remaining_seconds: None,
+            readings: Some(readings),
+            errors: Vec::new(),
+        };
+        let status = with_door(status, door_sensor);
+        status
+            .errors
+            .into_iter()
+            .map(|error| error.message)
+            .collect()
+    }
+
+    #[test]
+    fn an_open_door_is_raised_only_during_a_job_on_a_printer_with_a_door_sensor() {
+        assert_eq!(door("printing", Some(true), true), [DOOR_OPEN]);
+        assert_eq!(door("paused", Some(true), true), [DOOR_OPEN]);
+        assert!(door("standby", Some(true), true).is_empty());
+        assert!(door("printing", Some(false), true).is_empty());
+        assert!(door("printing", None, true).is_empty());
+        assert!(door("printing", Some(true), false).is_empty());
     }
 
     #[test]

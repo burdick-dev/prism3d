@@ -137,6 +137,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
             username: target.username.map(str::to_string),
             token: target.secret.map(str::to_string),
             serial: target.serial.map(str::to_string),
+            door_sensor: model.door_sensor,
         },
     );
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response())
@@ -229,7 +230,9 @@ async fn edit(
         // Removed while the printer was being tested.
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
-    if reconnect {
+    // A session raises an open door only for a model with a door sensor, so it starts again
+    // when that changes.
+    if reconnect || model.door_sensor != existing.door_sensor {
         state.sessions.stop(id);
         state.sessions.watch(
             state.http.clone(),
@@ -241,6 +244,7 @@ async fn edit(
                 username,
                 token,
                 serial,
+                door_sensor: model.door_sensor,
             },
         );
     }

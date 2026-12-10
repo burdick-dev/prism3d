@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::camera::Cameras;
+use super::errors;
 use super::finish_photo;
 use super::finish_photo::Finish;
 use super::history::History;
@@ -307,9 +308,11 @@ impl Session {
     }
 
     async fn poll(&mut self) -> PrinterStatus {
+        let door_sensor = self.printer.door_sensor;
         self.live
             .status(&self.http, self.printer.target())
             .await
+            .map(|status| errors::with_door(status, door_sensor))
             .unwrap_or_else(|()| PrinterStatus {
                 state: "unavailable".to_string(),
                 errors: Vec::new(),

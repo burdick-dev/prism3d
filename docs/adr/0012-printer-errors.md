@@ -98,7 +98,7 @@ This sentence, from Amendment 1, is struck:
 
 ~~The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, `said`, and `slot`.~~
 
-The service sends `errors` with `message`, `level`, `place`, `title`, `detail`, `code`, `link`, `said`, and `slot`.
+The service sends `errors` with `message`, `level`, `place`, `title`, `detail`, `code`, `link`, `said`, `slot`, `unit`, and `heater`. `unit` names a filament unit by its place in the card's list, and `heater` names a heater as the card's tiles do: a toolhead's label, `bed`, or `chamber`.
 
 Each message has a place beside its level: the part of the card it is about, where it shows (#89).
 
@@ -107,7 +107,9 @@ Each message has a place beside its level: the part of the card it is about, whe
 - **Filament unit:** a caution mark on the unit's header.
 - **Heater:** on that temperature tile and in its panel, whether or not a job is running.
 - **Camera:** on the camera view.
-- **Door:** the Door chip.
-- **Printer:** the notices list, opened from the notices chip, which counts the printer messages raised now.
+- **Door:** the Door chip, and the error panel once a pause raises it to Act, as Amendment 1 says.
+- **Printer:** the notices list, opened from the notices chip, which counts the printer messages raised now and is hidden when there are none.
+
+A message about a slot, unit, or heater the printer did not name shows on the unit it did name, or else in the notices list. A camera message on a printer whose card shows no camera is listed there too. The printer's state raises only a job or door message: a paused job makes the most serious of those at least Act.
 
 Notices are only the printer's current messages. A job's events belong to its job record (#15), and a printer going offline or coming back is a metric, not a notice.

@@ -212,17 +212,17 @@ impl Session {
         loop {
             let update = self.poll().await;
             reachable = self.note_reachability(reachable, &update);
+            // A finish photo another job no longer owns is gone before this poll is shown.
+            let finished = self.settle_photos(&update);
             self.keep(&update);
             let pending = match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
                 Ok(false) => return self.forget(),
-                Ok(true) => {
-                    self.track(&mut jobs, &update).await;
-                    self.pictures(&update, &mut inbox).await
-                }
+                Ok(true) => self.saved(&mut jobs, &update, finished, &mut inbox).await,
                 Err(error) => {
                     tracing::warn!(printer = %self.id, %error, "printer status was not saved");
+                    self.finish.unsaved(finished.map(|(_, image)| image));
                     None
                 }
             };
@@ -238,26 +238,34 @@ impl Session {
         }
     }
 
+    /// After a poll is saved: the job moves along, a finished job's photo is kept, and the plate
+    /// image is fetched. Gives back a control that arrived mid-fetch.
+    async fn saved(
+        &mut self,
+        jobs: &mut Jobs,
+        update: &PrinterStatus,
+        finished: Option<(String, Image)>,
+        inbox: &mut mpsc::Receiver<Command>,
+    ) -> Option<Command> {
+        self.track(jobs, update).await;
+        if let Some((job, image)) = finished {
+            self.keep_picture(&self.finish_photos, job, image);
+        }
+        self.fetch_plate_image(update, inbox).await
+    }
+
     async fn track(&self, jobs: &mut Jobs, update: &PrinterStatus) {
         if let Err(error) = jobs.observe(&self.pool, update).await {
             tracing::warn!(printer = %self.id, %error, "printer job was not recorded");
         }
     }
 
-    /// The job's pictures: its plate image, and in its last stretch, photos for its finish photo,
-    /// each taken on a task of its own.
-    async fn pictures(
-        &mut self,
-        update: &PrinterStatus,
-        inbox: &mut mpsc::Receiver<Command>,
-    ) -> Option<Command> {
-        let command = self.fetch_plate_image(update, inbox).await;
+    /// Settles the finish photos for this poll, and in a print's last stretch, starts a photo on
+    /// a task of its own. Gives back a finished job's photo, kept once the poll is saved.
+    fn settle_photos(&mut self, update: &PrinterStatus) -> Option<(String, Image)> {
         let camera = self.cameras.as_ref().map(|cameras| (&self.pool, cameras));
-        let photos = &self.finish_photos;
-        if let Some((job, image)) = self.finish.after_poll(photos, self.id, update, camera) {
-            self.keep_picture(&self.finish_photos, job, image);
-        }
-        command
+        self.finish
+            .after_poll(&self.finish_photos, self.id, update, camera)
     }
 
     /// Fetches the plate image for each job, and drops it once the printer has no job. A control

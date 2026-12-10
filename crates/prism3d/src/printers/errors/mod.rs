@@ -180,14 +180,17 @@ pub struct Shown {
 /// specific messages comes before a general printer message. `job_state` raises the first that is
 /// about the job or the door.
 pub fn shown(raised: &[Raised], job_state: Option<&str>) -> Vec<Shown> {
+    let order = |error: &Shown| (std::cmp::Reverse(error.level), error.category == "printer");
     let mut shown: Vec<Shown> = raised.iter().map(describe).collect();
-    shown.sort_by_key(|error| (std::cmp::Reverse(error.level), error.category == "printer"));
+    shown.sort_by_key(order);
     if let Some(first) = shown
         .iter_mut()
         .find(|error| matches!(error.place, Place::Job | Place::Door))
     {
         first.level = first.level.max(floor(job_state));
     }
+    // The raised one may now outrank a message about another part listed before it.
+    shown.sort_by_key(order);
     shown
 }
 
@@ -340,6 +343,19 @@ mod tests {
         assert_eq!(level("plate.first_layer"), Level::Act);
         assert_eq!(level("temperature.heater_fault"), Level::Stop);
         assert_eq!(level("maintenance.firmware"), Level::Info);
+    }
+
+    #[test]
+    fn a_raised_job_message_moves_ahead_of_a_less_serious_one_about_another_part() {
+        let raised = [
+            Raised::new("filament.unit_fault").in_unit(Some(0)),
+            Raised::new("filament.switched"),
+        ];
+        let ids: Vec<&str> = shown(&raised, Some("paused"))
+            .iter()
+            .map(|error| error.message)
+            .collect();
+        assert_eq!(ids, ["filament.switched", "filament.unit_fault"]);
     }
 
     #[test]

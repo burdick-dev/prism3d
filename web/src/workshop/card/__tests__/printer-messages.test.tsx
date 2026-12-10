@@ -152,6 +152,12 @@ describe("a printer's messages on the part of the card they are about", () => {
     expect(noticesChip()?.getAttribute("aria-label")).toBe("3 notices from the printer");
   });
 
+  test("a message about an empty slot, which has no details to open, is a notice too", () => {
+    const empty: Slot = { index: 3, loaded: false, material: null, color: null, unit: 0 };
+    card([unreadSpool], { slots: [pla(1), pla(2), empty] });
+    expect(noticesChip()?.getAttribute("aria-label")).toBe("1 notice from the printer");
+  });
+
   test("a job message shows nothing on an idle printer with no job", () => {
     card([tooHot]);
     expect(screen.queryByText(/Too hot to start/)).toBeNull();

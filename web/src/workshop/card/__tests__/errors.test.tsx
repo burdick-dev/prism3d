@@ -120,4 +120,15 @@ describe("a printer card with an error", () => {
     ]);
     expect(counts).toEqual({ printing: 1, attention: 1, idle: 0, offline: 0 });
   });
+
+  test("a print still running needs attention for a Stop on another part, such as a heater fault", () => {
+    const heaterFault: PrinterError = {
+      ...clogged,
+      message: "temperature.heater_fault",
+      place: "heater",
+      heater: "bed",
+    };
+    const counts = fleetCounts([printer({ ...job, job_state: "printing", errors: [heaterFault] })]);
+    expect(counts.attention).toBe(1);
+  });
 });

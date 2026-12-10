@@ -99,8 +99,6 @@
   color: var(--danger);
 }
 
-
-
 /* The camera a message is about: a mark on the camera button, and the message under the view. */
 .camera-flag {
   position: relative;

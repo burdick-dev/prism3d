@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import type { PrinterError } from "../data/errors";
 import type { Camera, Printer } from "../data/printers";
 import { notices } from "../data/requests";
 import { WorkshopScreen } from "../screen";
@@ -92,6 +93,22 @@ describe("the camera button", () => {
     expect(button.getAttribute("aria-pressed")).toBe("false");
     // Without its source, the browser stops the request, so Prism3D sees the viewer leave.
     expect(image.getAttribute("src")).toBeNull();
+  });
+
+  test("a message about the camera marks the button and shows under the feed", async () => {
+    const monitoringOff: PrinterError = {
+      message: "monitor.unavailable",
+      category: "monitor",
+      level: "info",
+      place: "camera",
+      title: "Print monitoring is off",
+      detail: "A camera or sensor isn't working, so the printer can't watch this print.",
+    };
+    workshop({ camera: mjpeg, errors: [monitoringOff] });
+    expect(await screen.findByText("Info: Print monitoring is off")).toBeTruthy();
+    const { feed } = await openCamera();
+    expect(feed.getByRole("region", { name: "Print monitoring is off" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /notices? from the printer/ })).toBeNull();
   });
 });
 

@@ -11,6 +11,7 @@ const ranOut: PrinterError = {
   message: "filament.ran_out",
   category: "filament",
   level: "act",
+  place: "job",
   title: "Filament ran out",
   detail: "Load the same filament, then resume.",
   code: "HMS 0700-2100-0002-0001",
@@ -21,6 +22,7 @@ const doorOpen = (level: PrinterError["level"]): PrinterError => ({
   message: "enclosure.door_open",
   category: "enclosure",
   level,
+  place: "door",
   title: "Door is open",
   detail: "Close the door.",
 });

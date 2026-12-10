@@ -41,3 +41,35 @@
   background: var(--sunken);
   font-size: 0.78rem;
 }
+
+/* A slot or unit a message is about (Figma, Printer messages): a caution mark at the slot's top
+   right, or beside the unit's name with the unit outlined in the level's colour. */
+.slots .slot .caution {
+  margin-left: auto;
+}
+
+.unit.flagged {
+  border-color: var(--muted);
+}
+
+.unit.flagged:is(.check, .act) {
+  border-color: var(--status-paused);
+}
+
+.unit.flagged.stop {
+  border-color: var(--danger);
+}
+
+.unit.flagged h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.unit > .place-message {
+  margin-bottom: 0.5rem;
+}
+
+.filament-details > .place-message {
+  margin: 0.75rem 0.9rem 0;
+}

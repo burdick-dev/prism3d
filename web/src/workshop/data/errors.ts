@@ -4,12 +4,19 @@ import type { Printer, Reach, Slot } from "./printers";
 /** What the print needs, from least to most (#89). */
 export type Level = "info" | "check" | "act" | "stop";
 
+/**
+ * The part of the card a message is about, where it shows (ADR 0012 Amendment 2): the error
+ * panel, a filament slot or unit, a heater's tile, the camera, the door chip, or the notices list.
+ */
+export type Place = "job" | "slot" | "unit" | "heater" | "camera" | "door" | "printer";
+
 /** An error the printer reports, in Prism3D's words, with its level settled by the service. */
 export type PrinterError = {
   /** Prism3D's message id, such as `filament.ran_out`. */
   message: string;
   category: string;
   level: Level;
+  place: Place;
   title: string;
   detail: string;
   /** The printer's own code, as its maker writes it. */
@@ -20,6 +27,10 @@ export type PrinterError = {
   said?: string;
   /** The slot it is about, such as the one that ran out: its unit by place, and its number from 1. */
   slot?: { unit: number; index: number };
+  /** The filament unit it is about, by its place in the card's list. */
+  unit?: number;
+  /** The heater it is about: a toolhead's label, `bed`, or `chamber`. */
+  heater?: string;
 };
 
 /** The message for filament that ran out, and for a door open during a job. */
@@ -29,12 +40,14 @@ export const DOOR_OPEN = "enclosure.door_open";
 export const levelLabel: Record<Level, string> = { info: "Info", check: "Check", act: "Act", stop: "Stop" };
 
 /**
- * The error the card's panel shows (Figma, Event workflows): the most serious, when it is Stop or
- * Act and the job is running or still on the plate. An idle or offline printer shows none.
+ * The error the card's panel shows (Figma, Event workflows): the most serious about the job, or the
+ * door once a pause raises it, when it is Stop or Act and the job is running or still on the plate. An idle or offline printer shows none.
  */
 export function panelError(printer: Printer, state: Reach): PrinterError | null {
   if (state === "idle" || state === "offline") return null;
-  const first = printer.errors?.[0];
+  const first = printer.errors?.find(
+    (error) => error.place === "job" || (error.place === "door" && error.level !== "check"),
+  );
   return first && (first.level === "stop" || first.level === "act") ? first : null;
 }
 
@@ -61,4 +74,25 @@ export function errorDetail(printer: Printer, error: PrinterError) {
 /** Whether the printer raises its open door as an error, which it does only during a job. */
 export function doorRaised(printer: Printer) {
   return printer.errors?.some((error) => error.message === DOOR_OPEN) ?? false;
+}
+
+/** The most serious message about one part of the card, such as one slot or one heater. */
+export function messageAbout(printer: Printer, about: (error: PrinterError) => boolean): PrinterError | null {
+  return printer.errors?.find(about) ?? null;
+}
+
+export const aboutSlot = (unit: number, index: number) => (error: PrinterError) =>
+  error.place === "slot" && error.slot?.unit === unit && error.slot.index === index;
+export const aboutUnit = (unit: number) => (error: PrinterError) => error.place === "unit" && error.unit === unit;
+export const aboutHeater = (heater: string) => (error: PrinterError) =>
+  error.place === "heater" && error.heater === heater;
+export const aboutCamera = (error: PrinterError) => error.place === "camera";
+
+/**
+ * The messages about the whole printer, for the notices list, most serious first. One about a
+ * camera the card doesn't show is listed here too.
+ */
+export function printerMessages(printer: Printer): PrinterError[] {
+  const listed = (error: PrinterError) => error.place === "printer" || (error.place === "camera" && !printer.camera);
+  return printer.errors?.filter(listed) ?? [];
 }

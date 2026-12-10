@@ -22,7 +22,7 @@ export function ErrorPanel({ error }: { error: PrinterError }) {
   );
 }
 
-function ErrorCode({ code, link }: { code: string; link?: string }) {
+export function ErrorCode({ code, link }: { code: string; link?: string }) {
   if (!link) return <p className="error-code">{code}</p>;
   return (
     <p className="error-code">

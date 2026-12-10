@@ -6,16 +6,14 @@ use serde::Deserialize;
 use super::request;
 use crate::printers::status::PrinterStatus;
 
-/// The id last read for a file. It is read again when a print starts, when the file changes, and
-/// when the print time goes back, which is a new print of the same file between two polls. Until
+/// The id of the job running now, read from the history at every poll while a print runs: a
+/// reprint of the same file can start between two polls with nothing else to tell it apart. Until
 /// the history lists the running job, which Moonraker adds a moment after the start, there is none.
+/// Once the print has ended, the id last read for its file is kept.
 #[derive(Default)]
 pub(super) struct JobIds {
     file: Option<String>,
     id: Option<String>,
-    active: bool,
-    /// The print time at the last poll, in seconds.
-    printed: f64,
     /// The history component is not loaded, so there is nothing to ask until the next connection.
     unsupported: bool,
 }
@@ -29,16 +27,11 @@ impl JobIds {
         status: &PrinterStatus,
     ) -> Option<String> {
         let active = matches!(status.job_state.as_deref(), Some("printing" | "paused"));
-        let started = active && !self.active;
-        let printed = status.print_duration.unwrap_or(0.0);
-        let restarted = active && printed < self.printed;
-        self.active = active;
-        self.printed = printed;
-        if started || restarted || status.job_name != self.file {
+        if status.job_name != self.file {
             self.file.clone_from(&status.job_name);
             self.id = None;
         }
-        if self.id.is_none()
+        if (active || self.id.is_none())
             && !self.unsupported
             && let Some(file) = self.file.clone().filter(|file| !file.is_empty())
         {

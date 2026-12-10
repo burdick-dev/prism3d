@@ -438,3 +438,33 @@ async fn a_print_first_seen_paused_is_recorded_as_paused() {
     let resumed: &[&str] = &["started", "paused", "resumed"];
     until_jobs(&db, id, &[("bracket.gcode", Some("3"), false, resumed)]).await;
 }
+
+#[tokio::test]
+async fn a_reprint_that_starts_between_two_polls_is_still_a_new_job() {
+    let db = common::database().await;
+    let print = Print {
+        state: PRINTING,
+        file: "bracket.gcode",
+        job_id: Some("4"),
+        ..Print::default()
+    };
+    let Bench { printer, id, .. } = bench(&db, print).await;
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("4"), false, &["started"])],
+    )
+    .await;
+
+    // The first print ended and the next began between polls: no poll saw it end.
+    set(&printer, PRINTING, "bracket.gcode", Some("5"));
+    until_jobs(
+        &db,
+        id,
+        &[
+            ("bracket.gcode", Some("4"), true, &["started"]),
+            ("bracket.gcode", Some("5"), false, &["started"]),
+        ],
+    )
+    .await;
+}

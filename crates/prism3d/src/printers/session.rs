@@ -312,6 +312,7 @@ impl Session {
             .await
             .unwrap_or_else(|()| PrinterStatus {
                 state: "unavailable".to_string(),
+                errors: Vec::new(),
                 job_state: None,
                 job_name: None,
                 job_id: None,

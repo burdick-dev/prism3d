@@ -430,16 +430,33 @@ async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() {
     assert!(shown["details"].get("errors").is_none());
 
     assert_eq!(control(&app, id, "pause").await.status(), 204);
+    let paused = ["started", "error temperature.chamber_hot act", "paused"];
+    assert_eq!(events_until(&db, id, "paused").await, paused);
+
+    // A restarted service carries on with the open job, and knows it has recorded the error.
+    let uuid = id.parse().unwrap();
+    app.state.sessions.stop(uuid);
+    let restarted = prism3d::Sessions::new(std::time::Duration::from_millis(50));
+    prism3d::resume(&db.pool, &reqwest::Client::new(), &restarted)
+        .await
+        .unwrap();
+    assert_eq!(
+        events_until(&db, id, "resumed").await,
+        [paused.as_slice(), &["resumed"]].concat()
+    );
+    restarted.stop(uuid);
+}
+
+/// The job's events once the last is `last`, waiting a poll at a time.
+async fn events_until(db: &common::Database, printer: &str, last: &str) -> Vec<String> {
     for _ in 0..60 {
-        if job_events(&db, id).await.last().map(String::as_str) == Some("paused") {
-            break;
+        let events = job_events(db, printer).await;
+        if events.last().map(String::as_str) == Some(last) {
+            return events;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert_eq!(
-        job_events(&db, id).await,
-        ["started", "error temperature.chamber_hot act", "paused"]
-    );
+    job_events(db, printer).await
 }
 
 #[tokio::test]

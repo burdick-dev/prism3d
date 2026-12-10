@@ -20,6 +20,9 @@ pub struct PrinterStatus {
     pub remaining_seconds: Option<f64>,
     /// `None` means this poll did not read the heaters, so the stored values stay.
     pub readings: Option<Readings>,
+    /// The errors the printer reports, in Prism3D's terms, read from the same answer as the job
+    /// state. A printer that does not answer reports none, and the stored ones stay.
+    pub errors: Vec<Raised>,
 }
 
 impl Readings {
@@ -117,9 +120,6 @@ pub struct Details {
     /// The step a printer is on before its first layer, such as "Auto bed levelling", on a
     /// printer that reports one.
     pub preparing: Option<String>,
-    /// The errors the printer reports now, in Prism3D's terms.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub errors: Vec<Raised>,
 }
 
 /// Where the toolhead may move, as the printer reports it.

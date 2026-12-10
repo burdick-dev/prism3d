@@ -33,6 +33,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
     let nozzle = number(Some(printer), "temp_nozzle");
     PrinterStatus {
         state: "connected".to_string(),
+        errors: errors(printer.get("state").and_then(Value::as_str)),
         job_state: printer
             .get("state")
             .and_then(Value::as_str)
@@ -58,10 +59,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             }],
             slots: None,
             light: None,
-            details: Details {
-                errors: errors(printer.get("state").and_then(Value::as_str)),
-                ..Details::default()
-            },
+            details: Details::default(),
         }),
     }
 }
@@ -124,7 +122,7 @@ mod tests {
     fn a_printer_waiting_for_a_person_or_stopped_on_an_error_raises_a_general_message() {
         let raised = |state: &str| {
             let status = serde_json::json!({"printer": {"state": state}});
-            let errors = parse_status(&status, None).readings.unwrap().details.errors;
+            let errors = parse_status(&status, None).errors;
             errors
                 .into_iter()
                 .map(|error| error.message)

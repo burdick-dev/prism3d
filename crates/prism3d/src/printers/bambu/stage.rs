@@ -4,13 +4,15 @@
 
 use serde_json::Value;
 
+use super::device::bits;
+
 /// The `print_error` a Bambu printer reports when a person cancels the job: the job then ends as
 /// `FAILED`, but nothing went wrong.
 const CANCELLED: u64 = 0x0300_400C;
 
 /// Whether a `FAILED` job was cancelled by a person rather than ended by an error.
 pub(super) fn cancelled(print: &Value) -> bool {
-    print.get("print_error").and_then(Value::as_u64) == Some(CANCELLED)
+    print.get("print_error").and_then(bits) == Some(CANCELLED)
 }
 
 /// The preparation step the printer is on, such as "Auto bed levelling", while the job has not

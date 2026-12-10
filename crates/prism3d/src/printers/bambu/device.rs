@@ -3,7 +3,6 @@
 
 use serde_json::Value;
 
-use super::errors;
 use super::fans;
 use super::nozzle;
 use super::stage;
@@ -56,7 +55,6 @@ pub(super) fn details(print: &Value) -> Details {
             .get("hms")
             .and_then(Value::as_array)
             .map(|list| notices(list)),
-        errors: errors::errors(print),
     }
 }
 

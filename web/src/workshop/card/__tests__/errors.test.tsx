@@ -65,6 +65,16 @@ describe("a printer card with an error", () => {
     expect(sent).toEqual(["resume"]);
   });
 
+  test("an error raised while Back online shows is announced in its place", () => {
+    const back = { ...job, job_state: "printing", offline_for: 240 };
+    const { rerender } = render(<PrinterCard printer={printer(back)} />);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Back online · offline for 4 m");
+    rerender(<PrinterCard printer={printer({ ...back, job_state: "paused", errors: [ranOut] })} />);
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("Act: Filament ran out");
+  });
+
   test("a printer's own words show in place of a code, unlinked", () => {
     const failed: PrinterError = {
       message: "printer.failed",

@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::ams;
 use super::device;
+use super::errors;
 use super::heaters;
 use super::motion;
 use super::stage;
@@ -88,6 +89,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
     let (units, slots) = ams::filament(print);
     PrinterStatus {
         state: "connected".to_string(),
+        errors: errors::errors(print),
         job_state: text("gcode_state").map(|state| job_state(state, print).to_string()),
         job_name: text("subtask_name")
             .or_else(|| text("gcode_file"))

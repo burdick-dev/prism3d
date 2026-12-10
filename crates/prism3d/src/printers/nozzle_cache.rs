@@ -75,6 +75,7 @@ mod tests {
     fn polled(labels: &[&str]) -> PrinterStatus {
         PrinterStatus {
             state: "connected".to_string(),
+            errors: Vec::new(),
             job_state: None,
             job_name: None,
             job_id: None,

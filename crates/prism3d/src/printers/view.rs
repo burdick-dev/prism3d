@@ -88,10 +88,8 @@ impl PrinterView {
             .nozzles
             .iter_mut()
             .for_each(|nozzle| filaments.name_nozzle(&mut nozzle.info));
-        let errors = errors::shown(
-            &std::mem::take(&mut details.errors),
-            printer.job_state.as_deref(),
-        );
+        let raised = printer.errors.map(|json| json.0).unwrap_or_default();
+        let errors = errors::shown(&raised, printer.job_state.as_deref());
         let settable = temperatures::settable(model, &toolheads, printer.bed_temp.is_some());
         let slots = printer.slots.map(|json| {
             let mut slots = json.0;

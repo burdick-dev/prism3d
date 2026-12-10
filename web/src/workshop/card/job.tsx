@@ -164,10 +164,13 @@ function passing(printer: Printer, state: Reach) {
   return null;
 }
 
-/** What the job's status region says: a passing notice, else the panel's error with its level. */
+/**
+ * What the job's status region says: the panel's error with its level, which a passing notice such
+ * as Back online does not hold back, else the passing notice.
+ */
 function announced(printer: Printer, state: Reach) {
   const error = panelError(printer, state);
-  return passing(printer, state) ?? (error ? `${levelLabel[error.level]}: ${error.title}` : null);
+  return error ? `${levelLabel[error.level]}: ${error.title}` : passing(printer, state);
 }
 
 /** The usual line: how an ended job ended, or the plate and layer of a running one. */

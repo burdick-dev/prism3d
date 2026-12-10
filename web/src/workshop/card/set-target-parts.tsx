@@ -13,8 +13,20 @@ export function judge(entered: string, choices: Choices) {
   const valid = Number.isFinite(value);
   const whole = valid ? Math.round(value) : 0;
   const low = valid && whole !== 0 && whole < choices.floor;
-  const changed = valid && whole !== choices.start;
+  // Where the setter opens counts as a change: Off for a faulty heater is worth sending even
+  // when the heater's target is unknown, as the bed's is.
+  const changed = valid && (whole !== choices.start || whole === choices.opens);
   return { valid, whole, low, ready: changed && !low && whole >= 0 };
+}
+
+/**
+ * What the setter shows: what was typed or picked, unless there is nothing to step to, and
+ * otherwise where `choices` opens. A heater found faulty while its setter is open drops what was
+ * picked and shows Off.
+ */
+export function shownValue(draft: string | null, choices: Choices) {
+  if (draft !== null && choices.limit > 0) return draft;
+  return String(choices.opens ?? choices.start);
 }
 
 /**

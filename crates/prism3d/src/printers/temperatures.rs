@@ -1,6 +1,7 @@
 //! Which heaters a person may set, and to what. A temperature is set only while the printer is
-//! idle, and never above the heater's limit; Off is always allowed then. The printer's reported
-//! maximum for a nozzle wins over the default limit.
+//! idle, and never above the heater's limit; Off is always allowed then. A heater with a fault
+//! raised can only be turned off. The printer's reported maximum for a nozzle wins over the
+//! default limit.
 
 use super::Model;
 use super::Protocol;
@@ -20,6 +21,8 @@ pub enum Refusal {
     Unknown,
     /// Below zero or above the heater's limit.
     OutOfRange,
+    /// Anything but Off for a heater the printer reports a fault on.
+    Fault,
 }
 
 /// Whether a job state is idle. An unknown state is not: a heater is set only when the printer
@@ -80,6 +83,14 @@ pub fn check(
         heater: which,
         target,
     })
+}
+
+/// `control` if it may be sent to a heater the printer reports a fault on, when `fault`: only Off.
+pub fn off_only(control: Control, fault: bool) -> Result<Control, Refusal> {
+    match control {
+        Control::SetTemperature { target, .. } if fault && target != 0 => Err(Refusal::Fault),
+        control => Ok(control),
+    }
 }
 
 /// A toolhead's nozzle by its label: `T1` to `Tn` by number, or `Left` and `Right`.
@@ -262,5 +273,15 @@ mod tests {
             check(h2c, &heads, true, Some("standby"), "chamber", 62.0).map(|_| ()),
             Ok(())
         );
+    }
+
+    #[test]
+    fn a_heater_with_a_fault_can_only_be_turned_off() {
+        let u1 = models::find("snapmaker-u1").unwrap();
+        let heads = [toolhead("T1", None)];
+        let set = |target| check(u1, &heads, true, Some("standby"), "bed", target).unwrap();
+        assert_eq!(off_only(set(60.0), true), Err(Refusal::Fault));
+        assert_eq!(off_only(set(0.0), true), Ok(set(0.0)));
+        assert_eq!(off_only(set(60.0), false), Ok(set(60.0)));
     }
 }

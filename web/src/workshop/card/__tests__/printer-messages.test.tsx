@@ -145,6 +145,13 @@ describe("a printer's messages on the part of the card they are about", () => {
     expect(noticesChip()?.getAttribute("aria-label")).toBe("1 notice from the printer");
   });
 
+  test("a message about a slot, unit, or heater the card doesn't show is a notice instead", () => {
+    const elsewhere = { ...unreadSpool, slot: { unit: 1, index: 1 }, unit: 1 };
+    const chamber = { ...heaterFault, heater: "chamber" };
+    card([elsewhere, chamber, unitFault], { slots: [] });
+    expect(noticesChip()?.getAttribute("aria-label")).toBe("3 notices from the printer");
+  });
+
   test("a job message shows nothing on an idle printer with no job", () => {
     card([tooHot]);
     expect(screen.queryByText(/Too hot to start/)).toBeNull();

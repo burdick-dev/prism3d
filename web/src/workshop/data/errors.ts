@@ -1,5 +1,5 @@
 import { slotPlace } from "./panel-text";
-import type { Printer, Reach, Slot } from "./printers";
+import { enclosureReadings, type Printer, type Reach, type Slot, toolheadReadings } from "./printers";
 
 /** What the print needs, from least to most (#89). */
 export type Level = "info" | "check" | "act" | "stop";
@@ -90,9 +90,28 @@ export const aboutCamera = (error: PrinterError) => error.place === "camera";
 
 /**
  * The messages about the whole printer, for the notices list, most serious first. One about a
- * camera the card doesn't show is listed here too.
+ * slot, unit, heater, or camera the card doesn't show is listed here too, so none is lost.
  */
 export function printerMessages(printer: Printer): PrinterError[] {
-  const listed = (error: PrinterError) => error.place === "printer" || (error.place === "camera" && !printer.camera);
-  return printer.errors?.filter(listed) ?? [];
+  return printer.errors?.filter((error) => error.place === "printer" || !onCard(printer, error)) ?? [];
 }
+
+/** Whether the card shows the part a slot, unit, heater, or camera message is about. */
+function onCard(printer: Printer, error: PrinterError) {
+  const slots = (printer.slots ?? []).filter((slot) => !slot.external);
+  switch (error.place) {
+    case "slot":
+      return !!error.slot && slots.some(aboutSlotPlace(error.slot));
+    case "unit":
+      return slots.length > 0 && error.unit != null && error.unit < (printer.details?.units.length ?? 0);
+    case "heater":
+      return [...toolheadReadings(printer), ...enclosureReadings(printer)].some((each) => each.heater === error.heater);
+    case "camera":
+      return !!printer.camera;
+    default:
+      return true;
+  }
+}
+
+const aboutSlotPlace = (place: { unit: number; index: number }) => (slot: Slot) =>
+  slot.unit === place.unit && slot.index === place.index;

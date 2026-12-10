@@ -86,6 +86,28 @@ This sentence is struck:
 
 ~~The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, and `said`.~~
 
-The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, `said`, and `slot`. `slot` names the filament slot an error is about, by its unit's place and its number, when the printer says which, such as the slot a Bambu AMS runout names.
+~~The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, `said`, and `slot`.~~ (struck by Amendment 2) `slot` names the filament slot an error is about, by its unit's place and its number, when the printer says which, such as the slot a Bambu AMS runout names.
 
 An open door is raised by Prism3D itself, not the maker's mapping: on a model with a door sensor, a door open while a job prints or is paused is `enclosure.door_open` at Check. Like any error, it is written to the job's events once, and a pause raises it to Act when it is the most serious error; if the printer also reports a more serious one, that one is raised and shown in the panel instead. The card also shows when the door opened, timed from the job's start if the door was already open.
+
+### Amendment 2
+
+- Date: 2026-12-10
+
+This sentence, from Amendment 1, is struck:
+
+~~The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, `said`, and `slot`.~~
+
+The service sends `errors` with `message`, `level`, `place`, `title`, `detail`, `code`, `link`, `said`, and `slot`.
+
+Each message has a place beside its level: the part of the card it is about, where it shows (#89).
+
+- **Job:** the error panel, only while a job is running or has ended and is still on the plate. Once there is a print queue, a job message also shows before a queued job. On an idle printer with nothing queued, it is not shown.
+- **Slot:** a caution mark on that slot in the filament section, whose details say what is wrong.
+- **Filament unit:** a caution mark on the unit's header.
+- **Heater:** on that temperature tile and in its panel, whether or not a job is running.
+- **Camera:** on the camera view.
+- **Door:** the Door chip.
+- **Printer:** the notices list, opened from the notices chip, which counts the printer messages raised now.
+
+Notices are only the printer's current messages. A job's events belong to its job record (#15), and a printer going offline or coming back is a metric, not a notice.

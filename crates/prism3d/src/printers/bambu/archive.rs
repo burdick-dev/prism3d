@@ -2,7 +2,7 @@
 //! central directory at its end, then the one entry. A 3MF can be tens of megabytes; its plate
 //! image is a few tens of kilobytes.
 
-use crate::printers::plate_image::MAX_BYTES;
+use crate::printers::pictures::MAX_BYTES;
 
 /// The end of a zip archive without a comment.
 const END: usize = 22;

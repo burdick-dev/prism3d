@@ -22,6 +22,7 @@ use super::Model;
 use super::ProbeError;
 use super::camera;
 use super::controls;
+use super::finish_photo;
 use super::history;
 use super::models;
 use super::plate;
@@ -47,6 +48,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printer-models", get(printer_models))
         .merge(camera::routes())
         .merge(plate_image::routes())
+        .merge(finish_photo::routes())
 }
 
 #[derive(Deserialize)]
@@ -86,6 +88,8 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
                 let mut view = PrinterView::new(printer, &state.filaments);
                 let images = state.sessions.plate_images();
                 view.plate_image = images.shown(id, view.job_name.as_deref());
+                let photos = state.sessions.finish_photos();
+                view.finish_photo = photos.shown(id, view.job_name.as_deref());
                 view
             })
             .collect(),
@@ -320,6 +324,8 @@ struct PrinterView {
     plate_cleared: bool,
     /// The key of the listed job's plate image, which `/plate-image` serves, when there is one.
     plate_image: Option<String>,
+    /// The key of the listed job's finish photo, which `/finish-photo` serves, when there is one.
+    finish_photo: Option<String>,
 }
 
 /// What the card shows of a printer's details. The door bit means something only on models
@@ -385,6 +391,7 @@ impl PrinterView {
             job_ended_at: printer.job_ended_at,
             plate_cleared: printer.plate_cleared,
             plate_image: None,
+            finish_photo: None,
         }
     }
 }

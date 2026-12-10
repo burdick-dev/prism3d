@@ -30,7 +30,7 @@ use super::protocol::ProbeError;
 use super::protocol::Target;
 use super::status::PrinterStatus;
 use super::temperatures::idle;
-use crate::printers::plate_image::Image;
+use crate::printers::pictures::Image;
 
 /// How long a new connection waits for the printer's full report.
 const FIRST_REPORT: Duration = Duration::from_secs(10);

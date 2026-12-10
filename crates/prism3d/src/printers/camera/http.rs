@@ -29,7 +29,6 @@ use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
 use crate::error::internal;
-use crate::printers::store;
 
 const BOUNDARY: &str = "prism3d";
 
@@ -43,18 +42,10 @@ pub fn routes() -> Router<AppState> {
 
 /// The printer's camera: the one saved for it, or a Bambu printer's own.
 async fn camera(state: &AppState, id: Uuid) -> Result<Url, ApiError> {
-    let source = store::camera(&state.pool, id)
+    super::of_printer(&state.pool, &state.cameras, id)
         .await
         .map_err(internal("camera lookup"))?
-        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
-    super::of(
-        source.saved.as_deref(),
-        source.model.as_deref(),
-        &source.address,
-        source.secret.as_deref(),
-        state.cameras.bambu_port(),
-    )
-    .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
 }
 
 /// A browser sends cookies with a WebSocket from any page, so only this site's own pages may open

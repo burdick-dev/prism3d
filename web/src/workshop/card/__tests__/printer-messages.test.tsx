@@ -218,4 +218,17 @@ describe("a heater with a fault can only be turned off", () => {
     await user.click(faulted.getByRole("button", { name: "Turn off" }));
     expect(sent).toEqual([["T1", 0]]);
   });
+
+  test("a pick dropped for a fault doesn't come back when the fault clears", async () => {
+    const user = userEvent.setup();
+    const nozzle = { label: "T1", temperature: 30, target: 0, active: false };
+    const { raise } = card([], { toolheads: [nozzle], settable: ["T1", "bed"] });
+    const form = await setter(user, /^Nozzle/, "Nozzle");
+    await user.click(form.getByRole("button", { name: /PETG/ }));
+    raise([{ ...heaterFault, heater: "T1" }]);
+    raise([]);
+    const cleared = within(screen.getByRole("form", { name: "Set temperature" }));
+    expect(cleared.getByRole("button", { name: /PETG/ }).getAttribute("aria-pressed")).toBe("false");
+    expect(cleared.queryByRole("button", { name: /^Heat to/ })).toBeNull();
+  });
 });

@@ -10,6 +10,7 @@ use super::failure::Failure;
 use super::queue::Queue;
 use super::queue::Reader;
 use super::queue::size;
+use super::still::Still;
 
 /// The bytes a feed keeps for viewers that have not read them yet. A viewer that falls further
 /// behind skips to the newest key frame. A JPEG frame can be up to 8 MiB, and the newest is always
@@ -43,6 +44,8 @@ pub enum Keep {
 pub struct Feed {
     queue: Arc<Queue>,
     head: Mutex<Vec<Piece>>,
+    /// The newest picture a snapshot can be made from.
+    still: Mutex<Option<Still>>,
 }
 
 impl Feed {
@@ -50,7 +53,17 @@ impl Feed {
         Self {
             queue: Queue::new(BUDGET),
             head: Mutex::new(Vec::new()),
+            still: Mutex::new(None),
         }
+    }
+
+    /// Keeps `still` as the newest picture a snapshot can be made from.
+    pub fn keep_still(&self, still: Still) {
+        *self.still.lock().expect("camera still") = Some(still);
+    }
+
+    pub fn still(&self) -> Option<Still> {
+        self.still.lock().expect("camera still").clone()
     }
 
     pub fn send(&self, piece: Piece, keep: Keep) {

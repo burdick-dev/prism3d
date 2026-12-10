@@ -1,5 +1,5 @@
-import { type CSSProperties, useCallback, useState } from "react";
-import { clockAt, readingCaption } from "../data/card-text";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { type Caption, clockAt, readingCaption } from "../data/card-text";
 import { enclosureReadings, idle as isIdle, type Printer, type Reading, toolheadReadings } from "../data/printers";
 import { type HeaterActions, HeaterPanel } from "./heater-panel";
 import { CardSection } from "./section";
@@ -58,6 +58,7 @@ function Tile({
   onPress: () => void;
 }) {
   const caption = readingCaption(reading, heated || reading.target != null);
+  const reached = useJustReached(caption);
   return (
     <button
       type="button"
@@ -70,12 +71,35 @@ function Tile({
       {reading.active && reading.several ? <i className="active-dot" aria-hidden="true" /> : null}
       <strong>{Math.round(reading.value)}°</strong>
       {caption ? (
-        <small className={caption.tone} title={caption.text}>
-          {caption.text}
+        <small className={reached ? "reached" : caption.tone} title={caption.text}>
+          {reached ? `${caption.text} ✓` : caption.text}
         </small>
       ) : null}
     </button>
   );
+}
+
+/**
+ * Whether the reading reached its target within the last minute, as this card saw it happen
+ * (Figma, Event workflows: Heater set, then at target). A heater already at its target when the
+ * card first shows it gets no tick.
+ */
+function useJustReached(caption: Caption | null) {
+  const moving = caption?.tone === "heat" || caption?.tone === "cool";
+  const at = caption?.at === true;
+  const was = useRef(moving);
+  const [reached, setReached] = useState(false);
+  useEffect(() => {
+    if (was.current && at) setReached(true);
+    if (!at) setReached(false);
+    was.current = moving;
+  }, [moving, at]);
+  useEffect(() => {
+    if (!reached) return;
+    const timer = setTimeout(() => setReached(false), 60_000);
+    return () => clearTimeout(timer);
+  }, [reached]);
+  return reached && at;
 }
 
 /**

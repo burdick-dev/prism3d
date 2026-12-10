@@ -11,7 +11,7 @@ const reading = (value: number, target?: number | null, active = false) => ({
 
 describe("a temperature tile's caption", () => {
   test("says a heater has reached its target, or which way it is going", () => {
-    expect(readingCaption(reading(219.6, 220), true)).toEqual({ text: "at 220°" });
+    expect(readingCaption(reading(219.6, 220), true)).toEqual({ text: "at 220°", at: true });
     expect(readingCaption(reading(62, 65), true)).toEqual({ text: "→ 65°", tone: "heat" });
     expect(readingCaption(reading(90, 60), true)).toEqual({ text: "→ 60°", tone: "cool" });
   });
@@ -22,7 +22,7 @@ describe("a temperature tile's caption", () => {
   });
 
   test("puts the active toolhead first, and says nothing for a target the printer does not report", () => {
-    expect(readingCaption(reading(219.6, 220, true), true)).toEqual({ text: "active · at 220°" });
+    expect(readingCaption(reading(219.6, 220, true), true)).toEqual({ text: "active · at 220°", at: true });
     expect(readingCaption(reading(26, null, true), true)).toEqual({ text: "active" });
     expect(readingCaption(reading(24, null), true)).toBeNull();
   });

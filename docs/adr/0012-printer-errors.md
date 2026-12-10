@@ -113,3 +113,13 @@ Each message has a place beside its level: the part of the card it is about, whe
 A message about a slot, unit, or heater the printer did not name shows on the unit it did name, or else in the notices list. A camera message on a printer whose card shows no camera is listed there too. The printer's state raises only a job or door message: a paused job makes the most serious of those at least Act.
 
 Notices are only the printer's current messages. A job's events belong to its job record (#15), and a printer going offline or coming back is a metric, not a notice.
+
+### Amendment 3
+
+- Date: 2026-12-10
+
+A message is also listed in notices when the card doesn't show the part it is about: a slot that is empty or not in the filament list, a unit when the card shows no slots, a heater with no tile, or a camera on a printer whose card shows none. An empty slot has no details to open, so its message would otherwise have nowhere to be read.
+
+While a job prints, a Stop or Act message about any part makes the printer need attention, not only one about the job.
+
+After a pause raises a job or door message, the messages are put back in order, most serious first.

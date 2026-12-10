@@ -11,8 +11,8 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use super::camera;
 use super::camera::Cameras;
+use super::finish_photo;
 use super::finish_photo::Finish;
 use super::history::History;
 use super::jobs::Jobs;
@@ -34,6 +34,7 @@ pub struct Sessions {
     plate_images: Pictures,
     finish_photos: Pictures,
     cameras: Option<Cameras>,
+    photo_every: Duration,
     bambu_files: Option<u16>,
 }
 
@@ -52,6 +53,7 @@ impl Sessions {
             plate_images: Pictures::default(),
             finish_photos: Pictures::default(),
             cameras: None,
+            photo_every: finish_photo::EVERY,
             bambu_files: None,
         }
     }
@@ -61,6 +63,16 @@ impl Sessions {
     pub fn seeing(self, cameras: Cameras) -> Self {
         Self {
             cameras: Some(cameras),
+            ..self
+        }
+    }
+
+    /// These sessions, taking a finish photo every `every` in a print's last stretch rather than
+    /// every 15 seconds, as a test does.
+    #[must_use]
+    pub fn photographing_every(self, every: Duration) -> Self {
+        Self {
+            photo_every: every,
             ..self
         }
     }
@@ -149,7 +161,7 @@ impl Sessions {
             fetched: Fetched::default(),
             finish_photos: self.finish_photos.clone(),
             cameras: self.cameras.clone(),
-            finish: Finish::default(),
+            finish: Finish::new(self.photo_every),
         };
         let task = tokio::spawn(session.run(inbox, Jobs::new(id)));
         tasks.insert(id, Handle { task, commands });
@@ -232,41 +244,20 @@ impl Session {
         }
     }
 
-    /// The job's pictures: its plate image, and in its last stretch, photos for its finish photo.
+    /// The job's pictures: its plate image, and in its last stretch, photos for its finish photo,
+    /// each taken on a task of its own.
     async fn pictures(
         &mut self,
         update: &PrinterStatus,
         inbox: &mut mpsc::Receiver<Command>,
     ) -> Option<Command> {
-        if let Some(command) = self.fetch_plate_image(update, inbox).await {
-            return Some(command);
-        }
-        self.finish_photo(update, inbox).await
-    }
-
-    /// Keeps a finished job's newest photo as its finish photo, and in a print's last stretch,
-    /// takes another every so often. A control sent meanwhile wins, as for the plate image.
-    async fn finish_photo(
-        &mut self,
-        update: &PrinterStatus,
-        inbox: &mut mpsc::Receiver<Command>,
-    ) -> Option<Command> {
-        if let Some((job, image)) = self.finish.settle(&self.finish_photos, self.id, update) {
+        let command = self.fetch_plate_image(update, inbox).await;
+        let camera = self.cameras.as_ref().map(|cameras| (&self.pool, cameras));
+        let photos = &self.finish_photos;
+        if let Some((job, image)) = self.finish.after_poll(photos, self.id, update, camera) {
             self.keep_picture(&self.finish_photos, job, image);
         }
-        let job = self.finish.due(update, tokio::time::Instant::now())?;
-        let cameras = self.cameras.clone()?;
-        let url = camera::of_printer(&self.pool, &cameras, self.id)
-            .await
-            .ok()??;
-        let jpeg = tokio::select! {
-            jpeg = cameras.snapshot(&url) => jpeg.ok(),
-            Some(command) = inbox.recv() => return Some(command),
-        };
-        if let Some(image) = jpeg.and_then(Image::photo) {
-            self.finish.taken(job, image);
-        }
-        None
+        command
     }
 
     /// Fetches the plate image for each job, and drops it once the printer has no job. A control

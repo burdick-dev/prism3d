@@ -42,7 +42,7 @@ export function SetTarget({
   const open = folded || opened;
   /** What was typed or picked; until then, where `choices` starts now. */
   const [draft, setEntered] = useState<string | null>(null);
-  const entered = draft ?? String(choices.start);
+  const entered = draft ?? String(choices.opens ?? choices.start);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const body = useId();

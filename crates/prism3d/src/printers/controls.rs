@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::Control;
 use super::ControlError;
 use super::SendError;
+use super::errors;
 use super::fans;
 use super::models;
 use super::motion;
@@ -69,23 +70,7 @@ async fn requested(state: &AppState, id: Uuid, body: ControlBody) -> ApiResult<C
             let (Some(heater), Some(target)) = (body.heater, body.target) else {
                 return Err(ApiError::Refused("heater"));
             };
-            let printer = saved(state, id).await?;
-            let model = models::resolve(printer.model.as_deref());
-            let toolheads = printer.toolheads.map(|json| json.0).unwrap_or_default();
-            let bed = printer.bed_temp.is_some();
-            return temperatures::check(
-                model,
-                &toolheads,
-                bed,
-                printer.job_state.as_deref(),
-                &heater,
-                target,
-            )
-            .map_err(|refusal| match refusal {
-                temperatures::Refusal::Printing => ApiError::Conflict("printing"),
-                temperatures::Refusal::Unknown => ApiError::Refused("heater"),
-                temperatures::Refusal::OutOfRange => ApiError::Refused("out_of_range"),
-            });
+            return set_temperature(state, id, &heater, target).await;
         }
         Action::SetFan => {
             let (Some(fan), Some(percent)) = (body.fan, body.percent) else {
@@ -130,6 +115,41 @@ async fn requested(state: &AppState, id: Uuid, body: ControlBody) -> ApiResult<C
         }
     };
     Ok(simple)
+}
+
+/// A temperature for `heater`, checked against the saved printer. A heater the printer reports a
+/// fault on can only be turned off.
+async fn set_temperature(
+    state: &AppState,
+    id: Uuid,
+    heater: &str,
+    target: f64,
+) -> ApiResult<Control> {
+    let printer = saved(state, id).await?;
+    let model = models::resolve(printer.model.as_deref());
+    let toolheads = printer.toolheads.map(|json| json.0).unwrap_or_default();
+    let bed = printer.bed_temp.is_some();
+    let raised = printer.errors.map(|json| json.0).unwrap_or_default();
+    let fault = errors::shown(&raised, printer.job_state.as_deref())
+        .iter()
+        .any(|error| {
+            error.place == errors::Place::Heater && error.heater.as_deref() == Some(heater)
+        });
+    temperatures::check(
+        model,
+        &toolheads,
+        bed,
+        printer.job_state.as_deref(),
+        heater,
+        target,
+    )
+    .and_then(|control| temperatures::off_only(control, fault))
+    .map_err(|refusal| match refusal {
+        temperatures::Refusal::Printing => ApiError::Conflict("printing"),
+        temperatures::Refusal::Unknown => ApiError::Refused("heater"),
+        temperatures::Refusal::OutOfRange => ApiError::Refused("out_of_range"),
+        temperatures::Refusal::Fault => ApiError::Refused("heater_fault"),
+    })
 }
 
 fn axis(name: &str) -> Option<Axis> {

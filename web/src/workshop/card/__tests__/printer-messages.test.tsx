@@ -63,13 +63,17 @@ const ams = { ...noDetails, units: [{ name: "AMS 1", humidity: 18, temperature: 
 
 function card(errors: PrinterError[], overrides: Partial<Printer> = {}) {
   fakeApi({ "GET /api/printers/1/history": { body: history() } });
+  const sent: [string, number][] = [];
   const actions = {
     busy: false,
     onEdit() {},
     onRemove() {},
     onControl() {},
     onStop() {},
-    onSetTemperature: async () => ({ ok: true as const }),
+    onSetTemperature: async (heater: string, target: number) => {
+      sent.push([heater, target]);
+      return { ok: true as const };
+    },
   };
   const shown = printer({
     job_state: "standby",
@@ -81,6 +85,7 @@ function card(errors: PrinterError[], overrides: Partial<Printer> = {}) {
     ...overrides,
   });
   render(<PrinterCard printer={shown} actions={actions} />);
+  return sent;
 }
 
 const noticesChip = () => screen.queryByRole("button", { name: /notices? from the printer/ });
@@ -111,17 +116,23 @@ describe("a printer's messages on the part of the card they are about", () => {
     expect(noticesChip()).toBeNull();
   });
 
-  test("a heater fault shows on its tile while idle, and its panel says why it can't be set", async () => {
+  test("a heater fault shows on its tile while idle, and its panel offers Off alone", async () => {
     const user = userEvent.setup();
-    card([heaterFault]);
-    const tile = screen.getByRole("button", { name: /^Bed/ });
+    const nozzle = { label: "T1", temperature: 180, target: 220, active: false };
+    const sent = card([{ ...heaterFault, heater: "T1" }], { toolheads: [nozzle], settable: ["T1", "bed"] });
+    const tile = screen.getByRole("button", { name: /^Nozzle/ });
     expect(within(tile).getByText("Heater fault")).toBeTruthy();
     await user.click(tile);
-    const panel = within(screen.getByRole("dialog", { name: "Bed" }));
+    const panel = within(screen.getByRole("dialog", { name: "Nozzle" }));
     expect(panel.getByRole("region", { name: "Heater fault" })).toBeTruthy();
     await user.click(panel.getByText("Details and Set temperature"));
-    expect(panel.getByText(notices.heaterFault)).toBeTruthy();
-    expect(panel.queryByRole("form", { name: "Set temperature" })).toBeNull();
+    const form = within(panel.getByRole("form", { name: "Set temperature" }));
+    expect(form.getByText(notices.heaterFault)).toBeTruthy();
+    expect(form.queryByRole("button", { name: /PLA|PETG|ABS/ })).toBeNull();
+    expect(form.getByRole("button", { name: "Off" }).getAttribute("aria-pressed")).toBe("true");
+    expect(form.queryByRole("spinbutton")).toBeNull();
+    await user.click(form.getByRole("button", { name: "Turn off" }));
+    expect(sent).toEqual([["T1", 0]]);
     expect(noticesChip()).toBeNull();
   });
 

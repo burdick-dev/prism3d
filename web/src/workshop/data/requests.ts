@@ -22,7 +22,7 @@ export const notices = {
   noLight: (name: string) => `${name} has no light Prism3D can switch.`,
   noAnswer: (name: string) => `${name} did not answer. Nothing was changed.`,
   idleOnly: "Temperatures can be set when the printer is idle.",
-  heaterFault: "Not while the heater reports a fault.",
+  heaterFault: "Only Off while the heater reports a fault.",
   outOfRange: "That temperature is outside what this heater allows.",
   noHeater: (name: string) => `${name} does not let Prism3D set that heater.`,
   fanOutOfRange: "A fan's speed goes from 0 to 100%.",
@@ -87,6 +87,7 @@ export function controlOutcome(status: number, error: string | undefined, name: 
 export function temperatureOutcome(status: number, error: string | undefined, name: string): Outcome {
   if (status === 409 && error === "printing") return { ok: false, notice: notices.idleOnly };
   if (status === 422 && error === "out_of_range") return { ok: false, notice: notices.outOfRange };
+  if (status === 422 && error === "heater_fault") return { ok: false, notice: notices.heaterFault };
   if ((status === 422 && error === "heater") || (status === 409 && error === "unsupported")) {
     return { ok: false, notice: notices.noHeater(name) };
   }

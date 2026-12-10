@@ -76,6 +76,8 @@ export function Stepper({
   onMove: (by: number) => void;
 }) {
   const field = useId();
+  // With nowhere to step to, such as a heater that can only be turned off, there is no stepper.
+  if (limit === 0) return null;
   return (
     <div className="stepper">
       <button type="button" aria-label={`Lower by ${step}${unit}`} disabled={busy} onClick={() => onMove(-step)}>

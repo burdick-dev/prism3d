@@ -123,3 +123,9 @@ A message is also listed in notices when the card doesn't show the part it is ab
 While a job prints, a Stop or Act message about any part makes the printer need attention, not only one about the job.
 
 After a pause raises a job or door message, the messages are put back in order, most serious first.
+
+### Amendment 4
+
+- Date: 2026-12-10
+
+While the printer reports a fault on a heater, Set temperature offers Off alone, because turning a faulty heater off is the one safe change. The service refuses any other target for that heater with `heater_fault`.

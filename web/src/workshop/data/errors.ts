@@ -51,6 +51,11 @@ export function panelError(printer: Printer, state: Reach): PrinterError | null 
   return first && (first.level === "stop" || first.level === "act") ? first : null;
 }
 
+/** Whether any message, about whatever part, is Stop or Act, so a printing printer needs a person. */
+export function needsPerson(printer: Printer) {
+  return printer.errors?.some((error) => error.level === "stop" || error.level === "act") ?? false;
+}
+
 /** The slot a runout names, as the filament list has it. */
 export function ranOutSlot(printer: Printer): Slot | null {
   const place = printer.errors?.find((error) => error.message === RAN_OUT)?.slot;
@@ -96,12 +101,17 @@ export function printerMessages(printer: Printer): PrinterError[] {
   return printer.errors?.filter((error) => error.place === "printer" || !onCard(printer, error)) ?? [];
 }
 
-/** Whether the card shows the part a slot, unit, heater, or camera message is about. */
+/**
+ * Whether the card shows the part a slot, unit, heater, or camera message is about. An empty slot
+ * has no details to open, so its message is listed in notices too.
+ */
 function onCard(printer: Printer, error: PrinterError) {
   const slots = (printer.slots ?? []).filter((slot) => !slot.external);
   switch (error.place) {
-    case "slot":
-      return !!error.slot && slots.some(aboutSlotPlace(error.slot));
+    case "slot": {
+      const place = error.slot;
+      return !!place && slots.some((slot) => slot.loaded && aboutSlotPlace(place)(slot));
+    }
     case "unit":
       return slots.length > 0 && error.unit != null && error.unit < (printer.details?.units.length ?? 0);
     case "heater":

@@ -25,6 +25,7 @@ use super::controls;
 use super::history;
 use super::models;
 use super::plate;
+use super::plate_image;
 use super::protocol::Target;
 use super::status::Details;
 use super::status::Slot;
@@ -45,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/printers/{id}/plate-cleared", post(plate::cleared))
         .route("/api/printer-models", get(printer_models))
         .merge(camera::routes())
+        .merge(plate_image::routes())
 }
 
 #[derive(Deserialize)]
@@ -79,7 +81,13 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
     Ok(Json(
         printers
             .into_iter()
-            .map(|printer| PrinterView::new(printer, &state.filaments))
+            .map(|printer| {
+                let id = printer.id;
+                let mut view = PrinterView::new(printer, &state.filaments);
+                let images = state.sessions.plate_images();
+                view.plate_image = images.shown(id, view.job_name.as_deref());
+                view
+            })
             .collect(),
     ))
 }
@@ -310,6 +318,8 @@ struct PrinterView {
     job_ended_at: Option<f64>,
     /// Whether a person has said the plate is clear since the last job ended.
     plate_cleared: bool,
+    /// The key of the listed job's plate image, which `/plate-image` serves, when there is one.
+    plate_image: Option<String>,
 }
 
 /// What the card shows of a printer's details. The door bit means something only on models
@@ -374,6 +384,7 @@ impl PrinterView {
             camera,
             job_ended_at: printer.job_ended_at,
             plate_cleared: printer.plate_cleared,
+            plate_image: None,
         }
     }
 }

@@ -22,6 +22,7 @@ export const notices = {
   noLight: (name: string) => `${name} has no light Prism3D can switch.`,
   noAnswer: (name: string) => `${name} did not answer. Nothing was changed.`,
   idleOnly: "Temperatures can be set when the printer is idle.",
+  heaterFault: "Not while the heater reports a fault.",
   outOfRange: "That temperature is outside what this heater allows.",
   noHeater: (name: string) => `${name} does not let Prism3D set that heater.`,
   fanOutOfRange: "A fan's speed goes from 0 to 100%.",

@@ -42,7 +42,6 @@ function h3c(overrides: Partial<Printer> = {}) {
       plate: 10,
       wifi_dbm: -56,
       door_open: false,
-      notices: 1,
       fans: [
         { label: "Part", percent: 0 },
         { label: "Auxiliary", percent: 40 },
@@ -55,19 +54,15 @@ function h3c(overrides: Partial<Printer> = {}) {
 }
 
 describe("a printer card's detail", () => {
-  test("shows the printer's signal, door, and notices", () => {
+  test("shows the printer's signal and door, and no notices chip while it has no messages", () => {
     render(<PrinterCard printer={h3c()} />);
     const facts = screen.getByRole("list", { name: "Printer facts" });
     expect(
       within(facts)
         .getAllByRole("listitem")
         .map((item) => item.getAttribute("aria-label")),
-    ).toEqual(["Wi-Fi signal −56 dBm", "Door closed", "1 notice from the printer"]);
-  });
-
-  test("says so when the printer reports no notices, rather than leaving them out", () => {
-    render(<PrinterCard printer={h3c({ details: { ...noDetails, notices: 0 } })} />);
-    expect(screen.getByLabelText("No notices from the printer")).toBeTruthy();
+    ).toEqual(["Wi-Fi signal −56 dBm", "Door closed"]);
+    expect(screen.queryByRole("button", { name: /notice/ })).toBeNull();
   });
 
   test("shows the plate and layer while printing, and how long a finished job took", () => {

@@ -1,21 +1,35 @@
 import "./detail.css";
 import type { Unit } from "../data/details";
+import { aboutSlot, aboutUnit, type PrinterError } from "../data/errors";
 import { type Slot, slotLabel } from "../data/printers";
 import { SlotWithDetails } from "./filament-details";
+import { CautionMark, PlaceMessage } from "./place-message";
 import { CardSection } from "./section";
 
 /**
  * The loaded filament. A printer with units, such as Bambu AMS units, shows each unit with its
  * humidity and temperature, then any external spools; one without shows its slots as they are.
- * The slot a runout names shows Empty with the paused dot until the error clears.
+ * The slot a runout names shows Empty with the paused dot until the error clears. A slot or unit a
+ * message is about gets a caution mark (Figma, Printer messages): a slot's details say what is
+ * wrong, and a unit, which has no details to open, shows the message under its header.
  */
-export function CardFilament({ slots, units, ranOut }: { slots: Slot[]; units: Unit[]; ranOut?: Slot | null }) {
+export function CardFilament({
+  slots,
+  units,
+  ranOut,
+  messages = [],
+}: {
+  slots: Slot[];
+  units: Unit[];
+  ranOut?: Slot | null;
+  messages?: PrinterError[];
+}) {
   if (slots.length === 0) return null;
   const external = slots.filter((slot) => slot.external);
   const loose = slots.filter((slot) => !slot.external && slot.unit == null);
   return (
     <CardSection title="Filament">
-      {loose.length ? <Slots slots={loose} ranOut={ranOut} /> : null}
+      {loose.length ? <Slots slots={loose} ranOut={ranOut} messages={messages} /> : null}
       {units.map((unit, place) => (
         <FilamentUnit
           key={unit.name}
@@ -23,6 +37,8 @@ export function CardFilament({ slots, units, ranOut }: { slots: Slot[]; units: U
           unit={unit}
           slots={slots.filter((slot) => slot.unit === place)}
           ranOut={ranOut}
+          messages={messages}
+          message={messages.find(aboutUnit(place)) ?? null}
         />
       ))}
       {external.length ? (
@@ -41,11 +57,15 @@ function FilamentUnit({
   unit,
   slots,
   ranOut,
+  messages,
+  message,
 }: {
   name: string;
   unit: Unit;
   slots: Slot[];
   ranOut?: Slot | null;
+  messages: PrinterError[];
+  message: PrinterError | null;
 }) {
   const climate = [
     unit.humidity != null
@@ -54,9 +74,12 @@ function FilamentUnit({
     unit.temperature != null ? { text: `${unit.temperature}°`, spoken: `Temperature ${unit.temperature}°` } : null,
   ].filter((part) => part != null);
   return (
-    <section className="unit" aria-label={name}>
+    <section className={message ? `unit flagged ${message.level}` : "unit"} aria-label={name}>
       <header>
-        <h4>{name}</h4>
+        <h4>
+          {name}
+          {message ? <CautionMark error={message} /> : null}
+        </h4>
         {climate.length ? (
           <p>
             {climate.map((part, index) => (
@@ -69,15 +92,27 @@ function FilamentUnit({
           </p>
         ) : null}
       </header>
-      <Slots slots={slots} unit={name} ranOut={ranOut} />
+      {message ? <PlaceMessage error={message} /> : null}
+      <Slots slots={slots} unit={name} ranOut={ranOut} messages={messages} />
     </section>
   );
 }
 
-function Slots({ slots, unit, ranOut }: { slots: Slot[]; unit?: string; ranOut?: Slot | null }) {
+function Slots({
+  slots,
+  unit,
+  ranOut,
+  messages = [],
+}: {
+  slots: Slot[];
+  unit?: string;
+  ranOut?: Slot | null;
+  messages?: PrinterError[];
+}) {
   return (
     <div className="slots">
       {slots.map((slot) => {
+        const message = slot.external || slot.unit == null ? null : messages.find(aboutSlot(slot.unit, slot.index));
         const key = `${slot.unit ?? "-"}-${slot.external ? "x" : ""}${slot.index}`;
         if (slot === ranOut) {
           return (
@@ -90,7 +125,7 @@ function Slots({ slots, unit, ranOut }: { slots: Slot[]; unit?: string; ranOut?:
             </p>
           );
         }
-        const content = <SlotContent slot={slot} />;
+        const content = <SlotContent slot={slot} message={message ?? null} />;
         if (!slot.loaded) {
           return (
             <p key={key} className="slot empty-slot">
@@ -99,7 +134,7 @@ function Slots({ slots, unit, ranOut }: { slots: Slot[]; unit?: string; ranOut?:
           );
         }
         return (
-          <SlotWithDetails key={key} slot={slot} unit={unit}>
+          <SlotWithDetails key={key} slot={slot} unit={unit} message={message ?? null}>
             {content}
           </SlotWithDetails>
         );
@@ -108,12 +143,13 @@ function Slots({ slots, unit, ranOut }: { slots: Slot[]; unit?: string; ranOut?:
   );
 }
 
-function SlotContent({ slot }: { slot: Slot }) {
+function SlotContent({ slot, message }: { slot: Slot; message: PrinterError | null }) {
   return (
     <>
       <span>
         {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
         {slot.external ? `Ext ${slot.index}` : slot.index}
+        {message ? <CautionMark error={message} /> : null}
       </span>
       <strong title={slotLabel(slot)}>{slotLabel(slot)}</strong>
       {slot.remaining != null ? <Remaining percent={slot.remaining} color={slot.color} /> : null}

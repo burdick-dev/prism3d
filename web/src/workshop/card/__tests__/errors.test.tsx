@@ -23,6 +23,7 @@ const clogged: PrinterError = {
   message: "extrusion.clogged",
   category: "extrusion",
   level: "stop",
+  place: "job",
   title: "Nozzle may be clogged",
   detail: "The extruder couldn't push filament. Clear the nozzle before the next print.",
   code: "HMS 0C00-0300-0002-001C",
@@ -33,6 +34,7 @@ const ranOut: PrinterError = {
   message: "filament.ran_out",
   category: "filament",
   level: "act",
+  place: "job",
   title: "Filament ran out",
   detail: "Load the same filament in that slot, then resume.",
 };
@@ -83,6 +85,7 @@ describe("a printer card with an error", () => {
       message: "printer.failed",
       category: "printer",
       level: "stop",
+      place: "job",
       title: "Print failed",
       detail: "The printer ended the job with an error.",
       said: "Heater extruder not heating at expected rate",

@@ -1,13 +1,16 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { type Caption, clockAt, readingCaption } from "../data/card-text";
+import { aboutHeater, type PrinterError } from "../data/errors";
 import { enclosureReadings, idle as isIdle, type Printer, type Reading, toolheadReadings } from "../data/printers";
 import { type HeaterActions, HeaterPanel } from "./heater-panel";
+import { CautionMark } from "./place-message";
 import { CardSection } from "./section";
 
 /**
  * The temperature tiles. Pressing one opens its panel beside it (Figma, Temperature panel): the
  * reading, the heater's details, and Set temperature when Prism3D can set it. One panel is open
- * at a time.
+ * at a time. A heater a message is about shows it on its tile, whether or not a job is running
+ * (Figma, Printer messages: Heater fault), and its panel says what is wrong.
  */
 export function Temperatures({ printer, actions = {} }: { printer: Printer; actions?: HeaterActions }) {
   /** The tile whose panel is open, by label; its reading is looked up afresh on each poll. */
@@ -17,6 +20,7 @@ export function Temperatures({ printer, actions = {} }: { printer: Printer; acti
   if (readings.length === 0) return null;
   const idle = isIdle(printer);
   const heated = (reading: Reading) => !!reading.heater && (printer.settable ?? []).includes(reading.heater);
+  const message = (reading: Reading) => (reading.heater && printer.errors?.find(aboutHeater(reading.heater))) || null;
   return (
     <CardSection title="Temperatures">
       <div className="temps" style={{ "--tiles": Math.min(4, readings.length) } as CSSProperties}>
@@ -25,6 +29,7 @@ export function Temperatures({ printer, actions = {} }: { printer: Printer; acti
             <Tile
               reading={reading}
               heated={heated(reading)}
+              message={message(reading)}
               open={opened === reading.label}
               onPress={() => setOpened(opened === reading.label ? null : reading.label)}
             />
@@ -33,6 +38,7 @@ export function Temperatures({ printer, actions = {} }: { printer: Printer; acti
                 key={reading.label}
                 printer={printer}
                 reading={reading}
+                message={message(reading)}
                 idle={idle}
                 actions={actions}
                 onClose={close}
@@ -48,12 +54,14 @@ export function Temperatures({ printer, actions = {} }: { printer: Printer; acti
 function Tile({
   reading,
   heated,
+  message,
   open,
   onPress,
 }: {
   reading: Reading;
   /** Whether Prism3D can set this heater, so a missing target is unknown rather than absent. */
   heated: boolean;
+  message: PrinterError | null;
   open: boolean;
   onPress: () => void;
 }) {
@@ -62,7 +70,7 @@ function Tile({
   return (
     <button
       type="button"
-      className={reading.active ? "tile active" : "tile"}
+      className={["tile", reading.active ? "active" : "", message ? `fault ${message.level}` : ""].join(" ").trim()}
       aria-haspopup="dialog"
       aria-expanded={open}
       onClick={onPress}
@@ -70,7 +78,12 @@ function Tile({
       <span title={reading.label}>{reading.label}</span>
       {reading.active && reading.several ? <i className="active-dot" aria-hidden="true" /> : null}
       <strong>{Math.round(reading.value)}°</strong>
-      {caption ? (
+      {message ? (
+        <small className="fault" title={message.title}>
+          <CautionMark error={message} silent />
+          {message.title}
+        </small>
+      ) : caption ? (
         <small className={reached ? "reached" : caption.tone} title={caption.text}>
           {reached ? `${caption.text} ✓` : caption.text}
         </small>

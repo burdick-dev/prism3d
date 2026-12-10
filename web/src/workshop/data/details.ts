@@ -10,8 +10,6 @@ export type Details = {
   units: Unit[];
   door_open: boolean | null;
   wifi_dbm: number | null;
-  /** Errors, warnings, and notices the printer has raised and not cleared. */
-  notices: number | null;
   /** A Bambu H2 or H3 printer's air duct; absent on printers without one. */
   air_duct?: AirDuct | null;
   /** What the jog controls need, on a printer Prism3D can jog and home. */
@@ -71,7 +69,6 @@ export const noDetails: Details = {
   units: [],
   door_open: null,
   wifi_dbm: null,
-  notices: null,
 };
 
 /** "Plate 10 · layer 212 of 212", or whichever part the printer reports. */
@@ -87,7 +84,7 @@ export function plateAndLayer(details: Details) {
 
 /**
  * One chip in the facts row: "Wi-Fi −48 dBm", "Door closed", "1 notice". A compact card shows only
- * `short`. `alert` marks notices the printer has not cleared, and `warn` a door open during a job.
+ * `short`. `alert` marks notices, and `warn` a door open during a job.
  */
 export type Fact = {
   kind: "wifi" | "door" | "notices";
@@ -99,8 +96,11 @@ export type Fact = {
   warn?: boolean;
 };
 
-/** The facts row: signal, door, and notices, each only when reported. `doorRaised` marks the door. */
-export function facts(details: Details, doorRaised = false): Fact[] {
+/**
+ * The facts row: signal and door, each only when reported, and the count of the printer's
+ * messages while there are any (ADR 0012 Amendment 2). `doorRaised` marks the door.
+ */
+export function facts(details: Details, doorRaised = false, notices = 0): Fact[] {
   const list: Fact[] = [];
   if (details.wifi_dbm != null) {
     const value = `${details.wifi_dbm.toString().replace("-", "−")} dBm`;
@@ -111,17 +111,11 @@ export function facts(details: Details, doorRaised = false): Fact[] {
     const warn = details.door_open && doorRaised;
     list.push({ kind: "door", name: "Door", value, short: value, label: `Door ${value}`, warn });
   }
-  if (details.notices != null) {
-    const value = noticeText(details.notices);
-    const alert = details.notices > 0;
-    list.push({ kind: "notices", value, short: String(details.notices), label: `${value} from the printer`, alert });
+  if (notices > 0) {
+    const value = notices === 1 ? "1 notice" : `${notices} notices`;
+    list.push({ kind: "notices", value, short: String(notices), label: `${value} from the printer`, alert: true });
   }
   return list;
-}
-
-function noticeText(count: number) {
-  if (count === 0) return "No notices";
-  return count === 1 ? "1 notice" : `${count} notices`;
 }
 
 /** `0.4`, not `0.40`; nothing when the size is unknown. */

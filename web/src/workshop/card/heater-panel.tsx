@@ -1,4 +1,5 @@
 import type { AirDuct } from "../data/details";
+import type { PrinterError } from "../data/errors";
 import { heaterSeries } from "../data/history";
 import { chamberRows, nozzleRows, panelReading, panelTitle, type Row } from "../data/panel-text";
 import { heaterChoices } from "../data/presets";
@@ -7,6 +8,7 @@ import { notices, type Outcome } from "../data/requests";
 import { AirDuctToggle } from "./air-duct-toggle";
 import { PanelHistory, PanelMore } from "./history";
 import { Panel, PanelValue } from "./panel";
+import { PlaceMessage } from "./place-message";
 import { SetTarget } from "./set-target";
 
 export type HeaterActions = {
@@ -18,17 +20,20 @@ export type HeaterActions = {
  * A temperature tile's panel (Figma, Temperature panel and History): the reading and its target,
  * its graph, then folded under it the heater's details, the chamber's air duct, and Set
  * temperature when Prism3D can set this heater. While the
- * printer prints, Set temperature says it waits for idle.
+ * printer prints, Set temperature says it waits for idle. A message about the heater shows under
+ * the reading, and while it is raised Set temperature says why it is not offered.
  */
 export function HeaterPanel({
   printer,
   reading,
+  message = null,
   idle,
   actions,
   onClose,
 }: {
   printer: Printer;
   reading: Reading;
+  message?: PrinterError | null;
   idle: boolean;
   actions: HeaterActions;
   onClose: () => void;
@@ -43,6 +48,7 @@ export function HeaterPanel({
       {(close) => (
         <>
           <PanelValue value={reading.value} unit="°" reading={panelReading(reading, heated)} />
+          {message ? <PlaceMessage error={message} /> : null}
           <PanelHistory printerId={printer.id} series={heaterSeries(reading)} name={seriesName} unit="°" />
           <HeaterMore
             printer={printer}
@@ -50,6 +56,7 @@ export function HeaterPanel({
             heated={heated}
             chamber={chamber}
             idle={idle}
+            blocked={setBlocked(idle, message)}
             actions={actions}
             onDone={close}
           />
@@ -66,6 +73,7 @@ function HeaterMore({
   heated,
   chamber,
   idle,
+  blocked,
   actions,
   onDone,
 }: {
@@ -74,6 +82,8 @@ function HeaterMore({
   heated: boolean;
   chamber: boolean;
   idle: boolean;
+  /** Why Set temperature is not offered now, if it isn't. */
+  blocked?: string;
   actions: HeaterActions;
   onDone: () => void;
 }) {
@@ -94,7 +104,7 @@ function HeaterMore({
           unit="°"
           reading={reading.value}
           choices={heaterChoices(printer, heater, reading.target)}
-          blocked={idle ? undefined : notices.idleOnly}
+          blocked={blocked}
           folded
           onSet={(target) => setTemperature(heater, target)}
           onDone={onDone}
@@ -102,6 +112,12 @@ function HeaterMore({
       ) : null}
     </PanelMore>
   );
+}
+
+/** Why Set temperature waits: a fault on the heater, or a job on the printer. */
+function setBlocked(idle: boolean, message: PrinterError | null) {
+  if (message) return notices.heaterFault;
+  return idle ? undefined : notices.idleOnly;
 }
 
 /** The chamber's air duct, when the printer has one and Prism3D can switch it. */

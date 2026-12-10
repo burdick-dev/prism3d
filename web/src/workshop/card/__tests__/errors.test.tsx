@@ -23,6 +23,7 @@ const clogged: PrinterError = {
   message: "extrusion.clogged",
   category: "extrusion",
   level: "stop",
+  place: "job",
   title: "Nozzle may be clogged",
   detail: "The extruder couldn't push filament. Clear the nozzle before the next print.",
   code: "HMS 0C00-0300-0002-001C",
@@ -33,6 +34,7 @@ const ranOut: PrinterError = {
   message: "filament.ran_out",
   category: "filament",
   level: "act",
+  place: "job",
   title: "Filament ran out",
   detail: "Load the same filament in that slot, then resume.",
 };
@@ -83,6 +85,7 @@ describe("a printer card with an error", () => {
       message: "printer.failed",
       category: "printer",
       level: "stop",
+      place: "job",
       title: "Print failed",
       detail: "The printer ended the job with an error.",
       said: "Heater extruder not heating at expected rate",
@@ -116,5 +119,16 @@ describe("a printer card with an error", () => {
       printer({ id: "2", ...job, job_state: "printing", errors: [{ ...clogged, level: "check" }] }),
     ]);
     expect(counts).toEqual({ printing: 1, attention: 1, idle: 0, offline: 0 });
+  });
+
+  test("a print still running needs attention for a Stop on another part, such as a heater fault", () => {
+    const heaterFault: PrinterError = {
+      ...clogged,
+      message: "temperature.heater_fault",
+      place: "heater",
+      heater: "bed",
+    };
+    const counts = fleetCounts([printer({ ...job, job_state: "printing", errors: [heaterFault] })]);
+    expect(counts.attention).toBe(1);
   });
 });

@@ -1,8 +1,10 @@
 import "./floating-camera.css";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import type { PrinterError } from "../data/errors";
 import type { Camera } from "../data/printers";
 import { CameraView } from "./camera";
 import type { FeedLight } from "./feed-controls";
+import { PlaceMessage } from "./place-message";
 
 type Place = { left: number; top: number; width: number };
 
@@ -43,12 +45,15 @@ export function FloatingCamera({
   name,
   camera,
   light,
+  message = null,
   onDock,
 }: {
   printerId: string;
   name: string;
   camera: Camera;
   light: FeedLight;
+  /** A message about the camera, shown under the view as in the card. */
+  message?: PrinterError | null;
   onDock: () => void;
 }) {
   const viewer = useRef<HTMLElement>(null);
@@ -124,6 +129,7 @@ export function FloatingCamera({
         </button>
       </header>
       <CameraView printerId={printerId} camera={camera} light={light} />
+      {message ? <PlaceMessage error={message} /> : null}
     </section>
   );
 }

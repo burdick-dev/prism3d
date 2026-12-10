@@ -90,6 +90,14 @@ export type Printer = {
   plate_cleared?: boolean;
   /** The key of the listed job's slicer plate image, which `/plate-image` serves, when it has one. */
   plate_image?: string | null;
+  /** While the printer is not answering: when Prism3D last heard from it, in Unix seconds. */
+  offline_since?: number | null;
+  /** For a minute after the printer answers again: how long it was gone, in seconds. */
+  offline_for?: number | null;
+  /** For a minute after a job resumes: when it did, in Unix seconds. */
+  resumed_at?: number | null;
+  /** For a minute after a job resumes: how long it was paused, in seconds. */
+  paused_for?: number | null;
 };
 
 export type Reach = "offline" | "printing" | "paused" | "finished" | "stopped" | "failed" | "idle";
@@ -212,15 +220,16 @@ export function slotLabel(slot: Slot) {
 
 export type Control = "pause" | "resume" | "stop" | "light_on" | "light_off";
 
-/** Which controls make sense now: Pause while printing, Resume while paused, Stop in either. */
+/** Pause while printing, Resume while paused, Stop in either; offline, those of its last job, disabled. */
 export function availableControls(printer: Printer) {
-  const state = reach(printer);
+  const online = reach(printer) !== "offline";
+  const job = printer.job_state;
   return {
-    pause: state === "printing",
-    resume: state === "paused",
-    stop: state === "printing" || state === "paused",
-    light: state !== "offline" && printer.light_on !== null,
-    online: state !== "offline",
+    pause: job === "printing",
+    resume: job === "paused",
+    stop: job === "printing" || job === "paused",
+    light: online && printer.light_on !== null,
+    online,
   };
 }
 

@@ -33,9 +33,10 @@ describe("the card controls", () => {
     expect(screen.getByRole("switch", { name: "Light on U1" })).toBeTruthy();
   });
 
-  test("an offline printer offers nothing, even when it reported a light", () => {
+  test("an offline printer keeps its job's controls, disabled until it is back, and no light", () => {
     controls({ status: "unavailable", job_state: "printing", light_on: true });
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(names()).toEqual(["Pause", "Stop"]);
+    for (const button of screen.getAllByRole("button")) expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("switch")).toBeNull();
   });
 

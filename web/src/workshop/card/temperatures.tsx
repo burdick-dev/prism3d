@@ -1,5 +1,5 @@
 import { type CSSProperties, useCallback, useState } from "react";
-import { readingCaption } from "../data/card-text";
+import { clockAt, readingCaption } from "../data/card-text";
 import { enclosureReadings, idle as isIdle, type Printer, type Reading, toolheadReadings } from "../data/printers";
 import { type HeaterActions, HeaterPanel } from "./heater-panel";
 import { CardSection } from "./section";
@@ -75,5 +75,36 @@ function Tile({
         </small>
       ) : null}
     </button>
+  );
+}
+
+/**
+ * An offline printer's tiles (Figma, Event workflows): a dash, never a stale number as if live, and
+ * under it the last value and when Prism3D last heard from the printer. Nothing opens.
+ */
+export function LastTemperatures({ printer }: { printer: Printer }) {
+  const readings = [...toolheadReadings(printer), ...enclosureReadings(printer)];
+  if (readings.length === 0) return null;
+  const at = printer.offline_since;
+  return (
+    <CardSection title="Temperatures">
+      <div className="temps last" style={{ "--tiles": Math.min(4, readings.length) } as CSSProperties}>
+        {readings.map((reading) => {
+          const last = `${Math.round(reading.value)}°${at == null ? "" : ` at ${clockAt(at)}`}`;
+          return (
+            <div key={reading.label} className="tile-anchor">
+              <p>
+                <span title={reading.label}>{reading.label}</span>
+                <strong>
+                  <span aria-hidden="true">—</span>
+                  <span className="visually-hidden">No reading</span>
+                </strong>
+                <small title={last}>{last}</small>
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </CardSection>
   );
 }

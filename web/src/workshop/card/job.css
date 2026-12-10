@@ -58,6 +58,12 @@
   font: var(--type-headline);
 }
 
+/* Offline: when Prism3D last heard from the printer, where the progress would be. */
+.job-since {
+  font: var(--type-body-strong);
+  color: var(--muted);
+}
+
 .job-left span,
 .job-note,
 .job-detail {

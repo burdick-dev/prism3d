@@ -74,7 +74,7 @@ describe("the camera button", () => {
 
   test("is not offered while the printer cannot be reached", async () => {
     workshop({ camera: mjpeg, status: "unavailable" });
-    await screen.findByText("Not reporting");
+    await screen.findByText("Trying to reconnect");
     expect(screen.queryByRole("button", { name: "Camera on U1" })).toBeNull();
   });
 

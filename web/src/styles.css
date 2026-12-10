@@ -109,7 +109,6 @@ form {
 }
 
 /* Each selector outranks the rule it overrides, so order does not matter. */
-.state.offline,
 .state.failed,
 .card-menu li button.danger-text,
 button.link.danger {

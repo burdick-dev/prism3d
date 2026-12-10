@@ -117,10 +117,10 @@ pub fn parse(report: &Value) -> PrinterStatus {
 fn job_id(print: &Value) -> Option<String> {
     ["subtask_id", "task_id"]
         .iter()
-        .filter_map(|key| print.get(*key))
-        .map(|value| match value {
-            Value::String(id) => id.clone(),
-            other => other.to_string(),
+        .filter_map(|key| match print.get(*key)? {
+            Value::String(id) => Some(id.clone()),
+            Value::Number(id) => Some(id.to_string()),
+            _ => None,
         })
         .find(|id| !id.is_empty() && id != "0")
 }
@@ -190,6 +190,10 @@ mod tests {
             Some("1100")
         );
         assert_eq!(id(json!({"subtask_id": "0", "task_id": "0"})), None);
+        assert_eq!(
+            id(json!({"subtask_id": null, "task_id": "1100"})).as_deref(),
+            Some("1100")
+        );
         assert_eq!(id(json!({})), None);
     }
 

@@ -147,3 +147,11 @@ fn a_job_the_printer_went_idle_after_closes_without_an_ending() {
         Step::Close
     );
 }
+
+#[test]
+fn an_end_that_names_no_job_is_the_open_jobs_end() {
+    let job = open("benchy.gcode", Some("420"), false);
+    let mut stopped = poll(Some("cancelled"), "", None);
+    stopped.job_name = None;
+    assert_eq!(step(Some(&job), &stopped), Step::End(End::Stopped));
+}

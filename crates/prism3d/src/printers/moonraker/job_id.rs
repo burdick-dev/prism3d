@@ -6,13 +6,16 @@ use serde::Deserialize;
 use super::request;
 use crate::printers::status::PrinterStatus;
 
-/// The id last read for a file. It is read again when a print starts or the file changes, and
-/// until the history lists the job: Moonraker adds it a moment after the print starts.
+/// The id last read for a file. It is read again when a print starts, when the file changes, and
+/// when the print time goes back, which is a new print of the same file between two polls. Until
+/// the history lists the running job, which Moonraker adds a moment after the start, there is none.
 #[derive(Default)]
 pub(super) struct JobIds {
     file: Option<String>,
     id: Option<String>,
     active: bool,
+    /// The print time at the last poll, in seconds.
+    printed: f64,
     /// The history component is not loaded, so there is nothing to ask until the next connection.
     unsupported: bool,
 }
@@ -27,8 +30,11 @@ impl JobIds {
     ) -> Option<String> {
         let active = matches!(status.job_state.as_deref(), Some("printing" | "paused"));
         let started = active && !self.active;
+        let printed = status.print_duration.unwrap_or(0.0);
+        let restarted = active && printed < self.printed;
         self.active = active;
-        if started || status.job_name != self.file {
+        self.printed = printed;
+        if started || restarted || status.job_name != self.file {
             self.file.clone_from(&status.job_name);
             self.id = None;
         }
@@ -36,7 +42,7 @@ impl JobIds {
             && !self.unsupported
             && let Some(file) = self.file.clone().filter(|file| !file.is_empty())
         {
-            self.id = self.latest(http, address, token, &file).await;
+            self.id = self.latest(http, address, token, &file, active).await;
         }
         self.id.clone()
     }
@@ -46,13 +52,15 @@ impl JobIds {
         *self = Self::default();
     }
 
-    /// The newest job in the history, when it is this file's.
+    /// The newest job in the history, when it is this file's and, while printing, still running:
+    /// until the new job is listed, the newest may be an earlier print of the same file.
     async fn latest(
         &mut self,
         http: &reqwest::Client,
         address: &str,
         token: Option<&str>,
         file: &str,
+        active: bool,
     ) -> Option<String> {
         let url = format!("{address}/server/history/list?limit=1&order=desc");
         let response = request(http, &url, token).send().await.ok()?;
@@ -62,7 +70,8 @@ impl JobIds {
         }
         let body: History = response.error_for_status().ok()?.json().await.ok()?;
         let job = body.result.jobs.into_iter().next()?;
-        (job.filename == file).then_some(job.job_id)
+        let running = job.status == "in_progress";
+        (job.filename == file && running == active).then_some(job.job_id)
     }
 }
 
@@ -80,4 +89,5 @@ struct Jobs {
 struct Job {
     job_id: String,
     filename: String,
+    status: String,
 }

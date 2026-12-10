@@ -24,6 +24,8 @@ struct Print {
     state: Option<&'static str>,
     file: &'static str,
     job_id: Option<&'static str>,
+    /// The history has not listed this print yet: its newest entry is still this earlier one.
+    lag: Option<&'static str>,
 }
 
 type Printer = Arc<Mutex<Print>>;
@@ -38,6 +40,7 @@ fn set(
         state,
         file,
         job_id,
+        lag: None,
     };
 }
 
@@ -67,11 +70,14 @@ async fn fake_moonraker(printer: Printer) -> String {
             "/server/history/list",
             get(|State(printer): State<Printer>| async move {
                 let print = printer.lock().unwrap().clone();
-                let jobs: Vec<Value> = print
-                    .job_id
-                    .map(
-                        |id| json!({"job_id": id, "filename": print.file, "status": "in_progress"}),
-                    )
+                let running = matches!(print.state, Some("printing" | "paused"));
+                let newest = match (print.lag, print.job_id) {
+                    (Some(earlier), _) => Some((earlier, "completed")),
+                    (None, Some(id)) => Some((id, if running { "in_progress" } else { "completed" })),
+                    (None, None) => None,
+                };
+                let jobs: Vec<Value> = newest
+                    .map(|(id, status)| json!({"job_id": id, "filename": print.file, "status": status}))
                     .into_iter()
                     .collect();
                 axum::Json(json!({"result": {"count": jobs.len(), "jobs": jobs}}))
@@ -168,6 +174,7 @@ async fn a_print_is_recorded_from_start_through_pause_and_resume_to_its_finish()
         state: PRINTING,
         file: "bracket.gcode",
         job_id: Some("0000A1"),
+        ..Print::default()
     };
     let Bench { printer, id, .. } = bench(&db, print).await;
     until_jobs(
@@ -216,6 +223,7 @@ async fn a_stopped_print_and_a_failed_one_end_differently() {
         state: PRINTING,
         file: "bracket.gcode",
         job_id: Some("1"),
+        ..Print::default()
     };
     let Bench { printer, id, .. } = bench(&db, print).await;
     until_jobs(
@@ -261,6 +269,7 @@ async fn a_printer_that_stops_answering_mid_print_keeps_its_one_job() {
         state: PRINTING,
         file: "bracket.gcode",
         job_id: None,
+        ..Print::default()
     };
     let Bench { printer, id, app } = bench(&db, print).await;
     until_jobs(&db, id, &[("bracket.gcode", None, false, &["started"])]).await;
@@ -287,6 +296,7 @@ async fn a_restarted_service_carries_on_with_the_job_it_left_open() {
         state: PRINTING,
         file: "bracket.gcode",
         job_id: Some("7"),
+        ..Print::default()
     };
     let Bench { printer, id, app } = bench(&db, print).await;
     until_jobs(
@@ -318,6 +328,7 @@ async fn removing_a_printer_keeps_its_jobs_with_its_name() {
         state: PRINTING,
         file: "bracket.gcode",
         job_id: Some("9"),
+        ..Print::default()
     };
     let Bench { id, app, .. } = bench(&db, print).await;
     until_jobs(
@@ -358,4 +369,72 @@ async fn until_list(app: &App, check: impl Fn(&Value) -> bool) {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     panic!("the printer list never changed");
+}
+
+#[tokio::test]
+async fn a_reprint_of_the_same_file_is_a_new_job_even_before_the_history_lists_it() {
+    let db = common::database().await;
+    let print = Print {
+        state: PRINTING,
+        file: "bracket.gcode",
+        job_id: Some("1"),
+        ..Print::default()
+    };
+    let Bench { printer, id, .. } = bench(&db, print).await;
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("1"), false, &["started"])],
+    )
+    .await;
+    set(&printer, Some("complete"), "bracket.gcode", Some("1"));
+    let first = (
+        "bracket.gcode",
+        Some("1"),
+        true,
+        &["started", "finished"][..],
+    );
+    until_jobs(&db, id, &[first]).await;
+
+    // The reprint runs while the history still lists the first print as the newest job.
+    *printer.lock().unwrap() = Print {
+        state: PRINTING,
+        file: "bracket.gcode",
+        job_id: Some("2"),
+        lag: Some("1"),
+    };
+    until_jobs(
+        &db,
+        id,
+        &[first, ("bracket.gcode", None, false, &["started"])],
+    )
+    .await;
+    set(&printer, PRINTING, "bracket.gcode", Some("2"));
+    until_jobs(
+        &db,
+        id,
+        &[first, ("bracket.gcode", Some("2"), false, &["started"])],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_print_first_seen_paused_is_recorded_as_paused() {
+    let db = common::database().await;
+    let print = Print {
+        state: Some("paused"),
+        file: "bracket.gcode",
+        job_id: Some("3"),
+        ..Print::default()
+    };
+    let Bench { printer, id, .. } = bench(&db, print).await;
+    until_jobs(
+        &db,
+        id,
+        &[("bracket.gcode", Some("3"), false, &["started", "paused"])],
+    )
+    .await;
+    set(&printer, PRINTING, "bracket.gcode", Some("3"));
+    let resumed: &[&str] = &["started", "paused", "resumed"];
+    until_jobs(&db, id, &[("bracket.gcode", Some("3"), false, resumed)]).await;
 }

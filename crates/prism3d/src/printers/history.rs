@@ -175,9 +175,10 @@ fn window(range: Range, job_started: Option<i64>, now: i64) -> i64 {
     }
 }
 
-/// Deletes a printer's samples, as when it is pointed at what may be another machine. Its old
-/// session keeps nothing after: `keep` writes only for the connection the printer still has.
-pub async fn clear(pool: &PgPool, id: Uuid) -> sqlx::Result<()> {
+/// Deletes a printer's samples, as when it is pointed at what may be another machine: in the same
+/// transaction as that edit, after it. Its old session keeps nothing after, as `keep` waits on the
+/// edit's lock and writes only for the connection the printer still has.
+pub async fn clear(pool: impl sqlx::PgExecutor<'_>, id: Uuid) -> sqlx::Result<()> {
     sqlx::query("delete from readings where printer_id = $1")
         .bind(id)
         .execute(pool)

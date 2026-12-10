@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::history::History;
+use super::jobs::Jobs;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::Live;
@@ -97,7 +98,7 @@ impl Sessions {
             tasks: self.tasks.clone(),
             history: self.history.clone(),
         };
-        let task = tokio::spawn(session.run(inbox));
+        let task = tokio::spawn(session.run(inbox, Jobs::new(id)));
         tasks.insert(id, Handle { task, commands });
     }
 }
@@ -134,8 +135,9 @@ struct Session {
 }
 
 impl Session {
-    /// After a control is sent, the next poll runs at once so the card shows its effect.
-    async fn run(mut self, mut inbox: mpsc::Receiver<Command>) {
+    /// After a control is sent, the next poll runs at once so the card shows its effect. A poll
+    /// that was saved also moves the printer's job along.
+    async fn run(mut self, mut inbox: mpsc::Receiver<Command>, mut jobs: Jobs) {
         let mut reachable = true;
         loop {
             let update = self.poll().await;
@@ -145,7 +147,7 @@ impl Session {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
                 Ok(false) => return self.forget(),
-                Ok(true) => {}
+                Ok(true) => self.track(&mut jobs, &update).await,
                 Err(error) => {
                     tracing::warn!(printer = %self.id, %error, "printer status was not saved");
                 }
@@ -154,6 +156,12 @@ impl Session {
                 () = tokio::time::sleep(self.every) => {}
                 Some(command) = inbox.recv() => self.obey(command).await,
             }
+        }
+    }
+
+    async fn track(&self, jobs: &mut Jobs, update: &PrinterStatus) {
+        if let Err(error) = jobs.observe(&self.pool, update).await {
+            tracing::warn!(printer = %self.id, %error, "printer job was not recorded");
         }
     }
 
@@ -176,6 +184,7 @@ impl Session {
                 state: "unavailable".to_string(),
                 job_state: None,
                 job_name: None,
+                job_id: None,
                 job_progress: None,
                 print_duration: None,
                 remaining_seconds: None,

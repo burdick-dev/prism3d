@@ -8,6 +8,9 @@ pub struct PrinterStatus {
     pub state: String,
     pub job_state: Option<String>,
     pub job_name: Option<String>,
+    /// The printer's own id for the current job, when it gives one: Moonraker's history job id,
+    /// PrusaLink's job id, or Bambu's subtask id. It tells a reprint of the same file apart.
+    pub job_id: Option<String>,
     pub job_progress: Option<f64>,
     /// Seconds the current job has spent printing, as Klipper reports it.
     pub print_duration: Option<f64>,

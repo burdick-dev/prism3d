@@ -18,7 +18,6 @@ export const notices = {
   signedOut: "Your session ended. Sign in again to continue.",
   gone: "That printer was already removed.",
   noModels: "Printer models could not be loaded, so this printer will use the plain drawing.",
-  history: (name: string) => `${name} has job history, so it was kept. Nothing was removed.`,
   controlRefused: (name: string) => `${name} did not accept that. The card shows what it is doing now.`,
   noLight: (name: string) => `${name} has no light Prism3D can switch.`,
   noAnswer: (name: string) => `${name} did not answer. Nothing was changed.`,
@@ -66,10 +65,10 @@ export function savedOutcome(status: number, error: string | undefined): Outcome
   return { ok: false, notice: notices.failed };
 }
 
-export function removedOutcome(status: number, error: string | undefined, name: string): Outcome {
+/** A removed printer's jobs stay, unlinked, so nothing refuses a removal but a failure. */
+export function removedOutcome(status: number): Outcome {
   if ((status >= 200 && status < 300) || status === 404) return { ok: true };
   if (status === 401) return { ok: false, notice: notices.signedOut };
-  if (status === 409 && error === "history") return { ok: false, notice: notices.history(name) };
   return { ok: false, notice: notices.failed };
 }
 

@@ -254,7 +254,6 @@ async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResul
             state.sessions.stop(id);
             Err(ApiError::Status(StatusCode::NOT_FOUND))
         }
-        store::Removed::HasHistory => Err(ApiError::Conflict("history")),
     }
 }
 

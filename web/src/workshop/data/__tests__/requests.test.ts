@@ -29,12 +29,11 @@ describe("what a refused write means", () => {
     expect(savedOutcome(500, undefined)).toEqual({ ok: false, notice: notices.failed });
   });
 
-  test("a printer with history is kept, and one already gone counts as removed", () => {
-    expect(removedOutcome(204, undefined, "U1")).toEqual({ ok: true });
-    expect(removedOutcome(404, undefined, "U1")).toEqual({ ok: true });
-    expect(removedOutcome(409, "history", "U1")).toEqual({ ok: false, notice: notices.history("U1") });
-    expect(removedOutcome(401, undefined, "U1")).toEqual({ ok: false, notice: notices.signedOut });
-    expect(removedOutcome(500, undefined, "U1")).toEqual({ ok: false, notice: notices.failed });
+  test("a printer already gone counts as removed, and a failure says so", () => {
+    expect(removedOutcome(204)).toEqual({ ok: true });
+    expect(removedOutcome(404)).toEqual({ ok: true });
+    expect(removedOutcome(401)).toEqual({ ok: false, notice: notices.signedOut });
+    expect(removedOutcome(500)).toEqual({ ok: false, notice: notices.failed });
   });
 });
 

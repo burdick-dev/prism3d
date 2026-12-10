@@ -35,6 +35,13 @@ test("a person adds a printer", async ({ page }) => {
   }
   await expect(card.getByText(/^active/)).toBeVisible();
   await expect(card.getByText("PLA")).toBeVisible();
+
+  // On a phone the card is compact, and each temperature tile's label is still whole.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const tool of ["T1", "T2", "T3", "T4", "Bed", "Chamber"]) {
+    const label = card.getByText(tool, { exact: true });
+    expect(await label.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(false);
+  }
 });
 
 test("a person edits a printer and then removes it", async ({ page }) => {

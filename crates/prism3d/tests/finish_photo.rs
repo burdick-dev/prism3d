@@ -140,16 +140,17 @@ async fn a_finished_job_keeps_the_newest_photo_of_its_last_stretch() {
     assert_eq!(opened.load(Ordering::SeqCst), 0);
 
     // In the last stretch, a photo is taken now and then, and the camera let go between them.
+    // A third photo starts only once the second is taken, so the second is in hand.
     print.lock().unwrap().1 = 0.98;
     for _ in 0..200 {
-        if opened.load(Ordering::SeqCst) > 1 {
+        if opened.load(Ordering::SeqCst) > 2 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     assert!(
-        opened.load(Ordering::SeqCst) > 1,
-        "a second photo was never taken in the last stretch"
+        opened.load(Ordering::SeqCst) > 2,
+        "a third photo was never taken in the last stretch"
     );
     assert_eq!(listed(&app).await["finish_photo"], Value::Null);
 
@@ -171,7 +172,8 @@ async fn a_finished_job_keeps_the_newest_photo_of_its_last_stretch() {
         "the kept photo is not one taken after the first: {kept:?}"
     );
 
-    // The next print drops it.
+    // A reprint of the same file drops it before it is listed as printing.
     *print.lock().unwrap() = ("printing", 0.1);
-    until(&app, |printer| printer["finish_photo"].is_null()).await;
+    let printer = until(&app, |printer| printer["job_state"] == "printing").await;
+    assert_eq!(printer["finish_photo"], Value::Null);
 }

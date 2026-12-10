@@ -39,8 +39,19 @@ fn hms(entry: &Value, print: &Value) -> Option<Raised> {
     let module = attr >> 24;
     let part = (attr >> 8) & 0xFF;
     let message = hms_message(module, part, code & 0xFFFF);
-    let slot = (message == "filament.ran_out")
-        .then(|| ams_slot(print, module, (attr >> 16) & 0xFF, part & 0xF))
+    let unit = AMS
+        .contains(&module)
+        .then(|| ams_unit(print, module, (attr >> 16) & 0xFF))
+        .flatten();
+    let slot = matches!(message, "filament.ran_out" | "filament.unknown_spool")
+        .then_some(unit)
+        .flatten()
+        .map(|unit| SlotPlace {
+            unit,
+            index: (part & 0xF) as usize + 1,
+        });
+    let heater = (message == "temperature.heater_fault")
+        .then(|| heater(print, part))
         .flatten();
     let digits = format!("{attr:08X}{code:08X}");
     let shown = format!(
@@ -54,27 +65,42 @@ fn hms(entry: &Value, print: &Value) -> Option<Raised> {
     Some(
         Raised::new(message)
             .with_code(format!("HMS {shown}"), Some(link))
-            .in_slot(slot),
+            .in_slot(slot)
+            .in_unit(unit)
+            .on_heater(heater),
     )
 }
 
-/// The slot an AMS entry names, by the unit's place in the report's AMS list. An AMS HT's unit
-/// is listed from 128, so a code that counts it from 0 is moved up.
-fn ams_slot(print: &Value, module: u64, unit: u64, slot: u64) -> Option<SlotPlace> {
+/// The unit an AMS entry names, by its place in the report's AMS list. An AMS HT's unit is listed
+/// from 128, so a code that counts it from 0 is moved up.
+fn ams_unit(print: &Value, module: u64, unit: u64) -> Option<usize> {
     let id = if module == 0x18 && unit < 0x80 {
         0x80 + unit
     } else {
         unit
     };
-    let place = print
+    print
         .pointer("/ams/ams")?
         .as_array()?
         .iter()
-        .position(|listed| listed.get("id").and_then(number) == Some(id as f64))?;
-    Some(SlotPlace {
-        unit: place,
-        index: slot as usize + 1,
-    })
+        .position(|listed| listed.get("id").and_then(number) == Some(id as f64))
+}
+
+/// The heater a heater fault names, as the card's tiles name it: part 01 is the bed, 02 the only
+/// nozzle or, on a printer with two, the right one, and 1E the left one.
+fn heater(print: &Value, part: u64) -> Option<String> {
+    let pair = print
+        .pointer("/device/extruder/info")
+        .and_then(Value::as_array)
+        .is_some_and(|list| list.len() > 1);
+    let name = match (part, pair) {
+        (0x01, _) => "bed",
+        (0x02, false) => "T1",
+        (0x02, true) => "Right",
+        (0x1E, true) => "Left",
+        _ => return None,
+    };
+    Some(name.to_string())
 }
 
 fn hms_message(module: u64, part: u64, error: u64) -> &'static str {
@@ -217,6 +243,48 @@ mod tests {
                 Some(SlotPlace { unit: 2, index: 4 }),
                 None,
                 None,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_spool_or_unit_problem_names_its_slot_or_unit() {
+        let print = json!({
+            "ams": {"ams": [{"id": "0"}, {"id": "1"}]},
+            "hms": [
+                {"attr": 0x0701_2200_u32, "code": 0x0002_0081},
+                {"attr": 0x0700_8000_u32, "code": 0x0002_0001},
+            ]
+        });
+        let raised = errors(&print);
+        assert_eq!(raised[0].message, "filament.unknown_spool");
+        assert_eq!(raised[0].slot, Some(SlotPlace { unit: 1, index: 3 }));
+        assert_eq!(raised[1].message, "filament.unit_fault");
+        assert_eq!((raised[1].slot, raised[1].unit), (None, Some(0)));
+    }
+
+    #[test]
+    fn a_heater_fault_names_the_heater_as_its_tile_does() {
+        let heaters = |print: Value| -> Vec<Option<String>> {
+            errors(&print)
+                .into_iter()
+                .map(|raised| raised.heater)
+                .collect()
+        };
+        let hms = json!([
+            {"attr": 0x0300_0100, "code": 0x0001_0001},
+            {"attr": 0x0300_0200, "code": 0x0001_0001},
+            {"attr": 0x0300_1E00, "code": 0x0001_0006},
+        ]);
+        let one = json!({"hms": hms});
+        assert_eq!(heaters(one), [Some("bed".into()), Some("T1".into()), None]);
+        let two = json!({"hms": hms, "device": {"extruder": {"info": [{"id": 0}, {"id": 1}]}}});
+        assert_eq!(
+            heaters(two),
+            [
+                Some("bed".into()),
+                Some("Right".into()),
+                Some("Left".into())
             ]
         );
     }

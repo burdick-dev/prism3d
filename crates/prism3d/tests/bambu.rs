@@ -350,7 +350,15 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
     let details = &listed["details"];
     assert_eq!(details["wifi_dbm"], -56);
     assert_eq!(details["door_open"], true);
-    assert_eq!(details["notices"], 1);
+    let error = &listed["errors"][0];
+    assert_eq!(
+        (&error["message"], &error["place"], &error["heater"]),
+        (
+            &json!("temperature.heater_fault"),
+            &json!("heater"),
+            &json!("bed")
+        )
+    );
     assert_eq!(
         (details["layer"].clone(), details["total_layers"].clone()),
         (json!(12), json!(240))
@@ -424,6 +432,7 @@ async fn an_hms_error_is_shown_in_prism3ds_words_and_its_job_records_it_once() {
         (&error["category"], &error["level"]),
         (&json!("temperature"), &json!("act"))
     );
+    assert_eq!(error["place"], "job");
     assert_eq!(error["title"], "Chamber is too hot");
     assert_eq!(error["code"], "HMS 0300-A100-0001-0001");
     assert_eq!(

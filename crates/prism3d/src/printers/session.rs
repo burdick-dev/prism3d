@@ -15,6 +15,7 @@ use super::camera::Cameras;
 use super::errors;
 use super::finish_photo;
 use super::finish_photo::Finish;
+use super::history;
 use super::history::History;
 use super::jobs::Jobs;
 use super::pictures::Image;
@@ -49,7 +50,7 @@ impl Sessions {
         Self {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             every,
-            history: History::new(unix_now()),
+            history: History::default(),
             plate_images: Pictures::default(),
             finish_photos: Pictures::default(),
             cameras: None,
@@ -226,7 +227,7 @@ impl Session {
             reachable = self.note_reachability(reachable, &update);
             // A finish photo another job no longer owns is gone before this poll is shown.
             let finished = self.settle_photos(&update);
-            self.keep(&update);
+            self.keep(&update).await;
             let pending = match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
@@ -340,17 +341,17 @@ impl Session {
         now
     }
 
-    /// Keeps the poll in the printer's history while this is still its session. Holding the
-    /// sessions lock while noting means a printer removed or re-pointed meanwhile, whose history
-    /// `stop` forgets after taking it out, cannot get the old session's reading back.
-    fn keep(&self, update: &PrinterStatus) {
-        let tasks = self.tasks.lock().expect("printer sessions");
-        let current = tasks
-            .get(&self.id)
-            .is_some_and(|handle| handle.task.id() == tokio::task::id());
-        if current {
-            self.history.note(self.id, update, unix_now());
-        }
+    /// Keeps a sample of this poll when one is due, while this is still the printer's session. The
+    /// lock held while noting keeps a removed or re-pointed printer from getting this job back.
+    async fn keep(&self, update: &PrinterStatus) {
+        let sample = {
+            let tasks = self.tasks.lock().expect("printer sessions");
+            let current = tasks
+                .get(&self.id)
+                .is_some_and(|handle| handle.task.id() == tokio::task::id());
+            current.then(|| self.history.note(self.id, update, unix_now()))
+        };
+        history::keep(&self.pool, self.id, sample.flatten()).await;
     }
 
     /// Keeps a picture while this is still the printer's session, as `keep` does readings.

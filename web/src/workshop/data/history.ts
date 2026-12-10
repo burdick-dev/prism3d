@@ -1,15 +1,21 @@
 import { useEffect, useState } from "react";
 import type { Reading } from "./printers";
 
-/** "This print" runs from the current job's start; "24 h" is the last day. */
-export type Range = "print" | "day";
+/** "This print" runs from the current job's start; the others reach back that far from now. */
+export type Range = "print" | "6h" | "24h" | "48h" | "7d";
+
+/** The ranges besides This print, in the order the panel offers them. */
+export const RANGES: { range: Range; label: string }[] = [
+  { range: "6h", label: "6 h" },
+  { range: "24h", label: "24 h" },
+  { range: "48h", label: "48 h" },
+  { range: "7d", label: "7 d" },
+];
 
 export type Point = { at: number; value: number | null; target: number | null };
 
-/** One series' recent readings, as the printer service keeps them in memory (times in Unix seconds). */
+/** One series' sampled readings, as the printer service keeps them (ADR 0013; times in Unix seconds). */
 export type History = {
-  /** When the printer service started; nothing before it is known. */
-  started: number;
   from: number;
   to: number;
   /** When the current job started, or null when there is none. */
@@ -19,8 +25,8 @@ export type History = {
   stats: { now: number; avg: number; min: number; max: number } | null;
 };
 
-/** How often an open graph fetches again: as often as the service keeps a reading during a print. */
-export const REFRESH_MS = 10_000;
+/** How often an open graph fetches again: as often as the service samples a printer. */
+export const REFRESH_MS = 60_000;
 
 /** The series a temperature tile's graph shows: its heater, or `nozzle` on a printer with one unnamed toolhead. */
 export function heaterSeries(reading: Reading) {
@@ -32,7 +38,7 @@ export function fanSeries(label: string) {
 }
 
 /**
- * Fetches one series while its panel is open, and again every 10 seconds. Keeps the last answer
+ * Fetches one series while its panel is open, and again every minute. Keeps the last answer
  * while the next is on its way, so the graph does not blink. `null` until the first answer.
  */
 export function useHistory(printerId: string, series: string, range: Range) {
@@ -95,6 +101,35 @@ export function ticks(values: number[], percent: boolean): number[] {
 export function clock(seconds: number) {
   const date = new Date(seconds * 1000);
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY = 24 * 60 * 60;
+
+/**
+ * A time on a graph covering `span` seconds: "19:07" for a day or less, "Tue 18:00" for two days,
+ * and "Thu" for longer, in the viewer's time zone.
+ */
+export function tick(seconds: number, span: number) {
+  if (span <= DAY) return clock(seconds);
+  const day = DAYS[new Date(seconds * 1000).getDay()] ?? "";
+  return span <= 2 * DAY ? `${day} ${clock(seconds)}` : day;
+}
+
+/** A sample's time, with its day once the graph covers more than a day: "19:07" or "Thu 19:07". */
+export function stamp(seconds: number, span: number) {
+  return span <= DAY ? clock(seconds) : `${DAYS[new Date(seconds * 1000).getDay()]} ${clock(seconds)}`;
+}
+
+/** Each stretch with no readings, from the last reading before it to the first after it. */
+export function gaps(points: Point[]): [number, number][] {
+  const out: [number, number][] = [];
+  points.forEach((point, index) => {
+    const before = points[index - 1];
+    const after = points[index + 1];
+    if (point.value == null && before?.value != null && after?.value != null) out.push([before.at, after.at]);
+  });
+  return out;
 }
 
 /**

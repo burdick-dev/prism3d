@@ -53,7 +53,7 @@ struct HistoryQuery {
     range: history::Range,
 }
 
-/// One series' recent readings, for a panel's graph.
+/// One series' sampled readings, for a panel's graph.
 async fn history(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -63,12 +63,13 @@ async fn history(
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
     let now = super::session::unix_now();
-    Ok(Json(state.sessions.history().series(
-        id,
-        &query.series,
-        query.range,
-        now,
-    )))
+    let view = state
+        .sessions
+        .history()
+        .series(&state.pool, id, &query.series, query.range, now)
+        .await
+        .map_err(internal("printer history"))?;
+    Ok(Json(view))
 }
 
 async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>> {

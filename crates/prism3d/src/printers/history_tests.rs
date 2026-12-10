@@ -1,4 +1,5 @@
-//! The history store: what it keeps, for how long, and what a graph gets back.
+//! Sampling and shaping a printer's history. Keeping and reading samples in Postgres is covered
+//! by `tests/history.rs`.
 
 use super::*;
 use crate::printers::status::Details;
@@ -39,42 +40,76 @@ fn status(job: Option<&str>, printed: Option<f64>, nozzle: f64) -> PrinterStatus
     }
 }
 
-#[test]
-fn a_reading_is_kept_every_minute_while_idle_and_every_ten_seconds_while_printing() {
-    let history = History::new(START);
-    let id = Uuid::new_v4();
-    for second in (0..120).step_by(2) {
-        history.note(id, &status(None, None, 25.0), START + second);
-    }
-    let idle = history.series(id, "Left", Range::Day, START + 120);
-    assert_eq!(
-        idle.points.iter().map(|p| p.at - START).collect::<Vec<_>>(),
-        [0, 60]
-    );
+fn sampled_at(
+    history: &History,
+    id: Uuid,
+    polls: impl Iterator<Item = (i64, PrinterStatus)>,
+) -> Vec<i64> {
+    polls
+        .filter_map(|(at, status)| history.note(id, &status, START + at))
+        .map(|sample| sample.at - START)
+        .collect()
+}
 
-    for second in (120..160).step_by(2) {
-        history.note(
-            id,
-            &status(Some("printing"), Some(0.0), 200.0),
-            START + second,
-        );
+fn point(at: i64, value: f64) -> Point {
+    Point {
+        at: START + at,
+        value: Some(value),
+        target: None,
     }
-    let printing = history.series(id, "Left", Range::Day, START + 160);
+}
+
+fn values(view: &View) -> Vec<Option<f64>> {
+    view.points.iter().map(|p| p.value).collect()
+}
+
+#[test]
+fn a_sample_is_taken_once_an_interval_whether_or_not_a_job_is_printing() {
+    let history = History::default();
+    let id = Uuid::new_v4();
+    let idle = (0..120).step_by(2).map(|at| (at, status(None, None, 25.0)));
+    let printing = (120..300)
+        .step_by(2)
+        .map(|at| (at, status(Some("printing"), Some(0.0), 200.0)));
     assert_eq!(
-        printing
-            .points
-            .iter()
-            .map(|p| p.at - START)
-            .collect::<Vec<_>>(),
-        [0, 60, 120, 130, 140, 150]
+        sampled_at(&history, id, idle.chain(printing)),
+        [0, 60, 120, 180, 240]
     );
-    assert_eq!(printing.points[3].value, Some(200.0));
-    assert_eq!(printing.points[3].target, Some(220.0));
+}
+
+#[test]
+fn a_sample_holds_every_series_the_poll_read() {
+    let history = History::default();
+    let sample = history
+        .note(Uuid::new_v4(), &status(None, None, 25.0), START)
+        .expect("a sample");
+    assert_eq!(
+        sample.readings,
+        [
+            ("Left".to_string(), 25.0, Some(220.0)),
+            ("bed".to_string(), 60.0, None),
+            ("fan:Part".to_string(), 80.0, None),
+        ]
+    );
+}
+
+#[test]
+fn no_sample_is_taken_while_the_printer_does_not_answer_or_its_heaters_were_not_read() {
+    let history = History::default();
+    let id = Uuid::new_v4();
+    let mut unread = status(None, None, 25.0);
+    unread.readings = None;
+    let polls = [
+        (0, PrinterStatus::unavailable()),
+        (60, unread),
+        (120, status(None, None, 25.0)),
+    ];
+    assert_eq!(sampled_at(&history, id, polls.into_iter()), [120]);
 }
 
 #[test]
 fn this_print_starts_when_the_job_did_and_ends_with_it() {
-    let history = History::new(START);
+    let history = History::default();
     let id = Uuid::new_v4();
     history.note(id, &status(None, None, 25.0), START);
     history.note(
@@ -83,198 +118,109 @@ fn this_print_starts_when_the_job_did_and_ends_with_it() {
         START + 600,
     );
     history.note(id, &status(Some("paused"), Some(320.0), 220.0), START + 620);
-
-    let print = history.series(id, "Left", Range::Print, START + 620);
-    assert_eq!(print.job_started, Some(START + 300));
-    assert_eq!(print.from, START + 300);
-    assert_eq!(print.points.len(), 2, "the idle reading is before the job");
+    assert_eq!(history.job_started(id), Some(START + 300));
+    assert_eq!(
+        window(Range::Print, history.job_started(id), START + 620),
+        START + 300
+    );
 
     history.note(
         id,
         &status(Some("complete"), Some(330.0), 30.0),
         START + 700,
     );
-    let after = history.series(id, "Left", Range::Print, START + 700);
-    assert_eq!(after.job_started, None);
+    assert_eq!(history.job_started(id), None);
     assert_eq!(
-        after.from,
-        START + 700 - KEPT,
+        window(Range::Print, None, START + 700),
+        START + 700 - 24 * 60 * 60,
         "with no job, the last day is shown"
     );
 }
 
 #[test]
-fn readings_older_than_a_day_are_dropped() {
-    let history = History::new(START);
-    let id = Uuid::new_v4();
-    history.note(id, &status(None, None, 25.0), START);
-    history.note(id, &status(None, None, 26.0), START + KEPT + 60);
-    let view = history.series(id, "Left", Range::Day, START + KEPT + 60);
-    assert_eq!(view.points.len(), 1);
-    assert_eq!(view.started, START);
-}
-
-#[test]
-fn a_printer_that_stopped_answering_leaves_a_gap() {
-    let history = History::new(START);
-    let id = Uuid::new_v4();
-    history.note(id, &status(None, None, 25.0), START);
-    let mut gone = status(None, None, 0.0);
-    gone.state = "unavailable".to_string();
-    history.note(id, &gone, START + 60);
-    history.note(id, &status(None, None, 27.0), START + 120);
-    let values: Vec<_> = history
-        .series(id, "Left", Range::Day, START + 120)
-        .points
-        .iter()
-        .map(|p| p.value)
-        .collect();
-    assert_eq!(values, [Some(25.0), None, Some(27.0)]);
-}
-
-#[test]
-fn readings_far_apart_are_not_joined() {
-    let history = History::new(START);
-    let id = Uuid::new_v4();
-    history.note(id, &status(None, None, 25.0), START);
-    history.note(id, &status(None, None, 27.0), START + 3600);
-    let values: Vec<_> = history
-        .series(id, "Left", Range::Day, START + 3600)
-        .points
-        .iter()
-        .map(|p| p.value)
-        .collect();
-    assert_eq!(values, [Some(25.0), None, Some(27.0)]);
-}
-
-#[test]
-fn stats_cover_every_reading_and_a_long_range_is_averaged_down() {
-    let history = History::new(START);
-    let id = Uuid::new_v4();
-    for step in 0..1000 {
-        let nozzle = if step == 500 { 300.0 } else { 200.0 };
-        history.note(
-            id,
-            &status(Some("printing"), Some(0.0), nozzle),
-            START + step * 10,
-        );
-    }
-    let view = history.series(id, "Left", Range::Print, START + 9990);
-    assert!(view.points.len() <= MOST_POINTS);
-    assert!(
-        view.points.iter().all(|p| p.value.is_some()),
-        "averaging is not a gap"
-    );
-    let stats = view.stats.expect("stats");
-    assert_eq!((stats.now, stats.min, stats.max), (200.0, 200.0, 300.0));
-    assert!((stats.avg - 200.1).abs() < 1e-9);
-}
-
-#[test]
-fn bed_chamber_and_fans_are_series_too_and_an_unknown_one_is_empty() {
-    let history = History::new(START);
-    let id = Uuid::new_v4();
-    history.note(id, &status(None, None, 25.0), START);
-    let bed = history.series(id, "bed", Range::Day, START);
-    assert_eq!(bed.points[0].value, Some(60.0));
-    assert_eq!(bed.points[0].target, None);
-    let fan = history.series(id, "fan:Part", Range::Day, START);
-    assert_eq!(fan.stats.map(|s| s.now), Some(80.0));
-    assert_eq!(history.series(id, "chamber", Range::Day, START).stats, None);
-    assert!(
-        history
-            .series(Uuid::new_v4(), "bed", Range::Day, START)
-            .points
-            .is_empty()
-    );
-
-    history.forget(id);
-    assert!(
-        history
-            .series(id, "bed", Range::Day, START)
-            .points
-            .is_empty()
-    );
-}
-
-fn unavailable() -> PrinterStatus {
-    PrinterStatus::unavailable()
-}
-
-fn values(view: &View) -> Vec<Option<f64>> {
-    view.points.iter().map(|p| p.value).collect()
-}
-
-#[test]
 fn a_job_ends_even_on_a_poll_that_did_not_read_the_heaters() {
-    let history = History::new(START);
+    let history = History::default();
     let id = Uuid::new_v4();
     history.note(id, &status(Some("printing"), Some(0.0), 220.0), START);
     let mut done = status(Some("complete"), Some(100.0), 220.0);
     done.readings = None;
     history.note(id, &done, START + 100);
-    assert_eq!(
-        history
-            .series(id, "Left", Range::Print, START + 100)
-            .job_started,
-        None
-    );
+    assert_eq!(history.job_started(id), None);
 }
 
 #[test]
 fn a_print_is_still_current_while_the_printer_does_not_answer() {
-    let history = History::new(START);
+    let history = History::default();
     let id = Uuid::new_v4();
     history.note(id, &status(Some("printing"), Some(0.0), 220.0), START);
-    history.note(id, &unavailable(), START + 2);
-    let view = history.series(id, "Left", Range::Print, START + 2);
-    assert_eq!(view.job_started, Some(START));
-    assert_eq!(
-        values(&view),
-        [Some(220.0), None],
-        "the outage is kept at once, not at the next 10 seconds"
-    );
-
-    history.note(id, &status(Some("printing"), Some(4.0), 221.0), START + 4);
-    let view = history.series(id, "Left", Range::Print, START + 4);
-    assert_eq!(view.job_started, Some(START));
-    assert_eq!(values(&view), [Some(220.0), None, Some(221.0)]);
+    history.note(id, &PrinterStatus::unavailable(), START + 2);
+    assert_eq!(history.job_started(id), Some(START));
+    history.forget(id);
+    assert_eq!(history.job_started(id), None);
 }
 
 #[test]
-fn readings_a_few_minutes_apart_are_not_joined_on_the_day_graph() {
-    let history = History::new(START);
-    let id = Uuid::new_v4();
-    history.note(id, &status(None, None, 25.0), START);
-    history.note(id, &status(None, None, 27.0), START + 200);
-    let view = history.series(id, "Left", Range::Day, START + 200);
-    assert_eq!(values(&view), [Some(25.0), None, Some(27.0)]);
+fn each_range_reaches_back_its_own_length_and_this_print_at_most_as_far_as_samples_are_kept() {
+    const HOUR: i64 = 60 * 60;
+    let now = START + KEPT * 3;
+    assert_eq!(now - window(Range::SixHours, None, now), 6 * HOUR);
+    assert_eq!(now - window(Range::Day, None, now), 24 * HOUR);
+    assert_eq!(now - window(Range::TwoDays, None, now), 48 * HOUR);
+    assert_eq!(now - window(Range::Week, None, now), 7 * 24 * HOUR);
+    assert_eq!(window(Range::Print, Some(now - KEPT * 2), now), now - KEPT);
 }
 
 #[test]
-fn averaging_a_long_range_keeps_its_gaps() {
-    let history = History::new(START);
-    let id = Uuid::new_v4();
-    for step in 0..1000 {
-        let at = START + step * 10;
-        if step == 500 {
-            history.note(id, &unavailable(), at);
-        } else {
-            history.note(id, &status(Some("printing"), Some(0.0), 200.0), at);
-        }
+fn the_ranges_are_named_as_the_panel_names_them() {
+    for (name, range) in [
+        ("print", Range::Print),
+        ("6h", Range::SixHours),
+        ("24h", Range::Day),
+        ("48h", Range::TwoDays),
+        ("7d", Range::Week),
+    ] {
+        let parsed: Range = serde_json::from_value(serde_json::json!(name)).expect(name);
+        assert_eq!(parsed, range);
     }
-    let view = history.series(id, "Left", Range::Print, START + 9990);
-    assert_eq!(view.points.iter().filter(|p| p.value.is_none()).count(), 1);
-    assert!(view.points.len() <= MOST_POINTS + 1);
+    assert!(serde_json::from_value::<Range>(serde_json::json!("day")).is_err());
 }
 
 #[test]
-fn this_print_shows_at_most_the_last_day() {
-    let history = History::new(START);
-    let id = Uuid::new_v4();
-    let printed = (KEPT * 2) as f64;
-    history.note(id, &status(Some("printing"), Some(printed), 220.0), START);
-    let view = history.series(id, "Left", Range::Print, START);
-    assert_eq!(view.job_started, Some(START - KEPT * 2));
-    assert_eq!(view.from, START - KEPT);
+fn samples_further_apart_than_a_few_intervals_are_not_joined() {
+    let near = shape(
+        vec![point(0, 25.0), point(EVERY, 26.0)],
+        START,
+        START + EVERY,
+        None,
+    );
+    assert_eq!(values(&near), [Some(25.0), Some(26.0)]);
+    let far = shape(
+        vec![point(0, 25.0), point(GAP + 1, 27.0)],
+        START,
+        START + GAP + 1,
+        None,
+    );
+    assert_eq!(values(&far), [Some(25.0), None, Some(27.0)]);
+}
+
+#[test]
+fn stats_cover_every_sample_and_a_long_range_is_averaged_down_keeping_its_gaps() {
+    let mut raw: Vec<Point> = (0..1000)
+        .map(|step| point(step * EVERY, if step == 500 { 300.0 } else { 200.0 }))
+        .collect();
+    raw.retain(|p| ![START + 700 * EVERY, START + 701 * EVERY].contains(&p.at));
+    let to = START + 999 * EVERY;
+    let view = shape(raw, START, to, None);
+    assert!(view.points.len() <= MOST_POINTS + 1);
+    assert_eq!(view.points.iter().filter(|p| p.value.is_none()).count(), 1);
+    let stats = view.stats.expect("stats");
+    assert_eq!((stats.now, stats.min, stats.max), (200.0, 200.0, 300.0));
+    assert!((stats.avg - (200.0 * 997.0 + 300.0) / 998.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_series_with_no_samples_has_no_stats() {
+    let view = shape(Vec::new(), START, START + 60, None);
+    assert!(view.points.is_empty());
+    assert_eq!(view.stats, None);
 }

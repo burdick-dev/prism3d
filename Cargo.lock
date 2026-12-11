@@ -1401,13 +1401,19 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 [[package]]
 name = "filament"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "filament-service"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
+ "filament",
  "reqwest",
+ "serde_json",
  "sqlx",
  "test-support",
  "tokio",

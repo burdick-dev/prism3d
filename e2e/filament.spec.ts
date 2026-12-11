@@ -78,11 +78,12 @@ test("opening the filament app signed out goes through sign-in and back", async 
   await signIn(page);
   const stranger = await browser.newContext();
   const visit = await stranger.newPage();
-  const answer = await visit.request.get("/filament/catalogue", { maxRedirects: 0 });
+  const search = "/filament/catalogue?q=bambu+basic&material=PLA";
+  const answer = await visit.request.get(search, { maxRedirects: 0 });
   expect(answer.status()).toBe(302);
-  expect(answer.headers().location).toBe("/login?next=/filament/catalogue");
-  await visit.goto("/filament/catalogue");
-  await expect(visit).toHaveURL(/\/filament\/catalogue$/);
+  expect(answer.headers().location).toBe(`/login/return${search}`);
+  await visit.goto(search);
+  await expect(visit).toHaveURL(/\/filament\/catalogue\?q=bambu\+basic&material=PLA$/);
   await expect(visit.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
   await stranger.close();
 });

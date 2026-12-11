@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi, type Sent } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
@@ -73,7 +73,9 @@ describe("the filament catalogue", () => {
     const more = within(material).getByRole("combobox", { name: "More materials" }) as HTMLSelectElement;
     expect(more.value).toBe("PC");
   });
+});
 
+describe("paging through the catalogue", () => {
   test("Show more adds the next page after the cards already shown", async () => {
     const user = userEvent.setup();
     const first = Array.from({ length: 48 }, (_, index) => card(`f${index}`, `Filament ${index}`));
@@ -91,6 +93,35 @@ describe("the filament catalogue", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
+  test("a next page still loading for an old search neither holds up nor joins the new one", async () => {
+    const user = userEvent.setup();
+    const many = (prefix: string) =>
+      Array.from({ length: 48 }, (_, index) => card(`${prefix}${index}`, `${prefix} ${index}`));
+    let finishOld: (reply: { body: unknown }) => void = () => {};
+    window.history.replaceState(null, "", "/filament/catalogue");
+    fakeApi({
+      "GET /api/filament/catalogue": { body: overview },
+      [SEARCH]: (sent) => {
+        if (sent.query === "?offset=48") return new Promise((resolve) => (finishOld = resolve));
+        if (sent.query.startsWith("?q=silk")) return { body: page(many("Silk"), 60) };
+        return { body: page(many("Any"), 60) };
+      },
+    });
+    render(<FilamentApp />);
+    await user.click(await screen.findByRole("button", { name: "Show more" }));
+    expect((screen.getByRole("button", { name: "Show more" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await user.type(screen.getByRole("searchbox", { name: "Search the catalogue" }), "silk");
+    expect(await screen.findByRole("link", { name: "Silk 0" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Show more" }) as HTMLButtonElement).disabled).toBe(false);
+
+    await act(async () => finishOld({ body: page([card("stale", "From the old search")], 60, 48) }));
+    expect(screen.queryByRole("link", { name: "From the old search" })).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(48);
+  });
+});
+
+describe("when the catalogue has nothing to show", () => {
   test("with nothing matching it says so, and names its source with links", async () => {
     open("/filament/catalogue?q=zzz", () => ({ body: page([], 0) }));
 

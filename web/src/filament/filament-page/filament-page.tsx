@@ -29,7 +29,16 @@ export function FilamentPage({ id }: { id: string }) {
       </>
     );
   }
-  if (!page) return back;
+  if (!page) {
+    return (
+      <>
+        {back}
+        <p className="quiet" aria-live="polite">
+          Loading…
+        </p>
+      </>
+    );
+  }
   const filament = page.filament;
   return (
     <>

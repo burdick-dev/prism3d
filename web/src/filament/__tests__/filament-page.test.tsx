@@ -75,4 +75,26 @@ describe("a filament's page", () => {
     expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to the catalogue" }).getAttribute("href")).toBe("/filament/catalogue");
   });
+
+  test("an address with a broken escape is not found, and asks for nothing", async () => {
+    window.history.replaceState(null, "", "/filament/catalogue/%E0%A4");
+    const api = fakeApi({});
+    render(<FilamentApp />);
+
+    expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
+    expect(api.sent("GET", "/api/filament/catalogue/filaments/%E0%A4")).toHaveLength(0);
+  });
+
+  test("says it is loading until the filament arrives", async () => {
+    let arrive: (reply: { body: unknown }) => void = () => {};
+    window.history.replaceState(null, "", "/filament/catalogue/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: () => new Promise((resolve) => (arrive = resolve)) });
+    render(<FilamentApp />);
+
+    expect(await screen.findByText("Loading…")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "← Catalogue" })).toBeTruthy();
+    await act(async () => arrive({ body: polyterra }));
+    expect(screen.getByRole("heading", { level: 1, name: "PolyTerra PLA" })).toBeTruthy();
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
 });

@@ -65,12 +65,16 @@ export function emptySpool(form: Form, colour: Colour): number | null {
   return sizesOf(colour)[form.size]?.empty_spool_weight ?? null;
 }
 
-/** A number as typed, with any "$", "g" or thousands commas left out. Null when there is none. */
-function amount(text: string): number | null {
-  const cleaned = text.replace(/[^0-9.]/g, "");
-  if (!cleaned) return null;
-  const value = Number(cleaned);
-  return Number.isFinite(value) ? value : null;
+/**
+ * A plain decimal as typed, such as "1000 g", "1,000" or "$24.99": `null` when the field is empty,
+ * and `NaN` for anything else, such as "-500" or "1e3", so it is refused rather than misread.
+ */
+export function amount(text: string, unit: "g" | "$"): number | null {
+  let plain = text.trim().replaceAll(",", "");
+  if (!plain) return null;
+  if (unit === "g") plain = plain.replace(/\s*g$/i, "");
+  else plain = plain.replace(/^\$\s*/, "");
+  return /^\d+(\.\d+)?$|^\.\d+$/.test(plain) ? Number(plain) : Number.NaN;
 }
 
 const filled = (text: string) => text.trim() || undefined;
@@ -79,9 +83,10 @@ const filled = (text: string) => text.trim() || undefined;
 export function request(form: Form, colour: Colour): { ok: true; body: NewSpools } | { ok: false; error: string } {
   const count = Number(form.count);
   if (!Number.isInteger(count) || count < 1) return { ok: false, error: "How many must be a whole number, 1 or more." };
-  const starting = amount(form.starting);
-  if (starting === null) return { ok: false, error: "Enter the starting weight in grams." };
-  const price = amount(form.price);
+  const starting = amount(form.starting, "g");
+  if (starting === null || Number.isNaN(starting)) return { ok: false, error: "Enter the starting weight in grams." };
+  const price = amount(form.price, "$");
+  if (Number.isNaN(price)) return { ok: false, error: "Enter the price as a number, such as 24.99." };
   const empty = emptySpool(form, colour);
   return {
     ok: true,

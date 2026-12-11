@@ -3,7 +3,7 @@ import { charcoalPage, cotton, polyterra } from "../../__tests__/fixtures";
 import { groups as shelfGroups } from "../../__tests__/spool-fixtures";
 import { colorMeta, colorStores, colorValues, productNote, rgbOf, traitsOf } from "../../color-page/color-values";
 import { dryingOf, rangeOf, summary } from "../../data/format";
-import { groups, propertyName, reading } from "../datasheet";
+import { groups, propertyName, reading, resultsFrom } from "../datasheet";
 import { sizeNotes } from "../settings";
 import { spoolsOf } from "../your-spools";
 
@@ -28,7 +28,9 @@ describe("a filament's settings", () => {
 
   test("a size names the catalog of its empty spool and of its dimensions", () => {
     const [size] = polyterra.filament.sizes;
-    expect(size && sizeNotes(size)).toBe("Empty spool 145 g · SpoolmanDB · 200 × 67 mm, 53 mm hole · Open Filament DB");
+    expect(size && sizeNotes(size)).toBe(
+      "Empty spool 145 g · Open Filament DB · 200 × 67 mm, 53 mm hole · Open Filament DB",
+    );
   });
 });
 
@@ -49,6 +51,18 @@ describe("a filament's data sheet", () => {
 
   test("a property it has no name for reads as its words", () => {
     expect(propertyName("glass_transition")).toBe("Glass transition");
+  });
+
+  test("names where its results came from: the maker's own sheet, or the catalogs that copied it", () => {
+    const filament = polyterra.filament;
+    expect(resultsFrom(filament)).toBe("From Polymaker's technical data sheet · Open Filament DB");
+    const own = filament.datasheet.map((measurement) => ({ ...measurement, source: "maker" as const }));
+    expect(resultsFrom({ ...filament, datasheet: own })).toBe("From Polymaker's own technical data sheet");
+    const mixed = [...own.slice(0, 1), ...filament.datasheet.slice(1)];
+    expect(resultsFrom({ ...filament, datasheet: mixed })).toBe(
+      "From Polymaker's technical data sheet · Maker's data sheet and Open Filament DB",
+    );
+    expect(resultsFrom({ ...filament, datasheet: [] })).toBeNull();
   });
 });
 

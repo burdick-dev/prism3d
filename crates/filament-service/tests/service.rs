@@ -14,6 +14,7 @@ async fn table_exists(pool: &PgPool, name: &str) -> bool {
 fn settings(database_url: &str) -> Settings {
     Settings {
         database_url: database_url.to_string(),
+        public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog: "/nonexistent/catalog".into(),
         web_root: "/nonexistent/web".into(),
@@ -64,8 +65,25 @@ async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() 
     let missing = filament_service::run(|_| None).await;
     assert_eq!(missing, Err("DATABASE_URL is required".to_string()));
 
+    let public =
+        "PRISM3D_PUBLIC_URL must be an http or https origin, such as https://prism3d.example";
+    for url in [
+        None,
+        Some("prism3d.example"),
+        Some("https://prism3d.example/filament"),
+    ] {
+        let refused = filament_service::run(|name| match name {
+            "DATABASE_URL" => Some("postgres://unused".to_string()),
+            "PRISM3D_PUBLIC_URL" => url.map(str::to_string),
+            _ => None,
+        })
+        .await;
+        assert_eq!(refused, Err(public.to_string()), "{url:?}");
+    }
+
     let bad_bind = filament_service::run(|name| match name {
         "DATABASE_URL" => Some("postgres://unused".to_string()),
+        "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".to_string()),
         _ => Some("port 8080".to_string()),
     })
     .await;
@@ -75,6 +93,7 @@ async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() 
     );
     let unusable = filament_service::run(|name| match name {
         "DATABASE_URL" => Some("not a database url".to_string()),
+        "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".to_string()),
         _ => None,
     })
     .await;
@@ -88,8 +107,13 @@ async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() 
 #[test]
 fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise() {
     let url = || Some("postgres://db".to_string());
-    let default = Settings::from_lookup(|name| (name == "DATABASE_URL").then(url).flatten())
-        .expect("settings");
+    let default = Settings::from_lookup(|name| match name {
+        "DATABASE_URL" => url(),
+        "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example/".to_string()),
+        _ => None,
+    })
+    .expect("settings");
+    assert_eq!(default.public_url, "https://prism3d.example");
     assert_eq!(default.bind.to_string(), "0.0.0.0:8080");
     assert_eq!(
         default.catalog,
@@ -101,6 +125,7 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
     );
     let chosen = Settings::from_lookup(|name| match name {
         "DATABASE_URL" => url(),
+        "PRISM3D_PUBLIC_URL" => Some("http://127.0.0.1:8080".to_string()),
         "FILAMENT_BIND" => Some("127.0.0.1:9000".to_string()),
         "FILAMENT_CATALOG" => Some("/data/catalog".to_string()),
         "FILAMENT_WEB_ROOT" => Some("/srv/filament".to_string()),

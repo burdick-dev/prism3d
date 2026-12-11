@@ -12,6 +12,7 @@ mod failure;
 mod finishing;
 mod history;
 mod holders;
+mod labels;
 mod moving;
 pub mod my_spools;
 mod one_spool;
@@ -39,6 +40,9 @@ pub use failure::Failure;
 pub struct AppState {
     pub pool: PgPool,
     pub catalog: Arc<Catalog>,
+    /// Prism3D's address as people reach it, such as `https://prism3d.example`, for the links
+    /// that labels' QR codes open (ADR 0017).
+    pub public_url: Arc<str>,
 }
 
 /// This service's migration history. `prism3d` records its own in `_sqlx_migrations`.
@@ -60,16 +64,20 @@ pub const DEFAULT_WEB_ROOT: &str = "/usr/share/filament/web";
 #[derive(Debug, PartialEq, Eq)]
 pub struct Settings {
     pub database_url: String,
+    pub public_url: String,
     pub bind: SocketAddr,
     pub catalog: PathBuf,
     pub web_root: PathBuf,
 }
 
 impl Settings {
-    /// Reads `DATABASE_URL`, `FILAMENT_BIND`, `FILAMENT_CATALOG` and `FILAMENT_WEB_ROOT` through
-    /// `lookup`, which is `std::env::var` in the program.
+    /// Reads `DATABASE_URL`, `PRISM3D_PUBLIC_URL`, `FILAMENT_BIND`, `FILAMENT_CATALOG` and
+    /// `FILAMENT_WEB_ROOT` through `lookup`, which is `std::env::var` in the program.
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
+        let public_url = lookup("PRISM3D_PUBLIC_URL")
+            .and_then(|url| public_origin(&url))
+            .ok_or("PRISM3D_PUBLIC_URL must be an http or https origin, such as https://prism3d.example")?;
         let bind = match lookup("FILAMENT_BIND") {
             Some(value) => value
                 .parse()
@@ -80,11 +88,23 @@ impl Settings {
         let web_root = lookup("FILAMENT_WEB_ROOT").unwrap_or_else(|| DEFAULT_WEB_ROOT.into());
         Ok(Self {
             database_url,
+            public_url,
             bind,
             catalog: catalog.into(),
             web_root: web_root.into(),
         })
     }
+}
+
+/// `https://host` or `http://host:port`, without a path or a trailing slash; `None` for anything
+/// else. prism3d checks the same setting more strictly before it starts.
+fn public_origin(value: &str) -> Option<String> {
+    let trimmed = value.trim().trim_end_matches('/');
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))?;
+    (!rest.is_empty() && !rest.contains(['/', '?', '#', '\\', '@', ' ']))
+        .then(|| trimmed.to_string())
 }
 
 /// Applies this service's pending migrations. A failure here must stop startup.
@@ -123,7 +143,8 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    Ok((listener, router(pool, catalog, &settings.web_root)))
+    let router = router(pool, catalog, &settings.web_root, &settings.public_url);
+    Ok((listener, router))
 }
 
 /// Reads the settings, starts, and serves until the server stops.
@@ -140,14 +161,16 @@ pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> 
         .map_err(|error| format!("server failed: {error}"))
 }
 
-pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path) -> Router {
+pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str) -> Router {
     let state = AppState {
         pool,
         catalog: Arc::new(catalog),
+        public_url: public_url.into(),
     };
     Router::new()
         .route("/api/filament/health", get(health))
         .merge(catalog::routes())
+        .merge(labels::routes())
         .merge(spools::routes())
         .merge(web::routes(web_root))
         .with_state(state)

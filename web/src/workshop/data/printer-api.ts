@@ -66,7 +66,7 @@ export async function clearPlate(printer: Printer): Promise<Outcome> {
 
 export type Axis = "x" | "y" | "z" | "e";
 
-/** Moves one axis by `distance` millimetres; on E, positive extrudes. */
+/** Moves one axis by `distance` millimeters; on E, positive extrudes. */
 export async function jog(printer: Printer, axis: Axis, distance: number): Promise<Outcome> {
   const body = { control: "jog", axis, distance };
   const sent = await send(`/api/printers/${printer.id}/controls`, { method: "POST", body });

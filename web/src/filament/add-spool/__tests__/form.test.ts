@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { polyterra } from "../../__tests__/fixtures";
 import { amount, blank, request } from "../form";
 
-const black = polyterra.filament.colours[0];
-if (!black) throw new Error("the fixture has a colour");
+const black = polyterra.filament.colors[0];
+if (!black) throw new Error("the fixture has a color");
 
 describe("the Add a spool form", () => {
   test("reads a weight or price as typed, with its unit or thousands commas", () => {

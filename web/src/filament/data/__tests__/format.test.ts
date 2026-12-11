@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { filtersFrom, searchOf } from "../catalogue";
+import { filtersFrom, searchOf } from "../catalog";
 import {
   counted,
   day,
@@ -7,7 +7,7 @@ import {
   drying,
   fullness,
   grams,
-  metres,
+  meters,
   money,
   span,
   summary,
@@ -15,7 +15,7 @@ import {
   weight,
 } from "../format";
 
-describe("a catalogue value as the page reads it", () => {
+describe("a catalog value as the page reads it", () => {
   test("a temperature range reads as its ends, one end, or a dash", () => {
     expect(degrees({ min: 190, max: 230 })).toBe("190–230°");
     expect(degrees({ min: null, max: 230 })).toBe("230°");
@@ -36,26 +36,26 @@ describe("a catalogue value as the page reads it", () => {
     expect(weight(145)).toBe("145 g");
     expect(counted(1, "spool", "spools")).toBe("1 spool");
     expect(counted(2285, "filament", "filaments")).toBe("2,285 filaments");
-    expect(summary("PLA", [1.75], 28)).toBe("PLA · 1.75 mm · 28 colours");
-    expect(summary("PETG", [1.75, 2.85], 1)).toBe("PETG · 1.75 / 2.85 mm · 1 colour");
+    expect(summary("PLA", [1.75], 28)).toBe("PLA · 1.75 mm · 28 colors");
+    expect(summary("PETG", [1.75, 2.85], 1)).toBe("PETG · 1.75 / 2.85 mm · 1 color");
   });
 
-  test("a multicolour swatch shows each of its colours; an unknown colour has no fill", () => {
+  test("a multicolor swatch shows each of its colors; an unknown color has no fill", () => {
     expect(swatchFill("ff0000")).toBe("#ff0000");
     expect(swatchFill("#ff0000", ["#ff0000", "#0000ff"])).toBe("conic-gradient(#ff0000, #0000ff)");
     expect(swatchFill(null)).toBeUndefined();
   });
 });
 
-describe("the catalogue's address", () => {
-  test("a plain catalogue has no query, and every filter survives the round trip", () => {
+describe("the catalog's address", () => {
+  test("a plain catalog has no query, and every filter survives the round trip", () => {
     expect(searchOf(filtersFrom(""))).toBe("");
-    const search = "?q=silk+pla&material=PLA&brand=bambu_lab&colour=red&trait=silk&owned=true";
+    const search = "?q=silk+pla&material=PLA&brand=bambu_lab&color=red&trait=silk&owned=true";
     expect(searchOf(filtersFrom(search))).toBe(search);
   });
 
-  test("an unknown colour family and a search of only spaces are dropped", () => {
-    expect(filtersFrom("?colour=mauve").colour).toBeNull();
+  test("an unknown color family and a search of only spaces are dropped", () => {
+    expect(filtersFrom("?color=mauve").color).toBeNull();
     expect(searchOf(filtersFrom("?q=++"))).toBe("");
   });
 
@@ -78,7 +78,7 @@ describe("spool values", () => {
   });
 
   test("length left comes from the weight, the density and the diameter", () => {
-    expect(Math.round(metres(640, 1.32, 1.75) ?? 0)).toBe(202);
-    expect(metres(640, null, 1.75)).toBeNull();
+    expect(Math.round(meters(640, 1.32, 1.75) ?? 0)).toBe(202);
+    expect(meters(640, null, 1.75)).toBeNull();
   });
 });

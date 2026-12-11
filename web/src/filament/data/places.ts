@@ -1,16 +1,16 @@
 // Places as the filament service answers them (/api/filament/places, #123 step 5.4), and how the
 // Places page reads them. Nothing here renders.
 
-import { read } from "./catalogue";
+import { read } from "./catalog";
 import { counted, grams } from "./format";
 import { send } from "./spool-changes";
-import type { FilamentName, Group, Shelf, Spool, SpoolColour } from "./spools";
+import type { FilamentName, Group, Shelf, Spool, SpoolColor } from "./spools";
 
 /** A spool as a place card shows it. */
 export type Chip = {
   id: string;
   number: number;
-  colour: SpoolColour | null;
+  color: SpoolColor | null;
   filament: FilamentName | null;
   remaining_grams: number;
   starting_grams: number;
@@ -92,34 +92,34 @@ export function placeSummary(place: PlaceCard, spools: Chip[]): string {
 
 /** "#13 Azure Blue" and "Panchroma Basic PLA · 1000 g", as a chip reads. */
 export function chipText(chip: Chip): { title: string; detail: string } {
-  const filament = chip.filament ? `${chip.filament.brand} ${chip.filament.name}` : "Not in the catalogue";
+  const filament = chip.filament ? `${chip.filament.brand} ${chip.filament.name}` : "Not in the catalog";
   const detail = [filament, grams(chip.remaining_grams), ...(chip.running_low ? ["running low"] : [])];
-  return { title: `#${chip.number} ${chip.colour?.name ?? "Unknown colour"}`, detail: detail.join(" · ") };
+  return { title: `#${chip.number} ${chip.color?.name ?? "Unknown color"}`, detail: detail.join(" · ") };
 }
 
-/** The most colours a material row draws before "+N". */
+/** The most colors a material row draws before "+N". */
 export const SWATCHES = 8;
 
-export type MaterialRow = { material: string; count: number; colours: SpoolColour[]; more: number };
+export type MaterialRow = { material: string; count: number; colors: SpoolColor[]; more: number };
 
-/** A crowded place's spools by material, most first, each with its colours. */
+/** A crowded place's spools by material, most first, each with its colors. */
 export function byMaterial(spools: Chip[]): MaterialRow[] {
-  const rows = new Map<string, { count: number; colours: Map<string, SpoolColour> }>();
+  const rows = new Map<string, { count: number; colors: Map<string, SpoolColor> }>();
   for (const spool of spools) {
     const material = spool.filament?.material ?? "Other";
-    const row = rows.get(material) ?? { count: 0, colours: new Map() };
+    const row = rows.get(material) ?? { count: 0, colors: new Map() };
     row.count += 1;
-    if (spool.colour) row.colours.set(spool.colour.id, spool.colour);
+    if (spool.color) row.colors.set(spool.color.id, spool.color);
     rows.set(material, row);
   }
   return [...rows]
     .map(([material, row]) => {
-      const colours = [...row.colours.values()];
+      const colors = [...row.colors.values()];
       return {
         material,
         count: row.count,
-        colours: colours.slice(0, SWATCHES),
-        more: Math.max(0, colours.length - SWATCHES),
+        colors: colors.slice(0, SWATCHES),
+        more: Math.max(0, colors.length - SWATCHES),
       };
     })
     .sort((a, b) => b.count - a.count || a.material.localeCompare(b.material));
@@ -151,26 +151,26 @@ export type FilamentRow = {
   name: string;
   /** "PLA · 23 spools · 14.6 kg". */
   detail: string;
-  colours: SpoolColour[];
+  colors: SpoolColor[];
   low: number;
   spools: number;
 };
 
-/** One row per filament on One place (Figma 149:2422), with its colours and what is left. */
+/** One row per filament on One place (Figma 149:2422), with its colors and what is left. */
 export function filamentRows(groups: Group[]): FilamentRow[] {
   return groups.map((group) => {
-    const colours = new Map<string, SpoolColour>();
-    for (const spool of group.spools) if (spool.colour) colours.set(spool.colour.id, spool.colour);
+    const colors = new Map<string, SpoolColor>();
+    for (const spool of group.spools) if (spool.color) colors.set(spool.color.id, spool.color);
     const left = group.spools.reduce((sum, spool) => sum + spool.remaining_grams, 0);
     const filament = group.filament;
-    const name = filament ? `${filament.brand} ${filament.name}` : "Not in the catalogue";
+    const name = filament ? `${filament.brand} ${filament.name}` : "Not in the catalog";
     return {
       key: filament?.id ?? "unknown",
       name,
       detail: [filament?.material, counted(group.spools.length, "spool", "spools"), kilograms(left)]
         .filter(Boolean)
         .join(" · "),
-      colours: [...colours.values()],
+      colors: [...colors.values()],
       low: group.spools.filter((spool) => spool.running_low).length,
       spools: group.spools.length,
     };

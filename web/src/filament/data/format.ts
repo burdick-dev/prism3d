@@ -1,6 +1,6 @@
-// How catalogue values read on the page. Missing values read as an em dash.
+// How catalog values read on the page. Missing values read as an em dash.
 
-import type { Drying, Temperatures } from "./catalogue";
+import type { Drying, Temperatures } from "./catalog";
 
 const NONE = "—";
 
@@ -39,22 +39,22 @@ export function weight(grams: number): string {
   return grams >= 1000 ? `${thousands(grams / 1000)} kg` : `${thousands(grams)} g`;
 }
 
-/** "PLA · 1.75 mm · 28 colours". A filament sold in more than one diameter lists each. */
-export function summary(material: string, diameters: number[], colours: number): string {
+/** "PLA · 1.75 mm · 28 colors". A filament sold in more than one diameter lists each. */
+export function summary(material: string, diameters: number[], colors: number): string {
   const parts = [material];
   if (diameters.length) parts.push(`${diameters.join(" / ")} mm`);
-  parts.push(counted(colours, "colour", "colours"));
+  parts.push(counted(colors, "color", "colors"));
   return parts.join(" · ");
 }
 
-/** The fill for a colour's swatch. A multicolour filament shows each of its colours. */
+/** The fill for a color's swatch. A multicolor filament shows each of its colors. */
 export function swatchFill(hex: string | null, hexes: string[] = []): string | undefined {
-  const colours = hexes.length > 1 ? hexes : [];
-  if (colours.length) return `conic-gradient(${colours.map(colour).join(", ")})`;
-  return hex ? colour(hex) : undefined;
+  const colors = hexes.length > 1 ? hexes : [];
+  if (colors.length) return `conic-gradient(${colors.map(color).join(", ")})`;
+  return hex ? color(hex) : undefined;
 }
 
-const colour = (hex: string) => (hex.startsWith("#") ? hex : `#${hex}`);
+const color = (hex: string) => (hex.startsWith("#") ? hex : `#${hex}`);
 
 /** 640 → "640 g", 1234.5 → "1,235 g". */
 export const grams = (value: number) => `${thousands(Math.round(value))} g`;
@@ -82,10 +82,10 @@ export function day(date: string): string {
 }
 
 /**
- * Metres of filament in `weight` grams of a filament `density` g/cm³ and `diameter` mm across:
+ * Meters of filament in `weight` grams of a filament `density` g/cm³ and `diameter` mm across:
  * 640 g of 1.32 g/cm³ at 1.75 mm is about 202 m. Null when the density is not known.
  */
-export function metres(weight: number, density: number | null, diameter: number): number | null {
+export function meters(weight: number, density: number | null, diameter: number): number | null {
   if (!density || diameter <= 0) return null;
   const radius = diameter / 2;
   return weight / (density * Math.PI * radius * radius);

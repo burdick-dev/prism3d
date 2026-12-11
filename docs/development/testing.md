@@ -11,7 +11,7 @@ The repository workflow runs on pull requests and on `main`:
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), and the tests under `cargo llvm-cov`
 - `web`: from `web/`, `bun test src` with coverage, `bunx tsc --noEmit`, and `bunx vite build`
 - `e2e`: the Playwright scenarios against the Compose sandbox
-- `semgrep/ci`: the organisation's Semgrep Code and Supply Chain rules, in their own workflow
+- `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow
 
 Semgrep Guardian scans each file an agent writes, but with a smaller rule set than `semgrep/ci`. `.semgrep/guardian-rules/` holds repository rules that copy the CI rules this repository has tripped, so an agent sees them before pushing. When `semgrep/ci` raises a new rule here, add a copy there.
 
@@ -89,7 +89,7 @@ Component tests run in a simulated DOM (happy-dom, preloaded by `web/bunfig.toml
 - It fakes anything other than the API. The component tree under test is real.
 - It asserts how something happened, such as how many requests were sent, when it could assert the outcome, such as the card being gone.
 - It waits with a fixed delay instead of waiting for the result.
-- It fakes a browser behaviour the simulated DOM does not have. Native dialog Escape handling and focus trapping belong in Playwright.
-- It was not seen to fail when the behaviour it checks was broken.
+- It fakes a browser behavior the simulated DOM does not have. Native dialog Escape handling and focus trapping belong in Playwright.
+- It was not seen to fail when the behavior it checks was broken.
 
 Pure decision logic, such as request outcomes and provider drafts, is tested as plain functions without rendering.

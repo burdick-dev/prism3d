@@ -35,7 +35,7 @@ struct Config {
     bootstrap: Option<NewProvider>,
 }
 
-/// Where the image puts the filament catalogue it builds; `PRISM3D_FILAMENTS` overrides it.
+/// Where the image puts the filament catalog it builds; `PRISM3D_FILAMENTS` overrides it.
 const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
 
 fn config() -> Result<Config, String> {

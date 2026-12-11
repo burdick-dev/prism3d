@@ -47,8 +47,8 @@ export type Filament = {
   bed_min?: number | null;
   bed_max?: number | null;
   density?: number | null;
-  /** Whether the filament catalogue filled in any of this. */
-  catalogued?: boolean;
+  /** Whether the filament catalog filled in any of this. */
+  cataloged?: boolean;
 };
 
 /** A printer's camera as the card sees it: never its password. */

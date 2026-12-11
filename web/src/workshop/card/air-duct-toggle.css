@@ -1,5 +1,5 @@
 /* The air duct switch in the chamber's panel (Figma, Air duct toggle): the track takes the mode's
-   thermal colour, and the knob, left for Exhaust and right for Recirculate, carries its icon. */
+   thermal color, and the knob, left for Exhaust and right for Recirculate, carries its icon. */
 
 .duct-toggle {
   display: grid;
@@ -47,7 +47,7 @@
   --tone: var(--thermal-heat);
 }
 
-/* A mode that is neither: grey, with the knob in the middle. */
+/* A mode that is neither: gray, with the knob in the middle. */
 .duct-switch.unknown {
   --tone: var(--status-offline);
 }

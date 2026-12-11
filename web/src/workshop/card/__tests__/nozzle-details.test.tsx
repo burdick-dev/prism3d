@@ -71,7 +71,7 @@ describe("a nozzle's details in the rack", () => {
     expect(shown.queryByText("Filament")).toBeNull();
   });
 
-  test("show a long serial whole in its tooltip, and say the filament's colour to screen readers", async () => {
+  test("show a long serial whole in its tooltip, and say the filament's color to screen readers", async () => {
     const user = userEvent.setup();
     h2c();
     await user.hover(tile(/^2/));
@@ -80,7 +80,7 @@ describe("a nozzle's details in the rack", () => {
     expect(shown.getByText("128%")).toBeTruthy();
     expect(shown.getByText("Generic PETG")).toBeTruthy();
     expect(shown.getByText("20D06A611028206").getAttribute("title")).toBe("20D06A611028206");
-    expect(shown.getByText(", colour #D9D9D6")).toBeTruthy();
+    expect(shown.getByText(", color #D9D9D6")).toBeTruthy();
   });
 
   test("a temperature tile opens its panel instead, not hover details", async () => {

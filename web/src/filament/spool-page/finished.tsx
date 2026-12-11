@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner } from "../../ui";
-import { Chip } from "../catalogue/filters";
+import { Chip } from "../catalog/filters";
 import { grams } from "../data/format";
 import { type ArchiveReason, archiveSpool, type Changed, deleteSpool, useUpSpool } from "../data/spool-changes";
 import type { Spool } from "../data/spools";

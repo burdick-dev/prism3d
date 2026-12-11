@@ -1,6 +1,6 @@
 import type { Dispatch, InputHTMLAttributes, SetStateAction } from "react";
-import { Chip } from "../catalogue/filters";
-import type { Colour, Filament } from "../data/catalogue";
+import { Chip } from "../catalog/filters";
+import type { Color, Filament } from "../data/catalog";
 import { weight } from "../data/format";
 import type { BoughtAs } from "../data/spools";
 import { Link } from "../link";
@@ -9,7 +9,7 @@ import { emptySpool, type Form, sizesOf, withSize } from "./form";
 
 type Editing = { form: Form; setForm: Dispatch<SetStateAction<Form>> };
 
-/** A labelled field as the design draws it: the label above, in capitals. */
+/** A labeled field as the design draws it: the label above, in capitals. */
 function Field({ label, ...props }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="spool-field">
@@ -19,18 +19,18 @@ function Field({ label, ...props }: { label: string } & InputHTMLAttributes<HTML
   );
 }
 
-/** The colour being added, and a way back to choose another. */
-export function FilamentCard({ filament, colour }: { filament: Filament; colour: Colour }) {
+/** The color being added, and a way back to choose another. */
+export function FilamentCard({ filament, color }: { filament: Filament; color: Color }) {
   const meta = [`${filament.brand.name} ${filament.name}`, filament.material];
   if (filament.diameters.length) meta.push(`${filament.diameters.join(" / ")} mm`);
   return (
     <section className="add-card add-filament" aria-label="Filament">
-      <Swatch hex={colour.hex} hexes={colour.hexes} size={40} />
+      <Swatch hex={color.hex} hexes={color.hexes} size={40} />
       <div>
-        <p className="name">{colour.name}</p>
+        <p className="name">{color.name}</p>
         <p className="meta">{meta.join(" · ")}</p>
       </div>
-      <Link className="change" href={`/filament/catalogue/${encodeURIComponent(filament.id)}`}>
+      <Link className="change" href={`/filament/catalog/${encodeURIComponent(filament.id)}`}>
         Change
       </Link>
     </section>
@@ -44,9 +44,9 @@ const boughtAs: { value: BoughtAs; label: string }[] = [
 ];
 
 /** The size it was sold in, and how it was bought, which never changes afterwards. */
-export function SizeCard({ colour, form, setForm }: Editing & { colour: Colour }) {
-  const sizes = sizesOf(colour);
-  const empty = emptySpool(form, colour);
+export function SizeCard({ color, form, setForm }: Editing & { color: Color }) {
+  const sizes = sizesOf(color);
+  const empty = emptySpool(form, color);
   return (
     <section className="add-card" aria-labelledby="size-title">
       <h2 id="size-title">Size</h2>
@@ -57,7 +57,7 @@ export function SizeCard({ colour, form, setForm }: Editing & { colour: Colour }
             <Chip
               key={`${size.weight} ${size.diameter} ${size.refill}`}
               on={form.size === index}
-              onClick={() => setForm((current) => withSize(current, colour, index))}
+              onClick={() => setForm((current) => withSize(current, color, index))}
             >
               {sizes.some((other) => other.diameter !== size.diameter)
                 ? `${weight(size.weight)} · ${size.diameter} mm`
@@ -79,7 +79,7 @@ export function SizeCard({ colour, form, setForm }: Editing & { colour: Colour }
           </Chip>
         ))}
       </div>
-      {empty !== null ? <p className="hint">Empty spool {weight(empty)}, from the catalogue.</p> : null}
+      {empty !== null ? <p className="hint">Empty spool {weight(empty)}, from the catalog.</p> : null}
     </section>
   );
 }

@@ -107,7 +107,7 @@ mod tests {
 
     use super::*;
 
-    /// A grey frame `width` by `height`, encoded, split into its NAL units.
+    /// A gray frame `width` by `height`, encoded, split into its NAL units.
     fn encoded(width: usize, height: usize) -> Vec<Vec<u8>> {
         let mut rgb = vec![0_u8; width * height * 3];
         rgb.iter_mut().for_each(|byte| *byte = 0x80);

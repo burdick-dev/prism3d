@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::path::PathBuf;
 
-use filament::catalogue::Catalogue;
+use filament::catalog::Catalog;
 use sqlx::PgPool;
 
 /// A build as Vite writes it: the page, and its hashed assets.
@@ -21,7 +21,7 @@ fn build() -> PathBuf {
 
 async fn serve(web_root: &Path) -> String {
     let pool = PgPool::connect_lazy("postgres://unused@127.0.0.1/unused").expect("lazy pool");
-    let router = filament_service::router(pool, Catalogue::default(), web_root);
+    let router = filament_service::router(pool, Catalog::default(), web_root);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
@@ -51,8 +51,8 @@ async fn every_page_of_the_app_is_its_index_and_assets_are_files() {
     for page in [
         "/filament",
         "/filament/",
-        "/filament/catalogue",
-        "/filament/catalogue/bambu-pla-basic",
+        "/filament/catalog",
+        "/filament/catalog/bambu-pla-basic",
     ] {
         let (status, kind, body) = get(&address, page).await;
         assert_eq!(status, 200, "{page}");
@@ -74,7 +74,7 @@ async fn every_page_of_the_app_is_its_index_and_assets_are_files() {
 async fn without_a_build_the_app_is_not_found_and_the_api_still_answers() {
     let address = serve(Path::new("/nonexistent/web")).await;
     assert_eq!(get(&address, "/filament").await.0, 404);
-    assert_eq!(get(&address, "/filament/catalogue").await.0, 404);
+    assert_eq!(get(&address, "/filament/catalog").await.0, 404);
     let (status, _, body) = get(&address, "/api/filament/health").await;
     assert_eq!((status, body.as_str()), (200, "ok"));
 }
@@ -84,7 +84,7 @@ async fn without_a_build_the_app_is_not_found_and_the_api_still_answers() {
 async fn the_page_is_revalidated_before_a_browser_reuses_it() {
     let root = build();
     let address = serve(&root).await;
-    for page in ["/filament", "/filament/catalogue/bambu-pla-basic"] {
+    for page in ["/filament", "/filament/catalog/bambu-pla-basic"] {
         let response = reqwest::get(format!("http://{address}{page}"))
             .await
             .expect("request");

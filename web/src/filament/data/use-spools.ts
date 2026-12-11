@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { getShelf, getSpool, nextNumber, type Shelf, type Spool } from "./spools";
-import { useLoad } from "./use-catalogue";
+import { useLoad } from "./use-catalog";
 
 export const unreadSpools = "Your spools could not be read. Reload the page to try again.";
 

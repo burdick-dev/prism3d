@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 import { Shell } from "../shell";
 import { ADD_SPOOL, AddSpool } from "./add-spool/add-spool";
-import { Catalogue } from "./catalogue/catalogue";
+import { Catalog } from "./catalog/catalog";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
 import { FilamentPage } from "./filament-page/filament-page";
 import { Link } from "./link";
@@ -10,9 +10,9 @@ import { OnePlace } from "./places/one-place";
 import { PLACES, Places } from "./places/places";
 import { SpoolPage } from "./spool-page/spool-page";
 
-export const CATALOGUE = "/filament/catalogue";
+export const CATALOG = "/filament/catalog";
 
-/** The filament app at /filament (ADR 0008): your spools, the catalogue, each filament's page and places. */
+/** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */
 export function FilamentApp() {
   const { path, search } = usePlace();
   useArrivals(path);
@@ -36,7 +36,7 @@ export function FilamentApp() {
 function pageAt(path: string, search: string): { key: string; view: ReactNode } {
   if (path === MY_SPOOLS) return { key: "", view: <MySpools search={search} /> };
   if (path === ADD_SPOOL) return { key: path + search, view: <AddSpool search={search} /> };
-  if (path === CATALOGUE) return { key: "", view: <Catalogue search={search} /> };
+  if (path === CATALOG) return { key: "", view: <Catalog search={search} /> };
   if (path === PLACES) return { key: "", view: <Places /> };
   const place = placeId(path);
   if (place) return { key: path, view: <OnePlace key={place} id={place} search={search} /> };
@@ -61,9 +61,9 @@ function placeId(path: string): string | null {
 
 /** The filament id in a filament page's address, or null when the address is not one. */
 function filamentId(path: string): string | null {
-  if (!path.startsWith(`${CATALOGUE}/`)) return null;
+  if (!path.startsWith(`${CATALOG}/`)) return null;
   try {
-    return decodeURIComponent(path.slice(CATALOGUE.length + 1)) || null;
+    return decodeURIComponent(path.slice(CATALOG.length + 1)) || null;
   } catch {
     // A broken escape such as "%E0%A4" names no filament.
     return null;

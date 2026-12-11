@@ -20,7 +20,7 @@ const cobalt: Slot = {
     bed_min: 35,
     bed_max: 45,
     density: 1.24,
-    catalogued: true,
+    cataloged: true,
   },
 };
 
@@ -28,7 +28,7 @@ describe("filament details", () => {
   test("list what is known, in order, with units", () => {
     expect(filamentRows(cobalt)).toEqual([
       ["Material", "PLA Basic"],
-      ["Colour", "#0056B8"],
+      ["Color", "#0056B8"],
       ["Nozzle", "190–230°"],
       ["Bed", "35–45°"],
       ["Density", "1.24 g/cm³"],
@@ -43,7 +43,7 @@ describe("filament details", () => {
     expect(filamentTitle(cobalt)).toBe("Cobalt Blue");
   });
 
-  test("put light text on dark colours and dark text on light ones", () => {
+  test("put light text on dark colors and dark text on light ones", () => {
     expect(textOn("#0056B8")).toBe("light");
     expect(textOn("#F2F2F2")).toBe("dark");
     expect(textOn(null)).toBe("dark");

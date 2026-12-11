@@ -11,7 +11,7 @@ export function SpoolChip({ chip }: { chip: Chip }) {
   const text = chipText(chip);
   return (
     <Link className="place-chip" href={`/filament/spools/${chip.number}`}>
-      <Swatch hex={chip.colour?.hex ?? null} hexes={chip.colour?.hexes} size={24} />
+      <Swatch hex={chip.color?.hex ?? null} hexes={chip.color?.hexes} size={24} />
       <span>
         <strong>{text.title}</strong>
         <small>{text.detail}</small>
@@ -71,7 +71,7 @@ function Box({
   );
 }
 
-/** "Too many to list here": a crowded place by material, with its colours (Figma 149:2590). */
+/** "Too many to list here": a crowded place by material, with its colors (Figma 149:2590). */
 function Materials({ place, spools }: { place: PlaceCard; spools: Chip[] }) {
   return (
     <>
@@ -81,8 +81,8 @@ function Materials({ place, spools }: { place: PlaceCard; spools: Chip[] }) {
             <strong>{row.material}</strong>
             <span>{row.count}</span>
             <span className="place-swatches" aria-hidden="true">
-              {row.colours.map((colour) => (
-                <Swatch key={colour.id} hex={colour.hex} hexes={colour.hexes} size={20} />
+              {row.colors.map((color) => (
+                <Swatch key={color.id} hex={color.hex} hexes={color.hexes} size={20} />
               ))}
             </span>
             {row.more > 0 ? <small>+{row.more}</small> : null}

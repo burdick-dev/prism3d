@@ -4,7 +4,7 @@ import { amount } from "../add-spool/form";
 import { grams } from "../data/format";
 import { addReusableSpool, getReusableSpools, putOnSpool, type ReusableSpool } from "../data/spool-changes";
 import type { Spool } from "../data/spools";
-import { useLoad } from "../data/use-catalogue";
+import { useLoad } from "../data/use-catalog";
 import { SpoolDialog } from "./dialog";
 
 const boughtAs = { spool: "bought as a spool", cardboard: "bought on cardboard", refill: "bought as a refill" };
@@ -31,7 +31,7 @@ export function PutOn({
   const types = [...(loaded ?? []), ...added];
   const pick = types.find((type) => type.id === (chosen ?? current)) ?? null;
   const moving = spool.holder !== null;
-  const name = spool.colour?.name ?? "Unknown colour";
+  const name = spool.color?.name ?? "Unknown color";
   const filament = spool.filament ? `${spool.filament.brand} ${spool.filament.name} · ` : "";
   const submit = async (event: FormEvent) => {
     event.preventDefault();

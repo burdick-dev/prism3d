@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { place } from "../placement";
 
 const window = { width: 1000, height: 800 };
-/** A 100px-wide tile whose top is at `top`, 80px high, centred at x=500. */
+/** A 100px-wide tile whose top is at `top`, 80px high, centered at x=500. */
 const tile = (top: number, left = 450) => ({ top, bottom: top + 80, left, width: 100 });
 const setter = { width: 300, height: 240 };
 

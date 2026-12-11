@@ -107,7 +107,7 @@ describe("a job that ended", () => {
     expect(job.getByText("Took 1 h 17 m")).toBeTruthy();
   });
 
-  test("stopped: grey, at which layer and when, and how long it ran", () => {
+  test("stopped: gray, at which layer and when, and how long it ran", () => {
     const { job } = card({
       job_state: "cancelled",
       job_progress: 0.42,

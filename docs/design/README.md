@@ -1,6 +1,6 @@
 # Design mandates
 
-These are rules for how the workshop behaves. The colours, type and logo are in [tokens.md](tokens.md); the Figma file they come from is linked there.
+These are rules for how the workshop behaves. The colors, type and logo are in [tokens.md](tokens.md); the Figma file they come from is linked there.
 
 ## The screen
 

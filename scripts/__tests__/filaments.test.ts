@@ -43,15 +43,15 @@ const dataset = {
   ],
 };
 
-describe("the filament catalogue", () => {
-  const catalogue = trim(dataset);
+describe("the filament catalog", () => {
+  const catalog = trim(dataset);
 
   test("keeps only filaments a printer can be matched to by Bambu id", () => {
-    expect(catalogue.filaments.map((filament) => filament.bambu)).toEqual(["GFA00", "GFG02"]);
+    expect(catalog.filaments.map((filament) => filament.bambu)).toEqual(["GFA00", "GFG02"]);
   });
 
-  test("carries each filament's brand, temperatures, density, and named colours", () => {
-    expect(catalogue.filaments[0]).toEqual({
+  test("carries each filament's brand, temperatures, density, and named colors", () => {
+    expect(catalog.filaments[0]).toEqual({
       brand: "Bambu Lab",
       name: "PLA Basic",
       material: "PLA",
@@ -64,11 +64,11 @@ describe("the filament catalogue", () => {
   });
 
   test("leaves out a range the dataset gives as zero, and a density it does not give", () => {
-    expect(catalogue.filaments[1]).toMatchObject({ bed: null, density: null, nozzle: [230, 260] });
+    expect(catalog.filaments[1]).toMatchObject({ bed: null, density: null, nozzle: [230, 260] });
   });
 
   test("keeps the dataset's version and credit", () => {
-    expect(catalogue.version).toBe("2026.12.06");
-    expect(catalogue.attribution).toContain("Open Filament Database");
+    expect(catalog.version).toBe("2026.12.06");
+    expect(catalog.attribution).toContain("Open Filament Database");
   });
 });

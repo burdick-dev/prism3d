@@ -47,7 +47,7 @@ export function historyLine(event: SpoolEvent): HistoryLine {
   const line = (title: string, ...more: string[]) => ({ title, detail: [when, ...more].join(" · ") });
   switch (event.kind) {
     case "added":
-      return line("Added from the catalogue", bought(detail));
+      return line("Added from the catalog", bought(detail));
     case "edited":
       return line(
         "Details edited",

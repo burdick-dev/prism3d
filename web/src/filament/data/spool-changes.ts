@@ -2,8 +2,8 @@
 // with it, putting it back, deleting a mistake, and what it sits on. Nothing here renders.
 
 import { loginPath } from "../../sign-in/flow";
-import { read, SignedOut } from "./catalogue";
-import type { FilamentName, Spool, SpoolColour } from "./spools";
+import { read, SignedOut } from "./catalog";
+import type { FilamentName, Spool, SpoolColor } from "./spools";
 
 export type ReusableSpool = { id: string; name: string; empty_grams: number };
 
@@ -27,7 +27,7 @@ export type Weighing = { scale_grams: number } | { remaining_grams: number };
 export type UsedUpSpool = {
   id: string;
   number: number;
-  colour: SpoolColour | null;
+  color: SpoolColor | null;
   filament: FilamentName | null;
   remaining_grams: number;
   starting_grams: number;

@@ -645,8 +645,8 @@ async fn events_until(db: &common::Database, printer: &str, last: &str) -> Vec<S
 }
 
 #[tokio::test]
-async fn a_saved_x1cs_spool_is_described_from_the_filament_catalogue() {
-    let catalogue = r##"{"version": "test", "attribution": "", "filaments": [{"brand": "Bambu Lab",
+async fn a_saved_x1cs_spool_is_described_from_the_filament_catalog() {
+    let catalog = r##"{"version": "test", "attribution": "", "filaments": [{"brand": "Bambu Lab",
         "name": "PLA Basic", "material": "PLA", "bambu": "GFA00", "density": 1.24, "nozzle": [190, 230],
         "bed": [35, 45], "colors": [["Orange", "#FF8A00"], ["Bambu Green", "#00AE42"]]}]}"##;
     let printer = Printer::printing(true);
@@ -660,14 +660,14 @@ async fn a_saved_x1cs_spool_is_described_from_the_filament_catalogue() {
     let address = broker(&printer);
     let db = database().await;
     let options = common::Options {
-        filaments: std::sync::Arc::new(prism3d::Catalog::parse(catalogue).unwrap()),
+        filaments: std::sync::Arc::new(prism3d::Catalog::parse(catalog).unwrap()),
         ..common::Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
     add(&app, &address, Some(SERIAL), Some(CODE)).await;
     let listed = listed_when(&app, |printer| printer["slots"].is_array()).await;
     let filament = &listed["slots"][0]["filament"];
-    assert_eq!(filament["catalogued"], true);
+    assert_eq!(filament["cataloged"], true);
     assert_eq!(filament["brand"], "Bambu Lab");
     assert_eq!(filament["color_name"], "Orange");
     assert_eq!(listed["toolheads"][0]["nozzle"]["filament"], "PLA Basic");

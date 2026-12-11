@@ -59,14 +59,14 @@ export function SpoolPage({ number }: { number: number }) {
     <>
       {back}
       <header className="spool-title">
-        <Swatch hex={spool.colour?.hex ?? null} hexes={spool.colour?.hexes} size={narrow ? 52 : 64} />
+        <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={narrow ? 52 : 64} />
         <div>
           <p className="spool-number">
             Spool #{spool.number}
             <Status spool={spool} />
           </p>
           <h1 ref={heading} tabIndex={-1}>
-            {spool.colour?.name ?? "Unknown colour"}
+            {spool.color?.name ?? "Unknown color"}
           </h1>
           <p className="spool-meta">{meta(spool, narrow)}</p>
         </div>
@@ -171,15 +171,15 @@ function Status({ spool }: { spool: Spool }) {
 /** "Panchroma Basic PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5"; shorter on a phone. */
 function meta(spool: Spool, narrow: boolean): string {
   const filament = spool.filament;
-  if (!filament) return "Its colour has left the Open Filament Database.";
+  if (!filament) return "Its color has left the Open Filament Database.";
   const parts = [`${filament.brand} ${filament.name}`];
   if (!narrow) {
     parts.push(filament.material);
     if (filament.diameters.length) parts.push(`${filament.diameters.join(" / ")} mm`);
   }
-  const hex = spool.colour?.hex;
+  const hex = spool.color?.hex;
   if (hex) parts.push(`#${hex.replace(/^#/, "").toUpperCase()}`);
-  const td = spool.colour?.transmission_distance;
+  const td = spool.color?.transmission_distance;
   if (td != null) parts.push(`TD ${td}`);
   return parts.join(" · ");
 }

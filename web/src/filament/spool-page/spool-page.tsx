@@ -12,6 +12,7 @@ import { Details, WhereItIs } from "./details";
 import { EditSpool } from "./edit-spool";
 import { Move, useMoves } from "./move";
 import { PutOn } from "./put-on";
+import { AddTag, Tags } from "./tags";
 import { History, UsedUpBanner } from "./used-up-banner";
 import { SCALE_FIELD } from "./weigh";
 import { Weight } from "./weight";
@@ -21,7 +22,7 @@ import "./weigh.css";
 import "../places/one-place.css";
 import "../places/places.css";
 
-type Open = "edit" | "holder" | "move" | null;
+type Open = "edit" | "holder" | "move" | "tag" | null;
 
 /** One spool, opened by the number on its label (#123 steps 5.2 and 5.3). */
 export function SpoolPage({ number }: { number: number }) {
@@ -93,6 +94,7 @@ export function SpoolPage({ number }: { number: number }) {
             onReturn={moves.goHome}
           />
           <Details spool={spool} onEdit={() => setOpen("edit")} />
+          <Tags spool={spool} narrow={narrow} onAdd={() => setOpen("tag")} onChanged={replace} />
           {/* Every change to the spool adds to its history, so the preview follows it. */}
           <LabelCard of={{ spool: spool.number }} revision={spool.history.length} />
         </div>
@@ -108,6 +110,7 @@ export function SpoolPage({ number }: { number: number }) {
       ) : null}
       {open === "holder" ? <PutOn spool={spool} onChanged={replace} onClose={() => setOpen(null)} /> : null}
       {open === "move" ? <Move spool={spool} onMoved={moves.moved} onClose={() => setOpen(null)} /> : null}
+      {open === "tag" ? <AddTag spool={spool} onChanged={replace} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }

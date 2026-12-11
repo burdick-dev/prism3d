@@ -19,6 +19,7 @@ mod one_spool;
 mod place_edit;
 mod places;
 mod spools;
+mod tags;
 mod used_up;
 mod web;
 

@@ -80,6 +80,17 @@ pub struct Event {
     pub at: DateTime<Utc>,
 }
 
+/// An NFC or Bambu RFID tag on the spool. A released one stays listed, free for another spool.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Tag {
+    pub id: Uuid,
+    /// `nfc` or `bambu_rfid`.
+    pub kind: String,
+    pub value: String,
+    pub added_at: DateTime<Utc>,
+    pub released_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Serialize)]
 struct Filament {
     #[serde(flatten)]
@@ -113,6 +124,8 @@ pub struct Spool {
     added_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
     archive_reason: Option<String>,
+    /// Oldest first. The QR label is not one: every spool has it.
+    tags: Vec<Tag>,
     /// Oldest first.
     history: Vec<Event>,
 }
@@ -162,7 +175,14 @@ pub async fn load(
     .bind(row.id)
     .fetch_all(pool)
     .await?;
-    Ok(Some(spool(row, catalog, history)))
+    let tags = sqlx::query_as(
+        "select id, kind, value, created_at as added_at, released_at from spool_tags \
+         where spool_id = $1 order by created_at, id",
+    )
+    .bind(row.id)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(spool(row, catalog, tags, history)))
 }
 
 fn holder(row: &Row) -> Option<Holder> {
@@ -182,7 +202,7 @@ fn holder(row: &Row) -> Option<Holder> {
     }
 }
 
-fn spool(row: Row, catalog: &Catalog, history: Vec<Event>) -> Spool {
+fn spool(row: Row, catalog: &Catalog, tags: Vec<Tag>, history: Vec<Event>) -> Spool {
     let found = row.color_id.as_deref().and_then(|id| catalog.color(id));
     let color = found.map(|(_, color)| ColorName::from(color));
     let filament = found.map(|(filament, _)| Filament {
@@ -226,6 +246,7 @@ fn spool(row: Row, catalog: &Catalog, history: Vec<Event>) -> Spool {
         added_at: row.added_at,
         archived_at: row.archived_at,
         archive_reason: row.archive_reason,
+        tags,
         history,
     }
 }

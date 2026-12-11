@@ -67,8 +67,9 @@ form.spool-weigh {
   text-decoration: underline;
 }
 
-.pill.secondary.danger,
+.filament button.pill.secondary.danger,
 .spool-finished h4.danger {
+  background: var(--surface);
   color: var(--danger);
 }
 

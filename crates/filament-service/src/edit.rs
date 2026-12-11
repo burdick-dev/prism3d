@@ -29,6 +29,8 @@ struct Details {
     id: Uuid,
     starting: Decimal,
     own_spool: Option<Decimal>,
+    /// A refill, or a spool on a reusable spool type, has no empty weight of its own.
+    on_own_spool: bool,
     bought_on: Option<NaiveDate>,
     seller: Option<String>,
     price: Option<Decimal>,
@@ -40,6 +42,7 @@ struct Details {
 async fn details(change: &mut Change<'_>, number: i64) -> Result<Details, Failure> {
     let found: Option<Details> = sqlx::query_as(
         "select id, starting_weight_grams as starting, own_spool_weight_grams as own_spool, \
+         bought_as <> 'refill' and reusable_spool_type_id is null as on_own_spool, \
          bought_on, seller, price, currency, lot, notes from spools where number = $1 for update",
     )
     .bind(number)
@@ -100,12 +103,12 @@ pub async fn edit(
         .map_err(|refusal| Failure::Refused(refusal.message()))?;
     let mut change = state.pool.begin().await?;
     let before = details(&mut change, number).await?;
-    // Only a spool still on the spool it came on has an empty weight of its own to correct;
-    // leaving it out keeps the one stored.
-    let own_spool = match (before.own_spool, edit.empty_spool_weight_grams) {
-        (Some(_), Some(weight)) => Some(weight),
-        (stored, None) => stored,
-        (None, Some(_)) => {
+    // Only a spool still on the spool it came on has an empty weight of its own to set or
+    // correct; leaving it out keeps the one stored.
+    let own_spool = match (before.on_own_spool, edit.empty_spool_weight_grams) {
+        (true, Some(weight)) => Some(weight),
+        (_, None) => before.own_spool,
+        (false, Some(_)) => {
             return Err(Failure::Refused(
                 "This spool is not on its own spool, so it has no empty weight to change. \
                  Move it to another spool instead."

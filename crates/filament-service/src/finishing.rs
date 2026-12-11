@@ -35,6 +35,16 @@ pub async fn answer(state: &AppState, number: i64) -> Result<Response, Failure> 
 }
 
 fn weighed(weighing: &Weighing, spool: &Current) -> Result<Decimal, Failure> {
+    // A spool on its own spool whose empty weight was never given cannot be weighed with it.
+    let unknown =
+        spool.own_spool.is_none() && spool.reusable_id.is_none() && spool.bought_as != "refill";
+    if unknown && weighing.scale_grams.is_some() {
+        return Err(Failure::Refused(
+            "This spool's empty weight is not known, so a scale reading cannot be used. Set what \
+             is left, or add its empty weight in Edit."
+                .to_string(),
+        ));
+    }
     weighing
         .remaining(spool.holder_grams())
         .map_err(|refusal| Failure::Refused(refusal.message()))

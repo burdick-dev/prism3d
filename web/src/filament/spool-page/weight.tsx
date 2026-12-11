@@ -56,7 +56,13 @@ function weightTiles(spool: Spool, narrow: boolean): Tile[] {
   const empty: Tile = {
     label: "Empty spool",
     value: holder ? grams(holder.empty_grams) : "—",
-    sub: holder ? (holder.kind === "own" ? "its own spool" : holder.name) : "no holder yet",
+    sub: holder
+      ? holder.kind === "own"
+        ? "its own spool"
+        : holder.name
+      : spool.bought_as === "refill"
+        ? "no holder yet"
+        : "not known",
   };
   const tiles: Tile[] = [empty, { label: "Used", value: grams(used) }, lengthTile(spool, narrow)];
   return narrow ? tiles : [{ label: "Net when new", value: grams(spool.starting_grams) }, ...tiles];

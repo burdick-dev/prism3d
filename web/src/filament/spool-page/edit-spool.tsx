@@ -18,6 +18,9 @@ type Form = {
   notes: string;
 };
 
+/** A spool on the spool it came on, whose empty weight Edit sets or corrects. */
+const onOwnSpool = (spool: Spool) => spool.holder?.kind === "own" || (!spool.holder && spool.bought_as !== "refill");
+
 const formOf = (spool: Spool): Form => ({
   starting: String(spool.starting_grams),
   empty: spool.holder?.kind === "own" ? String(spool.holder.empty_grams) : "",
@@ -34,7 +37,7 @@ const filled = (text: string) => text.trim() || null;
 export function editOf(form: Form, spool: Spool): { ok: true; edit: SpoolEdit } | { ok: false; error: string } {
   const starting = amount(form.starting, "g");
   if (starting === null || Number.isNaN(starting)) return { ok: false, error: "Enter the starting weight in grams." };
-  const empty = spool.holder?.kind === "own" ? amount(form.empty, "g") : null;
+  const empty = onOwnSpool(spool) ? amount(form.empty, "g") : null;
   if (Number.isNaN(empty)) return { ok: false, error: "Enter the empty spool's weight in grams." };
   const price = amount(form.price, "$");
   if (Number.isNaN(price)) return { ok: false, error: "Enter the price as a number, such as 24.99." };
@@ -89,7 +92,7 @@ export function EditSpool({
       <input type={type} inputMode={type === "text" ? undefined : "decimal"} value={form[key]} onChange={set(key)} />
     </label>
   );
-  const ownSpool = spool.holder?.kind === "own";
+  const ownSpool = onOwnSpool(spool);
   return (
     <SpoolDialog
       title={`Edit #${spool.number} ${spool.colour?.name ?? "Unknown colour"}`}

@@ -106,7 +106,7 @@ function HeaderAction({ spool, onPutOn }: { spool: Spool; onPutOn: () => void })
   };
   return (
     <div className="spool-head-actions">
-      {spool.holder ? (
+      {spool.holder || spool.bought_as !== "refill" ? (
         <button type="button" className="pill primary" onClick={weigh}>
           Update weight
         </button>

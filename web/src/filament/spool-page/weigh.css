@@ -1,8 +1,10 @@
 /* The Weight card's holder and weigh rows, the used-up banner and History (#123 step 5.3;
    Figma 146:2243, 143:2210, 154:2698, History card on 143:2129). */
 
-.spool-head-actions {
+.spool-title > .spool-head-actions {
   display: flex;
+  flex: none;
+  flex-direction: row;
   gap: 8px;
 }
 
@@ -105,7 +107,7 @@
     flex-wrap: wrap;
   }
 
-  .spool-head-actions {
+  .spool-title > .spool-head-actions {
     width: 100%;
   }
 

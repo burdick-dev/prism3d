@@ -137,3 +137,23 @@ describe("editing and finishing with a spool", () => {
     expect(window.location.pathname).toBe("/filament/spools");
   });
 });
+
+describe("a spool whose empty weight is not known", () => {
+  test("takes what is left, and Edit asks for its empty weight", async () => {
+    const unknown: Spool = { ...spool12, holder: null };
+    const { api, user } = await open(unknown, {
+      [`POST ${PATH}/weight`]: { body: { ...unknown, remaining_grams: 500 } },
+    });
+
+    expect(screen.getByText("Its own spool · empty weight not known")).toBeTruthy();
+    expect(screen.queryByLabelText(/^Scale reading/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Update weight" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("What is left"));
+    await user.type(screen.getByLabelText("What is left"), "500");
+    await user.click(within(screen.getByRole("form", { name: "Update weight" })).getByRole("button", { name: "Save" }));
+    expect(api.sent("POST", `${PATH}/weight`)[0]?.body).toEqual({ remaining_grams: 500 });
+
+    await user.click(within(screen.getByRole("region", { name: "Details" })).getByRole("button", { name: "Edit" }));
+    expect(within(screen.getByRole("dialog")).getByLabelText("Empty spool")).toBeTruthy();
+  });
+});

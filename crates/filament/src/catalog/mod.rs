@@ -1,10 +1,19 @@
-//! The filament catalog: every filament in the Open Filament Database snapshot, gathered with
-//! its brand, colors, print settings, sizes and store links, ready to search.
+//! The filament catalog: the Open Filament Database, filled in and added to from OpenPrintTag,
+//! SpoolmanDB and FilamentColors.xyz (ADR 0016). Each filament is gathered with its brand, colors,
+//! print settings, sizes and store links, ready to search, and each value names its source.
 
 mod build;
 pub mod color;
+pub mod filamentcolors;
+mod matching;
+mod merge;
+mod ofdb;
+mod offers;
+pub mod openprinttag;
 mod query;
 pub mod snapshot;
+mod source;
+pub mod spoolmandb;
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -17,13 +26,15 @@ pub use query::Facet;
 pub use query::Overview;
 pub use query::Page;
 pub use query::Query;
+pub use source::Source;
+pub use source::Sources;
 
 /// The catalog the service answers from. It never changes while the service runs.
 #[derive(Debug, Default)]
 pub struct Catalog {
     /// The snapshot's version, such as `2026.12.10`. `None` when there is no snapshot.
     version: Option<String>,
-    /// The credit the Open Filament Database asks for, as the snapshot states it.
+    /// The credit for every source the catalog holds data from.
     attribution: Option<String>,
     /// Ordered by brand, then name.
     filaments: Vec<Filament>,
@@ -35,11 +46,62 @@ pub struct Catalog {
 /// How many spools a person has of each color, by the color's id. Archived spools do not count.
 pub type Owned = HashMap<String, usize>;
 
+/// The four catalogs, as the image carries them. Only the Open Filament Database is required.
+#[derive(Debug, Default)]
+pub struct Inputs<'a> {
+    /// The Open Filament Database snapshot as published (`all.json`).
+    pub ofdb: &'a [u8],
+    pub openprinttag: Option<&'a [u8]>,
+    /// SpoolmanDB's `filaments.json`.
+    pub spoolmandb: Option<&'a [u8]>,
+    pub filamentcolors: Option<&'a [u8]>,
+}
+
+/// A catalog that could not be read, and which one.
+#[derive(Debug)]
+pub struct Unreadable {
+    pub source: Source,
+    pub error: serde_json::Error,
+}
+
+impl std::fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.source.credit(), self.error)
+    }
+}
+
+impl std::error::Error for Unreadable {}
+
 impl Catalog {
-    /// Reads a snapshot as published (`all.json`).
+    /// Reads an Open Filament Database snapshot as published (`all.json`), with nothing merged in.
     pub fn from_json(bytes: &[u8]) -> Result<Self, serde_json::Error> {
-        let snapshot: snapshot::Snapshot = serde_json::from_slice(bytes)?;
-        Ok(build::catalog(snapshot))
+        Self::from_inputs(&Inputs {
+            ofdb: bytes,
+            ..Inputs::default()
+        })
+        .map_err(|unreadable| unreadable.error)
+    }
+
+    /// Reads every catalog given and merges them (ADR 0016).
+    pub fn from_inputs(inputs: &Inputs) -> Result<Self, Unreadable> {
+        fn read<T: serde::de::DeserializeOwned>(
+            source: Source,
+            bytes: &[u8],
+        ) -> Result<T, Unreadable> {
+            serde_json::from_slice(bytes).map_err(|error| Unreadable { source, error })
+        }
+        let snapshot: snapshot::Snapshot = read(Source::OpenFilamentDatabase, inputs.ofdb)?;
+        let mut parts = merge::Parts::default();
+        if let Some(bytes) = inputs.openprinttag {
+            parts.openprinttag = Some(read(Source::OpenPrintTag, bytes)?);
+        }
+        if let Some(bytes) = inputs.spoolmandb {
+            parts.spoolmandb = Some(read(Source::SpoolmanDb, bytes)?);
+        }
+        if let Some(bytes) = inputs.filamentcolors {
+            parts.filamentcolors = Some(read(Source::FilamentColors, bytes)?);
+        }
+        Ok(build::catalog(snapshot, parts))
     }
 
     pub fn filament(&self, id: &str) -> Option<&Filament> {
@@ -68,18 +130,40 @@ impl Catalog {
 #[derive(Debug, Serialize)]
 pub struct Filament {
     pub id: String,
+    /// The catalog that lists this filament. The Open Filament Database unless only another
+    /// catalog has it.
+    pub origin: Source,
     pub brand: Brand,
     pub name: String,
     pub material: String,
     /// Millimeters, from its sizes, smallest first.
     pub diameters: Vec<f64>,
+    /// Millimeters, plus or minus.
+    pub diameter_tolerance: Option<f64>,
     /// g/cm³.
     pub density: Option<f64>,
     pub nozzle: Option<Temperatures>,
     pub bed: Option<Temperatures>,
+    pub chamber: Option<Temperatures>,
     pub drying: Option<Drying>,
+    /// Part-cooling fan, percent.
+    pub fan: Option<Range>,
+    /// The highest volumetric flow, mm³/s.
+    pub max_flow: Option<f64>,
+    /// mm/s.
+    pub print_speed: Option<Range>,
+    /// `required`, `recommended` or `not_needed`.
+    pub enclosure: Option<String>,
+    /// The smallest nozzle, millimeters.
+    pub min_nozzle: Option<f64>,
+    pub shore_hardness: Option<Hardness>,
     pub data_sheet_url: Option<String>,
+    pub safety_sheet_url: Option<String>,
+    /// Test results from the maker's data sheet.
+    pub datasheet: Vec<Measurement>,
     pub discontinued: bool,
+    /// Where each value above came from, by its field name.
+    pub sources: Sources,
     pub colors: Vec<Color>,
     /// How the filament is sold, across its colors. Each color has its own store links.
     pub sizes: Vec<SizeSummary>,
@@ -93,11 +177,50 @@ pub struct Brand {
     pub name: String,
 }
 
-/// °C. Either end can be missing from the dataset.
+/// The lowest and highest of a setting. Either end can be missing.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-pub struct Temperatures {
+pub struct Range {
     pub min: Option<f64>,
     pub max: Option<f64>,
+}
+
+impl Range {
+    /// `None` when neither end is known.
+    pub fn of(min: Option<f64>, max: Option<f64>) -> Option<Self> {
+        (min.is_some() || max.is_some()).then_some(Self { min, max })
+    }
+}
+
+/// °C.
+pub type Temperatures = Range;
+
+/// Shore hardness, on the A scale for soft filaments and the D scale for harder ones.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Hardness {
+    /// `A` or `D`.
+    pub scale: char,
+    pub value: f64,
+}
+
+impl Hardness {
+    pub fn of(a: Option<f64>, d: Option<f64>) -> Option<Self> {
+        a.map(|value| Self { scale: 'A', value })
+            .or(d.map(|value| Self { scale: 'D', value }))
+    }
+}
+
+/// One result from a data sheet, such as tensile strength along X-Y.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Measurement {
+    /// Such as `tensile_strength` or `vicat_softening`.
+    pub property: String,
+    /// `XY`, `Z`, or `None` when the sheet does not say.
+    pub direction: Option<String>,
+    pub value: f64,
+    pub plus_minus: Option<f64>,
+    pub unit: String,
+    /// The test standard, such as `ISO 527`.
+    pub standard: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -110,17 +233,47 @@ pub struct Drying {
 #[derive(Debug, Serialize)]
 pub struct Color {
     pub id: String,
+    /// The catalog that lists this color. The Open Filament Database unless only another catalog
+    /// has it.
+    pub origin: Source,
     pub name: String,
+    /// `#RRGGBB`, as the catalog states it.
     pub hex: Option<String>,
     /// Every hex of a multicolor filament; empty for a single color.
     pub hexes: Vec<String>,
-    /// HueForge's transmission distance.
+    /// HueForge's transmission distance, as the catalog states it.
     pub transmission_distance: Option<f64>,
-    /// The traits set on this color, such as `silk`, in the dataset's own words.
+    /// CIE L*a*b*.
+    pub lab: Option<[f64; 3]>,
+    /// A RAL code, such as `RAL 5012`.
+    pub ral: Option<String>,
+    /// A Pantone code, such as `2985 C`.
+    pub pantone: Option<String>,
+    /// The traits set on this color, such as `silk`, in the catalog's own words.
     pub traits: Vec<String>,
+    /// A printed swatch of this color, measured and photographed at FilamentColors.xyz.
+    pub measured: Option<Measured>,
     pub discontinued: bool,
     /// How this color is sold, and where.
     pub sizes: Vec<Size>,
+    /// Where each value above came from, by its field name.
+    pub sources: Sources,
+    /// The ids other catalogs give this color. A spool saved with one of them while that catalog
+    /// alone had the color still finds it once a catalog that wins has it too (ADR 0016).
+    #[serde(skip)]
+    aliases: Vec<String>,
+}
+
+/// A FilamentColors.xyz swatch. Its photos are linked, not copied (ADR 0016).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Measured {
+    /// `#RRGGBB`.
+    pub hex: Option<String>,
+    pub transmission_distance: Option<f64>,
+    pub front_photo: Option<String>,
+    pub back_photo: Option<String>,
+    /// The swatch's page.
+    pub url: String,
 }
 
 /// A way a color is sold.
@@ -132,12 +285,25 @@ pub struct Size {
     pub diameter: f64,
     /// Sold without a spool.
     pub refill: bool,
-    /// Grams, when the dataset knows it.
+    /// Grams, when a catalog knows it.
     pub empty_spool_weight: Option<f64>,
-    /// The GTIN on the packaging, when the dataset knows it.
+    /// The GTIN on the packaging, when a catalog knows it.
     pub barcode: Option<String>,
+    /// The maker's own number for this size.
+    pub sku: Option<String>,
+    pub spool: Option<Spool>,
     /// One link per store, in the order the dataset lists them.
     pub stores: Vec<StoreLink>,
+    /// Where each value above came from, by its field name.
+    pub sources: Sources,
+}
+
+/// The empty spool's size, millimeters.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Spool {
+    pub outer_diameter: f64,
+    pub width: f64,
+    pub hole_diameter: f64,
 }
 
 /// A way the filament is sold in any of its colors.
@@ -148,10 +314,13 @@ pub struct SizeSummary {
     /// Millimeters.
     pub diameter: f64,
     pub refill: bool,
-    /// Grams, when the dataset knows it for any color.
+    /// Grams, when a catalog knows it for any color.
     pub empty_spool_weight: Option<f64>,
+    pub spool: Option<Spool>,
     /// The names of the stores that sell it in some color.
     pub stores: Vec<String>,
+    /// Where each value above came from, by its field name.
+    pub sources: Sources,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -1,8 +1,15 @@
+import { addSpoolHref } from "../add-spool/add-spool";
 import type { Colour } from "../data/catalogue";
+import { Link } from "../link";
 import { Swatch } from "../swatch";
 
-/** Every colour of the filament, with its transmission distance and how many spools you own. */
-export function Colours({ colours, owned }: { colours: Colour[]; owned: Record<string, number> }) {
+type ColoursProps = { filament: string; colours: Colour[]; owned: Record<string, number> };
+
+/**
+ * Every colour of the filament, with its transmission distance, how many spools you own, and a
+ * link to add a spool of it.
+ */
+export function Colours({ filament, colours, owned }: ColoursProps) {
   return (
     <section className="filament-panel colours" aria-labelledby="colours-title">
       <header>
@@ -23,6 +30,13 @@ export function Colours({ colours, owned }: { colours: Colour[]; owned: Record<s
                 <p className="name">{colour.name}</p>
                 {notes.length ? <p className="notes">{notes.join(" · ")}</p> : null}
               </div>
+              <Link
+                className="add"
+                href={addSpoolHref(filament, colour.id)}
+                aria-label={`Add a spool of ${colour.name}`}
+              >
+                Add
+              </Link>
             </li>
           );
         })}

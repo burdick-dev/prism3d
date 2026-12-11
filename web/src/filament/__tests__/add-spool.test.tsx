@@ -1,0 +1,128 @@
+import { describe, expect, test } from "bun:test";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../__tests__/fake-api";
+import { today } from "../add-spool/form";
+import { FilamentApp } from "../app";
+import { polyterra } from "./fixtures";
+import { spool12 } from "./spool-fixtures";
+
+const FILAMENT = "GET /api/filament/catalogue/filaments/polymaker-polyterra-pla";
+const ADD = "/filament/spools/new?filament=polymaker-polyterra-pla&colour=polyterra-black";
+
+function open(path: string, add: { status: number; body: unknown } = { status: 201, body: {} }) {
+  window.history.replaceState(null, "", path);
+  const api = fakeApi({
+    [FILAMENT]: { body: polyterra },
+    "GET /api/filament/spools/next-number": { body: { number: 12 } },
+    "POST /api/filament/spools": add,
+    "GET /api/filament/spools/12": { body: spool12 },
+    "GET /api/filament/spools": {
+      body: { attribution: null, counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0 }, groups: [] },
+    },
+  });
+  render(<FilamentApp />);
+  return api;
+}
+
+describe("adding a spool", () => {
+  test("a colour on a filament's page opens the form for it, filled from the catalogue", async () => {
+    const user = userEvent.setup();
+    open("/filament/catalogue/polymaker-polyterra-pla");
+
+    await user.click(await screen.findByRole("link", { name: "Add a spool of Charcoal Black" }));
+    const heading = await screen.findByRole("heading", { level: 1, name: "Add a spool" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(
+      screen.getByText("Polymaker PolyTerra PLA in Charcoal Black, from the Open Filament Database."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "1 kg", pressed: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Spool", pressed: true })).toBeTruthy();
+    expect(screen.getByText("Empty spool 145 g, from the catalogue.")).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Starting weight" }) as HTMLInputElement).value).toBe("1000 g");
+    expect((screen.getByLabelText("Bought") as HTMLInputElement).value).toBe(today());
+    expect(
+      await screen.findByText("This spool becomes #12. Adding more than one numbers them from #12 up."),
+    ).toBeTruthy();
+  });
+
+  test("saving sends the spool and opens it", async () => {
+    const user = userEvent.setup();
+    const api = open(ADD, { status: 201, body: { spools: [{ id: "spool-12", number: 12 }] } });
+
+    await user.type(await screen.findByRole("textbox", { name: "Price" }), "$24.99");
+    await user.type(screen.getByRole("textbox", { name: "Seller" }), "Polymaker");
+    await user.type(screen.getByRole("textbox", { name: "Lot" }), "PM2411-07");
+    await user.type(screen.getByRole("textbox", { name: "NFC tag" }), "04:A2:5B");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
+    expect(window.location.pathname).toBe("/filament/spools/12");
+    expect(api.sent("POST", "/api/filament/spools")[0]?.body).toEqual({
+      colour_id: "polyterra-black",
+      count: 1,
+      starting_weight_grams: 1000,
+      bought_as: "spool",
+      empty_spool_weight_grams: 145,
+      price: 24.99,
+      currency: "USD",
+      seller: "Polymaker",
+      bought_on: today(),
+      lot: "PM2411-07",
+      nfc_tag: "04:A2:5B",
+    });
+  });
+
+  test("a refill has no spool of its own, and several go to my spools", async () => {
+    const user = userEvent.setup();
+    const added = [12, 13, 14].map((number) => ({ id: `spool-${number}`, number }));
+    const api = open(ADD, { status: 201, body: { spools: added } });
+
+    await user.click(await screen.findByRole("button", { name: "Refill" }));
+    expect(screen.queryByText("Empty spool 145 g, from the catalogue.")).toBeNull();
+    const count = screen.getByRole("textbox", { name: "How many" });
+    await user.clear(count);
+    await user.type(count, "3");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("You have no spools yet.")).toBeTruthy();
+    expect(window.location.pathname).toBe("/filament/spools");
+    const sent = api.sent("POST", "/api/filament/spools")[0]?.body as Record<string, unknown>;
+    expect(sent.count).toBe(3);
+    expect(sent.bought_as).toBe("refill");
+    expect("empty_spool_weight_grams" in sent).toBe(false);
+  });
+
+  test("a refusal is shown in the service's words, and a bad count is caught first", async () => {
+    const user = userEvent.setup();
+    const api = open(ADD, { status: 409, body: { error: "That NFC tag is already on another spool." } });
+
+    const count = await screen.findByRole("textbox", { name: "How many" });
+    await user.clear(count);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("How many must be a whole number, 1 or more.");
+    expect(api.sent("POST", "/api/filament/spools")).toHaveLength(0);
+
+    await user.type(count, "1");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe("That NFC tag is already on another spool."),
+    );
+    expect(window.location.pathname).toBe("/filament/spools/new");
+  });
+
+  test("Change goes back to the filament to choose another colour", async () => {
+    const user = userEvent.setup();
+    open(ADD);
+
+    const card = await screen.findByRole("region", { name: "Filament" });
+    await user.click(within(card).getByRole("link", { name: "Change" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" })).toBeTruthy();
+  });
+
+  test("an unknown colour is not found", async () => {
+    open("/filament/spools/new?filament=polymaker-polyterra-pla&colour=nope");
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Colour not found" })).toBeTruthy();
+  });
+});

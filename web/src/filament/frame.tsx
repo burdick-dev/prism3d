@@ -1,10 +1,14 @@
 import { Link } from "./link";
 
-const sections = [{ label: "My spools" }, { label: "Catalogue", href: "/filament/catalogue" }, { label: "Places" }];
+const sections = [
+  { label: "My spools", href: "/filament/spools" },
+  { label: "Catalogue", href: "/filament/catalogue" },
+  { label: "Places" },
+];
 
 /**
- * The filament app's sections. My spools and Places are listed by the design but are not built
- * yet (#123 steps 5.2 and 5.4), so they are not links.
+ * The filament app's sections. Places is listed by the design but is not built yet (#123 step
+ * 5.4), so it is not a link.
  */
 export function Sections({ current }: { current: string }) {
   return (

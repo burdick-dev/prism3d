@@ -177,3 +177,14 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.colours li > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.colours .add {
+  color: var(--accent);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}

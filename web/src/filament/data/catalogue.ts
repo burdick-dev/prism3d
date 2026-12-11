@@ -134,7 +134,7 @@ export function searchOf(filters: Filters, offset = 0): string {
 /** Thrown once the session has ended; the page is already on its way to sign-in. */
 export class SignedOut extends Error {}
 
-async function answer(path: string): Promise<Response> {
+export async function answer(path: string): Promise<Response> {
   const response = await fetch(path);
   if (response.status === 401) {
     window.location.assign(loginPath(window.location.pathname + window.location.search));
@@ -143,7 +143,7 @@ async function answer(path: string): Promise<Response> {
   return response;
 }
 
-async function read<T>(path: string): Promise<T> {
+export async function read<T>(path: string): Promise<T> {
   const response = await answer(path);
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
   return (await response.json()) as T;

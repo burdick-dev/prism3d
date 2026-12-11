@@ -46,7 +46,7 @@ describe("a filament's page", () => {
     );
 
     const colours = within(screen.getByRole("region", { name: "Colours" })).getAllByRole("listitem");
-    expect(colours.map((item) => item.textContent)).toEqual(["Charcoal BlackTD 1.5 · You own 1", "Cotton White"]);
+    expect(colours.map((item) => item.textContent)).toEqual(["Charcoal BlackTD 1.5 · You own 1Add", "Cotton WhiteAdd"]);
 
     const settings = screen.getByRole("region", { name: "Print settings" });
     expect(within(settings).getByText("Nozzle").nextElementSibling?.textContent).toBe("190–230 °C");
@@ -76,7 +76,7 @@ describe("a filament's page", () => {
     render(<FilamentApp />);
 
     expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Go to the catalogue" }).getAttribute("href")).toBe("/filament/catalogue");
+    expect(screen.getByRole("link", { name: "Go to my spools" }).getAttribute("href")).toBe("/filament/spools");
   });
 
   test("an address with a broken escape is not found, and asks for nothing", async () => {

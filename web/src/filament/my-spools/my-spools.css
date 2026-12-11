@@ -1,0 +1,224 @@
+/* My spools (Figma: Laptop My spools 133:1229, Phone My spools 139:1799). */
+.spools-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.spool-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+}
+
+.spool-counts div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 150px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.spool-counts dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.spool-counts dd {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-headline);
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.status-dot.printing {
+  background: var(--status-printing);
+}
+
+.status-dot.drying {
+  background: var(--status-paused);
+}
+
+.status-dot.low {
+  background: var(--danger);
+}
+
+.spool-tools,
+.spool-materials,
+.spool-view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.spool-tools .filament-search {
+  width: min(380px, 100%);
+}
+
+.spool-view > span {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.spool-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 480px));
+  align-items: start;
+  gap: 20px;
+}
+
+.spool-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 20px 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.spool-group header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spool-group h2 {
+  font: var(--type-card-title);
+}
+
+.spool-group header p {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.spool-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spool-group li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.spool-group li + li {
+  border-top: 1px solid var(--line);
+}
+
+.spool-name {
+  min-width: 0;
+  flex: 1;
+}
+
+.spool-name a,
+.spool-name p {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spool-name a {
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+/* The whole row opens the spool. */
+.spool-name a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.spool-name p {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.spool-left {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font: var(--type-body-strong);
+}
+
+.spool-left .meter {
+  width: 120px;
+}
+
+.meter {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--sunken);
+}
+
+.meter .level {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ink);
+}
+
+.meter .level.low {
+  background: var(--danger);
+}
+
+@media (max-width: 1199px) {
+  .spool-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 719px) {
+  .spool-counts {
+    gap: 8px;
+  }
+
+  .spool-counts div {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+  }
+
+  .spool-counts dd {
+    font: var(--type-body-strong);
+  }
+
+  .spool-group {
+    gap: 2px;
+    padding: 14px 16px 6px;
+  }
+
+  .spool-tools .filament-search {
+    width: 100%;
+  }
+}

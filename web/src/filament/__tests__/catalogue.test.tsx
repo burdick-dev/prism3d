@@ -18,11 +18,10 @@ const lastQuery = (api: ReturnType<typeof fakeApi>) =>
   api.sent("GET", "/api/filament/catalogue/filaments").at(-1)?.query;
 
 describe("the filament catalogue", () => {
-  test("/filament opens the catalogue, with its count and a card per filament", async () => {
-    open("/filament", () => ({ body: page([card("pla", "PolyTerra PLA", { owned: 3 })], 2285) }));
+  test("the catalogue shows its count and a card per filament", async () => {
+    open("/filament/catalogue", () => ({ body: page([card("pla", "PolyTerra PLA", { owned: 3 })], 2285) }));
 
     expect(await screen.findByText("2,285 filaments")).toBeTruthy();
-    expect(window.location.pathname).toBe("/filament/catalogue");
     expect(screen.getByRole("heading", { level: 1, name: "Filament" })).toBeTruthy();
     expect(
       await screen.findByText("Every filament in the Open Filament Database: 2,285 from 186 brands."),

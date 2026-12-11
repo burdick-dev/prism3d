@@ -1,28 +1,7 @@
 //! The filament service against a disposable Postgres.
 
-use std::time::Duration;
-
+use filament_service::Settings;
 use sqlx::PgPool;
-use testcontainers::GenericImage;
-use testcontainers::ImageExt;
-use testcontainers::core::IntoContainerPort;
-use testcontainers::core::WaitFor;
-use testcontainers::runners::AsyncRunner;
-
-/// Postgres logs "ready" once before its final restart, so the first connection can fail.
-async fn connect_when_ready(url: &str) -> PgPool {
-    let mut last_error = None;
-    for _ in 0..20 {
-        match PgPool::connect(url).await {
-            Ok(pool) => return pool,
-            Err(error) => {
-                last_error = Some(error);
-                tokio::time::sleep(Duration::from_millis(250)).await;
-            }
-        }
-    }
-    panic!("postgres did not accept connections: {last_error:?}");
-}
 
 async fn table_exists(pool: &PgPool, name: &str) -> bool {
     sqlx::query_scalar::<_, bool>("select to_regclass($1) is not null")
@@ -32,42 +11,83 @@ async fn table_exists(pool: &PgPool, name: &str) -> bool {
         .expect("look up table")
 }
 
-#[tokio::test]
-async fn migrations_are_recorded_in_the_services_own_history() {
-    let container = GenericImage::new("postgres", "17-alpine")
-        .with_exposed_port(5432.tcp())
-        .with_wait_for(WaitFor::message_on_stderr(
-            "database system is ready to accept connections",
-        ))
-        .with_env_var("POSTGRES_HOST_AUTH_METHOD", "trust")
-        .start()
-        .await
-        .expect("start disposable postgres");
-    let port = container.get_host_port_ipv4(5432).await.expect("port");
-    let pool = connect_when_ready(&format!("postgres://postgres@127.0.0.1:{port}/postgres")).await;
-
-    filament_service::migrate(&pool).await.expect("migrate");
-    filament_service::migrate(&pool)
-        .await
-        .expect("migrate again");
-
-    assert!(table_exists(&pool, filament_service::MIGRATION_HISTORY).await);
-    assert!(!table_exists(&pool, "_sqlx_migrations").await);
+fn settings(database_url: &str) -> Settings {
+    Settings {
+        database_url: database_url.to_string(),
+        bind: "127.0.0.1:0".parse().expect("address"),
+    }
 }
 
 #[tokio::test]
-async fn the_health_check_answers_under_the_proxied_path() {
-    let pool = PgPool::connect_lazy("postgres://unused@127.0.0.1/unused").expect("lazy pool");
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_path() {
+    let postgres = test_support::postgres().await;
+    let (listener, router) = filament_service::start(&settings(&postgres.url))
         .await
-        .expect("bind");
-    let address = listener.local_addr().expect("address");
-    let router = filament_service::router(pool);
-    tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
+        .expect("start");
+    assert!(table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
+    assert!(!table_exists(&postgres.pool, "_sqlx_migrations").await);
 
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
     let response = reqwest::get(format!("http://{address}/api/filament/health"))
         .await
         .expect("request");
     assert_eq!(response.status(), 200);
     assert_eq!(response.text().await.expect("body"), "ok");
+
+    // A restart finds nothing left to apply.
+    filament_service::migrate(&postgres.pool)
+        .await
+        .expect("migrate again");
+}
+
+#[tokio::test]
+async fn it_refuses_to_start_without_a_database_url_or_with_a_bad_bind_address() {
+    let missing = filament_service::run(|_| None).await;
+    assert_eq!(missing, Err("DATABASE_URL is required".to_string()));
+
+    let bad_bind = filament_service::run(|name| match name {
+        "DATABASE_URL" => Some("postgres://unused".to_string()),
+        _ => Some("port 8080".to_string()),
+    })
+    .await;
+    assert_eq!(
+        bad_bind,
+        Err("FILAMENT_BIND must be an ip:port address".to_string())
+    );
+}
+
+#[test]
+fn it_listens_on_port_8080_unless_told_otherwise() {
+    let url = || Some("postgres://db".to_string());
+    let default = Settings::from_lookup(|name| (name == "DATABASE_URL").then(url).flatten());
+    assert_eq!(default.expect("settings").bind.to_string(), "0.0.0.0:8080");
+    let chosen = Settings::from_lookup(|name| match name {
+        "DATABASE_URL" => url(),
+        _ => Some("127.0.0.1:9000".to_string()),
+    });
+    assert_eq!(chosen.expect("settings").bind.to_string(), "127.0.0.1:9000");
+}
+
+#[tokio::test]
+async fn it_refuses_to_start_when_the_database_url_is_unusable() {
+    let refused = filament_service::start(&settings("not a database url")).await;
+    let message = refused.expect_err("refused");
+    assert!(
+        message.starts_with("database connection failed"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn it_refuses_to_start_when_its_port_is_taken() {
+    let postgres = test_support::postgres().await;
+    let taken = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let mut busy = settings(&postgres.url);
+    busy.bind = taken.local_addr().expect("address");
+    let refused = filament_service::start(&busy).await;
+    let message = refused.expect_err("refused");
+    assert!(message.starts_with("bind failed"), "{message}");
 }

@@ -43,10 +43,10 @@ uuid = { version = "1.29.3", features = ["v4", "serde"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+test-support = { path = "../test-support" }
 rcgen = "0.14"
 rsa = "0.10"
 rumqttd = "=0.20.0"
-testcontainers = "0.27.0"
 tokio-tungstenite = "0.29"
 # Paused time, so a test of a deadline does not wait for it.
 tokio = { version = "1.54.1", features = ["test-util"] }

@@ -19,10 +19,10 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+    # Only prism3d gates the proxy, so the workshop and sign-in open even if the filament
+    # service is down; its routes answer 502 until it is up.
     depends_on:
       prism3d:
-        condition: service_healthy
-      filament:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]

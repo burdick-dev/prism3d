@@ -11,8 +11,8 @@ export type Range = { min: number | null; max: number | null } | null;
 export type Temperatures = Range;
 export type Drying = { temperature: number | null; hours: number | null } | null;
 
-/** A catalog the merged catalog takes values from (ADR 0016). */
-export type Source = "ofdb" | "openprinttag" | "spoolmandb" | "filamentcolors";
+/** A catalog the merged catalog takes values from (ADR 0016). "maker" is the maker's own data sheet. */
+export type Source = "maker" | "ofdb" | "openprinttag" | "filamentcolors";
 
 /** Which catalog each value came from, by the value's field name. */
 export type Sources = Partial<Record<string, Source>>;
@@ -112,6 +112,8 @@ export type Measurement = {
   plus_minus: number | null;
   unit: string;
   standard: string | null;
+  /** The catalog this result came from; one filament's results can come from more than one. */
+  source: Source;
 };
 
 export type Filament = {

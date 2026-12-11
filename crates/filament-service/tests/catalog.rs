@@ -1,4 +1,4 @@
-//! The catalog as the app asks for it, merged from small copies of the four catalogs.
+//! The catalog as the app asks for it, merged from small copies of each catalog.
 
 use std::path::PathBuf;
 
@@ -70,16 +70,15 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     assert_eq!(filament["name"], "PLA Basic");
     assert_eq!(filament["drying"]["hours"], 8.0);
     assert_eq!(filament["colors"][0]["transmission_distance"], 1.6);
-    // SpoolmanDB adds a 250 g spool, the smallest.
-    assert_eq!(filament["sizes"][0]["weight"], 250.0);
+    assert_eq!(filament["sizes"][0]["weight"], 1000.0);
+    assert_eq!(filament["sizes"][0]["empty_spool_weight"], 250.0);
     assert_eq!(
         filament["sizes"][0]["sources"]["empty_spool_weight"],
-        "spoolmandb"
+        "ofdb"
     );
-    assert_eq!(filament["sizes"][1]["empty_spool_weight"], 250.0);
-    assert_eq!(filament["sizes"][1]["stores"][1], "Other Shop");
+    assert_eq!(filament["sizes"][0]["stores"][1], "Other Shop");
     assert_eq!(
-        filament["colors"][1]["sizes"][1]["stores"][1]["url"],
+        filament["colors"][1]["sizes"][0]["stores"][1]["url"],
         "https://example.test/other/jade"
     );
     assert_eq!(filament.get("search"), None);
@@ -111,6 +110,28 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
 }
 
 #[tokio::test]
+async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_catalog() {
+    let postgres = test_support::migrated_by_prism3d().await;
+    let catalog = fixture("../filament/tests/fixtures/catalog");
+    let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
+        .await
+        .expect("start");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+
+    let (status, detail) = get(&address, "/api/filament/catalog/filaments/prusa-petg").await;
+    assert_eq!(status, 200);
+    let petg = &detail["filament"];
+    assert_eq!(petg["nozzle"]["min"], 230.0);
+    assert_eq!(petg["sources"]["nozzle"], "maker");
+    assert_eq!(petg["sources"]["bed"], "ofdb");
+    assert_eq!(petg["datasheet"][0]["source"], "maker");
+    assert_eq!(petg["datasheet"][2]["source"], "ofdb");
+    let credit = detail["attribution"].as_str().expect("credit");
+    assert!(credit.contains("technical data sheets"), "{credit}");
+}
+
+#[tokio::test]
 async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
     // The catalog is read before the database is touched, so no database is needed here.
     let made =
@@ -122,9 +143,12 @@ async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
         folder.join("ofdb.json"),
     )
     .expect("snapshot");
-    std::fs::write(folder.join("spoolmandb.json"), "{}").expect("spoolmandb");
+    std::fs::write(folder.join("datasheets.json"), "not json").expect("datasheets");
     let unreadable = [
-        (folder.clone(), "catalog unreadable: SpoolmanDB"),
+        (
+            folder.clone(),
+            "catalog unreadable: makers' own technical data sheets",
+        ),
         // A file where the folder should be.
         (fixture("Cargo.toml"), "catalog ofdb.json unreadable"),
     ];

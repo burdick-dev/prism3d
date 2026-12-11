@@ -4,3 +4,4 @@
 
 pub mod catalogue;
 pub mod spool;
+pub mod spool_change;

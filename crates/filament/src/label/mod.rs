@@ -1,13 +1,18 @@
-//! Catalog and library labels, Classic 40 × 30 mm (ADR 0017; Figma 142:2160 and 161:2999).
+//! Catalog and library labels and place codes, Classic 40 × 30 mm (ADR 0017; Figma 142:2160,
+//! 161:2999 and 140:2001).
 //!
 //! A label is what it says, worked out here from the catalog and the spool, then drawn by
-//! [`svg`] on a 320 × 240 grid of 203 dpi printer dots and turned into a file by [`render`].
+//! [`svg`] on a 320 × 240 grid of 203 dpi printer dots and turned into a file by [`render`]. A
+//! place code is a [`PlaceLabel`], turned into a file by [`render_place`].
 
+mod place;
 mod render;
 mod svg;
 
+pub use place::PlaceLabel;
 pub use render::Format;
 pub use render::render;
+pub use render::render_place;
 pub use svg::svg;
 
 use crate::catalog::Color;

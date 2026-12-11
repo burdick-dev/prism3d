@@ -1,5 +1,5 @@
-//! Catalog and library labels over HTTP (ADR 0017): each address answers its file type, and the
-//! QR code opens the right Prism3D page.
+//! Catalog and library labels and place codes over HTTP (ADR 0017): each address answers its
+//! file type, and the QR code opens the right Prism3D page.
 
 // The labels need only part of the shared service helper.
 #[allow(dead_code)]
@@ -120,4 +120,57 @@ async fn a_label_refuses_choices_it_cannot_print_and_labels_that_do_not_exist() 
         .fetch("/api/filament/labels/colors/nothing.png")
         .await;
     assert_eq!(no_color.status(), 404);
+}
+
+#[tokio::test]
+async fn a_place_code_opens_the_places_page_and_saves_under_its_name() {
+    let service = service().await;
+    let (status, rack) = service
+        .post(
+            "/api/filament/places",
+            json!({ "name": "Rack C", "kind": "shelf" }),
+        )
+        .await;
+    assert_eq!(status, 201, "{rack}");
+    let rack = rack["id"].as_str().expect("id").to_string();
+    let (status, dry_box) = service
+        .post(
+            "/api/filament/places",
+            json!({ "name": "Dry box 1", "kind": "shelf", "parent_id": rack }),
+        )
+        .await;
+    assert_eq!(status, 201, "{dry_box}");
+    let dry_box = dry_box["id"].as_str().expect("id");
+
+    let view = service
+        .fetch(&format!("/api/filament/labels/places/{dry_box}.png"))
+        .await;
+    assert_eq!(view.status(), 200);
+    assert_eq!(header(&view, "content-type"), "image/png");
+    let png = view.bytes().await.expect("bytes");
+    assert_eq!(
+        scan(&png),
+        format!("https://prism3d.example/filament/places/{dry_box}")
+    );
+
+    let pdf = service
+        .fetch(&format!(
+            "/api/filament/labels/places/{dry_box}.pdf?download"
+        ))
+        .await;
+    assert_eq!(header(&pdf, "content-type"), "application/pdf");
+    assert_eq!(
+        header(&pdf, "content-disposition"),
+        "attachment; filename=\"place-rack-c-dry-box-1-label.pdf\""
+    );
+
+    let nobody = uuid::Uuid::new_v4();
+    let missing = service
+        .fetch(&format!("/api/filament/labels/places/{nobody}.png"))
+        .await;
+    assert_eq!(missing.status(), 404);
+    let not_an_id = service
+        .fetch("/api/filament/labels/places/rack-c.png")
+        .await;
+    assert_eq!(not_an_id.status(), 404);
 }

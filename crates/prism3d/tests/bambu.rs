@@ -521,7 +521,7 @@ async fn a_model_without_a_door_sensor_stops_raising_the_door_and_keeps_what_was
     let id = created["id"].as_str().unwrap();
     listed_when(&app, |printer| printer["door_opened_at"].is_number()).await;
     let bed = |app: &App| {
-        let url = format!("{}/api/printers/{id}/history?series=bed&range=day", app.url);
+        let url = format!("{}/api/printers/{id}/history?series=bed&range=24h", app.url);
         async move {
             reqwest::get(url)
                 .await
@@ -533,8 +533,8 @@ async fn a_model_without_a_door_sensor_stops_raising_the_door_and_keeps_what_was
     };
     assert_eq!(bed(&app).await["points"][0]["value"], 55.0);
 
-    // The restarted session reads 70°. History keeps a sample every 10 seconds, so a kept history
-    // still shows the 55° read before the edit.
+    // The restarted session reads 70°. History keeps the samples taken before the edit, so its
+    // first point is still the 55° read then.
     printer.report.lock().unwrap()["print"]["bed_temper"] = json!(70.0);
     let edited = reqwest::Client::new()
         .post(format!("{}/api/printers/{id}", app.url))

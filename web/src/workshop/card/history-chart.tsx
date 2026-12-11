@@ -1,5 +1,5 @@
 import { type PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { clock, type History, type Point, runs, ticks } from "../data/history";
+import { gaps, type History, type Point, runs, stamp, tick, ticks } from "../data/history";
 
 const HEIGHT = 128;
 /** The plot's left edge, after the y labels, and its bottom, above the x labels. */
@@ -9,9 +9,9 @@ const BOTTOM = 110;
 
 /**
  * The graph (Figma, History): the reading as a solid line, its target as a dashed step line, one
- * axis with three or four ticks, the start, middle and "now" along the bottom, and a band where
- * Prism3D restarted. Hover or touch shows the reading at that time. A table lists the samples for
- * screen readers.
+ * axis with three or four ticks, the start, middle and "now" along the bottom, and a band over each
+ * stretch with no readings. Hover or touch shows the reading at that time. A table lists the
+ * samples for screen readers.
  */
 export function HistoryChart({ history, unit, name }: { history: History; unit: "°" | "%"; name: string }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -25,7 +25,6 @@ export function HistoryChart({ history, unit, name }: { history: History; unit: 
   const span = Math.max(1, history.to - history.from);
   const x = (at: number) => LEFT + ((at - history.from) / span) * (width - LEFT);
   const y = (value: number) => BOTTOM - ((value - low) / Math.max(1, high - low)) * (BOTTOM - TOP);
-  const restarted = history.started > history.from ? x(history.started) : null;
   const shown = history.points.filter((point) => point.value != null);
 
   function pick(event: PointerEvent<SVGRectElement>) {
@@ -49,7 +48,10 @@ export function HistoryChart({ history, unit, name }: { history: History; unit: 
             </text>
           </g>
         ))}
-        {restarted != null ? <RestartMark x={restarted} middle={(LEFT + width) / 2} /> : null}
+        <NoReadings
+          bands={gaps(history.points, history.to).map(([from, to]) => [x(from), x(to)])}
+          middle={(LEFT + width) / 2}
+        />
         {runs(history.points.map((point) => ({ ...point, value: point.target ?? null }))).map((run) => (
           <path key={`t${run[0]?.at}`} className="target" d={stepPath(run, x, y)} />
         ))}
@@ -61,10 +63,10 @@ export function HistoryChart({ history, unit, name }: { history: History; unit: 
           ),
         )}
         <text className="x" x={LEFT} y={HEIGHT - 2}>
-          {clock(history.from)}
+          {tick(history.from, span)}
         </text>
         <text className="x" x={(LEFT + width) / 2} y={HEIGHT - 2} textAnchor="middle">
-          {clock(middle)}
+          {tick(middle, span)}
         </text>
         <text className="x" x={width} y={HEIGHT - 2} textAnchor="end">
           now
@@ -98,32 +100,47 @@ export function HistoryChart({ history, unit, name }: { history: History; unit: 
           style={{ left: x(hover.at), top: y(hover.value) }}
           aria-hidden="true"
         >
-          <small>{clock(hover.at)}</small>
+          <small>{stamp(hover.at, span)}</small>
           <strong>
             {format(hover.value, unit)}
             {hover.target != null ? ` · target ${format(hover.target, unit)}` : ""}
           </strong>
         </div>
       ) : null}
-      <SampleTable history={history} unit={unit} name={name} />
+      <SampleTable history={history} unit={unit} name={name} span={span} />
     </div>
   );
 }
 
-/** Where Prism3D restarted: a band, labelled on whichever side has room. */
-function RestartMark({ x, middle }: { x: number; middle: number }) {
-  const left = x > middle;
+/**
+ * A band over each stretch with no readings, at least 4px wide. The widest is labelled "No
+ * readings", on whichever side has room.
+ */
+function NoReadings({ bands, middle }: { bands: number[][]; middle: number }) {
+  const widest = bands.reduce<number[] | null>(
+    (best, band) => (!best || (band[1] ?? 0) - (band[0] ?? 0) > (best[1] ?? 0) - (best[0] ?? 0) ? band : best),
+    null,
+  );
   return (
     <g className="restart">
-      <rect x={x - 2} y={0} width={4} height={BOTTOM} />
-      <text x={left ? x - 6 : x + 6} y={TOP + 6} textAnchor={left ? "end" : "start"}>
-        Prism3D restarted
-      </text>
+      {bands.map(([from = 0, to = 0]) => (
+        <rect key={from} x={Math.min(from, (from + to) / 2 - 2)} y={0} width={Math.max(4, to - from)} height={BOTTOM} />
+      ))}
+      {widest ? <BandLabel x={((widest[0] ?? 0) + (widest[1] ?? 0)) / 2} middle={middle} /> : null}
     </g>
   );
 }
 
-function SampleTable({ history, unit, name }: { history: History; unit: "°" | "%"; name: string }) {
+function BandLabel({ x, middle }: { x: number; middle: number }) {
+  const left = x > middle;
+  return (
+    <text x={left ? x - 6 : x + 6} y={TOP + 6} textAnchor={left ? "end" : "start"}>
+      No readings
+    </text>
+  );
+}
+
+function SampleTable({ history, unit, name, span }: { history: History; unit: "°" | "%"; name: string; span: number }) {
   const targets = history.points.some((point) => point.target != null);
   // A table's caption is laid out outside the table's own box, so the wrapper hides both.
   return (
@@ -142,7 +159,7 @@ function SampleTable({ history, unit, name }: { history: History; unit: "°" | "
             .filter((point) => point.value != null)
             .map((point) => (
               <tr key={point.at}>
-                <th scope="row">{clock(point.at)}</th>
+                <th scope="row">{stamp(point.at, span)}</th>
                 <td>{format(point.value ?? 0, unit)}</td>
                 {targets ? <td>{point.target == null ? "None" : format(point.target, unit)}</td> : null}
               </tr>

@@ -1,69 +1,95 @@
-//! Recent readings, for the graphs in the temperature and fan panels. Kept in memory only, for a
-//! day: after a restart the history starts again, and the graph marks when it did.
+//! Sampled readings, for the graphs in the temperature and fan panels (ADR 0013). The printer
+//! service keeps one sample an interval of each connected printer's readings in Postgres, and
+//! deletes samples past the retention period. Only the current job and when the last sample was
+//! taken are kept in memory.
 
 use std::collections::HashMap;
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
 
 use serde::Serialize;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::status::PrinterStatus;
 use super::status::Readings;
+use super::store::Connection;
+use shape::shape;
 
-/// How long readings are kept, in seconds.
-const KEPT: i64 = 24 * 60 * 60;
-/// How often a reading is kept during a print, and otherwise, in seconds.
-const WHILE_PRINTING: i64 = 10;
-const OTHERWISE: i64 = 60;
-/// Readings further apart than this have a gap between them, such as while the printer was off.
-const GAP: i64 = OTHERWISE * 5 / 2;
+/// How often a printer's readings are sampled, in seconds: far coarser than a poll, and fine
+/// enough that the shortest range still holds a few hundred samples.
+const EVERY: i64 = 60;
+/// How long samples are kept, in seconds: the longest range.
+const KEPT: i64 = 7 * 24 * 60 * 60;
+/// Samples further apart than this have a gap between them, such as while the printer was off.
+const GAP: i64 = EVERY * 5 / 2;
 /// About the most points one answer carries; longer ranges are averaged down to this many, plus
 /// the gaps in them.
 const MOST_POINTS: usize = 360;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct History {
     tracks: Arc<Mutex<HashMap<Uuid, Track>>>,
-    /// When this service started, in Unix seconds. Nothing before it is known.
-    started: i64,
 }
 
 #[derive(Default)]
 struct Track {
-    samples: VecDeque<Sample>,
+    /// When the last sample was taken, in Unix seconds.
+    sampled: Option<i64>,
+    /// When samples past the retention period were last deleted, in Unix seconds.
+    expired: Option<i64>,
     /// When the current job started, in Unix seconds, while there is one.
     job: Option<(Option<String>, i64)>,
 }
 
-struct Sample {
+/// One series' value and target, by key: a toolhead's label, `nozzle`, `bed`, `chamber`, or
+/// `fan:` and a fan's label.
+pub type Reading = (String, f64, Option<f64>);
+
+/// What to keep: when, and each series the poll read. With no readings, only the samples past
+/// the retention period are deleted.
+pub struct Sample {
     at: i64,
-    /// Each series' value and target, by key: a toolhead's label, `nozzle`, `bed`, `chamber`, or
-    /// `fan:` and a fan's label. A series missing here has no reading at that time.
-    readings: Vec<(String, f64, Option<f64>)>,
+    readings: Vec<Reading>,
 }
 
 /// Which stretch of time a graph shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
 pub enum Range {
-    /// From the current job's start.
+    /// From the current job's start; with no current job, the last 24 hours.
+    #[serde(rename = "print")]
     Print,
-    /// The last 24 hours.
+    #[serde(rename = "6h")]
+    SixHours,
+    #[serde(rename = "24h")]
     Day,
+    #[serde(rename = "48h")]
+    TwoDays,
+    #[serde(rename = "7d")]
+    Week,
+}
+
+impl Range {
+    fn seconds(self) -> i64 {
+        const HOUR: i64 = 60 * 60;
+        match self {
+            Range::SixHours => 6 * HOUR,
+            Range::Print | Range::Day => 24 * HOUR,
+            Range::TwoDays => 48 * HOUR,
+            Range::Week => KEPT,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct View {
-    pub started: i64,
     pub from: i64,
     pub to: i64,
     /// When the current job started, or `None` when there is no current job.
     pub job_started: Option<i64>,
     /// In time order. A `None` value is a gap: the line breaks there.
     pub points: Vec<Point>,
-    /// Worked out from every reading in the range, before averaging.
+    /// Worked out from every sample in the range, before averaging.
     pub stats: Option<Stats>,
 }
 
@@ -83,96 +109,164 @@ pub struct Stats {
 }
 
 impl History {
-    pub fn new(started: i64) -> Self {
-        Self {
-            tracks: Arc::new(Mutex::new(HashMap::new())),
-            started,
-        }
-    }
-
     pub fn forget(&self, id: Uuid) {
         self.tracks.lock().expect("history").remove(&id);
     }
 
-    /// Keeps what one poll read, every 10 seconds during a print and every minute otherwise. A
-    /// printer that stops or starts answering is kept at once, so the graph shows the gap.
-    pub fn note(&self, id: Uuid, status: &PrinterStatus, now: i64) {
+    /// Follows the printer's job, and gives what to keep once an interval: a sample while the
+    /// printer answers and the poll read its heaters, and the expiry of old samples regardless.
+    pub fn note(&self, id: Uuid, status: &PrinterStatus, now: i64) -> Option<Sample> {
         let mut tracks = self.tracks.lock().expect("history");
         let track = tracks.entry(id).or_default();
-        let reachable = status.state != "unavailable";
+        let due = |last: Option<i64>| last.is_none_or(|last| now - last >= EVERY);
+        let mut readings = Vec::new();
         // While the printer does not answer, its job is not known to have ended.
-        if reachable {
+        if status.state != "unavailable" {
             track.job = next_job(track.job.take(), status, now);
+            readings = status.readings.as_ref().map(series).unwrap_or_default();
         }
-        while track
-            .samples
-            .front()
-            .is_some_and(|first| first.at <= now - KEPT)
-        {
-            track.samples.pop_front();
-        }
-        // A poll that did not read the heaters says nothing about them.
-        let Some(readings) = status.readings.as_ref() else {
-            return;
-        };
-        let values = if reachable {
-            series(readings)
+        if readings.is_empty() || !due(track.sampled) {
+            readings.clear();
+            if !due(track.expired) {
+                return None;
+            }
         } else {
-            Vec::new()
-        };
-        let every = if track.job.is_some() {
-            WHILE_PRINTING
-        } else {
-            OTHERWISE
-        };
-        let changed = track
-            .samples
-            .back()
-            .is_none_or(|last| last.readings.is_empty() != values.is_empty());
-        if !changed
-            && track
-                .samples
-                .back()
-                .is_some_and(|last| now - last.at < every)
-        {
-            return;
+            track.sampled = Some(now);
         }
-        track.samples.push_back(Sample {
-            at: now,
-            readings: values,
-        });
+        track.expired = Some(now);
+        Some(Sample { at: now, readings })
     }
 
-    /// One series over a range. With no current job, `Print` shows the last day instead.
-    pub fn series(&self, id: Uuid, key: &str, range: Range, now: i64) -> View {
-        let tracks = self.tracks.lock().expect("history");
-        let track = tracks.get(&id);
-        let job_started = track
-            .and_then(|track| track.job.as_ref())
-            .map(|(_, start)| *start);
-        let from = match (range, job_started) {
-            (Range::Print, Some(start)) => start.clamp(now - KEPT, now),
-            _ => now - KEPT,
+    /// One series over a range, from the samples kept.
+    pub async fn series(
+        &self,
+        pool: &PgPool,
+        id: Uuid,
+        key: &str,
+        range: Range,
+        now: i64,
+    ) -> sqlx::Result<View> {
+        let job_started = match self.job_started(id) {
+            Some(start) => Some(
+                open_job_start(pool, id)
+                    .await?
+                    .map_or(start, |open| open.min(start)),
+            ),
+            None => None,
         };
-        let raw: Vec<Point> = track
-            .map(|track| {
-                track
-                    .samples
-                    .iter()
-                    .filter(|sample| sample.at >= from)
-                    .map(|sample| reading(sample, key))
-                    .collect()
-            })
-            .unwrap_or_default();
-        View {
-            started: self.started,
-            from,
-            to: now,
-            job_started,
-            stats: stats(&raw),
-            points: average(&with_gaps(raw), from, now),
-        }
+        let from = window(range, job_started, now);
+        let raw = samples(pool, id, key, from).await?;
+        Ok(shape(raw, from, now, job_started))
     }
+
+    /// When the printer's current job started, while there is one.
+    fn job_started(&self, id: Uuid) -> Option<i64> {
+        let tracks = self.tracks.lock().expect("history");
+        tracks.get(&id)?.job.as_ref().map(|(_, start)| *start)
+    }
+}
+
+/// Where a range starts: This print from the job's start, at most as far back as samples are kept,
+/// and the last 24 hours with no current job.
+fn window(range: Range, job_started: Option<i64>, now: i64) -> i64 {
+    match (range, job_started) {
+        (Range::Print, Some(start)) => start.clamp(now - KEPT, now),
+        _ => now - range.seconds(),
+    }
+}
+
+/// Deletes a printer's samples, as when it is pointed at what may be another machine: in the same
+/// transaction as that edit, after it. Its old session keeps nothing after, as `keep` waits on the
+/// edit's lock and writes only for the connection the printer still has.
+pub async fn clear(pool: impl sqlx::PgExecutor<'_>, id: Uuid) -> sqlx::Result<()> {
+    sqlx::query("delete from readings where printer_id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .map(|_| ())
+}
+
+/// Keeps a sample's readings and deletes the printer's samples past the retention period. A
+/// printer removed or pointed elsewhere meanwhile keeps nothing from this machine.
+pub async fn keep(pool: &PgPool, printer: &Connection, sample: Option<Sample>) {
+    let Some(sample) = sample else {
+        return;
+    };
+    let id = printer.id;
+    let (series, rest): (Vec<String>, Vec<(f64, Option<f64>)>) = sample
+        .readings
+        .into_iter()
+        .map(|(key, value, target)| (key, (value, target)))
+        .unzip();
+    let (values, targets): (Vec<f64>, Vec<Option<f64>>) = rest.into_iter().unzip();
+    // Locking the printer row orders this against an edit: one committed first is caught by the
+    // edit's `clear`, and one that waits sees the new connection and keeps nothing.
+    let kept = if series.is_empty() {
+        Ok(())
+    } else {
+        sqlx::query(
+            "insert into readings (printer_id, at, series, value, target)
+         select $1, to_timestamp($2::float8), series, value, target
+         from unnest($3::text[], $4::float8[], $5::float8[]) as sample (series, value, target)
+         where exists (select 1 from printers where id = $1 and address = $6
+                       and access_token is not distinct from $7 and serial is not distinct from $8
+                       for share)
+         on conflict do nothing",
+        )
+        .bind(id)
+        .bind(sample.at as f64)
+        .bind(&series)
+        .bind(&values)
+        .bind(&targets)
+        .bind(&printer.address)
+        .bind(&printer.token)
+        .bind(&printer.serial)
+        .execute(pool)
+        .await
+        .map(|_| ())
+    };
+    let pruned =
+        sqlx::query("delete from readings where printer_id = $1 and at < to_timestamp($2::float8)")
+            .bind(id)
+            .bind((sample.at - KEPT) as f64)
+            .execute(pool)
+            .await
+            .map(|_| ());
+    if let Err(error) = kept.and(pruned) {
+        tracing::warn!(printer = %id, %error, "readings were not kept");
+    }
+}
+
+/// When the printer's open job was first seen, which outlasts a restart of the service.
+async fn open_job_start(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar(
+        "select extract(epoch from started_at)::int8 from jobs
+         where printer_id = $1 and ended_at is null",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+}
+
+async fn samples(pool: &PgPool, id: Uuid, key: &str, from: i64) -> sqlx::Result<Vec<Point>> {
+    let rows: Vec<(i64, f64, Option<f64>)> = sqlx::query_as(
+        "select extract(epoch from at)::int8, value, target from readings
+         where printer_id = $1 and series = $2 and at >= to_timestamp($3::float8)
+         order by at",
+    )
+    .bind(id)
+    .bind(key)
+    .bind(from as f64)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(at, value, target)| Point {
+            at,
+            value: Some(value),
+            target,
+        })
+        .collect())
 }
 
 /// The current job and when it started: the same job carries on, a new one starts at its printed
@@ -194,7 +288,7 @@ fn next_job(
 }
 
 /// Each series a poll read, as kept in a sample.
-fn series(readings: &Readings) -> Vec<(String, f64, Option<f64>)> {
+fn series(readings: &Readings) -> Vec<Reading> {
     let mut values = Vec::new();
     if readings.toolheads.is_empty() {
         values.extend(
@@ -218,87 +312,8 @@ fn series(readings: &Readings) -> Vec<(String, f64, Option<f64>)> {
     values
 }
 
-fn reading(sample: &Sample, key: &str) -> Point {
-    let found = sample.readings.iter().find(|(name, _, _)| name == key);
-    Point {
-        at: sample.at,
-        value: found.map(|(_, value, _)| *value),
-        target: found.and_then(|(_, _, target)| *target),
-    }
-}
-
-fn stats(points: &[Point]) -> Option<Stats> {
-    let values: Vec<f64> = points.iter().filter_map(|point| point.value).collect();
-    let now = *values.last()?;
-    let count = values.len() as f64;
-    Some(Stats {
-        now,
-        avg: values.iter().sum::<f64>() / count,
-        min: values.iter().copied().fold(f64::INFINITY, f64::min),
-        max: values.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-    })
-}
-
-/// Averages the points into about `MOST_POINTS` equal stretches of time. A gap is never
-/// averaged away: it ends the stretch before it and stays a gap.
-fn average(points: &[Point], from: i64, to: i64) -> Vec<Point> {
-    if points.len() <= MOST_POINTS {
-        return points.to_vec();
-    }
-    let width = ((to - from) as f64 / MOST_POINTS as f64).max(1.0);
-    let mut out: Vec<Point> = Vec::new();
-    let mut bucket: Vec<&Point> = Vec::new();
-    let mut index = None;
-    for point in points {
-        let this = (((point.at - from) as f64 / width) as i64).min(MOST_POINTS as i64 - 1);
-        if point.value.is_none() || index.is_some_and(|index| index != this) {
-            if !bucket.is_empty() {
-                out.push(merge(&bucket));
-            }
-            bucket.clear();
-        }
-        if point.value.is_none() {
-            out.push(point.clone());
-            index = None;
-        } else {
-            index = Some(this);
-            bucket.push(point);
-        }
-    }
-    if !bucket.is_empty() {
-        out.push(merge(&bucket));
-    }
-    out
-}
-
-/// One stretch's average; every point in it has a value.
-fn merge(bucket: &[&Point]) -> Point {
-    let values: Vec<f64> = bucket.iter().filter_map(|point| point.value).collect();
-    Point {
-        at: bucket.last().map_or(0, |point| point.at),
-        value: Some(values.iter().sum::<f64>() / values.len().max(1) as f64),
-        target: bucket.iter().rev().find_map(|point| point.target),
-    }
-}
-
-/// Puts a gap between readings so far apart that the printer was not being read between them.
-fn with_gaps(points: Vec<Point>) -> Vec<Point> {
-    let mut out: Vec<Point> = Vec::with_capacity(points.len());
-    for point in points {
-        if let Some(last) = out.last()
-            && last.value.is_some()
-            && point.at - last.at > GAP
-        {
-            out.push(Point {
-                at: last.at + 1,
-                value: None,
-                target: None,
-            });
-        }
-        out.push(point);
-    }
-    out
-}
+#[path = "history_shape.rs"]
+mod shape;
 
 #[cfg(test)]
 #[path = "history_tests.rs"]

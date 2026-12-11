@@ -56,11 +56,10 @@ export const x1cModel: PrinterModel = {
   drawing: "enclosed",
 };
 
-/** The bed over a print's first five minutes: heating to 60°, with the service started before it. */
+/** The bed over a print's first five minutes: heating to 60°. */
 export function history(overrides: Partial<History> = {}): History {
   const from = 1_700_000_000;
   return {
-    started: from - 3600,
     from,
     to: from + 300,
     job_started: from,

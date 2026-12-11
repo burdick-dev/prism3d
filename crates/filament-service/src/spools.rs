@@ -1,4 +1,5 @@
-//! Adding spools (#10). The filament service is the only writer of the spool tables.
+//! Adding spools (#10), and the routes that read them (#123 step 5.2). The filament service is
+//! the only writer of the spool tables.
 
 use axum::Json;
 use axum::Router;
@@ -8,7 +9,6 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
-use axum::routing::post;
 use filament::spool::Checked;
 use filament::spool::NewSpools;
 use serde::Serialize;
@@ -19,11 +19,14 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::my_spools;
+use crate::one_spool;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/filament/spools", post(add))
+        .route("/api/filament/spools", get(my_spools::list).post(add))
         .route("/api/filament/spools/next-number", get(next_number))
+        .route("/api/filament/spools/{number}", get(one_spool::one))
 }
 
 #[derive(Debug, Serialize)]

@@ -99,20 +99,45 @@ export function SpoolPage({ number }: { number: number }) {
           <LabelCard of={{ spool: spool.number }} revision={spool.history.length} />
         </div>
       </div>
-      {open === "edit" ? (
+      <OpenDialog open={open} spool={spool} onChanged={replace} onMoved={moves.moved} onClose={() => setOpen(null)} />
+    </>
+  );
+}
+
+/** The dialog the page has open, if any. */
+function OpenDialog({
+  open,
+  spool,
+  onChanged,
+  onMoved,
+  onClose,
+}: {
+  open: Open;
+  spool: Spool;
+  onChanged: (spool: Spool) => void;
+  onMoved: ReturnType<typeof useMoves>["moved"];
+  onClose: () => void;
+}) {
+  switch (open) {
+    case "edit":
+      return (
         <EditSpool
           spool={spool}
           subtitle={meta(spool, false)}
-          onChanged={replace}
+          onChanged={onChanged}
           onDeleted={() => navigate(MY_SPOOLS)}
-          onClose={() => setOpen(null)}
+          onClose={onClose}
         />
-      ) : null}
-      {open === "holder" ? <PutOn spool={spool} onChanged={replace} onClose={() => setOpen(null)} /> : null}
-      {open === "move" ? <Move spool={spool} onMoved={moves.moved} onClose={() => setOpen(null)} /> : null}
-      {open === "tag" ? <AddTag spool={spool} onChanged={replace} onClose={() => setOpen(null)} /> : null}
-    </>
-  );
+      );
+    case "holder":
+      return <PutOn spool={spool} onChanged={onChanged} onClose={onClose} />;
+    case "move":
+      return <Move spool={spool} onMoved={onMoved} onClose={onClose} />;
+    case "tag":
+      return <AddTag spool={spool} onChanged={onChanged} onClose={onClose} />;
+    default:
+      return null;
+  }
 }
 
 /**

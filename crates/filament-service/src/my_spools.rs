@@ -32,6 +32,7 @@ pub struct Row {
     pub place_id: Option<Uuid>,
     pub place_name: Option<String>,
     pub place_kind: Option<String>,
+    pub place_path: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -39,6 +40,8 @@ pub struct Place {
     pub id: Uuid,
     pub name: String,
     pub kind: String,
+    /// The name with the place it sits inside: "Shelf A › Dry box 1".
+    pub path: String,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -184,11 +187,17 @@ fn spool(row: &Row, catalogue: &Catalogue) -> Spool {
         .as_deref()
         .and_then(|id| catalogue.colour(id))
         .map(|(_, colour)| ColourName::from(colour));
-    let place = match (row.place_id, &row.place_name, &row.place_kind) {
-        (Some(id), Some(name), Some(kind)) => Some(Place {
+    let place = match (
+        row.place_id,
+        &row.place_name,
+        &row.place_kind,
+        &row.place_path,
+    ) {
+        (Some(id), Some(name), Some(kind), Some(path)) => Some(Place {
             id,
             name: name.clone(),
             kind: kind.clone(),
+            path: path.clone(),
         }),
         _ => None,
     };
@@ -209,8 +218,10 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
         "select s.id, s.number, s.catalog_id::text as colour_id, \
          s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \
-         p.id as place_id, p.name as place_name, p.kind as place_kind \
+         p.id as place_id, p.name as place_name, p.kind as place_kind, \
+         coalesce(pp.name || ' › ', '') || p.name as place_path \
          from spools s left join places p on p.id = s.place_id \
+         left join places pp on pp.id = p.parent_id \
          where s.archived_at is null order by s.number",
     )
     .fetch_all(pool)

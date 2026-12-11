@@ -9,6 +9,11 @@
   font: var(--type-page-title);
 }
 
+/* A heading takes focus only when the app moves to its page; it is not a control. */
+.filament h1:focus {
+  outline: none;
+}
+
 .filament-header p {
   font: var(--type-body);
   color: var(--muted);

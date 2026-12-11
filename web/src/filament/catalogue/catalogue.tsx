@@ -1,7 +1,7 @@
 import { Banner, Button } from "../../ui";
 import { type Card, type Filters, filtersFrom, searchOf } from "../data/catalogue";
 import { counted, thousands } from "../data/format";
-import { navigate } from "../data/location";
+import { navigate, useArrivalFocus } from "../data/location";
 import { useOverview, useResults } from "../data/use-catalogue";
 import { useNarrow } from "../data/use-narrow";
 import { Attribution, Sections } from "../frame";
@@ -16,6 +16,7 @@ export function Catalogue({ search }: { search: string }) {
   const filters = filtersFrom(search);
   const key = searchOf(filters);
   const narrow = useNarrow();
+  const heading = useArrivalFocus<HTMLHeadingElement>();
   const overview = useOverview();
   const results = useResults(key);
   const change = (next: Partial<Filters>, replace = false) =>
@@ -30,7 +31,9 @@ export function Catalogue({ search }: { search: string }) {
   return (
     <>
       <header className="filament-header">
-        <h1>Filament</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Filament
+        </h1>
         {detail ? <p>{detail}</p> : null}
       </header>
       <Sections current="Catalogue" />
@@ -45,7 +48,7 @@ export function Catalogue({ search }: { search: string }) {
       {count && !narrow ? <FilterRows overview={count} filters={filters} change={change} /> : null}
       {count && narrow ? <FilterLists overview={count} filters={filters} change={change} /> : null}
       <div className="result-bar">
-        <p aria-live="polite">{found ? counted(found.total, "filament", "filaments") : "Looking…"}</p>
+        <p aria-live="polite">{resultCount(found, results.error)}</p>
         <Chip on={filters.owned} onClick={() => change({ owned: !filters.owned })}>
           Only what I own
         </Chip>
@@ -55,6 +58,12 @@ export function Catalogue({ search }: { search: string }) {
       <Attribution text={found?.attribution ?? count?.attribution ?? null} />
     </>
   );
+}
+
+/** How many filaments match; nothing once the search has failed, since the banner says why. */
+function resultCount(found: { total: number } | null, error: string | null): string {
+  if (found) return counted(found.total, "filament", "filaments");
+  return error ? "" : "Looking…";
 }
 
 type ResultsProps = { found: { total: number; cards: Card[] }; busy: boolean; more: () => Promise<void> };

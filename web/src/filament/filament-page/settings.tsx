@@ -1,21 +1,27 @@
-import type { Filament, SizeSummary, StoreLink } from "../data/catalogue";
+import type { Drying, Filament, SizeSummary, StoreLink } from "../data/catalogue";
 import { span, weight } from "../data/format";
 
 /** Nozzle, bed and drying temperatures, and density, as the maker gives them. */
 export function PrintSettings({ filament }: { filament: Filament }) {
-  const dry = filament.drying;
-  const dryFor = dry?.hours != null ? `°C for ${dry.hours} h` : "°C";
+  const [dryValue, dryUnit] = drySetting(filament.drying);
   return (
     <section className="filament-panel" aria-labelledby="settings-title">
       <h2 id="settings-title">Print settings</h2>
       <dl className="setting-tiles">
         <Setting label="Nozzle" value={span(filament.nozzle)} unit="°C" />
         <Setting label="Bed" value={span(filament.bed)} unit="°C" />
-        <Setting label="Dry" value={dry?.temperature != null ? String(dry.temperature) : "—"} unit={dryFor} />
+        <Setting label="Dry" value={dryValue} unit={dryUnit} />
         <Setting label="Density" value={filament.density !== null ? String(filament.density) : "—"} unit="g/cm³" />
       </dl>
     </section>
   );
+}
+
+/** Drying as a value and its unit: "55" "°C for 6 h", "55" "°C", or only the hours, "8" "h". */
+export function drySetting(dry: Drying): [string, string] {
+  const hours = dry?.hours ?? null;
+  if (dry?.temperature == null) return hours === null ? ["—", ""] : [String(hours), "h"];
+  return [String(dry.temperature), hours === null ? "°C" : `°C for ${hours} h`];
 }
 
 function Setting({ label, value, unit }: { label: string; value: string; unit: string }) {

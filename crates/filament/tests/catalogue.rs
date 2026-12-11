@@ -2,15 +2,21 @@
 
 use filament::catalogue::Catalogue;
 use filament::catalogue::Family;
+use filament::catalogue::Owned;
 use filament::catalogue::Query;
 use filament::catalogue::StoreLink;
+
+/// Colour ids in the fixture.
+const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
+const BASIC_JADE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
+const PETG_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
 
 fn catalogue() -> Catalogue {
     Catalogue::from_json(include_bytes!("fixtures/ofd.json")).expect("snapshot")
 }
 
 fn ids(catalogue: &Catalogue, query: &Query) -> Vec<String> {
-    let page = catalogue.search(query);
+    let page = catalogue.search(query, &Owned::new());
     page.filaments
         .iter()
         .map(|card| card.id.to_string())
@@ -56,7 +62,7 @@ fn the_overview_counts_what_can_be_shown_and_carries_the_credit() {
 #[test]
 fn every_filament_is_listed_by_brand_then_name() {
     let catalogue = catalogue();
-    let page = catalogue.search(&Query::default());
+    let page = catalogue.search(&Query::default(), &Owned::new());
     assert_eq!(page.total, 3);
     assert_eq!(
         ids(&catalogue, &Query::default()),
@@ -168,21 +174,75 @@ fn filters_narrow_by_material_brand_colour_and_trait() {
 #[test]
 fn a_page_skips_and_limits_but_reports_every_match() {
     let catalogue = catalogue();
-    let page = catalogue.search(&Query {
-        offset: Some(1),
-        limit: Some(1),
-        ..Query::default()
-    });
+    let page = catalogue.search(
+        &Query {
+            offset: Some(1),
+            limit: Some(1),
+            ..Query::default()
+        },
+        &Owned::new(),
+    );
     assert_eq!(page.total, 3);
     assert_eq!(page.offset, 1);
     let ids: Vec<&str> = page.filaments.iter().map(|card| card.id).collect();
     assert_eq!(ids, ["bambu-pla-silk"]);
-    let past_the_end = catalogue.search(&Query {
-        offset: Some(10),
-        ..Query::default()
-    });
+    let past_the_end = catalogue.search(
+        &Query {
+            offset: Some(10),
+            ..Query::default()
+        },
+        &Owned::new(),
+    );
     assert_eq!(past_the_end.total, 3);
     assert!(past_the_end.filaments.is_empty());
+}
+
+#[test]
+fn a_card_counts_the_spools_you_own_and_only_what_i_own_keeps_those() {
+    let catalogue = catalogue();
+    let owned = Owned::from([
+        (BASIC_RED.to_string(), 2),
+        (BASIC_JADE.to_string(), 1),
+        (PETG_ORANGE.to_string(), 0),
+    ]);
+    let page = catalogue.search(&Query::default(), &owned);
+    let counts: Vec<(&str, usize)> = page
+        .filaments
+        .iter()
+        .map(|card| (card.id, card.owned))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("bambu-pla-basic", 3),
+            ("bambu-pla-silk", 0),
+            ("prusa-petg", 0)
+        ]
+    );
+    let mine = catalogue.search(
+        &Query {
+            owned: true,
+            ..Query::default()
+        },
+        &owned,
+    );
+    assert_eq!(mine.total, 1);
+    assert_eq!(mine.filaments[0].id, "bambu-pla-basic");
+}
+
+#[test]
+fn a_colour_is_found_with_its_filament() {
+    let catalogue = catalogue();
+    let (filament, colour) = catalogue.colour(BASIC_JADE).expect("colour");
+    assert_eq!(
+        (filament.id.as_str(), colour.name.as_str()),
+        ("bambu-pla-basic", "Jade White")
+    );
+    assert!(
+        catalogue
+            .colour("0f6c2f6e-0001-4000-8000-0000000000ff")
+            .is_none()
+    );
 }
 
 #[test]

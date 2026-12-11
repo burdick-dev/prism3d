@@ -7,7 +7,7 @@ publish.workspace = true
 description = "Helpers the workspace's integration tests share. No program depends on it."
 
 [dependencies]
-sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "migrate"] }
 testcontainers = "0.27.0"
 tokio = { version = "1.54.1", features = ["time"] }
 

@@ -58,20 +58,20 @@
     }
   ],
   "variants": [
-    { "id": "basic-red", "name": "Red", "color_hex": "#C12E1F", "color_hexes": null, "discontinued": false, "filament_id": "bambu-pla-basic", "traits": null, "transmission_distance": 1.6 },
-    { "id": "basic-jade", "name": "Jade White", "color_hex": "#FFFFFF", "discontinued": false, "filament_id": "bambu-pla-basic" },
-    { "id": "silk-gold", "name": "Gold", "color_hex": "#E4BD68", "discontinued": false, "filament_id": "bambu-pla-silk", "traits": { "silk": true, "matte": false } },
-    { "id": "silk-dual", "name": "Blue Purple", "color_hex": "#2850E0", "color_hexes": ["#2850E0", "#8E3FC8"], "discontinued": true, "filament_id": "bambu-pla-silk", "traits": { "silk": true, "coextruded": true } },
-    { "id": "petg-orange", "name": "Prusa Orange", "color_hex": "#FF6A13", "discontinued": false, "filament_id": "prusa-petg" }
+    { "id": "0f6c2f6e-0001-4000-8000-000000000001", "name": "Red", "color_hex": "#C12E1F", "color_hexes": null, "discontinued": false, "filament_id": "bambu-pla-basic", "traits": null, "transmission_distance": 1.6 },
+    { "id": "0f6c2f6e-0001-4000-8000-000000000002", "name": "Jade White", "color_hex": "#FFFFFF", "discontinued": false, "filament_id": "bambu-pla-basic" },
+    { "id": "0f6c2f6e-0001-4000-8000-000000000003", "name": "Gold", "color_hex": "#E4BD68", "discontinued": false, "filament_id": "bambu-pla-silk", "traits": { "silk": true, "matte": false } },
+    { "id": "0f6c2f6e-0001-4000-8000-000000000004", "name": "Blue Purple", "color_hex": "#2850E0", "color_hexes": ["#2850E0", "#8E3FC8"], "discontinued": true, "filament_id": "bambu-pla-silk", "traits": { "silk": true, "coextruded": true } },
+    { "id": "0f6c2f6e-0001-4000-8000-000000000005", "name": "Prusa Orange", "color_hex": "#FF6A13", "discontinued": false, "filament_id": "prusa-petg" }
   ],
   "sizes": [
-    { "id": "red-1kg", "variant_id": "basic-red", "filament_weight": 1000, "diameter": 1.75, "spool_refill": false, "empty_spool_weight": 250, "gtin": "6975337030128", "discontinued": false },
-    { "id": "red-refill", "variant_id": "basic-red", "filament_weight": 1000, "diameter": 1.75, "spool_refill": true, "discontinued": false },
-    { "id": "jade-1kg", "variant_id": "basic-jade", "filament_weight": 1000, "diameter": 1.75, "ean": "6975337030135", "discontinued": false },
-    { "id": "jade-refill", "variant_id": "basic-jade", "filament_weight": 1000, "diameter": 1.75, "container_material": "refill", "discontinued": false },
-    { "id": "jade-285", "variant_id": "basic-jade", "filament_weight": 1000, "diameter": 2.85, "discontinued": false },
-    { "id": "gold-1kg", "variant_id": "silk-gold", "filament_weight": 1000, "diameter": 1.75, "discontinued": false },
-    { "id": "orange-1kg", "variant_id": "petg-orange", "filament_weight": 1000, "diameter": 1.75, "empty_spool_weight": 193, "discontinued": false }
+    { "id": "red-1kg", "variant_id": "0f6c2f6e-0001-4000-8000-000000000001", "filament_weight": 1000, "diameter": 1.75, "spool_refill": false, "empty_spool_weight": 250, "gtin": "6975337030128", "discontinued": false },
+    { "id": "red-refill", "variant_id": "0f6c2f6e-0001-4000-8000-000000000001", "filament_weight": 1000, "diameter": 1.75, "spool_refill": true, "discontinued": false },
+    { "id": "jade-1kg", "variant_id": "0f6c2f6e-0001-4000-8000-000000000002", "filament_weight": 1000, "diameter": 1.75, "ean": "6975337030135", "discontinued": false },
+    { "id": "jade-refill", "variant_id": "0f6c2f6e-0001-4000-8000-000000000002", "filament_weight": 1000, "diameter": 1.75, "container_material": "refill", "discontinued": false },
+    { "id": "jade-285", "variant_id": "0f6c2f6e-0001-4000-8000-000000000002", "filament_weight": 1000, "diameter": 2.85, "discontinued": false },
+    { "id": "gold-1kg", "variant_id": "0f6c2f6e-0001-4000-8000-000000000003", "filament_weight": 1000, "diameter": 1.75, "discontinued": false },
+    { "id": "orange-1kg", "variant_id": "0f6c2f6e-0001-4000-8000-000000000005", "filament_weight": 1000, "diameter": 1.75, "empty_spool_weight": 193, "discontinued": false }
   ],
   "stores": [
     { "id": "store-bambu", "name": "Bambu Lab Store", "storefront_url": "https://example.test/bambu" },

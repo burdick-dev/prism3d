@@ -43,6 +43,17 @@ pub async fn postgres() -> Postgres {
     }
 }
 
+/// A Postgres that `prism3d` has migrated, as the filament service finds the shared database:
+/// `prism3d`'s first migration created the tables the filament service's migrations change.
+pub async fn migrated_by_prism3d() -> Postgres {
+    let postgres = postgres().await;
+    sqlx::migrate!("../prism3d/migrations")
+        .run(&postgres.pool)
+        .await
+        .expect("prism3d migrations");
+    postgres
+}
+
 /// A password made for one container, so no credential is written in source.
 fn one_time_password() -> String {
     let state = RandomState::new();

@@ -1,11 +1,14 @@
 //! The filament service (ADR 0010, ADR 0015). It owns places, spools, tags and drying entries,
-//! and answers the filament catalogue from the Open Filament Database snapshot.
+//! and answers the filament catalogue from the Open Filament Database snapshot. It is the only
+//! writer of the spool tables.
 //!
 //! It is reached only through the proxy, which asks `prism3d` whether the caller is let in before
 //! it forwards anything under `/filament` or `/api/filament/`. This service has no sign-in, session
 //! key or identity provider, and does not read the identity tables.
 
 mod catalogue;
+mod failure;
+mod spools;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -16,6 +19,15 @@ use axum::routing::get;
 use filament::catalogue::Catalogue;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
+
+pub use failure::Failure;
+
+/// What every request handler shares.
+#[derive(Clone)]
+pub struct AppState {
+    pub pool: PgPool,
+    pub catalogue: Arc<Catalogue>,
+}
 
 /// This service's migration history. `prism3d` records its own in `_sqlx_migrations`.
 pub const MIGRATION_HISTORY: &str = "_filament_migrations";
@@ -63,6 +75,21 @@ pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     migrator.run(pool).await
 }
 
+/// `prism3d`'s first migration created the tables this service's migrations change (ADR 0015), so
+/// the service waits for `prism3d` by refusing to start, and is restarted, until they exist.
+async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
+    let spools: Option<String> = sqlx::query_scalar("select to_regclass('spools')::text")
+        .fetch_one(pool)
+        .await
+        .map_err(|error| format!("database check failed: {error}"))?;
+    match spools {
+        Some(_) => Ok(()),
+        None => {
+            Err("the spool tables do not exist yet: prism3d creates them, so start it first".into())
+        }
+    }
+}
+
 /// Reads the catalogue, connects, migrates and binds, in that order, so a failure in any of them
 /// stops startup before the service answers anything.
 pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String> {
@@ -70,6 +97,7 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
     let pool = PgPool::connect(&settings.database_url)
         .await
         .map_err(|error| format!("database connection failed: {error}"))?;
+    workshop_tables_exist(&pool).await?;
     migrate(&pool)
         .await
         .map_err(|error| format!("database migration failed: {error}"))?;
@@ -94,10 +122,15 @@ pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> 
 }
 
 pub fn router(pool: PgPool, catalogue: Catalogue) -> Router {
+    let state = AppState {
+        pool,
+        catalogue: Arc::new(catalogue),
+    };
     Router::new()
         .route("/api/filament/health", get(health))
-        .with_state(pool)
-        .merge(catalogue::routes().with_state(Arc::new(catalogue)))
+        .merge(catalogue::routes())
+        .merge(spools::routes())
+        .with_state(state)
 }
 
 async fn health() -> &'static str {

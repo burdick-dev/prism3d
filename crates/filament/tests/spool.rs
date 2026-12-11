@@ -1,0 +1,112 @@
+//! The rules Add a spool must meet before anything is stored.
+
+use filament::spool::BoughtAs;
+use filament::spool::NewSpools;
+use filament::spool::Price;
+use filament::spool::Refusal;
+use rust_decimal::Decimal;
+use serde_json::json;
+
+fn form(fields: serde_json::Value) -> NewSpools {
+    let mut base = json!({
+        "colour_id": "0f6c2f6e-0001-4000-8000-000000000001",
+        "starting_weight_grams": 1000,
+        "bought_as": "spool",
+    });
+    for (key, value) in fields.as_object().expect("fields") {
+        base[key] = value.clone();
+    }
+    serde_json::from_value(base).expect("form")
+}
+
+#[test]
+fn a_spool_as_the_form_sends_it_is_kept_with_blank_text_left_out() {
+    let checked = form(json!({
+        "empty_spool_weight_grams": 145,
+        "price": 24.99,
+        "currency": "usd",
+        "seller": "  Polymaker ",
+        "bought_on": "2026-12-11",
+        "lot": "   ",
+        "nfc_tag": "04:A2:5B:7C:91:3E:80",
+    }))
+    .check()
+    .expect("checked");
+    assert_eq!(checked.count, 1);
+    assert_eq!(checked.bought_as, BoughtAs::Spool);
+    assert_eq!(checked.starting_weight_grams, Decimal::from(1000));
+    assert_eq!(checked.own_spool_weight_grams, Some(Decimal::from(145)));
+    assert_eq!(
+        checked.price,
+        Some(Price {
+            amount: Decimal::new(2499, 2),
+            currency: "USD".to_string(),
+        })
+    );
+    assert_eq!(checked.seller.as_deref(), Some("Polymaker"));
+    assert_eq!(
+        checked.bought_on.map(|day| day.to_string()).as_deref(),
+        Some("2026-12-11")
+    );
+    assert_eq!(checked.lot, None);
+    assert_eq!(checked.nfc_tag.as_deref(), Some("04:A2:5B:7C:91:3E:80"));
+}
+
+#[test]
+fn a_refill_is_added_without_a_spool_of_its_own() {
+    let refill = form(json!({ "bought_as": "refill", "count": 3 }))
+        .check()
+        .expect("checked");
+    assert_eq!(refill.bought_as, BoughtAs::Refill);
+    assert_eq!(refill.own_spool_weight_grams, None);
+    assert_eq!(refill.count, 3);
+    assert_eq!(
+        form(json!({ "bought_as": "refill", "empty_spool_weight_grams": 250 })).check(),
+        Err(Refusal::RefillHasNoSpool)
+    );
+}
+
+#[test]
+fn a_form_that_breaks_a_rule_is_refused_with_the_reason() {
+    let cases = [
+        (json!({ "count": 0 }), Refusal::Count),
+        (json!({ "count": 51 }), Refusal::Count),
+        (
+            json!({ "starting_weight_grams": 0 }),
+            Refusal::StartingWeight,
+        ),
+        (
+            json!({ "empty_spool_weight_grams": -1 }),
+            Refusal::EmptySpoolWeight,
+        ),
+        (json!({ "price": -1, "currency": "USD" }), Refusal::Price),
+        (
+            json!({ "price": 10, "currency": "dollars" }),
+            Refusal::Currency,
+        ),
+        (json!({ "price": 10 }), Refusal::PriceWithoutCurrency),
+        (json!({ "currency": "USD" }), Refusal::PriceWithoutCurrency),
+        (
+            json!({ "count": 2, "nfc_tag": "04:A2" }),
+            Refusal::TagForManySpools,
+        ),
+    ];
+    for (fields, refusal) in cases {
+        let checked = form(fields.clone()).check();
+        assert_eq!(checked, Err(refusal.clone()), "{fields}");
+        assert!(!refusal.message().is_empty());
+    }
+    // A blank tag is no tag, so many spools can be added with it.
+    assert!(form(json!({ "count": 2, "nfc_tag": " " })).check().is_ok());
+}
+
+#[test]
+fn a_form_with_an_unknown_kind_of_purchase_is_not_read() {
+    let unknown = serde_json::from_value::<NewSpools>(json!({
+        "colour_id": "0f6c2f6e-0001-4000-8000-000000000001",
+        "starting_weight_grams": 1000,
+        "bought_as": "box",
+    }));
+    assert!(unknown.is_err());
+    assert_eq!(BoughtAs::Cardboard.as_str(), "cardboard");
+}

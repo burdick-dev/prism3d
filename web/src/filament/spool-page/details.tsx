@@ -6,13 +6,11 @@ export function WhereItIs({ spool }: { spool: Spool }) {
   return (
     <section className="spool-panel" aria-labelledby="where-title">
       <h2 id="where-title">Where it is</h2>
-      <p className="spool-where">{spool.archived_at ? "Used up" : (spool.place?.name ?? "No place yet")}</p>
-      {spool.archived_at ? (
-        <p className="spool-note">
-          {day(spool.archived_at)}
-          {spool.archive_reason ? ` · ${spool.archive_reason}` : null}
-        </p>
-      ) : null}
+      <p className="spool-where">
+        {spool.archived_at
+          ? `Nowhere: ${spool.archive_reason ? "archived" : "used up"}`
+          : (spool.place?.name ?? "No place yet")}
+      </p>
     </section>
   );
 }
@@ -22,7 +20,7 @@ const boughtAs = { spool: "Spool", cardboard: "Cardboard spool", refill: "Refill
 type Row = [label: string, value: string | null];
 
 /** What was paid and where, what that is worth now, and the lot. */
-export function Details({ spool }: { spool: Spool }) {
+export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void }) {
   const purchase: Row[] = [
     ["Bought", spool.bought_on ? day(spool.bought_on) : null],
     ["Bought as", boughtAs[spool.bought_as]],
@@ -32,7 +30,12 @@ export function Details({ spool }: { spool: Spool }) {
   const lot: Row[] = [["Lot", spool.lot]];
   return (
     <section className="spool-panel" aria-labelledby="details-title">
-      <h2 id="details-title">Details</h2>
+      <header>
+        <h2 id="details-title">Details</h2>
+        <button type="button" className="text-link" onClick={onEdit}>
+          Edit
+        </button>
+      </header>
       <Rows rows={purchase} />
       {spool.lot ? <Rows rows={lot} /> : null}
       {spool.notes ? (

@@ -70,7 +70,7 @@ describe("my spools", () => {
   test("with no spools it points to the catalogue", async () => {
     open("/filament/spools", {
       attribution: null,
-      counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0 },
+      counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0 },
       groups: [],
     });
 
@@ -88,5 +88,61 @@ describe("my spools", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Your spools could not be read. Reload the page to try again.",
     );
+  });
+});
+
+describe("used up spools", () => {
+  test("Used up lists archived spools newest first, kept in the address", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/filament/spools");
+    fakeApi({
+      [SHELF]: { body: shelf },
+      "GET /api/filament/spools/used-up": {
+        body: {
+          spools: [
+            {
+              id: "s9",
+              number: 9,
+              colour: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: null },
+              filament: { id: "p", brand: "Panchroma", name: "Basic PLA", material: "PLA", diameters: [1.75] },
+              remaining_grams: 640,
+              starting_grams: 1000,
+              price: 24.99,
+              currency: "USD",
+              archived_at: "2026-11-19T10:00:00Z",
+              reason: "given_away",
+            },
+            {
+              id: "s2",
+              number: 2,
+              colour: null,
+              filament: null,
+              remaining_grams: 0,
+              starting_grams: 1000,
+              price: null,
+              currency: null,
+              archived_at: "2026-11-02T10:00:00Z",
+              reason: null,
+            },
+          ],
+        },
+      },
+    });
+    render(<FilamentApp />);
+
+    await user.click(await screen.findByRole("button", { name: "Used up · 1" }));
+
+    const usedUp = await screen.findByRole("region", { name: "Used up" });
+    expect(window.location.search).toBe("?used=true");
+    expect(
+      within(usedUp)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "#9 Aqua BluePanchroma Basic PLA · given away 19 Nov · $24.99",
+      "#2 Unknown colourNot in the catalogue · used up 2 Nov",
+    ]);
+    expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();
+    expect(within(usedUp).getByRole("link", { name: "#9 Aqua Blue" }).getAttribute("href")).toBe("/filament/spools/9");
   });
 });

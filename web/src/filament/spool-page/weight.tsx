@@ -1,11 +1,26 @@
 import { fullness, grams, metres, thousands } from "../data/format";
 import type { Spool } from "../data/spools";
 import { Meter } from "../meter";
+import { HolderRow, WeighRow } from "./weigh";
 
 type Tile = { label: string; value: string; sub?: string };
 
-/** How much is left, and what that weight is made of. */
-export function Weight({ spool, narrow }: { spool: Spool; narrow: boolean }) {
+/**
+ * How much is left, what that weight is made of, and updating it (#123 step 5.3). A used up
+ * spool's card only reads.
+ */
+export function Weight({
+  spool,
+  narrow,
+  onChanged,
+  onMove,
+}: {
+  spool: Spool;
+  narrow: boolean;
+  onChanged: (spool: Spool) => void;
+  onMove: () => void;
+}) {
+  const archived = spool.archived_at !== null;
   const left = spool.remaining_grams;
   const percent = Math.round(fullness(left, spool.starting_grams) * 100);
   const tiles = weightTiles(spool, narrow);
@@ -16,7 +31,8 @@ export function Weight({ spool, narrow }: { spool: Spool; narrow: boolean }) {
         {narrow ? null : <p>Running low below 25%</p>}
       </header>
       <p className="spool-reading">
-        <strong>{grams(left)}</strong> left of {grams(spool.starting_grams)} · {percent}%
+        <strong>{grams(left)}</strong> left of {grams(spool.starting_grams)}
+        {archived ? null : ` · ${percent}%`}
       </p>
       <Meter remaining={left} starting={spool.starting_grams} low={spool.running_low} />
       <dl className="spool-tiles">
@@ -28,18 +44,19 @@ export function Weight({ spool, narrow }: { spool: Spool; narrow: boolean }) {
           </div>
         ))}
       </dl>
+      {narrow ? null : <HolderRow spool={spool} onMove={archived ? undefined : onMove} />}
+      {archived ? null : <WeighRow spool={spool} narrow={narrow} onChanged={onChanged} />}
     </section>
   );
 }
 
-const holders = { spool: "its own spool", cardboard: "cardboard spool", refill: "a refill has none" };
-
 function weightTiles(spool: Spool, narrow: boolean): Tile[] {
   const used = Math.max(0, spool.starting_grams - spool.remaining_grams);
+  const holder = spool.holder;
   const empty: Tile = {
     label: "Empty spool",
-    value: spool.own_spool_grams === null ? "—" : grams(spool.own_spool_grams),
-    sub: holders[spool.bought_as],
+    value: holder ? grams(holder.empty_grams) : "—",
+    sub: holder ? (holder.kind === "own" ? "its own spool" : holder.name) : "no holder yet",
   };
   const tiles: Tile[] = [empty, { label: "Used", value: grams(used) }, lengthTile(spool, narrow)];
   return narrow ? tiles : [{ label: "Net when new", value: grams(spool.starting_grams) }, ...tiles];

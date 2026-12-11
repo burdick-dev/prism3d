@@ -16,6 +16,12 @@ export function rgbOf(hex: string | null): string | null {
 /** A number as the page shows it, with a true minus sign: -20.6 → "−20.6". */
 const signed = (value: number) => String(value).replace("-", "−");
 
+/** Catalog traits as words: ["industrially_compostable", "matte"] → "Industrially compostable, matte". */
+export function traitsOf(traits: string[]): string {
+  const words = traits.map((trait) => trait.replaceAll("_", " ")).join(", ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** One of the color's values, and where it came from. */
 export type Value = { label: string; value: string; source: string };
 
@@ -43,7 +49,7 @@ export function colorValues(color: Color): Value[] {
     known("RAL", color.ral, "ral"),
     known("Pantone", color.pantone, "pantone"),
     color.traits.length
-      ? { label: "Traits", value: color.traits.join(", "), source: sourceLine(color.sources, "traits") }
+      ? { label: "Traits", value: traitsOf(color.traits), source: sourceLine(color.sources, "traits") }
       : { label: "Traits", value: "None recorded", source: sourceName(color.origin) },
   ];
 }

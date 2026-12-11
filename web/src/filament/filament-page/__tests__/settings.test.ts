@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { charcoalPage, cotton, polyterra } from "../../__tests__/fixtures";
 import { groups as shelfGroups } from "../../__tests__/spool-fixtures";
-import { colorMeta, colorStores, colorValues, productNote, rgbOf } from "../../color-page/color-values";
+import { colorMeta, colorStores, colorValues, productNote, rgbOf, traitsOf } from "../../color-page/color-values";
 import { dryingOf, rangeOf, summary } from "../../data/format";
 import { groups, propertyName, reading } from "../datasheet";
 import { sizeNotes } from "../settings";
@@ -62,8 +62,12 @@ describe("a color", () => {
       { label: "TD", value: "1.5", source: "Open Filament DB · 1.4 measured at FilamentColors.xyz" },
       { label: "RAL", value: "9004 Signal black", source: "OpenPrintTag" },
       { label: "Pantone", value: "—", source: "No catalog has it" },
-      { label: "Traits", value: "matte", source: "Open Filament DB" },
+      { label: "Traits", value: "Matte", source: "Open Filament DB" },
     ]);
+  });
+
+  test("its traits read as words, not catalog codes", () => {
+    expect(traitsOf(["industrially_compostable", "matte"])).toBe("Industrially compostable, matte");
   });
 
   test("a color with no traits says none are recorded, by the catalog that lists it", () => {

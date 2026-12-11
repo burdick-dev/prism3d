@@ -102,11 +102,13 @@ export function Sizes({ filament }: { filament: Filament }) {
                 <p className="name">{sizeName(size, several)}</p>
                 {notes ? <p className="notes">{notes}</p> : null}
               </div>
-              {storesFor(filament, size).map((store) => (
-                <a key={store.store} className="buy" href={store.url} rel="noreferrer" target="_blank">
-                  Buy at {store.store} ↗
-                </a>
-              ))}
+              <div className="stores">
+                {storesFor(filament, size).map((store) => (
+                  <a key={store.store} className="buy" href={store.url} rel="noreferrer" target="_blank">
+                    Buy at {store.store} ↗
+                  </a>
+                ))}
+              </div>
             </li>
           );
         })}

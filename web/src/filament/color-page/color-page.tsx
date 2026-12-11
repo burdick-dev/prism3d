@@ -184,9 +184,13 @@ function ProductDetails({ filament, color }: { filament: Filament; color: Color 
           {color.sizes.map((size) => (
             <tr key={`${size.weight}-${size.diameter}-${size.refill}`}>
               <th scope="row">{sizeName(size, several)}</th>
-              <td className={size.sku ? undefined : "none"}>{size.sku ?? NONE}</td>
-              <td className={size.barcode ? undefined : "none"}>{size.barcode ?? NONE}</td>
-              <td className={size.empty_spool_weight !== null ? undefined : "none"}>
+              <td data-label="SKU" className={size.sku ? undefined : "none"}>
+                {size.sku ?? NONE}
+              </td>
+              <td data-label="GTIN" className={size.barcode ? undefined : "none"}>
+                {size.barcode ?? NONE}
+              </td>
+              <td data-label="empty spool" className={size.empty_spool_weight !== null ? undefined : "none"}>
                 {size.empty_spool_weight !== null ? grams(size.empty_spool_weight) : NONE}
               </td>
             </tr>

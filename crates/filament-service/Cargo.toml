@@ -23,9 +23,13 @@ tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread"] }
 tower-http = { version = "0.6", features = ["fs", "set-header"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+url = "2"
+urlencoding = "2"
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
+resvg = { version = "0.45", default-features = false }
+rqrr = "0.10"
 test-support = { path = "../test-support" }
 
 [lints]

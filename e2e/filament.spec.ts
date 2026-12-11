@@ -132,6 +132,37 @@ test("a person adds a spool from the catalog and finds it in my spools", async (
   ).toBeVisible();
 });
 
+/** The label preview drew: the service answered with a 320 × 240 dot image. */
+async function expectPreview(page: Page, card: string) {
+  const preview = page.getByRole("region", { name: card }).getByRole("img", { name: `${card} preview` });
+  await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320);
+}
+
+// The service draws each label (ADR 0017); its QR link opens the spool's page.
+test("a person prints a spool's label and a color's label, and the label's link opens the spool", async ({ page }) => {
+  await signIn(page);
+  const { colorPage } = await addSpoolOfFirstColor(page);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
+  const spool = page.url();
+  const number = spool.split("/").at(-1);
+
+  const card = page.getByRole("region", { name: "Library label" });
+  await expectPreview(page, "Library label");
+  await card.getByRole("combobox", { name: "File type" }).selectOption("PDF");
+  const saved = await card.getByRole("link", { name: "Download" }).getAttribute("href");
+  const download = await page.request.get(saved ?? "");
+  expect(download.status()).toBe(200);
+  expect(download.headers()["content-type"]).toBe("application/pdf");
+  expect(download.headers()["content-disposition"]).toMatch(/^attachment; filename=".+-label\.pdf"$/);
+
+  await page.goto(colorPage);
+  await expectPreview(page, "Catalog label");
+
+  await page.goto(`/filament/s/${number}`);
+  await expect(page).toHaveURL(spool);
+});
+
 test("a person weighs a spool, uses it up, finds it under used up, and puts it back", async ({ page }) => {
   await signIn(page);
   await addSpoolOfFirstColor(page);

@@ -21,7 +21,12 @@ fn build() -> PathBuf {
 
 async fn serve(web_root: &Path) -> String {
     let pool = PgPool::connect_lazy("postgres://unused@127.0.0.1/unused").expect("lazy pool");
-    let router = filament_service::router(pool, Catalog::default(), web_root);
+    let router = filament_service::router(
+        pool,
+        Catalog::default(),
+        web_root,
+        "https://prism3d.example",
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");

@@ -1,0 +1,71 @@
+/* A label to print (Figma: Library label 143:2402, Catalog label 177:3471). */
+.label-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.label-card header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.label-card h2 {
+  flex: 1;
+  font: var(--type-card-title);
+}
+
+.label-card header p,
+.label-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+/* The printed file has no border; the preview draws the label's edge. */
+.label-preview {
+  display: block;
+  width: 320px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 1px solid #bfbfbf;
+  border-radius: 6px;
+  background: white;
+}
+
+.label-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
+}
+
+.label-choices label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+.label-choices select {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.label-actions {
+  display: flex;
+  gap: 8px;
+}

@@ -198,6 +198,7 @@ fn material(filament: &mut Filament, source: &SourceFilament) {
             plus_minus: result.plus_minus,
             unit: result.unit.clone(),
             standard: result.standard.clone(),
+            source: OFDB,
         })
         .collect();
     sources.fill_list("datasheet", &mut filament.datasheet, datasheet, OFDB);

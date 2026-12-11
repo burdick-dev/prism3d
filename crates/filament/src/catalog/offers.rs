@@ -15,7 +15,6 @@ use super::filamentcolors;
 use super::matching;
 use super::matching::Words;
 use super::openprinttag;
-use super::spoolmandb;
 
 /// One color as another catalog has it.
 #[derive(Debug)]
@@ -36,39 +35,6 @@ pub(super) struct Offer {
     pub(super) filament: Facts,
     pub(super) color: Shade,
     pub(super) sizes: Vec<Size>,
-}
-
-impl Offer {
-    /// Takes what `later`, another record of the same color from the same catalog, knows and this
-    /// offer does not. Values already known are kept; sizes are not taken.
-    fn fill(&mut self, later: Self) {
-        fn keep<T>(value: &mut Option<T>, offered: Option<T>) {
-            if value.is_none() {
-                *value = offered;
-            }
-        }
-        keep(&mut self.hex, later.hex);
-        let (facts, more) = (&mut self.filament, later.filament);
-        keep(&mut facts.density, more.density);
-        keep(&mut facts.diameter_tolerance, more.diameter_tolerance);
-        keep(&mut facts.nozzle, more.nozzle);
-        keep(&mut facts.bed, more.bed);
-        keep(&mut facts.chamber, more.chamber);
-        keep(&mut facts.drying, more.drying);
-        keep(&mut facts.shore_hardness, more.shore_hardness);
-        let (shade, more) = (&mut self.color, later.color);
-        if shade.hexes.is_empty() {
-            shade.hexes = more.hexes;
-        }
-        if shade.traits.is_empty() {
-            shade.traits = more.traits;
-        }
-        keep(&mut shade.transmission_distance, more.transmission_distance);
-        keep(&mut shade.lab, more.lab);
-        keep(&mut shade.ral, more.ral);
-        keep(&mut shade.pantone, more.pantone);
-        keep(&mut shade.measured, more.measured);
-    }
 }
 
 /// What an offer knows about the filament.
@@ -227,86 +193,6 @@ fn openprinttag_facts(properties: &openprinttag::Properties) -> Facts {
             properties.drying_time.map(|minutes| minutes / 60.0),
         ),
         shore_hardness: Hardness::of(properties.hardness_shore_a, properties.hardness_shore_d),
-    }
-}
-
-pub(super) fn spoolmandb_offers(rows: Vec<spoolmandb::Row>) -> Vec<Offer> {
-    const FROM: Source = Source::SpoolmanDb;
-    // One row for each way a color is sold; one offer for each color.
-    let mut offers: Vec<Offer> = Vec::new();
-    let mut seen: HashMap<(String, String, String), usize> = HashMap::new();
-    for row in rows {
-        let key = (
-            row.manufacturer.clone(),
-            row.material.clone(),
-            row.name.clone(),
-        );
-        let at = match seen.get(&key) {
-            // A later row of the same color can know what an earlier one did not.
-            Some(&at) => {
-                offers[at].fill(spoolmandb_offer(&row));
-                at
-            }
-            None => {
-                offers.push(spoolmandb_offer(&row));
-                seen.insert(key, offers.len() - 1);
-                offers.len() - 1
-            }
-        };
-        if let (Some(weight), Some(diameter)) = (row.weight, row.diameter) {
-            let mut size = Size::new(weight, diameter, false);
-            size.offer(FROM, row.spool_weight, None, None, None);
-            offers[at].sizes.push(size);
-        }
-    }
-    offers
-}
-
-fn spoolmandb_offer(row: &spoolmandb::Row) -> Offer {
-    let range = |single: Option<f64>, range: Option<[f64; 2]>| {
-        range
-            .map(|[min, max]| Range::of(Some(min), Some(max)))
-            .unwrap_or_else(|| Range::of(single, single))
-    };
-    let traits = [
-        row.finish.clone(),
-        row.pattern.clone(),
-        row.translucent.then(|| "translucent".to_string()),
-        row.glow.then(|| "glow".to_string()),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    Offer {
-        source: Source::SpoolmanDb,
-        id: id(&format!(
-            "spoolmandb:{}:{}:{}",
-            row.manufacturer, row.material, row.name
-        )),
-        brand: row.manufacturer.clone(),
-        material: row.material.clone(),
-        product: row.material.clone(),
-        name: row.name.clone(),
-        words: matching::words(&[&row.material, &row.name], &row.manufacturer),
-        hex: row.color_hex.as_deref().and_then(matching::hex),
-        filament: Facts {
-            density: row.density,
-            nozzle: range(row.extruder_temp, row.extruder_temp_range),
-            bed: range(row.bed_temp, row.bed_temp_range),
-            ..Facts::default()
-        },
-        color: Shade {
-            hexes: row
-                .color_hexes
-                .iter()
-                .flatten()
-                .filter_map(|hex| matching::hex(hex))
-                .collect(),
-            transmission_distance: row.transmission_distance,
-            traits,
-            ..Shade::default()
-        },
-        sizes: Vec::new(),
     }
 }
 

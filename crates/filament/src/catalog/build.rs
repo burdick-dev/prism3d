@@ -1,5 +1,5 @@
-//! Builds the catalog: the Open Filament Database's filaments with the other catalogs merged in,
-//! then summed up and indexed.
+//! Builds the catalog: the Open Filament Database's filaments with the other catalogs merged in and
+//! makers' data sheets over them, then summed up and indexed.
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -16,15 +16,31 @@ use super::SizeSummary;
 use super::Source;
 use super::Sources;
 use super::Spool;
+use super::datasheets;
 use super::merge;
 use super::ofdb;
 use super::snapshot::Snapshot;
 
 const OFDB: Source = Source::OpenFilamentDatabase;
 
-pub(super) fn catalog(snapshot: Snapshot, parts: merge::Parts) -> Catalog {
+pub(super) fn catalog(
+    snapshot: Snapshot,
+    parts: merge::Parts,
+    sheets: Option<datasheets::Published>,
+) -> Catalog {
     let mut filaments = ofdb::filaments(&snapshot);
-    let used = merge::merge(&mut filaments, parts);
+    let mut used = merge::merge(&mut filaments, parts);
+    // The open catalogs fill what they can first; a maker's sheet then replaces what it states.
+    let strays = match sheets {
+        Some(sheets) => {
+            let (taken, strays) = datasheets::apply(&mut filaments, sheets);
+            if taken {
+                used.insert(Source::MakerDataSheet);
+            }
+            strays
+        }
+        None => Vec::new(),
+    };
     for filament in &mut filaments {
         finish(filament);
     }
@@ -46,6 +62,7 @@ pub(super) fn catalog(snapshot: Snapshot, parts: merge::Parts) -> Catalog {
         filaments,
         by_id,
         by_color,
+        strays,
     }
 }
 
@@ -82,9 +99,9 @@ fn color_index(filaments: &[Filament]) -> HashMap<String, (usize, usize)> {
 fn attribution(used: &BTreeSet<Source>) -> String {
     let order = [
         OFDB,
+        Source::MakerDataSheet,
         Source::OpenPrintTag,
         Source::FilamentColors,
-        Source::SpoolmanDb,
     ];
     let credits: Vec<&str> = order
         .iter()

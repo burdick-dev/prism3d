@@ -25,6 +25,15 @@
       "published": false
     },
     {
+      "id": 104,
+      "manufacturer": { "name": "Prusament" },
+      "color_name": "Orange",
+      "filament_type": { "name": "PETG" },
+      "hex_color": "FF6A10",
+      "closest_pms_1": { "code": "1585 C" },
+      "published": true
+    },
+    {
       "id": 103,
       "manufacturer": { "name": "Elegoo" },
       "color_name": "Sky Blue",

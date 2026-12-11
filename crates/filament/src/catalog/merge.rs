@@ -1,5 +1,5 @@
-//! Merges OpenPrintTag, SpoolmanDB and FilamentColors.xyz into the Open Filament Database's
-//! filaments (ADR 0016).
+//! Merges OpenPrintTag and FilamentColors.xyz into the Open Filament Database's filaments
+//! (ADR 0016).
 //!
 //! Each other catalog is read as a list of offers (see `offers`). Catalogs are merged in the order
 //! they win. An offer that matches a color
@@ -21,15 +21,12 @@ use super::offers::Offer;
 use super::offers::filamentcolors_offers;
 use super::offers::id;
 use super::offers::openprinttag_offers;
-use super::offers::spoolmandb_offers;
 use super::openprinttag;
-use super::spoolmandb;
 
 /// The catalogs to merge in. Any can be missing.
 #[derive(Debug, Default)]
 pub(crate) struct Parts {
     pub openprinttag: Option<openprinttag::Database>,
-    pub spoolmandb: Option<Vec<spoolmandb::Row>>,
     pub filamentcolors: Option<filamentcolors::Swatches>,
 }
 
@@ -39,7 +36,6 @@ pub(super) fn merge(filaments: &mut Vec<Filament>, parts: Parts) -> BTreeSet<Sou
     let mut used = BTreeSet::new();
     let offers = [
         parts.openprinttag.map(openprinttag_offers),
-        parts.spoolmandb.map(spoolmandb_offers),
         parts.filamentcolors.map(filamentcolors_offers),
     ];
     for offer in offers.into_iter().flatten().flatten() {

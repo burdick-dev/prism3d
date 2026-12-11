@@ -15,6 +15,7 @@ use super::Spool;
 use super::StoreLink;
 use super::build;
 use super::matching;
+use super::snapshot::Mechanical;
 use super::snapshot::Snapshot;
 use super::snapshot::SourceFilament;
 use super::snapshot::SourceSize;
@@ -188,6 +189,7 @@ fn material(filament: &mut Filament, source: &SourceFilament) {
     let datasheet = source
         .mechanical
         .iter()
+        .filter(|result| printed(result))
         .map(|result| Measurement {
             property: result.property.clone(),
             direction: result
@@ -202,6 +204,25 @@ fn material(filament: &mut Filament, source: &SourceFilament) {
         })
         .collect();
     sources.fill_list("datasheet", &mut filament.datasheet, datasheet, OFDB);
+}
+
+/// Whether a result is kept: one measured on printed test pieces, or a property of the plastic
+/// itself, which no test piece changes. A result from molded pieces overstates a printed part.
+fn printed(result: &Mechanical) -> bool {
+    const MATERIAL: [&str; 6] = [
+        "density",
+        "melt_flow_rate",
+        "glass_transition",
+        "crystallization_temperature",
+        "melting_temperature",
+        "water_absorption",
+    ];
+    MATERIAL.contains(&result.property.as_str())
+        || result
+            .specimen
+            .as_ref()
+            .and_then(|specimen| specimen.process.as_deref())
+            == Some("printed")
 }
 
 fn color(variant: &Variant, tables: &Tables) -> Color {

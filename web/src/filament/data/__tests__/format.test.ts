@@ -1,6 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { filtersFrom, searchOf } from "../catalogue";
-import { counted, degrees, drying, span, summary, swatchFill, weight } from "../format";
+import {
+  counted,
+  day,
+  degrees,
+  drying,
+  fullness,
+  grams,
+  metres,
+  money,
+  span,
+  summary,
+  swatchFill,
+  weight,
+} from "../format";
 
 describe("a catalogue value as the page reads it", () => {
   test("a temperature range reads as its ends, one end, or a dash", () => {
@@ -48,5 +61,24 @@ describe("the catalogue's address", () => {
 
   test("the next page is asked for by its offset", () => {
     expect(searchOf(filtersFrom("?material=PLA"), 48)).toBe("?material=PLA&offset=48");
+  });
+});
+
+describe("spool values", () => {
+  test("weights, fullness and money read as the spool pages show them", () => {
+    expect(grams(640)).toBe("640 g");
+    expect(grams(1234.5)).toBe("1,235 g");
+    expect(fullness(640, 1000)).toBe(0.64);
+    expect(fullness(1100, 1000)).toBe(1);
+    expect(fullness(5, 0)).toBe(0);
+    expect(money(24.99, "USD")).toBe("$24.99");
+    expect(money(24.99, "ZZ")).toBe("24.99 ZZ");
+    expect(day("2026-12-01")).toBe("1 Dec 2026");
+    expect(day("2026-12-11T09:18:00Z")).toBe("11 Dec 2026");
+  });
+
+  test("length left comes from the weight, the density and the diameter", () => {
+    expect(Math.round(metres(640, 1.32, 1.75) ?? 0)).toBe(202);
+    expect(metres(640, null, 1.75)).toBeNull();
   });
 });

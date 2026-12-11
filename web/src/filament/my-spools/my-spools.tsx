@@ -1,0 +1,148 @@
+import { Banner } from "../../ui";
+import { Chip } from "../catalogue/filters";
+import { counted } from "../data/format";
+import { navigate, useArrivalFocus } from "../data/location";
+import {
+  type Counts,
+  filtered,
+  materialsOf,
+  type Shelf,
+  type SpoolFilters,
+  spoolFiltersFrom,
+  spoolSearchOf,
+} from "../data/spools";
+import { useNarrow } from "../data/use-narrow";
+import { useShelf } from "../data/use-spools";
+import { Attribution, Sections } from "../frame";
+import { Link } from "../link";
+import { SpoolGroup } from "./group";
+import "./my-spools.css";
+
+export const MY_SPOOLS = "/filament/spools";
+
+/** The spools you have, grouped by filament, with how much is left of each (#123 step 5.2). */
+export function MySpools({ search }: { search: string }) {
+  const filters = spoolFiltersFrom(search);
+  const narrow = useNarrow();
+  const { shelf, error } = useShelf();
+  const heading = useArrivalFocus<HTMLHeadingElement>();
+  const change = (next: Partial<SpoolFilters>, replace = false) =>
+    navigate(MY_SPOOLS + spoolSearchOf({ ...filters, ...next }), replace);
+  return (
+    <>
+      <header className="filament-header spools-header">
+        <div>
+          <h1 ref={heading} tabIndex={-1}>
+            Filament
+          </h1>
+          {narrow ? null : <p>Your spools, where they are, and how much is left.</p>}
+        </div>
+        <Link className="pill primary" href="/filament/catalogue">
+          {narrow ? "+ Add" : "Add a spool"}
+        </Link>
+      </header>
+      <Sections current="My spools" />
+      {error ? <Banner>{error}</Banner> : null}
+      {shelf ? <CountRow counts={shelf.counts} /> : null}
+      <div className="spool-tools">
+        <input
+          className="filament-search"
+          type="search"
+          aria-label="Find a spool"
+          placeholder={narrow ? "Find a spool" : "Find a spool by colour, brand or number"}
+          value={filters.q}
+          onChange={(event) => change({ q: event.target.value }, true)}
+        />
+        {shelf && !narrow ? <Materials shelf={shelf} filters={filters} change={change} /> : null}
+      </div>
+      {shelf && !narrow ? (
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
+        <div className="spool-view" role="group" aria-label="Show">
+          <span>Show</span>
+          <Chip on={!filters.low} onClick={() => change({ low: false })}>
+            In stock · {shelf.counts.spools}
+          </Chip>
+          <Chip on={filters.low} onClick={() => change({ low: true })}>
+            Running low · {shelf.counts.running_low}
+          </Chip>
+        </div>
+      ) : null}
+      {shelf ? <Groups shelf={shelf} filters={filters} /> : null}
+      {!shelf && !error ? (
+        <p className="quiet" aria-live="polite">
+          Loading…
+        </p>
+      ) : null}
+      <Attribution text={shelf?.attribution ?? null} />
+    </>
+  );
+}
+
+const countParts: { key: keyof Counts; label: string; tone?: string }[] = [
+  { key: "spools", label: "Spools" },
+  { key: "in_printers", label: "In printers", tone: "printing" },
+  { key: "drying", label: "Drying", tone: "drying" },
+  { key: "running_low", label: "Running low", tone: "low" },
+];
+
+function CountRow({ counts }: { counts: Counts }) {
+  return (
+    <dl className="spool-counts">
+      {countParts.map((part) => (
+        <div key={part.key}>
+          <dt>
+            {part.tone ? <span className={`status-dot ${part.tone}`} aria-hidden="true" /> : null}
+            {part.label}
+          </dt>
+          <dd>{counts[part.key]}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+type Change = (next: Partial<SpoolFilters>, replace?: boolean) => void;
+
+function Materials({ shelf, filters, change }: { shelf: Shelf; filters: SpoolFilters; change: Change }) {
+  const materials = materialsOf(shelf.groups);
+  if (materials.length < 2) return null;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
+    <div className="spool-materials" role="group" aria-label="Material">
+      <Chip on={!filters.material} onClick={() => change({ material: null })}>
+        All materials
+      </Chip>
+      {materials.map((material) => (
+        <Chip key={material} on={filters.material === material} onClick={() => change({ material })}>
+          {material}
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
+function Groups({ shelf, filters }: { shelf: Shelf; filters: SpoolFilters }) {
+  if (shelf.counts.spools === 0) {
+    return (
+      <div className="empty">
+        <p>You have no spools yet.</p>
+        <Link href="/filament/catalogue">Find a filament in the catalogue to add one</Link>
+      </div>
+    );
+  }
+  const groups = filtered(shelf.groups, filters);
+  const shown = groups.reduce((sum, group) => sum + group.spools.length, 0);
+  return (
+    <>
+      <p className="visually-hidden" aria-live="polite">
+        {counted(shown, "spool", "spools")}
+      </p>
+      {groups.length === 0 ? <p className="quiet">No spool matches. Try another search.</p> : null}
+      <div className="spool-groups">
+        {groups.map((group) => (
+          <SpoolGroup key={group.filament?.id ?? "unknown"} group={group} />
+        ))}
+      </div>
+    </>
+  );
+}

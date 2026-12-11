@@ -14,7 +14,7 @@ import {
 export const unread = "The filament catalogue could not be read. Reload the page to try again.";
 
 /** Runs `load` once per `key`, ignoring an answer that arrives after the key has moved on. */
-function useLoad<T>(key: string, load: () => Promise<T>): { value: T | null; error: string | null } {
+export function useLoad<T>(key: string, load: () => Promise<T>): { value: T | null; error: string | null } {
   const [state, setState] = useState<{ key: string; value: T | null; error: string | null }>({
     key: "",
     value: null,

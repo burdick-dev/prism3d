@@ -49,10 +49,13 @@ test("the catalogue lists the Open Filament Database and opens a filament", asyn
   expect(unknown.status()).toBe(404);
 });
 
-// The filament app at /filament (ADR 0008): the shell links there, and a card opens its filament.
+// The filament app at /filament (ADR 0008): the shell links to my spools, and a catalogue card
+// opens its filament.
 test("the filament app searches the catalogue and opens a filament", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: "Filament", exact: true }).click();
+  await expect(page).toHaveURL(/\/filament\/spools$/);
+  await page.getByRole("link", { name: "Catalogue", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/catalogue$/);
   await expect(page.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
   await expect(
@@ -86,4 +89,31 @@ test("opening the filament app signed out goes through sign-in and back", async 
   await expect(visit).toHaveURL(/\/filament\/catalogue\?q=bambu\+basic&material=PLA$/);
   await expect(visit.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
   await stranger.close();
+});
+
+// A spool added from a filament's colour shows on its own page and in my spools (#123 step 5.2).
+test("a person adds a spool from the catalogue and finds it in my spools", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/filament/catalogue?q=bambu+basic&material=PLA");
+  await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
+  const colours = page.getByRole("region", { name: "Colours" });
+  const add = colours.getByRole("link", { name: /^Add a spool of / }).first();
+  const colour = ((await add.getAttribute("aria-label")) ?? "").replace("Add a spool of ", "");
+  await add.click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Add a spool" })).toBeVisible();
+  const lot = `E2E-${Date.now()}`;
+  await page.getByRole("textbox", { name: "Seller" }).fill("Bambu Lab");
+  await page.getByRole("textbox", { name: "Lot" }).fill(lot);
+  await page.getByRole("button", { name: "Save" }).click();
+
+  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
+  await expect(page.getByRole("heading", { level: 1, name: colour })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Details" }).getByText(lot)).toBeVisible();
+  const number = page.url().split("/").at(-1);
+
+  await page.getByRole("link", { name: "← My spools" }).click();
+  await page.getByRole("searchbox", { name: "Find a spool" }).fill(`#${number}`);
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: colour, exact: true })).toBeVisible();
 });

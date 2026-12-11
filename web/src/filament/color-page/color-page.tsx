@@ -7,6 +7,7 @@ import { useColor } from "../data/use-catalog";
 import { printTiles, sizeName, Tiles } from "../filament-page/settings";
 import { YourSpools } from "../filament-page/your-spools";
 import { Attribution } from "../frame";
+import { LabelCard, toLabel } from "../label-card";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 import { colorMeta, colorStores, colorValues, productNote } from "./color-values";
@@ -60,9 +61,14 @@ export function ColorPage({ id }: { id: string }) {
           </h1>
           <p>{colorMeta(filament, color, owned)}</p>
         </div>
-        <Link className="pill primary" href={addSpoolHref(filament.id, color.id)}>
-          Add a spool
-        </Link>
+        <div className="color-head-actions">
+          <button type="button" className="pill secondary" onClick={toLabel}>
+            Print label
+          </button>
+          <Link className="pill primary" href={addSpoolHref(filament.id, color.id)}>
+            Add a spool
+          </Link>
+        </div>
       </header>
       <div className="color-columns">
         <div className="color-main">
@@ -82,6 +88,7 @@ export function ColorPage({ id }: { id: string }) {
               All settings on {filament.name} →
             </Link>
           </Tiles>
+          <LabelCard of={{ color: color.id }} />
         </div>
       </div>
       <Attribution text={page.attribution} />

@@ -4,6 +4,7 @@ import { navigate, useArrivalFocus } from "../data/location";
 import type { Spool } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
+import { LabelCard, toLabel } from "../label-card";
 import { Link } from "../link";
 import { MY_SPOOLS } from "../my-spools/my-spools";
 import { Swatch } from "../swatch";
@@ -92,6 +93,8 @@ export function SpoolPage({ number }: { number: number }) {
             onReturn={moves.goHome}
           />
           <Details spool={spool} onEdit={() => setOpen("edit")} />
+          {/* Every change to the spool adds to its history, so the preview follows it. */}
+          <LabelCard of={{ spool: spool.number }} revision={spool.history.length} />
         </div>
       </div>
       {open === "edit" ? (
@@ -132,6 +135,9 @@ function HeaderAction({
   };
   return (
     <div className="spool-head-actions">
+      <button type="button" className="pill secondary" onClick={toLabel}>
+        Print label
+      </button>
       <button type="button" className="pill secondary" disabled={moving} onClick={onMove}>
         Move
       </button>

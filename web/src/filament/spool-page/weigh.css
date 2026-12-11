@@ -109,6 +109,7 @@
 
   .spool-title > .spool-head-actions {
     width: 100%;
+    flex-wrap: wrap;
   }
 
   .spool-used-up-row {

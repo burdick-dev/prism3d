@@ -12,6 +12,7 @@ fn fixture(name: &str) -> PathBuf {
 fn settings(database_url: &str, catalog: PathBuf) -> Settings {
     Settings {
         database_url: database_url.to_string(),
+        public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog,
         web_root: "/nonexistent/web".into(),

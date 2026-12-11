@@ -222,11 +222,41 @@ async fn a_spool_that_cannot_be_added_is_refused_and_nothing_is_stored() {
             json!({ "starting_weight_grams": 1e12 }),
             "A weight or price is too large.",
         ),
+        // Weights are kept to the milligram, so one that rounds to 0 g is not more than 0 g.
+        (
+            json!({ "starting_weight_grams": 0.0004 }),
+            "The starting weight must be more than 0 g.",
+        ),
+        (
+            json!({ "count": -1 }),
+            "Add between 1 and 50 spools at a time.",
+        ),
     ];
     for (fields, message) in refusals {
         let (status, body) = service.add(spool(fields)).await;
         assert_eq!((status, body["error"].as_str()), (422, Some(message)));
     }
+
+    // A form the service cannot read gets the same envelope, so the app always has words.
+    let (status, body) = service.add(spool(json!({ "bought_as": "box" }))).await;
+    assert_eq!(status, 422);
+    assert!(
+        body["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("bought_as")),
+        "{body}"
+    );
+    let response = service
+        .client
+        .post(format!("http://{}/api/filament/spools", service.address))
+        .header("content-type", "application/json")
+        .body("{not json")
+        .send()
+        .await
+        .expect("request");
+    assert_eq!(response.status(), 400);
+    let body: Value = response.json().await.expect("json error");
+    assert!(body["error"].is_string(), "{body}");
     assert_eq!(service.spool_count().await, 0);
 
     // A tag on one spool cannot go on another while it is linked.

@@ -1,0 +1,144 @@
+//! Adding spools (#10). The filament service is the only writer of the spool tables.
+
+use axum::Json;
+use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use axum::routing::get;
+use axum::routing::post;
+use filament::spool::Checked;
+use filament::spool::NewSpools;
+use serde::Serialize;
+use serde_json::json;
+use sqlx::Postgres;
+use sqlx::Transaction;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::Failure;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/filament/spools", post(add))
+        .route("/api/filament/spools/next-number", get(next_number))
+}
+
+#[derive(Debug, Serialize)]
+struct Added {
+    id: Uuid,
+    number: i64,
+}
+
+/// Adds one or more identical spools of a catalogue colour. Each gets the next number, so adding
+/// several numbers them in a row.
+async fn add(
+    State(state): State<AppState>,
+    Json(form): Json<NewSpools>,
+) -> Result<Response, Failure> {
+    let spools = form
+        .check()
+        .map_err(|refusal| Failure::Refused(refusal.message()))?;
+    if state
+        .catalogue
+        .colour(&spools.colour_id.to_string())
+        .is_none()
+    {
+        return Err(Failure::Refused(
+            "That colour is not in the catalogue.".to_string(),
+        ));
+    }
+    let mut transaction = state.pool.begin().await?;
+    if let Some(place) = spools.place_id {
+        let known: bool = sqlx::query_scalar("select exists (select 1 from places where id = $1)")
+            .bind(place)
+            .fetch_one(&mut *transaction)
+            .await?;
+        if !known {
+            return Err(Failure::Refused("That place does not exist.".to_string()));
+        }
+    }
+    let mut added = Vec::new();
+    for _ in 0..spools.count {
+        added.push(insert(&mut transaction, &spools).await?);
+    }
+    if let (Some(tag), [spool]) = (&spools.nfc_tag, added.as_slice()) {
+        link_nfc_tag(&mut transaction, spool.id, tag).await?;
+    }
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(json!({ "spools": added }))).into_response())
+}
+
+async fn insert(
+    transaction: &mut Transaction<'_, Postgres>,
+    spools: &Checked,
+) -> Result<Added, Failure> {
+    let id = Uuid::new_v4();
+    let (price, currency) = match &spools.price {
+        Some(price) => (Some(price.amount), Some(price.currency.as_str())),
+        None => (None, None),
+    };
+    let number: i64 = sqlx::query_scalar(
+        "insert into spools (id, catalog_id, place_id, starting_weight_grams, remaining_weight_grams, \
+         bought_as, own_spool_weight_grams, price, currency, seller, bought_on, lot) \
+         values ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11) returning number",
+    )
+    .bind(id)
+    .bind(spools.colour_id)
+    .bind(spools.place_id)
+    .bind(spools.starting_weight_grams)
+    .bind(spools.bought_as.as_str())
+    .bind(spools.own_spool_weight_grams)
+    .bind(price)
+    .bind(currency)
+    .bind(spools.seller.as_deref())
+    .bind(spools.bought_on)
+    .bind(spools.lot.as_deref())
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(too_large)?;
+    Ok(Added { id, number })
+}
+
+async fn link_nfc_tag(
+    transaction: &mut Transaction<'_, Postgres>,
+    spool: Uuid,
+    tag: &str,
+) -> Result<(), Failure> {
+    let linked = sqlx::query(
+        "insert into spool_tags (id, spool_id, kind, value) values ($1, $2, 'nfc', $3)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(spool)
+    .bind(tag)
+    .execute(&mut **transaction)
+    .await;
+    match linked {
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Err(Failure::Conflict(
+            "That NFC tag is already on another spool.".to_string(),
+        )),
+        other => other.map(|_| ()).map_err(Failure::from),
+    }
+}
+
+/// A number the columns cannot hold is the person's to fix, not a fault.
+fn too_large(error: sqlx::Error) -> Failure {
+    match &error {
+        sqlx::Error::Database(database) if database.code().as_deref() == Some("22003") => {
+            Failure::Refused("A weight or price is too large.".to_string())
+        }
+        _ => Failure::from(error),
+    }
+}
+
+/// The number the next spool will get, for "This spool becomes #32". Another person adding a
+/// spool first can take it.
+async fn next_number(State(state): State<AppState>) -> Result<Response, Failure> {
+    let number: i64 = sqlx::query_scalar(
+        "select coalesce(pg_sequence_last_value(pg_get_serial_sequence('spools', 'number')::regclass), 0) + 1",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(json!({ "number": number })).into_response())
+}

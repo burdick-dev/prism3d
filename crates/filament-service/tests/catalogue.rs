@@ -28,7 +28,7 @@ async fn get(address: &str, path: &str) -> (u16, Value) {
 
 #[tokio::test]
 async fn it_answers_the_catalogue_page_and_a_filament_page_with_the_credit() {
-    let postgres = test_support::postgres().await;
+    let postgres = test_support::migrated_by_prism3d().await;
     let catalogue = fixture("../filament/tests/fixtures/ofd.json");
     let (listener, router) = filament_service::start(&settings(&postgres.url, catalogue))
         .await

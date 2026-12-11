@@ -14,7 +14,7 @@ export function FilamentApp() {
   useEffect(() => {
     if (root) navigate(CATALOGUE + search, true);
   }, [root, search]);
-  const id = path.startsWith(`${CATALOGUE}/`) ? decodeURIComponent(path.slice(CATALOGUE.length + 1)) : null;
+  const id = filamentId(path);
   useTopOn(id ?? "");
   return (
     <Shell current="Filament">
@@ -25,6 +25,17 @@ export function FilamentApp() {
       </div>
     </Shell>
   );
+}
+
+/** The filament id in a filament page's address, or null when the address is not one. */
+function filamentId(path: string): string | null {
+  if (!path.startsWith(`${CATALOGUE}/`)) return null;
+  try {
+    return decodeURIComponent(path.slice(CATALOGUE.length + 1)) || null;
+  } catch {
+    // A broken escape such as "%E0%A4" names no filament.
+    return null;
+  }
 }
 
 function Lost() {

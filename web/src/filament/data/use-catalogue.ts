@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Card,
   type FilamentPage,
@@ -59,20 +59,26 @@ export function useResults(search: string) {
     cards: [],
     error: null,
   });
-  const [busy, setBusy] = useState(false);
+  // The search a next page is loading for. A page that arrives after the search has changed is
+  // dropped, and does not hold up the new search's Show more.
+  const [loadingFor, setLoadingFor] = useState<string | null>(null);
+  const current = useRef(search);
+  current.current = search;
+  const busy = loadingFor === search;
   const added = extra.search === search ? extra : { cards: [], error: null };
   const found = first.value ? { ...first.value, cards: [...first.value.cards, ...added.cards] } : null;
 
   async function more() {
     if (!found || busy) return;
-    setBusy(true);
+    setLoadingFor(search);
     try {
       const page = await searchFilaments(filters, found.cards.length);
-      setExtra({ search, cards: [...added.cards, ...page.filaments], error: null });
+      if (current.current === search) setExtra({ search, cards: [...added.cards, ...page.filaments], error: null });
     } catch (error) {
-      if (!(error instanceof SignedOut)) setExtra({ search, cards: added.cards, error: unread });
+      const live = current.current === search && !(error instanceof SignedOut);
+      if (live) setExtra({ search, cards: added.cards, error: unread });
     } finally {
-      setBusy(false);
+      setLoadingFor((loading) => (loading === search ? null : loading));
     }
   }
 

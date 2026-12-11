@@ -50,7 +50,7 @@ A screen gets a folder named for what it shows. The workshop screen is the examp
 | `workshop/forms/` | The add and edit forms, the model picker, and the printer types. |
 | `workshop/dialogs/` | The remove and stop dialogs. |
 
-The filament app is a second build from the same `web/src` ([ADR 0008](../adr/0008-frontend-composition.md)). Its entry is `web/filament/index.html`, and `web/vite.filament.config.ts` builds it to `web/dist-filament`. It uses the shell, tokens and parts the workshop uses:
+The filament app is a second build from the same `web/src` ([ADR 0008](../adr/0008-frontend-composition.md)). Its page is `web/filament/index.html`, whose one-line `entry.ts` loads `filament/main.tsx`, because the dev server serves only that folder. `web/vite.filament.config.ts` builds it to `web/dist-filament`. It uses the shell, tokens and parts the workshop uses:
 
 | Folder | Holds |
 | --- | --- |

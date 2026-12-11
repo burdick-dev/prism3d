@@ -47,6 +47,7 @@ pub(super) fn details(print: &Value) -> Details {
         air_duct: fans::air_duct(print),
         motion: None,
         preparing: stage::preparing(print).map(str::to_string),
+        preparing_step: stage::preparing_step(print),
         nozzles: nozzle::rack(print.get("device").unwrap_or(&Value::Null)),
         units: Vec::new(),
         door_open: door(print),

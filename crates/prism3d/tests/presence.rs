@@ -113,18 +113,23 @@ async fn a_printer_that_goes_quiet_keeps_its_last_job_and_readings_and_says_how_
 }
 
 #[tokio::test]
-async fn a_resumed_job_says_when_it_resumed_and_how_long_it_was_paused() {
+async fn a_paused_job_says_when_it_paused_and_a_resumed_one_how_long_it_was_paused() {
     let printer: Printer = Arc::new(Mutex::new(Some(("printing", 60.0))));
     let (_db, app) = bench(&printer).await;
-    until(&app, |printer| printer["job_state"] == "printing").await;
+    // The job's start is when Prism3D first saw it, once its job record is open.
+    let printing = until(&app, |printer| printer["job_started_at"].is_f64()).await;
+    assert_eq!(printing["paused_at"], Value::Null);
 
     *printer.lock().unwrap() = Some(("paused", 60.0));
     let paused = until(&app, |printer| printer["job_state"] == "paused").await;
     assert_eq!(paused["resumed_at"], Value::Null);
+    let paused_at = paused["paused_at"].as_f64().expect("when it paused");
+    assert!(paused_at >= printing["job_started_at"].as_f64().unwrap());
 
     *printer.lock().unwrap() = Some(("printing", 60.0));
     let resumed = until(&app, |printer| printer["job_state"] == "printing").await;
     assert!(resumed["resumed_at"].is_f64(), "{resumed}");
+    assert_eq!(resumed["paused_at"], Value::Null, "only while paused");
     assert!(
         resumed["paused_for"]
             .as_f64()
@@ -147,6 +152,7 @@ async fn a_job_that_ends_while_the_printer_is_quiet_has_no_end_time() {
     until(&app, |printer| printer["status"] == "unavailable").await;
     *printer.lock().unwrap() = Some(("complete", 60.0));
     let ended = until(&app, |printer| printer["job_state"] == "complete").await;
+    until(&app, |printer| printer["job_started_at"].is_null()).await;
     assert_eq!(
         ended["job_ended_at"],
         Value::Null,
@@ -168,7 +174,8 @@ async fn a_pause_first_seen_after_an_outage_is_not_timed_from_an_earlier_pause()
     *printer.lock().unwrap() = None;
     until(&app, |printer| printer["status"] == "unavailable").await;
     *printer.lock().unwrap() = Some(("paused", 60.0));
-    until(&app, |printer| printer["job_state"] == "paused").await;
+    let paused = until(&app, |printer| printer["job_state"] == "paused").await;
+    assert_eq!(paused["paused_at"], Value::Null, "{paused}");
     *printer.lock().unwrap() = Some(("printing", 60.0));
     let resumed = until(&app, |printer| printer["job_state"] == "printing").await;
     assert_eq!(resumed["paused_for"], Value::Null, "{resumed}");

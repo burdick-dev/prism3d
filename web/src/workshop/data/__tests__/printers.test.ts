@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { printer } from "../../__tests__/fixtures";
 import {
-  enclosureReadings,
   fleetCounts,
   formatLeft,
   idle,
@@ -10,9 +9,9 @@ import {
   reach,
   secondsLeft,
   slotLabel,
-  toolheadReadings,
   visiblePrinters,
 } from "../printers";
+import { enclosureReadings, toolheadReadings } from "../readings";
 
 describe("printer reach", () => {
   test("counts printing, idle, and offline machines, and paused, failed, and finished ones as needing attention", () => {

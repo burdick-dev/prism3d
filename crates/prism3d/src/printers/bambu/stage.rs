@@ -28,6 +28,22 @@ pub(super) fn preparing(print: &Value) -> Option<&'static str> {
     step(print.get("stg_cur").and_then(Value::as_i64)?)
 }
 
+/// Where the preparation step is among the steps the printer planned for this job, which it lists
+/// in `stg`, and how many there are: `(2, 4)` for the second of four. Only while `preparing`
+/// names the step.
+pub(super) fn preparing_step(print: &Value) -> Option<(u32, u32)> {
+    preparing(print)?;
+    let current = print.get("stg_cur").and_then(Value::as_i64)?;
+    let planned = print.get("stg").and_then(Value::as_array)?;
+    let at = planned
+        .iter()
+        .position(|code| code.as_i64() == Some(current))?;
+    Some((
+        u32::try_from(at + 1).ok()?,
+        u32::try_from(planned.len()).ok()?,
+    ))
+}
+
 fn step(code: i64) -> Option<&'static str> {
     Some(match code {
         1 => "Auto bed levelling",
@@ -65,6 +81,19 @@ mod tests {
             &json!({"gcode_state": "FAILED", "print_error": 50_364_418})
         ));
         assert!(!cancelled(&json!({"gcode_state": "FAILED"})));
+    }
+
+    #[test]
+    fn a_step_is_counted_among_the_planned_steps_only_while_it_is_named() {
+        let planned = json!({"gcode_state": "PREPARE", "stg_cur": 1, "stg": [2, 1, 7, 13]});
+        assert_eq!(preparing_step(&planned), Some((2, 4)));
+        let unlisted = json!({"gcode_state": "PREPARE", "stg_cur": 1});
+        assert_eq!(preparing_step(&unlisted), None, "no list, no count");
+        let elsewhere = json!({"gcode_state": "PREPARE", "stg_cur": 1, "stg": [2, 7]});
+        assert_eq!(preparing_step(&elsewhere), None, "a step not in the list");
+        let printing =
+            json!({"gcode_state": "RUNNING", "stg_cur": 0, "stg": [1, 0], "layer_num": 3});
+        assert_eq!(preparing_step(&printing), None);
     }
 
     #[test]

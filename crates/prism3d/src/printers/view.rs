@@ -54,6 +54,10 @@ pub(super) struct PrinterView {
     resumed_at: Option<f64>,
     /// How long the job was paused, in seconds, for a minute after it resumes.
     paused_for: Option<f64>,
+    /// When the job paused, in Unix seconds, while it is paused and Prism3D saw it pause.
+    paused_at: Option<f64>,
+    /// When Prism3D first saw the current job, in Unix seconds, while there is one.
+    job_started_at: Option<f64>,
     /// When the door opened during the job, in Unix seconds, while it stays open.
     door_opened_at: Option<f64>,
     /// The key of the listed job's plate image, which `/plate-image` serves, when there is one.
@@ -133,6 +137,8 @@ impl PrinterView {
             offline_for: printer.offline_for.filter(|_| !offline),
             resumed_at: printer.resumed_at.filter(|_| printing),
             paused_for: printer.paused_for.filter(|_| printing),
+            paused_at: printer.paused_at.filter(|_| !offline),
+            job_started_at: printer.job_started_at.filter(|_| !offline),
             door_opened_at: printer.door_opened_at.filter(|_| !offline),
             plate_image: None,
             finish_photo: None,

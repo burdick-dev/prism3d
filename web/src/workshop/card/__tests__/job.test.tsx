@@ -30,6 +30,65 @@ describe("a job before its first layer", () => {
     expect(job.queryByText(/Layer 0/)).toBeNull();
     expect(job.getByRole("progressbar", { name: "Preparing" })).toBeTruthy();
   });
+
+  test("counts the step among the planned ones, and says when the job started", () => {
+    const { job } = card({
+      job_state: "printing",
+      job_progress: 0,
+      job_started_at: ended,
+      details: { ...noDetails, layer: 0, preparing: "Auto bed levelling", preparing_step: [2, 4] },
+    });
+    expect(job.getByText("Step 2 of 4")).toBeTruthy();
+    expect(job.getByText(`Started ${clockAt(ended)}`)).toBeTruthy();
+  });
+
+  test("without a list of steps or a start, says neither", () => {
+    const { job } = card({
+      job_state: "printing",
+      job_progress: 0,
+      details: { ...noDetails, layer: 0, preparing: "Auto bed levelling" },
+    });
+    expect(job.queryByText(/^Step /)).toBeNull();
+    expect(job.queryByText(/^Started/)).toBeNull();
+  });
+});
+
+describe("a job a person paused", () => {
+  const paused = ended - 600;
+  const held = [{ label: "Left", temperature: 219.6, target: 220, active: true }];
+
+  test("says at which layer and when it paused, and that the nozzle is held hot", () => {
+    const { job } = card({
+      job_state: "paused",
+      job_progress: 0.42,
+      paused_at: paused,
+      toolheads: held,
+      details: { ...noDetails, layer: 112, total_layers: 268 },
+    });
+    expect(job.getByText("Paused at layer 112")).toBeTruthy();
+    expect(job.getByText(clockAt(paused))).toBeTruthy();
+    expect(job.getByText("Nozzle held at 220°")).toBeTruthy();
+    expect(job.queryByText(/left$/)).toBeNull();
+  });
+
+  test("with no layer, says when it paused; with the nozzle let cool, the plate and layer line", () => {
+    const { job } = card({
+      job_state: "paused",
+      job_progress: 0.42,
+      paused_at: paused,
+      toolheads: [{ ...held[0], target: 0 }],
+      details: { ...noDetails, plate: 2 },
+    });
+    expect(job.getByText(`Paused at ${clockAt(paused)}`)).toBeTruthy();
+    expect(job.queryByText(/held at/)).toBeNull();
+    expect(job.getByText("Plate 2")).toBeTruthy();
+  });
+
+  test("a pause Prism3D did not see, with no layer, keeps the time left", () => {
+    const { job } = card({ job_state: "paused", job_progress: 0.42, remaining_seconds: 5400 });
+    expect(job.queryByText(/^Paused at/)).toBeNull();
+    expect(job.getByText("1 h 30 m left")).toBeTruthy();
+  });
 });
 
 describe("a job that ended", () => {

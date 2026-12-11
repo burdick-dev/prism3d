@@ -132,8 +132,20 @@ fn the_png_has_one_pixel_per_printer_dot_and_its_qr_code_opens_the_colors_page()
 }
 
 #[test]
+fn a_link_too_long_for_a_sharp_qr_code_is_refused_rather_than_printed_without_one() {
+    let catalog = catalog();
+    let (filament, color) = catalog.color(RED).expect("red");
+    let long = format!("https://{}.example/filament", "prism3d".repeat(20));
+    let label = Label::for_color(filament, color, Choices::COLOR, long);
+    for format in [Format::Png, Format::Svg, Format::Pdf] {
+        let refused = render(&label, format).expect_err("refused");
+        assert!(refused.contains("too long for its QR code"), "{refused}");
+    }
+}
+
+#[test]
 fn the_qr_codes_squares_start_and_end_on_whole_dots() {
-    let template = svg(&red_label(Choices::COLOR));
+    let template = svg(&red_label(Choices::COLOR)).expect("svg");
     let path = template
         .split("<path d=\"")
         .nth(1)

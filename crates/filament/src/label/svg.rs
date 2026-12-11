@@ -75,8 +75,9 @@ enum Ink {
     OnBar,
 }
 
-/// The label as an SVG 40 mm wide and 30 mm high, its text still text.
-pub fn svg(label: &Label) -> String {
+/// The label as an SVG 40 mm wide and 30 mm high, its text still text. A link too long for a QR
+/// code the printer can draw sharply is an error: a label must never print without its code.
+pub fn svg(label: &Label) -> Result<String, String> {
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40mm\" height=\"30mm\" \
          viewBox=\"0 0 {WIDTH} {HEIGHT}\" font-family=\"Figtree\">\
@@ -95,10 +96,10 @@ pub fn svg(label: &Label) -> String {
     let at = (SIDE + 6.0, bar + 3.0 + BAR.ascent());
     text(&mut out, at, BAR, &material, Ink::OnBar);
     color(&mut out, label, bar + bar_height + GAP, inner);
-    let qr_left = qr(&mut out, &label.link);
+    let qr_left = qr(&mut out, &label.link)?;
     slots(&mut out, label, qr_left - 8.0 - SIDE);
     out.push_str("</svg>");
-    out
+    Ok(out)
 }
 
 /// The brand, and the spool number on the right, centered on the number's line.
@@ -151,13 +152,16 @@ fn slots(out: &mut String, label: &Label, room: f64) {
 }
 
 /// The QR code for `link`, bottom right, each square a whole number of dots across and starting
-/// on a whole dot. Returns its left edge.
-fn qr(out: &mut String, link: &str) -> f64 {
-    let Ok(code) = QrCode::with_error_correction_level(link, EcLevel::M) else {
-        return f64::from(WIDTH) - SIDE;
-    };
+/// on a whole dot. Returns its left edge, or an error when the squares would be under two dots
+/// (0.25 mm), too small for a phone to read off a thermal print.
+fn qr(out: &mut String, link: &str) -> Result<f64, String> {
+    let too_long = || format!("the label's link is too long for its QR code: {link}");
+    let code = QrCode::with_error_correction_level(link, EcLevel::M).map_err(|_| too_long())?;
     let modules = u32::try_from(code.width()).unwrap_or(u32::MAX).max(1);
-    let dot = (QR_BOX / modules).max(1);
+    let dot = QR_BOX / modules;
+    if dot < 2 {
+        return Err(too_long());
+    }
     let size = modules * dot;
     let left = WIDTH - SIDE as u32 - size;
     let top = BOTTOM as u32 - size;
@@ -181,7 +185,7 @@ fn qr(out: &mut String, link: &str) -> f64 {
         }
     }
     let _ = write!(out, "<path d=\"{path}\" shape-rendering=\"crispEdges\"/>");
-    f64::from(left)
+    Ok(f64::from(left))
 }
 
 fn text(out: &mut String, at: (f64, f64), font: Font, content: &str, ink: Ink) {

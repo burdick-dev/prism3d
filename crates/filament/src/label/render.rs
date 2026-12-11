@@ -63,7 +63,7 @@ impl Format {
 
 /// The label drawn as `format`.
 pub fn render(label: &Label, format: Format) -> Result<Vec<u8>, String> {
-    let tree = Tree::from_str(&svg(label), &options())
+    let tree = Tree::from_str(&svg(label)?, &options())
         .map_err(|error| format!("label template unreadable: {error}"))?;
     match format {
         Format::Svg => Ok(tree.to_string(&WriteOptions::default()).into_bytes()),

@@ -42,7 +42,7 @@ export type Changed<T> = { ok: true; value: T } | { ok: false; error: string };
 const unsaved = "The change could not be saved. Try again.";
 
 /** Sends one change. A refusal comes back with the service's words, ready to show. */
-async function send<T>(method: string, path: string, body?: unknown): Promise<Changed<T>> {
+export async function send<T>(method: string, path: string, body?: unknown): Promise<Changed<T>> {
   let response: Response;
   try {
     response = await fetch(path, {

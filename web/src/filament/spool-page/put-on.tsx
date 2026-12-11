@@ -104,15 +104,23 @@ export function PutOn({
 }
 
 /** + Add a reusable spool type: a name and an empty weight. */
-function AddType({ onAdded }: { onAdded: (type: ReusableSpool) => void }) {
+export function AddType({
+  onAdded,
+  label = "+ Add a reusable spool type",
+  className = "reusable-add",
+}: {
+  onAdded: (type: ReusableSpool) => void;
+  label?: string;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [empty, setEmpty] = useState("");
   const [error, setError] = useState<string | null>(null);
   if (!open) {
     return (
-      <button type="button" className="reusable-add" onClick={() => setOpen(true)}>
-        + Add a reusable spool type
+      <button type="button" className={className} onClick={() => setOpen(true)}>
+        {label}
       </button>
     );
   }

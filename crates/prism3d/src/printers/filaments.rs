@@ -262,13 +262,6 @@ mod tests {
     }
 
     #[test]
-    fn a_slot_saved_with_the_british_spelling_still_reads_as_cataloged() {
-        let saved: Filament =
-            serde_json::from_str(r#"{"name": "PLA Basic", "catalogued": true}"#).unwrap();
-        assert!(saved.cataloged);
-    }
-
-    #[test]
     fn a_nozzles_filament_is_named_by_its_id_when_the_catalog_knows_it() {
         let catalog = Catalog::parse(CATALOG).unwrap();
         let mut known = NozzleInfo {

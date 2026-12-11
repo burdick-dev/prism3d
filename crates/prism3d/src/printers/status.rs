@@ -271,8 +271,6 @@ pub struct Filament {
     pub bed_max: Option<f64>,
     /// Grams per cubic centimeter.
     pub density: Option<f64>,
-    /// Whether the filament catalog filled in any of this. The printer's own values win. Slots
-    /// saved before the US spelling still say `catalogued`.
-    #[serde(alias = "catalogued")]
+    /// Whether the filament catalog filled in any of this. The printer's own values win.
     pub cataloged: bool,
 }

@@ -28,7 +28,12 @@ pub struct Catalogue {
     /// Ordered by brand, then name.
     filaments: Vec<Filament>,
     by_id: HashMap<String, usize>,
+    /// A colour's id to its filament's place and its own place among that filament's colours.
+    by_colour: HashMap<String, (usize, usize)>,
 }
+
+/// How many spools a person has of each colour, by the colour's id. Archived spools do not count.
+pub type Owned = HashMap<String, usize>;
 
 impl Catalogue {
     /// Reads a snapshot as published (`all.json`).
@@ -39,6 +44,14 @@ impl Catalogue {
 
     pub fn filament(&self, id: &str) -> Option<&Filament> {
         self.by_id.get(id).map(|&at| &self.filaments[at])
+    }
+
+    /// A colour and the filament it is a colour of.
+    pub fn colour(&self, id: &str) -> Option<(&Filament, &Colour)> {
+        self.by_colour.get(id).map(|&(filament, colour)| {
+            let filament = &self.filaments[filament];
+            (filament, &filament.colours[colour])
+        })
     }
 
     /// The credit to show wherever catalogue data is shown.

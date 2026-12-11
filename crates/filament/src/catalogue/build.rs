@@ -45,11 +45,23 @@ pub(super) fn catalogue(snapshot: Snapshot) -> Catalogue {
         .enumerate()
         .map(|(at, filament)| (filament.id.clone(), at))
         .collect();
+    let by_colour = filaments
+        .iter()
+        .enumerate()
+        .flat_map(|(at, filament)| {
+            filament
+                .colours
+                .iter()
+                .enumerate()
+                .map(move |(colour_at, colour)| (colour.id.clone(), (at, colour_at)))
+        })
+        .collect();
     Catalogue {
         version: Some(snapshot.version),
         attribution: Some(snapshot.attribution.text),
         filaments,
         by_id,
+        by_colour,
     }
 }
 

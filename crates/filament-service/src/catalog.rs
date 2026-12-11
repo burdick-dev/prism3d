@@ -1,6 +1,6 @@
-//! The filament catalog over HTTP, answered from the Open Filament Database snapshot baked into
-//! the image, with how many spools you own of each. Every answer that shows catalog data
-//! carries the database's credit.
+//! The filament catalog over HTTP, answered from the catalogs baked into the image (ADR 0016),
+//! with how many spools you own of each color. Every answer that shows catalog data carries the
+//! catalogs' credit.
 
 use std::io::ErrorKind;
 use std::path::Path;
@@ -15,6 +15,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use filament::catalog::Catalog;
+use filament::catalog::Inputs;
 use filament::catalog::Owned;
 use filament::catalog::Query;
 use serde_json::json;
@@ -23,18 +24,46 @@ use sqlx::PgPool;
 use crate::AppState;
 use crate::Failure;
 
-/// Reads the snapshot. Without one the catalog is empty, so the service still starts; a
-/// snapshot that cannot be read must stop startup.
-pub fn load(path: &Path) -> Result<Catalog, String> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            tracing::warn!(path = %path.display(), "no filament catalog snapshot; it is empty");
-            return Ok(Catalog::default());
-        }
-        Err(error) => return Err(format!("catalog unreadable: {error}")),
+/// The Open Filament Database snapshot, as published (`all.json`).
+pub const OFDB: &str = "ofdb.json";
+/// The OpenPrintTag database, gathered into one file by the image build.
+pub const OPENPRINTTAG: &str = "openprinttag.json";
+/// SpoolmanDB's `filaments.json`.
+pub const SPOOLMANDB: &str = "spoolmandb.json";
+/// FilamentColors.xyz swatches, gathered from its API by the image build.
+pub const FILAMENTCOLORS: &str = "filamentcolors.json";
+
+/// Reads and merges the catalogs in `folder`. Without the Open Filament Database snapshot the
+/// catalog is empty and the service still starts; without another catalog it is left out. A
+/// catalog that cannot be read must stop startup.
+pub fn load(folder: &Path) -> Result<Catalog, String> {
+    let Some(ofdb) = read(folder, OFDB)? else {
+        tracing::warn!(folder = %folder.display(), "no filament catalog snapshot; it is empty");
+        return Ok(Catalog::default());
     };
-    Catalog::from_json(&bytes).map_err(|error| format!("catalog unreadable: {error}"))
+    let openprinttag = read(folder, OPENPRINTTAG)?;
+    let spoolmandb = read(folder, SPOOLMANDB)?;
+    let filamentcolors = read(folder, FILAMENTCOLORS)?;
+    Catalog::from_inputs(&Inputs {
+        ofdb: &ofdb,
+        openprinttag: openprinttag.as_deref(),
+        spoolmandb: spoolmandb.as_deref(),
+        filamentcolors: filamentcolors.as_deref(),
+    })
+    .map_err(|error| format!("catalog unreadable: {error}"))
+}
+
+/// A file's bytes, or `None` when it is missing.
+fn read(folder: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
+    let path = folder.join(name);
+    match std::fs::read(&path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            tracing::warn!(path = %path.display(), "catalog missing; it is left out");
+            Ok(None)
+        }
+        Err(error) => Err(format!("catalog {name} unreadable: {error}")),
+    }
 }
 
 pub fn routes() -> Router<AppState> {
@@ -42,6 +71,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/filament/catalog", get(overview))
         .route("/api/filament/catalog/filaments", get(search))
         .route("/api/filament/catalog/filaments/{id}", get(filament))
+        .route("/api/filament/catalog/colors/{id}", get(color))
 }
 
 /// Spools that are not archived, by the catalog color they are.
@@ -89,6 +119,24 @@ async fn filament(
         "attribution": state.catalog.attribution(),
         "filament": filament,
         "owned": mine,
+    }))
+    .into_response())
+}
+
+/// One color with its filament, for the color's page, and how many spools you own of it.
+async fn color(
+    State(state): State<AppState>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Response, Failure> {
+    let Some((filament, color)) = state.catalog.color(&id) else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
+    let owned = owned(&state.pool).await?;
+    Ok(Json(json!({
+        "attribution": state.catalog.attribution(),
+        "filament": filament,
+        "color": color,
+        "owned": owned.get(&color.id).copied().unwrap_or(0),
     }))
     .into_response())
 }

@@ -12,7 +12,7 @@ const BASIC_JADE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 const PETG_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
 
 fn catalog() -> Catalog {
-    Catalog::from_json(include_bytes!("fixtures/ofd.json")).expect("snapshot")
+    Catalog::from_json(include_bytes!("fixtures/catalog/ofdb.json")).expect("snapshot")
 }
 
 fn ids(catalog: &Catalog, query: &Query) -> Vec<String> {
@@ -32,7 +32,7 @@ fn the_overview_counts_what_can_be_shown_and_carries_the_credit() {
         overview
             .attribution
             .expect("credit")
-            .starts_with("Filament data from the Open Filament Database")
+            .starts_with("Catalog data from the Open Filament Database")
     );
     // The filament whose brand is missing cannot be shown, and a brand with no filaments is
     // not one the catalog offers.

@@ -49,8 +49,43 @@ pub struct SourceFilament {
     /// Hours.
     pub dry_time: Option<f64>,
     pub data_sheet_url: Option<String>,
+    pub safety_sheet_url: Option<String>,
+    /// Millimeters, plus or minus.
+    pub diameter_tolerance: Option<f64>,
+    pub min_chamber_temperature: Option<f64>,
+    pub max_chamber_temperature: Option<f64>,
+    pub chamber_temperature: Option<f64>,
+    /// Percent.
+    pub min_fan_speed: Option<f64>,
+    pub max_fan_speed: Option<f64>,
+    /// mm³/s.
+    pub max_volumetric_speed: Option<f64>,
+    /// mm/s.
+    pub min_print_speed: Option<f64>,
+    pub max_print_speed: Option<f64>,
+    /// `required`, `recommended` or `not_needed`.
+    pub enclosure: Option<String>,
+    /// Millimeters.
+    pub min_nozzle_diameter: Option<f64>,
+    pub shore_hardness_a: Option<f64>,
+    pub shore_hardness_d: Option<f64>,
+    /// Test results from the maker's data sheet.
+    #[serde(default)]
+    pub mechanical: Vec<Mechanical>,
     #[serde(default)]
     pub discontinued: bool,
+}
+
+/// One result from a data sheet, such as tensile strength along X-Y.
+#[derive(Debug, Deserialize)]
+pub struct Mechanical {
+    pub property: String,
+    /// `XY`, `Z`, or `unknown`.
+    pub direction: Option<String>,
+    pub value: f64,
+    pub plus_minus: Option<f64>,
+    pub unit: String,
+    pub standard: Option<String>,
 }
 
 /// One color of a filament.
@@ -66,6 +101,8 @@ pub struct Variant {
     pub transmission_distance: Option<f64>,
     /// Flags such as `silk` or `glow`. Only those set to `true` apply; `null` when none are recorded.
     pub traits: Option<BTreeMap<String, bool>>,
+    /// Codes in color standards, such as `ral` or `pantone`.
+    pub color_standards: Option<BTreeMap<String, String>>,
     #[serde(default)]
     pub discontinued: bool,
 }
@@ -86,6 +123,12 @@ pub struct SourceSize {
     pub container_material: Option<String>,
     /// Grams.
     pub empty_spool_weight: Option<f64>,
+    /// Millimeters.
+    pub container_outer_diameter: Option<f64>,
+    pub container_width: Option<f64>,
+    pub container_hole_diameter: Option<f64>,
+    /// The maker's own number for this size.
+    pub article_number: Option<String>,
     /// The barcode.
     pub gtin: Option<String>,
     /// The barcode's older name, read only when `gtin` is missing.

@@ -48,9 +48,9 @@ pub const MIGRATION_HISTORY: &str = "_filament_migrations";
 const DEFAULT_BIND: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 8080);
 
-/// Where the Open Filament Database snapshot is read from unless `FILAMENT_CATALOG` says
-/// otherwise. The image puts it here.
-pub const DEFAULT_CATALOG: &str = "/usr/share/filament/catalog.json";
+/// The folder the catalogs are read from unless `FILAMENT_CATALOG` says otherwise. The image
+/// puts them here, each with its license (ADR 0016).
+pub const DEFAULT_CATALOG: &str = "/usr/share/filament/catalog";
 
 /// Where the filament app's build is read from unless `FILAMENT_WEB_ROOT` says otherwise. The
 /// image puts it here.

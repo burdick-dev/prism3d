@@ -1,7 +1,7 @@
-//! Gathers the snapshot's flat tables into one entry per filament.
+//! Builds the catalog: the Open Filament Database's filaments with the other catalogs merged in,
+//! then summed up and indexed.
 
 use std::collections::BTreeSet;
-use std::collections::HashMap;
 
 use super::Brand;
 use super::Catalog;
@@ -12,28 +12,21 @@ use super::Filament;
 use super::Search;
 use super::Size;
 use super::SizeSummary;
-use super::StoreLink;
-use super::Temperatures;
+use super::Source;
+use super::Sources;
+use super::Spool;
+use super::merge;
+use super::ofdb;
 use super::snapshot::Snapshot;
-use super::snapshot::SourceFilament;
-use super::snapshot::SourceSize;
-use super::snapshot::Variant;
 
-/// The snapshot's rows, looked up by the id another row refers to them by.
-struct Tables<'a> {
-    brands: HashMap<&'a str, &'a str>,
-    variants: HashMap<&'a str, Vec<&'a Variant>>,
-    sizes: HashMap<&'a str, Vec<&'a SourceSize>>,
-    links: HashMap<&'a str, Vec<StoreLink>>,
-}
+const OFDB: Source = Source::OpenFilamentDatabase;
 
-pub(super) fn catalog(snapshot: Snapshot) -> Catalog {
-    let tables = Tables::new(&snapshot);
-    let mut filaments: Vec<Filament> = snapshot
-        .filaments
-        .iter()
-        .filter_map(|source| filament(source, &tables))
-        .collect();
+pub(super) fn catalog(snapshot: Snapshot, parts: merge::Parts) -> Catalog {
+    let mut filaments = ofdb::filaments(&snapshot);
+    let used = merge::merge(&mut filaments, parts);
+    for filament in &mut filaments {
+        finish(filament);
+    }
     filaments.sort_by_cached_key(|filament| {
         (
             filament.brand.name.to_lowercase(),
@@ -58,149 +51,155 @@ pub(super) fn catalog(snapshot: Snapshot) -> Catalog {
         .collect();
     Catalog {
         version: Some(snapshot.version),
-        attribution: Some(snapshot.attribution.text),
+        attribution: Some(attribution(&used)),
         filaments,
         by_id,
         by_color,
     }
 }
 
-impl<'a> Tables<'a> {
-    fn new(snapshot: &'a Snapshot) -> Self {
-        let stores: HashMap<&str, &str> = snapshot
-            .stores
-            .iter()
-            .map(|store| (store.id.as_str(), store.name.as_str()))
-            .collect();
-        let mut links: HashMap<&str, Vec<StoreLink>> = HashMap::new();
-        for link in &snapshot.purchase_links {
-            if let Some(store) = stores.get(link.store_id.as_str()) {
-                links
-                    .entry(link.size_id.as_str())
-                    .or_default()
-                    .push(StoreLink {
-                        store: (*store).to_string(),
-                        url: link.url.clone(),
-                    });
-            }
-        }
-        let mut variants: HashMap<&str, Vec<&Variant>> = HashMap::new();
-        for variant in &snapshot.variants {
-            variants
-                .entry(variant.filament_id.as_str())
-                .or_default()
-                .push(variant);
-        }
-        let mut sizes: HashMap<&str, Vec<&SourceSize>> = HashMap::new();
-        for size in &snapshot.sizes {
-            sizes
-                .entry(size.variant_id.as_str())
-                .or_default()
-                .push(size);
-        }
+/// The credit for every source the catalog took something from, in the order the app's footer
+/// names them.
+fn attribution(used: &BTreeSet<Source>) -> String {
+    let order = [
+        OFDB,
+        Source::OpenPrintTag,
+        Source::FilamentColors,
+        Source::SpoolmanDb,
+    ];
+    let credits: Vec<&str> = order
+        .iter()
+        .filter(|source| **source == OFDB || used.contains(source))
+        .map(|source| source.credit())
+        .collect();
+    let list = match credits.as_slice() {
+        [only] => (*only).to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    format!(
+        "Catalog data from {list}. Each value names the catalog it came from. Wrong color or \
+         setting? Correct it at that catalog."
+    )
+}
+
+impl Filament {
+    /// A filament with nothing known about it yet but its name.
+    pub(super) fn empty(
+        id: String,
+        origin: Source,
+        brand: Brand,
+        name: &str,
+        material: &str,
+    ) -> Self {
         Self {
-            brands: snapshot
-                .brands
-                .iter()
-                .map(|brand| (brand.id.as_str(), brand.name.as_str()))
-                .collect(),
-            variants,
-            sizes,
-            links,
+            id,
+            origin,
+            brand,
+            name: name.to_string(),
+            material: material.to_string(),
+            diameters: Vec::new(),
+            diameter_tolerance: None,
+            density: None,
+            nozzle: None,
+            bed: None,
+            chamber: None,
+            drying: None,
+            fan: None,
+            max_flow: None,
+            print_speed: None,
+            enclosure: None,
+            min_nozzle: None,
+            shore_hardness: None,
+            data_sheet_url: None,
+            safety_sheet_url: None,
+            datasheet: Vec::new(),
+            discontinued: false,
+            sources: Sources::default(),
+            colors: Vec::new(),
+            sizes: Vec::new(),
+            search: Search::default(),
         }
     }
 }
 
-/// A filament whose brand is missing from the snapshot is left out: it could not be shown.
-fn filament(source: &SourceFilament, tables: &Tables) -> Option<Filament> {
-    let brand = Brand {
-        id: source.brand_id.clone(),
-        name: (*tables.brands.get(source.brand_id.as_str())?).to_string(),
-    };
-    let variants = tables
-        .variants
-        .get(source.id.as_str())
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let colors: Vec<Color> = variants
-        .iter()
-        .map(|variant| color(variant, tables))
-        .collect();
-    let sizes = summary(&colors);
+impl Drying {
+    pub(super) fn of(temperature: Option<f64>, hours: Option<f64>) -> Option<Self> {
+        (temperature.is_some() || hours.is_some()).then_some(Self { temperature, hours })
+    }
+}
+
+impl Color {
+    /// A color with nothing known about it yet but its name.
+    pub(super) fn empty(id: String, origin: Source, name: &str) -> Self {
+        Self {
+            id,
+            origin,
+            name: name.to_string(),
+            hex: None,
+            hexes: Vec::new(),
+            transmission_distance: None,
+            lab: None,
+            ral: None,
+            pantone: None,
+            traits: Vec::new(),
+            measured: None,
+            discontinued: false,
+            sizes: Vec::new(),
+            sources: Sources::default(),
+        }
+    }
+}
+
+impl Size {
+    pub(super) fn new(weight: f64, diameter: f64, refill: bool) -> Self {
+        Self {
+            weight,
+            diameter,
+            refill,
+            empty_spool_weight: None,
+            barcode: None,
+            sku: None,
+            spool: None,
+            stores: Vec::new(),
+            sources: Sources::default(),
+        }
+    }
+
+    /// Takes what a catalog knows about this size into the values not yet known.
+    pub(super) fn offer(
+        &mut self,
+        source: Source,
+        empty_spool_weight: Option<f64>,
+        barcode: Option<String>,
+        sku: Option<String>,
+        spool: Option<Spool>,
+    ) {
+        let sources = &mut self.sources;
+        sources.fill(
+            "empty_spool_weight",
+            &mut self.empty_spool_weight,
+            empty_spool_weight,
+            source,
+        );
+        sources.fill("barcode", &mut self.barcode, barcode, source);
+        sources.fill("sku", &mut self.sku, sku, source);
+        sources.fill("spool", &mut self.spool, spool, source);
+    }
+}
+
+/// The sums a filament shows that come from its colors, and what search compares against.
+fn finish(filament: &mut Filament) {
+    filament.sizes = summary(&filament.colors);
     let mut diameters: Vec<f64> = Vec::new();
-    for size in &sizes {
+    for size in &filament.sizes {
         if !diameters.contains(&size.diameter) {
             diameters.push(size.diameter);
         }
     }
     diameters.sort_by(f64::total_cmp);
-    let search = search(source, &brand, &colors);
-    Some(Filament {
-        id: source.id.clone(),
-        brand,
-        name: source.name.clone(),
-        material: source.material.clone(),
-        diameters,
-        density: source.density,
-        nozzle: temperatures(source.min_print_temperature, source.max_print_temperature),
-        bed: temperatures(source.min_bed_temperature, source.max_bed_temperature),
-        drying: (source.dry_temperature.is_some() || source.dry_time.is_some()).then_some(Drying {
-            temperature: source.dry_temperature,
-            hours: source.dry_time,
-        }),
-        data_sheet_url: source.data_sheet_url.clone(),
-        discontinued: source.discontinued,
-        colors,
-        sizes,
-        search,
-    })
-}
-
-fn temperatures(min: Option<f64>, max: Option<f64>) -> Option<Temperatures> {
-    (min.is_some() || max.is_some()).then_some(Temperatures { min, max })
-}
-
-fn color(variant: &Variant, tables: &Tables) -> Color {
-    Color {
-        id: variant.id.clone(),
-        name: variant.name.clone(),
-        hex: variant.color_hex.clone(),
-        hexes: variant.color_hexes.clone().unwrap_or_default(),
-        transmission_distance: variant.transmission_distance,
-        traits: variant
-            .traits
-            .iter()
-            .flatten()
-            .filter(|(_, set)| **set)
-            .map(|(name, _)| name.clone())
-            .collect(),
-        discontinued: variant.discontinued,
-        sizes: color_sizes(variant, tables),
-    }
-}
-
-/// The ways one color is sold, each with the stores that link to it.
-fn color_sizes(variant: &Variant, tables: &Tables) -> Vec<Size> {
-    let mut sizes = Vec::new();
-    for source in tables.sizes.get(variant.id.as_str()).into_iter().flatten() {
-        let (Some(weight), Some(diameter)) = (source.filament_weight, source.diameter) else {
-            continue;
-        };
-        let offered = Size {
-            weight,
-            diameter,
-            refill: source.is_refill(),
-            empty_spool_weight: source.empty_spool_weight,
-            barcode: source.barcode().map(str::to_string),
-            stores: tables
-                .links
-                .get(source.id.as_str())
-                .cloned()
-                .unwrap_or_default(),
-        };
-        add(&mut sizes, &offered);
-    }
-    sizes
+    filament.diameters = diameters;
+    filament.search = search(filament);
 }
 
 /// The filament's sizes across its colors, with every store that sells any color of each.
@@ -211,19 +210,29 @@ fn summary(colors: &[Color]) -> Vec<SizeSummary> {
     }
     sizes
         .into_iter()
-        .map(|size| SizeSummary {
-            weight: size.weight,
-            diameter: size.diameter,
-            refill: size.refill,
-            empty_spool_weight: size.empty_spool_weight,
-            stores: size.stores.into_iter().map(|link| link.store).collect(),
+        .map(|size| {
+            let mut sources = Sources::default();
+            for field in ["empty_spool_weight", "spool"] {
+                if let Some(source) = size.sources.get(field) {
+                    sources.set(field, source);
+                }
+            }
+            SizeSummary {
+                weight: size.weight,
+                diameter: size.diameter,
+                refill: size.refill,
+                empty_spool_weight: size.empty_spool_weight,
+                spool: size.spool,
+                stores: size.stores.into_iter().map(|link| link.store).collect(),
+                sources,
+            }
         })
         .collect()
 }
 
 /// Adds a size to a list that keeps one entry per weight, diameter and refill, each store once,
-/// ordered by diameter, then refill, then weight.
-fn add(sizes: &mut Vec<Size>, offered: &Size) {
+/// ordered by diameter, then refill, then weight. A value already known is kept.
+pub(super) fn add(sizes: &mut Vec<Size>, offered: &Size) {
     let key = |size: &Size| (size.diameter, size.refill, size.weight);
     let at = match sizes.iter().position(|size| key(size) == key(offered)) {
         Some(at) => at,
@@ -237,22 +246,33 @@ fn add(sizes: &mut Vec<Size>, offered: &Size) {
             });
             sizes.insert(
                 at,
-                Size {
-                    weight: offered.weight,
-                    diameter: offered.diameter,
-                    refill: offered.refill,
-                    empty_spool_weight: None,
-                    barcode: None,
-                    stores: Vec::new(),
-                },
+                Size::new(offered.weight, offered.diameter, offered.refill),
             );
             at
         }
     };
     let size = &mut sizes[at];
-    size.empty_spool_weight = size.empty_spool_weight.or(offered.empty_spool_weight);
-    if size.barcode.is_none() {
-        size.barcode.clone_from(&offered.barcode);
+    let source = |field| offered.sources.get(field);
+    if let Some(from) = source("empty_spool_weight") {
+        let weight = offered.empty_spool_weight;
+        size.sources.fill(
+            "empty_spool_weight",
+            &mut size.empty_spool_weight,
+            weight,
+            from,
+        );
+    }
+    if let Some(from) = source("barcode") {
+        size.sources
+            .fill("barcode", &mut size.barcode, offered.barcode.clone(), from);
+    }
+    if let Some(from) = source("sku") {
+        size.sources
+            .fill("sku", &mut size.sku, offered.sku.clone(), from);
+    }
+    if let Some(from) = source("spool") {
+        size.sources
+            .fill("spool", &mut size.spool, offered.spool, from);
     }
     for link in &offered.stores {
         if !size.stores.iter().any(|known| known.store == link.store) {
@@ -261,11 +281,14 @@ fn add(sizes: &mut Vec<Size>, offered: &Size) {
     }
 }
 
-fn search(source: &SourceFilament, brand: &Brand, colors: &[Color]) -> Search {
-    let mut text = format!("{} {} {}", brand.name, source.name, source.material);
+fn search(filament: &Filament) -> Search {
+    let mut text = format!(
+        "{} {} {}",
+        filament.brand.name, filament.name, filament.material
+    );
     let mut families = BTreeSet::new();
     let mut traits = BTreeSet::new();
-    for color in colors {
+    for color in &filament.colors {
         text.push(' ');
         text.push_str(&color.name);
         let hexes = color.hex.iter().chain(&color.hexes);

@@ -1,7 +1,8 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { type Caption, clockAt, readingCaption } from "../data/card-text";
 import { aboutHeater, type PrinterError } from "../data/errors";
-import { enclosureReadings, idle as isIdle, type Printer, type Reading, toolheadReadings } from "../data/printers";
+import { idle as isIdle, type Printer } from "../data/printers";
+import { enclosureReadings, type Reading, toolheadReadings } from "../data/readings";
 import { type HeaterActions, HeaterPanel } from "./heater-panel";
 import { CautionMark } from "./place-message";
 import { CardSection } from "./section";

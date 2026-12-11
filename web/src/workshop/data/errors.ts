@@ -1,5 +1,6 @@
 import { slotPlace } from "./panel-text";
-import { enclosureReadings, type Printer, type Reach, type Slot, toolheadReadings } from "./printers";
+import type { Printer, Reach, Slot } from "./printers";
+import { enclosureReadings, toolheadReadings } from "./readings";
 
 /** What the print needs, from least to most (#89). */
 export type Level = "info" | "check" | "act" | "stop";

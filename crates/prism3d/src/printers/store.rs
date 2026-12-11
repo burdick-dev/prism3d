@@ -49,6 +49,10 @@ pub struct Printer {
     pub resumed_at: Option<f64>,
     /// How long the job was paused, in seconds, for a minute after it resumes.
     pub paused_for: Option<f64>,
+    /// When the job paused, in Unix seconds, while it is paused and Prism3D saw it pause.
+    pub paused_at: Option<f64>,
+    /// When Prism3D first saw the current job, in Unix seconds, while there is one.
+    pub job_started_at: Option<f64>,
     /// When the door opened during the current job, in Unix seconds, while it is open.
     pub door_opened_at: Option<f64>,
     /// The camera's address. It may hold a password, so the card is sent only what `camera::view`
@@ -56,31 +60,9 @@ pub struct Printer {
     pub camera_url: Option<String>,
 }
 
-pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
-    sqlx::query_as(
-        "select id, name, address, status, job_state, job_name, job_progress,
-                nozzle_temp, bed_temp, model, toolheads, chamber_temp,
-                print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token, serial, details, errors,
-                camera_url, extract(epoch from job_ended_at)::float8 as job_ended_at, plate_cleared,
-                extract(epoch from offline_since)::float8 as offline_since,
-                CASE WHEN back_at > now() - interval '1 minute'
-                    THEN extract(epoch from back_at - offline_since)::float8 END as offline_for,
-                CASE WHEN resumed_at > now() - interval '1 minute'
-                    THEN extract(epoch from resumed_at)::float8 END as resumed_at,
-                CASE WHEN resumed_at > now() - interval '1 minute'
-                    THEN extract(epoch from resumed_at - paused_at)::float8 END as paused_for,
-                extract(epoch from door_opened_at)::float8 as door_opened_at
-         from printers
-         where address is not null
-         order by name",
-    )
-    .fetch_all(pool)
-    .await
-}
-
-/// One saved printer, as the list shows it.
-pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::Error> {
-    sqlx::query_as(
+/// The columns of a printer as the list shows it, before which printers to list.
+macro_rules! printer_columns {
+    () => {
         "select id, name, address, status, job_state, job_name, job_progress,
                 nozzle_temp, bed_temp, model, toolheads, chamber_temp,
                 print_duration, remaining_seconds, slots, light_on, access_token is not null as has_token,
@@ -93,10 +75,29 @@ pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::E
                     THEN extract(epoch from resumed_at)::float8 END as resumed_at,
                 CASE WHEN resumed_at > now() - interval '1 minute'
                     THEN extract(epoch from resumed_at - paused_at)::float8 END as paused_for,
+                CASE WHEN job_state = 'paused' THEN extract(epoch from paused_at)::float8 END as paused_at,
+                (select extract(epoch from started_at)::float8 from jobs
+                 where jobs.printer_id = printers.id and ended_at is null) as job_started_at,
                 extract(epoch from door_opened_at)::float8 as door_opened_at
-         from printers
-         where id = $1 and address is not null",
-    )
+         from printers"
+    };
+}
+
+pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        printer_columns!(),
+        " where address is not null order by name"
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// One saved printer, as the list shows it.
+pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        printer_columns!(),
+        " where id = $1 and address is not null"
+    ))
     .bind(id)
     .fetch_optional(pool)
     .await

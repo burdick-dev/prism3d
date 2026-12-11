@@ -135,6 +135,9 @@ pub struct Details {
     /// The step a printer is on before its first layer, such as "Auto bed levelling", on a
     /// printer that reports one.
     pub preparing: Option<String>,
+    /// Which of the planned preparation steps that is, and how many there are, as `[2, 4]` for
+    /// "Step 2 of 4", on a printer that lists them.
+    pub preparing_step: Option<(u32, u32)>,
 }
 
 /// Where the toolhead may move, as the printer reports it.

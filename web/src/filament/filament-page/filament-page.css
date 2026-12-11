@@ -1,0 +1,179 @@
+/* A filament's page (Figma: Laptop Filament page 136:1606). The design has no phone frame, so
+   below 1200px, where the 580px colours card would leave the settings too narrow beside the
+   navigation, the columns stack. */
+.filament .back {
+  align-self: flex-start;
+  color: var(--muted);
+  font: var(--type-body);
+  text-decoration: none;
+}
+
+.filament-title {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.filament-title .brand {
+  font: var(--type-body);
+}
+
+.filament-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.filament-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.filament-panel h2 {
+  font: var(--type-card-title);
+}
+
+.filament-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filament-panel .name {
+  font: var(--type-body-strong);
+}
+
+.filament-panel .notes {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.colours {
+  width: 580px;
+  flex: none;
+}
+
+.colours header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.colours header p {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.colours ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.colours li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.colours li.owned {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+.filament-side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.setting-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.setting-tiles div {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.setting-tiles dt {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+.setting-tiles dd {
+  margin: 0;
+}
+
+.setting-tiles .value {
+  font: var(--type-reading-small);
+}
+
+.setting-tiles .unit {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.sizes {
+  gap: 10px;
+}
+
+.sizes ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sizes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sizes .buy {
+  color: var(--accent);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+@media (max-width: 1199px) {
+  .filament-columns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .colours {
+    width: auto;
+  }
+}
+
+@media (max-width: 719px) {
+  .filament-title {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .colours ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

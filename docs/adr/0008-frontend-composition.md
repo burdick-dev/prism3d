@@ -88,3 +88,19 @@ This sentence is struck:
 The workshop screen is React. Bun installs dependencies, runs the scripts, and runs the tests. Vite builds the bundle, so the shell can later load the filament app, the slicer, and CAD as module-federation remotes. The shell is still not a remote. WebAssembly is still the slicer engine and the CAD kernel, not the page.
 
 This names the toolchain. It does not choose the layout, type, or color. Review rejects a workshop page compiled to WebAssembly, a second UI framework for this screen, and Bun's bundler in place of Vite.
+
+### Amendment 2
+
+- Date: 2026-12-11
+
+These sentences are struck:
+
+~~The phone opens the filament app directly. The desk opens it from the workshop shell.~~
+
+~~The phone opens that address. The shell also loads it by module federation.~~
+
+The phone and the desk both open the filament app at `/filament`. The shell's Filament link goes there. The filament build draws the same Prism3D frame as the shell, so moving between them looks like one site. The filament service serves the build. The proxy sends a browser without a session to sign-in, and sign-in returns it to the same page.
+
+The filament build becomes a module-federation remote when the shell first shows a filament part inside another screen, such as the spool on a printer card (#12). It exposes that part, not the whole app. The shell is still not a remote.
+
+Review rejects a second filament page inside the shell, and a filament build that draws its own sign-in or its own frame.

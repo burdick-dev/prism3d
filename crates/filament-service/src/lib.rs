@@ -9,8 +9,10 @@
 mod catalogue;
 mod failure;
 mod spools;
+mod web;
 
 use std::net::SocketAddr;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -40,17 +42,22 @@ const DEFAULT_BIND: SocketAddr =
 /// otherwise. The image puts it here.
 pub const DEFAULT_CATALOGUE: &str = "/usr/share/filament/catalogue.json";
 
+/// Where the filament app's build is read from unless `FILAMENT_WEB_ROOT` says otherwise. The
+/// image puts it here.
+pub const DEFAULT_WEB_ROOT: &str = "/usr/share/filament/web";
+
 /// Everything the service reads from its environment, checked before anything starts.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Settings {
     pub database_url: String,
     pub bind: SocketAddr,
     pub catalogue: PathBuf,
+    pub web_root: PathBuf,
 }
 
 impl Settings {
-    /// Reads `DATABASE_URL`, `FILAMENT_BIND` and `FILAMENT_CATALOGUE` through `lookup`, which is
-    /// `std::env::var` in the program.
+    /// Reads `DATABASE_URL`, `FILAMENT_BIND`, `FILAMENT_CATALOGUE` and `FILAMENT_WEB_ROOT` through
+    /// `lookup`, which is `std::env::var` in the program.
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
         let bind = match lookup("FILAMENT_BIND") {
@@ -60,10 +67,12 @@ impl Settings {
             None => DEFAULT_BIND,
         };
         let catalogue = lookup("FILAMENT_CATALOGUE").unwrap_or_else(|| DEFAULT_CATALOGUE.into());
+        let web_root = lookup("FILAMENT_WEB_ROOT").unwrap_or_else(|| DEFAULT_WEB_ROOT.into());
         Ok(Self {
             database_url,
             bind,
             catalogue: catalogue.into(),
+            web_root: web_root.into(),
         })
     }
 }
@@ -104,7 +113,7 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    Ok((listener, router(pool, catalogue)))
+    Ok((listener, router(pool, catalogue, &settings.web_root)))
 }
 
 /// Reads the settings, starts, and serves until the server stops.
@@ -121,7 +130,7 @@ pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> 
         .map_err(|error| format!("server failed: {error}"))
 }
 
-pub fn router(pool: PgPool, catalogue: Catalogue) -> Router {
+pub fn router(pool: PgPool, catalogue: Catalogue, web_root: &Path) -> Router {
     let state = AppState {
         pool,
         catalogue: Arc::new(catalogue),
@@ -130,6 +139,7 @@ pub fn router(pool: PgPool, catalogue: Catalogue) -> Router {
         .route("/api/filament/health", get(health))
         .merge(catalogue::routes())
         .merge(spools::routes())
+        .merge(web::routes(web_root))
         .with_state(state)
 }
 

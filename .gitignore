@@ -4,6 +4,7 @@
 .delta/
 web/node_modules/
 web/dist/
+web/dist-filament/
 e2e/node_modules/
 e2e/server/node_modules/
 e2e/test-results/

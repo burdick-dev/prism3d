@@ -14,6 +14,7 @@ fn settings(database_url: &str, catalogue: PathBuf) -> Settings {
         database_url: database_url.to_string(),
         bind: "127.0.0.1:0".parse().expect("address"),
         catalogue,
+        web_root: "/nonexistent/web".into(),
     }
 }
 

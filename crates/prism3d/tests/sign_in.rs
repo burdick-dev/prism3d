@@ -844,3 +844,37 @@ async fn two_simultaneous_disables_never_lock_everyone_out() {
             .unwrap();
     }
 }
+
+// The proxy sends a signed-out browser opening a filament page here, with the page's path and
+// query as typed (docker/Caddyfile). Sign-in must come back to the same search.
+#[tokio::test]
+async fn a_page_opened_signed_out_returns_after_sign_in_with_its_search() {
+    let db = common::database().await;
+    let Workshop { app, .. } = signed_in_workshop(&db).await;
+
+    let page = format!(
+        "{}/login/return/filament/catalogue?q=bambu+basic&material=PLA",
+        app.url
+    );
+    let sent = fetch(page, None).await;
+    assert_eq!(sent.status(), 303);
+    assert_eq!(
+        location(&sent),
+        "/login?next=%2Ffilament%2Fcatalogue%3Fq%3Dbambu%2Bbasic%26material%3DPLA"
+    );
+
+    let login = fetch(format!("{}{}", app.url, location(&sent)), None).await;
+    assert!(
+        location(&login)
+            .ends_with("&next=%2Ffilament%2Fcatalogue%3Fq%3Dbambu%2Bbasic%26material%3DPLA"),
+        "{}",
+        location(&login)
+    );
+
+    let plain = fetch(format!("{}/login/return/filament", app.url), None).await;
+    assert_eq!(location(&plain), "/login?next=%2Ffilament");
+
+    // Another site is never a place to return to.
+    let elsewhere = fetch(format!("{}/login/return//evil.example/", app.url), None).await;
+    assert_eq!(location(&elsewhere), "/login?next=%2F");
+}

@@ -1,0 +1,20 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import favicon from "../brand/favicon.svg";
+import { FilamentApp } from "./app";
+import "@fontsource-variable/figtree";
+import "../tokens.css";
+import "../styles.css";
+import "./filament.css";
+
+// Set here, not in index.html, so the dev server can serve it from src/brand.
+const icon = document.getElementById("icon");
+if (icon instanceof HTMLLinkElement) icon.href = favicon;
+
+const root = document.getElementById("root");
+if (!root) throw new Error("missing root");
+createRoot(root).render(
+  <StrictMode>
+    <FilamentApp />
+  </StrictMode>,
+);

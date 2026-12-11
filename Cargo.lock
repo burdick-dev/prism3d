@@ -1387,6 +1387,7 @@ dependencies = [
  "sqlx",
  "test-support",
  "tokio",
+ "tower-http",
  "tracing",
  "tracing-subscriber",
  "uuid",

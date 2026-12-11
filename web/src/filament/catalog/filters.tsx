@@ -8,7 +8,7 @@ export const traits: [string, string][] = [
   ["silk", "Silk"],
   ["matte", "Matte"],
   ["translucent", "Translucent"],
-  ["contains_carbon_fiber", "Carbon fibre"],
+  ["contains_carbon_fiber", "Carbon fiber"],
   ["high_flow", "High flow"],
   ["glow", "Glow"],
 ];

@@ -29,7 +29,8 @@ export function SpoolGroup({ group }: { group: Group }) {
   );
 }
 
-function SpoolRow({ spool }: { spool: ListedSpool }) {
+/** A spool on a list: its color, number and place, and how much is left. */
+export function SpoolRow({ spool }: { spool: ListedSpool }) {
   const color = spool.color?.name ?? "Unknown color";
   const detail = [`#${spool.number}`, spool.place?.name].filter(Boolean).join(" · ");
   return (

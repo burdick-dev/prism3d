@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { today } from "../add-spool/form";
 import { FilamentApp } from "../app";
-import { polyterra } from "./fixtures";
+import { charcoalPage, polyterra } from "./fixtures";
 import { spool12 } from "./spool-fixtures";
 
 const FILAMENT = "GET /api/filament/catalog/filaments/polymaker-polyterra-pla";
@@ -14,6 +14,7 @@ function open(path: string, add: { status: number; body: unknown } = { status: 2
   window.history.replaceState(null, "", path);
   const api = fakeApi({
     [FILAMENT]: { body: polyterra },
+    "GET /api/filament/catalog/colors/polyterra-black": { body: charcoalPage },
     "GET /api/filament/spools/next-number": { body: { number: 12 } },
     "POST /api/filament/spools": add,
     "GET /api/filament/spools/12": { body: spool12 },
@@ -30,11 +31,11 @@ function open(path: string, add: { status: number; body: unknown } = { status: 2
 }
 
 describe("adding a spool", () => {
-  test("a color on a filament's page opens the form for it, filled from the catalog", async () => {
+  test("a color's page opens the form for it, filled from the catalog", async () => {
     const user = userEvent.setup();
-    open("/filament/catalog/polymaker-polyterra-pla");
+    open("/filament/catalog/colors/polyterra-black");
 
-    await user.click(await screen.findByRole("link", { name: "Add a spool of Charcoal Black" }));
+    await user.click(await screen.findByRole("link", { name: "Add a spool" }));
     const heading = await screen.findByRole("heading", { level: 1, name: "Add a spool" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(

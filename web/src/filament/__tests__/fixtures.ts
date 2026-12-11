@@ -1,5 +1,5 @@
 // Catalog answers shaped like the filament service's, for the filament app's tests.
-import type { Card, FilamentPage, Overview, Page } from "../data/catalog";
+import type { Card, Color, ColorPage, FilamentPage, Overview, Page } from "../data/catalog";
 
 export const attribution =
   "Filament data from the Open Filament Database (https://openfilamentdatabase.org). Missing or wrong filament? Add it at https://openfilamentdatabase.org";
@@ -44,52 +44,144 @@ export function page(cards: Card[], total = cards.length, offset = 0): Page {
   return { attribution, total, offset, filaments: cards };
 }
 
+const charcoal: Color = {
+  id: "polyterra-black",
+  origin: "ofdb",
+  name: "Charcoal Black",
+  hex: "#1B1B1B",
+  hexes: [],
+  transmission_distance: 1.5,
+  lab: [10.2, -0.4, 0.3],
+  ral: "9004 Signal black",
+  pantone: null,
+  traits: ["matte"],
+  measured: {
+    hex: "#1E1E1E",
+    transmission_distance: 1.4,
+    front_photo: "https://filamentcolors.xyz/media/front.jpg",
+    back_photo: null,
+    url: "https://filamentcolors.xyz/swatch/42/",
+  },
+  discontinued: false,
+  sizes: [
+    {
+      weight: 1000,
+      diameter: 1.75,
+      refill: false,
+      empty_spool_weight: 145,
+      barcode: "6938936716204",
+      sku: "PA02001",
+      spool: { outer_diameter: 200, width: 67, hole_diameter: 53 },
+      stores: [{ store: "Polymaker", url: "https://example.com/buy/black" }],
+      sources: { empty_spool_weight: "spoolmandb", barcode: "openprinttag", sku: "openprinttag", spool: "ofdb" },
+    },
+    {
+      weight: 1000,
+      diameter: 1.75,
+      refill: true,
+      empty_spool_weight: null,
+      barcode: null,
+      sku: "PA02101",
+      spool: null,
+      stores: [{ store: "3DJake", url: "https://example.com/jake/black" }],
+      sources: { sku: "ofdb" },
+    },
+  ],
+  sources: {
+    hex: "ofdb",
+    transmission_distance: "ofdb",
+    lab: "openprinttag",
+    ral: "openprinttag",
+    traits: "ofdb",
+    measured: "filamentcolors",
+  },
+};
+
+/** A color the catalogs know little about. */
+export const cotton: Color = {
+  id: "polyterra-white",
+  origin: "ofdb",
+  name: "Cotton White",
+  hex: "#F2F0EA",
+  hexes: [],
+  transmission_distance: null,
+  lab: null,
+  ral: null,
+  pantone: null,
+  traits: [],
+  measured: null,
+  discontinued: false,
+  sizes: [],
+  sources: { hex: "ofdb" },
+};
+
 export const polyterra: FilamentPage = {
   attribution,
   owned: { "polyterra-black": 1 },
   filament: {
     id: "polymaker-polyterra-pla",
+    origin: "ofdb",
     brand: { id: "polymaker", name: "Polymaker" },
     name: "PolyTerra PLA",
     material: "PLA",
     diameters: [1.75],
+    diameter_tolerance: 0.02,
     density: 1.32,
     nozzle: { min: 190, max: 230 },
     bed: { min: 25, max: 60 },
+    chamber: null,
     drying: { temperature: 55, hours: 6 },
+    fan: { min: 80, max: 100 },
+    max_flow: 21,
+    print_speed: null,
+    enclosure: "not_needed",
+    min_nozzle: 0.4,
+    shore_hardness: null,
     data_sheet_url: "https://example.com/polyterra.pdf",
-    discontinued: false,
-    colors: [
+    safety_sheet_url: "https://example.com/polyterra-sds.pdf",
+    datasheet: [
+      { property: "tensile_strength", direction: "XY", value: 52, plus_minus: null, unit: "MPa", standard: "ISO 527" },
+      { property: "tensile_strength", direction: "Z", value: 30, plus_minus: null, unit: "MPa", standard: "ISO 527" },
       {
-        id: "polyterra-black",
-        name: "Charcoal Black",
-        hex: "#1b1b1b",
-        hexes: [],
-        transmission_distance: 1.5,
-        traits: ["matte"],
-        discontinued: false,
-        sizes: [
-          {
-            weight: 1000,
-            diameter: 1.75,
-            refill: false,
-            empty_spool_weight: 145,
-            barcode: null,
-            stores: [{ store: "Polymaker", url: "https://example.com/buy/black" }],
-          },
-        ],
+        property: "impact_strength_notched",
+        direction: "XY",
+        value: 4.2,
+        plus_minus: null,
+        unit: "kJ/m2",
+        standard: null,
       },
+      { property: "vicat_softening", direction: null, value: 61, plus_minus: null, unit: "°C", standard: null },
+      { property: "water_absorption", direction: null, value: 0.4, plus_minus: null, unit: "%", standard: null },
+    ],
+    discontinued: false,
+    sources: {
+      nozzle: "ofdb",
+      bed: "ofdb",
+      drying: "ofdb",
+      fan: "ofdb",
+      max_flow: "openprinttag",
+      enclosure: "ofdb",
+      min_nozzle: "ofdb",
+      density: "ofdb",
+      diameter_tolerance: "ofdb",
+      data_sheet_url: "ofdb",
+      safety_sheet_url: "ofdb",
+      datasheet: "ofdb",
+    },
+    colors: [charcoal, cotton],
+    sizes: [
       {
-        id: "polyterra-white",
-        name: "Cotton White",
-        hex: "#f2f0ea",
-        hexes: [],
-        transmission_distance: null,
-        traits: ["matte"],
-        discontinued: false,
-        sizes: [],
+        weight: 1000,
+        diameter: 1.75,
+        refill: false,
+        empty_spool_weight: 145,
+        spool: { outer_diameter: 200, width: 67, hole_diameter: 53 },
+        stores: ["Polymaker"],
+        sources: { empty_spool_weight: "spoolmandb", spool: "ofdb" },
       },
     ],
-    sizes: [{ weight: 1000, diameter: 1.75, refill: false, empty_spool_weight: 145, stores: ["Polymaker"] }],
   },
 };
+
+/** The color page of PolyTerra's Charcoal Black, of which you own one spool. */
+export const charcoalPage: ColorPage = { attribution, filament: polyterra.filament, color: charcoal, owned: 1 };

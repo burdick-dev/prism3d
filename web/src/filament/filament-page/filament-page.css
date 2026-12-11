@@ -1,6 +1,6 @@
-/* A filament's page (Figma: Laptop Filament page 136:1606). The design has no phone frame, so
-   below 1200px, where the 580px colors card would leave the settings too narrow beside the
-   navigation, the columns stack. */
+/* A filament's page (Figma: Laptop 1280 · Filament page 175:3273). The design has no phone frame
+   yet (#123), so below 1200px, where the colors card would leave the settings too narrow beside
+   the navigation, the columns stack. */
 .filament .back {
   align-self: flex-start;
   color: var(--muted);
@@ -46,7 +46,9 @@
 }
 
 .filament-panel .name {
+  color: var(--ink);
   font: var(--type-body-strong);
+  text-decoration: none;
 }
 
 .filament-panel .notes {
@@ -54,21 +56,27 @@
   font: var(--type-secondary);
 }
 
-.colors {
-  width: 580px;
-  flex: none;
-}
-
-.colors header {
+/* A card's title, with a note at its end. */
+.panel-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.colors header p {
+.panel-head h2 {
+  flex: 1;
+}
+
+.panel-head p {
   color: var(--muted);
   font: var(--type-secondary);
+  text-align: right;
+}
+
+.colors {
+  flex: 1;
+  min-width: 0;
 }
 
 .colors ul {
@@ -78,6 +86,7 @@
 }
 
 .colors li {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -92,12 +101,33 @@
   background: var(--surface);
 }
 
+.colors li > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.colors li .name,
+.colors li .notes {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The whole tile opens the color. */
+.colors li .name::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  content: "";
+}
+
 .filament-side {
   display: flex;
-  flex: 1;
+  width: 380px;
+  flex: none;
   flex-direction: column;
   gap: 20px;
-  min-width: 0;
 }
 
 .setting-tiles {
@@ -108,6 +138,9 @@
 }
 
 .setting-tiles div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--sunken);
@@ -127,9 +160,16 @@
   font: var(--type-reading-small);
 }
 
-.setting-tiles .unit {
+.setting-tiles .source {
   color: var(--muted);
   font: var(--type-secondary);
+}
+
+.filament-panel .more,
+.filament-panel .buy {
+  color: var(--accent);
+  font: var(--type-body-strong);
+  text-decoration: none;
 }
 
 .sizes {
@@ -144,16 +184,18 @@
 
 .sizes li {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.sizes .buy {
-  color: var(--accent);
-  font: var(--type-body-strong);
-  text-decoration: none;
+.sizes li > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.your-spools header {
+  align-items: center;
 }
 
 @media (max-width: 1199px) {
@@ -162,7 +204,7 @@
     align-items: stretch;
   }
 
-  .colors {
+  .filament-side {
     width: auto;
   }
 }
@@ -176,15 +218,14 @@
   .colors ul {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
 
-.colors li > div {
-  min-width: 0;
-  flex: 1;
-}
+  .panel-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
 
-.colors .add {
-  color: var(--accent);
-  font: var(--type-body-strong);
-  text-decoration: none;
+  .panel-head p {
+    text-align: left;
+  }
 }

@@ -1,0 +1,14 @@
+rules:
+  - id: prism3d-dockerfile-runs-as-root
+    message: >-
+      This image starts its program without a USER, so it runs as root, which Semgrep CI flags
+      (dockerfile.security.missing-user-entrypoint). Add an unprivileged USER before ENTRYPOINT or CMD.
+    severity: ERROR
+    languages: [dockerfile]
+    patterns:
+      - pattern-either:
+          - pattern: ENTRYPOINT $...ARGS
+          - pattern: CMD $...ARGS
+      - pattern-not-inside: |
+          USER $USER
+          ...

@@ -12,10 +12,44 @@ services:
       timeout: 5s
       retries: 20
 
-  prism3d:
-    build: .
+  # The only published port. It routes each path to its service (docker/Caddyfile).
+  proxy:
+    image: caddy:2-alpine
     ports:
       - "127.0.0.1:8080:8080"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+    # Only prism3d gates the proxy, so the workshop and sign-in open even if the filament
+    # service is down; its routes answer 502 until it is up.
+    depends_on:
+      prism3d:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  filament:
+    build:
+      context: .
+      target: filament
+    environment:
+      DATABASE_URL: postgres://prism3d@postgres/prism3d
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/filament/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: on-failure
+
+  prism3d:
+    build:
+      context: .
+      target: prism3d
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:

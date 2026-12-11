@@ -8,61 +8,22 @@ use std::time::Duration;
 use prism3d::AppState;
 use prism3d::Sessions;
 use sqlx::PgPool;
-use testcontainers::ContainerAsync;
-use testcontainers::GenericImage;
-use testcontainers::ImageExt;
-use testcontainers::core::IntoContainerPort;
-use testcontainers::core::WaitFor;
-use testcontainers::runners::AsyncRunner;
 
 pub const SESSION_KEY: &[u8; 32] = b"0123456789abcdef0123456789abcdef";
 
 /// A migrated Postgres that is removed when this value is dropped.
 pub struct Database {
-    _container: ContainerAsync<GenericImage>,
+    _postgres: test_support::Postgres,
     pub pool: PgPool,
 }
 
 pub async fn database() -> Database {
-    let container = GenericImage::new("postgres", "17-alpine")
-        .with_exposed_port(5432.tcp())
-        .with_wait_for(WaitFor::message_on_stderr(
-            "database system is ready to accept connections",
-        ))
-        .with_env_var("POSTGRES_USER", "postgres")
-        .with_env_var("POSTGRES_PASSWORD", "postgres")
-        .with_env_var("POSTGRES_DB", "postgres")
-        .start()
-        .await
-        .expect("start disposable postgres");
-    let port = container
-        .get_host_port_ipv4(5432)
-        .await
-        .expect("postgres port");
-    let pool = connect_when_ready(&format!(
-        "postgres://postgres:postgres@127.0.0.1:{port}/postgres"
-    ))
-    .await;
-    prism3d::migrate(&pool).await.expect("migrate");
+    let postgres = test_support::postgres().await;
+    prism3d::migrate(&postgres.pool).await.expect("migrate");
     Database {
-        _container: container,
-        pool,
+        pool: postgres.pool.clone(),
+        _postgres: postgres,
     }
-}
-
-/// Postgres logs "ready" once before its final restart, so the first connection can fail.
-async fn connect_when_ready(url: &str) -> PgPool {
-    let mut last_error = None;
-    for _ in 0..20 {
-        match PgPool::connect(url).await {
-            Ok(pool) => return pool,
-            Err(error) => {
-                last_error = Some(error);
-                tokio::time::sleep(Duration::from_millis(250)).await;
-            }
-        }
-    }
-    panic!("postgres did not accept connections: {last_error:?}");
 }
 
 /// The app, served on a free local port.

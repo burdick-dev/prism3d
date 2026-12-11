@@ -1,0 +1,87 @@
+//! The filament service (ADR 0010, ADR 0015). It owns places, spools, tags and drying entries.
+//!
+//! It is reached only through the proxy, which asks `prism3d` whether the caller is let in before
+//! it forwards anything under `/filament` or `/api/filament/`. This service has no sign-in, session
+//! key or identity provider, and does not read the identity tables.
+
+use std::net::SocketAddr;
+
+use axum::Router;
+use axum::routing::get;
+use sqlx::PgPool;
+use tokio::net::TcpListener;
+
+/// This service's migration history. `prism3d` records its own in `_sqlx_migrations`.
+pub const MIGRATION_HISTORY: &str = "_filament_migrations";
+
+/// Where the service listens unless `FILAMENT_BIND` says otherwise. Only the proxy connects.
+const DEFAULT_BIND: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 8080);
+
+/// Everything the service reads from its environment, checked before anything starts.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub database_url: String,
+    pub bind: SocketAddr,
+}
+
+impl Settings {
+    /// Reads `DATABASE_URL` and `FILAMENT_BIND` through `lookup`, which is `std::env::var` in
+    /// the program.
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
+        let bind = match lookup("FILAMENT_BIND") {
+            Some(value) => value
+                .parse()
+                .map_err(|_| "FILAMENT_BIND must be an ip:port address")?,
+            None => DEFAULT_BIND,
+        };
+        Ok(Self { database_url, bind })
+    }
+}
+
+/// Applies this service's pending migrations. A failure here must stop startup.
+pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
+    let mut migrator = sqlx::migrate!();
+    migrator.dangerous_set_table_name(MIGRATION_HISTORY);
+    migrator.run(pool).await
+}
+
+/// Connects, migrates and binds, in that order, so a failure in any of them stops startup
+/// before the service answers anything.
+pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String> {
+    let pool = PgPool::connect(&settings.database_url)
+        .await
+        .map_err(|error| format!("database connection failed: {error}"))?;
+    migrate(&pool)
+        .await
+        .map_err(|error| format!("database migration failed: {error}"))?;
+    let listener = TcpListener::bind(settings.bind)
+        .await
+        .map_err(|error| format!("bind failed: {error}"))?;
+    Ok((listener, router(pool)))
+}
+
+/// Reads the settings, starts, and serves until the server stops.
+pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), String> {
+    let settings = Settings::from_lookup(lookup)?;
+    let (listener, router) = start(&settings).await?;
+    serve(listener, router).await
+}
+
+/// Answers requests until the server stops.
+pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> {
+    axum::serve(listener, router)
+        .await
+        .map_err(|error| format!("server failed: {error}"))
+}
+
+pub fn router(pool: PgPool) -> Router {
+    Router::new()
+        .route("/api/filament/health", get(health))
+        .with_state(pool)
+}
+
+async fn health() -> &'static str {
+    "ok"
+}

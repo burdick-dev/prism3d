@@ -497,6 +497,27 @@ async fn a_badly_signed_id_token_is_denied_and_keeps_next() {
 }
 
 #[tokio::test]
+async fn the_session_check_lets_in_whoever_the_api_lets_in() {
+    let db = common::database().await;
+    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
+    let url = format!("{}/api/session/check", app.url);
+    assert_eq!(fetch(url.clone(), None).await.status(), 204);
+
+    require_sign_in(&db.pool).await;
+    assert_eq!(fetch(url.clone(), None).await.status(), 401);
+    let forged = "prism3d_session=forged";
+    assert_eq!(fetch(url.clone(), Some(forged)).await.status(), 401);
+    let cookie = common::session_cookie(provider);
+    assert_eq!(fetch(url.clone(), Some(&cookie)).await.status(), 204);
+
+    sqlx::query("update identity_providers set enabled = false")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(fetch(url, Some(&cookie)).await.status(), 401);
+}
+
+#[tokio::test]
 async fn the_last_enabled_provider_cannot_be_disabled_while_sign_in_is_required() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = signed_in_workshop(&db).await;

@@ -11,7 +11,7 @@ const whole: View = { scale: 1, x: 0, y: 0 };
 function scaled(view: View, scale: number): View {
   // Kept exact, so a slow pinch of many small moves still adds up; only the percentage is rounded.
   const next = Math.min(MOST, Math.max(LEAST, scale));
-  // Back at its full size, the picture is centred again.
+  // Back at its full size, the picture is centered again.
   return next === LEAST ? whole : { ...view, scale: next };
 }
 

@@ -1,6 +1,6 @@
 //! My spools: the spools you have, grouped by filament (#123 step 5.2). Archived spools are not
-//! listed or counted. Names, colours and materials come from the catalogue; a spool whose colour
-//! has left the catalogue is still listed, under no filament.
+//! listed or counted. Names, colors and materials come from the catalog; a spool whose color
+//! has left the catalog is still listed, under no filament.
 
 use std::collections::BTreeMap;
 
@@ -8,9 +8,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
-use filament::catalogue::Catalogue;
-use filament::catalogue::Colour;
-use filament::catalogue::Filament;
+use filament::catalog::Catalog;
+use filament::catalog::Color;
+use filament::catalog::Filament;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -26,7 +26,7 @@ const RUNNING_LOW: f64 = 0.25;
 pub struct Row {
     pub id: Uuid,
     pub number: i64,
-    pub colour_id: Option<String>,
+    pub color_id: Option<String>,
     pub remaining_grams: f64,
     pub starting_grams: f64,
     pub place_id: Option<Uuid>,
@@ -45,7 +45,7 @@ pub struct Place {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
-pub struct ColourName {
+pub struct ColorName {
     pub id: String,
     pub name: String,
     pub hex: Option<String>,
@@ -54,14 +54,14 @@ pub struct ColourName {
     pub transmission_distance: Option<f64>,
 }
 
-impl From<&Colour> for ColourName {
-    fn from(colour: &Colour) -> Self {
+impl From<&Color> for ColorName {
+    fn from(color: &Color) -> Self {
         Self {
-            id: colour.id.clone(),
-            name: colour.name.clone(),
-            hex: colour.hex.clone(),
-            hexes: colour.hexes.clone(),
-            transmission_distance: colour.transmission_distance,
+            id: color.id.clone(),
+            name: color.name.clone(),
+            hex: color.hex.clone(),
+            hexes: color.hexes.clone(),
+            transmission_distance: color.transmission_distance,
         }
     }
 }
@@ -70,8 +70,8 @@ impl From<&Colour> for ColourName {
 pub struct Spool {
     pub id: Uuid,
     pub number: i64,
-    /// `None` when the colour is no longer in the catalogue.
-    pub colour: Option<ColourName>,
+    /// `None` when the color is no longer in the catalog.
+    pub color: Option<ColorName>,
     pub place: Option<Place>,
     pub remaining_grams: f64,
     pub starting_grams: f64,
@@ -99,7 +99,7 @@ impl From<&Filament> for FilamentName {
     }
 }
 
-/// One filament's spools. `filament` is `None` for spools whose colour has left the catalogue.
+/// One filament's spools. `filament` is `None` for spools whose color has left the catalog.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Group {
     pub filament: Option<FilamentName>,
@@ -129,21 +129,21 @@ pub fn running_low(remaining: f64, starting: f64) -> bool {
 }
 
 /// Groups `rows` by filament, in the order brand then name, with each group's spools by number.
-/// Spools no longer in the catalogue come last.
-pub fn shelf(rows: Vec<Row>, catalogue: &Catalogue) -> Shelf {
+/// Spools no longer in the catalog come last.
+pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
     let mut counts = Counts::default();
     let mut known: BTreeMap<(String, String, String), Group> = BTreeMap::new();
     let mut unknown = Vec::new();
     for row in rows {
-        let spool = spool(&row, catalogue);
+        let spool = spool(&row, catalog);
         counts.spools += 1;
         counts.in_printers += usize::from(row.place_kind.as_deref() == Some("printer"));
         counts.drying += usize::from(row.place_kind.as_deref() == Some("dryer"));
         counts.running_low += usize::from(spool.running_low);
         let found = row
-            .colour_id
+            .color_id
             .as_deref()
-            .and_then(|id| catalogue.colour(id))
+            .and_then(|id| catalog.color(id))
             .map(|(filament, _)| filament);
         match found {
             Some(filament) => {
@@ -175,18 +175,18 @@ pub fn shelf(rows: Vec<Row>, catalogue: &Catalogue) -> Shelf {
         group.spools.sort_by_key(|spool| spool.number);
     }
     Shelf {
-        attribution: catalogue.attribution().map(str::to_string),
+        attribution: catalog.attribution().map(str::to_string),
         counts,
         groups,
     }
 }
 
-fn spool(row: &Row, catalogue: &Catalogue) -> Spool {
-    let colour = row
-        .colour_id
+fn spool(row: &Row, catalog: &Catalog) -> Spool {
+    let color = row
+        .color_id
         .as_deref()
-        .and_then(|id| catalogue.colour(id))
-        .map(|(_, colour)| ColourName::from(colour));
+        .and_then(|id| catalog.color(id))
+        .map(|(_, color)| ColorName::from(color));
     let place = match (
         row.place_id,
         &row.place_name,
@@ -204,7 +204,7 @@ fn spool(row: &Row, catalogue: &Catalogue) -> Spool {
     Spool {
         id: row.id,
         number: row.number,
-        colour,
+        color,
         place,
         remaining_grams: row.remaining_grams,
         starting_grams: row.starting_grams,
@@ -215,7 +215,7 @@ fn spool(row: &Row, catalogue: &Catalogue) -> Spool {
 /// The spools you have, archived spools left out.
 pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(
-        "select s.id, s.number, s.catalog_id::text as colour_id, \
+        "select s.id, s.number, s.catalog_id::text as color_id, \
          s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \
          p.id as place_id, coalesce(pr.name, p.name) as place_name, p.kind as place_kind, \
@@ -231,7 +231,7 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
 
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     let rows = rows(&state.pool).await?;
-    let mut shelf = shelf(rows, &state.catalogue);
+    let mut shelf = shelf(rows, &state.catalog);
     let used_up: i64 =
         sqlx::query_scalar("select count(*) from spools where archived_at is not null")
             .fetch_one(&state.pool)

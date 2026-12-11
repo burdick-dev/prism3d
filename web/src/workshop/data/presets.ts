@@ -35,14 +35,14 @@ const materials: { name: string; nozzle: number; bed: number }[] = [
 
 const chamber = [35, 45, 60];
 
-/** "#1f4fbf" from "#1F4FBFFF" or "#1f4fbf", to compare colours the printer and the AMS report. */
-function colour(value: string | null | undefined) {
+/** "#1f4fbf" from "#1F4FBFFF" or "#1f4fbf", to compare colors the printer and the AMS report. */
+function color(value: string | null | undefined) {
   return value ? value.toLowerCase().slice(0, 7) : null;
 }
 
 /**
  * The loaded slot holding the filament a nozzle reports: the one slot with its filament id, or,
- * when several hold that filament, the one slot whose colour the nozzle also reports. When that
+ * when several hold that filament, the one slot whose color the nozzle also reports. When that
  * still leaves more than one, it is not known which slot it is.
  */
 export function slotFeeding(printer: Printer, label: string): Slot | undefined {
@@ -51,8 +51,8 @@ export function slotFeeding(printer: Printer, label: string): Slot | undefined {
   if (!id) return undefined;
   const same = (printer.slots ?? []).filter((slot) => slot.loaded && slot.filament?.id === id);
   if (same.length <= 1) return same[0];
-  const shade = colour(nozzle.filament_color);
-  const matched = shade ? same.filter((slot) => colour(slot.color) === shade) : [];
+  const shade = color(nozzle.filament_color);
+  const matched = shade ? same.filter((slot) => color(slot.color) === shade) : [];
   return matched.length === 1 ? matched[0] : undefined;
 }
 
@@ -100,7 +100,7 @@ function heaterName(heater: string) {
 
 /**
  * A heater's setter (Figma, Temperature panel): it starts at the heater's target now, so Off when
- * it is off. The loaded filament's temperature is offered first with its colour, then Off and the
+ * it is off. The loaded filament's temperature is offered first with its color, then Off and the
  * other materials. Nothing is offered above the heater's limit or below its surroundings.
  */
 export function heaterChoices(printer: Printer, heater: string, target: number | null | undefined): Choices {

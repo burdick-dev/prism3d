@@ -5,7 +5,7 @@ export function filamentRows(slot: Slot): [string, string][] {
   const filament = slot.filament;
   const rows: [string, string | null][] = [
     ["Material", filament?.name ?? slot.material],
-    ["Colour", slot.color],
+    ["Color", slot.color],
     ["Nozzle", span(filament?.nozzle_min, filament?.nozzle_max, "°")],
     ["Bed", span(filament?.bed_min, filament?.bed_max, "°")],
     ["Density", filament?.density == null ? null : `${filament.density} g/cm³`],
@@ -19,12 +19,12 @@ function span(low: number | null | undefined, high: number | null | undefined, u
   return low === high ? `${low}${unit}` : `${low}–${high}${unit}`;
 }
 
-/** The heading: the colour's name when known, else the material. */
+/** The heading: the color's name when known, else the material. */
 export function filamentTitle(slot: Slot) {
   return slot.filament?.color_name ?? slot.filament?.name ?? slot.material ?? "Filament";
 }
 
-/** Light text on a dark colour band, dark text on a light one: whichever contrasts more. */
+/** Light text on a dark color band, dark text on a light one: whichever contrasts more. */
 export function textOn(hex: string | null): "light" | "dark" {
   const band = luminance(hex);
   if (band == null) return "dark";

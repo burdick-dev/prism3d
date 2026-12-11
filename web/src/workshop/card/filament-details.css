@@ -43,7 +43,7 @@
 }
 
 /* A slot or unit a message is about (Figma, Printer messages): a caution mark at the slot's top
-   right, or beside the unit's name with the unit outlined in the level's colour. */
+   right, or beside the unit's name with the unit outlined in the level's color. */
 .slots .slot .caution {
   margin-left: auto;
 }

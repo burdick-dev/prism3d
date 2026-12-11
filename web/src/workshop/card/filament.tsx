@@ -157,7 +157,7 @@ function SlotContent({ slot, message }: { slot: Slot; message: PrinterError | nu
   );
 }
 
-/** How much is left, as a bar in the filament's own colour and a percentage. */
+/** How much is left, as a bar in the filament's own color and a percentage. */
 function Remaining({ percent, color }: { percent: number; color: string | null }) {
   const rounded = Math.round(percent);
   return (

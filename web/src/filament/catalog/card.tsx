@@ -1,16 +1,16 @@
-import type { Card } from "../data/catalogue";
+import type { Card } from "../data/catalog";
 import { counted, degrees, drying, summary } from "../data/format";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 
-/** One filament in the catalogue. The whole card opens the filament's page. */
+/** One filament in the catalog. The whole card opens the filament's page. */
 export function FilamentCard({ filament }: { filament: Card }) {
-  const hidden = filament.colour_count - filament.swatches.length;
+  const hidden = filament.color_count - filament.swatches.length;
   return (
     <li className="filament-card">
       <div className="swatches" aria-hidden="true">
         {filament.swatches.map((hex, index) => (
-          // Two colours of a filament can share a hex, so the place in the row is the key.
+          // Two colors of a filament can share a hex, so the place in the row is the key.
           <Swatch key={index} hex={hex} />
         ))}
         {hidden > 0 ? <span className="more">+{hidden}</span> : null}
@@ -18,9 +18,9 @@ export function FilamentCard({ filament }: { filament: Card }) {
       <div className="names">
         <p className="brand">{filament.brand}</p>
         <h2>
-          <Link href={`/filament/catalogue/${encodeURIComponent(filament.id)}`}>{filament.name}</Link>
+          <Link href={`/filament/catalog/${encodeURIComponent(filament.id)}`}>{filament.name}</Link>
         </h2>
-        <p className="meta">{summary(filament.material, filament.diameters, filament.colour_count)}</p>
+        <p className="meta">{summary(filament.material, filament.diameters, filament.color_count)}</p>
       </div>
       <dl className="tiles">
         <Tile label="Nozzle" value={degrees(filament.nozzle)} />

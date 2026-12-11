@@ -2,7 +2,7 @@ import { Link } from "./link";
 
 const sections = [
   { label: "My spools", href: "/filament/spools" },
-  { label: "Catalogue", href: "/filament/catalogue" },
+  { label: "Catalog", href: "/filament/catalog" },
   { label: "Places", href: "/filament/places" },
 ];
 
@@ -27,7 +27,7 @@ export function Sections({ current }: { current: string }) {
 /** An address, without a closing bracket or the full stop or comma after it. */
 const address = /(https?:\/\/[^\s)]*[^\s).,])/;
 
-/** Where the catalogue comes from, as the snapshot words it, with its addresses as links. */
+/** Where the catalog comes from, as the snapshot words it, with its addresses as links. */
 export function Attribution({ text }: { text: string | null }) {
   if (!text) return null;
   const parts = text.split(address);

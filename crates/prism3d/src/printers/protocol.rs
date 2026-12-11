@@ -69,7 +69,7 @@ pub enum Control {
     SetAirDuct {
         mode: u8,
     },
-    /// A relative move of one axis, in millimetres; on E, positive extrudes. Only while idle.
+    /// A relative move of one axis, in millimeters; on E, positive extrudes. Only while idle.
     Jog {
         axis: Axis,
         distance: f64,

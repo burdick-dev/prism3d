@@ -15,7 +15,7 @@ fn settings(database_url: &str) -> Settings {
     Settings {
         database_url: database_url.to_string(),
         bind: "127.0.0.1:0".parse().expect("address"),
-        catalogue: "/nonexistent/catalogue.json".into(),
+        catalog: "/nonexistent/catalog.json".into(),
         web_root: "/nonexistent/web".into(),
     }
 }
@@ -42,9 +42,9 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
     assert_eq!(response.status(), 200);
     assert_eq!(response.text().await.expect("body"), "ok");
 
-    // With no snapshot it still starts, and its catalogue is empty.
+    // With no snapshot it still starts, and its catalog is empty.
     let overview: serde_json::Value =
-        reqwest::get(format!("http://{address}/api/filament/catalogue"))
+        reqwest::get(format!("http://{address}/api/filament/catalog"))
             .await
             .expect("request")
             .json()
@@ -86,14 +86,14 @@ async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() 
 }
 
 #[test]
-fn it_listens_on_port_8080_and_reads_the_baked_in_catalogue_unless_told_otherwise() {
+fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise() {
     let url = || Some("postgres://db".to_string());
     let default = Settings::from_lookup(|name| (name == "DATABASE_URL").then(url).flatten())
         .expect("settings");
     assert_eq!(default.bind.to_string(), "0.0.0.0:8080");
     assert_eq!(
-        default.catalogue,
-        std::path::Path::new(filament_service::DEFAULT_CATALOGUE)
+        default.catalog,
+        std::path::Path::new(filament_service::DEFAULT_CATALOG)
     );
     assert_eq!(
         default.web_root,
@@ -102,13 +102,13 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalogue_unless_told_otherwis
     let chosen = Settings::from_lookup(|name| match name {
         "DATABASE_URL" => url(),
         "FILAMENT_BIND" => Some("127.0.0.1:9000".to_string()),
-        "FILAMENT_CATALOGUE" => Some("/data/ofd.json".to_string()),
+        "FILAMENT_CATALOG" => Some("/data/ofd.json".to_string()),
         "FILAMENT_WEB_ROOT" => Some("/srv/filament".to_string()),
         _ => None,
     })
     .expect("settings");
     assert_eq!(chosen.bind.to_string(), "127.0.0.1:9000");
-    assert_eq!(chosen.catalogue, std::path::Path::new("/data/ofd.json"));
+    assert_eq!(chosen.catalog, std::path::Path::new("/data/ofd.json"));
     assert_eq!(chosen.web_root, std::path::Path::new("/srv/filament"));
 }
 

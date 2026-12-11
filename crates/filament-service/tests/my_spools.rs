@@ -1,5 +1,5 @@
 //! Reading your spools back through the API: the list grouped by filament, and one spool by its
-//! number, against a disposable Postgres and a small catalogue snapshot.
+//! number, against a disposable Postgres and a small catalog snapshot.
 
 use std::path::PathBuf;
 
@@ -9,7 +9,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Colours in the fixture snapshot.
+/// Colors in the fixture snapshot.
 const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 const BASIC_JADE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 const PETG_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
@@ -26,7 +26,7 @@ async fn service() -> Service {
     let settings = Settings {
         database_url: postgres.url.clone(),
         bind: "127.0.0.1:0".parse().expect("address"),
-        catalogue: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        catalog: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../filament/tests/fixtures/ofd.json"),
         web_root: "/nonexistent/web".into(),
     };
@@ -53,7 +53,7 @@ impl Service {
         (status, response.json().await.unwrap_or(Value::Null))
     }
 
-    /// Adds spools of `colour` and answers their numbers.
+    /// Adds spools of `color` and answers their numbers.
     async fn add(&self, form: Value) -> Vec<i64> {
         let response = self
             .client
@@ -92,9 +92,9 @@ impl Service {
     }
 }
 
-fn spool(colour: &str, place: Option<Uuid>) -> Value {
+fn spool(color: &str, place: Option<Uuid>) -> Value {
     json!({
-        "colour_id": colour,
+        "color_id": color,
         "starting_weight_grams": 1000,
         "bought_as": "spool",
         "place_id": place,
@@ -137,7 +137,7 @@ async fn my_spools_are_grouped_by_filament_and_counted() {
         .as_array()
         .expect("spools")
         .iter()
-        .map(|spool| (spool["number"].clone(), spool["colour"]["name"].clone()))
+        .map(|spool| (spool["number"].clone(), spool["color"]["name"].clone()))
         .collect();
     assert_eq!(
         basic,
@@ -151,7 +151,7 @@ async fn my_spools_are_grouped_by_filament_and_counted() {
 }
 
 #[tokio::test]
-async fn a_spool_whose_colour_left_the_catalogue_is_still_listed() {
+async fn a_spool_whose_color_left_the_catalog_is_still_listed() {
     let service = service().await;
     service
         .sql(
@@ -163,7 +163,7 @@ async fn a_spool_whose_colour_left_the_catalogue_is_still_listed() {
     let (_, shelf) = service.get("/api/filament/spools").await;
 
     assert_eq!(shelf["groups"][0]["filament"], Value::Null);
-    assert_eq!(shelf["groups"][0]["spools"][0]["colour"], Value::Null);
+    assert_eq!(shelf["groups"][0]["spools"][0]["color"], Value::Null);
     assert_eq!(shelf["counts"]["spools"], 1);
 }
 
@@ -173,7 +173,7 @@ async fn one_spool_opens_by_its_number_with_everything_bought() {
     let shelf = service.place("shelf", "Shelf A").await;
     let numbers = service
         .add(json!({
-            "colour_id": BASIC_RED,
+            "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "spool",
             "empty_spool_weight_grams": 145,
@@ -191,7 +191,7 @@ async fn one_spool_opens_by_its_number_with_everything_bought() {
         .await;
 
     assert_eq!(status, 200);
-    assert_eq!(one["colour"]["name"], "Red");
+    assert_eq!(one["color"]["name"], "Red");
     assert_eq!(one["filament"]["name"], "PLA Basic");
     assert_eq!(one["filament"]["density"], 1.26);
     assert_eq!(one["place"]["name"], "Shelf A");

@@ -1,12 +1,12 @@
 //! The filament service (ADR 0010, ADR 0015). It owns places, spools, tags and drying entries,
-//! and answers the filament catalogue from the Open Filament Database snapshot. It is the only
+//! and answers the filament catalog from the Open Filament Database snapshot. It is the only
 //! writer of the spool tables.
 //!
 //! It is reached only through the proxy, which asks `prism3d` whether the caller is let in before
 //! it forwards anything under `/filament` or `/api/filament/`. This service has no sign-in, session
 //! key or identity provider, and does not read the identity tables.
 
-mod catalogue;
+mod catalog;
 mod edit;
 mod failure;
 mod finishing;
@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::routing::get;
-use filament::catalogue::Catalogue;
+use filament::catalog::Catalog;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 
@@ -38,7 +38,7 @@ pub use failure::Failure;
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
-    pub catalogue: Arc<Catalogue>,
+    pub catalog: Arc<Catalog>,
 }
 
 /// This service's migration history. `prism3d` records its own in `_sqlx_migrations`.
@@ -48,9 +48,9 @@ pub const MIGRATION_HISTORY: &str = "_filament_migrations";
 const DEFAULT_BIND: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 8080);
 
-/// Where the Open Filament Database snapshot is read from unless `FILAMENT_CATALOGUE` says
+/// Where the Open Filament Database snapshot is read from unless `FILAMENT_CATALOG` says
 /// otherwise. The image puts it here.
-pub const DEFAULT_CATALOGUE: &str = "/usr/share/filament/catalogue.json";
+pub const DEFAULT_CATALOG: &str = "/usr/share/filament/catalog.json";
 
 /// Where the filament app's build is read from unless `FILAMENT_WEB_ROOT` says otherwise. The
 /// image puts it here.
@@ -61,12 +61,12 @@ pub const DEFAULT_WEB_ROOT: &str = "/usr/share/filament/web";
 pub struct Settings {
     pub database_url: String,
     pub bind: SocketAddr,
-    pub catalogue: PathBuf,
+    pub catalog: PathBuf,
     pub web_root: PathBuf,
 }
 
 impl Settings {
-    /// Reads `DATABASE_URL`, `FILAMENT_BIND`, `FILAMENT_CATALOGUE` and `FILAMENT_WEB_ROOT` through
+    /// Reads `DATABASE_URL`, `FILAMENT_BIND`, `FILAMENT_CATALOG` and `FILAMENT_WEB_ROOT` through
     /// `lookup`, which is `std::env::var` in the program.
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
@@ -76,12 +76,12 @@ impl Settings {
                 .map_err(|_| "FILAMENT_BIND must be an ip:port address")?,
             None => DEFAULT_BIND,
         };
-        let catalogue = lookup("FILAMENT_CATALOGUE").unwrap_or_else(|| DEFAULT_CATALOGUE.into());
+        let catalog = lookup("FILAMENT_CATALOG").unwrap_or_else(|| DEFAULT_CATALOG.into());
         let web_root = lookup("FILAMENT_WEB_ROOT").unwrap_or_else(|| DEFAULT_WEB_ROOT.into());
         Ok(Self {
             database_url,
             bind,
-            catalogue: catalogue.into(),
+            catalog: catalog.into(),
             web_root: web_root.into(),
         })
     }
@@ -109,10 +109,10 @@ async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
     }
 }
 
-/// Reads the catalogue, connects, migrates and binds, in that order, so a failure in any of them
+/// Reads the catalog, connects, migrates and binds, in that order, so a failure in any of them
 /// stops startup before the service answers anything.
 pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String> {
-    let catalogue = catalogue::load(&settings.catalogue)?;
+    let catalog = catalog::load(&settings.catalog)?;
     let pool = PgPool::connect(&settings.database_url)
         .await
         .map_err(|error| format!("database connection failed: {error}"))?;
@@ -123,7 +123,7 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    Ok((listener, router(pool, catalogue, &settings.web_root)))
+    Ok((listener, router(pool, catalog, &settings.web_root)))
 }
 
 /// Reads the settings, starts, and serves until the server stops.
@@ -140,14 +140,14 @@ pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> 
         .map_err(|error| format!("server failed: {error}"))
 }
 
-pub fn router(pool: PgPool, catalogue: Catalogue, web_root: &Path) -> Router {
+pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path) -> Router {
     let state = AppState {
         pool,
-        catalogue: Arc::new(catalogue),
+        catalog: Arc::new(catalog),
     };
     Router::new()
         .route("/api/filament/health", get(health))
-        .merge(catalogue::routes())
+        .merge(catalog::routes())
         .merge(spools::routes())
         .merge(web::routes(web_root))
         .with_state(state)

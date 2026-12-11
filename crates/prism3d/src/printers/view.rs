@@ -1,5 +1,5 @@
 //! A printer as the card shows it: its saved state, its slots and nozzles described from the
-//! filament catalogue, and what the card may set.
+//! filament catalog, and what the card may set.
 
 use serde::Serialize;
 use uuid::Uuid;
@@ -76,7 +76,7 @@ fn shown(model: &Model, details: Details) -> Details {
 }
 
 impl PrinterView {
-    /// The printer as the card shows it, with its slots described from the filament catalogue.
+    /// The printer as the card shows it, with its slots described from the filament catalog.
     pub(super) fn new(printer: store::Printer, filaments: &Catalog) -> Self {
         let model = models::resolve(printer.model.as_deref());
         let offline = printer.status.as_deref() == Some("unavailable");

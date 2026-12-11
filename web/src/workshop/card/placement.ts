@@ -4,7 +4,7 @@ import { type RefObject, useLayoutEffect, useState } from "react";
 const edge = 8;
 
 export type Placement = {
-  /** How far to move sideways from centred on the button, to stay inside the window. */
+  /** How far to move sideways from centered on the button, to stay inside the window. */
   shift: number;
   /** On the button's other side from the one preferred. */
   flipped: boolean;
@@ -17,7 +17,7 @@ const unplaced: Placement = { shift: 0, flipped: false, room: undefined };
 type Box = { top: number; bottom: number; left: number; width: number };
 
 /**
- * Where a popover centred on a button goes: on the preferred side if it fits there, else the
+ * Where a popover centered on a button goes: on the preferred side if it fits there, else the
  * other side if it fits there, else whichever side has more room, kept within the window and
  * scrolling inside. Worked out from the button, so a popover already moved is placed the same.
  */

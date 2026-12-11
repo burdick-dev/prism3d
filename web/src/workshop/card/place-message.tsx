@@ -4,7 +4,7 @@ import { ErrorCode } from "./error-panel";
 
 /**
  * The caution mark on the part of the card a message is about (Figma, Printer messages): "!" in
- * the level's colour, muted for Info, amber for Check and Act, red for Stop. Its words are the
+ * the level's color, muted for Info, amber for Check and Act, red for Stop. Its words are the
  * message's title, for a screen reader, unless the title is written beside it.
  */
 export function CautionMark({ error, silent = false }: { error: PrinterError; silent?: boolean }) {

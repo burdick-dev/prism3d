@@ -7,7 +7,7 @@ use super::protocol::Control;
 use super::status::Motion;
 use super::temperatures::idle;
 
-/// The steps, in millimetres, a printer that takes any G-code move is offered.
+/// The steps, in millimeters, a printer that takes any G-code move is offered.
 pub const STEPS: [f64; 3] = [1.0, 10.0, 50.0];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub enum Refusal {
     OutOfRange,
 }
 
-/// Checks a move of `distance` millimetres along `axis` against the printer's last report.
+/// Checks a move of `distance` millimeters along `axis` against the printer's last report.
 pub fn check_jog(
     motion: Option<&Motion>,
     job_state: Option<&str>,

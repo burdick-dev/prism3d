@@ -853,20 +853,20 @@ async fn a_page_opened_signed_out_returns_after_sign_in_with_its_search() {
     let Workshop { app, .. } = signed_in_workshop(&db).await;
 
     let page = format!(
-        "{}/login/return/filament/catalogue?q=bambu+basic&material=PLA",
+        "{}/login/return/filament/catalog?q=bambu+basic&material=PLA",
         app.url
     );
     let sent = fetch(page, None).await;
     assert_eq!(sent.status(), 303);
     assert_eq!(
         location(&sent),
-        "/login?next=%2Ffilament%2Fcatalogue%3Fq%3Dbambu%2Bbasic%26material%3DPLA"
+        "/login?next=%2Ffilament%2Fcatalog%3Fq%3Dbambu%2Bbasic%26material%3DPLA"
     );
 
     let login = fetch(format!("{}{}", app.url, location(&sent)), None).await;
     assert!(
         location(&login)
-            .ends_with("&next=%2Ffilament%2Fcatalogue%3Fq%3Dbambu%2Bbasic%26material%3DPLA"),
+            .ends_with("&next=%2Ffilament%2Fcatalog%3Fq%3Dbambu%2Bbasic%26material%3DPLA"),
         "{}",
         location(&login)
     );

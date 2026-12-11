@@ -1,8 +1,8 @@
-// Builds the filament catalogue the service uses for filament details, from the Open Filament
+// Builds the filament catalog the service uses for filament details, from the Open Filament
 // Database (MIT, https://openfilamentdatabase.org). It keeps only what the details show, and writes
-// the dataset's licence beside it, since the MIT licence asks that its notice travel with the data.
+// the dataset's license beside it, since the MIT license asks that its notice travel with the data.
 //
-//   bun scripts/filaments.ts <out-dir> [dataset-url-or-path] [licence-url-or-path]
+//   bun scripts/filaments.ts <out-dir> [dataset-url-or-path] [license-url-or-path]
 //
 // The image build runs it, so each image carries the data as it was on the day it was built.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 
 const dataset = "https://api.openfilamentdatabase.org/json/all.json.gz";
-const licence = "https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE";
+const license = "https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE";
 
 type Named = { id: string; name: string };
 type Source = {
@@ -46,7 +46,7 @@ export type Entry = {
 const range = (low?: number, high?: number): [number, number] | null =>
   low != null && high != null && high > 0 ? [low, high] : null;
 
-/** The catalogue: every filament with a Bambu id, which is what a printer can be matched by today. */
+/** The catalog: every filament with a Bambu id, which is what a printer can be matched by today. */
 export function trim(source: Source) {
   const brands = new Map(source.brands.map((brand) => [brand.id, brand.name]));
   const colors = new Map<string, [string, string][]>();
@@ -79,13 +79,13 @@ async function read(from: string) {
 }
 
 if (import.meta.main) {
-  const [out, from = dataset, notice = licence] = process.argv.slice(2);
-  if (!out) throw new Error("usage: bun scripts/filaments.ts <out-dir> [dataset] [licence]");
+  const [out, from = dataset, notice = license] = process.argv.slice(2);
+  if (!out) throw new Error("usage: bun scripts/filaments.ts <out-dir> [dataset] [license]");
   const raw = await read(from);
   const text = from.endsWith(".gz") ? gunzipSync(raw).toString("utf8") : raw.toString("utf8");
-  const catalogue = trim(JSON.parse(text) as Source);
+  const catalog = trim(JSON.parse(text) as Source);
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "filaments.json"), JSON.stringify(catalogue));
+  writeFileSync(join(out, "filaments.json"), JSON.stringify(catalog));
   writeFileSync(join(out, "filaments-LICENSE"), await read(notice));
-  console.log(`${catalogue.filaments.length} filaments from Open Filament Database ${catalogue.version}`);
+  console.log(`${catalog.filaments.length} filaments from Open Filament Database ${catalog.version}`);
 }

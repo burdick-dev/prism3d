@@ -1,9 +1,9 @@
-// The filament catalogue as the filament service answers it (/api/filament/catalogue). Nothing
+// The filament catalog as the filament service answers it (/api/filament/catalog). Nothing
 // here renders.
 
 import { loginPath } from "../../sign-in/flow";
 
-export type Family = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "black" | "white" | "grey";
+export type Family = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "black" | "white" | "gray";
 
 /** °C. Either end can be missing from the dataset. */
 export type Temperatures = { min: number | null; max: number | null } | null;
@@ -18,7 +18,7 @@ export type Overview = {
   brand_count: number;
   materials: Facet[];
   brands: Facet[];
-  colours: Family[];
+  colors: Family[];
 };
 
 export type Card = {
@@ -27,7 +27,7 @@ export type Card = {
   name: string;
   material: string;
   diameters: number[];
-  colour_count: number;
+  color_count: number;
   swatches: string[];
   nozzle: Temperatures;
   bed: Temperatures;
@@ -49,7 +49,7 @@ export type Size = {
   stores: StoreLink[];
 };
 
-export type Colour = {
+export type Color = {
   id: string;
   name: string;
   hex: string | null;
@@ -80,19 +80,19 @@ export type Filament = {
   drying: Drying;
   data_sheet_url: string | null;
   discontinued: boolean;
-  colours: Colour[];
+  colors: Color[];
   sizes: SizeSummary[];
 };
 
-/** A filament, and how many spools you own of each of its colours. */
+/** A filament, and how many spools you own of each of its colors. */
 export type FilamentPage = { attribution: string | null; filament: Filament; owned: Record<string, number> };
 
-/** The catalogue's search and filters, as they are kept in the page's address. */
+/** The catalog's search and filters, as they are kept in the page's address. */
 export type Filters = {
   q: string;
   material: string | null;
   brand: string | null;
-  colour: Family | null;
+  color: Family | null;
   trait: string | null;
   owned: boolean;
 };
@@ -100,22 +100,22 @@ export type Filters = {
 /** Cards on a page; the service gives this many unless asked for another number. */
 export const PAGE_SIZE = 48;
 
-const families: Family[] = ["red", "orange", "yellow", "green", "blue", "purple", "black", "white", "grey"];
+const families: Family[] = ["red", "orange", "yellow", "green", "blue", "purple", "black", "white", "gray"];
 
 export function filtersFrom(search: string): Filters {
   const params = new URLSearchParams(search);
-  const colour = params.get("colour");
+  const color = params.get("color");
   return {
     q: params.get("q") ?? "",
     material: params.get("material"),
     brand: params.get("brand"),
-    colour: families.find((family) => family === colour) ?? null,
+    color: families.find((family) => family === color) ?? null,
     trait: params.get("trait"),
     owned: params.get("owned") === "true",
   };
 }
 
-/** The query string for `filters`, without the defaults, so a plain catalogue has none. A search of
+/** The query string for `filters`, without the defaults, so a plain catalog has none. A search of
  * only spaces is no search. */
 export function searchOf(filters: Filters, offset = 0): string {
   const params = new URLSearchParams();
@@ -123,7 +123,7 @@ export function searchOf(filters: Filters, offset = 0): string {
   if (filters.q.trim()) params.set("q", filters.q);
   if (filters.material) params.set("material", filters.material);
   if (filters.brand) params.set("brand", filters.brand);
-  if (filters.colour) params.set("colour", filters.colour);
+  if (filters.color) params.set("color", filters.color);
   if (filters.trait) params.set("trait", filters.trait);
   if (filters.owned) params.set("owned", "true");
   if (offset > 0) params.set("offset", String(offset));
@@ -149,14 +149,14 @@ export async function read<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-export const getOverview = () => read<Overview>("/api/filament/catalogue");
+export const getOverview = () => read<Overview>("/api/filament/catalog");
 
 export const searchFilaments = (filters: Filters, offset: number) =>
-  read<Page>(`/api/filament/catalogue/filaments${searchOf(filters, offset)}`);
+  read<Page>(`/api/filament/catalog/filaments${searchOf(filters, offset)}`);
 
-/** `null` when the catalogue has no filament with that id. */
+/** `null` when the catalog has no filament with that id. */
 export async function getFilament(id: string): Promise<FilamentPage | null> {
-  const path = `/api/filament/catalogue/filaments/${encodeURIComponent(id)}`;
+  const path = `/api/filament/catalog/filaments/${encodeURIComponent(id)}`;
   const response = await answer(path);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);

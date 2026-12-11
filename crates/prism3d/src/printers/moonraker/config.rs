@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::request;
-use crate::printers::nozzle_cache::Labelled;
+use crate::printers::nozzle_cache::Labeled;
 use crate::printers::status::NozzleInfo;
 
 /// Each extruder's nozzle, by the label its heater has: `T1` for `extruder`, `T2` for
@@ -13,7 +13,7 @@ pub(super) async fn nozzles(
     http: &reqwest::Client,
     address: &str,
     token: Option<&str>,
-) -> Option<Labelled> {
+) -> Option<Labeled> {
     let url = format!("{address}/printer/objects/query?configfile=settings");
     let response = request(http, &url, token).send().await.ok()?;
     if !response.status().is_success() {
@@ -23,7 +23,7 @@ pub(super) async fn nozzles(
     Some(parse(body.pointer("/result/status/configfile/settings")?))
 }
 
-fn parse(settings: &Value) -> Labelled {
+fn parse(settings: &Value) -> Labeled {
     let mut extruders: Vec<(u32, &Value)> = settings
         .as_object()
         .into_iter()

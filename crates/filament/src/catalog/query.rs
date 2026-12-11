@@ -1,4 +1,4 @@
-//! Searching the catalogue: the overview its page opens with, and a page of filament cards that
+//! Searching the catalog: the overview its page opens with, and a page of filament cards that
 //! match a search and filters.
 
 use std::collections::HashMap;
@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use serde::Deserialize;
 use serde::Serialize;
 
-use super::Catalogue;
+use super::Catalog;
 use super::Drying;
 use super::Family;
 use super::Filament;
@@ -17,10 +17,10 @@ use super::Temperatures;
 pub const DEFAULT_LIMIT: usize = 48;
 /// The most cards one page holds.
 pub const MAX_LIMIT: usize = 200;
-/// Swatches a card shows before it says how many more colours there are.
+/// Swatches a card shows before it says how many more colors there are.
 pub const SWATCHES: usize = 8;
 
-/// What the catalogue page shows before any search: the counts in its header, the choices in
+/// What the catalog page shows before any search: the counts in its header, the choices in
 /// its filters, and the credit.
 #[derive(Debug, Serialize)]
 pub struct Overview<'a> {
@@ -32,7 +32,7 @@ pub struct Overview<'a> {
     pub materials: Vec<Facet>,
     /// Most filaments first.
     pub brands: Vec<Facet>,
-    pub colours: [Family; 9],
+    pub colors: [Family; 9],
 }
 
 /// One choice in a filter and how many filaments it has. For a material, `id` is its name.
@@ -46,15 +46,15 @@ pub struct Facet {
 /// A search and its filters. Every one given must match.
 #[derive(Debug, Default, Deserialize)]
 pub struct Query {
-    /// Words that must each appear in the brand, name, material or a colour's name.
+    /// Words that must each appear in the brand, name, material or a color's name.
     pub q: Option<String>,
     /// A material's name, in any case.
     pub material: Option<String>,
     /// A brand's id.
     pub brand: Option<String>,
-    /// At least one colour of this family.
-    pub colour: Option<Family>,
-    /// At least one colour with this trait, such as `silk`.
+    /// At least one color of this family.
+    pub color: Option<Family>,
+    /// At least one color with this trait, such as `silk`.
     #[serde(rename = "trait")]
     pub with_trait: Option<String>,
     /// Only what I own: filaments with at least one spool that is not archived.
@@ -73,7 +73,7 @@ pub struct Page<'a> {
     pub filaments: Vec<Card<'a>>,
 }
 
-/// A filament as the catalogue's grid shows it.
+/// A filament as the catalog's grid shows it.
 #[derive(Debug, Serialize)]
 pub struct Card<'a> {
     pub id: &'a str,
@@ -81,18 +81,18 @@ pub struct Card<'a> {
     pub name: &'a str,
     pub material: &'a str,
     pub diameters: &'a [f64],
-    pub colour_count: usize,
-    /// The first few colours' hexes.
+    pub color_count: usize,
+    /// The first few colors' hexes.
     pub swatches: Vec<&'a str>,
     pub nozzle: Option<Temperatures>,
     pub bed: Option<Temperatures>,
     pub drying: Option<Drying>,
     pub discontinued: bool,
-    /// Spools you own of any of its colours.
+    /// Spools you own of any of its colors.
     pub owned: usize,
 }
 
-impl Catalogue {
+impl Catalog {
     pub fn overview(&self) -> Overview<'_> {
         let mut materials: HashMap<&str, usize> = HashMap::new();
         let mut brands: HashMap<&str, (&str, usize)> = HashMap::new();
@@ -119,7 +119,7 @@ impl Catalogue {
                     .into_iter()
                     .map(|(id, (name, count))| (id, name, count)),
             ),
-            colours: Family::ALL,
+            colors: Family::ALL,
         }
     }
 
@@ -154,12 +154,12 @@ impl Catalogue {
     }
 }
 
-/// Spools owned of any colour of the filament.
+/// Spools owned of any color of the filament.
 pub(super) fn owned_of(filament: &Filament, owned: &Owned) -> usize {
     filament
-        .colours
+        .colors
         .iter()
-        .filter_map(|colour| owned.get(&colour.id))
+        .filter_map(|color| owned.get(&color.id))
         .sum()
 }
 
@@ -187,7 +187,7 @@ fn matches(filament: &Filament, query: &Query, words: &[String]) -> bool {
             .as_ref()
             .is_none_or(|brand| filament.brand.id == *brand)
         && query
-            .colour
+            .color
             .is_none_or(|family| search.families.contains(&family))
         && query
             .with_trait
@@ -202,11 +202,11 @@ fn card(filament: &Filament, owned: usize) -> Card<'_> {
         name: &filament.name,
         material: &filament.material,
         diameters: &filament.diameters,
-        colour_count: filament.colours.len(),
+        color_count: filament.colors.len(),
         swatches: filament
-            .colours
+            .colors
             .iter()
-            .filter_map(|colour| colour.hex.as_deref())
+            .filter_map(|color| color.hex.as_deref())
             .take(SWATCHES)
             .collect(),
         nozzle: filament.nozzle,

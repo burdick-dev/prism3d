@@ -1,7 +1,7 @@
 import { Banner } from "../../ui";
 import { day, money } from "../data/format";
 import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
-import { useLoad } from "../data/use-catalogue";
+import { useLoad } from "../data/use-catalog";
 import { unreadSpools } from "../data/use-spools";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
@@ -13,7 +13,7 @@ export function usedUpLine(spool: UsedUpSpool, narrow: boolean): string {
   const date = day(spool.archived_at).replace(/ \d{4}$/, "");
   const how = spool.reason ? reasons[spool.reason] : "used up";
   const parts = [
-    spool.filament ? `${spool.filament.brand} ${spool.filament.name}` : "Not in the catalogue",
+    spool.filament ? `${spool.filament.brand} ${spool.filament.name}` : "Not in the catalog",
     narrow && !spool.reason ? date : `${how} ${date}`,
   ];
   if (spool.price !== null && spool.currency) parts.push(money(spool.price, spool.currency));
@@ -41,10 +41,10 @@ export function UsedUp({ narrow }: { narrow: boolean }) {
       <ul>
         {spools.map((spool) => (
           <li key={spool.id}>
-            <Swatch hex={spool.colour?.hex ?? null} hexes={spool.colour?.hexes} size={20} />
+            <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />
             <div className="spool-name">
               <Link href={`/filament/spools/${spool.number}`}>
-                #{spool.number} {spool.colour?.name ?? "Unknown colour"}
+                #{spool.number} {spool.color?.name ?? "Unknown color"}
               </Link>
               <p>{usedUpLine(spool, narrow)}</p>
             </div>

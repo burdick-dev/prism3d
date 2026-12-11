@@ -9,9 +9,9 @@ import {
   type Overview,
   SignedOut,
   searchFilaments,
-} from "./catalogue";
+} from "./catalog";
 
-export const unread = "The filament catalogue could not be read. Reload the page to try again.";
+export const unread = "The filament catalog could not be read. Reload the page to try again.";
 
 /** Runs `load` once per `key`, ignoring an answer that arrives after the key has moved on. */
 export function useLoad<T>(key: string, load: () => Promise<T>): { value: T | null; error: string | null } {
@@ -33,7 +33,7 @@ export function useLoad<T>(key: string, load: () => Promise<T>): { value: T | nu
   return state.key === key ? state : { value: null, error: null };
 }
 
-/** The catalogue's counts and the materials and brands to filter by. */
+/** The catalog's counts and the materials and brands to filter by. */
 export const useOverview = () => useLoad<Overview>("overview", getOverview);
 
 /** A filament's page; `value` stays null while it loads, and `missing` is set for an unknown id. */

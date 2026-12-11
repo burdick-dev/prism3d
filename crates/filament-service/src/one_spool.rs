@@ -10,14 +10,14 @@ use axum::response::Response;
 use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
-use filament::catalogue::Catalogue;
+use filament::catalog::Catalog;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
-use crate::my_spools::ColourName;
+use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 use crate::my_spools::Place;
 use crate::my_spools::running_low;
@@ -26,7 +26,7 @@ use crate::my_spools::running_low;
 struct Row {
     id: Uuid,
     number: i64,
-    colour_id: Option<String>,
+    color_id: Option<String>,
     remaining_grams: f64,
     starting_grams: f64,
     bought_as: String,
@@ -92,8 +92,8 @@ struct Filament {
 pub struct Spool {
     id: Uuid,
     number: i64,
-    /// `None` when the colour is no longer in the catalogue; so is `filament`.
-    colour: Option<ColourName>,
+    /// `None` when the color is no longer in the catalog; so is `filament`.
+    color: Option<ColorName>,
     filament: Option<Filament>,
     place: Option<Place>,
     /// The shelf it goes back to when it comes out of a printer or a dryer.
@@ -121,7 +121,7 @@ pub async fn one(
     State(state): State<AppState>,
     Path(number): Path<i64>,
 ) -> Result<Response, Failure> {
-    Ok(match load(&state.pool, &state.catalogue, number).await? {
+    Ok(match load(&state.pool, &state.catalog, number).await? {
         Some(spool) => Json(spool).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     })
@@ -130,11 +130,11 @@ pub async fn one(
 /// The spool with `number`, or `None` when no spool has it.
 pub async fn load(
     pool: &PgPool,
-    catalogue: &Catalogue,
+    catalog: &Catalog,
     number: i64,
 ) -> Result<Option<Spool>, sqlx::Error> {
     let row: Option<Row> = sqlx::query_as(
-        "select s.id, s.number, s.catalog_id::text as colour_id, \
+        "select s.id, s.number, s.catalog_id::text as color_id, \
          s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, \
@@ -162,7 +162,7 @@ pub async fn load(
     .bind(row.id)
     .fetch_all(pool)
     .await?;
-    Ok(Some(spool(row, catalogue, history)))
+    Ok(Some(spool(row, catalog, history)))
 }
 
 fn holder(row: &Row) -> Option<Holder> {
@@ -182,9 +182,9 @@ fn holder(row: &Row) -> Option<Holder> {
     }
 }
 
-fn spool(row: Row, catalogue: &Catalogue, history: Vec<Event>) -> Spool {
-    let found = row.colour_id.as_deref().and_then(|id| catalogue.colour(id));
-    let colour = found.map(|(_, colour)| ColourName::from(colour));
+fn spool(row: Row, catalog: &Catalog, history: Vec<Event>) -> Spool {
+    let found = row.color_id.as_deref().and_then(|id| catalog.color(id));
+    let color = found.map(|(_, color)| ColorName::from(color));
     let filament = found.map(|(filament, _)| Filament {
         name: FilamentName::from(filament),
         density: filament.density,
@@ -206,7 +206,7 @@ fn spool(row: Row, catalogue: &Catalogue, history: Vec<Event>) -> Spool {
     Spool {
         id: row.id,
         number: row.number,
-        colour,
+        color,
         filament,
         place,
         home,

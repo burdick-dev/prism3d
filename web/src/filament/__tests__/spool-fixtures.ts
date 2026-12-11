@@ -12,11 +12,11 @@ const polyterra = {
 
 const petg = { id: "prusa-petg", brand: "Prusament", name: "PETG", material: "PETG", diameters: [1.75] };
 
-export function listed(number: number, colour: string, extra: Partial<ListedSpool> = {}): ListedSpool {
+export function listed(number: number, color: string, extra: Partial<ListedSpool> = {}): ListedSpool {
   return {
     id: `spool-${number}`,
     number,
-    colour: { id: colour.toLowerCase(), name: colour, hex: "#5ebddb", hexes: [], transmission_distance: null },
+    color: { id: color.toLowerCase(), name: color, hex: "#5ebddb", hexes: [], transmission_distance: null },
     place: null,
     remaining_grams: 1000,
     starting_grams: 1000,
@@ -53,7 +53,7 @@ export const spool12: Spool = {
     place: { id: "h2d", name: "H2D Workshop", kind: "printer", path: "H2D Workshop" },
     remaining_grams: 640,
   }),
-  colour: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: 1.5 },
+  color: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: 1.5 },
   filament: { ...polyterra, density: 1.32 },
   bought_as: "spool",
   holder: { kind: "own", empty_grams: 145 },

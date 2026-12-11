@@ -15,7 +15,7 @@ use super::status::PrinterStatus;
 const LOOKUP: Duration = Duration::from_secs(2);
 
 /// Each nozzle by the label of the heater it belongs to, such as `T1`.
-pub type Labelled = Vec<(String, NozzleInfo)>;
+pub type Labeled = Vec<(String, NozzleInfo)>;
 
 /// The first wait before retrying a failed lookup; each failure doubles it, up to `LONGEST`.
 const RETRY: Duration = Duration::from_secs(10);
@@ -24,7 +24,7 @@ const LONGEST: Duration = Duration::from_secs(300);
 #[derive(Debug, Default)]
 pub struct NozzleCache {
     /// `None` until read on this connection.
-    read: Option<Labelled>,
+    read: Option<Labeled>,
     failures: u32,
     retry_at: Option<Instant>,
 }
@@ -40,7 +40,7 @@ impl NozzleCache {
     pub async fn fit(
         &mut self,
         status: &mut PrinterStatus,
-        lookup: impl Future<Output = Option<Labelled>>,
+        lookup: impl Future<Output = Option<Labeled>>,
     ) {
         if status.readings.is_none() {
             self.forget();

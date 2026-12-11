@@ -1,4 +1,4 @@
-//! Adding spools through the API, against a disposable Postgres and a small catalogue snapshot.
+//! Adding spools through the API, against a disposable Postgres and a small catalog snapshot.
 
 use std::path::PathBuf;
 
@@ -8,7 +8,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Colours in the fixture snapshot.
+/// Colors in the fixture snapshot.
 const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 const BASIC_JADE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 const PETG_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
@@ -25,7 +25,7 @@ async fn service() -> Service {
     let settings = Settings {
         database_url: postgres.url.clone(),
         bind: "127.0.0.1:0".parse().expect("address"),
-        catalogue: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        catalog: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../filament/tests/fixtures/ofd.json"),
         web_root: "/nonexistent/web".into(),
     };
@@ -84,7 +84,7 @@ impl Service {
 }
 
 #[tokio::test]
-async fn a_person_adds_a_spool_from_the_catalogue_and_then_owns_it() {
+async fn a_person_adds_a_spool_from_the_catalog_and_then_owns_it() {
     let service = service().await;
     assert_eq!(
         service.get("/api/filament/spools/next-number").await["number"],
@@ -94,7 +94,7 @@ async fn a_person_adds_a_spool_from_the_catalogue_and_then_owns_it() {
 
     let (status, body) = service
         .add(json!({
-            "colour_id": BASIC_RED,
+            "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "spool",
             "empty_spool_weight_grams": 250,
@@ -142,15 +142,15 @@ async fn a_person_adds_a_spool_from_the_catalogue_and_then_owns_it() {
         .expect("tag");
     assert_eq!(tag, "04:A2:5B:7C:91:3E:80");
 
-    // You own N spools, on the card and on the filament's colours; Only what I own keeps it.
+    // You own N spools, on the card and on the filament's colors; Only what I own keeps it.
     let page = service
-        .get("/api/filament/catalogue/filaments?owned=true")
+        .get("/api/filament/catalog/filaments?owned=true")
         .await;
     assert_eq!(page["total"], 1);
     assert_eq!(page["filaments"][0]["id"], "bambu-pla-basic");
     assert_eq!(page["filaments"][0]["owned"], 1);
     let detail = service
-        .get("/api/filament/catalogue/filaments/bambu-pla-basic")
+        .get("/api/filament/catalog/filaments/bambu-pla-basic")
         .await;
     assert_eq!(detail["owned"], json!({ BASIC_RED: 1 }));
     assert_eq!(
@@ -164,7 +164,7 @@ async fn adding_several_numbers_them_in_a_row_and_a_refill_has_no_spool_of_its_o
     let service = service().await;
     let (status, body) = service
         .add(json!({
-            "colour_id": BASIC_JADE,
+            "color_id": BASIC_JADE,
             "count": 3,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
@@ -186,9 +186,7 @@ async fn adding_several_numbers_them_in_a_row_and_a_refill_has_no_spool_of_its_o
     .await
     .expect("count");
     assert_eq!(without_holder, 3);
-    let page = service
-        .get("/api/filament/catalogue/filaments?q=basic")
-        .await;
+    let page = service.get("/api/filament/catalog/filaments?q=basic").await;
     assert_eq!(page["filaments"][0]["owned"], 3);
 }
 
@@ -197,7 +195,7 @@ async fn a_spool_that_cannot_be_added_is_refused_and_nothing_is_stored() {
     let service = service().await;
     let spool = |fields: Value| {
         let mut form = json!({
-            "colour_id": PETG_ORANGE,
+            "color_id": PETG_ORANGE,
             "starting_weight_grams": 1000,
             "bought_as": "spool",
         });
@@ -208,8 +206,8 @@ async fn a_spool_that_cannot_be_added_is_refused_and_nothing_is_stored() {
     };
     let refusals = [
         (
-            json!({ "colour_id": Uuid::new_v4() }),
-            "That colour is not in the catalogue.",
+            json!({ "color_id": Uuid::new_v4() }),
+            "That color is not in the catalog.",
         ),
         (
             json!({ "place_id": Uuid::new_v4() }),
@@ -273,7 +271,7 @@ async fn a_spool_that_cannot_be_added_is_refused_and_nothing_is_stored() {
 async fn the_database_keeps_the_spool_rules_and_an_archived_spool_is_no_longer_owned() {
     let service = service().await;
     let (_, body) = service
-        .add(json!({ "colour_id": PETG_ORANGE, "starting_weight_grams": 750, "bought_as": "cardboard" }))
+        .add(json!({ "color_id": PETG_ORANGE, "starting_weight_grams": 750, "bought_as": "cardboard" }))
         .await;
     let id: Uuid = body["spools"][0]["id"]
         .as_str()
@@ -304,7 +302,7 @@ async fn the_database_keeps_the_spool_rules_and_an_archived_spool_is_no_longer_o
         .await
         .expect("archive");
     let page = service
-        .get("/api/filament/catalogue/filaments?owned=true")
+        .get("/api/filament/catalog/filaments?owned=true")
         .await;
     assert_eq!(page["total"], 0);
     // Numbers are never given out again.

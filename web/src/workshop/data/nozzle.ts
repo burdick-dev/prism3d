@@ -19,7 +19,7 @@ export function describes(nozzle: NozzleInfo | undefined): nozzle is NozzleInfo 
   return nozzleRows(nozzle).length > 0 || filamentText(nozzle) != null;
 }
 
-/** The loaded filament as text: its name, else the printer's filament id, else its colour code. */
+/** The loaded filament as text: its name, else the printer's filament id, else its color code. */
 export function filamentText(nozzle: NozzleInfo | undefined) {
   return nozzle?.filament ?? nozzle?.filament_id ?? nozzle?.filament_color ?? null;
 }

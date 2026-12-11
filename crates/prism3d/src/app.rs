@@ -57,6 +57,7 @@ pub fn router(state: AppState) -> Router {
         .merge(sign_in::login_routes())
         .nest_service("/assets", tower_http::services::ServeDir::new(assets));
     let signed_in = Router::new()
+        .route("/api/session/check", get(session_check))
         .merge(sign_in::settings_routes())
         .merge(printers::routes())
         .route_layer(middleware::from_fn_with_state(
@@ -76,6 +77,12 @@ async fn require_session(
         return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(next.run(request).await)
+}
+
+/// The proxy asks this before it forwards a request to the filament service (ADR 0015). It sits
+/// behind `require_session`, so it lets in exactly the callers the rest of the API lets in.
+async fn session_check() -> StatusCode {
+    StatusCode::NO_CONTENT
 }
 
 async fn health() -> &'static str {

@@ -1,0 +1,21 @@
+rules:
+  - id: prism3d-dependabot-missing-cooldown
+    message: >-
+      This Dependabot update has no cooldown, which Semgrep CI flags
+      (package_managers.dependabot.dependabot-missing-cooldown). Add a cooldown so a release is
+      not proposed the moment it is published.
+    severity: ERROR
+    languages: [yaml]
+    paths:
+      include:
+        - "dependabot.yml"
+        - "dependabot.yaml"
+    patterns:
+      - pattern-inside: |
+          updates: [...]
+      - pattern: |
+          package-ecosystem: $E
+      - pattern-not-inside: |
+          package-ecosystem: $E
+          ...
+          cooldown: $C

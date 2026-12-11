@@ -32,8 +32,21 @@ function Head({ name, href, summary, links }: { name: string; href?: string; sum
   );
 }
 
-/** A box inside storage, "Shelf A › Dry box 1" (Figma 145:2244), with its free room. */
-function Box({ parent, box, onEdit }: { parent: string; box: PlaceCard; onEdit: (place: PlaceCard) => void }) {
+/**
+ * A box inside storage, "Shelf A › Dry box 1" (Figma 145:2244), with its free room. In a crowded
+ * place it keeps its name and Edit, and its spools are counted with the rest by material.
+ */
+function Box({
+  parent,
+  box,
+  crowded,
+  onEdit,
+}: {
+  parent: string;
+  box: PlaceCard;
+  crowded: boolean;
+  onEdit: (place: PlaceCard) => void;
+}) {
   const free = box.capacity === null ? 0 : Math.max(0, box.capacity - box.spools.length);
   return (
     <section className="place-box" aria-label={`${parent} › ${box.name}`}>
@@ -52,10 +65,8 @@ function Box({ parent, box, onEdit }: { parent: string; box: PlaceCard; onEdit: 
           Edit
         </button>
       </header>
-      {box.spools.map((chip) => (
-        <SpoolChip key={chip.id} chip={chip} />
-      ))}
-      {free > 0 ? <p className="place-free">{free} free</p> : null}
+      {crowded ? null : box.spools.map((chip) => <SpoolChip key={chip.id} chip={chip} />)}
+      {free > 0 && !crowded ? <p className="place-free">{free} free</p> : null}
     </section>
   );
 }
@@ -108,19 +119,17 @@ export function StorageCard({
   return (
     <section className={`place-card ${place.kind}`} aria-label={place.name}>
       <Head name={place.name} href={placeHref(place.id)} summary={placeSummary(place, all)} links={links} />
+      {boxes.map((box) => (
+        <Box key={box.id} parent={place.name} box={box} crowded={crowded} onEdit={onEdit} />
+      ))}
       {crowded ? (
         <Materials place={place} spools={all} />
       ) : (
-        <>
-          {boxes.map((box) => (
-            <Box key={box.id} parent={place.name} box={box} onEdit={onEdit} />
+        <div className="place-chips">
+          {place.spools.map((chip) => (
+            <SpoolChip key={chip.id} chip={chip} />
           ))}
-          <div className="place-chips">
-            {place.spools.map((chip) => (
-              <SpoolChip key={chip.id} chip={chip} />
-            ))}
-          </div>
-        </>
+        </div>
       )}
       {place.kind === "dryer" ? <p className="place-note">Putting a spool in a dryer does not record drying.</p> : null}
     </section>

@@ -58,16 +58,30 @@ async fn each_workshop_printer_is_a_place_and_follows_its_name() {
         .await
         .expect("printer");
 
+    // Two first reads at once still add one place for the printer.
+    let (first, second) = tokio::join!(
+        service.send(Method::GET, "/api/filament/places", None),
+        service.send(Method::GET, "/api/filament/places", None)
+    );
+    assert_eq!((first.0, second.0), (200, 200));
     let places = service.get("/api/filament/places").await;
+    assert_eq!(names(&places), ["Voron"]);
     let voron = named(&places, "Voron");
     assert_eq!(voron["kind"], "printer");
     assert_eq!(voron["printer_model"], "Voron 2.4");
 
+    let id = voron["id"].as_str().expect("id").to_string();
+    let number = spool_at(&service, Some(&id)).await;
     sqlx::query("update printers set name = 'Big Voron' where id = $1")
         .bind(printer)
         .execute(&service.pool)
         .await
         .expect("rename");
+    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    assert_eq!(
+        spool["place"]["path"], "Big Voron",
+        "a spool names its printer as it is named now, before Places is read"
+    );
     let places = service.get("/api/filament/places").await;
     assert_eq!(
         names(&places),
@@ -75,7 +89,6 @@ async fn each_workshop_printer_is_a_place_and_follows_its_name() {
         "read again, it is not added twice"
     );
 
-    let id = places["places"][0]["id"].as_str().expect("id");
     let (status, refused) = service
         .send(
             Method::PATCH,

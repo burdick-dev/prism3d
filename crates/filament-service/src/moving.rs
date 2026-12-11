@@ -31,8 +31,9 @@ struct Spot {
 /// The place with `id`, with the place it sits inside.
 async fn spot(change: &mut Change<'_>, id: Uuid) -> Result<Option<Spot>, sqlx::Error> {
     sqlx::query_as(
-        "select p.kind, coalesce(pp.name || ' › ', '') || p.name as path \
-         from places p left join places pp on pp.id = p.parent_id where p.id = $1",
+        "select p.kind, coalesce(pp.name || ' › ', '') || coalesce(pr.name, p.name) as path \
+         from places p left join places pp on pp.id = p.parent_id \
+         left join printers pr on pr.id = p.printer_id where p.id = $1",
     )
     .bind(id)
     .fetch_optional(&mut **change)

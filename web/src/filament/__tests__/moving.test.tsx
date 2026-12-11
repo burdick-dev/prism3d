@@ -67,6 +67,13 @@ describe("where a spool is", () => {
         .map((button) => button.textContent),
     ).toEqual(["Move"]);
   });
+
+  test("a spool taken out of every place can still go back to its storage", async () => {
+    await openSpool({ ...spool12, place: null });
+
+    expect(within(where()).getByText("Back to Shelf A when it comes out.")).toBeTruthy();
+    expect(within(where()).getByRole("button", { name: "Return to Shelf A" })).toBeTruthy();
+  });
 });
 
 const rack: OnePlace = {
@@ -93,7 +100,7 @@ describe("One place", () => {
 
     await user.click(rows[1]);
 
-    expect(window.location.search).toBe("?q=Prusament+PETG&view=every");
+    expect(window.location.search).toBe("?view=every&filament=prusa-petg");
     expect(screen.getByRole("link", { name: "Prusa Orange" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Aqua Blue" })).toBeNull();
   });

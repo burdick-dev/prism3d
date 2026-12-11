@@ -132,7 +132,12 @@ export function whereLines(spool: Spool): { line: string; explain: string | null
   }
   const place = spool.place;
   if (!place) {
-    return { line: "Not placed yet", explain: "Move it to a shelf, a dryer or a printer.", home: null };
+    const home = spool.home?.path ?? null;
+    return {
+      line: "Not placed yet",
+      explain: home ? `Back to ${home} when it comes out.` : "Move it to a shelf, a dryer or a printer.",
+      home,
+    };
   }
   const home = spool.home && spool.home.id !== place.id ? spool.home.path : null;
   return { line: place.path, explain: home ? `Back to ${home} when it comes out.` : null, home };

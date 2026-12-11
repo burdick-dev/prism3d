@@ -218,10 +218,11 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
         "select s.id, s.number, s.catalog_id::text as colour_id, \
          s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \
-         p.id as place_id, p.name as place_name, p.kind as place_kind, \
-         coalesce(pp.name || ' › ', '') || p.name as place_path \
+         p.id as place_id, coalesce(pr.name, p.name) as place_name, p.kind as place_kind, \
+         coalesce(pp.name || ' › ', '') || coalesce(pr.name, p.name) as place_path \
          from spools s left join places p on p.id = s.place_id \
          left join places pp on pp.id = p.parent_id \
+         left join printers pr on pr.id = p.printer_id \
          where s.archived_at is null order by s.number",
     )
     .fetch_all(pool)

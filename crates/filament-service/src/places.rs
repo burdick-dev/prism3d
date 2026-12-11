@@ -1,5 +1,6 @@
 //! The Places page and one place (#123 step 5.4). Each workshop printer is a place, added here
-//! the first time Places is read and renamed when the printer is. Archived spools are left out.
+//! the first time Places is read; every read names it as the printer is named now. Archived spools
+//! are left out.
 
 use std::collections::HashMap;
 
@@ -78,7 +79,8 @@ pub async fn sync_printers(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::query(
         "insert into places (id, kind, name, printer_id) \
          select gen_random_uuid(), 'printer', pr.name, pr.id from printers pr \
-         where not exists (select 1 from places p where p.printer_id = pr.id)",
+         where not exists (select 1 from places p where p.printer_id = pr.id) \
+         on conflict (printer_id) where printer_id is not null do nothing",
     )
     .execute(pool)
     .await?;
@@ -95,7 +97,7 @@ pub async fn sync_printers(pool: &PgPool) -> Result<(), sqlx::Error> {
 /// once nothing is in it.
 async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
     sqlx::query_as(
-        "select p.id, p.name, p.kind, p.parent_id, p.capacity, p.position, \
+        "select p.id, coalesce(pr.name, p.name) as name, p.kind, p.parent_id, p.capacity, p.position, \
          pr.model as printer_model from places p left join printers pr on pr.id = p.printer_id \
          where p.kind in ('shelf', 'dryer', 'printer') \
          and (p.printer_id is null or pr.id is not null \
@@ -147,8 +149,10 @@ struct OnePlace {
 /// One place: My spools for the spools in it and in the boxes inside it.
 pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
     let place: Option<OnePlace> = sqlx::query_as(
-        "select p.id, p.name, p.kind, coalesce(pp.name || ' › ', '') || p.name as path, \
-         p.capacity from places p left join places pp on pp.id = p.parent_id where p.id = $1",
+        "select p.id, coalesce(pr.name, p.name) as name, p.kind, \
+         coalesce(pp.name || ' › ', '') || coalesce(pr.name, p.name) as path, p.capacity \
+         from places p left join places pp on pp.id = p.parent_id \
+         left join printers pr on pr.id = p.printer_id where p.id = $1",
     )
     .bind(id)
     .fetch_optional(&state.pool)

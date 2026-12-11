@@ -24,6 +24,7 @@ async fn service() -> Service {
     let postgres = test_support::migrated_by_prism3d().await;
     let settings = Settings {
         database_url: postgres.url.clone(),
+        public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../filament/tests/fixtures/catalog"),

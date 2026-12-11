@@ -26,6 +26,8 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
+resvg = { version = "0.45", default-features = false }
+rqrr = "0.10"
 test-support = { path = "../test-support" }
 
 [lints]

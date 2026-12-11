@@ -22,6 +22,13 @@ The API answers four calls:
 
 Every answer carries the credit, which the app shows wherever it shows catalog data.
 
+The filament service draws labels, Classic 40 × 30 mm ([ADR 0017](../adr/0017-filament-labels.md)). `GET /api/filament/labels/colors/{id}.{png|svg|pdf}` draws a color's catalog label, whose QR code opens its page. `GET /api/filament/labels/spools/{number}.{png|svg|pdf}` draws a spool's library label, whose QR code opens `/filament/s/{number}`. The query takes:
+- `rgb`: `hex`, `rgb` or `none`.
+- `slot1` to `slot4`: `nozzle`, `bed`, `dry`, `td`, `fan`, `chamber`, `max_flow`, `density` or `empty`. A library label can also show `net`.
+- `download`: saves the file instead of showing it.
+
+A choice the label cannot print answers 400. The PNG is 320 × 240, one pixel per 203 dpi printer dot, and the QR code's squares sit on whole dots. The SVG carries its text as outlines, and the PDF is one 40 × 30 mm page. The QR codes start from `PRISM3D_PUBLIC_URL`, which the filament service requires, as prism3d does. The label code is in `crates/filament/src/label/`, with Figtree in `crates/filament/fonts/` under the SIL Open Font License.
+
 The filament app is its own build, at `/filament` on a phone and at a desk ([ADR 0008](../adr/0008-frontend-composition.md)). From `web/`, `bun run build` builds it to `web/dist-filament` after the workshop, and `bun run dev:filament` serves it at <http://127.0.0.1:5174/filament/> with `/api` sent to port 8080. The filament service serves the build at `/filament` and every page under it, and its assets at `/filament/assets/`. `FILAMENT_WEB_ROOT` selects the build; the image puts it in `/usr/share/filament/web`. Without a build those addresses answer 404 and the API still works. `FILAMENT_CATALOG` points the service at another folder.
 - Without `ofdb.json` there, the catalog is empty and the service still starts.
 - Without one of the other three, that catalog is left out.

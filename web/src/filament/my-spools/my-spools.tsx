@@ -16,6 +16,7 @@ import { useShelf } from "../data/use-spools";
 import { Attribution, Sections } from "../frame";
 import { Link } from "../link";
 import { SpoolGroup } from "./group";
+import { UsedUp } from "./used-up";
 import "./my-spools.css";
 
 export const MY_SPOOLS = "/filament/spools";
@@ -55,19 +56,9 @@ export function MySpools({ search }: { search: string }) {
         />
         {shelf && !narrow ? <Materials shelf={shelf} filters={filters} change={change} /> : null}
       </div>
-      {shelf && !narrow ? (
-        // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
-        <div className="spool-view" role="group" aria-label="Show">
-          <span>Show</span>
-          <Chip on={!filters.low} onClick={() => change({ low: false })}>
-            In stock · {shelf.counts.spools}
-          </Chip>
-          <Chip on={filters.low} onClick={() => change({ low: true })}>
-            Running low · {shelf.counts.running_low}
-          </Chip>
-        </div>
-      ) : null}
-      {shelf ? <Groups shelf={shelf} filters={filters} /> : null}
+      {shelf ? <View counts={shelf.counts} filters={filters} narrow={narrow} change={change} /> : null}
+      {filters.used ? <UsedUp narrow={narrow} /> : null}
+      {shelf && !filters.used ? <Groups shelf={shelf} filters={filters} /> : null}
       {!shelf && !error ? (
         <p className="quiet" aria-live="polite">
           Loading…
@@ -102,6 +93,36 @@ function CountRow({ counts }: { counts: Counts }) {
 }
 
 type Change = (next: Partial<SpoolFilters>, replace?: boolean) => void;
+
+/** In stock, running low, or used up (Figma 155:2520; shorter on a phone, 161:3002). */
+function View({
+  counts,
+  filters,
+  narrow,
+  change,
+}: {
+  counts: Counts;
+  filters: SpoolFilters;
+  narrow: boolean;
+  change: Change;
+}) {
+  const label = (text: string, count: number) => (narrow ? `${text} ${count}` : `${text} · ${count}`);
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
+    <div className="spool-view" role="group" aria-label="Show">
+      {narrow ? null : <span>Show</span>}
+      <Chip on={!filters.low && !filters.used} onClick={() => change({ low: false, used: false })}>
+        {label("In stock", counts.spools)}
+      </Chip>
+      <Chip on={filters.low} onClick={() => change({ low: true, used: false })}>
+        {label(narrow ? "Low" : "Running low", counts.running_low)}
+      </Chip>
+      <Chip on={filters.used} onClick={() => change({ used: true, low: false })}>
+        {label("Used up", counts.used_up)}
+      </Chip>
+    </div>
+  );
+}
 
 function Materials({ shelf, filters, change }: { shelf: Shelf; filters: SpoolFilters; change: Change }) {
   const materials = materialsOf(shelf.groups);

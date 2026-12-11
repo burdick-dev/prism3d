@@ -18,7 +18,11 @@ function open(path: string, add: { status: number; body: unknown } = { status: 2
     "POST /api/filament/spools": add,
     "GET /api/filament/spools/12": { body: spool12 },
     "GET /api/filament/spools": {
-      body: { attribution: null, counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0 }, groups: [] },
+      body: {
+        attribution: null,
+        counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0 },
+        groups: [],
+      },
     },
   });
   render(<FilamentApp />);

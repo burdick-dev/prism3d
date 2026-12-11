@@ -1,0 +1,294 @@
+/* Changing a spool (#123 step 5.3; Figma 159:2652, 148:2241, 150:2722, 143:2210, 146:2243, 154:2698). */
+
+/* The page forms are not the global card forms. */
+form.spool-form,
+form.spool-weigh {
+  display: flex;
+  max-width: none;
+  flex-direction: column;
+  gap: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.spool-form p,
+.spool-weigh p {
+  margin: 0;
+}
+
+.spool-form label,
+.spool-weigh label,
+.reusable-new label {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+.spool-form input:not([type="radio"]),
+.spool-weigh input,
+.reusable-new input {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.spool-form-row,
+.spool-weigh-fields {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.spool-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.filament .text-link {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--type-secondary);
+  text-decoration: underline;
+}
+
+.filament button.pill.secondary.danger,
+.spool-finished h4.danger {
+  background: var(--surface);
+  color: var(--danger);
+}
+
+/* Dialogs: a card on a laptop, a bottom sheet on a phone. */
+.dialog.spool-dialog {
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.12);
+}
+
+.dialog.put-on {
+  width: min(560px, calc(100% - 32px));
+}
+
+.spool-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px;
+}
+
+.put-on .spool-dialog-body {
+  gap: 20px;
+}
+
+.spool-dialog-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spool-dialog h2 {
+  font: var(--type-headline);
+}
+
+.spool-dialog-title p,
+.spool-bought-as,
+.spool-reason > span {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.sheet-handle {
+  display: none;
+}
+
+.spool-bought-as,
+.spool-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.spool-bought-as .chip {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.spool-finished {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.spool-finished h3 {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-card-title);
+  text-transform: none;
+}
+
+.spool-finish-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.spool-finish-row + .spool-finish-row {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.spool-finish-row > div:first-child {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spool-finish-row h4 {
+  margin: 0;
+  font: var(--type-body-strong);
+}
+
+.spool-finish-row p {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.spool-finish-row .spool-reason {
+  width: 100%;
+}
+
+/* Put on a reusable spool. */
+.reusable-spools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.spool-form .reusable-option {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  font: var(--type-body-strong);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.spool-form .reusable-option:has(input:checked) {
+  border: 2px solid var(--ink);
+  background: var(--sunken);
+}
+
+.reusable-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.reusable-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reusable-option small {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.filament .reusable-add {
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: var(--type-body);
+  text-align: left;
+}
+
+.reusable-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.spool-after {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--sunken);
+  font: var(--type-body-strong);
+}
+
+.spool-after h3 {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+@media (max-width: 719px) {
+  .dialog.spool-dialog {
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .spool-dialog-body {
+    gap: 16px;
+    padding: 12px 20px 28px;
+  }
+
+  .sheet-handle {
+    display: block;
+    width: 40px;
+    height: 4px;
+    align-self: center;
+    border-radius: 2px;
+    background: var(--line);
+  }
+
+  .put-on .spool-actions > * {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .spool-form-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

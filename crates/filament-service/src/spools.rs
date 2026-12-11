@@ -9,6 +9,8 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
+use axum::routing::post;
+use axum::routing::put;
 use filament::spool::Checked;
 use filament::spool::NewSpools;
 use serde::Serialize;
@@ -19,14 +21,46 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::edit;
+use crate::finishing;
+use crate::history;
+use crate::holders;
 use crate::my_spools;
 use crate::one_spool;
+use crate::used_up;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/spools", get(my_spools::list).post(add))
         .route("/api/filament/spools/next-number", get(next_number))
-        .route("/api/filament/spools/{number}", get(one_spool::one))
+        .route("/api/filament/spools/used-up", get(used_up::list))
+        .route(
+            "/api/filament/spools/{number}",
+            get(one_spool::one)
+                .patch(edit::edit)
+                .delete(finishing::delete),
+        )
+        .route(
+            "/api/filament/spools/{number}/weight",
+            post(finishing::weigh),
+        )
+        .route(
+            "/api/filament/spools/{number}/used-up",
+            post(finishing::used_up),
+        )
+        .route(
+            "/api/filament/spools/{number}/archive",
+            post(finishing::archive),
+        )
+        .route(
+            "/api/filament/spools/{number}/restore",
+            post(finishing::restore),
+        )
+        .route("/api/filament/spools/{number}/holder", put(holders::put_on))
+        .route(
+            "/api/filament/reusable-spools",
+            get(holders::list).post(holders::add),
+        )
 }
 
 #[derive(Debug, Serialize)]
@@ -103,6 +137,14 @@ async fn insert(
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;
+    let detail = json!({
+        "grams": spools.starting_weight_grams,
+        "bought_as": spools.bought_as.as_str(),
+        "price": price,
+        "currency": currency,
+        "seller": spools.seller,
+    });
+    history::record(transaction, id, "added", detail).await?;
     Ok(Added { id, number })
 }
 

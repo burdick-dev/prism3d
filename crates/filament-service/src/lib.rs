@@ -7,10 +7,15 @@
 //! key or identity provider, and does not read the identity tables.
 
 mod catalogue;
+mod edit;
 mod failure;
+mod finishing;
+mod history;
+mod holders;
 pub mod my_spools;
 mod one_spool;
 mod spools;
+mod used_up;
 mod web;
 
 use std::net::SocketAddr;

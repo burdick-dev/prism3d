@@ -16,6 +16,8 @@ pub enum Failure {
     Refused(String),
     /// The request clashes with what is stored. 409, with words the app can show.
     Conflict(String),
+    /// What the request names does not exist. 404, with words the app can show.
+    NotFound(String),
     /// The database failed. 500; the details go to the log, not the caller.
     Database(sqlx::Error),
 }
@@ -38,6 +40,7 @@ impl IntoResponse for Failure {
             Self::Unreadable(status, message) => (status, message),
             Self::Refused(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),
+            Self::NotFound(message) => (StatusCode::NOT_FOUND, message),
             Self::Database(error) => {
                 tracing::error!(%error, "database request failed");
                 (

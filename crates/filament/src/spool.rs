@@ -159,7 +159,8 @@ impl NewSpools {
     }
 }
 
-fn price(amount: Option<Decimal>, currency: Option<String>) -> Result<Option<Price>, Refusal> {
+/// A price and its currency, both or neither, at the cent it is stored at.
+pub fn price(amount: Option<Decimal>, currency: Option<String>) -> Result<Option<Price>, Refusal> {
     match (amount, currency) {
         (None, None) => Ok(None),
         (Some(amount), Some(currency)) => {
@@ -180,12 +181,12 @@ fn price(amount: Option<Decimal>, currency: Option<String>) -> Result<Option<Pri
 }
 
 /// Weights are stored to the milligram.
-fn grams(weight: Decimal) -> Decimal {
+pub fn grams(weight: Decimal) -> Decimal {
     weight.round_dp(3)
 }
 
 /// Trimmed text, or nothing when it is blank.
-fn filled(text: Option<String>) -> Option<String> {
+pub fn filled(text: Option<String>) -> Option<String> {
     text.map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty())
 }

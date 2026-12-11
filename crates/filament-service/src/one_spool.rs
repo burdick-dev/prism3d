@@ -1,5 +1,5 @@
-//! One spool, by the number on its label (#123 step 5.2). Archived spools are still found, so a
-//! label on a used-up spool still opens it.
+//! One spool, by the number on its label (#123 step 5.2), with what it sits on and its history
+//! (step 5.3). Archived spools are still found, so a label on a used-up spool still opens it.
 
 use axum::Json;
 use axum::extract::Path;
@@ -12,6 +12,7 @@ use chrono::NaiveDate;
 use chrono::Utc;
 use filament::catalogue::Catalogue;
 use serde::Serialize;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -42,6 +43,31 @@ struct Row {
     place_id: Option<Uuid>,
     place_name: Option<String>,
     place_kind: Option<String>,
+    reusable_id: Option<Uuid>,
+    reusable_name: Option<String>,
+    reusable_grams: Option<f64>,
+}
+
+/// What the filament sits on now. A refill that has not gone on a spool has none.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Holder {
+    /// The spool it was bought on.
+    Own { empty_grams: f64 },
+    /// A reusable spool type.
+    Reusable {
+        id: Uuid,
+        name: String,
+        empty_grams: f64,
+    },
+}
+
+/// One change in the spool's history.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Event {
+    pub kind: String,
+    pub detail: serde_json::Value,
+    pub at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize)]
@@ -53,7 +79,7 @@ struct Filament {
 }
 
 #[derive(Debug, Serialize)]
-struct Spool {
+pub struct Spool {
     id: Uuid,
     number: i64,
     /// `None` when the colour is no longer in the catalogue; so is `filament`.
@@ -64,8 +90,7 @@ struct Spool {
     starting_grams: f64,
     running_low: bool,
     bought_as: String,
-    /// The empty weight of the spool it came on. A refill has none.
-    own_spool_grams: Option<f64>,
+    holder: Option<Holder>,
     bought_on: Option<NaiveDate>,
     seller: Option<String>,
     /// Exact, as text, so a price is never rounded on the way.
@@ -76,12 +101,26 @@ struct Spool {
     added_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
     archive_reason: Option<String>,
+    /// Oldest first.
+    history: Vec<Event>,
 }
 
 pub async fn one(
     State(state): State<AppState>,
     Path(number): Path<i64>,
 ) -> Result<Response, Failure> {
+    Ok(match load(&state.pool, &state.catalogue, number).await? {
+        Some(spool) => Json(spool).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    })
+}
+
+/// The spool with `number`, or `None` when no spool has it.
+pub async fn load(
+    pool: &PgPool,
+    catalogue: &Catalogue,
+    number: i64,
+) -> Result<Option<Spool>, sqlx::Error> {
     let row: Option<Row> = sqlx::query_as(
         "select s.id, s.number, s.catalog_id::text as colour_id, \
          s.remaining_weight_grams::float8 as remaining_grams, \
@@ -89,25 +128,51 @@ pub async fn one(
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
          s.archived_at, s.archive_reason, p.id as place_id, p.name as place_name, \
-         p.kind as place_kind \
-         from spools s left join places p on p.id = s.place_id where s.number = $1",
+         p.kind as place_kind, r.id as reusable_id, r.name as reusable_name, \
+         r.empty_weight_grams::float8 as reusable_grams \
+         from spools s left join places p on p.id = s.place_id \
+         left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
+         where s.number = $1",
     )
     .bind(number)
-    .fetch_optional(&state.pool)
+    .fetch_optional(pool)
     .await?;
-    Ok(match row {
-        Some(row) => Json(spool(row, &state.catalogue)).into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    })
+    let Some(row) = row else { return Ok(None) };
+    let history = sqlx::query_as(
+        "select kind, detail, created_at as at from spool_events \
+         where spool_id = $1 order by position",
+    )
+    .bind(row.id)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(spool(row, catalogue, history)))
 }
 
-fn spool(row: Row, catalogue: &Catalogue) -> Spool {
+fn holder(row: &Row) -> Option<Holder> {
+    match (
+        row.own_spool_grams,
+        row.reusable_id,
+        &row.reusable_name,
+        row.reusable_grams,
+    ) {
+        (Some(empty_grams), _, _, _) => Some(Holder::Own { empty_grams }),
+        (None, Some(id), Some(name), Some(empty_grams)) => Some(Holder::Reusable {
+            id,
+            name: name.clone(),
+            empty_grams,
+        }),
+        _ => None,
+    }
+}
+
+fn spool(row: Row, catalogue: &Catalogue, history: Vec<Event>) -> Spool {
     let found = row.colour_id.as_deref().and_then(|id| catalogue.colour(id));
     let colour = found.map(|(_, colour)| ColourName::from(colour));
     let filament = found.map(|(filament, _)| Filament {
         name: FilamentName::from(filament),
         density: filament.density,
     });
+    let holder = holder(&row);
     let place = match (row.place_id, row.place_name, row.place_kind) {
         (Some(id), Some(name), Some(kind)) => Some(Place { id, name, kind }),
         _ => None,
@@ -120,9 +185,11 @@ fn spool(row: Row, catalogue: &Catalogue) -> Spool {
         place,
         remaining_grams: row.remaining_grams,
         starting_grams: row.starting_grams,
-        running_low: running_low(row.remaining_grams, row.starting_grams),
+        // An archived spool drops out of running low.
+        running_low: row.archived_at.is_none()
+            && running_low(row.remaining_grams, row.starting_grams),
         bought_as: row.bought_as,
-        own_spool_grams: row.own_spool_grams,
+        holder,
         bought_on: row.bought_on,
         seller: row.seller,
         price: row.price,
@@ -132,5 +199,6 @@ fn spool(row: Row, catalogue: &Catalogue) -> Spool {
         added_at: row.added_at,
         archived_at: row.archived_at,
         archive_reason: row.archive_reason,
+        history,
     }
 }

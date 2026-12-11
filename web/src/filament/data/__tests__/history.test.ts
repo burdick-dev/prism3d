@@ -32,6 +32,10 @@ describe("a spool's history", () => {
       detail: "28 Nov 2026 · 640 g left",
     });
     expect(historyLine(event("restored", { grams: 200 })).title).toBe("Not used up after all");
+    expect(historyLine(event("moved", { from: "Sunlu dryer", to: "Shelf A › Dry box 1" })).title).toBe(
+      "Moved Sunlu dryer → Shelf A › Dry box 1",
+    );
+    expect(historyLine(event("moved", { from: null, to: "Shelf A" })).title).toBe("Moved not placed → Shelf A");
   });
 
   test("the newest change comes first", () => {

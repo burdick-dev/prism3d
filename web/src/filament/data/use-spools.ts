@@ -13,8 +13,17 @@ export function useShelf() {
 }
 
 /**
+ * The newer of two answers for one spool. Every change adds to a spool's history and nothing takes
+ * from it, so an answer with a shorter history was overtaken by one shown already.
+ */
+export function newer(shown: Spool | null, answer: Spool): Spool {
+  if (shown?.number === answer.number && answer.history.length < shown.history.length) return shown;
+  return answer;
+}
+
+/**
  * One spool; `missing` is set when no spool has the number. `replace` shows the spool a change
- * answered with, without reading it again.
+ * answered with, without reading it again, unless a later change is already showing.
  */
 export function useSpool(number: number) {
   const { value, error } = useLoad<Spool | "missing">(
@@ -23,11 +32,13 @@ export function useSpool(number: number) {
   );
   const [changed, setChanged] = useState<Spool | null>(null);
   const latest = changed?.number === number ? changed : null;
+  const loaded = value === "missing" ? null : value;
+  const replace = (answer: Spool) => setChanged((current) => newer(current ?? loaded, answer));
   return {
-    spool: latest ?? (value === "missing" ? null : value),
+    spool: latest ?? loaded,
     missing: !latest && value === "missing",
     error: spoolsError(error),
-    replace: setChanged,
+    replace,
   };
 }
 

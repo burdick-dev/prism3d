@@ -9,6 +9,7 @@ import { MY_SPOOLS } from "../my-spools/my-spools";
 import { Swatch } from "../swatch";
 import { Details, WhereItIs } from "./details";
 import { EditSpool } from "./edit-spool";
+import { Move, useMoves } from "./move";
 import { PutOn } from "./put-on";
 import { History, UsedUpBanner } from "./used-up-banner";
 import { SCALE_FIELD } from "./weigh";
@@ -16,13 +17,16 @@ import { Weight } from "./weight";
 import "./spool-page.css";
 import "./spool-changes.css";
 import "./weigh.css";
+import "../places/one-place.css";
+import "../places/places.css";
 
-type Open = "edit" | "holder" | null;
+type Open = "edit" | "holder" | "move" | null;
 
 /** One spool, opened by the number on its label (#123 steps 5.2 and 5.3). */
 export function SpoolPage({ number }: { number: number }) {
   const { spool, missing, error, replace } = useSpool(number);
   const [open, setOpen] = useState<Open>(null);
+  const moves = useMoves(number, replace);
   const heading = useArrivalFocus<HTMLHeadingElement>(spool !== null || missing);
   const narrow = useNarrow();
   const back = (
@@ -66,7 +70,12 @@ export function SpoolPage({ number }: { number: number }) {
           </h1>
           <p className="spool-meta">{meta(spool, narrow)}</p>
         </div>
-        <HeaderAction spool={spool} onPutOn={() => setOpen("holder")} />
+        <HeaderAction
+          spool={spool}
+          moving={moves.returning}
+          onPutOn={() => setOpen("holder")}
+          onMove={() => setOpen("move")}
+        />
       </header>
       <UsedUpBanner spool={spool} onChanged={replace} />
       <div className="spool-columns">
@@ -75,7 +84,13 @@ export function SpoolPage({ number }: { number: number }) {
           <History spool={spool} />
         </div>
         <div className="spool-side">
-          <WhereItIs spool={spool} />
+          <WhereItIs
+            spool={spool}
+            returning={moves.returning}
+            error={moves.error}
+            onMove={() => setOpen("move")}
+            onReturn={moves.goHome}
+          />
           <Details spool={spool} onEdit={() => setOpen("edit")} />
         </div>
       </div>
@@ -89,6 +104,7 @@ export function SpoolPage({ number }: { number: number }) {
         />
       ) : null}
       {open === "holder" ? <PutOn spool={spool} onChanged={replace} onClose={() => setOpen(null)} /> : null}
+      {open === "move" ? <Move spool={spool} onMoved={moves.moved} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
@@ -97,7 +113,17 @@ export function SpoolPage({ number }: { number: number }) {
  * Update weight brings the scale field into view; a refill with no holder is put on a reusable
  * spool first. A used up spool has neither.
  */
-function HeaderAction({ spool, onPutOn }: { spool: Spool; onPutOn: () => void }) {
+function HeaderAction({
+  spool,
+  moving,
+  onPutOn,
+  onMove,
+}: {
+  spool: Spool;
+  moving: boolean;
+  onPutOn: () => void;
+  onMove: () => void;
+}) {
   if (spool.archived_at) return null;
   const weigh = () => {
     const field = document.getElementById(SCALE_FIELD);
@@ -106,6 +132,9 @@ function HeaderAction({ spool, onPutOn }: { spool: Spool; onPutOn: () => void })
   };
   return (
     <div className="spool-head-actions">
+      <button type="button" className="pill secondary" disabled={moving} onClick={onMove}>
+        Move
+      </button>
       {spool.holder || spool.bought_as !== "refill" ? (
         <button type="button" className="pill primary" onClick={weigh}>
           Update weight
@@ -127,7 +156,9 @@ function Status({ spool }: { spool: Spool }) {
       ? { tone: "printing", text: "In a printer" }
       : spool.place?.kind === "dryer"
         ? { tone: "drying", text: "Drying" }
-        : null;
+        : spool.place
+          ? null
+          : { tone: "none", text: "Not placed" };
   if (!status) return null;
   return (
     <span className="status-pill">

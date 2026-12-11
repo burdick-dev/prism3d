@@ -43,9 +43,19 @@ struct Row {
     place_id: Option<Uuid>,
     place_name: Option<String>,
     place_kind: Option<String>,
+    place_path: Option<String>,
+    home_id: Option<Uuid>,
+    home_path: Option<String>,
     reusable_id: Option<Uuid>,
     reusable_name: Option<String>,
     reusable_grams: Option<f64>,
+}
+
+/// Where a spool goes back to: the last shelf, rack or box it sat in.
+#[derive(Debug, Serialize)]
+pub struct Home {
+    id: Uuid,
+    path: String,
 }
 
 /// What the filament sits on now. A refill that has not gone on a spool has none.
@@ -86,6 +96,8 @@ pub struct Spool {
     colour: Option<ColourName>,
     filament: Option<Filament>,
     place: Option<Place>,
+    /// The shelf it goes back to when it comes out of a printer or a dryer.
+    home: Option<Home>,
     remaining_grams: f64,
     starting_grams: f64,
     running_low: bool,
@@ -127,10 +139,15 @@ pub async fn load(
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
-         s.archived_at, s.archive_reason, p.id as place_id, p.name as place_name, \
-         p.kind as place_kind, r.id as reusable_id, r.name as reusable_name, \
+         s.archived_at, s.archive_reason, p.id as place_id, coalesce(pr.name, p.name) as place_name, \
+         p.kind as place_kind, coalesce(pp.name || ' › ', '') || coalesce(pr.name, p.name) as place_path, h.id as home_id, \
+         coalesce(hp.name || ' › ', '') || h.name as home_path, r.id as reusable_id, r.name as reusable_name, \
          r.empty_weight_grams::float8 as reusable_grams \
          from spools s left join places p on p.id = s.place_id \
+         left join places pp on pp.id = p.parent_id \
+         left join printers pr on pr.id = p.printer_id \
+         left join places h on h.id = s.home_place_id \
+         left join places hp on hp.id = h.parent_id \
          left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
          where s.number = $1",
     )
@@ -173,8 +190,17 @@ fn spool(row: Row, catalogue: &Catalogue, history: Vec<Event>) -> Spool {
         density: filament.density,
     });
     let holder = holder(&row);
-    let place = match (row.place_id, row.place_name, row.place_kind) {
-        (Some(id), Some(name), Some(kind)) => Some(Place { id, name, kind }),
+    let place = match (row.place_id, row.place_name, row.place_kind, row.place_path) {
+        (Some(id), Some(name), Some(kind), Some(path)) => Some(Place {
+            id,
+            name,
+            kind,
+            path,
+        }),
+        _ => None,
+    };
+    let home = match (row.home_id, row.home_path) {
+        (Some(id), Some(path)) => Some(Home { id, path }),
         _ => None,
     };
     Spool {
@@ -183,6 +209,7 @@ fn spool(row: Row, catalogue: &Catalogue, history: Vec<Event>) -> Spool {
         colour,
         filament,
         place,
+        home,
         remaining_grams: row.remaining_grams,
         starting_grams: row.starting_grams,
         // An archived spool drops out of running low.

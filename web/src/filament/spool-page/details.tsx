@@ -1,16 +1,44 @@
+import { Banner } from "../../ui";
 import { day, money } from "../data/format";
+import { whereLines } from "../data/places";
 import type { Spool } from "../data/spools";
 
-/** Where the spool is kept now. */
-export function WhereItIs({ spool }: { spool: Spool }) {
+/**
+ * Where the spool is, and the way back to its storage (Figma 143:2311, 150:2532, 154:2601). The
+ * page owns Return, so Move waits while a Return is on its way.
+ */
+export function WhereItIs({
+  spool,
+  returning,
+  error,
+  onMove,
+  onReturn,
+}: {
+  spool: Spool;
+  returning: boolean;
+  error: string | null;
+  onMove: () => void;
+  onReturn: () => void;
+}) {
+  const where = whereLines(spool);
   return (
     <section className="spool-panel" aria-labelledby="where-title">
       <h2 id="where-title">Where it is</h2>
-      <p className="spool-where">
-        {spool.archived_at
-          ? `Nowhere: ${spool.archive_reason ? "archived" : "used up"}`
-          : (spool.place?.name ?? "No place yet")}
-      </p>
+      <p className="spool-where">{where.line}</p>
+      {where.explain ? <p className="spool-note">{where.explain}</p> : null}
+      {error ? <Banner>{error}</Banner> : null}
+      {spool.archived_at ? null : (
+        <div className="spool-where-actions">
+          <button type="button" className="pill secondary" disabled={returning} onClick={onMove}>
+            Move
+          </button>
+          {where.home ? (
+            <button type="button" className="pill secondary" disabled={returning} onClick={onReturn}>
+              Return to {where.home}
+            </button>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }

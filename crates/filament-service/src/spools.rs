@@ -25,8 +25,11 @@ use crate::edit;
 use crate::finishing;
 use crate::history;
 use crate::holders;
+use crate::moving;
 use crate::my_spools;
 use crate::one_spool;
+use crate::place_edit;
+use crate::places;
 use crate::used_up;
 
 pub fn routes() -> Router<AppState> {
@@ -57,6 +60,22 @@ pub fn routes() -> Router<AppState> {
             post(finishing::restore),
         )
         .route("/api/filament/spools/{number}/holder", put(holders::put_on))
+        .route("/api/filament/spools/{number}/place", put(moving::put))
+        .route(
+            "/api/filament/spools/{number}/return",
+            post(moving::put_back),
+        )
+        .route(
+            "/api/filament/places",
+            get(places::overview).post(place_edit::add),
+        )
+        .route("/api/filament/places/order", put(place_edit::order))
+        .route(
+            "/api/filament/places/{id}",
+            get(places::one)
+                .patch(place_edit::edit)
+                .delete(place_edit::delete),
+        )
         .route(
             "/api/filament/reusable-spools",
             get(holders::list).post(holders::add),
@@ -119,9 +138,11 @@ async fn insert(
         None => (None, None),
     };
     let number: i64 = sqlx::query_scalar(
-        "insert into spools (id, catalog_id, place_id, starting_weight_grams, remaining_weight_grams, \
-         bought_as, own_spool_weight_grams, price, currency, seller, bought_on, lot) \
-         values ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11) returning number",
+        "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
+         remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
+         bought_on, lot) values ($1, $2, $3, \
+         (select id from places where id = $3 and kind = 'shelf'), \
+         $4, $4, $5, $6, $7, $8, $9, $10, $11) returning number",
     )
     .bind(id)
     .bind(spools.colour_id)

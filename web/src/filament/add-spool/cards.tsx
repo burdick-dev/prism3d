@@ -1,0 +1,125 @@
+import type { Dispatch, InputHTMLAttributes, SetStateAction } from "react";
+import { Chip } from "../catalogue/filters";
+import type { Colour, Filament } from "../data/catalogue";
+import { weight } from "../data/format";
+import type { BoughtAs } from "../data/spools";
+import { Link } from "../link";
+import { Swatch } from "../swatch";
+import { emptySpool, type Form, sizesOf, withSize } from "./form";
+
+type Editing = { form: Form; setForm: Dispatch<SetStateAction<Form>> };
+
+/** A labelled field as the design draws it: the label above, in capitals. */
+function Field({ label, ...props }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <label className="spool-field">
+      <span>{label}</span>
+      <input {...props} />
+    </label>
+  );
+}
+
+/** The colour being added, and a way back to choose another. */
+export function FilamentCard({ filament, colour }: { filament: Filament; colour: Colour }) {
+  const meta = [`${filament.brand.name} ${filament.name}`, filament.material];
+  if (filament.diameters.length) meta.push(`${filament.diameters.join(" / ")} mm`);
+  return (
+    <section className="add-card add-filament" aria-label="Filament">
+      <Swatch hex={colour.hex} hexes={colour.hexes} size={40} />
+      <div>
+        <p className="name">{colour.name}</p>
+        <p className="meta">{meta.join(" · ")}</p>
+      </div>
+      <Link className="change" href={`/filament/catalogue/${encodeURIComponent(filament.id)}`}>
+        Change
+      </Link>
+    </section>
+  );
+}
+
+const boughtAs: { value: BoughtAs; label: string }[] = [
+  { value: "spool", label: "Spool" },
+  { value: "cardboard", label: "Cardboard spool" },
+  { value: "refill", label: "Refill" },
+];
+
+/** The size it was sold in, and how it was bought, which never changes afterwards. */
+export function SizeCard({ colour, form, setForm }: Editing & { colour: Colour }) {
+  const sizes = sizesOf(colour);
+  const empty = emptySpool(form, colour);
+  return (
+    <section className="add-card" aria-labelledby="size-title">
+      <h2 id="size-title">Size</h2>
+      {sizes.length ? (
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
+        <div className="add-chips" role="group" aria-label="Size">
+          {sizes.map((size, index) => (
+            <Chip
+              key={`${size.weight} ${size.diameter} ${size.refill}`}
+              on={form.size === index}
+              onClick={() => setForm((current) => withSize(current, colour, index))}
+            >
+              {sizes.some((other) => other.diameter !== size.diameter)
+                ? `${weight(size.weight)} · ${size.diameter} mm`
+                : weight(size.weight)}
+            </Chip>
+          ))}
+        </div>
+      ) : null}
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row. */}
+      <div className="add-chips" role="group" aria-labelledby="bought-as">
+        <span id="bought-as">Bought as</span>
+        {boughtAs.map((option) => (
+          <Chip
+            key={option.value}
+            on={form.boughtAs === option.value}
+            onClick={() => setForm((current) => ({ ...current, boughtAs: option.value }))}
+          >
+            {option.label}
+          </Chip>
+        ))}
+      </div>
+      {empty !== null ? <p className="hint">Empty spool {weight(empty)}, from the catalogue.</p> : null}
+    </section>
+  );
+}
+
+/** How many, how much, and where it was bought. */
+export function ThisSpoolCard({ form, setForm }: Editing) {
+  const bind = (key: keyof Form) => ({
+    value: String(form[key]),
+    onChange: (event: { target: { value: string } }) =>
+      setForm((current) => ({ ...current, [key]: event.target.value })),
+  });
+  return (
+    <section className="add-card" aria-labelledby="this-spool-title">
+      <h2 id="this-spool-title">This spool</h2>
+      <div className="add-fields">
+        <Field label="How many" inputMode="numeric" {...bind("count")} />
+        <Field label="Starting weight" inputMode="decimal" {...bind("starting")} />
+        <Field label="Price" inputMode="decimal" {...bind("price")} />
+        <Field label="Seller" {...bind("seller")} />
+        <Field label="Bought" type="date" {...bind("bought")} />
+        <Field label="Lot" placeholder="Optional" {...bind("lot")} />
+      </div>
+    </section>
+  );
+}
+
+/** The NFC tag stuck on the spool, if it has one. */
+export function TagsCard({ form, setForm }: Editing) {
+  return (
+    <section className="add-card" aria-labelledby="tags-title">
+      <h2 id="tags-title">Tags</h2>
+      <div className="add-fields">
+        <Field
+          label="NFC tag"
+          placeholder="Scan or type its ID"
+          value={form.nfc}
+          onChange={(event) => setForm((current) => ({ ...current, nfc: event.target.value }))}
+        />
+      </div>
+      <p className="hint">A USB NFC reader that types the tag ID works in this field too.</p>
+    </section>
+  );
+}

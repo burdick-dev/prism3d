@@ -1,0 +1,221 @@
+//! My spools: the spools you have, grouped by filament (#123 step 5.2). Archived spools are not
+//! listed or counted. Names, colours and materials come from the catalogue; a spool whose colour
+//! has left the catalogue is still listed, under no filament.
+
+use std::collections::BTreeMap;
+
+use axum::Json;
+use axum::extract::State;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use filament::catalogue::Catalogue;
+use filament::catalogue::Colour;
+use filament::catalogue::Filament;
+use serde::Serialize;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::Failure;
+
+/// A spool is running low below this share of its starting weight.
+const RUNNING_LOW: f64 = 0.25;
+
+/// A spool as the list reads it from the database.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Row {
+    pub id: Uuid,
+    pub number: i64,
+    pub colour_id: Option<String>,
+    pub remaining_grams: f64,
+    pub starting_grams: f64,
+    pub place_id: Option<Uuid>,
+    pub place_name: Option<String>,
+    pub place_kind: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Place {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ColourName {
+    pub id: String,
+    pub name: String,
+    pub hex: Option<String>,
+    pub hexes: Vec<String>,
+    /// How far light passes through, for HueForge.
+    pub transmission_distance: Option<f64>,
+}
+
+impl From<&Colour> for ColourName {
+    fn from(colour: &Colour) -> Self {
+        Self {
+            id: colour.id.clone(),
+            name: colour.name.clone(),
+            hex: colour.hex.clone(),
+            hexes: colour.hexes.clone(),
+            transmission_distance: colour.transmission_distance,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Spool {
+    pub id: Uuid,
+    pub number: i64,
+    /// `None` when the colour is no longer in the catalogue.
+    pub colour: Option<ColourName>,
+    pub place: Option<Place>,
+    pub remaining_grams: f64,
+    pub starting_grams: f64,
+    pub running_low: bool,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct FilamentName {
+    pub id: String,
+    pub brand: String,
+    pub name: String,
+    pub material: String,
+    pub diameters: Vec<f64>,
+}
+
+impl From<&Filament> for FilamentName {
+    fn from(filament: &Filament) -> Self {
+        Self {
+            id: filament.id.clone(),
+            brand: filament.brand.name.clone(),
+            name: filament.name.clone(),
+            material: filament.material.clone(),
+            diameters: filament.diameters.clone(),
+        }
+    }
+}
+
+/// One filament's spools. `filament` is `None` for spools whose colour has left the catalogue.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Group {
+    pub filament: Option<FilamentName>,
+    pub spools: Vec<Spool>,
+}
+
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Counts {
+    pub spools: usize,
+    pub in_printers: usize,
+    pub drying: usize,
+    pub running_low: usize,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Shelf {
+    pub attribution: Option<String>,
+    pub counts: Counts,
+    pub groups: Vec<Group>,
+}
+
+/// Whether a spool with this much left of its starting weight is running low.
+pub fn running_low(remaining: f64, starting: f64) -> bool {
+    starting > 0.0 && remaining < starting * RUNNING_LOW
+}
+
+/// Groups `rows` by filament, in the order brand then name, with each group's spools by number.
+/// Spools no longer in the catalogue come last.
+pub fn shelf(rows: Vec<Row>, catalogue: &Catalogue) -> Shelf {
+    let mut counts = Counts::default();
+    let mut known: BTreeMap<(String, String, String), Group> = BTreeMap::new();
+    let mut unknown = Vec::new();
+    for row in rows {
+        let spool = spool(&row, catalogue);
+        counts.spools += 1;
+        counts.in_printers += usize::from(row.place_kind.as_deref() == Some("printer"));
+        counts.drying += usize::from(row.place_kind.as_deref() == Some("dryer"));
+        counts.running_low += usize::from(spool.running_low);
+        let found = row
+            .colour_id
+            .as_deref()
+            .and_then(|id| catalogue.colour(id))
+            .map(|(filament, _)| filament);
+        match found {
+            Some(filament) => {
+                let key = (
+                    filament.brand.name.to_lowercase(),
+                    filament.name.to_lowercase(),
+                    filament.id.clone(),
+                );
+                known
+                    .entry(key)
+                    .or_insert_with(|| Group {
+                        filament: Some(FilamentName::from(filament)),
+                        spools: Vec::new(),
+                    })
+                    .spools
+                    .push(spool);
+            }
+            None => unknown.push(spool),
+        }
+    }
+    let mut groups: Vec<Group> = known.into_values().collect();
+    if !unknown.is_empty() {
+        groups.push(Group {
+            filament: None,
+            spools: unknown,
+        });
+    }
+    for group in &mut groups {
+        group.spools.sort_by_key(|spool| spool.number);
+    }
+    Shelf {
+        attribution: catalogue.attribution().map(str::to_string),
+        counts,
+        groups,
+    }
+}
+
+fn spool(row: &Row, catalogue: &Catalogue) -> Spool {
+    let colour = row
+        .colour_id
+        .as_deref()
+        .and_then(|id| catalogue.colour(id))
+        .map(|(_, colour)| ColourName::from(colour));
+    let place = match (row.place_id, &row.place_name, &row.place_kind) {
+        (Some(id), Some(name), Some(kind)) => Some(Place {
+            id,
+            name: name.clone(),
+            kind: kind.clone(),
+        }),
+        _ => None,
+    };
+    Spool {
+        id: row.id,
+        number: row.number,
+        colour,
+        place,
+        remaining_grams: row.remaining_grams,
+        starting_grams: row.starting_grams,
+        running_low: running_low(row.remaining_grams, row.starting_grams),
+    }
+}
+
+/// The spools you have, archived spools left out.
+pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
+    sqlx::query_as(
+        "select s.id, s.number, s.catalog_id::text as colour_id, \
+         s.remaining_weight_grams::float8 as remaining_grams, \
+         s.starting_weight_grams::float8 as starting_grams, \
+         p.id as place_id, p.name as place_name, p.kind as place_kind \
+         from spools s left join places p on p.id = s.place_id \
+         where s.archived_at is null order by s.number",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
+    let rows = rows(&state.pool).await?;
+    Ok(Json(shelf(rows, &state.catalogue)).into_response())
+}

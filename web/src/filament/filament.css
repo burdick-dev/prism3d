@@ -102,3 +102,17 @@ select.chip {
     gap: 18px;
   }
 }
+
+.pill.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.filament .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

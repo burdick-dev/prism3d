@@ -54,10 +54,13 @@ The filament app is a second build from the same `web/src` ([ADR 0008](../adr/00
 
 | Folder | Holds |
 | --- | --- |
-| `filament/` | `main.tsx`, the entry; `app.tsx`, which chooses the page from the address; and the parts every page uses: the section chips, the credit, links and swatches. |
-| `filament/data/` | The catalogue's types and requests, how its values read, the page's address, and the hooks that load each page. Nothing here renders. |
+| `filament/` | `main.tsx`, the entry; `app.tsx`, which chooses the page from the address; and the parts every page uses: the section chips, the credit, links, swatches and the meter that shows what is left of a spool. |
+| `filament/data/` | The catalogue's and your spools' types and requests, how their values read, the page's address, and the hooks that load each page. Nothing here renders. |
 | `filament/catalogue/` | The catalogue: search, filters and cards. |
 | `filament/filament-page/` | A filament's page: its colours, print settings and sizes. |
+| `filament/my-spools/` | My spools: your spools grouped by filament, their counts, search and filters. |
+| `filament/add-spool/` | Add a spool: the form for one catalogue colour, and what it sends. |
+| `filament/spool-page/` | One spool, by the number on its label: its weight, where it is and what it cost. |
 
 Across the web app, tests live in a `__tests__` folder beside the code they cover, such as `workshop/card/__tests__/` or `sign-in/__tests__/`. Helpers every test uses (the DOM setup, the fake API, and accessibility queries) sit in `web/src/__tests__/`. Tests of the whole screen live in `workshop/__tests__/`, one file for each thing a person does there: the list, adding, editing, and controls. Shared fixtures and fake-API helpers sit in the same `__tests__` folder; they are not tests themselves and do not count towards coverage.
 

@@ -55,3 +55,38 @@ export function swatchFill(hex: string | null, hexes: string[] = []): string | u
 }
 
 const colour = (hex: string) => (hex.startsWith("#") ? hex : `#${hex}`);
+
+/** 640 → "640 g", 1234.5 → "1,235 g". */
+export const grams = (value: number) => `${thousands(Math.round(value))} g`;
+
+/** How full a spool is, 0 to 1, for its meter. A spool weighed above its start reads full. */
+export function fullness(remaining: number, starting: number): number {
+  if (starting <= 0) return 0;
+  return Math.min(1, Math.max(0, remaining / starting));
+}
+
+/** "24.99" in USD → "$24.99". An unknown currency code reads as "24.99 XYZ". */
+export function money(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en", { style: "currency", currency }).format(amount);
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`;
+  }
+}
+
+/** "2026-12-01" → "1 Dec 2026". */
+export function day(date: string): string {
+  const [year, month, dayOfMonth] = date.slice(0, 10).split("-").map(Number);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${dayOfMonth} ${months[(month ?? 1) - 1]} ${year}`;
+}
+
+/**
+ * Metres of filament in `weight` grams of a filament `density` g/cm³ and `diameter` mm across:
+ * 640 g of 1.32 g/cm³ at 1.75 mm is about 202 m. Null when the density is not known.
+ */
+export function metres(weight: number, density: number | null, diameter: number): number | null {
+  if (!density || diameter <= 0) return null;
+  const radius = diameter / 2;
+  return weight / (density * Math.PI * radius * radius);
+}

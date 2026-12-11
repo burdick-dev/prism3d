@@ -62,7 +62,7 @@ export function FilamentPage({ id }: { id: string }) {
         ) : null}
       </header>
       <div className="filament-columns">
-        <Colours colours={filament.colours} owned={page.owned} />
+        <Colours filament={filament.id} colours={filament.colours} owned={page.owned} />
         <div className="filament-side">
           <PrintSettings filament={filament} />
           <Sizes filament={filament} />

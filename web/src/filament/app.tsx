@@ -1,31 +1,51 @@
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Shell } from "../shell";
+import { ADD_SPOOL, AddSpool } from "./add-spool/add-spool";
 import { Catalogue } from "./catalogue/catalogue";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
 import { FilamentPage } from "./filament-page/filament-page";
 import { Link } from "./link";
+import { MY_SPOOLS, MySpools } from "./my-spools/my-spools";
+import { SpoolPage } from "./spool-page/spool-page";
 
 export const CATALOGUE = "/filament/catalogue";
 
-/** The filament app at /filament (ADR 0008): the catalogue and each filament's page. */
+/** The filament app at /filament (ADR 0008): your spools, the catalogue and each filament's page. */
 export function FilamentApp() {
   const { path, search } = usePlace();
   useArrivals(path);
   const root = path === "/filament";
   useEffect(() => {
-    if (root) navigate(CATALOGUE + search, true);
+    if (root) navigate(MY_SPOOLS + search, true);
   }, [root, search]);
-  const id = filamentId(path);
-  useTopOn(id ?? "");
+  const page = pageAt(path, search);
+  useTopOn(page.key);
   return (
     <Shell current="Filament">
-      <div className="filament">
-        {path === CATALOGUE ? <Catalogue search={search} /> : null}
-        {id ? <FilamentPage key={id} id={id} /> : null}
-        {path !== CATALOGUE && !id && !root ? <Lost /> : null}
-      </div>
+      <div className="filament">{root ? null : page.view}</div>
     </Shell>
   );
+}
+
+/**
+ * The page at `path`, and a key that changes when a page opened from a list does, so it starts at
+ * its top. The lists keep an empty key, so Back returns to where the list was.
+ */
+function pageAt(path: string, search: string): { key: string; view: ReactNode } {
+  if (path === MY_SPOOLS) return { key: "", view: <MySpools search={search} /> };
+  if (path === ADD_SPOOL) return { key: path + search, view: <AddSpool search={search} /> };
+  if (path === CATALOGUE) return { key: "", view: <Catalogue search={search} /> };
+  const number = spoolNumber(path);
+  if (number !== null) return { key: path, view: <SpoolPage key={number} number={number} /> };
+  const id = filamentId(path);
+  if (id) return { key: path, view: <FilamentPage key={id} id={id} /> };
+  return { key: path, view: <Lost /> };
+}
+
+/** The number in a spool page's address, such as /filament/spools/12. */
+function spoolNumber(path: string): number | null {
+  const match = /^\/filament\/spools\/(\d{1,15})$/.exec(path);
+  return match ? Number(match[1]) : null;
 }
 
 /** The filament id in a filament page's address, or null when the address is not one. */
@@ -47,7 +67,7 @@ function Lost() {
         Page not found
       </h1>
       <p>There is nothing at this address.</p>
-      <Link href={CATALOGUE}>Go to the catalogue</Link>
+      <Link href={MY_SPOOLS}>Go to my spools</Link>
     </div>
   );
 }

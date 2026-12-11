@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
@@ -19,11 +19,14 @@ describe("a filament's page", () => {
     render(<FilamentApp />);
 
     await user.click(await screen.findByRole("link", { name: "PolyTerra PLA" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" })).toBeTruthy();
+    // Keyboard and screen-reader users start at the page they opened, after Back as well.
+    const opened = await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" });
+    await waitFor(() => expect(document.activeElement).toBe(opened));
     expect(window.location.pathname).toBe("/filament/catalogue/polymaker-polyterra-pla");
 
     await act(async () => window.history.back());
-    expect(await screen.findByRole("heading", { level: 1, name: "Filament" })).toBeTruthy();
+    const catalogue = await screen.findByRole("heading", { level: 1, name: "Filament" });
+    expect(document.activeElement).toBe(catalogue);
     expect(window.location.search).toBe("?material=PLA");
 
     await user.click(await screen.findByRole("link", { name: "PolyTerra PLA" }));

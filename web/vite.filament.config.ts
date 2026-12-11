@@ -13,8 +13,14 @@ export default defineConfig({
   },
   server: {
     port: 5174,
+    // The API and sign-in are prism3d's, as in the workshop's dev server. Sign-in's page draws with
+    // the workshop build's /assets. Cookies ignore the port, so a session made on either port works
+    // on both.
     proxy: {
-      "/api": "http://127.0.0.1:8080",
+      "/api": { target: "http://127.0.0.1:8080", ws: true },
+      "/login": "http://127.0.0.1:8080",
+      "/logout": "http://127.0.0.1:8080",
+      "/assets": "http://127.0.0.1:8080",
     },
   },
 });

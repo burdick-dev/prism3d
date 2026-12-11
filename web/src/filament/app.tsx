@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Shell } from "../shell";
 import { Catalogue } from "./catalogue/catalogue";
-import { navigate, usePlace, useTopOn } from "./data/location";
+import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
 import { FilamentPage } from "./filament-page/filament-page";
 import { Link } from "./link";
 
@@ -10,6 +10,7 @@ export const CATALOGUE = "/filament/catalogue";
 /** The filament app at /filament (ADR 0008): the catalogue and each filament's page. */
 export function FilamentApp() {
   const { path, search } = usePlace();
+  useArrivals(path);
   const root = path === "/filament";
   useEffect(() => {
     if (root) navigate(CATALOGUE + search, true);
@@ -39,9 +40,12 @@ function filamentId(path: string): string | null {
 }
 
 function Lost() {
+  const heading = useArrivalFocus<HTMLHeadingElement>();
   return (
     <div className="empty">
-      <h1>Page not found</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        Page not found
+      </h1>
       <p>There is nothing at this address.</p>
       <Link href={CATALOGUE}>Go to the catalogue</Link>
     </div>

@@ -48,6 +48,8 @@ describe("the filament catalogue", () => {
     expect(lastQuery(api)).toBe("?q=silk");
 
     await user.click(within(material).getByRole("button", { name: "PETG" }));
+    // A filter is the same page, so focus stays on the filter.
+    expect(document.activeElement).toBe(within(material).getByRole("button", { name: "PETG" }));
     expect(within(material).getByRole("button", { name: "PETG" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(material).getByRole("button", { name: "Any material" }).getAttribute("aria-pressed")).toBe("false");
     await user.selectOptions(screen.getByRole("combobox", { name: "More brands" }), "polymaker");
@@ -142,6 +144,7 @@ describe("when the catalogue has nothing to show", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "The filament catalogue could not be read. Reload the page to try again.",
     );
+    expect(screen.queryByText("Looking…")).toBeNull();
   });
 
   test("an ended session goes to sign-in and comes back to the same search", async () => {

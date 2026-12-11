@@ -78,3 +78,24 @@ async fn without_a_build_the_app_is_not_found_and_the_api_still_answers() {
     let (status, _, body) = get(&address, "/api/filament/health").await;
     assert_eq!((status, body.as_str()), (200, "ok"));
 }
+
+// After an upgrade the old page would name assets that are gone, so the page is always revalidated.
+#[tokio::test]
+async fn the_page_is_revalidated_before_a_browser_reuses_it() {
+    let root = build();
+    let address = serve(&root).await;
+    for page in ["/filament", "/filament/catalogue/bambu-pla-basic"] {
+        let response = reqwest::get(format!("http://{address}{page}"))
+            .await
+            .expect("request");
+        assert_eq!(
+            response
+                .headers()
+                .get("cache-control")
+                .map(|value| value.to_str().unwrap()),
+            Some("no-cache"),
+            "{page}"
+        );
+    }
+    std::fs::remove_dir_all(root).expect("clean up");
+}

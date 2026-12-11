@@ -1,4 +1,4 @@
-import type { Reading } from "./printers";
+import type { Reading } from "./readings";
 
 /** A tile's line under its reading, such as "active · at 220°", its colour, and whether it is at its target. */
 export type Caption = { text: string; tone?: "heat" | "cool"; at?: boolean };

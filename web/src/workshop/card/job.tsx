@@ -6,14 +6,15 @@ import { formatLeft, type Printer, progressPercent, type Reach, secondsLeft } fr
 import type { Outcome } from "../data/requests";
 import { ErrorPanel } from "./error-panel";
 import { EndedHeadline, endedDetail, isEnded, PlatePrompt } from "./job-end";
+import { heldLine, pausedHeadline } from "./job-paused";
 import { PlateImage } from "./plate-image";
 
 const running: Reach[] = ["printing", "paused"];
 
 /**
  * The job (Figma card, top section, and Event workflows): the state with its dot and the progress
- * beside it; a headline, which is the time left while printing, the step while preparing, or when
- * and where an ended job stopped; the job's name on one line, whole in its title, beside the
+ * beside it, or the step count while preparing; a headline, which is the time left while printing,
+ * the step while preparing, or when and where a paused job paused or an ended one stopped; the job's name on one line, whole in its title, beside the
  * slicer's plate image when there is one; a detail line; the bar, in the state's colour; a Stop or
  * Act error's panel; and, after a job ends, Plate cleared. Offline, it is the last job Prism3D saw, timed by when it last heard
  * from the printer; for a minute after the printer is back, or its job resumes, the detail says so.
@@ -31,6 +32,7 @@ export function CardJob({
   const progress = progressPercent(printer);
   const error = panelError(printer, state);
   const preparing = state === "printing" ? printer.details?.preparing : null;
+  const step = printer.details?.preparing_step;
   const name = printer.job_name?.trim();
   return (
     <section className="job-block" aria-label="Job">
@@ -40,6 +42,7 @@ export function CardJob({
           {preparing ? "Preparing" : reachLabel(state)}
         </span>
         {progress != null && !preparing ? <strong>{progress}%</strong> : null}
+        {preparing && step ? <strong>{`Step ${step[0]} of ${step[1]}`}</strong> : null}
         {state === "offline" && printer.offline_since != null ? (
           <span className="job-since">since {clockAt(printer.offline_since)}</span>
         ) : null}
@@ -73,6 +76,8 @@ function Headline({ printer, state, preparing }: { printer: Printer; state: Reac
       </p>
     );
   }
+  const paused = state === "paused" ? pausedHeadline(printer) : null;
+  if (paused) return paused;
   const left = secondsLeft(printer);
   if (left == null) return null;
   return (
@@ -142,11 +147,12 @@ function JobName({ name, state }: { name?: string; state: Reach }) {
 
 /**
  * The detail line: a connection or resume notice, else when the door opened, else the usual line,
- * which a preparing printer does not have. The notice is announced from the job's status region,
+ * which for a preparing job is when it started. The notice is announced from the job's status region,
  * which stays in place.
  */
 function JobDetail({ printer, state, preparing }: { printer: Printer; state: Reach; preparing: boolean }) {
-  const detail = passing(printer, state) ?? doorOpened(printer, state) ?? (preparing ? null : lasting(printer, state));
+  const usual = preparing ? started(printer) : lasting(printer, state);
+  const detail = passing(printer, state) ?? doorOpened(printer, state) ?? usual;
   return detail ? <p className="job-detail">{detail}</p> : null;
 }
 
@@ -182,9 +188,18 @@ function doorOpened(printer: Printer, state: Reach) {
   return at != null && running.includes(state) ? `Door opened ${clockAt(at)}` : null;
 }
 
-/** The usual line: how an ended job ended, or the plate and layer of a running one. */
+/** "Started 18:35": when Prism3D first saw a preparing job. */
+function started(printer: Printer) {
+  return printer.job_started_at != null ? `Started ${clockAt(printer.job_started_at)}` : null;
+}
+
+/**
+ * The usual line: how an ended job ended, whether a paused job's nozzle is held hot, or the plate
+ * and layer of a running one.
+ */
 function lasting(printer: Printer, state: Reach) {
   if (isEnded(state)) return endedDetail(printer, state);
+  if (state === "paused") return heldLine(printer) ?? plateAndLayer(printer.details ?? noDetails);
   return running.includes(state) ? plateAndLayer(printer.details ?? noDetails) : null;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Reading } from "./printers";
+import type { Reading } from "./readings";
 
 /** "This print" runs from the current job's start; the others reach back that far from now. */
 export type Range = "print" | "6h" | "24h" | "48h" | "7d";

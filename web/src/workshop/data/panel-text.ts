@@ -1,6 +1,7 @@
 import { type NozzleInfo, nozzleSize } from "./details";
 import { heaterLimit, slotFeeding } from "./presets";
-import type { Printer, Reading, Slot } from "./printers";
+import type { Printer, Slot } from "./printers";
+import type { Reading } from "./readings";
 
 /** Degrees within which a heater is at its target, and above which an Off heater is cooling. */
 const near = 2;

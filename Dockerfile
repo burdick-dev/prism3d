@@ -1,3 +1,10 @@
+# Makers' data sheets come from burdick-dev/filament-datasheets, which is private. A build given a
+# token reads it; one without leaves the data sheets out, and the service runs without them, as it
+# runs without any catalog but OFDB. Compose passes DATASHEETS=-github and the token, as the BuildKit
+# secret GIT_AUTH_TOKEN.github.com, only when PRISM3D_GITHUB_TOKEN is set (docs/development).
+# BuildKit uses the secret to fetch and keeps it out of every layer.
+ARG DATASHEETS=
+
 FROM rust:1-bookworm AS rust
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
@@ -20,14 +27,30 @@ WORKDIR /src
 ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
 ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
 
+# No data sheets: an empty folder.
+FROM oven/bun:1 AS datasheets
+RUN mkdir -p /out
+
+# The data sheets repository at main, gathered into the one file the service reads, with its
+# license (MIT). ADD fetches main again whenever it moves.
+FROM oven/bun:1 AS datasheets-github
+ADD https://github.com/burdick-dev/filament-datasheets.git#main /src/datasheets
+RUN mkdir -p /out/licenses \
+    && cd /src/datasheets \
+    && bun src/gather.ts /out/datasheets.json \
+    && install -m 0644 LICENSE /out/licenses/datasheets-LICENSE \
+    && chmod 0644 /out/datasheets.json
+
+FROM datasheets${DATASHEETS} AS datasheets-chosen
+
 # The catalogs the filament service merges (ADR 0016), each with its license: the Open Filament
-# Database, OpenPrintTag (MIT) and FilamentColors.xyz (CC BY 4.0). The FilamentColors.xyz API is
-# read by RUN, which runs again whenever a file above it changes. Makers' data sheets
-# (datasheets.json) are added here once burdick-dev/filament-datasheets is public; until then the
-# service runs without them.
+# Database, OpenPrintTag (MIT), FilamentColors.xyz (CC BY 4.0) and, when the build had a token,
+# makers' data sheets (MIT). The FilamentColors.xyz API is read by RUN, which runs again whenever
+# a file above it changes.
 FROM oven/bun:1 AS catalogs
 WORKDIR /src
 COPY --from=ofdb /src/all.json.gz /src/LICENSE /src/
+COPY --from=datasheets-chosen /out/ /catalog/
 ADD https://codeload.github.com/OpenPrintTag/openprinttag-database/tar.gz/refs/heads/main /src/openprinttag.tar.gz
 COPY scripts/catalogs.ts scripts/
 RUN mkdir -p /catalog/licenses /src/openprinttag \

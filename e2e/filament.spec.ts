@@ -187,13 +187,31 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
   const number = page.url().split("/").at(-1);
 
   const where = page.getByRole("region", { name: "Where it is" });
+  // The first move is held on its way: Escape and Cancel leave its dialog open until it lands.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/api\/filament\/spools\/\d+\/place$/, async (route) => {
+    await held;
+    await route.continue();
+  });
   for (const name of [shelf, dryer]) {
     await where.getByRole("button", { name: "Move" }).click();
     const move = page.getByRole("dialog", { name: /^Move #/ });
     await move.getByRole("radio", { name: new RegExp(name) }).check();
     await move.getByRole("button", { name: "Move", exact: true }).click();
+    if (name === shelf) {
+      await expect(move.getByRole("button", { name: "Moving…" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(move).toBeVisible();
+      await expect(move.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      release();
+      await expect(move).toBeHidden();
+    }
     await expect(where.getByText(name, { exact: true })).toBeVisible();
   }
+  await page.unroute(/\/api\/filament\/spools\/\d+\/place$/);
   await where.getByRole("button", { name: `Return to ${shelf}` }).click();
   await expect(where.getByText(shelf, { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "History" }).getByText(`Moved ${dryer} → ${shelf}`)).toBeVisible();

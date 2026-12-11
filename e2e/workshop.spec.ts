@@ -1,16 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-
-async function signIn(page: Page) {
-  await page.goto("/settings");
-  await expect(page.getByText("Sandbox")).toBeVisible();
-  const requireSignIn = page.getByRole("switch", { name: "Require sign-in" });
-  if (!(await requireSignIn.isChecked())) {
-    await requireSignIn.click();
-    await expect(requireSignIn).toBeChecked();
-  }
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
-}
+import { expect, test } from "@playwright/test";
+import { signIn } from "./sign-in";
 
 test("a person signs in", async ({ page }) => {
   await signIn(page);

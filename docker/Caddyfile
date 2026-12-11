@@ -1,0 +1,27 @@
+# The one way in (ADR 0008, ADR 0015). Compose publishes only this port.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	# The Spoolman-compatible API has no sign-in. The filament service checks its client-IP
+	# allowlist against the address this proxy reports in X-Forwarded-For (ADR 0014).
+	handle /spoolman/* {
+		reverse_proxy filament:8080
+	}
+
+	# The filament app and API: prism3d decides whether the caller is let in, with the same
+	# rule as its own API, and the request is forwarded only on 204.
+	@filament path /filament /filament/* /api/filament/*
+	handle @filament {
+		forward_auth prism3d:8080 {
+			uri /api/session/check
+		}
+		reverse_proxy filament:8080
+	}
+
+	handle {
+		reverse_proxy prism3d:8080
+	}
+}

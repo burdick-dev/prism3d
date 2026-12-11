@@ -28,7 +28,7 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
     assert!(!table_exists(&postgres.pool, "_sqlx_migrations").await);
 
     let address = listener.local_addr().expect("address");
-    tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
+    tokio::spawn(filament_service::serve(listener, router));
     let response = reqwest::get(format!("http://{address}/api/filament/health"))
         .await
         .expect("request");
@@ -42,7 +42,7 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
 }
 
 #[tokio::test]
-async fn it_refuses_to_start_without_a_database_url_or_with_a_bad_bind_address() {
+async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() {
     let missing = filament_service::run(|_| None).await;
     assert_eq!(missing, Err("DATABASE_URL is required".to_string()));
 
@@ -54,6 +54,16 @@ async fn it_refuses_to_start_without_a_database_url_or_with_a_bad_bind_address()
     assert_eq!(
         bad_bind,
         Err("FILAMENT_BIND must be an ip:port address".to_string())
+    );
+    let unusable = filament_service::run(|name| match name {
+        "DATABASE_URL" => Some("not a database url".to_string()),
+        _ => None,
+    })
+    .await;
+    let message = unusable.expect_err("refused");
+    assert!(
+        message.starts_with("database connection failed"),
+        "{message}"
     );
 }
 
@@ -90,4 +100,21 @@ async fn it_refuses_to_start_when_its_port_is_taken() {
     let refused = filament_service::start(&busy).await;
     let message = refused.expect_err("refused");
     assert!(message.starts_with("bind failed"), "{message}");
+}
+
+#[tokio::test]
+async fn it_refuses_to_start_when_a_migration_fails() {
+    let postgres = test_support::postgres().await;
+    // A history table that is not one: the migrator cannot read it, so nothing may start.
+    assert_eq!(filament_service::MIGRATION_HISTORY, "_filament_migrations");
+    sqlx::query("create table _filament_migrations (unexpected int)")
+        .execute(&postgres.pool)
+        .await
+        .expect("create a broken history");
+    let refused = filament_service::start(&settings(&postgres.url)).await;
+    let message = refused.expect_err("refused");
+    assert!(
+        message.starts_with("database migration failed"),
+        "{message}"
+    );
 }

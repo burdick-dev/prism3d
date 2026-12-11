@@ -66,6 +66,11 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
 pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), String> {
     let settings = Settings::from_lookup(lookup)?;
     let (listener, router) = start(&settings).await?;
+    serve(listener, router).await
+}
+
+/// Answers requests until the server stops.
+pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> {
     axum::serve(listener, router)
         .await
         .map_err(|error| format!("server failed: {error}"))

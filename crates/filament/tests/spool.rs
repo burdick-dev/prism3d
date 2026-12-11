@@ -134,4 +134,13 @@ fn weights_and_prices_are_kept_at_the_scale_they_are_stored_at() {
         form(json!({ "starting_weight_grams": 0.0004 })).check(),
         Err(Refusal::StartingWeight)
     );
+    // Just below 0 is still below 0, though it rounds to 0.
+    assert_eq!(
+        form(json!({ "price": -0.004, "currency": "EUR" })).check(),
+        Err(Refusal::Price)
+    );
+    assert_eq!(
+        form(json!({ "empty_spool_weight_grams": -0.0004 })).check(),
+        Err(Refusal::EmptySpoolWeight)
+    );
 }

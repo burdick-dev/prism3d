@@ -128,10 +128,14 @@ impl NewSpools {
         if starting_weight_grams <= Decimal::ZERO {
             return Err(Refusal::StartingWeight);
         }
-        let own_spool_weight_grams = self.empty_spool_weight_grams.map(grams);
-        if own_spool_weight_grams.is_some_and(|weight| weight < Decimal::ZERO) {
+        // Below 0 is refused before rounding, so a weight just below 0 is not kept as 0.
+        if self
+            .empty_spool_weight_grams
+            .is_some_and(|weight| weight < Decimal::ZERO)
+        {
             return Err(Refusal::EmptySpoolWeight);
         }
+        let own_spool_weight_grams = self.empty_spool_weight_grams.map(grams);
         if self.bought_as == BoughtAs::Refill && own_spool_weight_grams.is_some() {
             return Err(Refusal::RefillHasNoSpool);
         }
@@ -159,11 +163,12 @@ fn price(amount: Option<Decimal>, currency: Option<String>) -> Result<Option<Pri
     match (amount, currency) {
         (None, None) => Ok(None),
         (Some(amount), Some(currency)) => {
-            // Prices are stored to the cent.
-            let amount = amount.round_dp(2);
+            // The sign is checked before rounding to the cent it is stored at, so a price just
+            // below 0 is refused rather than kept as free.
             if amount < Decimal::ZERO {
                 return Err(Refusal::Price);
             }
+            let amount = amount.round_dp(2);
             let currency = currency.to_ascii_uppercase();
             if currency.len() != 3 || !currency.bytes().all(|byte| byte.is_ascii_uppercase()) {
                 return Err(Refusal::Currency);

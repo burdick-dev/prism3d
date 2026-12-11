@@ -51,7 +51,26 @@ export type Holder =
   | { kind: "own"; empty_grams: number }
   | { kind: "reusable"; id: string; name: string; empty_grams: number };
 
-export type EventKind = "added" | "edited" | "weighed" | "holder" | "used_up" | "archived" | "restored" | "moved";
+export type EventKind =
+  | "added"
+  | "edited"
+  | "weighed"
+  | "holder"
+  | "used_up"
+  | "archived"
+  | "restored"
+  | "moved"
+  | "tag_added"
+  | "tag_removed";
+
+/** An NFC tag typed by hand or a Bambu RFID tag the AMS read. A released one is free for another spool. */
+export type SpoolTag = {
+  id: string;
+  kind: "nfc" | "bambu_rfid";
+  value: string;
+  added_at: string;
+  released_at: string | null;
+};
 
 /** One change in a spool's history; `detail` depends on the kind. */
 export type SpoolEvent = { kind: EventKind; detail: Record<string, unknown>; at: string };
@@ -72,6 +91,8 @@ export type Spool = ListedSpool & {
   archive_reason: string | null;
   /** The storage Return takes it back to; kept while it is in a printer or a dryer. */
   home: { id: string; path: string } | null;
+  /** Oldest first. The QR label is not listed: every spool has one. */
+  tags: SpoolTag[];
   /** Oldest first. */
   history: SpoolEvent[];
 };

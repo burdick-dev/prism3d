@@ -67,6 +67,16 @@ export const spool12: Spool = {
   archived_at: null,
   archive_reason: null,
   home: { id: "a", path: "Shelf A" },
+  tags: [
+    {
+      id: "rfid",
+      kind: "bambu_rfid",
+      value: "6A1F00112233C2D0",
+      added_at: "2026-12-09T10:00:00Z",
+      released_at: null,
+    },
+    { id: "nfc", kind: "nfc", value: "04:A2:5B:7C:91:3E:80", added_at: "2026-12-01T10:00:00Z", released_at: null },
+  ],
   history: [
     {
       kind: "added",

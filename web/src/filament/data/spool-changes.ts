@@ -84,6 +84,11 @@ export const deleteSpool = (number: number) => send<null>("DELETE", spoolPath(nu
 export const putOnSpool = (number: number, reusableSpoolId: string) =>
   send<Spool>("PUT", `${spoolPath(number)}/holder`, { reusable_spool_id: reusableSpoolId });
 
+export const addTag = (number: number, value: string) => send<Spool>("POST", `${spoolPath(number)}/tags`, { value });
+
+export const removeTag = (number: number, id: string) =>
+  send<Spool>("DELETE", `${spoolPath(number)}/tags/${encodeURIComponent(id)}`);
+
 export const getReusableSpools = async () =>
   (await read<{ reusable_spools: ReusableSpool[] }>("/api/filament/reusable-spools")).reusable_spools;
 

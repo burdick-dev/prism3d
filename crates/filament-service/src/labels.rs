@@ -1,6 +1,6 @@
-//! Catalog and library labels over HTTP (ADR 0017). Each address names the label and its file
-//! type, such as `/api/filament/labels/spools/12.png`; the query names the choices, and
-//! `download` asks the browser to save the file instead of showing it.
+//! Catalog and library labels and place codes over HTTP (ADR 0017). Each address names the label
+//! and its file type, such as `/api/filament/labels/spools/12.png`; the query names the choices,
+//! and `download` asks the browser to save the file instead of showing it.
 
 use axum::Router;
 use axum::extract::Path;
@@ -14,11 +14,14 @@ use axum::routing::get;
 use filament::label::Choices;
 use filament::label::Format;
 use filament::label::Label;
+use filament::label::PlaceLabel;
 use filament::label::Rgb;
 use filament::label::Slot;
 use filament::label::render;
+use filament::label::render_place;
 use serde::Deserialize;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
@@ -27,6 +30,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/labels/colors/{file}", get(color))
         .route("/api/filament/labels/spools/{file}", get(spool))
+        .route("/api/filament/labels/places/{file}", get(place))
 }
 
 /// The choices in a label's address. Any that is left out keeps the label's default.
@@ -83,7 +87,8 @@ async fn color(
     );
     let label = Label::for_color(filament, color, choices, link);
     let name = format!("{} {} {}", filament.brand.name, filament.name, color.name);
-    Ok(answer(label, format, &name, picks.download.is_some()).await)
+    let draw = move || render(&label, format);
+    Ok(answer(draw, format, &name, picks.download.is_some()).await)
 }
 
 /// The catalog color and the grams left of the spool with `number`, or `None` when no spool has it.
@@ -116,7 +121,7 @@ async fn spool(
     let link = format!("{}/filament/s/{number}", state.public_url);
     let label = Label::for_spool(number, found, remaining_grams, choices, link);
     Ok(answer(
-        label,
+        move || render(&label, format),
         format,
         &format!("spool {number}"),
         picks.download.is_some(),
@@ -124,10 +129,50 @@ async fn spool(
     .await)
 }
 
-/// The drawn label, named after `name` when it is saved. Drawing runs on a blocking thread, so
-/// it never holds up the requests that read and write spools.
-async fn answer(label: Label, format: Format, name: &str, download: bool) -> Response {
-    let drawn = tokio::task::spawn_blocking(move || render(&label, format)).await;
+/// The kind and the name, as its page heads it, of the place with `id`, or `None` when no place
+/// has it.
+async fn place_facts(pool: &PgPool, id: Uuid) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "select p.kind, coalesce(pp.name || ' › ', '') || coalesce(pr.name, p.name) \
+         from places p left join places pp on pp.id = p.parent_id \
+         left join printers pr on pr.id = p.printer_id where p.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+}
+
+/// A place code. It has no choices; only `download` is read.
+async fn place(
+    State(state): State<AppState>,
+    Path(file): Path<String>,
+    Query(picks): Query<Picks>,
+) -> Result<Response, Failure> {
+    let missing = || Failure::NotFound("No place has that id.".into());
+    let (id, format) = split(&file).ok_or_else(missing)?;
+    let id: Uuid = id.parse().map_err(|_| missing())?;
+    let (kind, name) = place_facts(&state.pool, id).await?.ok_or_else(missing)?;
+    let link = format!("{}/filament/places/{id}", state.public_url);
+    let label = PlaceLabel::new(&kind, &name, link);
+    let draw = move || render_place(&label, format);
+    Ok(answer(
+        draw,
+        format,
+        &format!("place {name}"),
+        picks.download.is_some(),
+    )
+    .await)
+}
+
+/// The label `draw` makes, named after `name` when it is saved. Drawing runs on a blocking
+/// thread, so it never holds up the requests that read and write spools.
+async fn answer(
+    draw: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+    format: Format,
+    name: &str,
+    download: bool,
+) -> Response {
+    let drawn = tokio::task::spawn_blocking(draw).await;
     let bytes = match drawn {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(error)) => {

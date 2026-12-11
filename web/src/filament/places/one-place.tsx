@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
@@ -11,6 +11,7 @@ import { Link } from "../link";
 import { SpoolGroup } from "../my-spools/group";
 import { Swatch } from "../swatch";
 import { placeHref } from "./place-card";
+import { PLACE_CODE, PlaceCode, toPlaceCode } from "./place-code";
 import { PLACES } from "./places";
 import "../my-spools/my-spools.css";
 import "./one-place.css";
@@ -40,10 +41,17 @@ function searchOf(view: View): string {
   return text ? `?${text}` : "";
 }
 
-/** One place: My spools for the spools in it and in the boxes inside it (Figma 149:2243). */
+/**
+ * One place: My spools for the spools in it and in the boxes inside it, and its code to print
+ * (Figma: Laptop 149:2243, Phone One place).
+ */
 export function OnePlace({ id, search }: { id: string; search: string }) {
   const { value: answer, error } = useLoad<Answer>(`place ${id}`, () => getPlace(id));
   const heading = useArrivalFocus<HTMLHeadingElement>(answer !== null);
+  // After the heading's focus, so a Code link on Places lands on the code, ready to print.
+  useEffect(() => {
+    if (answer && window.location.hash === PLACE_CODE) toPlaceCode();
+  }, [answer]);
   const view = viewFrom(search);
   const change = (next: Partial<View>, replace = false) =>
     navigate(placeHref(id) + searchOf({ ...view, ...next }), replace);
@@ -71,12 +79,17 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
   return (
     <>
       {back}
-      <header className="filament-header">
+      <header className="filament-header spools-header one-place-header">
         <div>
           <h1 ref={heading} tabIndex={-1}>
             {place.path}
           </h1>
           <p>{summary.join(" · ")}</p>
+        </div>
+        <div className="places-actions">
+          <button type="button" className="pill secondary" onClick={toPlaceCode}>
+            Place code
+          </button>
         </div>
       </header>
       <dl className="spool-counts">
@@ -131,6 +144,7 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
       ) : groups.length ? (
         <ByFilament groups={groups} total={all.length} open={(filament) => change({ filament, every: true })} />
       ) : null}
+      <PlaceCode id={place.id} name={place.path} />
     </>
   );
 }

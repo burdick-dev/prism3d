@@ -127,3 +127,43 @@
   flex: 1;
   font: var(--type-body-strong);
 }
+
+/* Place code sits level with the heading's top; on a phone it takes its own row below. */
+.one-place-header {
+  align-items: flex-start;
+}
+
+@media (max-width: 719px) {
+  .one-place-header {
+    flex-direction: column;
+  }
+}
+
+/* A place's code to print (Figma: Place code 140:2088, Place label 140:2001). */
+.place-code {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  width: 358px;
+  max-width: 100%;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.place-code h2 {
+  font: var(--type-card-title);
+}
+
+/* The printed file has no border; the preview draws the label's edge. */
+.place-code-preview {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  background: white;
+}

@@ -254,3 +254,27 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
     page.getByRole("region", { name: shelf }).getByRole("link", { name: new RegExp(`^#${number} `) }),
   ).toBeVisible();
 });
+
+// A place's code is on its page (#123 step 5.5.5); its QR link is that page's own address.
+test("a person opens a shelf's code from Places and prints it", async ({ page }) => {
+  await signIn(page);
+  const shelf = `E2E code shelf ${Date.now()}`;
+  await page.goto("/filament/places");
+  await page.getByRole("button", { name: "Add a place" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a place" });
+  await dialog.getByLabel("Name").fill(shelf);
+  await dialog.getByRole("button", { name: "Storage", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add place" }).click();
+
+  await page.getByRole("link", { name: `Code for ${shelf}` }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: shelf })).toBeVisible();
+  await expect(page).toHaveURL(/\/filament\/places\/[0-9a-f-]{36}#place-code$/);
+  const print = page.getByRole("link", { name: "Print place code" });
+  await expect(print).toBeFocused();
+  const preview = page.getByRole("img", { name: `Place code for ${shelf}` });
+  await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320);
+  const pdf = await page.request.get((await print.getAttribute("href")) ?? "");
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+});

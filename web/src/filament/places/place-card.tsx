@@ -3,6 +3,7 @@ import { counted } from "../data/format";
 import { byMaterial, type Chip, CROWDED, chipText, type PlaceCard, placeSummary } from "../data/places";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
+import { PLACE_CODE } from "./place-code";
 
 export const placeHref = (id: string) => `/filament/places/${encodeURIComponent(id)}`;
 
@@ -111,6 +112,9 @@ export function StorageCard({
   const crowded = all.length > CROWDED;
   const links = (
     <p className="place-links">
+      <Link className="text-link" href={placeHref(place.id) + PLACE_CODE} aria-label={`Code for ${place.name}`}>
+        Code
+      </Link>
       <button type="button" className="text-link" onClick={() => onEdit(place)}>
         Edit
       </button>

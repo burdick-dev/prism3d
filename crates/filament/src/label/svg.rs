@@ -11,8 +11,8 @@ use ttf_parser::Face;
 use super::Label;
 use super::render::FONTS;
 
-const WIDTH: u32 = 320;
-const HEIGHT: u32 = 240;
+pub(super) const WIDTH: u32 = 320;
+pub(super) const HEIGHT: u32 = 240;
 const SIDE: f64 = 12.0;
 const TOP: f64 = 10.0;
 /// The bottom of the slots and the QR code.
@@ -28,7 +28,7 @@ const SLOT_NAME: f64 = 52.0;
 const SLOT_GAP: f64 = 6.0;
 
 #[derive(Clone, Copy)]
-enum Weight {
+pub(super) enum Weight {
     Regular = 0,
     SemiBold = 1,
     Bold = 2,
@@ -36,7 +36,7 @@ enum Weight {
 
 /// A size in dots and a weight of Figtree.
 #[derive(Clone, Copy)]
-struct Font(f64, Weight);
+pub(super) struct Font(pub(super) f64, pub(super) Weight);
 
 const BRAND: Font = Font(18.0, Weight::Bold);
 const NUMBER: Font = Font(22.0, Weight::Bold);
@@ -55,34 +55,41 @@ impl Font {
         }
     }
 
-    fn line(self) -> f64 {
+    pub(super) fn line(self) -> f64 {
         self.0 * LINE
     }
 
-    fn ascent(self) -> f64 {
+    pub(super) fn ascent(self) -> f64 {
         self.0 * ASCENT
     }
 }
 
 /// Where a piece of text is anchored, and in which ink.
 #[derive(Clone, Copy)]
-enum Ink {
+pub(super) enum Ink {
     /// Black, starting at its point.
     Start,
     /// Black, ending at its point.
     End,
     /// White, starting at its point, on the material bar.
     OnBar,
+    /// Black, starting at its point, its letters spaced 6% of the size apart, as a caption.
+    Caption,
+}
+
+/// A white 40 × 30 mm page of 320 × 240 dots, waiting for its drawing and `</svg>`.
+pub(super) fn page() -> String {
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40mm\" height=\"30mm\" \
+         viewBox=\"0 0 {WIDTH} {HEIGHT}\" font-family=\"Figtree\">\
+         <rect width=\"{WIDTH}\" height=\"{HEIGHT}\" fill=\"#fff\"/>"
+    )
 }
 
 /// The label as an SVG 40 mm wide and 30 mm high, its text still text. A link too long for a QR
 /// code the printer can draw sharply is an error: a label must never print without its code.
 pub fn svg(label: &Label) -> Result<String, String> {
-    let mut out = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40mm\" height=\"30mm\" \
-         viewBox=\"0 0 {WIDTH} {HEIGHT}\" font-family=\"Figtree\">\
-         <rect width=\"{WIDTH}\" height=\"{HEIGHT}\" fill=\"#fff\"/>"
-    );
+    let mut out = page();
     let inner = f64::from(WIDTH) - 2.0 * SIDE;
     top(&mut out, label, inner);
     // The material bar: black, with white text, 3 dots above and below and 6 to the side.
@@ -96,7 +103,8 @@ pub fn svg(label: &Label) -> Result<String, String> {
     let at = (SIDE + 6.0, bar + 3.0 + BAR.ascent());
     text(&mut out, at, BAR, &material, Ink::OnBar);
     color(&mut out, label, bar + bar_height + GAP, inner);
-    let qr_left = qr(&mut out, &label.link)?;
+    let corner = (WIDTH - SIDE as u32, BOTTOM as u32);
+    let qr_left = qr(&mut out, &label.link, QR_BOX, corner)?;
     slots(&mut out, label, qr_left - 8.0 - SIDE);
     out.push_str("</svg>");
     Ok(out)
@@ -151,20 +159,26 @@ fn slots(out: &mut String, label: &Label, room: f64) {
     }
 }
 
-/// The QR code for `link`, bottom right, each square a whole number of dots across and starting
-/// on a whole dot. Returns its left edge, or an error when the squares would be under two dots
-/// (0.25 mm), too small for a phone to read off a thermal print.
-fn qr(out: &mut String, link: &str) -> Result<f64, String> {
+/// The QR code for `link`, as large as fits a square of `room` dots whose bottom right corner is
+/// `corner`, each square a whole number of dots across and starting on a whole dot. Returns its
+/// left edge, or an error when the squares would be under two dots (0.25 mm), too small for a
+/// phone to read off a thermal print.
+pub(super) fn qr(
+    out: &mut String,
+    link: &str,
+    room: u32,
+    corner: (u32, u32),
+) -> Result<f64, String> {
     let too_long = || format!("the label's link is too long for its QR code: {link}");
     let code = QrCode::with_error_correction_level(link, EcLevel::M).map_err(|_| too_long())?;
     let modules = u32::try_from(code.width()).unwrap_or(u32::MAX).max(1);
-    let dot = QR_BOX / modules;
+    let dot = room / modules;
     if dot < 2 {
         return Err(too_long());
     }
     let size = modules * dot;
-    let left = WIDTH - SIDE as u32 - size;
-    let top = BOTTOM as u32 - size;
+    let left = corner.0 - size;
+    let top = corner.1 - size;
     let colors = code.to_colors();
     let mut path = String::new();
     for (row, line) in colors.chunks(modules as usize).enumerate() {
@@ -188,14 +202,16 @@ fn qr(out: &mut String, link: &str) -> Result<f64, String> {
     Ok(f64::from(left))
 }
 
-fn text(out: &mut String, at: (f64, f64), font: Font, content: &str, ink: Ink) {
+pub(super) fn text(out: &mut String, at: (f64, f64), font: Font, content: &str, ink: Ink) {
     if content.is_empty() {
         return;
     }
+    let caption = format!(" letter-spacing=\"{:.2}\"", font.0 * 0.06);
     let (fill, anchor) = match ink {
         Ink::Start => ("#000", ""),
         Ink::End => ("#000", " text-anchor=\"end\""),
         Ink::OnBar => ("#fff", ""),
+        Ink::Caption => ("#000", caption.as_str()),
     };
     let _ = write!(
         out,
@@ -209,7 +225,7 @@ fn text(out: &mut String, at: (f64, f64), font: Font, content: &str, ink: Ink) {
 }
 
 /// `content`, cut and ended with an ellipsis when it is wider than `room` dots.
-fn fit(content: &str, font: Font, room: f64) -> String {
+pub(super) fn fit(content: &str, font: Font, room: f64) -> String {
     if measure(content, font) <= room {
         return content.to_string();
     }
@@ -225,7 +241,7 @@ fn fit(content: &str, font: Font, room: f64) -> String {
 }
 
 /// How many dots wide `content` is in Figtree, from the glyphs' advances.
-fn measure(content: &str, font: Font) -> f64 {
+pub(super) fn measure(content: &str, font: Font) -> f64 {
     let Ok(face) = Face::parse(FONTS[font.1 as usize], 0) else {
         return 0.0;
     };

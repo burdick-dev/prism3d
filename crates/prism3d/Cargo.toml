@@ -47,7 +47,7 @@ md-5 = "0.10"
 rcgen = "0.14"
 rsa = "0.10"
 rumqttd = "=0.20.0"
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 # Paused time, so a test of a deadline does not wait for it.
 tokio = { version = "1.54.1", features = ["test-util"] }
 

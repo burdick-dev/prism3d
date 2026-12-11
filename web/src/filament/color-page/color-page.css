@@ -8,6 +8,12 @@
   flex: 1;
 }
 
+.color-title > .color-head-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
 .color-columns {
   display: flex;
   align-items: flex-start;

@@ -1,0 +1,206 @@
+//! Catalog and library labels, Classic 40 × 30 mm (ADR 0017): what they print, and that every
+//! file type scans and keeps its size.
+
+use filament::catalog::Catalog;
+use filament::catalog::Inputs;
+use filament::label::Choices;
+use filament::label::Format;
+use filament::label::Label;
+use filament::label::Rgb;
+use filament::label::Slot;
+use filament::label::render;
+use filament::label::svg;
+use resvg::tiny_skia::Pixmap;
+
+const OFDB: &[u8] = include_bytes!("fixtures/catalog/ofdb.json");
+/// Bambu Lab PLA Basic in Red, #C12E1F, TD 1.6.
+const RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
+const RED_PAGE: &str =
+    "https://prism3d.example/filament/catalog/colors/0f6c2f6e-0001-4000-8000-000000000001";
+
+fn catalog() -> Catalog {
+    Catalog::from_inputs(&Inputs {
+        ofdb: OFDB,
+        openprinttag: None,
+        spoolmandb: None,
+        filamentcolors: None,
+    })
+    .expect("catalog")
+}
+
+fn red_label(choices: Choices) -> Label {
+    let catalog = catalog();
+    let (filament, color) = catalog.color(RED).expect("red");
+    Label::for_color(filament, color, choices, RED_PAGE.into())
+}
+
+fn slot(name: &str, value: &str) -> (String, String) {
+    (name.into(), value.into())
+}
+
+/// The text of the QR code in a PNG label, read the way a phone would.
+fn scan(png: &[u8]) -> String {
+    let pixmap = Pixmap::decode_png(png).expect("png");
+    let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
+    let pixels = pixmap.data().to_vec();
+    let mut image = rqrr::PreparedImage::prepare_from_greyscale(width, height, |x, y| {
+        pixels[(y * width + x) * 4]
+    });
+    let grids = image.detect_grids();
+    assert_eq!(grids.len(), 1, "one QR code");
+    grids[0].decode().expect("decodes").1
+}
+
+#[test]
+fn a_catalog_label_prints_the_color_with_figmas_default_slots() {
+    let label = red_label(Choices::COLOR);
+    assert_eq!(label.brand, "BAMBU LAB");
+    assert_eq!(label.number, None);
+    assert_eq!(label.material, "PLA · PLA Basic");
+    assert_eq!(label.color, "Red");
+    assert_eq!(label.rgb.as_deref(), Some("#C12E1F"));
+    assert_eq!(
+        label.slots,
+        [
+            slot("Nozzle", "190–230 °C"),
+            slot("Bed", "35–45 °C"),
+            slot("Dry", "55 °C · 8 h"),
+            slot("TD", "1.6"),
+        ]
+    );
+}
+
+#[test]
+fn a_library_label_prints_the_spool_number_and_what_is_left_on_it() {
+    let catalog = catalog();
+    let found = catalog.color(RED);
+    let link = "https://prism3d.example/filament/s/12".to_string();
+    let full = Label::for_spool(12, found, 1000.0, Choices::SPOOL, link.clone());
+    assert_eq!(full.number.as_deref(), Some("#12"));
+    assert_eq!(full.slots[3], slot("Net", "1 kg"));
+    let used = Label::for_spool(12, found, 640.4, Choices::SPOOL, link.clone());
+    assert_eq!(used.slots[3], slot("Net", "640 g"));
+    let more = Label::for_spool(12, found, 1250.0, Choices::SPOOL, link);
+    assert_eq!(more.slots[3], slot("Net", "1.25 kg"));
+}
+
+#[test]
+fn each_slot_shows_what_was_picked_and_a_dash_for_what_no_catalog_has() {
+    let choices = Choices {
+        rgb: Rgb::Numbers,
+        slots: [Slot::Density, Slot::Chamber, Slot::MaxFlow, Slot::Empty],
+    };
+    let label = red_label(choices);
+    assert_eq!(label.rgb.as_deref(), Some("193, 46, 31"));
+    assert_eq!(
+        label.slots,
+        [
+            slot("Density", "1.26 g/cm³"),
+            slot("Chamber", "—"),
+            slot("Max flow", "—"),
+            slot("", ""),
+        ]
+    );
+    let plain = red_label(Choices {
+        rgb: Rgb::None,
+        ..Choices::COLOR
+    });
+    assert_eq!(plain.rgb, None);
+}
+
+#[test]
+fn a_spool_without_a_catalog_color_still_gets_its_number_and_net() {
+    let label = Label::for_spool(
+        7,
+        None,
+        300.0,
+        Choices::SPOOL,
+        "https://p.example/filament/s/7".into(),
+    );
+    assert_eq!(label.color, "No catalog color");
+    assert_eq!(label.rgb, None);
+    assert_eq!(label.slots[0], slot("Nozzle", "—"));
+    assert_eq!(label.slots[3], slot("Net", "300 g"));
+}
+
+#[test]
+fn the_png_has_one_pixel_per_printer_dot_and_its_qr_code_opens_the_colors_page() {
+    let png = render(&red_label(Choices::COLOR), Format::Png).expect("png");
+    let pixmap = Pixmap::decode_png(&png).expect("decodes");
+    assert_eq!((pixmap.width(), pixmap.height()), (320, 240));
+    assert_eq!(scan(&png), RED_PAGE);
+}
+
+#[test]
+fn the_qr_codes_squares_start_and_end_on_whole_dots() {
+    let template = svg(&red_label(Choices::COLOR));
+    let path = template
+        .split("<path d=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("QR path");
+    let numbers: Vec<&str> = path
+        .split(|c: char| c.is_ascii_alphabetic() || c == ' ')
+        .filter(|part| !part.is_empty())
+        .collect();
+    assert!(!numbers.is_empty());
+    for number in numbers {
+        assert!(
+            number.trim_start_matches('-').parse::<u32>().is_ok(),
+            "{number} is a whole dot"
+        );
+    }
+}
+
+#[test]
+fn the_svg_carries_its_text_as_outlines_so_it_prints_without_the_font() {
+    let file = String::from_utf8(render(&red_label(Choices::COLOR), Format::Svg).expect("svg"))
+        .expect("utf-8");
+    assert!(file.contains("<svg"));
+    assert!(!file.contains("<text"), "no text left to need Figtree");
+
+    // Drawn with no fonts at all, the brand and the color name are still there, where Figma
+    // puts them: the brand along the top and the name under the black bar.
+    let options = resvg::usvg::Options::default();
+    let tree = resvg::usvg::Tree::from_data(file.as_bytes(), &options).expect("parses");
+    let mut pixmap = Pixmap::new(320, 240).expect("pixmap");
+    let scale = 320.0 / tree.size().width();
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    let dark = |left: u32, top: u32, right: u32, bottom: u32| {
+        (top..bottom)
+            .flat_map(|y| (left..right).map(move |x| (x, y)))
+            .filter_map(|(x, y)| pixmap.pixel(x, y))
+            .filter(|pixel| pixel.alpha() > 128 && pixel.red() < 100)
+            .count()
+    };
+    assert!(dark(12, 10, 130, 34) > 150, "BAMBU LAB is drawn");
+    assert!(dark(12, 68, 60, 96) > 80, "Red is drawn");
+    assert_eq!(
+        dark(100, 68, 200, 96),
+        0,
+        "nothing between the name and the hex"
+    );
+}
+
+#[test]
+fn the_pdf_is_one_page_of_40_by_30_mm() {
+    let pdf = render(&red_label(Choices::COLOR), Format::Pdf).expect("pdf");
+    assert!(pdf.starts_with(b"%PDF"));
+    let text = String::from_utf8_lossy(&pdf);
+    let media = text
+        .split("/MediaBox [")
+        .nth(1)
+        .and_then(|rest| rest.split(']').next())
+        .expect("media box");
+    let points: Vec<f64> = media
+        .split_whitespace()
+        .map(|n| n.parse().expect("number"))
+        .collect();
+    // 40 mm and 30 mm in points, 72 to the inch.
+    assert!((points[2] - 113.39).abs() < 0.1, "{media}");
+    assert!((points[3] - 85.04).abs() < 0.1, "{media}");
+}

@@ -19,14 +19,16 @@ export function FilamentApp() {
   const { path, search } = usePlace();
   useArrivals(path);
   const root = path === "/filament";
+  const scanned = scannedSpool(path);
   useEffect(() => {
     if (root) navigate(MY_SPOOLS + search, true);
-  }, [root, search]);
+    else if (scanned !== null) navigate(`/filament/spools/${scanned}`, true);
+  }, [root, scanned, search]);
   const page = pageAt(path, search);
   useTopOn(page.key);
   return (
     <Shell current="Filament">
-      <div className="filament">{root ? null : page.view}</div>
+      <div className="filament">{root || scanned !== null ? null : page.view}</div>
     </Shell>
   );
 }
@@ -54,6 +56,12 @@ function pageAt(path: string, search: string): { key: string; view: ReactNode } 
 /** The number in a spool page's address, such as /filament/spools/12. */
 function spoolNumber(path: string): number | null {
   const match = /^\/filament\/spools\/(\d{1,15})$/.exec(path);
+  return match ? Number(match[1]) : null;
+}
+
+/** The number in a library label's short QR link, /filament/s/12, which opens that spool's page (ADR 0017). */
+function scannedSpool(path: string): number | null {
+  const match = /^\/filament\/s\/(\d{1,15})$/.exec(path);
   return match ? Number(match[1]) : null;
 }
 

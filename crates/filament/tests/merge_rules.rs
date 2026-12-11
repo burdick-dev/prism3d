@@ -115,6 +115,21 @@ fn a_diameter_in_a_color_name_does_not_make_it_another_color() {
 }
 
 #[test]
+fn a_number_in_a_color_name_that_only_looks_like_a_diameter_keeps_its_colors_apart() {
+    let spoolman = r#"[
+        {"id": "acme_red_11", "manufacturer": "Acme", "name": "Red 11.75", "material": "PLA"},
+        {"id": "acme_red_1175", "manufacturer": "Acme", "name": "Red 1175", "material": "PLA"}
+    ]"#;
+    let catalog = build(None, Some(spoolman), None);
+    let names: Vec<&str> = found(&catalog, "acme")
+        .colors
+        .iter()
+        .map(|color| color.name.as_str())
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+}
+
+#[test]
 fn a_multicolor_filament_lists_its_primary_color_first() {
     let tag = r##"{"brands": [{"slug": "acme", "name": "Acme"}],
         "materials": [{"slug": "acme-pla-dual", "brand": {"slug": "acme"}, "name": "PLA Dual",

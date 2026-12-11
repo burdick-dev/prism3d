@@ -50,6 +50,15 @@ A screen gets a folder named for what it shows. The workshop screen is the examp
 | `workshop/forms/` | The add and edit forms, the model picker, and the printer types. |
 | `workshop/dialogs/` | The remove and stop dialogs. |
 
+The filament app is a second build from the same `web/src` ([ADR 0008](../adr/0008-frontend-composition.md)). Its page is `web/filament/index.html`, whose one-line `entry.ts` loads `filament/main.tsx`, because the dev server serves only that folder. `web/vite.filament.config.ts` builds it to `web/dist-filament`. It uses the shell, tokens and parts the workshop uses:
+
+| Folder | Holds |
+| --- | --- |
+| `filament/` | `main.tsx`, the entry; `app.tsx`, which chooses the page from the address; and the parts every page uses: the section chips, the credit, links and swatches. |
+| `filament/data/` | The catalogue's types and requests, how its values read, the page's address, and the hooks that load each page. Nothing here renders. |
+| `filament/catalogue/` | The catalogue: search, filters and cards. |
+| `filament/filament-page/` | A filament's page: its colours, print settings and sizes. |
+
 Across the web app, tests live in a `__tests__` folder beside the code they cover, such as `workshop/card/__tests__/` or `sign-in/__tests__/`. Helpers every test uses (the DOM setup, the fake API, and accessibility queries) sit in `web/src/__tests__/`. Tests of the whole screen live in `workshop/__tests__/`, one file for each thing a person does there: the list, adding, editing, and controls. Shared fixtures and fake-API helpers sit in the same `__tests__` folder; they are not tests themselves and do not count towards coverage.
 
 A part's styles sit with the part and are imported by it. `styles.css` holds only what the whole app shares.

@@ -27,6 +27,7 @@ async fn service() -> Service {
         bind: "127.0.0.1:0".parse().expect("address"),
         catalogue: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../filament/tests/fixtures/ofd.json"),
+        web_root: "/nonexistent/web".into(),
     };
     let (listener, router) = filament_service::start(&settings).await.expect("start");
     let address = listener.local_addr().expect("address").to_string();

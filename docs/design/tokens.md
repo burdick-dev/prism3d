@@ -27,6 +27,7 @@ The colours, type and logo come from the Prism3D foundations in the design file 
 | `--spectrum-*` | red `#e5484d`, orange `#f76b15`, yellow `#ffc53d`, green `#30a46c`, blue `#0090ff`, violet `#8e4ec6` | same | The logo only |
 | `--scrim` / `--on-scrim` | `#23262d` / `#fffdf8` | same | Controls over a camera picture, which stay dark in either theme |
 | `--on-band-light` | `#23262d` | same | Dark text on a light filament colour band |
+| `--family-*` | red `#e5484d`, orange `#f76b15`, yellow `#ffc53d`, green `#30a46c`, blue `#0090ff`, purple `#8e4ec6`, black `#111111`, white `#f4f4f4` | same | The filament catalogue's colour filter dots, one per colour family |
 
 A status colour always comes with its word ("Printing", "Paused"), never on its own. The spectrum is not a status palette or a chart palette.
 

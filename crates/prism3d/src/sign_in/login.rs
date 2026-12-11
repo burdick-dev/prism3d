@@ -4,7 +4,9 @@
 use axum::Json;
 use axum::Router;
 use axum::extract::Form;
+use axum::extract::Path;
 use axum::extract::Query;
+use axum::extract::RawQuery;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Html;
@@ -40,6 +42,7 @@ use crate::pages::login_page;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/login", get(login))
+        .route("/login/return/{*page}", get(return_to))
         .route("/login/start", get(start))
         .route("/login/callback", get(callback_query).post(callback_form))
         .route("/logout", post(logout))
@@ -85,6 +88,20 @@ async fn login(
         .map(|provider| (provider.id, provider.name))
         .collect();
     Html(login_page(&names, query.error.as_deref(), &next)).into_response()
+}
+
+/// The proxy sends a browser here when it opens a page of another frontend, such as the filament
+/// app, without a session (`docker/Caddyfile`). The proxy cannot encode an address, so the page's
+/// path and query arrive as they were, and leave as one encoded `next`: sign-in then returns the
+/// browser to the same page and search.
+async fn return_to(Path(page): Path<String>, RawQuery(query): RawQuery) -> Response {
+    let mut next = format!("/{page}");
+    if let Some(query) = query.filter(|query| !query.is_empty()) {
+        next.push('?');
+        next.push_str(&query);
+    }
+    let next = safe_next(Some(&next));
+    see_other(&format!("/login?next={}", urlencoding::encode(&next)), None)
 }
 
 #[derive(Serialize)]

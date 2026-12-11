@@ -1409,7 +1409,7 @@ dependencies = [
  "axum 0.8.9",
  "reqwest",
  "sqlx",
- "testcontainers",
+ "test-support",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -3245,7 +3245,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
- "testcontainers",
+ "test-support",
  "tokio",
  "tokio-rustls 0.26.6",
  "tokio-tungstenite",
@@ -4684,6 +4684,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "test-support"
+version = "0.1.0"
+dependencies = [
+ "sqlx",
+ "testcontainers",
+ "tokio",
 ]
 
 [[package]]

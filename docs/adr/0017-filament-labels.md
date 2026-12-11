@@ -77,4 +77,8 @@ The decisions are on #123 (comment of 2026-12-11 on labels). 3D Filament Profile
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+### 2026-12-11: Place codes (#123 step 5.5.5)
+
+This adds to the Addresses point and changes no sentence. `GET /api/filament/labels/places/{id}.{png|svg|pdf}` draws a place code: the place's kind and name over a QR code that opens `/filament/places/{id}`. It prints on the same Classic 40 × 30 mm roll as the other labels (Figma Place label 140:2001). It takes no choices; `download` works as above.

@@ -22,8 +22,8 @@ fn catalog() -> Catalog {
     Catalog::from_inputs(&Inputs {
         ofdb: OFDB,
         openprinttag: None,
-        spoolmandb: None,
         filamentcolors: None,
+        datasheets: None,
     })
     .expect("catalog")
 }

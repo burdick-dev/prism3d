@@ -1,6 +1,6 @@
-//! A drawn label as a file: an SVG with its text turned into outlines, a 320 × 240 PNG with one
-//! pixel per printer dot, or a 40 × 30 mm PDF. All three come from the same template, so they
-//! match (ADR 0017).
+//! A drawn label or place code as a file: an SVG with its text turned into outlines, a 320 × 240
+//! PNG with one pixel per printer dot, or a 40 × 30 mm PDF. All three come from the same
+//! template, so they match (ADR 0017).
 
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -13,6 +13,7 @@ use usvg::WriteOptions;
 use usvg::fontdb::Database;
 
 use super::Label;
+use super::PlaceLabel;
 use super::svg::svg;
 
 /// Figtree Regular, SemiBold and Bold (SIL Open Font License; `fonts/OFL.txt`).
@@ -63,7 +64,17 @@ impl Format {
 
 /// The label drawn as `format`.
 pub fn render(label: &Label, format: Format) -> Result<Vec<u8>, String> {
-    let tree = Tree::from_str(&svg(label)?, &options())
+    file(&svg(label)?, format)
+}
+
+/// The place code drawn as `format`.
+pub fn render_place(label: &PlaceLabel, format: Format) -> Result<Vec<u8>, String> {
+    file(&label.svg()?, format)
+}
+
+/// A drawn 40 × 30 mm template as `format`.
+fn file(svg: &str, format: Format) -> Result<Vec<u8>, String> {
+    let tree = Tree::from_str(svg, &options())
         .map_err(|error| format!("label template unreadable: {error}"))?;
     match format {
         Format::Svg => Ok(tree.to_string(&WriteOptions::default()).into_bytes()),

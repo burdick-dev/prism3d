@@ -80,6 +80,17 @@ pub struct Event {
     pub at: DateTime<Utc>,
 }
 
+/// An NFC or Bambu RFID tag on the spool. A released one stays listed, free for another spool.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Tag {
+    pub id: Uuid,
+    /// `nfc` or `bambu_rfid`.
+    pub kind: String,
+    pub value: String,
+    pub added_at: DateTime<Utc>,
+    pub released_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Serialize)]
 struct Filament {
     #[serde(flatten)]
@@ -113,6 +124,8 @@ pub struct Spool {
     added_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
     archive_reason: Option<String>,
+    /// Oldest first. The QR label is not one: every spool has it.
+    tags: Vec<Tag>,
     /// Oldest first.
     history: Vec<Event>,
 }
@@ -133,6 +146,12 @@ pub async fn load(
     catalog: &Catalog,
     number: i64,
 ) -> Result<Option<Spool>, sqlx::Error> {
+    // The spool, its history and its tags come from one snapshot, so a tag added between two
+    // reads never shows without its history entry.
+    let mut tx = pool.begin().await?;
+    sqlx::query("set transaction isolation level repeatable read, read only")
+        .execute(&mut *tx)
+        .await?;
     let row: Option<Row> = sqlx::query_as(
         "select s.id, s.number, s.catalog_id::text as color_id, \
          s.remaining_weight_grams::float8 as remaining_grams, \
@@ -152,7 +171,7 @@ pub async fn load(
          where s.number = $1",
     )
     .bind(number)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else { return Ok(None) };
     let history = sqlx::query_as(
@@ -160,9 +179,17 @@ pub async fn load(
          where spool_id = $1 order by position",
     )
     .bind(row.id)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
-    Ok(Some(spool(row, catalog, history)))
+    let tags = sqlx::query_as(
+        "select id, kind, value, created_at as added_at, released_at from spool_tags \
+         where spool_id = $1 order by created_at, id",
+    )
+    .bind(row.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(spool(row, catalog, tags, history)))
 }
 
 fn holder(row: &Row) -> Option<Holder> {
@@ -182,7 +209,7 @@ fn holder(row: &Row) -> Option<Holder> {
     }
 }
 
-fn spool(row: Row, catalog: &Catalog, history: Vec<Event>) -> Spool {
+fn spool(row: Row, catalog: &Catalog, tags: Vec<Tag>, history: Vec<Event>) -> Spool {
     let found = row.color_id.as_deref().and_then(|id| catalog.color(id));
     let color = found.map(|(_, color)| ColorName::from(color));
     let filament = found.map(|(filament, _)| Filament {
@@ -226,6 +253,7 @@ fn spool(row: Row, catalog: &Catalog, history: Vec<Event>) -> Spool {
         added_at: row.added_at,
         archived_at: row.archived_at,
         archive_reason: row.archive_reason,
+        tags,
         history,
     }
 }

@@ -79,6 +79,10 @@ export function historyLine(event: SpoolEvent): HistoryLine {
       return line("Not used up after all", `${grams(number(detail.grams))} left`);
     case "moved":
       return line(`Moved ${text(detail.from) ?? "not placed"} → ${text(detail.to) ?? "not placed"}`);
+    case "tag_added":
+      return line("NFC tag added", text(detail.value) ?? "");
+    case "tag_removed":
+      return line("NFC tag removed", text(detail.value) ?? "");
   }
 }
 

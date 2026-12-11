@@ -131,6 +131,16 @@ impl Index {
             return false;
         };
         give(&mut filaments[at], color_at, offer);
+        // The offer can give a color its first hex; later offers are matched against it.
+        let hex = filaments[at].colors[color_at].hex.clone();
+        if let Some(known) = self.brands.get_mut(&key).and_then(|shelf| {
+            shelf
+                .colors
+                .iter_mut()
+                .find(|known| (known.filament, known.color) == (at, color_at))
+        }) {
+            known.hex = hex;
+        }
         true
     }
 
@@ -260,6 +270,7 @@ fn give(filament: &mut Filament, color_at: usize, offer: Offer) {
         from,
     );
     let color = &mut filament.colors[color_at];
+    color.alias(&offer.id);
     let shade = offer.color;
     let sources = &mut color.sources;
     sources.fill("hex", &mut color.hex, offer.hex, from);

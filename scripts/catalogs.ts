@@ -43,14 +43,20 @@ export function openprinttag(data: string): Gathered {
 
 type Page = { next: string | null; results: unknown[] };
 
-/** Every swatch, following the API's pages from `first`. A page that fails stops the build. */
+/**
+ * Every swatch, following the API's pages from `first`. A page that fails, or a next page on any
+ * site but `first`'s, stops the build: the answers choose the next address, and the build asks
+ * only the swatch API.
+ */
 export async function filamentcolors(
   first: string,
   get: (url: string) => Promise<Page> = fetchPage,
 ): Promise<{ swatches: unknown[] }> {
+  const origin = new URL(first).origin;
   const swatches: unknown[] = [];
   const seen = new Set<string>();
   for (let url: string | null = first; url; ) {
+    if (new URL(url).origin !== origin) throw new Error(`${url} is not on ${origin}; the build reads only it`);
     if (seen.has(url)) throw new Error(`${url} was already read; the pages loop`);
     seen.add(url);
     const page: Page = await get(url);
@@ -61,7 +67,8 @@ export async function filamentcolors(
 }
 
 async function fetchPage(url: string): Promise<Page> {
-  const response = await fetch(url, { headers: { "User-Agent": "prism3d-image-build" } });
+  // A redirect could lead anywhere, so one stops the build instead.
+  const response = await fetch(url, { headers: { "User-Agent": "prism3d-image-build" }, redirect: "error" });
   if (!response.ok) throw new Error(`${url} answered ${response.status}`);
   return (await response.json()) as Page;
 }

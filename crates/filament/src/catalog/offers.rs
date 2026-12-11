@@ -38,6 +38,39 @@ pub(super) struct Offer {
     pub(super) sizes: Vec<Size>,
 }
 
+impl Offer {
+    /// Takes what `later`, another record of the same color from the same catalog, knows and this
+    /// offer does not. Values already known are kept; sizes are not taken.
+    fn fill(&mut self, later: Self) {
+        fn keep<T>(value: &mut Option<T>, offered: Option<T>) {
+            if value.is_none() {
+                *value = offered;
+            }
+        }
+        keep(&mut self.hex, later.hex);
+        let (facts, more) = (&mut self.filament, later.filament);
+        keep(&mut facts.density, more.density);
+        keep(&mut facts.diameter_tolerance, more.diameter_tolerance);
+        keep(&mut facts.nozzle, more.nozzle);
+        keep(&mut facts.bed, more.bed);
+        keep(&mut facts.chamber, more.chamber);
+        keep(&mut facts.drying, more.drying);
+        keep(&mut facts.shore_hardness, more.shore_hardness);
+        let (shade, more) = (&mut self.color, later.color);
+        if shade.hexes.is_empty() {
+            shade.hexes = more.hexes;
+        }
+        if shade.traits.is_empty() {
+            shade.traits = more.traits;
+        }
+        keep(&mut shade.transmission_distance, more.transmission_distance);
+        keep(&mut shade.lab, more.lab);
+        keep(&mut shade.ral, more.ral);
+        keep(&mut shade.pantone, more.pantone);
+        keep(&mut shade.measured, more.measured);
+    }
+}
+
 /// What an offer knows about the filament.
 #[derive(Debug, Default)]
 pub(super) struct Facts {
@@ -131,6 +164,20 @@ fn openprinttag_offer(
     filament.diameter_tolerance = sold
         .iter()
         .find_map(|package| package.filament_diameter_tolerance);
+    let hex = primary
+        .and_then(|color| color.color_rgba.as_deref())
+        .and_then(matching::hex);
+    // A multicolor filament lists every color, the primary first; a single color lists none.
+    let mut hexes: Vec<String> = material
+        .secondary_colors
+        .iter()
+        .filter_map(|color| color.color_rgba.as_deref().and_then(matching::hex))
+        .collect();
+    if !hexes.is_empty()
+        && let Some(primary) = &hex
+    {
+        hexes.insert(0, primary.clone());
+    }
     Offer {
         source: FROM,
         id: material
@@ -142,16 +189,10 @@ fn openprinttag_offer(
         product: kind.clone(),
         name: material.name.clone(),
         words: matching::words(&[&kind, &material.name], brand),
-        hex: primary
-            .and_then(|color| color.color_rgba.as_deref())
-            .and_then(matching::hex),
+        hex,
         filament,
         color: Shade {
-            hexes: material
-                .secondary_colors
-                .iter()
-                .filter_map(|color| color.color_rgba.as_deref().and_then(matching::hex))
-                .collect(),
+            hexes,
             lab: primary.and_then(|color| color.color_lab),
             ral: primary.and_then(|color| color.color_ral.clone()),
             traits: material.tags.clone(),
@@ -200,10 +241,18 @@ pub(super) fn spoolmandb_offers(rows: Vec<spoolmandb::Row>) -> Vec<Offer> {
             row.material.clone(),
             row.name.clone(),
         );
-        let at = *seen.entry(key).or_insert_with(|| {
-            offers.push(spoolmandb_offer(&row));
-            offers.len() - 1
-        });
+        let at = match seen.get(&key) {
+            // A later row of the same color can know what an earlier one did not.
+            Some(&at) => {
+                offers[at].fill(spoolmandb_offer(&row));
+                at
+            }
+            None => {
+                offers.push(spoolmandb_offer(&row));
+                seen.insert(key, offers.len() - 1);
+                offers.len() - 1
+            }
+        };
         if let (Some(weight), Some(diameter)) = (row.weight, row.diameter) {
             let mut size = Size::new(weight, diameter, false);
             size.offer(FROM, row.spool_weight, None, None, None);

@@ -33,7 +33,9 @@ pub fn words(parts: &[&str], brand: &str) -> Words {
         .collect()
 }
 
-fn split(text: &str) -> impl Iterator<Item = String> + '_ {
+fn split(text: &str) -> impl Iterator<Item = String> {
+    // A diameter such as "1.75mm" is one word, so the point does not split it into "1" and "75mm".
+    let text = text.replace("1.75", "175").replace("2.85", "285");
     text.split(|c: char| !c.is_ascii_alphanumeric() && c != '+')
         .flat_map(|word| {
             word.split('+')
@@ -46,6 +48,8 @@ fn split(text: &str) -> impl Iterator<Item = String> + '_ {
             other => other.to_string(),
         })
         .filter(|word| !NOISE.contains(&word.as_str()))
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 /// How far apart two hexes are: the sum of the three channels' differences, 0 to 765. `None`

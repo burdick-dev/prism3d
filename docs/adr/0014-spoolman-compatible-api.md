@@ -127,4 +127,14 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+### Amendment 1
+
+- Date: 2026-12-11
+
+This sentence is struck:
+
+~~The catalogue is the Open Filament Database snapshot, not SpoolmanDB.~~
+
+The catalog is the merged filament catalog (ADR 0016): the Open Filament Database, with what OpenPrintTag, SpoolmanDB and FilamentColors.xyz add to it. SpoolmanDB is one of its sources, not the catalog itself (#123).

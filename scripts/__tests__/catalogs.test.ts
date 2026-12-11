@@ -40,17 +40,30 @@ describe("gathering OpenPrintTag", () => {
 });
 
 describe("gathering FilamentColors.xyz", () => {
+  const FIRST = "https://filamentcolors.xyz/api/swatch/?page=1";
+  const SECOND = "https://filamentcolors.xyz/api/swatch/?page=2";
+
   test("every page's swatches are kept, in order, until there is no next page", async () => {
     const pages: Record<string, { next: string | null; results: unknown[] }> = {
-      first: { next: "second", results: [{ id: 1 }, { id: 2 }] },
-      second: { next: null, results: [{ id: 3 }] },
+      [FIRST]: { next: SECOND, results: [{ id: 1 }, { id: 2 }] },
+      [SECOND]: { next: null, results: [{ id: 3 }] },
     };
-    const gathered = await filamentcolors("first", async (url) => pages[url] ?? { next: null, results: [] });
+    const gathered = await filamentcolors(FIRST, async (url) => pages[url] ?? { next: null, results: [] });
     expect(gathered).toEqual({ swatches: [{ id: 1 }, { id: 2 }, { id: 3 }] });
   });
 
   test("pages that lead back to one already read stop the build", async () => {
-    const looping = async () => ({ next: "first", results: [] });
-    await expect(filamentcolors("first", looping)).rejects.toThrow("the pages loop");
+    const looping = async () => ({ next: FIRST, results: [] });
+    await expect(filamentcolors(FIRST, looping)).rejects.toThrow("the pages loop");
+  });
+
+  test("a next page on another site stops the build before it is asked for", async () => {
+    const asked: string[] = [];
+    const elsewhere = async (url: string) => {
+      asked.push(url);
+      return { next: "http://169.254.169.254/latest/meta-data/", results: [] };
+    };
+    await expect(filamentcolors(FIRST, elsewhere)).rejects.toThrow("not on https://filamentcolors.xyz");
+    expect(asked).toEqual([FIRST]);
   });
 });

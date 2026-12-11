@@ -2,6 +2,7 @@
 //! then summed up and indexed.
 
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 
 use super::Brand;
 use super::Catalog;
@@ -38,17 +39,7 @@ pub(super) fn catalog(snapshot: Snapshot, parts: merge::Parts) -> Catalog {
         .enumerate()
         .map(|(at, filament)| (filament.id.clone(), at))
         .collect();
-    let by_color = filaments
-        .iter()
-        .enumerate()
-        .flat_map(|(at, filament)| {
-            filament
-                .colors
-                .iter()
-                .enumerate()
-                .map(move |(color_at, color)| (color.id.clone(), (at, color_at)))
-        })
-        .collect();
+    let by_color = color_index(&filaments);
     Catalog {
         version: Some(snapshot.version),
         attribution: Some(attribution(&used)),
@@ -56,6 +47,34 @@ pub(super) fn catalog(snapshot: Snapshot, parts: merge::Parts) -> Catalog {
         by_id,
         by_color,
     }
+}
+
+/// Every color by its id, then by the other catalogs' ids for it. An id names one color: colors
+/// claim their ids in the order their catalogs win, so another catalog's record can never take
+/// over an id a spool already points at, and an alias never hides a color's own id.
+fn color_index(filaments: &[Filament]) -> HashMap<String, (usize, usize)> {
+    let mut places: Vec<(&Color, (usize, usize))> = filaments
+        .iter()
+        .enumerate()
+        .flat_map(|(at, filament)| {
+            filament
+                .colors
+                .iter()
+                .enumerate()
+                .map(move |(color_at, color)| (color, (at, color_at)))
+        })
+        .collect();
+    places.sort_by_key(|(color, _)| color.origin);
+    let mut index = HashMap::new();
+    for (color, place) in &places {
+        index.entry(color.id.clone()).or_insert(*place);
+    }
+    for (color, place) in &places {
+        for alias in &color.aliases {
+            index.entry(alias.clone()).or_insert(*place);
+        }
+    }
+    index
 }
 
 /// The credit for every source the catalog took something from, in the order the app's footer
@@ -147,6 +166,14 @@ impl Color {
             discontinued: false,
             sizes: Vec::new(),
             sources: Sources::default(),
+            aliases: Vec::new(),
+        }
+    }
+
+    /// Records another catalog's id for this color.
+    pub(super) fn alias(&mut self, id: &str) {
+        if id != self.id && !self.aliases.iter().any(|known| known == id) {
+            self.aliases.push(id.to_string());
         }
     }
 }
@@ -231,7 +258,9 @@ fn summary(colors: &[Color]) -> Vec<SizeSummary> {
 }
 
 /// Adds a size to a list that keeps one entry per weight, diameter and refill, each store once,
-/// ordered by diameter, then refill, then weight. A value already known is kept.
+/// ordered by diameter, then refill, then weight. A value already known is kept unless the offer's
+/// catalog wins over the one it came from, so a filament's sizes follow source order whatever
+/// order its colors come in.
 pub(super) fn add(sizes: &mut Vec<Size>, offered: &Size) {
     let key = |size: &Size| (size.diameter, size.refill, size.weight);
     let at = match sizes.iter().position(|size| key(size) == key(offered)) {
@@ -255,7 +284,7 @@ pub(super) fn add(sizes: &mut Vec<Size>, offered: &Size) {
     let source = |field| offered.sources.get(field);
     if let Some(from) = source("empty_spool_weight") {
         let weight = offered.empty_spool_weight;
-        size.sources.fill(
+        size.sources.prefer(
             "empty_spool_weight",
             &mut size.empty_spool_weight,
             weight,
@@ -264,15 +293,15 @@ pub(super) fn add(sizes: &mut Vec<Size>, offered: &Size) {
     }
     if let Some(from) = source("barcode") {
         size.sources
-            .fill("barcode", &mut size.barcode, offered.barcode.clone(), from);
+            .prefer("barcode", &mut size.barcode, offered.barcode.clone(), from);
     }
     if let Some(from) = source("sku") {
         size.sources
-            .fill("sku", &mut size.sku, offered.sku.clone(), from);
+            .prefer("sku", &mut size.sku, offered.sku.clone(), from);
     }
     if let Some(from) = source("spool") {
         size.sources
-            .fill("spool", &mut size.spool, offered.spool, from);
+            .prefer("spool", &mut size.spool, offered.spool, from);
     }
     for link in &offered.stores {
         if !size.stores.iter().any(|known| known.store == link.store) {

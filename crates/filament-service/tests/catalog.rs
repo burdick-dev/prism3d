@@ -113,7 +113,9 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
 #[tokio::test]
 async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
     // The catalog is read before the database is touched, so no database is needed here.
-    let folder = std::env::temp_dir().join(format!("filament-catalog-{}", std::process::id()));
+    let made =
+        Folder(std::env::temp_dir().join(format!("filament-catalog-{}", std::process::id())));
+    let folder = made.0.clone();
     std::fs::create_dir_all(&folder).expect("folder");
     std::fs::copy(
         fixture("../filament/tests/fixtures/catalog/ofdb.json"),
@@ -131,5 +133,13 @@ async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
         let message = refused.expect_err("refused");
         assert!(message.starts_with(expected), "{message}");
     }
-    std::fs::remove_dir_all(&folder).expect("cleaned up");
+}
+
+/// A folder the test made, removed when the test ends, whether it passes or fails.
+struct Folder(std::path::PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }

@@ -11,15 +11,21 @@ RUN bun install --frozen-lockfile
 COPY web/ ./
 RUN bun run build
 
-# The catalogs the filament service merges (ADR 0016), each with its license: the Open Filament
-# Database (MIT), OpenPrintTag (MIT), SpoolmanDB (MIT) and FilamentColors.xyz (CC BY 4.0). ADD
+# The Open Filament Database (MIT) with its license. Both images use it; it has a stage of its own
+# so the printer image builds from it alone, whatever the other catalogs' sites are doing. ADD
 # fetches each file again when it changes, so every image carries the data as it was on the day
-# it was built. The FilamentColors.xyz API is read by RUN, which runs again whenever a file above it
-# changes.
-FROM oven/bun:1 AS catalogs
+# it was built.
+FROM oven/bun:1 AS ofdb
 WORKDIR /src
 ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
 ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
+
+# The catalogs the filament service merges (ADR 0016), each with its license: the Open Filament
+# Database, OpenPrintTag (MIT), SpoolmanDB (MIT) and FilamentColors.xyz (CC BY 4.0). The
+# FilamentColors.xyz API is read by RUN, which runs again whenever a file above it changes.
+FROM oven/bun:1 AS catalogs
+WORKDIR /src
+COPY --from=ofdb /src/all.json.gz /src/LICENSE /src/
 ADD https://codeload.github.com/OpenPrintTag/openprinttag-database/tar.gz/refs/heads/main /src/openprinttag.tar.gz
 ADD https://donkie.github.io/SpoolmanDB/filaments.json /src/spoolmandb.json
 ADD https://raw.githubusercontent.com/Donkie/SpoolmanDB/main/LICENSE /src/spoolmandb-LICENSE
@@ -43,7 +49,7 @@ RUN mkdir -p /catalog/licenses /src/openprinttag \
 # The printer service keeps only what its filament details show.
 FROM oven/bun:1 AS filaments
 WORKDIR /src
-COPY --from=catalogs /src/all.json.gz /src/LICENSE /src/
+COPY --from=ofdb /src/all.json.gz /src/LICENSE /src/
 COPY scripts/filaments.ts scripts/
 RUN bun scripts/filaments.ts /out /src/all.json.gz /src/LICENSE
 

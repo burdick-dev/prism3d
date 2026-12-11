@@ -258,6 +258,10 @@ pub struct Color {
     pub sizes: Vec<Size>,
     /// Where each value above came from, by its field name.
     pub sources: Sources,
+    /// The ids other catalogs give this color. A spool saved with one of them while that catalog
+    /// alone had the color still finds it once a catalog that wins has it too (ADR 0016).
+    #[serde(skip)]
+    aliases: Vec<String>,
 }
 
 /// A FilamentColors.xyz swatch. Its photos are linked, not copied (ADR 0016).

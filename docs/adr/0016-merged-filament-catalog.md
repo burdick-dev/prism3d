@@ -52,7 +52,7 @@ Chosen option: "OFDB as the base, filled in and added to from OpenPrintTag, Spoo
 - A color that names no product and fits no filament is left out.
 - Resins and unpublished swatches are left out.
 
-**IDs.** An added color keeps OpenPrintTag's UUID where it has one. Otherwise, and for an added brand or filament, its ID is a UUIDv5 made from the source and that source's own key. It is the same in every build.
+**IDs.** An added color keeps OpenPrintTag's UUID where it has one. Otherwise, and for an added brand or filament, its ID is a UUIDv5 made from the source and that source's own key. It is the same in every build. When an entry matches a color the catalog already has, the color keeps the entry's ID as an alias. A spool saved while only that source had the color still finds it after a source that wins adds it. An ID names one color. Colors claim their own IDs in the order their sources win, and aliases come after every own ID, so no other source's record can take an ID a color already has.
 
 **Credit.** Every answer that shows catalog data carries one credit naming each catalog the data came from, its license and its address.
 
@@ -91,4 +91,4 @@ Chosen option: "OFDB as the base, filled in and added to from OpenPrintTag, Spoo
 
 ## More Information
 
-This decision extends two earlier ones. ADR 0007 lets a spool point at an "Open Filament Database identity", which now means a merged catalog color. ADR 0014's "the catalogue is the Open Filament Database snapshot" now means this merged catalog. The decisions are recorded on #123.
+This decision changes two earlier ones, each by an amendment to its record. ADR 0007 Amendment 3 lets a spool point at a merged catalog color instead of an "Open Filament Database identity". ADR 0014 Amendment 1 makes its catalog this merged catalog instead of "the Open Filament Database snapshot". The decisions are recorded on #123.

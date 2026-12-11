@@ -72,6 +72,26 @@ impl Sources {
         }
     }
 
+    /// Takes `offered` into `value` when `value` has nothing yet or came from a catalog that wins
+    /// less often, and records where it came from. For values gathered in no particular source
+    /// order, such as a filament's sizes across its colors.
+    pub(super) fn prefer<T>(
+        &mut self,
+        field: &'static str,
+        value: &mut Option<T>,
+        offered: Option<T>,
+        source: Source,
+    ) {
+        let better = match self.get(field) {
+            Some(known) => value.is_none() || source < known,
+            None => value.is_none(),
+        };
+        if better && let Some(offered) = offered {
+            *value = Some(offered);
+            self.set(field, source);
+        }
+    }
+
     /// Takes `offered` into an empty list, and records where it came from.
     pub(super) fn fill_list<T>(
         &mut self,

@@ -1,0 +1,94 @@
+# Merge four open catalogs into one filament catalog
+
+- Status: proposed
+- Deciders: coffeehorn
+- Date: 2026-12-11
+
+## Context and Problem Statement
+
+The filament catalog has been the Open Filament Database (OFDB) snapshot alone. ADR 0007 lets a spool point at an "Open Filament Database identity", and ADR 0014 says "the catalogue is the Open Filament Database snapshot, not SpoolmanDB". OFDB has no Lab values, measured transmission distance, photos or Pantone codes. It also lacks many colors that other open catalogs have. The approved filament page and color page (#123, step 5.5) show each value with the catalog it came from.
+
+Which catalogs are merged, which one wins a value, and how is the same color recognized in each?
+
+## Decision Drivers
+
+- Every value shown names its source, and every source is credited.
+- Only catalogs with an open license are used.
+- Slicer profiles and printers are not catalog sources. A spool can override catalog values.
+- A spool's catalog id must not change from one image to the next.
+- The image carries its data. Nothing is fetched while the service runs.
+
+## Considered Options
+
+- OFDB as the base, filled in and added to from OpenPrintTag, SpoolmanDB and FilamentColors.xyz, merged when the service starts
+- OFDB as the base, with the others only filling values of OFDB's own colors
+- OFDB alone
+
+## Decision Outcome
+
+Chosen option: "OFDB as the base, filled in and added to from OpenPrintTag, SpoolmanDB and FilamentColors.xyz, merged when the service starts", because the catalog covers more spools, and each value still says where it came from.
+
+**Sources.** The image build fetches each catalog and puts it under `/usr/share/filament/catalog/`, with its license:
+
+| Source | License | What the build stores |
+|---|---|---|
+| OFDB | MIT | `all.json`, unchanged |
+| OpenPrintTag | MIT | each YAML file in the repository's `data/brands`, `data/materials` and `data/material-packages`, gathered into one JSON file and otherwise unchanged |
+| SpoolmanDB | MIT | `filaments.json`, unchanged |
+| FilamentColors.xyz | CC BY 4.0 | every swatch from `/api/swatch/`, gathered into one JSON file and otherwise unchanged |
+
+3D Filament Profiles, the HueForge library and makers' data sheets are not sources, because none has an open license.
+
+**Which source wins.** OFDB wins every value it has. A value it lacks comes from OpenPrintTag, then SpoolmanDB, then FilamentColors.xyz. Each value carries the name of its source. Some values come only from FilamentColors.xyz, because they are measured from a printed swatch: the measured hex and transmission distance, the photos and the swatch's page. They are kept beside the catalog's own hex and transmission distance, not in their place. The photos are linked, not copied, so the browser loads them from filamentcolors.xyz.
+
+**Matching.**
+- Brands match on their name, ignoring case and anything but letters and digits.
+- A name is compared as a set of words: lower case, letters and digits only, "grey" read as "gray", and without the brand's own words or words such as "filament" and "1.75mm".
+- Within a brand, a color matches one whose material, product and color words are the same. It also matches when one set of words contains the other and the two hexes are within 60 of each other, summed over the three channels. The closest hex wins.
+- The other catalogs are merged in the order they win. Each color added joins the index, so later catalogs match it instead of adding it again.
+
+**Adding.**
+- A color that matches nothing is added to the brand's filament whose name's words it contains the most of. If no filament fits, a new filament named for its product is added, along with a new brand if needed.
+- A color that names no product and fits no filament is left out.
+- Resins and unpublished swatches are left out.
+
+**IDs.** An added color keeps OpenPrintTag's UUID where it has one. Otherwise, and for an added brand or filament, its ID is a UUIDv5 made from the source and that source's own key. It is the same in every build. When an entry matches a color the catalog already has, the color keeps the entry's ID as an alias. A spool saved while only that source had the color still finds it after a source that wins adds it. An ID names one color. Colors claim their own IDs in the order their sources win, and aliases come after every own ID, so no other source's record can take an ID a color already has.
+
+**Credit.** Every answer that shows catalog data carries one credit naming each catalog the data came from, its license and its address.
+
+**Reading.** The service reads and merges the catalogs once when it starts. Without OFDB the catalog is empty and the service still starts. Without another catalog, that catalog is left out. A catalog that is there but cannot be read stops startup.
+
+### Consequences
+
+- Good, because about 8,900 colors that OFDB lacks become available, and 2,200 colors gain a measured swatch.
+- Good, because a correction made at any source reaches the next image.
+- Bad, because word matching misses some colors whose names differ more than that between catalogs, and those appear twice.
+- Bad, because a product line that OpenPrintTag names only inside its colors' names is grouped under its material, such as "TPU".
+- Bad, because a sub-brand that one catalog lists as its own brand, such as Panchroma, does not match the other catalogs' entries under the maker.
+- Bad, because the image build depends on four outside sites, and fails when one cannot be reached.
+
+### Confirmation
+
+- The `filament` crate's merged-catalog tests cover each rule above, using a small copy of each catalog.
+- Review rejects a value without a source, a catalog without an open license, and a slicer profile or printer used as a source.
+
+## Pros and Cons of the Options
+
+### Filled in and added to
+
+- Good, because the catalog covers more spools.
+- Bad, because some duplicates get through.
+
+### Filling OFDB's colors only
+
+- Good, because there are no duplicates.
+- Bad, because a color that only another catalog has cannot be picked for a spool.
+
+### OFDB alone
+
+- Good, because there is nothing to match.
+- Bad, because the color page would be missing Lab, measured color, photos, Pantone and many colors.
+
+## More Information
+
+This decision changes two earlier ones, each by an amendment to its record. [ADR 0007 Amendment 3](0007-schema-migrations.md#amendment-3) lets a spool point at a merged catalog color instead of an "Open Filament Database identity". [ADR 0014 Amendment 1](0014-spoolman-compatible-api.md#amendment-1) makes its catalog this merged catalog instead of "the Open Filament Database snapshot". The decisions are recorded on #123.

@@ -85,3 +85,13 @@ This sentence is struck:
 ~~A job keeps started, paused, failed, finished, and filament-used as event rows.~~
 
 A job keeps started, paused, resumed, stopped, failed, finished, and filament-used as event rows. Stopped is a job a person cancelled. Failed is one the printer ended on an error. A job also keeps its name, the printer's own id for it when the printer gives one, when it started and ended, and the printer's name. Removing a printer neither deletes its jobs nor is refused because of them: the jobs stay, unlinked from the printer, and keep its name (#7).
+
+### Amendment 3
+
+- Date: 2026-12-11
+
+This sentence is struck:
+
+~~It may point at an Open Filament Database identity.~~
+
+It may point at a color of the merged filament catalog (ADR 0016). That is the Open Filament Database's id for a color it has, and another catalog's id for a color only that catalog has. Once a catalog that wins has the color too, the other catalog's id still finds it (#123).

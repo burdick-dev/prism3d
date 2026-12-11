@@ -15,7 +15,7 @@ fn settings(database_url: &str) -> Settings {
     Settings {
         database_url: database_url.to_string(),
         bind: "127.0.0.1:0".parse().expect("address"),
-        catalog: "/nonexistent/catalog.json".into(),
+        catalog: "/nonexistent/catalog".into(),
         web_root: "/nonexistent/web".into(),
     }
 }
@@ -102,13 +102,13 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
     let chosen = Settings::from_lookup(|name| match name {
         "DATABASE_URL" => url(),
         "FILAMENT_BIND" => Some("127.0.0.1:9000".to_string()),
-        "FILAMENT_CATALOG" => Some("/data/ofd.json".to_string()),
+        "FILAMENT_CATALOG" => Some("/data/catalog".to_string()),
         "FILAMENT_WEB_ROOT" => Some("/srv/filament".to_string()),
         _ => None,
     })
     .expect("settings");
     assert_eq!(chosen.bind.to_string(), "127.0.0.1:9000");
-    assert_eq!(chosen.catalog, std::path::Path::new("/data/ofd.json"));
+    assert_eq!(chosen.catalog, std::path::Path::new("/data/catalog"));
     assert_eq!(chosen.web_root, std::path::Path::new("/srv/filament"));
 }
 

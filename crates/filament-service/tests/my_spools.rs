@@ -27,7 +27,7 @@ async fn service() -> Service {
         database_url: postgres.url.clone(),
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../filament/tests/fixtures/ofd.json"),
+            .join("../filament/tests/fixtures/catalog"),
         web_root: "/nonexistent/web".into(),
     };
     let (listener, router) = filament_service::start(&settings).await.expect("start");

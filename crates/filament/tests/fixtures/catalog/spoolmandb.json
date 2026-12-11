@@ -1,0 +1,46 @@
+[
+  {
+    "id": "bambulab_pla_basicjadewhite_1000_175_n",
+    "manufacturer": "Bambu Lab",
+    "name": "Basic Jade White",
+    "material": "PLA",
+    "density": 1.24,
+    "weight": 1000,
+    "spool_weight": 250,
+    "diameter": 1.75,
+    "color_hex": "ffffff",
+    "transmission_distance": 4.2,
+    "extruder_temp": 220,
+    "bed_temp": 55
+  },
+  {
+    "id": "bambulab_pla_basicjadewhite_250_175_n",
+    "manufacturer": "Bambu Lab",
+    "name": "Basic Jade White",
+    "material": "PLA",
+    "weight": 250,
+    "spool_weight": 90,
+    "diameter": 1.75,
+    "color_hex": "ffffff"
+  },
+  {
+    "id": "bambulab_pla_basiccyan_1000_175_n",
+    "manufacturer": "Bambu Lab",
+    "name": "Basic Cyan",
+    "material": "PLA",
+    "weight": 1000,
+    "diameter": 1.75,
+    "color_hex": "0086d5",
+    "transmission_distance": 2.1
+  },
+  {
+    "id": "prusament_petg_orange_1000_175_n",
+    "manufacturer": "Prusament",
+    "name": "Orange",
+    "material": "PETG",
+    "weight": 1000,
+    "diameter": 1.75,
+    "color_hex": "ff6a10",
+    "finish": "glossy"
+  }
+]

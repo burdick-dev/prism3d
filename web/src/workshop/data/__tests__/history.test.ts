@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fanSeries, heaterSeries, runs, ticks } from "../history";
+import { fanSeries, gaps, heaterSeries, runs, tick, ticks } from "../history";
 
 describe("the graph's axis", () => {
   test("covers every reading and target with three or four round ticks", () => {
@@ -36,5 +36,31 @@ describe("which series a panel shows", () => {
     expect(heaterSeries({ label: "Bed", value: 60, heater: "bed" })).toBe("bed");
     expect(heaterSeries({ label: "Nozzle", value: 200 })).toBe("nozzle");
     expect(fanSeries("Part")).toBe("fan:Part");
+  });
+});
+
+describe("times along a graph", () => {
+  const hour = 60 * 60;
+  test("a day or less by the clock, two days by day and clock, and longer by day", () => {
+    const at = 1_700_000_000;
+    expect(tick(at, 24 * hour)).toMatch(/^\d\d:\d\d$/);
+    expect(tick(at, 48 * hour)).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d:\d\d$/);
+    expect(tick(at, 7 * 24 * hour)).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/);
+  });
+
+  test("a stretch with no readings runs from the reading before it to the one after, or to the end", () => {
+    const points = [
+      { at: 0, value: 20, target: null },
+      { at: 61, value: null, target: null },
+      { at: 600, value: 21, target: null },
+    ];
+    expect(gaps(points, 900)).toEqual([[0, 600]]);
+    expect(
+      gaps(
+        points.filter((point) => point.value != null),
+        900,
+      ),
+    ).toEqual([]);
+    expect(gaps(points.slice(0, 2), 900)).toEqual([[0, 900]]);
   });
 });

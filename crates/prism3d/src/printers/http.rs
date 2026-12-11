@@ -53,7 +53,7 @@ struct HistoryQuery {
     range: history::Range,
 }
 
-/// One series' recent readings, for a panel's graph.
+/// One series' sampled readings, for a panel's graph.
 async fn history(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -63,12 +63,13 @@ async fn history(
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
     let now = super::session::unix_now();
-    Ok(Json(state.sessions.history().series(
-        id,
-        &query.series,
-        query.range,
-        now,
-    )))
+    let view = state
+        .sessions
+        .history()
+        .series(&state.pool, id, &query.series, query.range, now)
+        .await
+        .map_err(internal("printer history"))?;
+    Ok(Json(view))
 }
 
 async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>> {
@@ -223,9 +224,7 @@ async fn edit(
         reconnect,
         camera,
     };
-    let saved = store::update(&state.pool, id, changes)
-        .await
-        .map_err(internal("printer update"))?;
+    let saved = save(&state.pool, id, changes).await?;
     if !saved {
         // Removed while the printer was being tested.
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
@@ -249,6 +248,23 @@ async fn edit(
         state.sessions.restart(http, pool, connection);
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Saves an edit. One that points the printer at what may be another machine deletes its samples
+/// with it, so the edit and the delete happen together or not at all.
+async fn save(pool: &sqlx::PgPool, id: Uuid, changes: store::Changes<'_>) -> ApiResult<bool> {
+    let reconnect = changes.reconnect;
+    let mut tx = pool.begin().await.map_err(internal("printer update"))?;
+    let saved = store::update(&mut *tx, id, changes)
+        .await
+        .map_err(internal("printer update"))?;
+    if saved && reconnect {
+        history::clear(&mut *tx, id)
+            .await
+            .map_err(internal("printer history"))?;
+    }
+    tx.commit().await.map_err(internal("printer update"))?;
+    Ok(saved)
 }
 
 /// The session is stopped only once the row is gone, so a refused delete keeps it running.

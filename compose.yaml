@@ -36,8 +36,13 @@ services:
       target: filament
     environment:
       DATABASE_URL: postgres://prism3d@postgres/prism3d
+    # prism3d's first migration creates the spool tables this service's migrations change, and
+    # prism3d is healthy only once it has migrated. Started alone, this service refuses to start
+    # until those tables exist, and is restarted.
     depends_on:
       postgres:
+        condition: service_healthy
+      prism3d:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/filament/health"]

@@ -10,6 +10,7 @@ use super::Catalogue;
 use super::Drying;
 use super::Family;
 use super::Filament;
+use super::Owned;
 use super::Temperatures;
 
 /// Cards on a page unless the caller asks for another number.
@@ -56,6 +57,9 @@ pub struct Query {
     /// At least one colour with this trait, such as `silk`.
     #[serde(rename = "trait")]
     pub with_trait: Option<String>,
+    /// Only what I own: filaments with at least one spool that is not archived.
+    #[serde(default)]
+    pub owned: bool,
     pub offset: Option<usize>,
     pub limit: Option<usize>,
 }
@@ -84,6 +88,8 @@ pub struct Card<'a> {
     pub bed: Option<Temperatures>,
     pub drying: Option<Drying>,
     pub discontinued: bool,
+    /// Spools you own of any of its colours.
+    pub owned: usize,
 }
 
 impl Catalogue {
@@ -117,17 +123,20 @@ impl Catalogue {
         }
     }
 
-    pub fn search(&self, query: &Query) -> Page<'_> {
+    /// The filaments that match, with how many spools you own of each.
+    pub fn search(&self, query: &Query, owned: &Owned) -> Page<'_> {
         let words: Vec<String> = query
             .q
             .iter()
             .flat_map(|q| q.split_whitespace())
             .map(str::to_lowercase)
             .collect();
-        let matching: Vec<&Filament> = self
+        let matching: Vec<(&Filament, usize)> = self
             .filaments
             .iter()
             .filter(|filament| matches(filament, query, &words))
+            .map(|filament| (filament, owned_of(filament, owned)))
+            .filter(|&(_, count)| !query.owned || count > 0)
             .collect();
         let offset = query.offset.unwrap_or(0);
         let limit = query.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT);
@@ -139,10 +148,19 @@ impl Catalogue {
                 .into_iter()
                 .skip(offset)
                 .take(limit)
-                .map(card)
+                .map(|(filament, owned)| card(filament, owned))
                 .collect(),
         }
     }
+}
+
+/// Spools owned of any colour of the filament.
+pub(super) fn owned_of(filament: &Filament, owned: &Owned) -> usize {
+    filament
+        .colours
+        .iter()
+        .filter_map(|colour| owned.get(&colour.id))
+        .sum()
 }
 
 fn facets<'a>(counts: impl Iterator<Item = (&'a str, &'a str, usize)>) -> Vec<Facet> {
@@ -177,7 +195,7 @@ fn matches(filament: &Filament, query: &Query, words: &[String]) -> bool {
             .is_none_or(|with_trait| search.traits.contains(&with_trait.to_lowercase()))
 }
 
-fn card(filament: &Filament) -> Card<'_> {
+fn card(filament: &Filament, owned: usize) -> Card<'_> {
     Card {
         id: &filament.id,
         brand: &filament.brand.name,
@@ -195,5 +213,6 @@ fn card(filament: &Filament) -> Card<'_> {
         bed: filament.bed,
         drying: filament.drying,
         discontinued: filament.discontinued,
+        owned,
     }
 }

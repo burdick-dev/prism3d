@@ -1,0 +1,191 @@
+//! Adding spools (#10): what a person fills in on Add a spool, and the rules it must meet before
+//! the filament service stores it.
+
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use serde::Deserialize;
+use serde::Serialize;
+use uuid::Uuid;
+
+/// The most spools one Add a spool makes. Each gets its own number and label.
+pub const MOST_AT_ONCE: u32 = 50;
+
+/// How the filament was bought. It is set when the spool is added and never changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BoughtAs {
+    Spool,
+    Cardboard,
+    Refill,
+}
+
+impl BoughtAs {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Spool => "spool",
+            Self::Cardboard => "cardboard",
+            Self::Refill => "refill",
+        }
+    }
+}
+
+/// The Add a spool form as it is sent.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewSpools {
+    /// A colour from the catalogue.
+    pub colour_id: Uuid,
+    /// How many identical spools to add. Signed, so a count below 1 reaches `check` and is
+    /// refused in words rather than by the JSON parser.
+    #[serde(default = "one")]
+    pub count: i64,
+    /// Grams of filament when new.
+    pub starting_weight_grams: Decimal,
+    pub bought_as: BoughtAs,
+    /// The empty weight of its own spool, from the catalogue unless the person changed it.
+    pub empty_spool_weight_grams: Option<Decimal>,
+    pub place_id: Option<Uuid>,
+    /// The price of one spool.
+    pub price: Option<Decimal>,
+    /// ISO 4217, such as `USD`.
+    pub currency: Option<String>,
+    pub seller: Option<String>,
+    pub bought_on: Option<NaiveDate>,
+    pub lot: Option<String>,
+    /// An NFC tag's UID, typed or read by a USB reader. Only for a single spool.
+    pub nfc_tag: Option<String>,
+}
+
+fn one() -> i64 {
+    1
+}
+
+/// A form that met the rules, with blank text left out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Checked {
+    pub colour_id: Uuid,
+    pub count: u32,
+    pub starting_weight_grams: Decimal,
+    pub bought_as: BoughtAs,
+    pub own_spool_weight_grams: Option<Decimal>,
+    pub place_id: Option<Uuid>,
+    pub price: Option<Price>,
+    pub seller: Option<String>,
+    pub bought_on: Option<NaiveDate>,
+    pub lot: Option<String>,
+    pub nfc_tag: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Price {
+    pub amount: Decimal,
+    pub currency: String,
+}
+
+/// Why a form was refused, in words the app can show next to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    Count,
+    StartingWeight,
+    EmptySpoolWeight,
+    RefillHasNoSpool,
+    Price,
+    Currency,
+    PriceWithoutCurrency,
+    TagForManySpools,
+}
+
+impl Refusal {
+    pub fn message(&self) -> String {
+        match self {
+            Self::Count => format!("Add between 1 and {MOST_AT_ONCE} spools at a time."),
+            Self::StartingWeight => "The starting weight must be more than 0 g.".to_string(),
+            Self::EmptySpoolWeight => "The empty spool weight cannot be below 0 g.".to_string(),
+            Self::RefillHasNoSpool => {
+                "A refill has no spool of its own, so it has no empty spool weight.".to_string()
+            }
+            Self::Price => "The price cannot be below 0.".to_string(),
+            Self::Currency => "The currency must be a three-letter code, such as USD.".to_string(),
+            Self::PriceWithoutCurrency => {
+                "A price needs a currency, and a currency a price.".to_string()
+            }
+            Self::TagForManySpools => {
+                "An NFC tag belongs to one spool. Add the spools one at a time to tag them."
+                    .to_string()
+            }
+        }
+    }
+}
+
+impl NewSpools {
+    /// Checks the form at the scale it is stored at, so a weight that rounds to 0 g is refused
+    /// rather than saved as 0.
+    pub fn check(self) -> Result<Checked, Refusal> {
+        let count = u32::try_from(self.count)
+            .ok()
+            .filter(|count| (1..=MOST_AT_ONCE).contains(count))
+            .ok_or(Refusal::Count)?;
+        let starting_weight_grams = grams(self.starting_weight_grams);
+        if starting_weight_grams <= Decimal::ZERO {
+            return Err(Refusal::StartingWeight);
+        }
+        // Below 0 is refused before rounding, so a weight just below 0 is not kept as 0.
+        if self
+            .empty_spool_weight_grams
+            .is_some_and(|weight| weight < Decimal::ZERO)
+        {
+            return Err(Refusal::EmptySpoolWeight);
+        }
+        let own_spool_weight_grams = self.empty_spool_weight_grams.map(grams);
+        if self.bought_as == BoughtAs::Refill && own_spool_weight_grams.is_some() {
+            return Err(Refusal::RefillHasNoSpool);
+        }
+        let nfc_tag = filled(self.nfc_tag);
+        if nfc_tag.is_some() && count > 1 {
+            return Err(Refusal::TagForManySpools);
+        }
+        Ok(Checked {
+            colour_id: self.colour_id,
+            count,
+            starting_weight_grams,
+            bought_as: self.bought_as,
+            own_spool_weight_grams,
+            place_id: self.place_id,
+            price: price(self.price, filled(self.currency))?,
+            seller: filled(self.seller),
+            bought_on: self.bought_on,
+            lot: filled(self.lot),
+            nfc_tag,
+        })
+    }
+}
+
+fn price(amount: Option<Decimal>, currency: Option<String>) -> Result<Option<Price>, Refusal> {
+    match (amount, currency) {
+        (None, None) => Ok(None),
+        (Some(amount), Some(currency)) => {
+            // The sign is checked before rounding to the cent it is stored at, so a price just
+            // below 0 is refused rather than kept as free.
+            if amount < Decimal::ZERO {
+                return Err(Refusal::Price);
+            }
+            let amount = amount.round_dp(2);
+            let currency = currency.to_ascii_uppercase();
+            if currency.len() != 3 || !currency.bytes().all(|byte| byte.is_ascii_uppercase()) {
+                return Err(Refusal::Currency);
+            }
+            Ok(Some(Price { amount, currency }))
+        }
+        _ => Err(Refusal::PriceWithoutCurrency),
+    }
+}
+
+/// Weights are stored to the milligram.
+fn grams(weight: Decimal) -> Decimal {
+    weight.round_dp(3)
+}
+
+/// Trimmed text, or nothing when it is blank.
+fn filled(text: Option<String>) -> Option<String> {
+    text.map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}

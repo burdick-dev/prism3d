@@ -21,12 +21,17 @@ fn settings(database_url: &str) -> Settings {
 
 #[tokio::test]
 async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_path() {
-    let postgres = test_support::postgres().await;
+    let postgres = test_support::migrated_by_prism3d().await;
+    let prism3d_history = || {
+        sqlx::query_scalar::<_, i64>("select count(*) from _sqlx_migrations")
+            .fetch_one(&postgres.pool)
+    };
+    let before = prism3d_history().await.expect("prism3d history");
     let (listener, router) = filament_service::start(&settings(&postgres.url))
         .await
         .expect("start");
     assert!(table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
-    assert!(!table_exists(&postgres.pool, "_sqlx_migrations").await);
+    assert_eq!(prism3d_history().await.expect("prism3d history"), before);
 
     let address = listener.local_addr().expect("address");
     tokio::spawn(filament_service::serve(listener, router));
@@ -111,7 +116,7 @@ async fn it_refuses_to_start_when_the_database_url_is_unusable() {
 
 #[tokio::test]
 async fn it_refuses_to_start_when_its_port_is_taken() {
-    let postgres = test_support::postgres().await;
+    let postgres = test_support::migrated_by_prism3d().await;
     let taken = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
@@ -123,8 +128,19 @@ async fn it_refuses_to_start_when_its_port_is_taken() {
 }
 
 #[tokio::test]
-async fn it_refuses_to_start_when_a_migration_fails() {
+async fn it_refuses_to_start_until_prism3d_has_created_the_spool_tables() {
     let postgres = test_support::postgres().await;
+    let refused = filament_service::start(&settings(&postgres.url)).await;
+    assert_eq!(
+        refused.expect_err("refused"),
+        "the spool tables do not exist yet: prism3d creates them, so start it first"
+    );
+    assert!(!table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
+}
+
+#[tokio::test]
+async fn it_refuses_to_start_when_a_migration_fails() {
+    let postgres = test_support::migrated_by_prism3d().await;
     // A history table that is not one: the migrator cannot read it, so nothing may start.
     assert_eq!(filament_service::MIGRATION_HISTORY, "_filament_migrations");
     sqlx::query("create table _filament_migrations (unexpected int)")

@@ -132,3 +132,23 @@ Chosen option: OFDB as the base, filled in and added to from OpenPrintTag and Fi
 The credit names the makers' data sheets when a record is used. Until the data repository is public, the image build does not fetch `datasheets.json`, and the service runs without it, as it runs without any catalog but OFDB.
 
 A spool saved from a color only SpoolmanDB had keeps its record and shows with no catalog color, as any spool whose color has left the catalog does. A spool saved from a color another catalog also has still finds it: SpoolmanDB's ids were only ever aliases for those.
+
+### Amendment 2
+
+- Date: 2026-12-11
+
+Makers' data sheets are checked automatically, not by a person, and only results measured on printed test pieces are kept from any source.
+
+No person reads each record against its sheet. A check that runs on every value, every time, is what stands behind the maker's sheet winning. A result from injection-molded bars overstates what a printed part does.
+
+This sentence is struck:
+
+~~**Makers' data sheets.** burdick-dev/filament-datasheets reads each sheet the Open Filament Database links, and a person reviews every record before it is published.~~
+
+It is replaced by:
+
+**Makers' data sheets.** burdick-dev/filament-datasheets reads each sheet the Open Filament Database links. It publishes a value only when the value passes checks that do not depend on the reader that took it. The result's quote must appear in the sheet word for word, and must hold the value, its ±, its unit and its direction. The value must be within what its property can be. It must agree with the Open Filament Database where both give it. The scraper holds back a value that fails, and the repository's CI fetches every sheet again and fails on any published value that does not pass.
+
+This paragraph is added after **Which source wins**:
+
+**Only printed test pieces.** A result that depends on how its test piece was made is kept only when its source says the pieces were printed. That covers tensile, flexural and impact strength, elongation, heat deflection and Vicat softening, whether the result comes from a maker's sheet or from OFDB. Properties of the plastic itself are kept either way: density, melt flow, melting point, glass transition, crystallization and water absorption.

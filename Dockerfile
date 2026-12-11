@@ -2,7 +2,7 @@ FROM rust:1-bookworm AS rust
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates crates
-RUN cargo build --release --locked -p prism3d
+RUN cargo build --release --locked -p prism3d -p filament-service
 
 FROM oven/bun:1 AS web
 WORKDIR /src/web
@@ -20,7 +20,18 @@ ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LI
 COPY scripts/filaments.ts scripts/
 RUN bun scripts/filaments.ts /out /src/all.json.gz /src/LICENSE
 
-FROM debian:bookworm-slim
+# The filament service. Compose builds this target; it is reached only through the proxy.
+FROM debian:bookworm-slim AS filament
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=rust /src/target/release/filament-service /usr/local/bin/filament-service
+ENV FILAMENT_BIND=0.0.0.0:8080
+EXPOSE 8080
+ENTRYPOINT ["filament-service"]
+
+# The printer service, and the image's default target.
+FROM debian:bookworm-slim AS prism3d
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*

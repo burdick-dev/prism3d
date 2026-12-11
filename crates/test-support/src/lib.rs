@@ -1,5 +1,7 @@
 //! Helpers the workspace's integration tests share. Only `[dev-dependencies]` use this crate.
 
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 use std::time::Duration;
 
 use sqlx::PgPool;
@@ -18,13 +20,13 @@ pub struct Postgres {
 }
 
 pub async fn postgres() -> Postgres {
+    let password = one_time_password();
     let container = GenericImage::new("postgres", "17-alpine")
         .with_exposed_port(5432.tcp())
         .with_wait_for(WaitFor::message_on_stderr(
             "database system is ready to accept connections",
         ))
-        // Trust auth, as in Compose: the container is local and thrown away, so it has no password.
-        .with_env_var("POSTGRES_HOST_AUTH_METHOD", "trust")
+        .with_env_var("POSTGRES_PASSWORD", &password)
         .start()
         .await
         .expect("start disposable postgres");
@@ -32,13 +34,19 @@ pub async fn postgres() -> Postgres {
         .get_host_port_ipv4(5432)
         .await
         .expect("postgres port");
-    let url = format!("postgres://postgres@127.0.0.1:{port}/postgres");
+    let url = format!("postgres://postgres:{password}@127.0.0.1:{port}/postgres");
     let pool = connect_when_ready(&url).await;
     Postgres {
         _container: container,
         url,
         pool,
     }
+}
+
+/// A password made for one container, so no credential is written in source.
+fn one_time_password() -> String {
+    let state = RandomState::new();
+    format!("{:016x}{:016x}", state.hash_one(1_u8), state.hash_one(2_u8))
 }
 
 /// Postgres logs "ready" once before its final restart, so the first connection can fail.

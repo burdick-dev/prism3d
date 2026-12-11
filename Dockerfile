@@ -26,6 +26,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=rust /src/target/release/filament-service /usr/local/bin/filament-service
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin filament
+USER filament
 ENV FILAMENT_BIND=0.0.0.0:8080
 EXPOSE 8080
 ENTRYPOINT ["filament-service"]
@@ -39,7 +41,9 @@ COPY docker/entrypoint.sh /entrypoint.sh
 COPY --from=rust /src/target/release/prism3d /usr/local/bin/prism3d
 COPY --from=web /src/web/dist /app/web/dist
 COPY --from=filaments /out/ /usr/share/prism3d/
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint.sh \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin prism3d
+USER prism3d
 ENV PRISM3D_WEB_ROOT=/app/web/dist
 ENV PRISM3D_BIND=0.0.0.0:8080
 ENV PRISM3D_FILAMENTS=/usr/share/prism3d/filaments.json

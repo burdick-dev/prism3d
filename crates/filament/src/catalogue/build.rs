@@ -177,8 +177,9 @@ fn colour_sizes(variant: &Variant, tables: &Tables) -> Vec<Size> {
         let offered = Size {
             weight,
             diameter,
-            refill: source.spool_refill,
+            refill: source.is_refill(),
             empty_spool_weight: source.empty_spool_weight,
+            barcode: source.barcode().map(str::to_string),
             stores: tables
                 .links
                 .get(source.id.as_str())
@@ -225,9 +226,12 @@ fn add(sizes: &mut Vec<Size>, offered: &Size) {
             sizes.insert(
                 at,
                 Size {
-                    stores: Vec::new(),
+                    weight: offered.weight,
+                    diameter: offered.diameter,
+                    refill: offered.refill,
                     empty_spool_weight: None,
-                    ..*offered
+                    barcode: None,
+                    stores: Vec::new(),
                 },
             );
             at
@@ -235,6 +239,9 @@ fn add(sizes: &mut Vec<Size>, offered: &Size) {
     };
     let size = &mut sizes[at];
     size.empty_spool_weight = size.empty_spool_weight.or(offered.empty_spool_weight);
+    if size.barcode.is_none() {
+        size.barcode.clone_from(&offered.barcode);
+    }
     for link in &offered.stores {
         if !size.stores.iter().any(|known| known.store == link.store) {
             size.stores.push(link.clone());
@@ -251,7 +258,7 @@ fn search(source: &SourceFilament, brand: &Brand, colours: &[Colour]) -> Search 
         text.push_str(&colour.name);
         let hexes = colour.hex.iter().chain(&colour.hexes);
         families.extend(hexes.filter_map(|hex| Family::of(hex)));
-        traits.extend(colour.traits.iter().cloned());
+        traits.extend(colour.traits.iter().map(|name| name.to_lowercase()));
     }
     Search {
         text: text.to_lowercase(),

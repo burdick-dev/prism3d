@@ -13,15 +13,21 @@ RUN bun run build
 
 # Filament details come from the Open Filament Database (MIT). ADD fetches each file again when it
 # changes, so every image carries the data as it was on the day it was built.
-FROM oven/bun:1 AS filaments
+FROM debian:bookworm-slim AS ofd
 WORKDIR /src
 ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
 ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
-COPY scripts/filaments.ts scripts/
-RUN bun scripts/filaments.ts /out /src/all.json.gz /src/LICENSE \
-    && mkdir /catalogue \
+# The filament service's catalogue is the whole snapshot, so it does not wait on the trimming below.
+RUN mkdir /catalogue \
     && gunzip -c /src/all.json.gz > /catalogue/catalogue.json \
-    && cp /src/LICENSE /catalogue/LICENSE
+    && install -m 0644 /src/LICENSE /catalogue/LICENSE
+
+# The printer service keeps only what its filament details show.
+FROM oven/bun:1 AS filaments
+WORKDIR /src
+COPY --from=ofd /src/all.json.gz /src/LICENSE /src/
+COPY scripts/filaments.ts scripts/
+RUN bun scripts/filaments.ts /out /src/all.json.gz /src/LICENSE
 
 # The filament service. Compose builds this target; it is reached only through the proxy.
 FROM debian:bookworm-slim AS filament
@@ -30,7 +36,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=rust /src/target/release/filament-service /usr/local/bin/filament-service
 # The whole Open Filament Database snapshot, with its licence, for the catalogue.
-COPY --from=filaments /catalogue/ /usr/share/filament/
+COPY --from=ofd /catalogue/ /usr/share/filament/
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin filament
 USER filament
 ENV FILAMENT_BIND=0.0.0.0:8080

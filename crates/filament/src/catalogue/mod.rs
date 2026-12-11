@@ -121,6 +121,8 @@ pub struct Size {
     pub refill: bool,
     /// Grams, when the dataset knows it.
     pub empty_spool_weight: Option<f64>,
+    /// The GTIN on the packaging, when the dataset knows it.
+    pub barcode: Option<String>,
     /// One link per store, in the order the dataset lists them.
     pub stores: Vec<StoreLink>,
 }

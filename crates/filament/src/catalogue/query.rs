@@ -174,7 +174,7 @@ fn matches(filament: &Filament, query: &Query, words: &[String]) -> bool {
         && query
             .with_trait
             .as_ref()
-            .is_none_or(|with_trait| search.traits.contains(with_trait))
+            .is_none_or(|with_trait| search.traits.contains(&with_trait.to_lowercase()))
 }
 
 fn card(filament: &Filament) -> Card<'_> {

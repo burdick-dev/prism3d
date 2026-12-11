@@ -139,6 +139,14 @@ fn filters_narrow_by_material_brand_colour_and_trait() {
         }),
         ["bambu-pla-silk"]
     );
+    // In any case, as the material is.
+    assert_eq!(
+        only(Query {
+            with_trait: Some("Silk".to_string()),
+            ..Query::default()
+        }),
+        ["bambu-pla-silk"]
+    );
     // A trait set to false is not one the colour has.
     assert!(
         only(Query {
@@ -218,6 +226,21 @@ fn a_filament_shows_its_colours_settings_and_where_to_buy_each_size() {
     assert_eq!(basic.sizes[0].stores, ["Bambu Lab Store", "Other Shop"]);
     assert!(basic.sizes[1].stores.is_empty());
 
+    let silk = catalogue.filament("bambu-pla-silk").expect("filament");
+    let dual = &silk.colours[1];
+    assert_eq!(dual.hexes, ["#2850E0", "#8E3FC8"]);
+    assert_eq!(dual.traits, ["coextruded", "silk"]);
+    assert!(dual.discontinued);
+
+    assert!(catalogue.filament("orphan").is_none());
+    assert!(catalogue.filament("missing").is_none());
+}
+
+#[test]
+fn each_colour_has_its_own_sizes_barcodes_and_store_links() {
+    let catalogue = catalogue();
+    let basic = catalogue.filament("bambu-pla-basic").expect("filament");
+    let red = &basic.colours[0];
     // Each colour links to its own page at each store. A link to a store the snapshot does not
     // list is left out.
     let link = |store: &str, url: &str| StoreLink {
@@ -225,12 +248,24 @@ fn a_filament_shows_its_colours_settings_and_where_to_buy_each_size() {
         url: url.to_string(),
     };
     let jade = &basic.colours[1];
-    let jade_sizes: Vec<(f64, f64)> = jade
+    // A refill is one whether the dataset marks it the older way or by its container.
+    let jade_sizes: Vec<(f64, f64, bool)> = jade
         .sizes
         .iter()
-        .map(|size| (size.weight, size.diameter))
+        .map(|size| (size.weight, size.diameter, size.refill))
         .collect();
-    assert_eq!(jade_sizes, [(1000.0, 1.75), (1000.0, 2.85)]);
+    assert_eq!(
+        jade_sizes,
+        [
+            (1000.0, 1.75, false),
+            (1000.0, 1.75, true),
+            (1000.0, 2.85, false)
+        ]
+    );
+    // The barcode is the GTIN, or the older EAN when there is no GTIN.
+    assert_eq!(red.sizes[0].barcode.as_deref(), Some("6975337030128"));
+    assert_eq!(jade.sizes[0].barcode.as_deref(), Some("6975337030135"));
+    assert_eq!(jade.sizes[1].barcode, None);
     assert_eq!(
         jade.sizes[0].stores,
         [
@@ -244,15 +279,6 @@ fn a_filament_shows_its_colours_settings_and_where_to_buy_each_size() {
     );
     assert_eq!(red.sizes[0].empty_spool_weight, Some(250.0));
     assert!(red.sizes[1].refill);
-
-    let silk = catalogue.filament("bambu-pla-silk").expect("filament");
-    let dual = &silk.colours[1];
-    assert_eq!(dual.hexes, ["#2850E0", "#8E3FC8"]);
-    assert_eq!(dual.traits, ["coextruded", "silk"]);
-    assert!(dual.discontinued);
-
-    assert!(catalogue.filament("orphan").is_none());
-    assert!(catalogue.filament("missing").is_none());
 }
 
 #[test]

@@ -65,9 +65,10 @@
     { "id": "petg-orange", "name": "Prusa Orange", "color_hex": "#FF6A13", "discontinued": false, "filament_id": "prusa-petg" }
   ],
   "sizes": [
-    { "id": "red-1kg", "variant_id": "basic-red", "filament_weight": 1000, "diameter": 1.75, "spool_refill": false, "empty_spool_weight": 250, "discontinued": false },
+    { "id": "red-1kg", "variant_id": "basic-red", "filament_weight": 1000, "diameter": 1.75, "spool_refill": false, "empty_spool_weight": 250, "gtin": "6975337030128", "discontinued": false },
     { "id": "red-refill", "variant_id": "basic-red", "filament_weight": 1000, "diameter": 1.75, "spool_refill": true, "discontinued": false },
-    { "id": "jade-1kg", "variant_id": "basic-jade", "filament_weight": 1000, "diameter": 1.75, "discontinued": false },
+    { "id": "jade-1kg", "variant_id": "basic-jade", "filament_weight": 1000, "diameter": 1.75, "ean": "6975337030135", "discontinued": false },
+    { "id": "jade-refill", "variant_id": "basic-jade", "filament_weight": 1000, "diameter": 1.75, "container_material": "refill", "discontinued": false },
     { "id": "jade-285", "variant_id": "basic-jade", "filament_weight": 1000, "diameter": 2.85, "discontinued": false },
     { "id": "gold-1kg", "variant_id": "silk-gold", "filament_weight": 1000, "diameter": 1.75, "discontinued": false },
     { "id": "orange-1kg", "variant_id": "petg-orange", "filament_weight": 1000, "diameter": 1.75, "empty_spool_weight": 193, "discontinued": false }

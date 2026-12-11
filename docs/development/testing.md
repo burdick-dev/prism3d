@@ -11,6 +11,9 @@ The repository workflow runs on pull requests and on `main`:
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), and the tests under `cargo llvm-cov`
 - `web`: from `web/`, `bun test src` with coverage, `bunx tsc --noEmit`, and `bunx vite build`
 - `e2e`: the Playwright scenarios against the Compose sandbox
+- `semgrep/ci`: the organisation's Semgrep Code and Supply Chain rules, in their own workflow
+
+Semgrep Guardian scans each file an agent writes, but with a smaller rule set than `semgrep/ci`. `.semgrep/guardian-rules/` holds repository rules that copy the CI rules this repository has tripped, so an agent sees them before pushing. When `semgrep/ci` raises a new rule here, add a copy there.
 
 `main` requires the `scripts`, `rust`, `web`, and `lint` checks. Do not weaken any of them to land a change.
 

@@ -5,7 +5,6 @@ use axum::Json;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::response::IntoResponse;
 use axum::response::Response;
 use serde::Deserialize;
 use serde_json::json;
@@ -13,6 +12,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::finishing;
 use crate::history;
 use crate::history::Change;
 
@@ -100,7 +100,7 @@ pub async fn put(
     let mut change = state.pool.begin().await?;
     move_to(&mut change, number, form.place_id).await?;
     change.commit().await?;
-    Ok(Json(json!({ "number": number })).into_response())
+    finishing::answer(&state, number).await
 }
 
 /// Puts the spool back in the storage it last sat in.
@@ -119,5 +119,5 @@ pub async fn put_back(
     })?;
     move_to(&mut change, number, Some(home)).await?;
     change.commit().await?;
-    Ok(Json(json!({ "number": number })).into_response())
+    finishing::answer(&state, number).await
 }

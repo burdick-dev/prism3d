@@ -30,13 +30,16 @@ export const groups: Group[] = [
     filament: polyterra,
     spools: [
       listed(12, "Aqua Blue", {
-        place: { id: "h2d", name: "H2D Workshop", kind: "printer" },
+        place: { id: "h2d", name: "H2D Workshop", kind: "printer", path: "H2D Workshop" },
         remaining_grams: 640,
       }),
       listed(13, "Black", { remaining_grams: 210, running_low: true }),
     ],
   },
-  { filament: petg, spools: [listed(21, "Prusa Orange", { place: { id: "a", name: "Shelf A", kind: "shelf" } })] },
+  {
+    filament: petg,
+    spools: [listed(21, "Prusa Orange", { place: { id: "a", name: "Shelf A", kind: "shelf", path: "Shelf A" } })],
+  },
 ];
 
 export const shelf: Shelf = {
@@ -47,7 +50,7 @@ export const shelf: Shelf = {
 
 export const spool12: Spool = {
   ...listed(12, "Aqua Blue", {
-    place: { id: "h2d", name: "H2D Workshop", kind: "printer" },
+    place: { id: "h2d", name: "H2D Workshop", kind: "printer", path: "H2D Workshop" },
     remaining_grams: 640,
   }),
   colour: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: 1.5 },
@@ -63,6 +66,7 @@ export const spool12: Spool = {
   added_at: "2026-12-01T10:00:00Z",
   archived_at: null,
   archive_reason: null,
+  home: { id: "a", path: "Shelf A" },
   history: [
     {
       kind: "added",

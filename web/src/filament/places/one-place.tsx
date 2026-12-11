@@ -1,0 +1,189 @@
+import { useState } from "react";
+import { Banner } from "../../ui";
+import { Chip } from "../catalogue/filters";
+import { counted } from "../data/format";
+import { navigate, useArrivalFocus } from "../data/location";
+import { type OnePlace as Answer, filamentRows, getPlace, kilograms } from "../data/places";
+import { filtered, type Group, materialsOf, spoolFiltersFrom } from "../data/spools";
+import { useLoad } from "../data/use-catalogue";
+import { unreadSpools } from "../data/use-spools";
+import { Link } from "../link";
+import { SpoolGroup } from "../my-spools/group";
+import { Swatch } from "../swatch";
+import { placeHref } from "./place-card";
+import { PLACES } from "./places";
+import "../my-spools/my-spools.css";
+import "./one-place.css";
+import "./places.css";
+
+/** How many filaments One place lists before Show all. */
+const FIRST_ROWS = 8;
+
+type View = { q: string; material: string | null; every: boolean };
+
+const viewFrom = (search: string): View => ({
+  ...spoolFiltersFrom(search),
+  every: new URLSearchParams(search).get("view") === "every",
+});
+
+function searchOf(view: View): string {
+  const params = new URLSearchParams();
+  if (view.q.trim()) params.set("q", view.q);
+  if (view.material) params.set("material", view.material);
+  if (view.every) params.set("view", "every");
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
+/** One place: My spools for the spools in it and in the boxes inside it (Figma 149:2243). */
+export function OnePlace({ id, search }: { id: string; search: string }) {
+  const { value: answer, error } = useLoad<Answer>(`place ${id}`, () => getPlace(id));
+  const heading = useArrivalFocus<HTMLHeadingElement>(answer !== null);
+  const view = viewFrom(search);
+  const change = (next: Partial<View>, replace = false) =>
+    navigate(placeHref(id) + searchOf({ ...view, ...next }), replace);
+  const back = (
+    <Link className="back" href={PLACES}>
+      ← Places
+    </Link>
+  );
+  if (!answer) {
+    return (
+      <>
+        {back}
+        {error ? <Banner>{unreadSpools}</Banner> : <p className="quiet">Loading…</p>}
+      </>
+    );
+  }
+  const { place, shelf } = answer;
+  const all = shelf.groups.flatMap((group) => group.spools);
+  const groups = filtered(shelf.groups, { q: view.q, material: view.material, low: false, used: false });
+  const summary = [counted(all.length, "spool", "spools"), ...(place.capacity ? [`holds ${place.capacity}`] : [])];
+  const materials = materialsOf(shelf.groups);
+  return (
+    <>
+      {back}
+      <header className="filament-header">
+        <div>
+          <h1 ref={heading} tabIndex={-1}>
+            {place.path}
+          </h1>
+          <p>{summary.join(" · ")}</p>
+        </div>
+      </header>
+      <dl className="spool-counts">
+        <Count label="Spools" value={String(all.length)} />
+        <Count label="Filaments" value={String(shelf.groups.length)} />
+        <Count label="Filament left" value={kilograms(all.reduce((sum, spool) => sum + spool.remaining_grams, 0))} />
+        <Count label="Running low" value={String(shelf.counts.running_low)} tone="low" />
+      </dl>
+      <div className="spool-tools">
+        <input
+          className="filament-search"
+          type="search"
+          aria-label={`Find a spool in ${place.name}`}
+          placeholder={`Find a spool in ${place.name}`}
+          value={view.q}
+          onChange={(event) => change({ q: event.target.value }, true)}
+        />
+        {materials.length > 1 ? (
+          // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
+          <div className="spool-materials" role="group" aria-label="Material">
+            <Chip on={!view.material} onClick={() => change({ material: null })}>
+              All materials
+            </Chip>
+            {materials.map((material) => (
+              <Chip key={material} on={view.material === material} onClick={() => change({ material })}>
+                {material}
+              </Chip>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row. */}
+      <div className="spool-view" role="group" aria-label="Show">
+        <span>Show</span>
+        <Chip on={!view.every} onClick={() => change({ every: false })}>
+          One row per filament
+        </Chip>
+        <Chip on={view.every} onClick={() => change({ every: true })}>
+          Every spool
+        </Chip>
+      </div>
+      {all.length === 0 ? (
+        <p className="quiet">Nothing is in {place.name} yet. Move a spool here from its page.</p>
+      ) : null}
+      {all.length > 0 && groups.length === 0 ? <p className="quiet">No spool matches. Try another search.</p> : null}
+      {view.every ? (
+        <div className="spool-groups">
+          {groups.map((group) => (
+            <SpoolGroup key={group.filament?.id ?? "unknown"} group={group} />
+          ))}
+        </div>
+      ) : groups.length ? (
+        <ByFilament groups={groups} total={all.length} open={(q) => change({ q, every: true })} />
+      ) : null}
+    </>
+  );
+}
+
+function Count({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div>
+      <dt>
+        {tone ? <span className={`status-dot ${tone}`} aria-hidden="true" /> : null}
+        {label}
+      </dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+/** By filament: one row per filament with its colours; a row opens its spools. */
+function ByFilament({ groups, total, open }: { groups: Group[]; total: number; open: (q: string) => void }) {
+  const [everything, setEverything] = useState(false);
+  const rows = filamentRows(groups);
+  const shown = everything ? rows : rows.slice(0, FIRST_ROWS);
+  const spools = shown.reduce((sum, row) => sum + row.spools, 0);
+  return (
+    <section className="place-card by-filament" aria-labelledby="by-filament">
+      <header className="place-head">
+        <div>
+          <h2 id="by-filament">By filament</h2>
+          <p>One row per filament with its colours. Open a row to see its spools.</p>
+        </div>
+        <p>{counted(rows.length, "filament", "filaments")}</p>
+      </header>
+      <ul>
+        {shown.map((row) => (
+          <li key={row.key}>
+            <button type="button" onClick={() => open(row.name)}>
+              <span className="place-swatches" aria-hidden="true">
+                {row.colours.slice(0, 5).map((colour) => (
+                  <Swatch key={colour.id} hex={colour.hex} hexes={colour.hexes} size={20} />
+                ))}
+                {row.colours.length > 5 ? <small>+{row.colours.length - 5}</small> : null}
+              </span>
+              <span className="by-filament-name">
+                <strong>{row.name}</strong>
+                <small>{row.detail}</small>
+              </span>
+              {row.low ? <span className="by-filament-low">{row.low} low</span> : null}
+              <span aria-hidden="true">›</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {rows.length > shown.length ? (
+        <footer>
+          <p>
+            Showing {shown.length} of {rows.length} filaments · {spools} of {total} spools
+          </p>
+          <button type="button" className="text-link" onClick={() => setEverything(true)}>
+            Show all →
+          </button>
+        </footer>
+      ) : null}
+    </section>
+  );
+}

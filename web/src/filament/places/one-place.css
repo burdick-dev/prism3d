@@ -1,0 +1,79 @@
+/* One place's By filament card (Figma 149:2422), and the Move dialog's groups of places. */
+.by-filament {
+  gap: 4px;
+  padding: 16px 20px 10px;
+}
+
+.by-filament .place-head {
+  gap: 12px;
+}
+
+.by-filament ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.by-filament li + li {
+  border-top: 1px solid var(--line);
+}
+
+.filament .by-filament li button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+.by-filament .place-swatches {
+  width: 120px;
+  flex: none;
+}
+
+.by-filament-name {
+  flex: 1;
+  gap: 2px;
+}
+
+.by-filament-low {
+  color: var(--danger);
+  font: var(--type-secondary);
+}
+
+.by-filament li button > span:last-child {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+.by-filament footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.by-filament footer p {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.filament .by-filament footer .text-link {
+  text-decoration: none;
+}
+
+.move-spool legend {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}

@@ -156,3 +156,50 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   await expect(page.getByRole("button", { name: "Update weight" })).toBeVisible();
   await expect(history.getByText("Not used up after all")).toBeVisible();
 });
+
+test("a person adds a shelf and a dryer, moves a spool between them, and returns it home", async ({ page }) => {
+  await signIn(page);
+  const stamp = Date.now();
+  const shelf = `E2E shelf ${stamp}`;
+  const dryer = `E2E dryer ${stamp}`;
+  await page.goto("/filament/places");
+  for (const [name, kind] of [
+    [shelf, "Storage"],
+    [dryer, "Dryer"],
+  ]) {
+    await page.getByRole("button", { name: "Add a place" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add a place" });
+    await dialog.getByLabel("Name").fill(name);
+    await dialog.getByRole("button", { name: kind, exact: true }).click();
+    await dialog.getByRole("button", { name: "Add place" }).click();
+    await expect(page.getByRole("region", { name })).toBeVisible();
+  }
+
+  await page.goto("/filament/catalogue?q=bambu+basic&material=PLA");
+  await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
+  await page
+    .getByRole("region", { name: "Colours" })
+    .getByRole("link", { name: /^Add a spool of / })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
+  const number = page.url().split("/").at(-1);
+
+  const where = page.getByRole("region", { name: "Where it is" });
+  for (const name of [shelf, dryer]) {
+    await where.getByRole("button", { name: "Move" }).click();
+    const move = page.getByRole("dialog", { name: /^Move #/ });
+    await move.getByRole("radio", { name: new RegExp(name) }).check();
+    await move.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(where.getByText(name, { exact: true })).toBeVisible();
+  }
+  await where.getByRole("button", { name: `Return to ${shelf}` }).click();
+  await expect(where.getByText(shelf, { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "History" }).getByText(`Moved ${dryer} → ${shelf}`)).toBeVisible();
+
+  await page.goto("/filament/places");
+  await expect(
+    page.getByRole("region", { name: shelf }).getByRole("link", { name: new RegExp(`^#${number} `) }),
+  ).toBeVisible();
+});

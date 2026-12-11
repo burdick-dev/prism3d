@@ -1,16 +1,48 @@
+import { useState } from "react";
+import { Banner } from "../../ui";
 import { day, money } from "../data/format";
+import { returnSpool, whereLines } from "../data/places";
 import type { Spool } from "../data/spools";
 
-/** Where the spool is kept now. */
-export function WhereItIs({ spool }: { spool: Spool }) {
+/** Where the spool is, and the way back to its storage (Figma 143:2311, 150:2532, 154:2601). */
+export function WhereItIs({
+  spool,
+  onMove,
+  onChanged,
+}: {
+  spool: Spool;
+  onMove: () => void;
+  onChanged: (spool: Spool) => void;
+}) {
+  const where = whereLines(spool);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const goHome = async () => {
+    setBusy(true);
+    const back = await returnSpool(spool.number);
+    setBusy(false);
+    if (!back.ok) return setError(back.error);
+    setError(null);
+    onChanged(back.value);
+  };
   return (
     <section className="spool-panel" aria-labelledby="where-title">
       <h2 id="where-title">Where it is</h2>
-      <p className="spool-where">
-        {spool.archived_at
-          ? `Nowhere: ${spool.archive_reason ? "archived" : "used up"}`
-          : (spool.place?.name ?? "No place yet")}
-      </p>
+      <p className="spool-where">{where.line}</p>
+      {where.explain ? <p className="spool-note">{where.explain}</p> : null}
+      {error ? <Banner>{error}</Banner> : null}
+      {spool.archived_at ? null : (
+        <div className="spool-where-actions">
+          <button type="button" className="pill secondary" onClick={onMove}>
+            Move
+          </button>
+          {where.home ? (
+            <button type="button" className="pill secondary" disabled={busy} onClick={goHome}>
+              Return to {where.home}
+            </button>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }

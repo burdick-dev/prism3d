@@ -6,11 +6,13 @@ import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./da
 import { FilamentPage } from "./filament-page/filament-page";
 import { Link } from "./link";
 import { MY_SPOOLS, MySpools } from "./my-spools/my-spools";
+import { OnePlace } from "./places/one-place";
+import { PLACES, Places } from "./places/places";
 import { SpoolPage } from "./spool-page/spool-page";
 
 export const CATALOGUE = "/filament/catalogue";
 
-/** The filament app at /filament (ADR 0008): your spools, the catalogue and each filament's page. */
+/** The filament app at /filament (ADR 0008): your spools, the catalogue, each filament's page and places. */
 export function FilamentApp() {
   const { path, search } = usePlace();
   useArrivals(path);
@@ -35,6 +37,9 @@ function pageAt(path: string, search: string): { key: string; view: ReactNode } 
   if (path === MY_SPOOLS) return { key: "", view: <MySpools search={search} /> };
   if (path === ADD_SPOOL) return { key: path + search, view: <AddSpool search={search} /> };
   if (path === CATALOGUE) return { key: "", view: <Catalogue search={search} /> };
+  if (path === PLACES) return { key: "", view: <Places /> };
+  const place = placeId(path);
+  if (place) return { key: path, view: <OnePlace key={place} id={place} search={search} /> };
   const number = spoolNumber(path);
   if (number !== null) return { key: path, view: <SpoolPage key={number} number={number} /> };
   const id = filamentId(path);
@@ -46,6 +51,12 @@ function pageAt(path: string, search: string): { key: string; view: ReactNode } 
 function spoolNumber(path: string): number | null {
   const match = /^\/filament\/spools\/(\d{1,15})$/.exec(path);
   return match ? Number(match[1]) : null;
+}
+
+/** The place id in a place's address, such as /filament/places/0f6c…. */
+function placeId(path: string): string | null {
+  const match = /^\/filament\/places\/([0-9a-f-]{36})$/i.exec(path);
+  return match ? match[1] : null;
 }
 
 /** The filament id in a filament page's address, or null when the address is not one. */

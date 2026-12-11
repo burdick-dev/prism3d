@@ -1,9 +1,9 @@
 name: Repository
 
+# Checks a pull request before it merges. Nothing runs on main after a merge; what main builds and
+# publishes will be a separate pipeline.
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -59,10 +59,10 @@ jobs:
           persist-credentials: false
       - id: filter
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -eu
-          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+          if [ -z "$BASE" ]; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
             echo "web=true" >> "$GITHUB_OUTPUT"
             exit 0

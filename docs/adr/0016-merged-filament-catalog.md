@@ -152,3 +152,19 @@ It is replaced by:
 This paragraph is added after **Which source wins**:
 
 **Only printed test pieces.** A result that depends on how its test piece was made is kept only when its source says the pieces were printed. That covers tensile, flexural and impact strength, elongation, heat deflection and Vicat softening, whether the result comes from a maker's sheet or from OFDB. Properties of the plastic itself are kept either way: density, melt flow, melting point, glass transition, crystallization and water absorption.
+
+### Amendment 3
+
+- Date: 2026-12-11
+
+The image reads makers' data sheets from the private repository when its build is given a token.
+
+Waiting for the data repository to be public left every image without the data sheets. A build can read a private repository with a token passed as a build secret, which is used to fetch and is kept out of the image.
+
+This sentence is struck:
+
+~~Until the data repository is public, the image build does not fetch `datasheets.json`, and the service runs without it, as it runs without any catalog but OFDB.~~
+
+It is replaced by:
+
+The image build reads burdick-dev/filament-datasheets at `main` and gathers its records into `datasheets.json`, with its license, when the build is given a GitHub token that can read that repository. The token is a build secret: it is used to fetch and is in no layer of the image. A build without a token, such as CI's, leaves the data sheets out, and the service runs without them, as it runs without any catalog but OFDB.

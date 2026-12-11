@@ -51,7 +51,7 @@ export function labelHref(of: LabelOf, format: Format, rgb: Rgb, slots: string[]
  * A label to print, previewed as the printer draws it, with its file type, RGB line and four slots
  * (Figma: Library label 143:2402, Catalog label 177:3471).
  */
-export function LabelCard({ of }: { of: LabelOf }) {
+export function LabelCard({ of, revision = 0 }: { of: LabelOf; revision?: number }) {
   const spool = "spool" in of;
   const [format, setFormat] = useState<Format>("png");
   const [rgb, setRgb] = useState<Rgb>("hex");
@@ -65,7 +65,12 @@ export function LabelCard({ of }: { of: LabelOf }) {
         <h2 id="label-title">{title}</h2>
         <p>Classic · 40 × 30 mm</p>
       </header>
-      <img className="label-preview" src={labelHref(of, "png", rgb, slots)} alt={`${title} preview`} />
+      {/* `v` is ignored by the service; a new revision makes the browser draw the label again. */}
+      <img
+        className="label-preview"
+        src={`${labelHref(of, "png", rgb, slots)}&v=${revision}`}
+        alt={`${title} preview`}
+      />
       <div className="label-choices">
         <Choice id={LABEL_FIELD} label="File type" value={format} options={FORMATS} onPick={setFormat} />
         <Choice label="RGB" value={rgb} options={RGBS} onPick={setRgb} />

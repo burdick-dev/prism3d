@@ -65,12 +65,15 @@ async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() 
     let missing = filament_service::run(|_| None).await;
     assert_eq!(missing, Err("DATABASE_URL is required".to_string()));
 
-    let public =
-        "PRISM3D_PUBLIC_URL must be an http or https origin, such as https://prism3d.example";
+    // prism3d's rule, so both services agree on the address a label opens.
+    let public = "PRISM3D_PUBLIC_URL must be an https origin, or http on localhost";
     for url in [
         None,
         Some("prism3d.example"),
         Some("https://prism3d.example/filament"),
+        Some("https://prism3d.example:bad"),
+        Some("https://someone@prism3d.example"),
+        Some("http://prism3d.example"),
     ] {
         let refused = filament_service::run(|name| match name {
             "DATABASE_URL" => Some("postgres://unused".to_string()),

@@ -77,7 +77,7 @@ impl Settings {
         let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
         let public_url = lookup("PRISM3D_PUBLIC_URL")
             .and_then(|url| public_origin(&url))
-            .ok_or("PRISM3D_PUBLIC_URL must be an http or https origin, such as https://prism3d.example")?;
+            .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
         let bind = match lookup("FILAMENT_BIND") {
             Some(value) => value
                 .parse()
@@ -96,15 +96,20 @@ impl Settings {
     }
 }
 
-/// `https://host` or `http://host:port`, without a path or a trailing slash; `None` for anything
-/// else. prism3d checks the same setting more strictly before it starts.
+/// An `https://` origin, or `http://` on this machine, without a path or a trailing slash; `None`
+/// for anything else. It is prism3d's rule for the same setting, so the labels' QR codes open the
+/// address prism3d serves.
 fn public_origin(value: &str) -> Option<String> {
     let trimmed = value.trim().trim_end_matches('/');
-    let rest = trimmed
-        .strip_prefix("https://")
-        .or_else(|| trimmed.strip_prefix("http://"))?;
-    (!rest.is_empty() && !rest.contains(['/', '?', '#', '\\', '@', ' ']))
-        .then(|| trimmed.to_string())
+    let url = url::Url::parse(trimmed).ok()?;
+    let loopback = matches!(url.host_str()?, "localhost" | "127.0.0.1" | "[::1]");
+    let bare = url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none();
+    let scheme = url.scheme() == "https" || (url.scheme() == "http" && loopback);
+    (bare && scheme).then(|| trimmed.to_string())
 }
 
 /// Applies this service's pending migrations. A failure here must stop startup.

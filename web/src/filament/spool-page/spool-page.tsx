@@ -93,7 +93,8 @@ export function SpoolPage({ number }: { number: number }) {
             onReturn={moves.goHome}
           />
           <Details spool={spool} onEdit={() => setOpen("edit")} />
-          <LabelCard of={{ spool: spool.number }} />
+          {/* Every change to the spool adds to its history, so the preview follows it. */}
+          <LabelCard of={{ spool: spool.number }} revision={spool.history.length} />
         </div>
       </div>
       {open === "edit" ? (

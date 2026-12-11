@@ -49,6 +49,24 @@ async fn a_spools_label_opens_the_spool_by_its_short_link_and_saves_under_its_nu
         format!("https://prism3d.example/filament/s/{number}")
     );
 
+    // The choices change what is drawn, and the defaults are the ones the address leaves out.
+    let fetch_png = |query: &'static str| {
+        let service = &service;
+        async move {
+            let answer = service
+                .fetch(&format!("/api/filament/labels/spools/{number}.png{query}"))
+                .await;
+            assert_eq!(answer.status(), 200);
+            answer.bytes().await.expect("bytes")
+        }
+    };
+    assert_eq!(
+        fetch_png("?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=net").await,
+        png
+    );
+    assert_ne!(fetch_png("?slot4=empty").await, png);
+    assert_ne!(fetch_png("?rgb=none").await, png);
+
     let saved = service
         .fetch(&format!(
             "/api/filament/labels/spools/{number}.pdf?slot4=empty&rgb=none&download=1"

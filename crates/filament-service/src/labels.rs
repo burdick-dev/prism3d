@@ -18,6 +18,7 @@ use filament::label::Rgb;
 use filament::label::Slot;
 use filament::label::render;
 use serde::Deserialize;
+use sqlx::PgPool;
 
 use crate::AppState;
 use crate::Failure;
@@ -74,10 +75,28 @@ async fn color(
     let (id, format) = split(&file).ok_or_else(missing)?;
     let (filament, color) = state.catalog.color(id).ok_or_else(missing)?;
     let choices = picks.choices(Choices::COLOR, false)?;
-    let link = format!("{}/filament/catalog/colors/{}", state.public_url, color.id);
+    // One path segment, as the web app's own links write it, whatever the catalog's id holds.
+    let link = format!(
+        "{}/filament/catalog/colors/{}",
+        state.public_url,
+        urlencoding::encode(&color.id)
+    );
     let label = Label::for_color(filament, color, choices, link);
     let name = format!("{} {} {}", filament.brand.name, filament.name, color.name);
-    Ok(answer(&label, format, &name, picks.download.is_some()))
+    Ok(answer(label, format, &name, picks.download.is_some()).await)
+}
+
+/// The catalog color and the grams left of the spool with `number`, or `None` when no spool has it.
+async fn spool_facts(
+    pool: &PgPool,
+    number: i64,
+) -> Result<Option<(Option<String>, f64)>, sqlx::Error> {
+    sqlx::query_as(
+        "select catalog_id::text, remaining_weight_grams::float8 from spools where number = $1",
+    )
+    .bind(number)
+    .fetch_optional(pool)
+    .await
 }
 
 async fn spool(
@@ -88,32 +107,35 @@ async fn spool(
     let missing = || Failure::NotFound("No spool has that number.".into());
     let (number, format) = split(&file).ok_or_else(missing)?;
     let number: i64 = number.parse().map_err(|_| missing())?;
-    let row: Option<(Option<String>, f64)> = sqlx::query_as(
-        "select catalog_id::text, remaining_weight_grams::float8 from spools where number = $1",
-    )
-    .bind(number)
-    .fetch_optional(&state.pool)
-    .await?;
-    let (color_id, remaining_grams) = row.ok_or_else(missing)?;
+    let (color_id, remaining_grams) = spool_facts(&state.pool, number)
+        .await?
+        .ok_or_else(missing)?;
     let found = color_id.as_deref().and_then(|id| state.catalog.color(id));
     let choices = picks.choices(Choices::SPOOL, true)?;
     // The short link Figma gives the spool, so the QR code stays small.
     let link = format!("{}/filament/s/{number}", state.public_url);
     let label = Label::for_spool(number, found, remaining_grams, choices, link);
     Ok(answer(
-        &label,
+        label,
         format,
         &format!("spool {number}"),
         picks.download.is_some(),
-    ))
+    )
+    .await)
 }
 
-/// The drawn label, named after `name` when it is saved.
-fn answer(label: &Label, format: Format, name: &str, download: bool) -> Response {
-    let bytes = match render(label, format) {
-        Ok(bytes) => bytes,
-        Err(error) => {
+/// The drawn label, named after `name` when it is saved. Drawing runs on a blocking thread, so
+/// it never holds up the requests that read and write spools.
+async fn answer(label: Label, format: Format, name: &str, download: bool) -> Response {
+    let drawn = tokio::task::spawn_blocking(move || render(&label, format)).await;
+    let bytes = match drawn {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(error)) => {
             tracing::error!(%error, "label could not be drawn");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        Err(error) => {
+            tracing::error!(%error, "label drawing stopped");
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };

@@ -33,7 +33,7 @@ describe("labels", () => {
     ]);
     const preview = within(card).getByRole("img", { name: "Library label preview" });
     expect(preview.getAttribute("src")).toBe(
-      `${LABELS}/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=net`,
+      `${LABELS}/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=net&v=2`,
     );
 
     await user.selectOptions(within(card).getByRole("combobox", { name: "File type" }), "PDF");
@@ -47,12 +47,41 @@ describe("labels", () => {
     );
     // The preview is always the PNG the printer gets.
     expect(preview.getAttribute("src")).toBe(
-      `${LABELS}/spools/12.png?rgb=none&slot1=nozzle&slot2=bed&slot3=dry&slot4=max_flow`,
+      `${LABELS}/spools/12.png?rgb=none&slot1=nozzle&slot2=bed&slot3=dry&slot4=max_flow&v=2`,
     );
     expect(within(card).getByText(/The QR code opens this spool\./)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Print label" }));
     expect(document.activeElement).toBe(within(card).getByRole("combobox", { name: "File type" }));
+  });
+
+  test("weighing a spool draws its label's preview again, keeping the chosen slots", async () => {
+    const user = userEvent.setup();
+    const weighed = {
+      ...spool12,
+      remaining_grams: 600,
+      history: [
+        ...spool12.history,
+        { kind: "weighed" as const, detail: { from: 640, to: 600 }, at: "2026-12-11T10:00:00Z" },
+      ],
+    };
+    window.history.replaceState(null, "", "/filament/spools/12");
+    fakeApi({
+      "GET /api/filament/spools/12": { body: spool12 },
+      "POST /api/filament/spools/12/weight": { body: weighed },
+    });
+    render(<FilamentApp />);
+
+    const card = await screen.findByRole("region", { name: "Library label" });
+    await user.selectOptions(within(card).getByRole("combobox", { name: "Slot 1" }), "TD");
+    await user.type(screen.getByLabelText("Scale reading, with the spool"), "745");
+    await user.click(within(screen.getByRole("form", { name: "Update weight" })).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(within(card).getByRole("img", { name: "Library label preview" }).getAttribute("src")).toBe(
+        `${LABELS}/spools/12.png?rgb=hex&slot1=td&slot2=bed&slot3=dry&slot4=net&v=3`,
+      ),
+    );
   });
 
   test("a color's catalog label prints its catalog values and offers no net weight", async () => {

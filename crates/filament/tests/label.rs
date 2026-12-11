@@ -158,6 +158,32 @@ fn the_svg_carries_its_text_as_outlines_so_it_prints_without_the_font() {
         .expect("utf-8");
     assert!(file.contains("<svg"));
     assert!(!file.contains("<text"), "no text left to need Figtree");
+
+    // Drawn with no fonts at all, the brand and the color name are still there, where Figma
+    // puts them: the brand along the top and the name under the black bar.
+    let options = resvg::usvg::Options::default();
+    let tree = resvg::usvg::Tree::from_data(file.as_bytes(), &options).expect("parses");
+    let mut pixmap = Pixmap::new(320, 240).expect("pixmap");
+    let scale = 320.0 / tree.size().width();
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    let dark = |left: u32, top: u32, right: u32, bottom: u32| {
+        (top..bottom)
+            .flat_map(|y| (left..right).map(move |x| (x, y)))
+            .filter_map(|(x, y)| pixmap.pixel(x, y))
+            .filter(|pixel| pixel.alpha() > 128 && pixel.red() < 100)
+            .count()
+    };
+    assert!(dark(12, 10, 130, 34) > 150, "BAMBU LAB is drawn");
+    assert!(dark(12, 68, 60, 96) > 80, "Red is drawn");
+    assert_eq!(
+        dark(100, 68, 200, 96),
+        0,
+        "nothing between the name and the hex"
+    );
 }
 
 #[test]

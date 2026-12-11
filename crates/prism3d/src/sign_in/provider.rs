@@ -106,7 +106,8 @@ pub fn public_origin(value: &str) -> Option<String> {
     if rest.is_empty() || rest.contains(['/', '?', '#', '\\', '@']) {
         return None;
     }
-    if !acceptable_url(trimmed) {
+    // A port that is not a number, such as `https://workshop.example:bad`, is not an origin.
+    if !acceptable_url(trimmed) || url::Url::parse(trimmed).is_err() {
         return None;
     }
     Some(trimmed.to_string())
@@ -270,5 +271,7 @@ mod tests {
         assert!(public_origin("http://workshop.example").is_none());
         assert!(public_origin("https://workshop.example/app").is_none());
         assert!(public_origin("http://127.0.0.1:8080").is_some());
+        assert!(public_origin("https://workshop.example:bad").is_none());
+        assert!(public_origin("https://workshop.example:99999").is_none());
     }
 }

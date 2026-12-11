@@ -36,6 +36,8 @@ services:
       target: filament
     environment:
       DATABASE_URL: postgres://prism3d@postgres/prism3d
+      # The address labels' QR codes open (ADR 0017); the same as prism3d's.
+      PRISM3D_PUBLIC_URL: http://127.0.0.1:8080
     # prism3d's first migration creates the spool tables this service's migrations change, and
     # prism3d is healthy only once it has migrated. Started alone, this service refuses to start
     # until those tables exist, and is restarted.

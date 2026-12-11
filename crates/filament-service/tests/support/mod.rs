@@ -20,6 +20,7 @@ pub async fn service() -> Service {
     let postgres = test_support::migrated_by_prism3d().await;
     let settings = Settings {
         database_url: postgres.url.clone(),
+        public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../filament/tests/fixtures/catalog"),
@@ -52,6 +53,16 @@ impl Service {
         let response = request.send().await.expect("request");
         let status = response.status().as_u16();
         (status, response.json().await.unwrap_or(Value::Null))
+    }
+
+    /// The whole answer, for files such as labels. Only the label tests use it.
+    #[allow(dead_code)]
+    pub async fn fetch(&self, path: &str) -> reqwest::Response {
+        self.client
+            .get(format!("http://{}{path}", self.address))
+            .send()
+            .await
+            .expect("request")
     }
 
     pub async fn get(&self, path: &str) -> Value {

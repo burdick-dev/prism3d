@@ -12,8 +12,16 @@ pub type Words = BTreeSet<String>;
 
 /// Words that appear in product names without telling one product from another.
 const NOISE: [&str; 8] = [
-    "filament", "175", "175mm", "285", "285mm", "mm", "1kg", "3d",
+    "filament", "1.75", "1.75mm", "2.85", "2.85mm", "mm", "1kg", "3d",
 ];
+
+/// A whole word that is a filament diameter, such as "1.75" or "2.85mm". Only these keep their
+/// point; any other point splits a word.
+fn is_diameter(word: &str) -> bool {
+    let word = word.to_ascii_lowercase();
+    let number = word.strip_suffix("mm").unwrap_or(&word);
+    number == "1.75" || number == "2.85"
+}
 
 /// A brand's name as it is compared: lower case, letters and digits only.
 pub fn brand_key(name: &str) -> String {
@@ -34,12 +42,17 @@ pub fn words(parts: &[&str], brand: &str) -> Words {
 }
 
 fn split(text: &str) -> impl Iterator<Item = String> {
-    // A diameter such as "1.75mm" is one word, so the point does not split it into "1" and "75mm".
-    let text = text.replace("1.75", "175").replace("2.85", "285");
-    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '+')
+    // A diameter such as "1.75mm" stays one word, so its point does not split it into "1" and
+    // "75mm". Any other number keeps its parts: "11.75" is "11" and "75", never "1175".
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '+' && c != '.')
         .flat_map(|word| {
-            word.split('+')
-                .chain((word.contains('+')).then_some("plus"))
+            if is_diameter(word) {
+                vec![word]
+            } else {
+                word.split(['.', '+']).collect()
+            }
+            .into_iter()
+            .chain((word.contains('+')).then_some("plus"))
         })
         .filter(|word| !word.is_empty())
         .map(|word| match word.to_ascii_lowercase().as_str() {

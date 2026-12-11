@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Banner } from "../../ui";
-import { useArrivalFocus } from "../data/location";
+import { navigate, useArrivalFocus } from "../data/location";
 import type { Spool } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
@@ -7,12 +8,21 @@ import { Link } from "../link";
 import { MY_SPOOLS } from "../my-spools/my-spools";
 import { Swatch } from "../swatch";
 import { Details, WhereItIs } from "./details";
+import { EditSpool } from "./edit-spool";
+import { PutOn } from "./put-on";
+import { History, UsedUpBanner } from "./used-up-banner";
+import { SCALE_FIELD } from "./weigh";
 import { Weight } from "./weight";
 import "./spool-page.css";
+import "./spool-changes.css";
+import "./weigh.css";
 
-/** One spool, opened by the number on its label (#123 step 5.2). */
+type Open = "edit" | "holder" | null;
+
+/** One spool, opened by the number on its label (#123 steps 5.2 and 5.3). */
 export function SpoolPage({ number }: { number: number }) {
-  const { spool, missing, error } = useSpool(number);
+  const { spool, missing, error, replace } = useSpool(number);
+  const [open, setOpen] = useState<Open>(null);
   const heading = useArrivalFocus<HTMLHeadingElement>(spool !== null || missing);
   const narrow = useNarrow();
   const back = (
@@ -56,24 +66,63 @@ export function SpoolPage({ number }: { number: number }) {
           </h1>
           <p className="spool-meta">{meta(spool, narrow)}</p>
         </div>
+        <HeaderAction spool={spool} onPutOn={() => setOpen("holder")} />
       </header>
+      <UsedUpBanner spool={spool} onChanged={replace} />
       <div className="spool-columns">
         <div className="spool-main">
-          <Weight spool={spool} narrow={narrow} />
+          <Weight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
+          <History spool={spool} />
         </div>
         <div className="spool-side">
           <WhereItIs spool={spool} />
-          <Details spool={spool} />
+          <Details spool={spool} onEdit={() => setOpen("edit")} />
         </div>
       </div>
+      {open === "edit" ? (
+        <EditSpool
+          spool={spool}
+          subtitle={meta(spool, false)}
+          onChanged={replace}
+          onDeleted={() => navigate(MY_SPOOLS)}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+      {open === "holder" ? <PutOn spool={spool} onChanged={replace} onClose={() => setOpen(null)} /> : null}
     </>
+  );
+}
+
+/**
+ * Update weight brings the scale field into view; a refill with no holder is put on a reusable
+ * spool first. A used up spool has neither.
+ */
+function HeaderAction({ spool, onPutOn }: { spool: Spool; onPutOn: () => void }) {
+  if (spool.archived_at) return null;
+  const weigh = () => {
+    const field = document.getElementById(SCALE_FIELD);
+    field?.scrollIntoView?.({ block: "center" });
+    field?.focus();
+  };
+  return (
+    <div className="spool-head-actions">
+      {spool.holder ? (
+        <button type="button" className="pill primary" onClick={weigh}>
+          Update weight
+        </button>
+      ) : (
+        <button type="button" className="pill primary" onClick={onPutOn}>
+          Put on a reusable spool
+        </button>
+      )}
+    </div>
   );
 }
 
 /** Where the spool is, when that is worth a badge. */
 function Status({ spool }: { spool: Spool }) {
   const status = spool.archived_at
-    ? { tone: "used", text: "Used up" }
+    ? { tone: "used", text: spool.archive_reason ? "Archived" : "Used up" }
     : spool.place?.kind === "printer"
       ? { tone: "printing", text: "In a printer" }
       : spool.place?.kind === "dryer"

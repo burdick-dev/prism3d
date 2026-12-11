@@ -32,16 +32,33 @@ export type ListedSpool = {
 /** One filament's spools; `filament` is null for spools no longer in the catalogue. */
 export type Group = { filament: FilamentName | null; spools: ListedSpool[] };
 
-export type Counts = { spools: number; in_printers: number; drying: number; running_low: number };
+export type Counts = {
+  spools: number;
+  in_printers: number;
+  drying: number;
+  running_low: number;
+  /** Used up and archived spools, which the other counts leave out. */
+  used_up: number;
+};
 
 export type Shelf = { attribution: string | null; counts: Counts; groups: Group[] };
 
 export type BoughtAs = "spool" | "cardboard" | "refill";
 
+/** What the filament sits on now. A refill has none until it is put on a reusable spool. */
+export type Holder =
+  | { kind: "own"; empty_grams: number }
+  | { kind: "reusable"; id: string; name: string; empty_grams: number };
+
+export type EventKind = "added" | "edited" | "weighed" | "holder" | "used_up" | "archived" | "restored";
+
+/** One change in a spool's history; `detail` depends on the kind. */
+export type SpoolEvent = { kind: EventKind; detail: Record<string, unknown>; at: string };
+
 export type Spool = ListedSpool & {
   filament: (FilamentName & { density: number | null }) | null;
   bought_as: BoughtAs;
-  own_spool_grams: number | null;
+  holder: Holder | null;
   bought_on: string | null;
   seller: string | null;
   /** Exact, as the service keeps it: "24.99". */
@@ -52,6 +69,8 @@ export type Spool = ListedSpool & {
   added_at: string;
   archived_at: string | null;
   archive_reason: string | null;
+  /** Oldest first. */
+  history: SpoolEvent[];
 };
 
 /** What the Add a spool form sends. Empty fields are left out. */
@@ -113,11 +132,16 @@ export async function addSpools(form: NewSpools): Promise<Added> {
 }
 
 /** My spools' search and filters, as they are kept in the page's address. */
-export type SpoolFilters = { q: string; material: string | null; low: boolean };
+export type SpoolFilters = { q: string; material: string | null; low: boolean; used: boolean };
 
 export function spoolFiltersFrom(search: string): SpoolFilters {
   const params = new URLSearchParams(search);
-  return { q: params.get("q") ?? "", material: params.get("material"), low: params.get("low") === "true" };
+  return {
+    q: params.get("q") ?? "",
+    material: params.get("material"),
+    low: params.get("low") === "true",
+    used: params.get("used") === "true",
+  };
 }
 
 export function spoolSearchOf(filters: SpoolFilters): string {
@@ -125,6 +149,7 @@ export function spoolSearchOf(filters: SpoolFilters): string {
   if (filters.q.trim()) params.set("q", filters.q);
   if (filters.material) params.set("material", filters.material);
   if (filters.low) params.set("low", "true");
+  if (filters.used) params.set("used", "true");
   const text = params.toString();
   return text ? `?${text}` : "";
 }

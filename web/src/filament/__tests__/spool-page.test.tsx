@@ -41,13 +41,22 @@ describe("one spool", () => {
       "Lot: PM2411-07",
     ]);
     expect(within(details).getByText("Strings a little above 220 °C.")).toBeTruthy();
+
+    const history = within(screen.getByRole("region", { name: "History" })).getAllByRole("listitem");
+    expect(history.map((entry) => entry.textContent)).toEqual([
+      "Weight 682 → 640 g10 Dec 2026",
+      "Added from the catalogue1 Dec 2026 · 1,000 g spool · $24.99 from Polymaker",
+    ]);
   });
 
   test("a used-up spool says so", async () => {
     open({ ...spool12, remaining_grams: 0, archived_at: "2026-12-10T12:00:00Z", archive_reason: null });
 
     expect(await screen.findByText("Used up", { selector: ".status-pill" })).toBeTruthy();
-    expect(within(screen.getByRole("region", { name: "Where it is" })).getByText("10 Dec 2026")).toBeTruthy();
+    expect(screen.getByText("Used up on 10 Dec 2026")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Where it is" })).getByText("Nowhere: used up")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Update weight" })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Update weight" })).toBeNull();
   });
 
   test("an unknown number is not found", async () => {

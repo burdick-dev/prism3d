@@ -1,0 +1,121 @@
+/* The Weight card's holder and weigh rows, the used-up banner and History (#123 step 5.3;
+   Figma 146:2243, 143:2210, 154:2698, History card on 143:2129). */
+
+.spool-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.status-dot.used {
+  background: var(--danger);
+}
+
+.spool-holder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.spool-holder > div {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spool-holder h3 {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+.spool-holder-value {
+  font: var(--type-body-strong);
+}
+
+.spool-weigh .pill {
+  flex: none;
+}
+
+.spool-used-up {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: var(--sunken);
+}
+
+.spool-used-up-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.spool-used-up-row > div {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spool-used-up-title {
+  font: var(--type-body-strong);
+}
+
+.spool-used-up .spool-weigh input {
+  background: var(--surface);
+}
+
+.spool-history {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spool-history li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 0;
+  font: var(--type-body-strong);
+}
+
+.spool-history li + li {
+  border-top: 1px solid var(--line);
+}
+
+.spool-history li:first-child {
+  padding-top: 0;
+}
+
+.spool-history span {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+@media (max-width: 719px) {
+  .spool-title {
+    flex-wrap: wrap;
+  }
+
+  .spool-head-actions {
+    width: 100%;
+  }
+
+  .spool-used-up-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .spool-used-up .spool-weigh-fields {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

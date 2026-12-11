@@ -41,7 +41,7 @@ export const groups: Group[] = [
 
 export const shelf: Shelf = {
   attribution,
-  counts: { spools: 3, in_printers: 1, drying: 0, running_low: 1 },
+  counts: { spools: 3, in_printers: 1, drying: 0, running_low: 1, used_up: 1 },
   groups,
 };
 
@@ -53,7 +53,7 @@ export const spool12: Spool = {
   colour: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: 1.5 },
   filament: { ...polyterra, density: 1.32 },
   bought_as: "spool",
-  own_spool_grams: 145,
+  holder: { kind: "own", empty_grams: 145 },
   bought_on: "2026-12-01",
   seller: "Polymaker",
   price: "24.99",
@@ -63,4 +63,12 @@ export const spool12: Spool = {
   added_at: "2026-12-01T10:00:00Z",
   archived_at: null,
   archive_reason: null,
+  history: [
+    {
+      kind: "added",
+      detail: { grams: 1000, bought_as: "spool", price: "24.99", currency: "USD", seller: "Polymaker" },
+      at: "2026-12-01T10:00:00Z",
+    },
+    { kind: "weighed", detail: { from: 682, to: 640 }, at: "2026-12-10T10:00:00Z" },
+  ],
 };

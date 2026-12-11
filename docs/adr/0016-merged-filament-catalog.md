@@ -91,4 +91,4 @@ Chosen option: "OFDB as the base, filled in and added to from OpenPrintTag, Spoo
 
 ## More Information
 
-This decision changes two earlier ones, each by an amendment to its record. ADR 0007 Amendment 3 lets a spool point at a merged catalog color instead of an "Open Filament Database identity". ADR 0014 Amendment 1 makes its catalog this merged catalog instead of "the Open Filament Database snapshot". The decisions are recorded on #123.
+This decision changes two earlier ones, each by an amendment to its record. [ADR 0007 Amendment 3](0007-schema-migrations.md#amendment-3) lets a spool point at a merged catalog color instead of an "Open Filament Database identity". [ADR 0014 Amendment 1](0014-spoolman-compatible-api.md#amendment-1) makes its catalog this merged catalog instead of "the Open Filament Database snapshot". The decisions are recorded on #123.

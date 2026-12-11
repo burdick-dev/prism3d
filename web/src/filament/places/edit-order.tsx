@@ -67,7 +67,7 @@ export function EditOrder({
       </ol>
       {error ? <Banner>{error}</Banner> : null}
       <div className="spool-actions">
-        <button type="button" className="pill secondary" onClick={onClose}>
+        <button type="button" className="pill secondary" disabled={busy} onClick={onClose}>
           Cancel
         </button>
         <button type="button" className="pill primary" disabled={busy} onClick={save}>

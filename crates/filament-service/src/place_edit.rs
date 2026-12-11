@@ -46,7 +46,7 @@ async fn check_parent(
         return refused("A place cannot go inside itself.");
     }
     let found: Option<(String, Option<Uuid>)> =
-        sqlx::query_as("select kind, parent_id from places where id = $1")
+        sqlx::query_as("select kind, parent_id from places where id = $1 for share")
             .bind(parent)
             .fetch_optional(&mut **change)
             .await?;

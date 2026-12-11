@@ -50,6 +50,10 @@ export function PlaceDialog({
     setBusy(true);
     finish(place ? await editPlace(place.id, form) : await addPlace(form));
   };
+  // A save on its way finishes in this dialog, so it cannot close a dialog opened after it.
+  const close = () => {
+    if (!busy) onClose();
+  };
   const remove = async () => {
     if (!place) return;
     setBusy(true);
@@ -60,7 +64,7 @@ export function PlaceDialog({
       title={place ? `Edit ${place.name}` : "Add a place"}
       detail="A shelf, rack, box or cabinet, or a dryer. Printers come from the Printers page."
       className="place-dialog"
-      onClose={onClose}
+      onClose={close}
     >
       <form className="spool-form" onSubmit={submit} noValidate>
         <label>
@@ -110,7 +114,7 @@ export function PlaceDialog({
               Delete place
             </button>
           ) : null}
-          <button type="button" className="pill secondary" onClick={onClose}>
+          <button type="button" className="pill secondary" disabled={busy} onClick={close}>
             Cancel
           </button>
           <button type="submit" className="pill primary" disabled={busy}>

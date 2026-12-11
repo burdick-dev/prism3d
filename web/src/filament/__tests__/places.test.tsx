@@ -57,6 +57,18 @@ describe("Places", () => {
     expect(within(rack).getByRole("link", { name: "Open Rack C →" })).toBeTruthy();
   });
 
+  test("a box in a crowded place keeps its name and Edit", async () => {
+    const crowded = places.places.map((entry) =>
+      entry.id === SHELF_A ? { ...entry, spools: places.places[2].spools } : entry,
+    );
+    const { user } = await open({ ...places, places: crowded });
+
+    const box = within(card("Shelf A")).getByRole("region", { name: "Shelf A › Dry box 1" });
+    expect(within(box).queryByRole("link", { name: /#13/ })).toBeNull();
+    await user.click(within(box).getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("dialog", { name: "Edit Dry box 1" })).toBeTruthy();
+  });
+
   test("adding a place sends its name, kind, box and capacity, then shows it", async () => {
     const added = { ...places, places: [...places.places, place("new", "Shelf B")] };
     let reads = 0;

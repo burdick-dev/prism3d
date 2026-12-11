@@ -19,18 +19,23 @@ import "./places.css";
 /** How many filaments One place lists before Show all. */
 const FIRST_ROWS = 8;
 
-type View = { q: string; material: string | null; every: boolean };
+/** `filament` is the group a By filament row opened: a filament id, or "unknown". */
+type View = { q: string; material: string | null; every: boolean; filament: string | null };
 
 const viewFrom = (search: string): View => ({
   ...spoolFiltersFrom(search),
   every: new URLSearchParams(search).get("view") === "every",
+  filament: new URLSearchParams(search).get("filament"),
 });
+
+const groupKey = (group: Group) => group.filament?.id ?? "unknown";
 
 function searchOf(view: View): string {
   const params = new URLSearchParams();
   if (view.q.trim()) params.set("q", view.q);
   if (view.material) params.set("material", view.material);
   if (view.every) params.set("view", "every");
+  if (view.filament) params.set("filament", view.filament);
   const text = params.toString();
   return text ? `?${text}` : "";
 }
@@ -57,7 +62,10 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
   }
   const { place, shelf } = answer;
   const all = shelf.groups.flatMap((group) => group.spools);
-  const groups = filtered(shelf.groups, { q: view.q, material: view.material, low: false, used: false });
+  const groups = filtered(
+    shelf.groups.filter((group) => !view.filament || groupKey(group) === view.filament),
+    { q: view.q, material: view.material, low: false, used: false },
+  );
   const summary = [counted(all.length, "spool", "spools"), ...(place.capacity ? [`holds ${place.capacity}`] : [])];
   const materials = materialsOf(shelf.groups);
   return (
@@ -103,7 +111,7 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row. */}
       <div className="spool-view" role="group" aria-label="Show">
         <span>Show</span>
-        <Chip on={!view.every} onClick={() => change({ every: false })}>
+        <Chip on={!view.every} onClick={() => change({ every: false, filament: null })}>
           One row per filament
         </Chip>
         <Chip on={view.every} onClick={() => change({ every: true })}>
@@ -117,11 +125,11 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
       {view.every ? (
         <div className="spool-groups">
           {groups.map((group) => (
-            <SpoolGroup key={group.filament?.id ?? "unknown"} group={group} />
+            <SpoolGroup key={groupKey(group)} group={group} />
           ))}
         </div>
       ) : groups.length ? (
-        <ByFilament groups={groups} total={all.length} open={(q) => change({ q, every: true })} />
+        <ByFilament groups={groups} total={all.length} open={(filament) => change({ filament, every: true })} />
       ) : null}
     </>
   );
@@ -140,7 +148,7 @@ function Count({ label, value, tone }: { label: string; value: string; tone?: st
 }
 
 /** By filament: one row per filament with its colours; a row opens its spools. */
-function ByFilament({ groups, total, open }: { groups: Group[]; total: number; open: (q: string) => void }) {
+function ByFilament({ groups, total, open }: { groups: Group[]; total: number; open: (filament: string) => void }) {
   const [everything, setEverything] = useState(false);
   const rows = filamentRows(groups);
   const shown = everything ? rows : rows.slice(0, FIRST_ROWS);
@@ -157,7 +165,7 @@ function ByFilament({ groups, total, open }: { groups: Group[]; total: number; o
       <ul>
         {shown.map((row) => (
           <li key={row.key}>
-            <button type="button" onClick={() => open(row.name)}>
+            <button type="button" onClick={() => open(row.key)}>
               <span className="place-swatches" aria-hidden="true">
                 {row.colours.slice(0, 5).map((colour) => (
                   <Swatch key={colour.id} hex={colour.hex} hexes={colour.hexes} size={20} />

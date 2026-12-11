@@ -1,8 +1,8 @@
 # Playwright only. `docker compose up` does not use this file.
 services:
   prism3d:
+    # The mocks share this service's network, so the browser reaches the sandbox issuer here.
     ports:
-      - "127.0.0.1:8080:8080"
       - "127.0.0.1:9090:9090"
     environment:
       PRISM3D_PROVIDER_NAME: Sandbox

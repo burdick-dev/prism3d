@@ -55,6 +55,18 @@ export function groups(datasheet: Measurement[]): { mechanical: Row[]; thermal: 
   };
 }
 
+/**
+ * Where the results came from: "From Polymaker's own technical data sheet" when every result is
+ * the maker's own, otherwise the catalogs that copied them, in the order the results come.
+ */
+export function resultsFrom(filament: Filament): string | null {
+  const sources = [...new Set(filament.datasheet.map((measurement) => measurement.source))];
+  if (sources.length === 0) return null;
+  const brand = filament.brand.name;
+  if (sources.every((source) => source === "maker")) return `From ${brand}'s own technical data sheet`;
+  return `From ${brand}'s technical data sheet · ${sources.map(sourceName).join(" and ")}`;
+}
+
 /** The maker's data sheet results, with links to the data and safety sheets (Figma 175:3637). */
 export function Datasheet({ filament }: { filament: Filament }) {
   const { mechanical, thermal, other } = groups(filament.datasheet);
@@ -63,16 +75,12 @@ export function Datasheet({ filament }: { filament: Filament }) {
     { label: "Safety sheet", url: filament.safety_sheet_url },
   ].filter((sheet): sheet is { label: string; url: string } => sheet.url !== null);
   if (filament.datasheet.length === 0 && sheets.length === 0) return null;
-  const source = filament.sources.datasheet;
+  const from = resultsFrom(filament);
   return (
     <section className="filament-panel datasheet" aria-labelledby="datasheet-title">
       <header className="datasheet-head">
         <h2 id="datasheet-title">Datasheet</h2>
-        {filament.datasheet.length && source ? (
-          <p>
-            From {filament.brand.name}'s technical data sheet · {sourceName(source)}
-          </p>
-        ) : null}
+        {from ? <p>{from}</p> : null}
         {sheets.map((sheet) => (
           <a key={sheet.label} className="pill secondary" href={sheet.url} rel="noreferrer" target="_blank">
             {sheet.label}

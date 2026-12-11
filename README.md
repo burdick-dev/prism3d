@@ -18,7 +18,6 @@ Filament data in the published image comes from these catalogs, each with its li
 
 - the [Open Filament Database](https://openfilamentdatabase.org) (MIT);
 - [OpenPrintTag](https://openprinttag.org) (MIT);
-- [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT);
 - [FilamentColors.xyz](https://filamentcolors.xyz) (CC BY 4.0).
 
 The filament app links FilamentColors.xyz's swatch photos rather than copying them.

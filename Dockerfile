@@ -21,14 +21,14 @@ ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
 ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
 
 # The catalogs the filament service merges (ADR 0016), each with its license: the Open Filament
-# Database, OpenPrintTag (MIT), SpoolmanDB (MIT) and FilamentColors.xyz (CC BY 4.0). The
-# FilamentColors.xyz API is read by RUN, which runs again whenever a file above it changes.
+# Database, OpenPrintTag (MIT) and FilamentColors.xyz (CC BY 4.0). The FilamentColors.xyz API is
+# read by RUN, which runs again whenever a file above it changes. Makers' data sheets
+# (datasheets.json) are added here once burdick-dev/filament-datasheets is public; until then the
+# service runs without them.
 FROM oven/bun:1 AS catalogs
 WORKDIR /src
 COPY --from=ofdb /src/all.json.gz /src/LICENSE /src/
 ADD https://codeload.github.com/OpenPrintTag/openprinttag-database/tar.gz/refs/heads/main /src/openprinttag.tar.gz
-ADD https://donkie.github.io/SpoolmanDB/filaments.json /src/spoolmandb.json
-ADD https://raw.githubusercontent.com/Donkie/SpoolmanDB/main/LICENSE /src/spoolmandb-LICENSE
 COPY scripts/catalogs.ts scripts/
 RUN mkdir -p /catalog/licenses /src/openprinttag \
     && gunzip -c /src/all.json.gz > /catalog/ofdb.json \
@@ -36,8 +36,6 @@ RUN mkdir -p /catalog/licenses /src/openprinttag \
     && tar -xzf /src/openprinttag.tar.gz -C /src/openprinttag --strip-components=1 \
     && bun scripts/catalogs.ts openprinttag /src/openprinttag/data /catalog/openprinttag.json \
     && install -m 0644 /src/openprinttag/LICENSE /catalog/licenses/openprinttag-LICENSE \
-    && install -m 0644 /src/spoolmandb.json /catalog/spoolmandb.json \
-    && install -m 0644 /src/spoolmandb-LICENSE /catalog/licenses/spoolmandb-LICENSE \
     && bun scripts/catalogs.ts filamentcolors /catalog/filamentcolors.json \
     && printf '%s\n' \
         'Swatch data and photo links from FilamentColors.xyz (https://filamentcolors.xyz),' \

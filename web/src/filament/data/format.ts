@@ -56,9 +56,9 @@ export function summary(
 }
 
 const sourceNames: Record<Source, string> = {
+  maker: "Maker's data sheet",
   ofdb: "Open Filament DB",
   openprinttag: "OpenPrintTag",
-  spoolmandb: "SpoolmanDB",
   filamentcolors: "FilamentColors.xyz",
 };
 

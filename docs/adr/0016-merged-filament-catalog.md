@@ -92,3 +92,43 @@ Chosen option: "OFDB as the base, filled in and added to from OpenPrintTag, Spoo
 ## More Information
 
 This decision changes two earlier ones, each by an amendment to its record. [ADR 0007 Amendment 3](0007-schema-migrations.md#amendment-3) lets a spool point at a merged catalog color instead of an "Open Filament Database identity". [ADR 0014 Amendment 1](0014-spoolman-compatible-api.md#amendment-1) makes its catalog this merged catalog instead of "the Open Filament Database snapshot". The decisions are recorded on #123.
+
+## Amendments
+
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement.
+
+### Amendment 1
+
+- Date: 2026-12-11
+
+Makers' own data sheets become a source, and the one that wins. SpoolmanDB stops being a source (#144).
+
+The Open Filament Database has test results for 15 of its 2,285 filaments, though 797 link a maker's data sheet. A maker's sheet is the most authoritative statement of its own filament's settings and results. SpoolmanDB was added with the other two catalogs and was not weighed on its own; it is no longer wanted.
+
+These sentences are struck:
+
+~~Chosen option: "OFDB as the base, filled in and added to from OpenPrintTag, SpoolmanDB and FilamentColors.xyz, merged when the service starts", because the catalog covers more spools, and each value still says where it came from.~~
+
+~~| SpoolmanDB | MIT | `filaments.json`, unchanged |~~
+
+~~3D Filament Profiles, the HueForge library and makers' data sheets are not sources, because none has an open license.~~
+
+~~**Which source wins.** OFDB wins every value it has. A value it lacks comes from OpenPrintTag, then SpoolmanDB, then FilamentColors.xyz.~~
+
+They are replaced by:
+
+Chosen option: OFDB as the base, filled in and added to from OpenPrintTag and FilamentColors.xyz, with makers' data sheets over them, merged when the service starts.
+
+| Source | License | What the build stores |
+|---|---|---|
+| Makers' data sheets | MIT | `datasheets.json` as [burdick-dev/filament-datasheets](https://github.com/burdick-dev/filament-datasheets) publishes it, unchanged |
+
+3D Filament Profiles and the HueForge library are not sources, because neither has an open license.
+
+**Makers' data sheets.** burdick-dev/filament-datasheets reads each sheet the Open Filament Database links, and a person reviews every record before it is published. That repository holds the scraper; Prism3D only reads what it publishes. Each record names the Open Filament Database filament it is for, the sheet's address, and the values the sheet gives: density, print settings, drying and test results. Each result keeps the sheet's row it was read from. A record whose filament the catalog does not have is left out, and the service warns about it.
+
+**Which source wins.** A maker's data sheet wins every value it has. Then OFDB, then OpenPrintTag, then FilamentColors.xyz. A sheet's results are taken one property and direction at a time: the sheet's tensile strength along X-Y replaces OFDB's, and a result the sheet does not give keeps its catalog. Each result names its own source. A sheet gives no colors and no sizes, so color ids, aliases and each filament's origin are unchanged.
+
+The credit names the makers' data sheets when a record is used. Until the data repository is public, the image build does not fetch `datasheets.json`, and the service runs without it, as it runs without any catalog but OFDB.
+
+A spool saved from a color only SpoolmanDB had keeps its record and shows with no catalog color, as any spool whose color has left the catalog does. A spool saved from a color another catalog also has still finds it: SpoolmanDB's ids were only ever aliases for those.

@@ -146,6 +146,12 @@ pub async fn load(
     catalog: &Catalog,
     number: i64,
 ) -> Result<Option<Spool>, sqlx::Error> {
+    // The spool, its history and its tags come from one snapshot, so a tag added between two
+    // reads never shows without its history entry.
+    let mut tx = pool.begin().await?;
+    sqlx::query("set transaction isolation level repeatable read, read only")
+        .execute(&mut *tx)
+        .await?;
     let row: Option<Row> = sqlx::query_as(
         "select s.id, s.number, s.catalog_id::text as color_id, \
          s.remaining_weight_grams::float8 as remaining_grams, \
@@ -165,7 +171,7 @@ pub async fn load(
          where s.number = $1",
     )
     .bind(number)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else { return Ok(None) };
     let history = sqlx::query_as(
@@ -173,15 +179,16 @@ pub async fn load(
          where spool_id = $1 order by position",
     )
     .bind(row.id)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
     let tags = sqlx::query_as(
         "select id, kind, value, created_at as added_at, released_at from spool_tags \
          where spool_id = $1 order by created_at, id",
     )
     .bind(row.id)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(Some(spool(row, catalog, tags, history)))
 }
 

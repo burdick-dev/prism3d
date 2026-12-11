@@ -36,38 +36,6 @@ export function Tags({
     setError(null);
     onChanged(changed.value);
   };
-  const row = (tag: SpoolTag) => {
-    const name = tag.kind === "nfc" ? "NFC tag" : "Bambu RFID";
-    const id = tag.kind === "nfc" ? (narrow ? shortened(tag.value, 8, 3) : tag.value) : shortened(tag.value, 4, 4);
-    const detail = tag.released_at
-      ? `Released on ${day(tag.released_at)}, free for another spool`
-      : tag.kind === "nfc"
-        ? id
-        : `${narrow ? "" : "Tag "}${id}`;
-    let end = <span>—</span>;
-    if (!tag.released_at && tag.kind === "nfc") {
-      end = (
-        <button
-          type="button"
-          className="text-link"
-          disabled={busy}
-          aria-label={`Remove NFC tag ${tag.value}`}
-          onClick={() => remove(tag)}
-        >
-          Remove
-        </button>
-      );
-    } else if (!tag.released_at) end = <span>{narrow ? "AMS" : "From the AMS"}</span>;
-    return (
-      <li key={tag.id}>
-        <span>
-          <strong>{name}</strong>
-          <small title={tag.value}>{detail}</small>
-        </span>
-        {end}
-      </li>
-    );
-  };
   return (
     <section className="spool-panel spool-tags" aria-labelledby="tags-title">
       <header>
@@ -87,10 +55,68 @@ export function Tags({
           </span>
           <span>#{spool.number}</span>
         </li>
-        {spool.tags.map(row)}
+        {spool.tags.map((tag) => (
+          <TagRow key={tag.id} tag={tag} narrow={narrow} busy={busy} onRemove={() => remove(tag)} />
+        ))}
       </ul>
       {error ? <Banner>{error}</Banner> : null}
     </section>
+  );
+}
+
+/** "04:A2:5B:7C:91:3E:80" in full, or "Tag 6A1F…C2D0"; shorter on a phone. */
+function tagDetail(tag: SpoolTag, narrow: boolean): string {
+  if (tag.released_at) return `Released on ${day(tag.released_at)}, free for another spool`;
+  if (tag.kind !== "nfc") return `${narrow ? "" : "Tag "}${shortened(tag.value, 4, 4)}`;
+  return narrow ? shortened(tag.value, 8, 3) : tag.value;
+}
+
+/** One NFC or Bambu RFID tag; only an NFC tag still on the spool can be removed. */
+function TagRow({
+  tag,
+  narrow,
+  busy,
+  onRemove,
+}: {
+  tag: SpoolTag;
+  narrow: boolean;
+  busy: boolean;
+  onRemove: () => void;
+}) {
+  return (
+    <li>
+      <span>
+        <strong>{tag.kind === "nfc" ? "NFC tag" : "Bambu RFID"}</strong>
+        <small title={tag.value}>{tagDetail(tag, narrow)}</small>
+      </span>
+      <TagEnd tag={tag} narrow={narrow} busy={busy} onRemove={onRemove} />
+    </li>
+  );
+}
+
+function TagEnd({
+  tag,
+  narrow,
+  busy,
+  onRemove,
+}: {
+  tag: SpoolTag;
+  narrow: boolean;
+  busy: boolean;
+  onRemove: () => void;
+}) {
+  if (tag.released_at) return <span>—</span>;
+  if (tag.kind !== "nfc") return <span>{narrow ? "AMS" : "From the AMS"}</span>;
+  return (
+    <button
+      type="button"
+      className="text-link"
+      disabled={busy}
+      aria-label={`Remove NFC tag ${tag.value}`}
+      onClick={onRemove}
+    >
+      Remove
+    </button>
   );
 }
 

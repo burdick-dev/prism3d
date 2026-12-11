@@ -40,6 +40,9 @@ alter table spools add constraint spools_refill_has_no_own_spool check (
 alter table spools add column bought_on date;
 alter table spools add column lot text check (lot is null or length(btrim(lot)) > 0);
 alter table spools add column notes text check (notes is null or length(btrim(notes)) > 0);
+-- prism3d never wrote spools, but a row written by hand could hold a blank seller; it would stop
+-- this migration, and so startup.
+update spools set seller = null where btrim(seller) = '';
 alter table spools add constraint spools_seller_not_blank check (seller is null or length(btrim(seller)) > 0);
 
 -- Used up and archived are one state. An archived spool leaves the lists and totals but keeps its

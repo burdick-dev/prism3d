@@ -1,6 +1,7 @@
 //! How a request that cannot be done is answered.
 
 use axum::Json;
+use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -8,6 +9,9 @@ use serde_json::json;
 
 #[derive(Debug)]
 pub enum Failure {
+    /// The body could not be read as the form: not JSON (400), not sent as JSON (415), or a
+    /// field of the wrong kind (422). Axum's status, in the same envelope as every other failure.
+    Unreadable(StatusCode, String),
     /// The request breaks a rule. 422, with words the app can show.
     Refused(String),
     /// The request clashes with what is stored. 409, with words the app can show.
@@ -22,9 +26,16 @@ impl From<sqlx::Error> for Failure {
     }
 }
 
+impl From<JsonRejection> for Failure {
+    fn from(rejection: JsonRejection) -> Self {
+        Self::Unreadable(rejection.status(), rejection.body_text())
+    }
+}
+
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            Self::Unreadable(status, message) => (status, message),
             Self::Refused(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),
             Self::Database(error) => {

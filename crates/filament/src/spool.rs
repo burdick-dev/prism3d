@@ -34,9 +34,10 @@ impl BoughtAs {
 pub struct NewSpools {
     /// A colour from the catalogue.
     pub colour_id: Uuid,
-    /// How many identical spools to add.
+    /// How many identical spools to add. Signed, so a count below 1 reaches `check` and is
+    /// refused in words rather than by the JSON parser.
     #[serde(default = "one")]
-    pub count: u32,
+    pub count: i64,
     /// Grams of filament when new.
     pub starting_weight_grams: Decimal,
     pub bought_as: BoughtAs,
@@ -54,7 +55,7 @@ pub struct NewSpools {
     pub nfc_tag: Option<String>,
 }
 
-fn one() -> u32 {
+fn one() -> i64 {
     1
 }
 
@@ -116,32 +117,34 @@ impl Refusal {
 }
 
 impl NewSpools {
+    /// Checks the form at the scale it is stored at, so a weight that rounds to 0 g is refused
+    /// rather than saved as 0.
     pub fn check(self) -> Result<Checked, Refusal> {
-        if !(1..=MOST_AT_ONCE).contains(&self.count) {
-            return Err(Refusal::Count);
-        }
-        if self.starting_weight_grams <= Decimal::ZERO {
+        let count = u32::try_from(self.count)
+            .ok()
+            .filter(|count| (1..=MOST_AT_ONCE).contains(count))
+            .ok_or(Refusal::Count)?;
+        let starting_weight_grams = grams(self.starting_weight_grams);
+        if starting_weight_grams <= Decimal::ZERO {
             return Err(Refusal::StartingWeight);
         }
-        if self
-            .empty_spool_weight_grams
-            .is_some_and(|weight| weight < Decimal::ZERO)
-        {
+        let own_spool_weight_grams = self.empty_spool_weight_grams.map(grams);
+        if own_spool_weight_grams.is_some_and(|weight| weight < Decimal::ZERO) {
             return Err(Refusal::EmptySpoolWeight);
         }
-        if self.bought_as == BoughtAs::Refill && self.empty_spool_weight_grams.is_some() {
+        if self.bought_as == BoughtAs::Refill && own_spool_weight_grams.is_some() {
             return Err(Refusal::RefillHasNoSpool);
         }
         let nfc_tag = filled(self.nfc_tag);
-        if nfc_tag.is_some() && self.count > 1 {
+        if nfc_tag.is_some() && count > 1 {
             return Err(Refusal::TagForManySpools);
         }
         Ok(Checked {
             colour_id: self.colour_id,
-            count: self.count,
-            starting_weight_grams: self.starting_weight_grams,
+            count,
+            starting_weight_grams,
             bought_as: self.bought_as,
-            own_spool_weight_grams: self.empty_spool_weight_grams,
+            own_spool_weight_grams,
             place_id: self.place_id,
             price: price(self.price, filled(self.currency))?,
             seller: filled(self.seller),
@@ -156,6 +159,8 @@ fn price(amount: Option<Decimal>, currency: Option<String>) -> Result<Option<Pri
     match (amount, currency) {
         (None, None) => Ok(None),
         (Some(amount), Some(currency)) => {
+            // Prices are stored to the cent.
+            let amount = amount.round_dp(2);
             if amount < Decimal::ZERO {
                 return Err(Refusal::Price);
             }
@@ -167,6 +172,11 @@ fn price(amount: Option<Decimal>, currency: Option<String>) -> Result<Option<Pri
         }
         _ => Err(Refusal::PriceWithoutCurrency),
     }
+}
+
+/// Weights are stored to the milligram.
+fn grams(weight: Decimal) -> Decimal {
+    weight.round_dp(3)
 }
 
 /// Trimmed text, or nothing when it is blank.

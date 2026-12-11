@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -35,8 +36,9 @@ struct Added {
 /// several numbers them in a row.
 async fn add(
     State(state): State<AppState>,
-    Json(form): Json<NewSpools>,
+    form: Result<Json<NewSpools>, JsonRejection>,
 ) -> Result<Response, Failure> {
+    let Json(form) = form?;
     let spools = form
         .check()
         .map_err(|refusal| Failure::Refused(refusal.message()))?;

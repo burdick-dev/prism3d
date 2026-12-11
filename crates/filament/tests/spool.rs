@@ -110,3 +110,28 @@ fn a_form_with_an_unknown_kind_of_purchase_is_not_read() {
     assert!(unknown.is_err());
     assert_eq!(BoughtAs::Cardboard.as_str(), "cardboard");
 }
+
+#[test]
+fn weights_and_prices_are_kept_at_the_scale_they_are_stored_at() {
+    let checked = form(json!({
+        "starting_weight_grams": 1000.00049,
+        "empty_spool_weight_grams": 145.0004,
+        "price": 24.994,
+        "currency": "EUR",
+    }))
+    .check()
+    .expect("checked");
+    assert_eq!(checked.starting_weight_grams, Decimal::new(1_000_000, 3));
+    assert_eq!(
+        checked.own_spool_weight_grams,
+        Some(Decimal::new(145_000, 3))
+    );
+    assert_eq!(
+        checked.price.map(|price| price.amount),
+        Some(Decimal::new(2499, 2))
+    );
+    assert_eq!(
+        form(json!({ "starting_weight_grams": 0.0004 })).check(),
+        Err(Refusal::StartingWeight)
+    );
+}

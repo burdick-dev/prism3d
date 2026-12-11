@@ -34,6 +34,12 @@ services:
     build:
       context: .
       target: filament
+      # With PRISM3D_GITHUB_TOKEN set, the build reads makers' data sheets from the private
+      # burdick-dev/filament-datasheets; without it, the catalog has none (docs/development).
+      args:
+        DATASHEETS: ${PRISM3D_GITHUB_TOKEN:+-github}
+      secrets:
+        - GIT_AUTH_TOKEN.github.com
     environment:
       DATABASE_URL: postgres://prism3d@postgres/prism3d
       # The address labels' QR codes open (ADR 0017); the same as prism3d's.
@@ -83,3 +89,8 @@ services:
       timeout: 5s
       retries: 30
     restart: on-failure
+
+secrets:
+  # A GitHub token that can read burdick-dev/filament-datasheets, used only while building.
+  GIT_AUTH_TOKEN.github.com:
+    environment: PRISM3D_GITHUB_TOKEN

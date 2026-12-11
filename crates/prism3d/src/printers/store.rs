@@ -77,7 +77,7 @@ macro_rules! printer_columns {
                     THEN extract(epoch from resumed_at - paused_at)::float8 END as paused_for,
                 CASE WHEN job_state = 'paused' THEN extract(epoch from paused_at)::float8 END as paused_at,
                 (select extract(epoch from started_at)::float8 from jobs
-                 where jobs.printer_id = printers.id and ended_at is null) as job_started_at,
+                 where jobs.printer_id = printers.id and ended_at is null and jobs.name is not distinct from printers.job_name) as job_started_at,
                 extract(epoch from door_opened_at)::float8 as door_opened_at
          from printers"
     };
@@ -354,7 +354,7 @@ pub(super) async fn record(
                  WHEN $19 AND status = 'unavailable' AND offline_since IS NOT NULL THEN now()
                  ELSE back_at END,
              paused_at = CASE
-                 WHEN $3 = 'paused' AND job_state IS DISTINCT FROM 'paused' THEN
+                 WHEN $3 = 'paused' AND (job_state IS DISTINCT FROM 'paused' OR job_name IS DISTINCT FROM $4) THEN
                      CASE WHEN status IS DISTINCT FROM 'unavailable' THEN now() END
                  ELSE paused_at END,
              resumed_at = CASE

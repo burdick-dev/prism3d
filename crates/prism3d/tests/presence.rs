@@ -201,3 +201,37 @@ async fn a_resume_first_seen_after_an_outage_is_not_said_to_have_just_happened()
     assert_eq!(back["resumed_at"], Value::Null, "{back}");
     assert_eq!(back["paused_for"], Value::Null, "{back}");
 }
+
+#[tokio::test]
+async fn a_pause_first_seen_after_an_outage_is_not_timed_from_another_jobs_pause() {
+    let printer: Printer = Arc::new(Mutex::new(Some(("printing", 60.0))));
+    let (db, app) = bench(&printer).await;
+    until(&app, |printer| printer["job_state"] == "printing").await;
+    *printer.lock().unwrap() = Some(("paused", 60.0));
+    until(&app, |printer| printer["paused_at"].is_f64()).await;
+
+    // While Prism3D cannot reach it, the paused job is replaced by another that is also paused.
+    *printer.lock().unwrap() = None;
+    until(&app, |printer| printer["status"] == "unavailable").await;
+    sqlx::query("update printers set job_name = 'earlier.gcode'")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    *printer.lock().unwrap() = Some(("paused", 60.0));
+    let paused = until(&app, |printer| printer["status"] == "connected").await;
+    assert_eq!(paused["job_name"], "bracket.gcode");
+    assert_eq!(paused["paused_at"], Value::Null, "{paused}");
+}
+
+#[tokio::test]
+async fn a_job_is_not_given_the_start_of_another_open_job() {
+    let printer: Printer = Arc::new(Mutex::new(Some(("printing", 60.0))));
+    let (db, app) = bench(&printer).await;
+    until(&app, |printer| printer["job_started_at"].is_f64()).await;
+    // The open job record is still the one before the job the printer now reports.
+    sqlx::query("update jobs set name = 'earlier.gcode' where ended_at is null")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(listed(&app).await["job_started_at"], Value::Null);
+}

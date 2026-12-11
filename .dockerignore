@@ -3,3 +3,5 @@ web/node_modules
 web/dist
 .git
 .delta
+# Local settings for docker compose, never sent to the build.
+.env

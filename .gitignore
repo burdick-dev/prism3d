@@ -12,3 +12,6 @@ e2e/playwright-report/
 node_modules/
 coverage/
 lcov.info
+
+# Local settings for docker compose, such as PRISM3D_GITHUB_TOKEN. Never committed.
+.env

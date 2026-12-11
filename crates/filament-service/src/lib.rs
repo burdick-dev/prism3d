@@ -8,6 +8,8 @@
 
 mod catalogue;
 mod failure;
+pub mod my_spools;
+mod one_spool;
 mod spools;
 mod web;
 

@@ -5,15 +5,17 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 /// A catalog that values are taken from. When more than one has a value, the one listed first
-/// here wins (ADR 0016).
+/// here wins (ADR 0016, Amendment 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub enum Source {
+    /// The maker's own technical data sheet, as burdick-dev/filament-datasheets publishes it. A
+    /// maker's sheet is more authoritative than any open database, so it wins every value it has.
+    #[serde(rename = "maker")]
+    MakerDataSheet,
     #[serde(rename = "ofdb")]
     OpenFilamentDatabase,
     #[serde(rename = "openprinttag")]
     OpenPrintTag,
-    #[serde(rename = "spoolmandb")]
-    SpoolmanDb,
     #[serde(rename = "filamentcolors")]
     FilamentColors,
 }
@@ -21,9 +23,9 @@ pub enum Source {
 impl Source {
     /// Every source, in the order they win.
     pub const ALL: [Self; 4] = [
+        Self::MakerDataSheet,
         Self::OpenFilamentDatabase,
         Self::OpenPrintTag,
-        Self::SpoolmanDb,
         Self::FilamentColors,
     ];
 
@@ -31,11 +33,14 @@ impl Source {
     /// Open Filament Database asks for a link, and FilamentColors.xyz's license requires one.
     pub fn credit(self) -> &'static str {
         match self {
+            Self::MakerDataSheet => {
+                "makers' own technical data sheets, each linked from its filament (gathered by \
+                 burdick-dev, MIT, https://github.com/burdick-dev/filament-datasheets)"
+            }
             Self::OpenFilamentDatabase => {
                 "the Open Filament Database (SimplyPrint, MIT, https://openfilamentdatabase.org)"
             }
             Self::OpenPrintTag => "OpenPrintTag (Prusa Research, MIT, https://openprinttag.org)",
-            Self::SpoolmanDb => "SpoolmanDB (MIT, https://github.com/Donkie/SpoolmanDB)",
             Self::FilamentColors => "FilamentColors.xyz (CC BY 4.0, https://filamentcolors.xyz)",
         }
     }
@@ -67,6 +72,21 @@ impl Sources {
         if value.is_none()
             && let Some(offered) = offered
         {
+            *value = Some(offered);
+            self.set(field, source);
+        }
+    }
+
+    /// Takes `offered` into `value` whatever `value` holds, and records where it came from. For the
+    /// catalog that wins every value it has: a maker's own data sheet.
+    pub(super) fn claim<T>(
+        &mut self,
+        field: &'static str,
+        value: &mut Option<T>,
+        offered: Option<T>,
+        source: Source,
+    ) {
+        if let Some(offered) = offered {
             *value = Some(offered);
             self.set(field, source);
         }

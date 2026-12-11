@@ -83,7 +83,7 @@ pub(super) fn light_object<'a>(objects: &[&'a str]) -> Option<&'a str> {
         .or(lights.first().copied())
 }
 
-/// On when any colour channel of the light is above zero.
+/// On when any color channel of the light is above zero.
 fn light_on(status: &Value) -> Option<bool> {
     let (_, light) = status
         .as_object()?

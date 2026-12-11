@@ -95,7 +95,7 @@ function NozzleFacts({ nozzle }: { nozzle?: NozzleInfo }) {
             {nozzle?.filament_color ? <i style={{ background: nozzle.filament_color }} aria-hidden="true" /> : null}
             {filament}
             {nozzle?.filament_color && filament !== nozzle.filament_color ? (
-              <span className="visually-hidden">, colour {nozzle.filament_color}</span>
+              <span className="visually-hidden">, color {nozzle.filament_color}</span>
             ) : null}
           </dd>
         </div>

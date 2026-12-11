@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
 import { getPlaces, layout, moveSpool, type PlaceCard, type Places, returnSpool } from "../data/places";
 import type { Spool } from "../data/spools";
-import { useLoad } from "../data/use-catalogue";
+import { useLoad } from "../data/use-catalog";
 import { SpoolDialog } from "./dialog";
 
 type Option = { id: string; path: string; detail: string | null };
@@ -103,7 +103,7 @@ export function Move({
   );
   return (
     <SpoolDialog
-      title={`Move #${spool.number} ${spool.colour?.name ?? "Unknown colour"}`}
+      title={`Move #${spool.number} ${spool.color?.name ?? "Unknown color"}`}
       detail={spool.place ? `Now in ${spool.place.path}.` : "Not placed yet."}
       className="put-on move-spool"
       onClose={close}

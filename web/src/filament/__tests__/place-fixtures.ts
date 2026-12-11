@@ -13,11 +13,11 @@ const panchroma: FilamentName = {
 
 const jayo: FilamentName = { id: "jayo-petg", brand: "JAYO", name: "PETG", material: "PETG", diameters: [1.75] };
 
-export function chip(number: number, colour: string, more: Partial<Chip> = {}): Chip {
+export function chip(number: number, color: string, more: Partial<Chip> = {}): Chip {
   return {
     id: `spool-${number}`,
     number,
-    colour: { id: colour.toLowerCase(), name: colour, hex: "336699", hexes: [], transmission_distance: null },
+    color: { id: color.toLowerCase(), name: color, hex: "336699", hexes: [], transmission_distance: null },
     filament: panchroma,
     remaining_grams: 1000,
     starting_grams: 1000,
@@ -48,7 +48,7 @@ export const PRINTER = "0f6c2f6e-0000-4000-8000-00000000000e";
 
 /** Thirteen spools, one more than a card lists one by one. */
 const crowd = Array.from({ length: 13 }, (_, index) =>
-  chip(100 + index, `Colour ${index}`, index < 4 ? { filament: jayo, running_low: true } : {}),
+  chip(100 + index, `Color ${index}`, index < 4 ? { filament: jayo, running_low: true } : {}),
 );
 
 export const places: Places = {

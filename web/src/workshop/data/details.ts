@@ -34,7 +34,7 @@ export type Motion = {
   can_extrude: boolean;
   /** The nozzle temperature extruding needs, when known. */
   extrude_from?: number | null;
-  /** The step sizes, in millimetres, the printer takes for one move. */
+  /** The step sizes, in millimeters, the printer takes for one move. */
   steps: number[];
 };
 export type Nozzle = {

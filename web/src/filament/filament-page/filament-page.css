@@ -1,5 +1,5 @@
 /* A filament's page (Figma: Laptop Filament page 136:1606). The design has no phone frame, so
-   below 1200px, where the 580px colours card would leave the settings too narrow beside the
+   below 1200px, where the 580px colors card would leave the settings too narrow beside the
    navigation, the columns stack. */
 .filament .back {
   align-self: flex-start;
@@ -54,30 +54,30 @@
   font: var(--type-secondary);
 }
 
-.colours {
+.colors {
   width: 580px;
   flex: none;
 }
 
-.colours header {
+.colors header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
 }
 
-.colours header p {
+.colors header p {
   color: var(--muted);
   font: var(--type-secondary);
 }
 
-.colours ul {
+.colors ul {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
-.colours li {
+.colors li {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -87,7 +87,7 @@
   background: var(--sunken);
 }
 
-.colours li.owned {
+.colors li.owned {
   border-color: var(--ink);
   background: var(--surface);
 }
@@ -162,7 +162,7 @@
     align-items: stretch;
   }
 
-  .colours {
+  .colors {
     width: auto;
   }
 }
@@ -173,17 +173,17 @@
     align-items: flex-start;
   }
 
-  .colours ul {
+  .colors ul {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-.colours li > div {
+.colors li > div {
   min-width: 0;
   flex: 1;
 }
 
-.colours .add {
+.colors .add {
   color: var(--accent);
   font: var(--type-body-strong);
   text-decoration: none;

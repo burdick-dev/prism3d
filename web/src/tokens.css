@@ -36,10 +36,10 @@
   --scrim: #23262d;
   --on-scrim: #fffdf8;
 
-  /* Dark text on a light filament colour band, in either theme. */
+  /* Dark text on a light filament color band, in either theme. */
   --on-band-light: #23262d;
 
-  /* The filament catalogue's colour filter, one dot per colour family, in either theme. */
+  /* The filament catalog's color filter, one dot per color family, in either theme. */
   --family-red: #e5484d;
   --family-orange: #f76b15;
   --family-yellow: #ffc53d;

@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 
 use super::Brand;
-use super::Catalogue;
-use super::Colour;
+use super::Catalog;
+use super::Color;
 use super::Drying;
 use super::Family;
 use super::Filament;
@@ -27,7 +27,7 @@ struct Tables<'a> {
     links: HashMap<&'a str, Vec<StoreLink>>,
 }
 
-pub(super) fn catalogue(snapshot: Snapshot) -> Catalogue {
+pub(super) fn catalog(snapshot: Snapshot) -> Catalog {
     let tables = Tables::new(&snapshot);
     let mut filaments: Vec<Filament> = snapshot
         .filaments
@@ -45,23 +45,23 @@ pub(super) fn catalogue(snapshot: Snapshot) -> Catalogue {
         .enumerate()
         .map(|(at, filament)| (filament.id.clone(), at))
         .collect();
-    let by_colour = filaments
+    let by_color = filaments
         .iter()
         .enumerate()
         .flat_map(|(at, filament)| {
             filament
-                .colours
+                .colors
                 .iter()
                 .enumerate()
-                .map(move |(colour_at, colour)| (colour.id.clone(), (at, colour_at)))
+                .map(move |(color_at, color)| (color.id.clone(), (at, color_at)))
         })
         .collect();
-    Catalogue {
+    Catalog {
         version: Some(snapshot.version),
         attribution: Some(snapshot.attribution.text),
         filaments,
         by_id,
-        by_colour,
+        by_color,
     }
 }
 
@@ -122,11 +122,11 @@ fn filament(source: &SourceFilament, tables: &Tables) -> Option<Filament> {
         .get(source.id.as_str())
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let colours: Vec<Colour> = variants
+    let colors: Vec<Color> = variants
         .iter()
-        .map(|variant| colour(variant, tables))
+        .map(|variant| color(variant, tables))
         .collect();
-    let sizes = summary(&colours);
+    let sizes = summary(&colors);
     let mut diameters: Vec<f64> = Vec::new();
     for size in &sizes {
         if !diameters.contains(&size.diameter) {
@@ -134,7 +134,7 @@ fn filament(source: &SourceFilament, tables: &Tables) -> Option<Filament> {
         }
     }
     diameters.sort_by(f64::total_cmp);
-    let search = search(source, &brand, &colours);
+    let search = search(source, &brand, &colors);
     Some(Filament {
         id: source.id.clone(),
         brand,
@@ -150,7 +150,7 @@ fn filament(source: &SourceFilament, tables: &Tables) -> Option<Filament> {
         }),
         data_sheet_url: source.data_sheet_url.clone(),
         discontinued: source.discontinued,
-        colours,
+        colors,
         sizes,
         search,
     })
@@ -160,8 +160,8 @@ fn temperatures(min: Option<f64>, max: Option<f64>) -> Option<Temperatures> {
     (min.is_some() || max.is_some()).then_some(Temperatures { min, max })
 }
 
-fn colour(variant: &Variant, tables: &Tables) -> Colour {
-    Colour {
+fn color(variant: &Variant, tables: &Tables) -> Color {
+    Color {
         id: variant.id.clone(),
         name: variant.name.clone(),
         hex: variant.color_hex.clone(),
@@ -175,12 +175,12 @@ fn colour(variant: &Variant, tables: &Tables) -> Colour {
             .map(|(name, _)| name.clone())
             .collect(),
         discontinued: variant.discontinued,
-        sizes: colour_sizes(variant, tables),
+        sizes: color_sizes(variant, tables),
     }
 }
 
-/// The ways one colour is sold, each with the stores that link to it.
-fn colour_sizes(variant: &Variant, tables: &Tables) -> Vec<Size> {
+/// The ways one color is sold, each with the stores that link to it.
+fn color_sizes(variant: &Variant, tables: &Tables) -> Vec<Size> {
     let mut sizes = Vec::new();
     for source in tables.sizes.get(variant.id.as_str()).into_iter().flatten() {
         let (Some(weight), Some(diameter)) = (source.filament_weight, source.diameter) else {
@@ -203,10 +203,10 @@ fn colour_sizes(variant: &Variant, tables: &Tables) -> Vec<Size> {
     sizes
 }
 
-/// The filament's sizes across its colours, with every store that sells any colour of each.
-fn summary(colours: &[Colour]) -> Vec<SizeSummary> {
+/// The filament's sizes across its colors, with every store that sells any color of each.
+fn summary(colors: &[Color]) -> Vec<SizeSummary> {
     let mut sizes = Vec::new();
-    for offered in colours.iter().flat_map(|colour| &colour.sizes) {
+    for offered in colors.iter().flat_map(|color| &color.sizes) {
         add(&mut sizes, offered);
     }
     sizes
@@ -261,16 +261,16 @@ fn add(sizes: &mut Vec<Size>, offered: &Size) {
     }
 }
 
-fn search(source: &SourceFilament, brand: &Brand, colours: &[Colour]) -> Search {
+fn search(source: &SourceFilament, brand: &Brand, colors: &[Color]) -> Search {
     let mut text = format!("{} {} {}", brand.name, source.name, source.material);
     let mut families = BTreeSet::new();
     let mut traits = BTreeSet::new();
-    for colour in colours {
+    for color in colors {
         text.push(' ');
-        text.push_str(&colour.name);
-        let hexes = colour.hex.iter().chain(&colour.hexes);
+        text.push_str(&color.name);
+        let hexes = color.hex.iter().chain(&color.hexes);
         families.extend(hexes.filter_map(|hex| Family::of(hex)));
-        traits.extend(colour.traits.iter().map(|name| name.to_lowercase()));
+        traits.extend(color.traits.iter().map(|name| name.to_lowercase()));
     }
     Search {
         text: text.to_lowercase(),

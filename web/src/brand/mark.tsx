@@ -1,4 +1,4 @@
-/** The Prism3D mark: a nozzle laying down the spectrum. The nozzle takes the text colour. */
+/** The Prism3D mark: a nozzle laying down the spectrum. The nozzle takes the text color. */
 export function Mark({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 48 49" fill="none" aria-hidden="true" focusable="false">

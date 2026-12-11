@@ -88,7 +88,7 @@ struct Added {
     number: i64,
 }
 
-/// Adds one or more identical spools of a catalogue colour. Each gets the next number, so adding
+/// Adds one or more identical spools of a catalog color. Each gets the next number, so adding
 /// several numbers them in a row.
 async fn add(
     State(state): State<AppState>,
@@ -98,13 +98,9 @@ async fn add(
     let spools = form
         .check()
         .map_err(|refusal| Failure::Refused(refusal.message()))?;
-    if state
-        .catalogue
-        .colour(&spools.colour_id.to_string())
-        .is_none()
-    {
+    if state.catalog.color(&spools.color_id.to_string()).is_none() {
         return Err(Failure::Refused(
-            "That colour is not in the catalogue.".to_string(),
+            "That color is not in the catalog.".to_string(),
         ));
     }
     let mut transaction = state.pool.begin().await?;
@@ -145,7 +141,7 @@ async fn insert(
          $4, $4, $5, $6, $7, $8, $9, $10, $11) returning number",
     )
     .bind(id)
-    .bind(spools.colour_id)
+    .bind(spools.color_id)
     .bind(spools.place_id)
     .bind(spools.starting_weight_grams)
     .bind(spools.bought_as.as_str())

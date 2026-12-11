@@ -1,18 +1,18 @@
 import { Banner, Button } from "../../ui";
-import { type Card, type Filters, filtersFrom, searchOf } from "../data/catalogue";
+import { type Card, type Filters, filtersFrom, searchOf } from "../data/catalog";
 import { counted, thousands } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
-import { useOverview, useResults } from "../data/use-catalogue";
+import { useOverview, useResults } from "../data/use-catalog";
 import { useNarrow } from "../data/use-narrow";
 import { Attribution, Sections } from "../frame";
 import { FilamentCard } from "./card";
 import { Chip, FilterLists, FilterRows } from "./filters";
-import "./catalogue.css";
+import "./catalog.css";
 
-const CATALOGUE = "/filament/catalogue";
+const CATALOG = "/filament/catalog";
 
 /** Every filament in the Open Filament Database, searched and filtered by the page's address. */
-export function Catalogue({ search }: { search: string }) {
+export function Catalog({ search }: { search: string }) {
   const filters = filtersFrom(search);
   const key = searchOf(filters);
   const narrow = useNarrow();
@@ -20,13 +20,13 @@ export function Catalogue({ search }: { search: string }) {
   const overview = useOverview();
   const results = useResults(key);
   const change = (next: Partial<Filters>, replace = false) =>
-    navigate(CATALOGUE + searchOf({ ...filters, ...next }), replace);
+    navigate(CATALOG + searchOf({ ...filters, ...next }), replace);
   const count = overview.value;
   const detail = count
     ? `Every filament in the Open Filament Database: ${thousands(count.filament_count)} from ${thousands(count.brand_count)} brands.`
     : undefined;
   const placeholder =
-    narrow && count ? `Search ${thousands(count.filament_count)} filaments` : "Search filaments, brands and colours";
+    narrow && count ? `Search ${thousands(count.filament_count)} filaments` : "Search filaments, brands and colors";
   const found = results.found;
   return (
     <>
@@ -36,11 +36,11 @@ export function Catalogue({ search }: { search: string }) {
         </h1>
         {detail ? <p>{detail}</p> : null}
       </header>
-      <Sections current="Catalogue" />
+      <Sections current="Catalog" />
       <input
         className="filament-search"
         type="search"
-        aria-label="Search the catalogue"
+        aria-label="Search the catalog"
         placeholder={placeholder}
         value={filters.q}
         onChange={(event) => change({ q: event.target.value }, true)}

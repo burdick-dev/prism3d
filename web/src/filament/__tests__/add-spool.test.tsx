@@ -7,8 +7,8 @@ import { FilamentApp } from "../app";
 import { polyterra } from "./fixtures";
 import { spool12 } from "./spool-fixtures";
 
-const FILAMENT = "GET /api/filament/catalogue/filaments/polymaker-polyterra-pla";
-const ADD = "/filament/spools/new?filament=polymaker-polyterra-pla&colour=polyterra-black";
+const FILAMENT = "GET /api/filament/catalog/filaments/polymaker-polyterra-pla";
+const ADD = "/filament/spools/new?filament=polymaker-polyterra-pla&color=polyterra-black";
 
 function open(path: string, add: { status: number; body: unknown } = { status: 201, body: {} }) {
   window.history.replaceState(null, "", path);
@@ -30,9 +30,9 @@ function open(path: string, add: { status: number; body: unknown } = { status: 2
 }
 
 describe("adding a spool", () => {
-  test("a colour on a filament's page opens the form for it, filled from the catalogue", async () => {
+  test("a color on a filament's page opens the form for it, filled from the catalog", async () => {
     const user = userEvent.setup();
-    open("/filament/catalogue/polymaker-polyterra-pla");
+    open("/filament/catalog/polymaker-polyterra-pla");
 
     await user.click(await screen.findByRole("link", { name: "Add a spool of Charcoal Black" }));
     const heading = await screen.findByRole("heading", { level: 1, name: "Add a spool" });
@@ -42,7 +42,7 @@ describe("adding a spool", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "1 kg", pressed: true })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Spool", pressed: true })).toBeTruthy();
-    expect(screen.getByText("Empty spool 145 g, from the catalogue.")).toBeTruthy();
+    expect(screen.getByText("Empty spool 145 g, from the catalog.")).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "Starting weight" }) as HTMLInputElement).value).toBe("1000 g");
     expect((screen.getByLabelText("Bought") as HTMLInputElement).value).toBe(today());
     expect(
@@ -63,7 +63,7 @@ describe("adding a spool", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
     expect(window.location.pathname).toBe("/filament/spools/12");
     expect(api.sent("POST", "/api/filament/spools")[0]?.body).toEqual({
-      colour_id: "polyterra-black",
+      color_id: "polyterra-black",
       count: 1,
       starting_weight_grams: 1000,
       bought_as: "spool",
@@ -83,7 +83,7 @@ describe("adding a spool", () => {
     const api = open(ADD, { status: 201, body: { spools: added } });
 
     await user.click(await screen.findByRole("button", { name: "Refill" }));
-    expect(screen.queryByText("Empty spool 145 g, from the catalogue.")).toBeNull();
+    expect(screen.queryByText("Empty spool 145 g, from the catalog.")).toBeNull();
     const count = screen.getByRole("textbox", { name: "How many" });
     await user.clear(count);
     await user.type(count, "3");
@@ -115,7 +115,7 @@ describe("adding a spool", () => {
     expect(window.location.pathname).toBe("/filament/spools/new");
   });
 
-  test("Change goes back to the filament to choose another colour", async () => {
+  test("Change goes back to the filament to choose another color", async () => {
     const user = userEvent.setup();
     open(ADD);
 
@@ -124,9 +124,9 @@ describe("adding a spool", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" })).toBeTruthy();
   });
 
-  test("an unknown colour is not found", async () => {
-    open("/filament/spools/new?filament=polymaker-polyterra-pla&colour=nope");
+  test("an unknown color is not found", async () => {
+    open("/filament/spools/new?filament=polymaker-polyterra-pla&color=nope");
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Colour not found" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Color not found" })).toBeTruthy();
   });
 });

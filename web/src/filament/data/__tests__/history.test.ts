@@ -12,7 +12,7 @@ describe("a spool's history", () => {
         event("added", { grams: 1000, bought_as: "refill", price: 18.99, currency: "USD", seller: "Bambu Lab" }),
       ),
     ).toEqual({
-      title: "Added from the catalogue",
+      title: "Added from the catalog",
       detail: "28 Nov 2026 · 1,000 g refill · $18.99 from Bambu Lab",
     });
     expect(historyLine(event("weighed", { from: 682, to: 640 })).title).toBe("Weight 682 → 640 g");
@@ -40,6 +40,6 @@ describe("a spool's history", () => {
 
   test("the newest change comes first", () => {
     const lines = historyLines([event("added", { grams: 1000 }), event("restored", { grams: 200 })]);
-    expect(lines.map((line) => line.title)).toEqual(["Not used up after all", "Added from the catalogue"]);
+    expect(lines.map((line) => line.title)).toEqual(["Not used up after all", "Added from the catalog"]);
   });
 });

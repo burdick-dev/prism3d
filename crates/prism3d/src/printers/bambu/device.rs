@@ -61,7 +61,7 @@ pub(super) fn plate(file: &str) -> Option<u32> {
     after.strip_suffix(".gcode")?.parse().ok()
 }
 
-/// `RRGGBB` or `RRGGBBAA` as `#RRGGBB`; nothing for an empty or transparent colour.
+/// `RRGGBB` or `RRGGBBAA` as `#RRGGBB`; nothing for an empty or transparent color.
 pub(super) fn hex_color(rgba: &str) -> Option<String> {
     let rgba = rgba.trim().trim_start_matches('#');
     let valid = rgba.len() >= 6

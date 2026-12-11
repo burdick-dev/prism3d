@@ -1,5 +1,5 @@
-// Catalogue answers shaped like the filament service's, for the filament app's tests.
-import type { Card, FilamentPage, Overview, Page } from "../data/catalogue";
+// Catalog answers shaped like the filament service's, for the filament app's tests.
+import type { Card, FilamentPage, Overview, Page } from "../data/catalog";
 
 export const attribution =
   "Filament data from the Open Filament Database (https://openfilamentdatabase.org). Missing or wrong filament? Add it at https://openfilamentdatabase.org";
@@ -19,7 +19,7 @@ export const overview: Overview = {
     { id: "prusament", name: "Prusament", count: 70 },
     { id: "polymaker", name: "Polymaker", count: 60 },
   ],
-  colours: ["red", "orange", "yellow", "green", "blue", "purple", "black", "white", "grey"],
+  colors: ["red", "orange", "yellow", "green", "blue", "purple", "black", "white", "gray"],
 };
 
 export function card(id: string, name: string, extra: Partial<Card> = {}): Card {
@@ -29,7 +29,7 @@ export function card(id: string, name: string, extra: Partial<Card> = {}): Card 
     name,
     material: "PLA",
     diameters: [1.75],
-    colour_count: 28,
+    color_count: 28,
     swatches: ["#ff0000", "#00ff00", "#0000ff", "#ffffff", "#000000", "#888888", "#ffcc00", "#cc00ff"],
     nozzle: { min: 190, max: 230 },
     bed: { min: 25, max: 60 },
@@ -59,7 +59,7 @@ export const polyterra: FilamentPage = {
     drying: { temperature: 55, hours: 6 },
     data_sheet_url: "https://example.com/polyterra.pdf",
     discontinued: false,
-    colours: [
+    colors: [
       {
         id: "polyterra-black",
         name: "Charcoal Black",

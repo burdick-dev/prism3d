@@ -95,7 +95,7 @@ export function EditSpool({
   const ownSpool = onOwnSpool(spool);
   return (
     <SpoolDialog
-      title={`Edit #${spool.number} ${spool.colour?.name ?? "Unknown colour"}`}
+      title={`Edit #${spool.number} ${spool.color?.name ?? "Unknown color"}`}
       detail={subtitle}
       className="edit-spool"
       onClose={onClose}

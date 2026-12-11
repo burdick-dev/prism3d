@@ -12,7 +12,7 @@
   border: 1px solid var(--ink);
 }
 
-/* Opens over the button, centred on it; --shift keeps it inside the window, .below puts it under
+/* Opens over the button, centered on it; --shift keeps it inside the window, .below puts it under
    the button when there is more room there, and --room is the height that fits. See
    placement.ts. */
 .jog-panel {

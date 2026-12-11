@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { printer } from "../../__tests__/fixtures";
 import { RemoveDialog } from "../remove-dialog";
 
-// Escape and focus trapping are the browser's native dialog behaviour; Playwright checks them.
+// Escape and focus trapping are the browser's native dialog behavior; Playwright checks them.
 describe("the remove dialog", () => {
   test("names the printer, says what removal does, and starts on Cancel", () => {
     render(

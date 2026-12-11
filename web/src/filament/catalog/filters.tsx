@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import type { Facet, Family, Filters, Overview } from "../data/catalogue";
+import type { Facet, Family, Filters, Overview } from "../data/catalog";
 
 export type Change = (next: Partial<Filters>) => void;
 
-/** The six traits the catalogue filters by, by their Open Filament Database keys. */
+/** The six traits the catalog filters by, by their Open Filament Database keys. */
 export const traits: [string, string][] = [
   ["silk", "Silk"],
   ["matte", "Matte"],
@@ -13,7 +13,7 @@ export const traits: [string, string][] = [
   ["glow", "Glow"],
 ];
 
-/** The colour dots, in the design's order. Grey has no dot. */
+/** The color dots, in the design's order. Gray has no dot. */
 export const families: [Family, string][] = [
   ["red", "Red"],
   ["orange", "Orange"],
@@ -36,7 +36,7 @@ export function Chip({ on, onClick, children }: { on: boolean; onClick: () => vo
   );
 }
 
-/** The filter rows on a desk: the most common materials and brands, colour dots and traits. */
+/** The filter rows on a desk: the most common materials and brands, color dots and traits. */
 export function FilterRows({ overview, filters, change }: { overview: Overview; filters: Filters; change: Change }) {
   return (
     <div className="filter-rows">
@@ -58,15 +58,15 @@ export function FilterRows({ overview, filters, change }: { overview: Overview; 
         value={filters.brand}
         pick={(brand) => change({ brand })}
       />
-      <Row label="Colour">
+      <Row label="Color">
         {families.map(([family, name]) => (
           <button
             key={family}
             type="button"
             className={`dot ${family}`}
             aria-label={name}
-            aria-pressed={filters.colour === family}
-            onClick={() => change({ colour: filters.colour === family ? null : family })}
+            aria-pressed={filters.color === family}
+            onClick={() => change({ color: filters.color === family ? null : family })}
           />
         ))}
       </Row>
@@ -140,7 +140,7 @@ function FacetRow({ label, any, more, facets, shown, value, pick }: FacetRowProp
   );
 }
 
-/** The filters on a phone: one list each for material, brand, colour and trait. */
+/** The filters on a phone: one list each for material, brand, color and trait. */
 export function FilterLists({ overview, filters, change }: { overview: Overview; filters: Filters; change: Change }) {
   const pairs = (facets: Facet[]): [string, string][] => facets.map((facet) => [facet.id, facet.name]);
   return (
@@ -151,8 +151,8 @@ export function FilterLists({ overview, filters, change }: { overview: Overview;
       <List label="Brand" any="Brand: any" options={pairs(overview.brands)} value={filters.brand}>
         {(brand) => change({ brand })}
       </List>
-      <List label="Colour" any="Colour" options={families} value={filters.colour}>
-        {(colour) => change({ colour: families.find(([family]) => family === colour)?.[0] ?? null })}
+      <List label="Color" any="Color" options={families} value={filters.color}>
+        {(color) => change({ color: families.find(([family]) => family === color)?.[0] ?? null })}
       </List>
       <List label="Trait" any="Trait" options={traits} value={filters.trait}>
         {(trait) => change({ trait })}

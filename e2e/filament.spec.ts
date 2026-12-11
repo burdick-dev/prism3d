@@ -15,21 +15,21 @@ test("the filament service answers a signed-in person and refuses anyone else", 
   const stranger = await playwright.request.newContext({ baseURL });
   const refused = await stranger.get("/api/filament/health");
   expect(refused.status()).toBe(401);
-  const catalogue = await stranger.get("/api/filament/catalogue");
-  expect(catalogue.status()).toBe(401);
+  const catalog = await stranger.get("/api/filament/catalog");
+  expect(catalog.status()).toBe(401);
   await stranger.dispose();
 });
 
 // The image carries the whole Open Filament Database snapshot, and every answer credits it.
-test("the catalogue lists the Open Filament Database and opens a filament", async ({ page }) => {
+test("the catalog lists the Open Filament Database and opens a filament", async ({ page }) => {
   await signIn(page);
-  const overview = await (await page.request.get("/api/filament/catalogue")).json();
+  const overview = await (await page.request.get("/api/filament/catalog")).json();
   expect(overview.filament_count).toBeGreaterThan(1000);
   expect(overview.brand_count).toBeGreaterThan(100);
   expect(overview.attribution).toContain("Open Filament Database");
   expect(overview.materials[0].name).toBe("PLA");
 
-  const search = await page.request.get("/api/filament/catalogue/filaments", {
+  const search = await page.request.get("/api/filament/catalog/filaments", {
     params: { q: "bambu basic", material: "PLA", limit: "5" },
   });
   expect(search.status()).toBe(200);
@@ -40,29 +40,29 @@ test("the catalogue lists the Open Filament Database and opens a filament", asyn
   expect(card.brand).toBe("Bambu Lab");
   expect(card.material).toBe("PLA");
 
-  const detail = await (await page.request.get(`/api/filament/catalogue/filaments/${card.id}`)).json();
+  const detail = await (await page.request.get(`/api/filament/catalog/filaments/${card.id}`)).json();
   expect(detail.attribution).toBe(overview.attribution);
   expect(detail.filament.id).toBe(card.id);
-  expect(detail.filament.colours.length).toBe(card.colour_count);
+  expect(detail.filament.colors.length).toBe(card.color_count);
 
-  const unknown = await page.request.get("/api/filament/catalogue/filaments/no-such-filament");
+  const unknown = await page.request.get("/api/filament/catalog/filaments/no-such-filament");
   expect(unknown.status()).toBe(404);
 });
 
-// The filament app at /filament (ADR 0008): the shell links to my spools, and a catalogue card
+// The filament app at /filament (ADR 0008): the shell links to my spools, and a catalog card
 // opens its filament.
-test("the filament app searches the catalogue and opens a filament", async ({ page }) => {
+test("the filament app searches the catalog and opens a filament", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: "Filament", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools$/);
-  await page.getByRole("link", { name: "Catalogue", exact: true }).click();
-  await expect(page).toHaveURL(/\/filament\/catalogue$/);
+  await page.getByRole("link", { name: "Catalog", exact: true }).click();
+  await expect(page).toHaveURL(/\/filament\/catalog$/);
   await expect(page.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
   await expect(
     page.getByText(/^Every filament in the Open Filament Database: [\d,]+ from [\d,]+ brands\.$/),
   ).toBeVisible();
 
-  await page.getByRole("searchbox", { name: "Search the catalogue" }).fill("bambu basic");
+  await page.getByRole("searchbox", { name: "Search the catalog" }).fill("bambu basic");
   await page.getByRole("group", { name: "Material" }).getByRole("button", { name: "PLA", exact: true }).click();
   await expect(page).toHaveURL(/\?q=bambu\+basic&material=PLA$/);
   const first = page.getByRole("listitem").first().getByRole("heading", { level: 2 });
@@ -70,7 +70,7 @@ test("the filament app searches the catalogue and opens a filament", async ({ pa
   await first.getByRole("link").click();
 
   await expect(page.getByRole("heading", { level: 1, name: name ?? "" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Colours" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Colors" })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\?q=bambu\+basic&material=PLA$/);
 });
@@ -81,24 +81,24 @@ test("opening the filament app signed out goes through sign-in and back", async 
   await signIn(page);
   const stranger = await browser.newContext();
   const visit = await stranger.newPage();
-  const search = "/filament/catalogue?q=bambu+basic&material=PLA";
+  const search = "/filament/catalog?q=bambu+basic&material=PLA";
   const answer = await visit.request.get(search, { maxRedirects: 0 });
   expect(answer.status()).toBe(302);
   expect(answer.headers().location).toBe(`/login/return${search}`);
   await visit.goto(search);
-  await expect(visit).toHaveURL(/\/filament\/catalogue\?q=bambu\+basic&material=PLA$/);
+  await expect(visit).toHaveURL(/\/filament\/catalog\?q=bambu\+basic&material=PLA$/);
   await expect(visit.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
   await stranger.close();
 });
 
-// A spool added from a filament's colour shows on its own page and in my spools (#123 step 5.2).
-test("a person adds a spool from the catalogue and finds it in my spools", async ({ page }) => {
+// A spool added from a filament's color shows on its own page and in my spools (#123 step 5.2).
+test("a person adds a spool from the catalog and finds it in my spools", async ({ page }) => {
   await signIn(page);
-  await page.goto("/filament/catalogue?q=bambu+basic&material=PLA");
+  await page.goto("/filament/catalog?q=bambu+basic&material=PLA");
   await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
-  const colours = page.getByRole("region", { name: "Colours" });
-  const add = colours.getByRole("link", { name: /^Add a spool of / }).first();
-  const colour = ((await add.getAttribute("aria-label")) ?? "").replace("Add a spool of ", "");
+  const colors = page.getByRole("region", { name: "Colors" });
+  const add = colors.getByRole("link", { name: /^Add a spool of / }).first();
+  const color = ((await add.getAttribute("aria-label")) ?? "").replace("Add a spool of ", "");
   await add.click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Add a spool" })).toBeVisible();
@@ -108,22 +108,22 @@ test("a person adds a spool from the catalogue and finds it in my spools", async
   await page.getByRole("button", { name: "Save" }).click();
 
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
-  await expect(page.getByRole("heading", { level: 1, name: colour })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: color })).toBeVisible();
   await expect(page.getByRole("region", { name: "Details" }).getByText(lot)).toBeVisible();
   const number = page.url().split("/").at(-1);
 
   await page.getByRole("link", { name: "← My spools" }).click();
   await page.getByRole("searchbox", { name: "Find a spool" }).fill(`#${number}`);
   await expect(page.getByRole("listitem")).toHaveCount(1);
-  await expect(page.getByRole("link", { name: colour, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: color, exact: true })).toBeVisible();
 });
 
 test("a person weighs a spool, uses it up, finds it under used up, and puts it back", async ({ page }) => {
   await signIn(page);
-  await page.goto("/filament/catalogue?q=bambu+basic&material=PLA");
+  await page.goto("/filament/catalog?q=bambu+basic&material=PLA");
   await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
   await page
-    .getByRole("region", { name: "Colours" })
+    .getByRole("region", { name: "Colors" })
     .getByRole("link", { name: /^Add a spool of / })
     .first()
     .click();
@@ -132,7 +132,7 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   const number = page.url().split("/").at(-1);
 
   const weigh = page.getByRole("form", { name: "Update weight" });
-  // The catalogue gives this colour no empty-spool weight, so only what is left can be set.
+  // The catalog gives this color no empty-spool weight, so only what is left can be set.
   await weigh.getByLabel(/what is left/i).fill("640");
   await weigh.getByRole("button", { name: "Save" }).click();
   const history = page.getByRole("region", { name: "History" });
@@ -175,10 +175,10 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
     await expect(page.getByRole("region", { name })).toBeVisible();
   }
 
-  await page.goto("/filament/catalogue?q=bambu+basic&material=PLA");
+  await page.goto("/filament/catalog?q=bambu+basic&material=PLA");
   await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
   await page
-    .getByRole("region", { name: "Colours" })
+    .getByRole("region", { name: "Colors" })
     .getByRole("link", { name: /^Add a spool of / })
     .first()
     .click();

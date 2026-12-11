@@ -9,14 +9,14 @@
 //! Each message also has a place: the part of the card it is about, where it shows (ADR 0012
 //! Amendment 2).
 
-mod catalogue;
+mod catalog;
 
 use serde::Deserialize;
 use serde::Serialize;
 
 use super::status::PrinterStatus;
 
-pub use catalogue::message;
+pub use catalog::message;
 
 /// What the print needs, from least to most.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]

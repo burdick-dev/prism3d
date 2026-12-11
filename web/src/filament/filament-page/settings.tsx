@@ -1,4 +1,4 @@
-import type { Drying, Filament, SizeSummary, StoreLink } from "../data/catalogue";
+import type { Drying, Filament, SizeSummary, StoreLink } from "../data/catalog";
 import { span, weight } from "../data/format";
 
 /** Nozzle, bed and drying temperatures, and density, as the maker gives them. */
@@ -67,11 +67,11 @@ export function Sizes({ filament }: { filament: Filament }) {
   );
 }
 
-/** A link for each store selling the size, from the first colour that names it there. */
+/** A link for each store selling the size, from the first color that names it there. */
 export function storesFor(filament: Filament, size: SizeSummary): StoreLink[] {
   const links = new Map<string, StoreLink>();
-  for (const colour of filament.colours) {
-    for (const offered of colour.sizes) {
+  for (const color of filament.colors) {
+    for (const offered of color.sizes) {
       const same =
         offered.weight === size.weight && offered.diameter === size.diameter && offered.refill === size.refill;
       if (!same) continue;

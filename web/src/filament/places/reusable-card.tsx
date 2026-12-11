@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Banner } from "../../ui";
 import { grams } from "../data/format";
 import { getReusableSpools, type ReusableSpool } from "../data/spool-changes";
-import { useLoad } from "../data/use-catalogue";
+import { useLoad } from "../data/use-catalog";
 import { AddType } from "../spool-page/put-on";
 
 /** The reusable spool types a refill can go on (Figma 146:2253, phone 149:2811). */

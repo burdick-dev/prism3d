@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
-import { Chip } from "../catalogue/filters";
+import { Chip } from "../catalog/filters";
 import { addPlace, deletePlace, editPlace, type PlaceCard, type StoredKind } from "../data/places";
 import { SpoolDialog } from "../spool-page/dialog";
 

@@ -11,7 +11,7 @@ const modes = [
 
 /**
  * The air duct as one switch in the chamber's panel (Figma, Air duct toggle): the knob carries
- * the mode's icon and the track its thermal colour, so the mode reads without the label. A tap
+ * the mode's icon and the track its thermal color, so the mode reads without the label. A tap
  * flips it while the printer is idle; while the printer confirms, the knob shows a spinner ring.
  * While it prints, a tap says why it cannot. A refusal shows under it.
  */

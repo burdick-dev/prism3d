@@ -44,7 +44,7 @@ impl PrinterStatus {
 
 impl Readings {
     /// On a printer whose feed channels each serve one toolhead, such as the U1, puts each loaded
-    /// channel's material and colour on its toolhead's nozzle.
+    /// channel's material and color on its toolhead's nozzle.
     pub fn feed_toolheads_from_slots(&mut self) {
         let Some(slots) = self.slots.as_ref() else {
             return;
@@ -146,7 +146,7 @@ pub struct Details {
 pub struct Motion {
     /// The axes the printer has homed, of `x`, `y`, and `z`.
     pub homed: String,
-    /// The toolhead's X, Y, and Z in millimetres, when the printer reports it.
+    /// The toolhead's X, Y, and Z in millimeters, when the printer reports it.
     pub position: Option<[f64; 3]>,
     /// The lowest and highest X, Y, and Z the toolhead may reach, when the printer reports them.
     pub minimum: Option<[f64; 3]>,
@@ -155,7 +155,7 @@ pub struct Motion {
     pub can_extrude: bool,
     /// The nozzle temperature extruding needs, when known.
     pub extrude_from: Option<f64>,
-    /// The step sizes, in millimetres, the printer takes for one move.
+    /// The step sizes, in millimeters, the printer takes for one move.
     pub steps: Vec<f64>,
 }
 
@@ -181,7 +181,7 @@ pub struct Fan {
 pub struct Nozzle {
     pub label: String,
     pub diameter: Option<f64>,
-    /// The colour of the filament loaded in it, as `#RRGGBB`.
+    /// The color of the filament loaded in it, as `#RRGGBB`.
     pub color: Option<String>,
     pub active: bool,
     /// `in_use`, `mounted`, or `docked`, when the printer says.
@@ -214,7 +214,7 @@ pub struct Toolhead {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NozzleInfo {
-    /// Millimetres.
+    /// Millimeters.
     pub diameter: Option<f64>,
     /// Such as "Hardened steel".
     pub material: Option<String>,
@@ -224,11 +224,11 @@ pub struct NozzleInfo {
     pub wear: Option<f64>,
     pub max_temp: Option<f64>,
     pub serial: Option<String>,
-    /// The loaded filament's material, such as "PLA", or its name from the catalogue.
+    /// The loaded filament's material, such as "PLA", or its name from the catalog.
     pub filament: Option<String>,
     /// The printer maker's id for the loaded filament, such as Bambu's `GFA00`.
     pub filament_id: Option<String>,
-    /// The loaded filament's colour, as `#RRGGBB`.
+    /// The loaded filament's color, as `#RRGGBB`.
     pub filament_color: Option<String>,
 }
 
@@ -269,8 +269,8 @@ pub struct Filament {
     pub brand: Option<String>,
     pub bed_min: Option<f64>,
     pub bed_max: Option<f64>,
-    /// Grams per cubic centimetre.
+    /// Grams per cubic centimeter.
     pub density: Option<f64>,
-    /// Whether the filament catalogue filled in any of this. The printer's own values win.
-    pub catalogued: bool,
+    /// Whether the filament catalog filled in any of this. The printer's own values win.
+    pub cataloged: bool,
 }

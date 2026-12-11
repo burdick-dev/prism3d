@@ -6,7 +6,7 @@ import { actionLabel, chamberRows, nozzleRows, panelReading, panelTitle } from "
 const reading = (value: number, target: number | null | undefined) => ({ label: "Bed", value, target });
 
 describe("a panel's reading", () => {
-  test("says whether the heater is at its target, heating or cooling, with the target in the heat or cool colour", () => {
+  test("says whether the heater is at its target, heating or cooling, with the target in the heat or cool color", () => {
     expect(panelReading(reading(219, 220), true)).toEqual({ target: 220, caption: "At target" });
     expect(panelReading(reading(62, 65), true)).toEqual({ target: 65, tone: "heat", caption: "Heating" });
     expect(panelReading(reading(80, 60), true)).toEqual({ target: 60, tone: "cool", caption: "Cooling" });
@@ -81,9 +81,9 @@ describe("a nozzle's rows", () => {
     ]);
   });
 
-  test("name a filament the nozzle gives only a colour for by that colour", () => {
-    const colourOnly = { ...nozzle, filament: null, filament_id: null, filament_color: "#1F4FBF" };
-    expect(nozzleRows(printer(), "Left", colourOnly).at(-1)).toEqual({
+  test("name a filament the nozzle gives only a color for by that color", () => {
+    const colorOnly = { ...nozzle, filament: null, filament_id: null, filament_color: "#1F4FBF" };
+    expect(nozzleRows(printer(), "Left", colorOnly).at(-1)).toEqual({
       name: "Loaded",
       value: "#1F4FBF",
       color: "#1F4FBF",

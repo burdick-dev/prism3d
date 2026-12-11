@@ -32,8 +32,8 @@ impl BoughtAs {
 /// The Add a spool form as it is sent.
 #[derive(Debug, Clone, Deserialize)]
 pub struct NewSpools {
-    /// A colour from the catalogue.
-    pub colour_id: Uuid,
+    /// A color from the catalog.
+    pub color_id: Uuid,
     /// How many identical spools to add. Signed, so a count below 1 reaches `check` and is
     /// refused in words rather than by the JSON parser.
     #[serde(default = "one")]
@@ -41,7 +41,7 @@ pub struct NewSpools {
     /// Grams of filament when new.
     pub starting_weight_grams: Decimal,
     pub bought_as: BoughtAs,
-    /// The empty weight of its own spool, from the catalogue unless the person changed it.
+    /// The empty weight of its own spool, from the catalog unless the person changed it.
     pub empty_spool_weight_grams: Option<Decimal>,
     pub place_id: Option<Uuid>,
     /// The price of one spool.
@@ -62,7 +62,7 @@ fn one() -> i64 {
 /// A form that met the rules, with blank text left out.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Checked {
-    pub colour_id: Uuid,
+    pub color_id: Uuid,
     pub count: u32,
     pub starting_weight_grams: Decimal,
     pub bought_as: BoughtAs,
@@ -144,7 +144,7 @@ impl NewSpools {
             return Err(Refusal::TagForManySpools);
         }
         Ok(Checked {
-            colour_id: self.colour_id,
+            color_id: self.color_id,
             count,
             starting_weight_grams,
             bought_as: self.bought_as,

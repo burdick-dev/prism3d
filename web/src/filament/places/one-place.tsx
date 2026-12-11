@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
-import { Chip } from "../catalogue/filters";
+import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
 import { type OnePlace as Answer, filamentRows, getPlace, kilograms } from "../data/places";
 import { filtered, type Group, materialsOf, spoolFiltersFrom } from "../data/spools";
-import { useLoad } from "../data/use-catalogue";
+import { useLoad } from "../data/use-catalog";
 import { unreadSpools } from "../data/use-spools";
 import { Link } from "../link";
 import { SpoolGroup } from "../my-spools/group";
@@ -147,7 +147,7 @@ function Count({ label, value, tone }: { label: string; value: string; tone?: st
   );
 }
 
-/** By filament: one row per filament with its colours; a row opens its spools. */
+/** By filament: one row per filament with its colors; a row opens its spools. */
 function ByFilament({ groups, total, open }: { groups: Group[]; total: number; open: (filament: string) => void }) {
   const [everything, setEverything] = useState(false);
   const rows = filamentRows(groups);
@@ -158,7 +158,7 @@ function ByFilament({ groups, total, open }: { groups: Group[]; total: number; o
       <header className="place-head">
         <div>
           <h2 id="by-filament">By filament</h2>
-          <p>One row per filament with its colours. Open a row to see its spools.</p>
+          <p>One row per filament with its colors. Open a row to see its spools.</p>
         </div>
         <p>{counted(rows.length, "filament", "filaments")}</p>
       </header>
@@ -167,10 +167,10 @@ function ByFilament({ groups, total, open }: { groups: Group[]; total: number; o
           <li key={row.key}>
             <button type="button" onClick={() => open(row.key)}>
               <span className="place-swatches" aria-hidden="true">
-                {row.colours.slice(0, 5).map((colour) => (
-                  <Swatch key={colour.id} hex={colour.hex} hexes={colour.hexes} size={20} />
+                {row.colors.slice(0, 5).map((color) => (
+                  <Swatch key={color.id} hex={color.hex} hexes={color.hexes} size={20} />
                 ))}
-                {row.colours.length > 5 ? <small>+{row.colours.length - 5}</small> : null}
+                {row.colors.length > 5 ? <small>+{row.colors.length - 5}</small> : null}
               </span>
               <span className="by-filament-name">
                 <strong>{row.name}</strong>

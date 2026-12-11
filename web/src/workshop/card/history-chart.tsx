@@ -113,7 +113,7 @@ export function HistoryChart({ history, unit, name }: { history: History; unit: 
 }
 
 /**
- * A band over each stretch with no readings, at least 4px wide. The widest is labelled "No
+ * A band over each stretch with no readings, at least 4px wide. The widest is labeled "No
  * readings", on whichever side has room.
  */
 function NoReadings({ bands, middle }: { bands: number[][]; middle: number }) {

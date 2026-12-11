@@ -73,7 +73,7 @@ function FilamentDetails({
           </div>
         ) : null}
       </dl>
-      {filament?.catalogued ? (
+      {filament?.cataloged ? (
         <p className="source">
           Details from the{" "}
           <a href={database} target="_blank" rel="noreferrer">

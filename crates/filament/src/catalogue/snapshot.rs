@@ -79,12 +79,30 @@ pub struct SourceSize {
     pub filament_weight: Option<f64>,
     /// Millimetres.
     pub diameter: Option<f64>,
+    /// The older way to mark a refill. Newer rows say so in `container_material` instead.
     #[serde(default)]
     pub spool_refill: bool,
+    /// `cardboard`, `plastic`, or `refill` for filament sold without a spool.
+    pub container_material: Option<String>,
     /// Grams.
     pub empty_spool_weight: Option<f64>,
+    /// The barcode.
+    pub gtin: Option<String>,
+    /// The barcode's older name, read only when `gtin` is missing.
+    pub ean: Option<String>,
     #[serde(default)]
     pub discontinued: bool,
+}
+
+impl SourceSize {
+    /// Sold without a spool, by either way the dataset marks it.
+    pub fn is_refill(&self) -> bool {
+        self.spool_refill || self.container_material.as_deref() == Some("refill")
+    }
+
+    pub fn barcode(&self) -> Option<&str> {
+        self.gtin.as_deref().or(self.ean.as_deref())
+    }
 }
 
 #[derive(Debug, Deserialize)]

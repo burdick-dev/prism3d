@@ -11,10 +11,14 @@ export const SCALE_FIELD = "spool-scale-reading";
 /** The holder as the Weight card reads it: "Its own spool · 145 g empty". */
 export function holderText(spool: Spool): string {
   const holder = spool.holder;
-  if (!holder) return "None yet: bought as a refill";
+  if (!holder && spool.bought_as === "refill") return "None yet: bought as a refill";
+  if (!holder) return "Its own spool · empty weight not known";
   const name = holder.kind === "own" ? "Its own spool" : holder.name;
   return `${name} · ${grams(holder.empty_grams)} empty`;
 }
+
+/** Whether a scale reading can be turned into what is left: a holder's weight, or a refill on its own. */
+export const emptyKnown = (spool: Spool) => spool.holder !== null || spool.bought_as === "refill";
 
 /** What the filament sits on, with Move to another spool (Figma 146:2243). Not on a phone. */
 export function HolderRow({ spool, onMove }: { spool: Spool; onMove?: () => void }) {
@@ -23,7 +27,7 @@ export function HolderRow({ spool, onMove }: { spool: Spool; onMove?: () => void
       <div>
         <h3>Holder</h3>
         <p className="spool-holder-value">{holderText(spool)}</p>
-        {spool.holder ? null : (
+        {spool.holder || spool.bought_as !== "refill" ? null : (
           <p className="spool-note">
             Weigh the filament on its own until it goes on a spool. Put it on a reusable spool before loading it into a
             printer.
@@ -71,7 +75,7 @@ export function WeighRow({
   const [busy, setBusy] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const checked = weighingOf(scale, narrow ? "" : left);
+    const checked = weighingOf(scaleKnown ? scale : "", narrow && scaleKnown ? "" : left);
     if (!checked.ok) return setError(checked.error);
     setBusy(true);
     const saved = await weighSpool(spool.number, checked.weighing);
@@ -84,23 +88,28 @@ export function WeighRow({
   };
   const scaleLabel = spool.holder ? "Scale reading, with the spool" : "Scale reading, filament only";
   const holderGrams = spool.holder?.empty_grams ?? 0;
+  // Without its empty weight, a spool on its own spool can only be given what is left.
+  const scaleKnown = emptyKnown(spool);
   return (
     <form className="spool-weigh" aria-label="Update weight" onSubmit={submit} noValidate>
       <div className="spool-weigh-fields">
-        <label>
-          <span>{scaleLabel}</span>
-          <input
-            id={SCALE_FIELD}
-            inputMode="decimal"
-            placeholder={grams(spool.remaining_grams + holderGrams)}
-            value={scale}
-            onChange={(event) => setScale(event.target.value)}
-          />
-        </label>
-        {narrow ? null : (
+        {scaleKnown ? (
           <label>
-            <span>Or set what is left</span>
+            <span>{scaleLabel}</span>
             <input
+              id={SCALE_FIELD}
+              inputMode="decimal"
+              placeholder={grams(spool.remaining_grams + holderGrams)}
+              value={scale}
+              onChange={(event) => setScale(event.target.value)}
+            />
+          </label>
+        ) : null}
+        {narrow && scaleKnown ? null : (
+          <label>
+            <span>{scaleKnown ? "Or set what is left" : "What is left"}</span>
+            <input
+              id={scaleKnown ? undefined : SCALE_FIELD}
               inputMode="decimal"
               placeholder={grams(spool.remaining_grams)}
               value={left}
@@ -112,6 +121,9 @@ export function WeighRow({
           {busy ? "Saving…" : "Save"}
         </button>
       </div>
+      {scaleKnown ? null : (
+        <p className="spool-note">Add its empty spool weight in Edit to weigh it with a scale reading.</p>
+      )}
       {error ? <Banner>{error}</Banner> : null}
     </form>
   );

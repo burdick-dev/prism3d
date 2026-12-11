@@ -1,80 +1,14 @@
 //! Changing a spool through the API (#123 step 5.3): weighing it, editing it, finishing with it,
 //! putting it back, deleting a mistake, and what it sits on. Each change is in its history.
 
-use std::path::PathBuf;
+mod support;
 
-use filament_service::Settings;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
+use support::BASIC_RED;
+use support::kinds;
+use support::service;
 use uuid::Uuid;
-
-const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
-
-struct Service {
-    _postgres: test_support::Postgres,
-    pool: PgPool,
-    address: String,
-    client: reqwest::Client,
-}
-
-async fn service() -> Service {
-    let postgres = test_support::migrated_by_prism3d().await;
-    let settings = Settings {
-        database_url: postgres.url.clone(),
-        bind: "127.0.0.1:0".parse().expect("address"),
-        catalogue: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../filament/tests/fixtures/ofd.json"),
-        web_root: "/nonexistent/web".into(),
-    };
-    let (listener, router) = filament_service::start(&settings).await.expect("start");
-    let address = listener.local_addr().expect("address").to_string();
-    tokio::spawn(filament_service::serve(listener, router));
-    Service {
-        pool: postgres.pool.clone(),
-        _postgres: postgres,
-        address,
-        client: reqwest::Client::new(),
-    }
-}
-
-impl Service {
-    async fn send(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (u16, Value) {
-        let mut request = self
-            .client
-            .request(method, format!("http://{}{path}", self.address));
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let response = request.send().await.expect("request");
-        let status = response.status().as_u16();
-        (status, response.json().await.unwrap_or(Value::Null))
-    }
-
-    async fn get(&self, path: &str) -> Value {
-        self.send(reqwest::Method::GET, path, None).await.1
-    }
-
-    async fn post(&self, path: &str, body: Value) -> (u16, Value) {
-        self.send(reqwest::Method::POST, path, Some(body)).await
-    }
-
-    /// Adds one spool and answers its number.
-    async fn add(&self, form: Value) -> i64 {
-        let (status, body) = self.post("/api/filament/spools", form).await;
-        assert_eq!(status, 201, "{body}");
-        body["spools"][0]["number"].as_i64().expect("number")
-    }
-}
-
-fn kinds(spool: &Value) -> Vec<String> {
-    spool["history"]
-        .as_array()
-        .expect("history")
-        .iter()
-        .map(|event| event["kind"].as_str().expect("kind").to_string())
-        .collect()
-}
 
 fn on_its_own_spool() -> Value {
     json!({
@@ -385,4 +319,26 @@ async fn deleting_removes_a_mistake_but_not_a_spool_that_was_used() {
         .send(reqwest::Method::DELETE, &delete(mistake), None)
         .await;
     assert_eq!(status, 404);
+}
+
+#[tokio::test]
+async fn a_spool_whose_empty_weight_is_not_known_is_weighed_once_it_is_given() {
+    let service = service().await;
+    let number = service
+        .add(json!({ "colour_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    let weigh = format!("/api/filament/spools/{number}/weight");
+
+    let (status, _) = service.post(&weigh, json!({ "scale_grams": 900 })).await;
+    assert_eq!(status, 422, "a scale reading needs the empty weight");
+    let (status, spool) = service
+        .send(
+            reqwest::Method::PATCH,
+            &format!("/api/filament/spools/{number}"),
+            Some(json!({ "starting_weight_grams": 1000, "empty_spool_weight_grams": 200 })),
+        )
+        .await;
+    assert_eq!(status, 200, "{spool}");
+    let (_, spool) = service.post(&weigh, json!({ "scale_grams": 900 })).await;
+    assert_eq!(spool["remaining_grams"], 700.0);
 }

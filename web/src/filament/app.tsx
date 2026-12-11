@@ -2,6 +2,7 @@ import { type ReactNode, useEffect } from "react";
 import { Shell } from "../shell";
 import { ADD_SPOOL, AddSpool } from "./add-spool/add-spool";
 import { Catalog } from "./catalog/catalog";
+import { ColorPage } from "./color-page/color-page";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
 import { FilamentPage } from "./filament-page/filament-page";
 import { Link } from "./link";
@@ -11,6 +12,7 @@ import { PLACES, Places } from "./places/places";
 import { SpoolPage } from "./spool-page/spool-page";
 
 export const CATALOG = "/filament/catalog";
+const COLORS = `${CATALOG}/colors`;
 
 /** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */
 export function FilamentApp() {
@@ -42,7 +44,9 @@ function pageAt(path: string, search: string): { key: string; view: ReactNode } 
   if (place) return { key: path, view: <OnePlace key={place} id={place} search={search} /> };
   const number = spoolNumber(path);
   if (number !== null) return { key: path, view: <SpoolPage key={number} number={number} /> };
-  const id = filamentId(path);
+  const color = idAfter(path, COLORS);
+  if (color) return { key: path, view: <ColorPage key={color} id={color} /> };
+  const id = idAfter(path, CATALOG);
   if (id) return { key: path, view: <FilamentPage key={id} id={id} /> };
   return { key: path, view: <Lost /> };
 }
@@ -59,13 +63,16 @@ function placeId(path: string): string | null {
   return match ? match[1] : null;
 }
 
-/** The filament id in a filament page's address, or null when the address is not one. */
-function filamentId(path: string): string | null {
-  if (!path.startsWith(`${CATALOG}/`)) return null;
+/**
+ * The id in a filament's or a color's address, such as /filament/catalog/{id}, or null when the
+ * address is not one. An id is escaped, so it never holds a "/" of its own.
+ */
+function idAfter(path: string, prefix: string): string | null {
+  if (!path.startsWith(`${prefix}/`)) return null;
   try {
-    return decodeURIComponent(path.slice(CATALOG.length + 1)) || null;
+    return decodeURIComponent(path.slice(prefix.length + 1)) || null;
   } catch {
-    // A broken escape such as "%E0%A4" names no filament.
+    // A broken escape such as "%E0%A4" names nothing.
     return null;
   }
 }

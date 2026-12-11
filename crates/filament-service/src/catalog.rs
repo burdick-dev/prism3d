@@ -28,10 +28,10 @@ use crate::Failure;
 pub const OFDB: &str = "ofdb.json";
 /// The OpenPrintTag database, gathered into one file by the image build.
 pub const OPENPRINTTAG: &str = "openprinttag.json";
-/// SpoolmanDB's `filaments.json`.
-pub const SPOOLMANDB: &str = "spoolmandb.json";
 /// FilamentColors.xyz swatches, gathered from its API by the image build.
 pub const FILAMENTCOLORS: &str = "filamentcolors.json";
+/// Makers' data sheets, as burdick-dev/filament-datasheets publishes them.
+pub const DATASHEETS: &str = "datasheets.json";
 
 /// Reads and merges the catalogs in `folder`. Without the Open Filament Database snapshot the
 /// catalog is empty and the service still starts; without another catalog it is left out. A
@@ -42,15 +42,22 @@ pub fn load(folder: &Path) -> Result<Catalog, String> {
         return Ok(Catalog::default());
     };
     let openprinttag = read(folder, OPENPRINTTAG)?;
-    let spoolmandb = read(folder, SPOOLMANDB)?;
     let filamentcolors = read(folder, FILAMENTCOLORS)?;
-    Catalog::from_inputs(&Inputs {
+    let datasheets = read(folder, DATASHEETS)?;
+    let catalog = Catalog::from_inputs(&Inputs {
         ofdb: &ofdb,
         openprinttag: openprinttag.as_deref(),
-        spoolmandb: spoolmandb.as_deref(),
         filamentcolors: filamentcolors.as_deref(),
+        datasheets: datasheets.as_deref(),
     })
-    .map_err(|error| format!("catalog unreadable: {error}"))
+    .map_err(|error| format!("catalog unreadable: {error}"))?;
+    for filament in catalog.strays() {
+        tracing::warn!(
+            filament,
+            "a data sheet names a filament the catalog lacks; it is left out"
+        );
+    }
+    Ok(catalog)
 }
 
 /// A file's bytes, or `None` when it is missing.

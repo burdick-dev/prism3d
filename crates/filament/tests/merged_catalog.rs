@@ -1,5 +1,5 @@
-//! The catalog merged from the Open Filament Database, OpenPrintTag, SpoolmanDB and
-//! FilamentColors.xyz (ADR 0016), from small copies of each.
+//! The catalog merged from the Open Filament Database, OpenPrintTag and FilamentColors.xyz
+//! (ADR 0016), from small copies of each. Makers' data sheets are in `maker_datasheets.rs`.
 
 use filament::catalog::Catalog;
 use filament::catalog::Inputs;
@@ -8,7 +8,6 @@ use filament::catalog::Query;
 use filament::catalog::Source;
 
 const RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
-const JADE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 const PRUSA_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
 /// OpenPrintTag's own id for a Bambu Lab color the Open Filament Database lacks.
 const CYAN: &str = "7a1d0c2e-0002-4000-8000-000000000002";
@@ -17,8 +16,8 @@ fn inputs() -> Inputs<'static> {
     Inputs {
         ofdb: include_bytes!("fixtures/catalog/ofdb.json"),
         openprinttag: Some(include_bytes!("fixtures/catalog/openprinttag.json")),
-        spoolmandb: Some(include_bytes!("fixtures/catalog/spoolmandb.json")),
         filamentcolors: Some(include_bytes!("fixtures/catalog/filamentcolors.json")),
+        datasheets: Some(include_bytes!("fixtures/catalog/datasheets.json")),
     }
 }
 
@@ -44,7 +43,7 @@ fn filaments(catalog: &Catalog, q: &str) -> Vec<(String, String)> {
 fn a_value_the_open_filament_database_has_wins_and_names_it() {
     let catalog = catalog();
     let filament = catalog.filament("bambu-pla-basic").expect("PLA Basic");
-    // OpenPrintTag says 1.3 g/cm³ and 200–220 °C, SpoolmanDB 1.24 g/cm³ and 220 °C.
+    // OpenPrintTag says 1.3 g/cm³ and 200–220 °C.
     assert_eq!(filament.density, Some(1.26));
     assert_eq!(
         filament.sources.get("density"),
@@ -113,27 +112,6 @@ fn a_size_keeps_the_values_it_has_and_takes_the_ones_it_lacks() {
     );
     assert_eq!(spool.sku.as_deref(), Some("10200"));
     assert_eq!(spool.sources.get("sku"), Some(Source::OpenPrintTag));
-
-    let (_, jade) = catalog.color(JADE).expect("jade");
-    let weights: Vec<(f64, f64, Option<f64>)> = jade
-        .sizes
-        .iter()
-        .filter(|size| !size.refill)
-        .map(|size| (size.weight, size.diameter, size.empty_spool_weight))
-        .collect();
-    assert_eq!(
-        weights,
-        [
-            (250.0, 1.75, Some(90.0)),
-            (1000.0, 1.75, Some(250.0)),
-            (1000.0, 2.85, None)
-        ]
-    );
-    assert_eq!(jade.transmission_distance, Some(4.2));
-    assert_eq!(
-        jade.sources.get("transmission_distance"),
-        Some(Source::SpoolmanDb)
-    );
 }
 
 #[test]
@@ -144,8 +122,6 @@ fn a_color_the_open_filament_database_lacks_is_added_once_to_its_filament() {
     assert_eq!(cyan.name, "Cyan");
     assert_eq!(cyan.origin, Source::OpenPrintTag);
     assert_eq!(cyan.hex.as_deref(), Some("#0086D6"));
-    // SpoolmanDB has the same color; it fills the color rather than adding another.
-    assert_eq!(cyan.transmission_distance, Some(2.1));
     let names: Vec<&str> = filament
         .colors
         .iter()
@@ -158,10 +134,11 @@ fn a_color_the_open_filament_database_lacks_is_added_once_to_its_filament() {
 fn a_shorter_name_with_a_close_hex_is_the_same_color() {
     let catalog = catalog();
     let (filament, orange) = catalog.color(PRUSA_ORANGE).expect("orange");
-    // SpoolmanDB calls "Prusa Orange" just "Orange".
+    // FilamentColors.xyz calls "Prusa Orange" just "Orange".
     assert_eq!(filament.colors.len(), 1);
-    assert_eq!(orange.traits, ["glossy"]);
-    assert_eq!(orange.sources.get("traits"), Some(Source::SpoolmanDb));
+    assert_eq!(orange.pantone.as_deref(), Some("1585 C"));
+    assert_eq!(orange.sources.get("pantone"), Some(Source::FilamentColors));
+    assert!(orange.measured.is_some());
 }
 
 #[test]
@@ -222,24 +199,26 @@ fn the_credit_names_every_catalog_the_data_came_from() {
         "{credit}"
     );
     for name in [
+        "makers' own technical data sheets",
         "OpenPrintTag",
-        "SpoolmanDB",
         "FilamentColors.xyz (CC BY 4.0",
     ] {
         assert!(credit.contains(name), "{name} in {credit}");
     }
+    assert!(!credit.contains("SpoolmanDB"), "{credit}");
 
     let alone = Catalog::from_json(include_bytes!("fixtures/catalog/ofdb.json")).expect("ofdb");
     let credit = alone.attribution().expect("credit");
-    assert!(!credit.contains("SpoolmanDB"), "{credit}");
+    assert!(!credit.contains("OpenPrintTag"), "{credit}");
+    assert!(!credit.contains("data sheets"), "{credit}");
 }
 
 #[test]
 fn a_catalog_that_cannot_be_read_is_named() {
     let unreadable = Catalog::from_inputs(&Inputs {
-        spoolmandb: Some(b"{}"),
+        filamentcolors: Some(b"not json"),
         ..inputs()
     })
     .expect_err("unreadable");
-    assert_eq!(unreadable.source, Source::SpoolmanDb);
+    assert_eq!(unreadable.source, Source::FilamentColors);
 }

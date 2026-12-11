@@ -138,3 +138,13 @@ This sentence is struck:
 ~~The catalogue is the Open Filament Database snapshot, not SpoolmanDB.~~
 
 The catalog is the merged filament catalog (ADR 0016): the Open Filament Database, with what OpenPrintTag, SpoolmanDB and FilamentColors.xyz add to it. SpoolmanDB is one of its sources, not the catalog itself (#123).
+
+### Amendment 2
+
+- Date: 2026-12-11
+
+This sentence of Amendment 1 is struck:
+
+~~The catalog is the merged filament catalog (ADR 0016): the Open Filament Database, with what OpenPrintTag, SpoolmanDB and FilamentColors.xyz add to it. SpoolmanDB is one of its sources, not the catalog itself (#123).~~
+
+The catalog is the merged filament catalog (ADR 0016): the Open Filament Database, with what OpenPrintTag and FilamentColors.xyz add to it and makers' data sheets over them. SpoolmanDB is not one of its sources ([ADR 0016 Amendment 1](0016-merged-filament-catalog.md#amendment-1), #144).

@@ -23,6 +23,11 @@
       "max_print_temperature": 260,
       "min_bed_temperature": 70,
       "max_bed_temperature": 90,
+      "data_sheet_url": "https://example.test/ofdb-petg.pdf",
+      "mechanical": [
+        { "property": "tensile_strength", "direction": "XY", "value": 47, "plus_minus": 2, "unit": "MPa", "standard": "ISO 527" },
+        { "property": "vicat_softening", "direction": "unknown", "value": 85, "unit": "°C", "standard": "ISO 306" }
+      ],
       "discontinued": false
     },
     {

@@ -68,7 +68,7 @@ export function Tiles({ id, title, note, tiles, sources, children }: TilesProps)
 export const spoolSize = (spool: Spool) =>
   `${spool.outer_diameter} × ${spool.width} mm, ${spool.hole_diameter} mm hole`;
 
-/** What is known about a size's spool, each with its catalog: "Empty spool 145 g · SpoolmanDB". */
+/** What is known about a size's spool, each with its catalog: "Empty spool 145 g · Open Filament DB". */
 export function sizeNotes(size: SizeSummary): string {
   const from = (field: string) => {
     const source = size.sources[field];

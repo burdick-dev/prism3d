@@ -1,9 +1,11 @@
-//! The filament catalog: the Open Filament Database, filled in and added to from OpenPrintTag,
-//! SpoolmanDB and FilamentColors.xyz (ADR 0016). Each filament is gathered with its brand, colors,
-//! print settings, sizes and store links, ready to search, and each value names its source.
+//! The filament catalog: the Open Filament Database, filled in and added to from OpenPrintTag and
+//! FilamentColors.xyz, with makers' own data sheets winning every value they have (ADR 0016). Each
+//! filament is gathered with its brand, colors, print settings, sizes and store links, ready to
+//! search, and each value names its source.
 
 mod build;
 pub mod color;
+mod datasheets;
 pub mod filamentcolors;
 mod matching;
 mod merge;
@@ -13,7 +15,6 @@ pub mod openprinttag;
 mod query;
 pub mod snapshot;
 mod source;
-pub mod spoolmandb;
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -41,20 +42,22 @@ pub struct Catalog {
     by_id: HashMap<String, usize>,
     /// A color's id to its filament's place and its own place among that filament's colors.
     by_color: HashMap<String, (usize, usize)>,
+    /// The filaments a data sheet record names that the catalog does not have.
+    strays: Vec<String>,
 }
 
 /// How many spools a person has of each color, by the color's id. Archived spools do not count.
 pub type Owned = HashMap<String, usize>;
 
-/// The four catalogs, as the image carries them. Only the Open Filament Database is required.
+/// The catalogs, as the image carries them. Only the Open Filament Database is required.
 #[derive(Debug, Default)]
 pub struct Inputs<'a> {
     /// The Open Filament Database snapshot as published (`all.json`).
     pub ofdb: &'a [u8],
     pub openprinttag: Option<&'a [u8]>,
-    /// SpoolmanDB's `filaments.json`.
-    pub spoolmandb: Option<&'a [u8]>,
     pub filamentcolors: Option<&'a [u8]>,
+    /// Makers' data sheets as burdick-dev/filament-datasheets publishes them (`datasheets.json`).
+    pub datasheets: Option<&'a [u8]>,
 }
 
 /// A catalog that could not be read, and which one.
@@ -95,13 +98,14 @@ impl Catalog {
         if let Some(bytes) = inputs.openprinttag {
             parts.openprinttag = Some(read(Source::OpenPrintTag, bytes)?);
         }
-        if let Some(bytes) = inputs.spoolmandb {
-            parts.spoolmandb = Some(read(Source::SpoolmanDb, bytes)?);
-        }
         if let Some(bytes) = inputs.filamentcolors {
             parts.filamentcolors = Some(read(Source::FilamentColors, bytes)?);
         }
-        Ok(build::catalog(snapshot, parts))
+        let sheets = match inputs.datasheets {
+            Some(bytes) => Some(read(Source::MakerDataSheet, bytes)?),
+            None => None,
+        };
+        Ok(build::catalog(snapshot, parts, sheets))
     }
 
     pub fn filament(&self, id: &str) -> Option<&Filament> {
@@ -123,6 +127,12 @@ impl Catalog {
 
     pub fn is_empty(&self) -> bool {
         self.filaments.is_empty()
+    }
+
+    /// The filaments a data sheet record names that the catalog does not have. Their records are
+    /// left out; the service warns about them, so a record that lost its filament is noticed.
+    pub fn strays(&self) -> &[String] {
+        &self.strays
     }
 }
 
@@ -159,7 +169,7 @@ pub struct Filament {
     pub shore_hardness: Option<Hardness>,
     pub data_sheet_url: Option<String>,
     pub safety_sheet_url: Option<String>,
-    /// Test results from the maker's data sheet.
+    /// Test results from the maker's data sheet, each with the catalog it came from.
     pub datasheet: Vec<Measurement>,
     pub discontinued: bool,
     /// Where each value above came from, by its field name.
@@ -221,6 +231,9 @@ pub struct Measurement {
     pub unit: String,
     /// The test standard, such as `ISO 527`.
     pub standard: Option<String>,
+    /// The catalog this result came from. A filament's results can come from more than one: each
+    /// property and direction is taken from the catalog that wins it.
+    pub source: Source,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]

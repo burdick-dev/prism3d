@@ -172,6 +172,65 @@
   text-align: right;
 }
 
+/* Tags (Figma 143:2366): a row per tag, its name over its ID, with a line between rows. */
+.spool-tags ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spool-tags li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.spool-tags li:first-child {
+  padding-top: 0;
+}
+
+.spool-tags li:last-child {
+  padding-bottom: 0;
+}
+
+.spool-tags li + li {
+  border-top: 1px solid var(--line);
+}
+
+.spool-tags li > span:first-child {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.spool-tags strong {
+  font: var(--type-body-strong);
+}
+
+.spool-tags small {
+  overflow: hidden;
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spool-tags li > span:last-child {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+.filament .spool-tags li .text-link {
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-decoration: none;
+}
+
 .spool-notes {
   display: flex;
   flex-direction: column;

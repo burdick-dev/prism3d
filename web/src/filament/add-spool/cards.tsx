@@ -114,7 +114,7 @@ export function TagsCard({ form, setForm }: Editing) {
       <div className="add-fields">
         <Field
           label="NFC tag"
-          placeholder="Scan or type its ID"
+          placeholder="Type its ID"
           value={form.nfc}
           onChange={(event) => setForm((current) => ({ ...current, nfc: event.target.value }))}
         />

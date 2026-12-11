@@ -8,6 +8,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
+use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::post;
 use axum::routing::put;
@@ -30,6 +31,7 @@ use crate::my_spools;
 use crate::one_spool;
 use crate::place_edit;
 use crate::places;
+use crate::tags;
 use crate::used_up;
 
 pub fn routes() -> Router<AppState> {
@@ -61,6 +63,11 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/filament/spools/{number}/holder", put(holders::put_on))
         .route("/api/filament/spools/{number}/place", put(moving::put))
+        .route("/api/filament/spools/{number}/tags", post(tags::add))
+        .route(
+            "/api/filament/spools/{number}/tags/{id}",
+            delete(tags::remove),
+        )
         .route(
             "/api/filament/spools/{number}/return",
             post(moving::put_back),
@@ -165,7 +172,8 @@ async fn insert(
     Ok(Added { id, number })
 }
 
-async fn link_nfc_tag(
+/// Links the NFC tag `tag` to `spool`, or refuses it while another spool has it.
+pub async fn link_nfc_tag(
     transaction: &mut Transaction<'_, Postgres>,
     spool: Uuid,
     tag: &str,

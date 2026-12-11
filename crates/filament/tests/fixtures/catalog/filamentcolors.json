@@ -1,0 +1,37 @@
+{
+  "swatches": [
+    {
+      "id": 101,
+      "manufacturer": { "name": "Bambu Lab" },
+      "color_name": "Basic Red",
+      "filament_type": { "name": "PLA" },
+      "hex_color": "C3301F",
+      "lab_l": 44.0,
+      "lab_a": 57.0,
+      "lab_b": 40.0,
+      "td": 1.4,
+      "image_front": "https://filamentcolors.xyz/media/bambu-red-front.jpg",
+      "image_back": "https://filamentcolors.xyz/media/bambu-red-back.jpg",
+      "closest_pms_1": { "code": "7626 C" },
+      "closest_ral_1": { "code": "RAL 3020" },
+      "published": true
+    },
+    {
+      "id": 102,
+      "manufacturer": { "name": "Bambu Lab" },
+      "color_name": "Unpublished Pink",
+      "filament_type": { "name": "PLA" },
+      "hex_color": "F7A8C8",
+      "published": false
+    },
+    {
+      "id": 103,
+      "manufacturer": { "name": "Elegoo" },
+      "color_name": "Sky Blue",
+      "filament_type": { "name": "PLA" },
+      "hex_color": "7EC8E3",
+      "td": 3.1,
+      "published": true
+    }
+  ]
+}

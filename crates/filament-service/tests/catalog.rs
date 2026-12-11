@@ -1,4 +1,4 @@
-//! The catalog as the app asks for it, from a small Open Filament Database snapshot.
+//! The catalog as the app asks for it, merged from small copies of the four catalogs.
 
 use std::path::PathBuf;
 
@@ -30,7 +30,7 @@ async fn get(address: &str, path: &str) -> (u16, Value) {
 #[tokio::test]
 async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     let postgres = test_support::migrated_by_prism3d().await;
-    let catalog = fixture("../filament/tests/fixtures/ofd.json");
+    let catalog = fixture("../filament/tests/fixtures/catalog");
     let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
         .await
         .expect("start");
@@ -40,13 +40,14 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     let (status, overview) = get(&address, "/api/filament/catalog").await;
     assert_eq!(status, 200);
     assert_eq!(overview["version"], "2026.12.10");
-    assert_eq!(overview["filament_count"], 3);
-    assert_eq!(overview["brand_count"], 2);
+    assert_eq!(overview["filament_count"], 5);
+    assert_eq!(overview["brand_count"], 4);
     assert_eq!(overview["materials"][0]["name"], "PLA");
     assert_eq!(overview["brands"][0]["id"], "brand-bambu");
     assert_eq!(overview["colors"][0], "red");
     let credit = overview["attribution"].as_str().expect("credit");
     assert!(credit.contains("Open Filament Database"), "{credit}");
+    assert!(credit.contains("FilamentColors.xyz"), "{credit}");
 
     let (status, page) = get(
         &address,
@@ -69,13 +70,39 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     assert_eq!(filament["name"], "PLA Basic");
     assert_eq!(filament["drying"]["hours"], 8.0);
     assert_eq!(filament["colors"][0]["transmission_distance"], 1.6);
-    assert_eq!(filament["sizes"][0]["empty_spool_weight"], 250.0);
-    assert_eq!(filament["sizes"][0]["stores"][1], "Other Shop");
+    // SpoolmanDB adds a 250 g spool, the smallest.
+    assert_eq!(filament["sizes"][0]["weight"], 250.0);
     assert_eq!(
-        filament["colors"][1]["sizes"][0]["stores"][1]["url"],
+        filament["sizes"][0]["sources"]["empty_spool_weight"],
+        "spoolmandb"
+    );
+    assert_eq!(filament["sizes"][1]["empty_spool_weight"], 250.0);
+    assert_eq!(filament["sizes"][1]["stores"][1], "Other Shop");
+    assert_eq!(
+        filament["colors"][1]["sizes"][1]["stores"][1]["url"],
         "https://example.test/other/jade"
     );
     assert_eq!(filament.get("search"), None);
+    assert_eq!(filament["sources"]["density"], "ofdb");
+    assert_eq!(filament["sources"]["chamber"], "openprinttag");
+
+    let (status, page) = get(
+        &address,
+        "/api/filament/catalog/colors/0f6c2f6e-0001-4000-8000-000000000001",
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(page["attribution"], credit);
+    assert_eq!(page["filament"]["id"], "bambu-pla-basic");
+    assert_eq!(page["color"]["name"], "Red");
+    assert_eq!(page["color"]["sources"]["pantone"], "filamentcolors");
+    assert_eq!(
+        page["color"]["measured"]["url"],
+        "https://filamentcolors.xyz/swatch/101/"
+    );
+    assert_eq!(page["owned"], 0);
+    let (status, _) = get(&address, "/api/filament/catalog/colors/unknown").await;
+    assert_eq!(status, 404);
 
     let (status, _) = get(&address, "/api/filament/catalog/filaments/unknown").await;
     assert_eq!(status, 404);
@@ -84,11 +111,25 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
 }
 
 #[tokio::test]
-async fn it_refuses_to_start_on_a_snapshot_it_cannot_read() {
+async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
     // The catalog is read before the database is touched, so no database is needed here.
-    for unreadable in [fixture("Cargo.toml"), fixture("tests")] {
-        let refused = filament_service::start(&settings("not a database url", unreadable)).await;
+    let folder = std::env::temp_dir().join(format!("filament-catalog-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    std::fs::copy(
+        fixture("../filament/tests/fixtures/catalog/ofdb.json"),
+        folder.join("ofdb.json"),
+    )
+    .expect("snapshot");
+    std::fs::write(folder.join("spoolmandb.json"), "{}").expect("spoolmandb");
+    let unreadable = [
+        (folder.clone(), "catalog unreadable: SpoolmanDB"),
+        // A file where the folder should be.
+        (fixture("Cargo.toml"), "catalog ofdb.json unreadable"),
+    ];
+    for (catalog, expected) in unreadable {
+        let refused = filament_service::start(&settings("not a database url", catalog)).await;
         let message = refused.expect_err("refused");
-        assert!(message.starts_with("catalog unreadable"), "{message}");
+        assert!(message.starts_with(expected), "{message}");
     }
+    std::fs::remove_dir_all(&folder).expect("cleaned up");
 }

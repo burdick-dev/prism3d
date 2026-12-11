@@ -28,3 +28,4 @@ Copy [the template](template.md). Status is `proposed` until the pull request th
 - [0012 Describe printer errors in Prism3D's own messages and levels](0012-printer-errors.md)
 - [0013 Keep sampled readings in Postgres](0013-sampled-readings.md)
 - [0014 Serve a Spoolman-compatible API from the filament service](0014-spoolman-compatible-api.md)
+- [0015 Run the filament service as its own program behind one proxy](0015-filament-service-process.md)

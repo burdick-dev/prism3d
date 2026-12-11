@@ -92,6 +92,7 @@ fn results_are_taken_one_property_and_direction_at_a_time() {
             ("tensile_strength", Some("XY"), 50.0, Source::MakerDataSheet),
             ("heat_deflection_045", None, 74.0, Source::MakerDataSheet),
             ("vicat_softening", None, 85.0, Source::OpenFilamentDatabase),
+            ("melt_flow_rate", None, 20.0, Source::OpenFilamentDatabase),
         ]
     );
     assert_eq!(filament.datasheet[0].plus_minus, Some(1.5));
@@ -111,7 +112,7 @@ fn without_a_sheet_every_value_is_the_open_catalogs() {
         filament.sources.get("density"),
         Some(Source::OpenFilamentDatabase)
     );
-    assert_eq!(filament.datasheet.len(), 2);
+    assert_eq!(filament.datasheet.len(), 3);
     assert!(
         filament
             .datasheet
@@ -120,6 +121,22 @@ fn without_a_sheet_every_value_is_the_open_catalogs() {
     );
     let credit = catalog.attribution().expect("credit");
     assert!(!credit.contains("data sheets"), "{credit}");
+}
+
+#[test]
+fn only_results_from_printed_test_pieces_are_kept() {
+    let catalog = Catalog::from_inputs(&inputs(None)).expect("catalogs");
+    let properties: Vec<&str> = petg(&catalog)
+        .datasheet
+        .iter()
+        .map(|result| result.property.as_str())
+        .collect();
+    // Flexural strength was measured on molded bars and impact strength does not say; melt flow is
+    // the plastic's own and needs no printed piece.
+    assert_eq!(
+        properties,
+        ["tensile_strength", "vicat_softening", "melt_flow_rate"]
+    );
 }
 
 #[test]

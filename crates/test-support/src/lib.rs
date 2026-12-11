@@ -23,9 +23,8 @@ pub async fn postgres() -> Postgres {
         .with_wait_for(WaitFor::message_on_stderr(
             "database system is ready to accept connections",
         ))
-        .with_env_var("POSTGRES_USER", "postgres")
-        .with_env_var("POSTGRES_PASSWORD", "postgres")
-        .with_env_var("POSTGRES_DB", "postgres")
+        // Trust auth, as in Compose: the container is local and thrown away, so it has no password.
+        .with_env_var("POSTGRES_HOST_AUTH_METHOD", "trust")
         .start()
         .await
         .expect("start disposable postgres");
@@ -33,7 +32,7 @@ pub async fn postgres() -> Postgres {
         .get_host_port_ipv4(5432)
         .await
         .expect("postgres port");
-    let url = format!("postgres://postgres:postgres@127.0.0.1:{port}/postgres");
+    let url = format!("postgres://postgres@127.0.0.1:{port}/postgres");
     let pool = connect_when_ready(&url).await;
     Postgres {
         _container: container,

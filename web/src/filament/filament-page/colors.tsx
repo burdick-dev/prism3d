@@ -1,38 +1,40 @@
-import { addSpoolHref } from "../add-spool/add-spool";
-import type { Color } from "../data/catalog";
+import { type Color, colorHref } from "../data/catalog";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 
-type ColorsProps = { filament: string; colors: Color[]; owned: Record<string, number> };
+type ColorsProps = { colors: Color[]; owned: Record<string, number> };
 
-/**
- * Every color of the filament, with its transmission distance, how many spools you own, and a
- * link to add a spool of it.
- */
-export function Colors({ filament, colors, owned }: ColorsProps) {
+/** "TD 1.5 · You own 1": a color's transmission distance and how many spools of it you own. */
+export function colorNotes(color: Color, owned: number): string {
+  return [
+    color.transmission_distance !== null ? `TD ${color.transmission_distance}` : null,
+    owned > 0 ? `You own ${owned}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Every color of the filament; each opens its color page (Figma 175:3295). */
+export function Colors({ colors, owned }: ColorsProps) {
   return (
     <section className="filament-panel colors" aria-labelledby="colors-title">
-      <header>
+      <header className="panel-head">
         <h2 id="colors-title">Colors</h2>
-        <p>TD is transmission distance, for HueForge</p>
+        <p>Open a color for its codes, sizes and label · TD is transmission distance</p>
       </header>
       <ul>
         {colors.map((color) => {
           const count = owned[color.id] ?? 0;
-          const notes = [
-            color.transmission_distance !== null ? `TD ${color.transmission_distance}` : null,
-            count > 0 ? `You own ${count}` : null,
-          ].filter(Boolean);
+          const notes = colorNotes(color, count);
           return (
             <li key={color.id} className={count > 0 ? "owned" : undefined}>
               <Swatch hex={color.hex} hexes={color.hexes} size={28} />
               <div>
-                <p className="name">{color.name}</p>
-                {notes.length ? <p className="notes">{notes.join(" · ")}</p> : null}
+                <Link className="name" href={colorHref(color.id)}>
+                  {color.name}
+                </Link>
+                {notes ? <p className="notes">{notes}</p> : null}
               </div>
-              <Link className="add" href={addSpoolHref(filament, color.id)} aria-label={`Add a spool of ${color.name}`}>
-                Add
-              </Link>
             </li>
           );
         })}

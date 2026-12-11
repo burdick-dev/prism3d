@@ -4,8 +4,16 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import { card, overview, page, polyterra } from "./fixtures";
+import { shelf } from "./spool-fixtures";
 
 const DETAIL = "GET /api/filament/catalog/filaments/polymaker-polyterra-pla";
+const SHELF = "GET /api/filament/spools";
+
+/** A setting tile's value and the catalog it names. */
+function tile(card: HTMLElement, label: string): (string | null | undefined)[] {
+  const value = within(card).getByText(label).nextElementSibling;
+  return [value?.textContent, value?.nextElementSibling?.textContent];
+}
 
 describe("a filament's page", () => {
   test("a card opens the filament's page, and Back and its back link return to the catalog", async () => {
@@ -34,33 +42,70 @@ describe("a filament's page", () => {
     expect(window.location.pathname).toBe("/filament/catalog");
   });
 
-  test("shows each color with what you own of it, the print settings and where to buy it", async () => {
+  test("shows each color with what you own of it, the settings with their catalogs, and where to buy it", async () => {
     window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
-    fakeApi({ [DETAIL]: { body: polyterra } });
+    fakeApi({ [DETAIL]: { body: polyterra }, [SHELF]: { body: shelf } });
     render(<FilamentApp />);
 
     expect(await screen.findByText("Polymaker")).toBeTruthy();
-    expect(screen.getByText("PLA · 1.75 mm · 2 colors")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Data sheet" }).getAttribute("href")).toBe(
-      "https://example.com/polyterra.pdf",
+    expect(screen.getByText("PLA · 1.75 mm ± 0.02 · 2 colors")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add a spool" }).getAttribute("href")).toBe(
+      "/filament/spools/new?filament=polymaker-polyterra-pla&color=polyterra-black",
     );
 
     const colors = within(screen.getByRole("region", { name: "Colors" })).getAllByRole("listitem");
-    expect(colors.map((item) => item.textContent)).toEqual(["Charcoal BlackTD 1.5 · You own 1Add", "Cotton WhiteAdd"]);
+    expect(colors.map((item) => item.textContent)).toEqual(["Charcoal BlackTD 1.5 · You own 1", "Cotton White"]);
 
     const settings = screen.getByRole("region", { name: "Print settings" });
-    expect(within(settings).getByText("Nozzle").nextElementSibling?.textContent).toBe("190–230 °C");
-    expect(within(settings).getByText("Dry").nextElementSibling?.textContent).toBe("55 °C for 6 h");
-    expect(within(settings).getByText("Density").nextElementSibling?.textContent).toBe("1.32 g/cm³");
+    expect(tile(settings, "Nozzle")).toEqual(["190–230 °C", "Open Filament DB"]);
+    expect(tile(settings, "Dry")).toEqual(["55 °C · 6 h", "Open Filament DB"]);
+    expect(tile(settings, "Max flow")).toEqual(["21 mm³/s", "OpenPrintTag"]);
+    expect(tile(settings, "Enclosure")).toEqual(["Not needed", "Open Filament DB"]);
+    expect(tile(settings, "Chamber")).toEqual(["—", "No catalog has it"]);
+
+    const material = screen.getByRole("region", { name: "Material" });
+    expect(tile(material, "Density")).toEqual(["1.32 g/cm³", "Open Filament DB"]);
+    expect(tile(material, "Diameter")).toEqual(["± 0.02 mm", "Open Filament DB"]);
 
     const sizes = screen.getByRole("region", { name: "Sizes" });
     expect(within(sizes).getByText("1 kg spool")).toBeTruthy();
-    expect(within(sizes).getByText("Empty spool weighs 145 g")).toBeTruthy();
     expect(within(sizes).getByRole("link", { name: "Buy at Polymaker ↗" }).getAttribute("href")).toBe(
       "https://example.com/buy/black",
     );
   });
 
+  test("the data sheet carries its results and the links to the data and safety sheets", async () => {
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: { body: polyterra }, [SHELF]: { body: shelf } });
+    render(<FilamentApp />);
+
+    const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+    expect(within(datasheet).getByText("From Polymaker's technical data sheet · Open Filament DB")).toBeTruthy();
+    expect(within(datasheet).getByRole("link", { name: "Data sheet" }).getAttribute("href")).toBe(
+      "https://example.com/polyterra.pdf",
+    );
+    expect(within(datasheet).getByRole("link", { name: "Safety sheet" }).getAttribute("href")).toBe(
+      "https://example.com/polyterra-sds.pdf",
+    );
+    const tensile = within(datasheet).getByRole("rowheader", { name: "Tensile strength" }).closest("tr");
+    expect(tensile?.textContent).toBe("Tensile strength52 MPa30 MPa");
+    // The page header no longer carries the sheets.
+    expect(screen.getAllByRole("link", { name: "Data sheet" })).toHaveLength(1);
+  });
+
+  test("lists your spools of the filament, each opening its spool", async () => {
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: { body: polyterra }, [SHELF]: { body: shelf } });
+    render(<FilamentApp />);
+
+    const yours = await screen.findByRole("region", { name: "Your spools" });
+    expect(within(yours).getByText("2 spools")).toBeTruthy();
+    expect(within(yours).getByRole("link", { name: "Aqua Blue" }).getAttribute("href")).toBe("/filament/spools/12");
+    expect(within(yours).queryByText("Prusa Orange")).toBeNull();
+  });
+});
+
+describe("an address that names no filament", () => {
   test("a filament the catalog does not have says so", async () => {
     window.history.replaceState(null, "", "/filament/catalog/gone");
     fakeApi({});

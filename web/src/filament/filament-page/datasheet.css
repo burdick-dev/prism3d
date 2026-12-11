@@ -1,0 +1,70 @@
+/* A filament's data sheet (Figma 175:3637). */
+.datasheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.datasheet-head h2 {
+  flex: 1;
+}
+
+.datasheet-head p {
+  color: var(--accent);
+  font: var(--type-secondary);
+}
+
+.datasheet-groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 32px;
+}
+
+.datasheet table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.datasheet th,
+.datasheet td {
+  padding: 6px 0;
+  font: var(--type-body);
+  text-align: left;
+}
+
+.datasheet td {
+  font: var(--type-body-strong);
+  white-space: nowrap;
+}
+
+.datasheet tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+.datasheet thead th {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+.datasheet thead th + th,
+.datasheet td {
+  width: 110px;
+  padding-left: 8px;
+  text-align: right;
+}
+
+/* Mechanical results have an X-Y and a Z column. */
+.datasheet .mechanical thead th + th,
+.datasheet .mechanical td {
+  width: 76px;
+}
+
+@media (max-width: 1199px) {
+  .datasheet-groups {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}

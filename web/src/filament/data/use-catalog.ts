@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
   type Card,
+  type ColorPage,
   type FilamentPage,
   type Filters,
   filtersFrom,
+  getColor,
   getFilament,
   getOverview,
   type Overview,
@@ -39,6 +41,12 @@ export const useOverview = () => useLoad<Overview>("overview", getOverview);
 /** A filament's page; `value` stays null while it loads, and `missing` is set for an unknown id. */
 export function useFilament(id: string) {
   const { value, error } = useLoad<FilamentPage | "missing">(id, async () => (await getFilament(id)) ?? "missing");
+  return { page: value === "missing" ? null : value, missing: value === "missing", error };
+}
+
+/** A color's page; `value` stays null while it loads, and `missing` is set for an unknown id. */
+export function useColor(id: string) {
+  const { value, error } = useLoad<ColorPage | "missing">(`color ${id}`, async () => (await getColor(id)) ?? "missing");
   return { page: value === "missing" ? null : value, missing: value === "missing", error };
 }
 

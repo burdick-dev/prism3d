@@ -1,8 +1,8 @@
 // How catalog values read on the page. Missing values read as an em dash.
 
-import type { Drying, Temperatures } from "./catalog";
+import type { Drying, Filament, Range, Source, Sources, Temperatures } from "./catalog";
 
-const NONE = "—";
+export const NONE = "—";
 
 /** `2285` → "2,285". */
 export const thousands = (value: number) => value.toLocaleString("en");
@@ -39,13 +39,71 @@ export function weight(grams: number): string {
   return grams >= 1000 ? `${thousands(grams / 1000)} kg` : `${thousands(grams)} g`;
 }
 
-/** "PLA · 1.75 mm · 28 colors". A filament sold in more than one diameter lists each. */
-export function summary(material: string, diameters: number[], colors: number): string {
+/**
+ * "PLA · 1.75 mm · 28 colors", or "PLA · 1.75 mm ± 0.02 · 28 colors" with the diameter's
+ * tolerance. A filament sold in more than one diameter lists each.
+ */
+export function summary(
+  material: string,
+  diameters: number[],
+  colors: number,
+  tolerance: number | null = null,
+): string {
   const parts = [material];
-  if (diameters.length) parts.push(`${diameters.join(" / ")} mm`);
+  if (diameters.length) parts.push(`${diameters.join(" / ")} mm${tolerance !== null ? ` ± ${tolerance}` : ""}`);
   parts.push(counted(colors, "color", "colors"));
   return parts.join(" · ");
 }
+
+const sourceNames: Record<Source, string> = {
+  ofdb: "Open Filament DB",
+  openprinttag: "OpenPrintTag",
+  spoolmandb: "SpoolmanDB",
+  filamentcolors: "FilamentColors.xyz",
+};
+
+/** A catalog's short name, as a value's source line shows it. */
+export const sourceName = (source: Source) => sourceNames[source];
+
+/** Where a value came from: the catalog's name, or that no catalog has it. */
+export function sourceLine(sources: Sources, field: string): string {
+  const source = sources[field];
+  return source ? sourceName(source) : "No catalog has it";
+}
+
+/** A range with its unit: "190–230 °C", "80–100 %"; a missing range is an em dash. */
+export function rangeOf(range: Range, unit: string): string {
+  const text = span(range);
+  return text === NONE ? NONE : `${text} ${unit}`;
+}
+
+/** A number with its unit, "21 mm³/s"; a missing number is an em dash. */
+export const amount = (value: number | null, unit: string) => (value === null ? NONE : `${value} ${unit}`);
+
+/** Drying as the print settings show it: "55 °C · 6 h", "55 °C", "8 h". */
+export function dryingOf(dry: Drying): string {
+  const parts = [
+    dry?.temperature != null ? `${dry.temperature} °C` : null,
+    dry?.hours != null ? `${dry.hours} h` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : NONE;
+}
+
+const enclosures: Record<NonNullable<Filament["enclosure"]>, string> = {
+  required: "Required",
+  recommended: "Recommended",
+  not_needed: "Not needed",
+};
+
+/** Whether the filament needs an enclosed printer. */
+export const enclosureOf = (enclosure: Filament["enclosure"]) => (enclosure ? enclosures[enclosure] : NONE);
+
+/** "± 0.02 mm". */
+export const toleranceOf = (tolerance: number | null) => (tolerance === null ? NONE : `± ${tolerance} mm`);
+
+/** Shore hardness on its scale: "95A". */
+export const hardnessOf = (hardness: Filament["shore_hardness"]) =>
+  hardness ? `${hardness.value}${hardness.scale}` : NONE;
 
 /** The fill for a color's swatch. A multicolor filament shows each of its colors. */
 export function swatchFill(hex: string | null, hexes: string[] = []): string | undefined {

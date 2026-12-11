@@ -1,12 +1,100 @@
 import { describe, expect, test } from "bun:test";
-import { drySetting } from "../settings";
+import { charcoalPage, cotton, polyterra } from "../../__tests__/fixtures";
+import { groups as shelfGroups } from "../../__tests__/spool-fixtures";
+import { colorMeta, colorStores, colorValues, productNote, rgbOf, traitsOf } from "../../color-page/color-values";
+import { dryingOf, rangeOf, summary } from "../../data/format";
+import { groups, propertyName, reading } from "../datasheet";
+import { sizeNotes } from "../settings";
+import { spoolsOf } from "../your-spools";
 
-describe("drying on a filament's page", () => {
-  test("reads as its temperature and hours, either alone, or a dash", () => {
-    expect(drySetting({ temperature: 55, hours: 6 })).toEqual(["55", "°C for 6 h"]);
-    expect(drySetting({ temperature: 55, hours: null })).toEqual(["55", "°C"]);
-    expect(drySetting({ temperature: null, hours: 8 })).toEqual(["8", "h"]);
-    expect(drySetting({ temperature: null, hours: null })).toEqual(["—", ""]);
-    expect(drySetting(null)).toEqual(["—", ""]);
+describe("a filament's settings", () => {
+  test("drying reads as its temperature and hours, either alone, or a dash", () => {
+    expect(dryingOf({ temperature: 55, hours: 6 })).toBe("55 °C · 6 h");
+    expect(dryingOf({ temperature: 55, hours: null })).toBe("55 °C");
+    expect(dryingOf({ temperature: null, hours: 8 })).toBe("8 h");
+    expect(dryingOf(null)).toBe("—");
+  });
+
+  test("a range reads with its unit, one end alone, or a dash", () => {
+    expect(rangeOf({ min: 80, max: 100 }, "%")).toBe("80–100 %");
+    expect(rangeOf({ min: null, max: 60 }, "°C")).toBe("60 °C");
+    expect(rangeOf(null, "°C")).toBe("—");
+  });
+
+  test("the summary carries the diameter's tolerance when a catalog has it", () => {
+    expect(summary("PLA", [1.75], 28, 0.02)).toBe("PLA · 1.75 mm ± 0.02 · 28 colors");
+    expect(summary("PLA", [1.75], 1)).toBe("PLA · 1.75 mm · 1 color");
+  });
+
+  test("a size names the catalog of its empty spool and of its dimensions", () => {
+    const [size] = polyterra.filament.sizes;
+    expect(size && sizeNotes(size)).toBe("Empty spool 145 g · SpoolmanDB · 200 × 67 mm, 53 mm hole · Open Filament DB");
+  });
+});
+
+describe("a filament's data sheet", () => {
+  test("splits into mechanical results by direction, thermal results, and the rest", () => {
+    const { mechanical, thermal, other } = groups(polyterra.filament.datasheet);
+    expect(mechanical.map((row) => [propertyName(row.property), reading(row.xy), reading(row.z)])).toEqual([
+      ["Tensile strength", "52 MPa", "30 MPa"],
+      ["Charpy impact, notched", "4.2 kJ/m²", "—"],
+    ]);
+    expect(thermal.map((row) => [propertyName(row.property), reading(row.value)])).toEqual([
+      ["Vicat softening", "61 °C"],
+    ]);
+    expect(other.map((row) => [propertyName(row.property), reading(row.value)])).toEqual([
+      ["Water absorption", "0.4 %"],
+    ]);
+  });
+
+  test("a property it has no name for reads as its words", () => {
+    expect(propertyName("glass_transition")).toBe("Glass transition");
+  });
+});
+
+describe("a color", () => {
+  const color = charcoalPage.color;
+
+  test("its codes each name their catalog, and a measured TD is noted beside the catalog's", () => {
+    expect(colorValues(color)).toEqual([
+      { label: "RGB", value: "27, 27, 27", source: "From the catalog hex" },
+      { label: "Lab", value: "10.2, −0.4, 0.3", source: "OpenPrintTag" },
+      { label: "TD", value: "1.5", source: "Open Filament DB · 1.4 measured at FilamentColors.xyz" },
+      { label: "RAL", value: "9004 Signal black", source: "OpenPrintTag" },
+      { label: "Pantone", value: "—", source: "No catalog has it" },
+      { label: "Traits", value: "Matte", source: "Open Filament DB" },
+    ]);
+  });
+
+  test("its traits read as words, not catalog codes", () => {
+    expect(traitsOf(["industrially_compostable", "matte"])).toBe("Industrially compostable, matte");
+  });
+
+  test("a color with no traits says none are recorded, by the catalog that lists it", () => {
+    const plain = cotton;
+    expect(colorValues(plain).at(-1)).toEqual({ label: "Traits", value: "None recorded", source: "Open Filament DB" });
+    expect(colorValues(plain)[2]).toEqual({ label: "TD", value: "—", source: "No catalog has it" });
+  });
+
+  test("RGB comes only from a six-digit hex", () => {
+    expect(rgbOf("#5EBDDB")).toBe("94, 189, 219");
+    expect(rgbOf("#abc")).toBeNull();
+    expect(rgbOf(null)).toBeNull();
+  });
+
+  test("its header line, product note and stores", () => {
+    expect(colorMeta(charcoalPage.filament, color, 1)).toBe("PLA · 1.75 mm · #1B1B1B · TD 1.5 · You own 1");
+    expect(productNote(color)).toBe(
+      "SKU and GTIN from OpenPrintTag and Open Filament DB. Spool 200 × 67 mm with a 53 mm hole, from Open Filament DB.",
+    );
+    expect(colorStores(color).map((store) => store.store)).toEqual(["Polymaker", "3DJake"]);
+  });
+});
+
+describe("your spools of a filament", () => {
+  test("are its group's spools, or only those of one color", () => {
+    expect(spoolsOf(shelfGroups, "polymaker-polyterra-pla").map((spool) => spool.number)).toEqual([12, 13]);
+    expect(spoolsOf(shelfGroups, "polymaker-polyterra-pla", "black").map((spool) => spool.number)).toEqual([13]);
+    expect(spoolsOf(shelfGroups, "no-such-filament")).toEqual([]);
   });
 });

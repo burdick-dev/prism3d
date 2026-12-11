@@ -86,6 +86,15 @@ pub struct Mechanical {
     pub plus_minus: Option<f64>,
     pub unit: String,
     pub standard: Option<String>,
+    /// How the test pieces were made, when the sheet says.
+    pub specimen: Option<Specimen>,
+}
+
+/// The test pieces a result was measured on.
+#[derive(Debug, Deserialize)]
+pub struct Specimen {
+    /// `printed` or `molded`.
+    pub process: Option<String>,
 }
 
 /// One color of a filament.

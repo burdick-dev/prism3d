@@ -1,4 +1,5 @@
-/* One place's By filament card (Figma 149:2422), and the Move dialog's groups of places. */
+/* One place's By filament card (Figma 149:2422), the Move dialog's groups of places, and the
+   Reusable spools and Edit order cards on Places. */
 .by-filament {
   gap: 4px;
   padding: 16px 20px 10px;
@@ -76,4 +77,53 @@
   font: var(--type-label);
   letter-spacing: 0.66px;
   text-transform: uppercase;
+}
+
+.reusable-card {
+  position: relative;
+}
+
+.filament .reusable-type {
+  position: absolute;
+  top: 28px;
+  right: 16px;
+}
+
+.reusable-card ul,
+.place-order ol {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reusable-card li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.reusable-card li strong {
+  font: var(--type-body-strong);
+}
+
+.reusable-card li small {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.place-order li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.place-order li strong {
+  flex: 1;
+  font: var(--type-body-strong);
 }

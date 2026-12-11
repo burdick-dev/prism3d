@@ -58,6 +58,8 @@
 .place-head h2 {
   color: var(--ink);
   font: var(--type-card-title);
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .place-head a {
@@ -81,7 +83,6 @@
 .filament .place-links .text-link,
 .filament .place-box .text-link,
 .filament .reusable-type {
-  align-self: flex-start;
   text-decoration: none;
 }
 
@@ -102,6 +103,7 @@
 
 .place-box h4 {
   flex: 1;
+  margin: 0;
   font: var(--type-body-strong);
 }
 
@@ -241,45 +243,6 @@
   text-decoration: none;
 }
 
-.reusable-card ul,
-.place-order ol {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.reusable-card li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-}
-
-.reusable-card li strong {
-  font: var(--type-body-strong);
-}
-
-.reusable-card li small {
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
-.place-order li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
-}
-
-.place-order li strong {
-  flex: 1;
-  font: var(--type-body-strong);
-}
-
 .status-dot.none {
   background: var(--muted);
 }
@@ -293,5 +256,9 @@
 
   .dryer .place-chips {
     flex-direction: column;
+  }
+
+  .dryer .place-chip {
+    flex: none;
   }
 }

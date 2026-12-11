@@ -12,6 +12,7 @@ import { PlaceDialog } from "./place-form";
 import { ReusableCard } from "./reusable-card";
 import "../spool-page/spool-changes.css";
 import "../spool-page/weigh.css";
+import "./one-place.css";
 import "./places.css";
 
 export const PLACES = "/filament/places";

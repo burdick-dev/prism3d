@@ -77,6 +77,8 @@ export function historyLine(event: SpoolEvent): HistoryLine {
       );
     case "restored":
       return line("Not used up after all", `${grams(number(detail.grams))} left`);
+    case "moved":
+      return line(`Moved ${text(detail.from) ?? "not placed"} → ${text(detail.to) ?? "not placed"}`);
   }
 }
 

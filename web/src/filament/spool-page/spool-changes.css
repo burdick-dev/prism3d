@@ -33,6 +33,7 @@ form.spool-weigh {
 }
 
 .spool-form input:not([type="radio"]),
+.spool-form select,
 .spool-weigh input,
 .reusable-new input {
   width: 100%;

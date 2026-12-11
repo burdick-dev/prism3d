@@ -6,7 +6,8 @@ import { answer, read, SignedOut } from "./catalogue";
 
 export type PlaceKind = "shelf" | "printer" | "dryer" | "used";
 
-export type SpoolPlace = { id: string; name: string; kind: PlaceKind };
+/** `path` names the storage a box sits inside: "Shelf A › Dry box 1". */
+export type SpoolPlace = { id: string; name: string; kind: PlaceKind; path: string };
 
 export type SpoolColour = {
   id: string;
@@ -50,7 +51,7 @@ export type Holder =
   | { kind: "own"; empty_grams: number }
   | { kind: "reusable"; id: string; name: string; empty_grams: number };
 
-export type EventKind = "added" | "edited" | "weighed" | "holder" | "used_up" | "archived" | "restored";
+export type EventKind = "added" | "edited" | "weighed" | "holder" | "used_up" | "archived" | "restored" | "moved";
 
 /** One change in a spool's history; `detail` depends on the kind. */
 export type SpoolEvent = { kind: EventKind; detail: Record<string, unknown>; at: string };
@@ -69,6 +70,8 @@ export type Spool = ListedSpool & {
   added_at: string;
   archived_at: string | null;
   archive_reason: string | null;
+  /** The storage Return takes it back to; kept while it is in a printer or a dryer. */
+  home: { id: string; path: string } | null;
   /** Oldest first. */
   history: SpoolEvent[];
 };
@@ -177,7 +180,7 @@ export function filtered(groups: Group[], filters: SpoolFilters): Group[] {
           group.filament?.brand,
           group.filament?.name,
           spool.colour?.name,
-          spool.place?.name,
+          spool.place?.path,
           `#${spool.number}`,
         ]
           .filter(Boolean)

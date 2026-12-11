@@ -473,6 +473,10 @@ async fn a_door_opened_during_a_print_is_a_check_with_its_time_and_act_once_the_
         .unwrap();
     let id = created["id"].as_str().unwrap();
 
+    // A door already open when the job opens is timed from the job's start, so the time is read
+    // once the job has opened and recorded the door.
+    let noted = ["started", "error enclosure.door_open check"];
+    assert_eq!(events_until(&db, id, noted[1]).await, noted);
     let open = listed_when(&app, |printer| printer["door_opened_at"].is_number()).await;
     let error = &open["errors"][0];
     assert_eq!(
@@ -562,7 +566,9 @@ async fn a_new_job_does_not_take_the_door_time_of_the_job_before() {
         .await
         .unwrap();
     let id = created["id"].as_str().unwrap();
-    listed_when(&app, |printer| printer["door_opened_at"].is_number()).await;
+    // Once the job has opened, so its start does not time the door after this sets it.
+    let noted = ["started", "error enclosure.door_open check"];
+    assert_eq!(events_until(&db, id, noted[1]).await, noted);
     // The door has been open for an hour.
     sqlx::query("update printers set door_opened_at = now() - interval '1 hour'")
         .execute(&db.pool)

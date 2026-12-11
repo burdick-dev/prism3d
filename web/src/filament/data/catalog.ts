@@ -5,9 +5,17 @@ import { loginPath } from "../../sign-in/flow";
 
 export type Family = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "black" | "white" | "gray";
 
-/** °C. Either end can be missing from the dataset. */
-export type Temperatures = { min: number | null; max: number | null } | null;
+/** The lowest and highest of a setting; either end can be missing from the catalogs. */
+export type Range = { min: number | null; max: number | null } | null;
+/** °C. */
+export type Temperatures = Range;
 export type Drying = { temperature: number | null; hours: number | null } | null;
+
+/** A catalog the merged catalog takes values from (ADR 0016). */
+export type Source = "ofdb" | "openprinttag" | "spoolmandb" | "filamentcolors";
+
+/** Which catalog each value came from, by the value's field name. */
+export type Sources = Partial<Record<string, Source>>;
 
 export type Facet = { id: string; name: string; count: number };
 
@@ -40,24 +48,49 @@ export type Page = { attribution: string | null; total: number; offset: number; 
 
 export type StoreLink = { store: string; url: string };
 
+/** The empty spool's size, millimeters. */
+export type Spool = { outer_diameter: number; width: number; hole_diameter: number };
+
 export type Size = {
   weight: number;
   diameter: number;
   refill: boolean;
   empty_spool_weight: number | null;
+  /** The GTIN on the packaging. */
   barcode: string | null;
+  /** The maker's own number for this size. */
+  sku: string | null;
+  spool: Spool | null;
   stores: StoreLink[];
+  sources: Sources;
+};
+
+/** A printed swatch of the color, measured and photographed at FilamentColors.xyz. */
+export type Measured = {
+  hex: string | null;
+  transmission_distance: number | null;
+  front_photo: string | null;
+  back_photo: string | null;
+  /** The swatch's page. */
+  url: string;
 };
 
 export type Color = {
   id: string;
+  origin: Source;
   name: string;
   hex: string | null;
   hexes: string[];
   transmission_distance: number | null;
+  /** CIE L*a*b*. */
+  lab: [number, number, number] | null;
+  ral: string | null;
+  pantone: string | null;
   traits: string[];
+  measured: Measured | null;
   discontinued: boolean;
   sizes: Size[];
+  sources: Sources;
 };
 
 export type SizeSummary = {
@@ -65,27 +98,60 @@ export type SizeSummary = {
   diameter: number;
   refill: boolean;
   empty_spool_weight: number | null;
+  spool: Spool | null;
   stores: string[];
+  sources: Sources;
+};
+
+/** One result from the maker's data sheet, such as tensile strength along X-Y. */
+export type Measurement = {
+  property: string;
+  /** "XY", "Z", or null when the sheet does not say. */
+  direction: string | null;
+  value: number;
+  plus_minus: number | null;
+  unit: string;
+  standard: string | null;
 };
 
 export type Filament = {
   id: string;
+  origin: Source;
   brand: { id: string; name: string };
   name: string;
   material: string;
   diameters: number[];
+  /** Millimeters, plus or minus. */
+  diameter_tolerance: number | null;
   density: number | null;
   nozzle: Temperatures;
   bed: Temperatures;
+  chamber: Temperatures;
   drying: Drying;
+  /** Part-cooling fan, percent. */
+  fan: Range;
+  /** mm³/s. */
+  max_flow: number | null;
+  /** mm/s. */
+  print_speed: Range;
+  enclosure: "required" | "recommended" | "not_needed" | null;
+  /** The smallest nozzle, millimeters. */
+  min_nozzle: number | null;
+  shore_hardness: { scale: "A" | "D"; value: number } | null;
   data_sheet_url: string | null;
+  safety_sheet_url: string | null;
+  datasheet: Measurement[];
   discontinued: boolean;
+  sources: Sources;
   colors: Color[];
   sizes: SizeSummary[];
 };
 
 /** A filament, and how many spools you own of each of its colors. */
 export type FilamentPage = { attribution: string | null; filament: Filament; owned: Record<string, number> };
+
+/** A color, its filament, and how many spools of it you own. */
+export type ColorPage = { attribution: string | null; filament: Filament; color: Color; owned: number };
 
 /** The catalog's search and filters, as they are kept in the page's address. */
 export type Filters = {
@@ -154,11 +220,24 @@ export const getOverview = () => read<Overview>("/api/filament/catalog");
 export const searchFilaments = (filters: Filters, offset: number) =>
   read<Page>(`/api/filament/catalog/filaments${searchOf(filters, offset)}`);
 
-/** `null` when the catalog has no filament with that id. */
-export async function getFilament(id: string): Promise<FilamentPage | null> {
-  const path = `/api/filament/catalog/filaments/${encodeURIComponent(id)}`;
+/** `null` when the service answers 404. */
+async function readOrMissing<T>(path: string): Promise<T | null> {
   const response = await answer(path);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
-  return (await response.json()) as FilamentPage;
+  return (await response.json()) as T;
 }
+
+/** `null` when the catalog has no filament with that id. */
+export const getFilament = (id: string) =>
+  readOrMissing<FilamentPage>(`/api/filament/catalog/filaments/${encodeURIComponent(id)}`);
+
+/** `null` when the catalog has no color with that id. */
+export const getColor = (id: string) =>
+  readOrMissing<ColorPage>(`/api/filament/catalog/colors/${encodeURIComponent(id)}`);
+
+/** A filament's page in the app. */
+export const filamentHref = (id: string) => `/filament/catalog/${encodeURIComponent(id)}`;
+
+/** A color's page in the app. */
+export const colorHref = (id: string) => `/filament/catalog/colors/${encodeURIComponent(id)}`;

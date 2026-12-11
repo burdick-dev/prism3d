@@ -52,7 +52,7 @@ describe("the filament catalog", () => {
     expect(within(material).getByRole("button", { name: "Any material" }).getAttribute("aria-pressed")).toBe("false");
     await user.selectOptions(screen.getByRole("combobox", { name: "More brands" }), "polymaker");
     await user.click(screen.getByRole("button", { name: "Red" }));
-    await user.click(screen.getByRole("button", { name: "Carbon fibre" }));
+    await user.click(screen.getByRole("button", { name: "Carbon fiber" }));
     await user.click(screen.getByRole("button", { name: "Only what I own" }));
 
     const expected = "?q=silk&material=PETG&brand=polymaker&color=red&trait=contains_carbon_fiber&owned=true";

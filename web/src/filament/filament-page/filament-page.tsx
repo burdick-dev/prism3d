@@ -1,14 +1,20 @@
 import { Banner } from "../../ui";
+import { addSpoolHref } from "../add-spool/add-spool";
 import { summary } from "../data/format";
 import { useArrivalFocus } from "../data/location";
 import { useFilament } from "../data/use-catalog";
 import { Attribution } from "../frame";
 import { Link } from "../link";
 import { Colors } from "./colors";
-import { PrintSettings, Sizes } from "./settings";
+import { Datasheet } from "./datasheet";
+import { materialTiles, printTiles, Sizes, Tiles } from "./settings";
+import { YourSpools } from "./your-spools";
 import "./filament-page.css";
 
-/** One filament: its colors, how to print it, and the sizes it is sold in. */
+/**
+ * One filament (Figma 175:3273): its colors, how to print it, its material, the sizes it is sold
+ * in, its data sheet, and your spools of it.
+ */
 export function FilamentPage({ id }: { id: string }) {
   const { page, missing, error } = useFilament(id);
   const heading = useArrivalFocus<HTMLHeadingElement>(page !== null || missing);
@@ -44,6 +50,7 @@ export function FilamentPage({ id }: { id: string }) {
     );
   }
   const filament = page.filament;
+  const first = filament.colors[0];
   return (
     <>
       {back}
@@ -53,21 +60,25 @@ export function FilamentPage({ id }: { id: string }) {
           <h1 ref={heading} tabIndex={-1}>
             {filament.name}
           </h1>
-          <p>{summary(filament.material, filament.diameters, filament.colors.length)}</p>
+          <p>{summary(filament.material, filament.diameters, filament.colors.length, filament.diameter_tolerance)}</p>
         </div>
-        {filament.data_sheet_url ? (
-          <a className="pill secondary" href={filament.data_sheet_url} rel="noreferrer" target="_blank">
-            Data sheet
-          </a>
+        {first ? (
+          // The form starts on the first color; its Change link comes back here to pick another.
+          <Link className="pill primary" href={addSpoolHref(filament.id, first.id)}>
+            Add a spool
+          </Link>
         ) : null}
       </header>
       <div className="filament-columns">
-        <Colors filament={filament.id} colors={filament.colors} owned={page.owned} />
+        <Colors colors={filament.colors} owned={page.owned} />
         <div className="filament-side">
-          <PrintSettings filament={filament} />
+          <Tiles id="settings-title" title="Print settings" tiles={printTiles(filament)} sources={filament.sources} />
+          <Tiles id="material-title" title="Material" tiles={materialTiles(filament)} sources={filament.sources} />
           <Sizes filament={filament} />
         </div>
       </div>
+      <Datasheet filament={filament} />
+      <YourSpools title="Your spools" filament={filament.id} />
       <Attribution text={page.attribution} />
     </>
   );

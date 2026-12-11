@@ -122,7 +122,11 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   await signIn(page);
   await page.goto("/filament/catalogue?q=bambu+basic&material=PLA");
   await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
-  await page.getByRole("region", { name: "Colours" }).getByRole("link", { name: /^Add a spool of / }).first().click();
+  await page
+    .getByRole("region", { name: "Colours" })
+    .getByRole("link", { name: /^Add a spool of / })
+    .first()
+    .click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   const number = page.url().split("/").at(-1);
@@ -141,7 +145,10 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
 
   await page.getByRole("link", { name: "← My spools" }).click();
   await page.getByRole("button", { name: /^Used up · \d+$/ }).click();
-  await page.getByRole("region", { name: "Used up" }).getByRole("link", { name: new RegExp(`^#${number} `) }).click();
+  await page
+    .getByRole("region", { name: "Used up" })
+    .getByRole("link", { name: new RegExp(`^#${number} `) })
+    .click();
 
   await page.getByRole("button", { name: "Not used up after all" }).click();
   await page.getByRole("form", { name: "Not used up after all" }).getByLabel("Or set what is left").fill("200");

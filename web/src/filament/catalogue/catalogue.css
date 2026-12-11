@@ -1,0 +1,201 @@
+/* The catalogue (Figma: Laptop Catalogue 135:1392, Phone Catalogue 140:2118). */
+.filament-search {
+  width: min(620px, 100%);
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+.filament-search::placeholder {
+  color: var(--muted);
+}
+
+.filter-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-label {
+  width: 80px;
+  flex: none;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+.dot {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+.dot[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.dot.red {
+  background: var(--family-red);
+}
+
+.dot.orange {
+  background: var(--family-orange);
+}
+
+.dot.yellow {
+  background: var(--family-yellow);
+}
+
+.dot.green {
+  background: var(--family-green);
+}
+
+.dot.blue {
+  background: var(--family-blue);
+}
+
+.dot.purple {
+  background: var(--family-purple);
+}
+
+.dot.black {
+  background: var(--family-black);
+}
+
+.dot.white {
+  background: var(--family-white);
+}
+
+.filter-lists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.result-bar p {
+  font: var(--type-body-strong);
+}
+
+.filament-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filament-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.filament-card:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.filament-card .swatches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.filament-card .more,
+.filament-card .brand,
+.filament-card .meta {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.filament-card h2 {
+  font: var(--type-card-title);
+}
+
+/* The name's link covers the card, so the whole card opens the filament. */
+.filament-card h2 a {
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+
+.filament-card h2 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+}
+
+.filament-card .tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+
+.filament-card .tiles div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.filament-card dt {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+.filament-card dd {
+  margin: 0;
+  font: var(--type-body-strong);
+  white-space: nowrap;
+}
+
+.filament-card .owned {
+  font: var(--type-body-strong);
+}
+
+.show-more {
+  align-self: center;
+}
+
+@media (max-width: 719px) {
+  .filament-search {
+    width: 100%;
+  }
+
+  .filament-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

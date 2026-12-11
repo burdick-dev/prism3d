@@ -1,0 +1,124 @@
+import { describe, expect, test } from "bun:test";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi, type Sent } from "../../__tests__/fake-api";
+import { FilamentApp } from "../app";
+import { card, overview, page } from "./fixtures";
+
+const SEARCH = "GET /api/filament/catalogue/filaments";
+
+function open(path: string, search: (sent: Sent) => { body: unknown } = () => ({ body: page([]) })) {
+  window.history.replaceState(null, "", path);
+  const api = fakeApi({ "GET /api/filament/catalogue": { body: overview }, [SEARCH]: search });
+  render(<FilamentApp />);
+  return api;
+}
+
+const lastQuery = (api: ReturnType<typeof fakeApi>) =>
+  api.sent("GET", "/api/filament/catalogue/filaments").at(-1)?.query;
+
+describe("the filament catalogue", () => {
+  test("/filament opens the catalogue, with its count and a card per filament", async () => {
+    open("/filament", () => ({ body: page([card("pla", "PolyTerra PLA", { owned: 3 })], 2285) }));
+
+    expect(await screen.findByText("2,285 filaments")).toBeTruthy();
+    expect(window.location.pathname).toBe("/filament/catalogue");
+    expect(screen.getByRole("heading", { level: 1, name: "Filament" })).toBeTruthy();
+    expect(
+      await screen.findByText("Every filament in the Open Filament Database: 2,285 from 186 brands."),
+    ).toBeTruthy();
+    const item = screen.getByRole("listitem");
+    expect(within(item).getByRole("link", { name: "PolyTerra PLA" }).getAttribute("href")).toBe(
+      "/filament/catalogue/pla",
+    );
+    expect(within(item).getByText("PLA · 1.75 mm · 28 colours")).toBeTruthy();
+    expect(within(item).getByText("190–230°")).toBeTruthy();
+    expect(within(item).getByText("55° · 6 h")).toBeTruthy();
+    expect(within(item).getByText("+20")).toBeTruthy();
+    expect(within(item).getByText("You own 3 spools")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Filament", current: "page" }).getAttribute("href")).toBe("/filament");
+  });
+
+  test("searching and filtering keep their choices in the address and ask the service", async () => {
+    const user = userEvent.setup();
+    const api = open("/filament/catalogue");
+    const material = await screen.findByRole("group", { name: "Material" });
+
+    await user.type(screen.getByRole("searchbox", { name: "Search the catalogue" }), "silk");
+    expect(lastQuery(api)).toBe("?q=silk");
+
+    await user.click(within(material).getByRole("button", { name: "PETG" }));
+    expect(within(material).getByRole("button", { name: "PETG" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(material).getByRole("button", { name: "Any material" }).getAttribute("aria-pressed")).toBe("false");
+    await user.selectOptions(screen.getByRole("combobox", { name: "More brands" }), "polymaker");
+    await user.click(screen.getByRole("button", { name: "Red" }));
+    await user.click(screen.getByRole("button", { name: "Carbon fibre" }));
+    await user.click(screen.getByRole("button", { name: "Only what I own" }));
+
+    const expected = "?q=silk&material=PETG&brand=polymaker&colour=red&trait=contains_carbon_fiber&owned=true";
+    expect(window.location.search).toBe(expected);
+    expect(lastQuery(api)).toBe(expected);
+
+    await user.click(within(material).getByRole("button", { name: "Any material" }));
+    expect(window.location.search).not.toContain("material=");
+  });
+
+  test("the six commonest materials are chips and the rest are in a list", async () => {
+    open("/filament/catalogue?material=PC");
+    const material = await screen.findByRole("group", { name: "Material" });
+    const chips = within(material)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(chips).toEqual(["Any material", "PLA", "PETG", "PCTG", "ABS", "ASA", "TPU"]);
+    const more = within(material).getByRole("combobox", { name: "More materials" }) as HTMLSelectElement;
+    expect(more.value).toBe("PC");
+  });
+
+  test("Show more adds the next page after the cards already shown", async () => {
+    const user = userEvent.setup();
+    const first = Array.from({ length: 48 }, (_, index) => card(`f${index}`, `Filament ${index}`));
+    const api = open("/filament/catalogue", (sent) =>
+      sent.query.includes("offset=48")
+        ? { body: page([card("last", "The last one")], 49, 48) }
+        : { body: page(first, 49) },
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Show more" }));
+
+    expect(await screen.findByRole("link", { name: "The last one" })).toBeTruthy();
+    expect(screen.getAllByRole("listitem")).toHaveLength(49);
+    expect(lastQuery(api)).toBe("?offset=48");
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  test("with nothing matching it says so, and names its source with links", async () => {
+    open("/filament/catalogue?q=zzz", () => ({ body: page([], 0) }));
+
+    expect(await screen.findByText("No filament matches. Try fewer filters.")).toBeTruthy();
+    const source = screen.getByRole("contentinfo");
+    expect(
+      within(source)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["https://openfilamentdatabase.org", "https://openfilamentdatabase.org"]);
+  });
+
+  test("an unreadable catalogue says so", async () => {
+    window.history.replaceState(null, "", "/filament/catalogue");
+    fakeApi({ "GET /api/filament/catalogue": { body: overview }, [SEARCH]: { status: 500 } });
+    render(<FilamentApp />);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The filament catalogue could not be read. Reload the page to try again.",
+    );
+  });
+
+  test("an ended session goes to sign-in and comes back to the same search", async () => {
+    window.history.replaceState(null, "", "/filament/catalogue?q=pla");
+    const api = fakeApi({ "GET /api/filament/catalogue": { status: 401 }, [SEARCH]: { status: 401 } });
+    render(<FilamentApp />);
+
+    await waitFor(() => expect(api.navigations()).toContain("/login?next=%2Ffilament%2Fcatalogue%3Fq%3Dpla"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

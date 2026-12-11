@@ -16,8 +16,26 @@
 
 	# The filament app and API: prism3d decides whether the caller is let in, with the same
 	# rule as its own API, and the request is forwarded only on 204. The cookie goes to that
-	# check and is removed from the request the filament service receives.
-	@filament path /filament /filament/* /api/filament/*
+	# check and is removed from the request the filament service receives. The app is at
+	# /filament (ADR 0008).
+	# A browser opening the app without a session is sent to sign-in, which returns it to the
+	# same page.
+	@filamentApp path /filament /filament/*
+	handle @filamentApp {
+		forward_auth prism3d:8080 {
+			uri /api/session/check
+			@refused status 401
+			handle_response @refused {
+				# `*` is needed: a first argument starting with "/" would be read as a path matcher.
+				redir * /login?next={http.request.uri.path} 302
+			}
+		}
+		reverse_proxy filament:8080 {
+			header_up -Cookie
+		}
+	}
+
+	@filament path /api/filament/*
 	handle @filament {
 		forward_auth prism3d:8080 {
 			uri /api/session/check

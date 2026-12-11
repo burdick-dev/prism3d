@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev:filament": "vite -c vite.filament.config.ts",
+    "build": "tsc --noEmit && vite build && vite build -c vite.filament.config.ts",
     "test": "bun test src"
   },
   "dependencies": {

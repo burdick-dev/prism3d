@@ -117,3 +117,42 @@ test("a person adds a spool from the catalogue and finds it in my spools", async
   await expect(page.getByRole("listitem")).toHaveCount(1);
   await expect(page.getByRole("link", { name: colour, exact: true })).toBeVisible();
 });
+
+test("a person weighs a spool, uses it up, finds it under used up, and puts it back", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/filament/catalogue?q=bambu+basic&material=PLA");
+  await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
+  await page
+    .getByRole("region", { name: "Colours" })
+    .getByRole("link", { name: /^Add a spool of / })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
+  const number = page.url().split("/").at(-1);
+
+  const weigh = page.getByRole("form", { name: "Update weight" });
+  // The catalogue gives this colour no empty-spool weight, so only what is left can be set.
+  await weigh.getByLabel(/what is left/i).fill("640");
+  await weigh.getByRole("button", { name: "Save" }).click();
+  const history = page.getByRole("region", { name: "History" });
+  await expect(history.getByText(/^Weight \d+ → 640 g$/)).toBeVisible();
+
+  await page.getByRole("region", { name: "Details" }).getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Mark as used up" }).click();
+  await expect(page.getByText(/^Used up on /)).toBeVisible();
+  await expect(history.getByText("Used up and archived")).toBeVisible();
+
+  await page.getByRole("link", { name: "← My spools" }).click();
+  await page.getByRole("button", { name: /^Used up · \d+$/ }).click();
+  await page
+    .getByRole("region", { name: "Used up" })
+    .getByRole("link", { name: new RegExp(`^#${number} `) })
+    .click();
+
+  await page.getByRole("button", { name: "Not used up after all" }).click();
+  await page.getByRole("form", { name: "Not used up after all" }).getByLabel("Or set what is left").fill("200");
+  await page.getByRole("button", { name: "Put back" }).click();
+  await expect(page.getByRole("button", { name: "Update weight" })).toBeVisible();
+  await expect(history.getByText("Not used up after all")).toBeVisible();
+});

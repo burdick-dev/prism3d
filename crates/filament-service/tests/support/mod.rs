@@ -1,0 +1,80 @@
+//! The filament service against a disposable Postgres and the fixture catalogue, for the tests
+//! that change spools.
+
+use std::path::PathBuf;
+
+use filament_service::Settings;
+use serde_json::Value;
+use sqlx::PgPool;
+
+pub const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
+
+pub struct Service {
+    _postgres: test_support::Postgres,
+    pub pool: PgPool,
+    address: String,
+    client: reqwest::Client,
+}
+
+pub async fn service() -> Service {
+    let postgres = test_support::migrated_by_prism3d().await;
+    let settings = Settings {
+        database_url: postgres.url.clone(),
+        bind: "127.0.0.1:0".parse().expect("address"),
+        catalogue: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../filament/tests/fixtures/ofd.json"),
+        web_root: "/nonexistent/web".into(),
+    };
+    let (listener, router) = filament_service::start(&settings).await.expect("start");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+    Service {
+        pool: postgres.pool.clone(),
+        _postgres: postgres,
+        address,
+        client: reqwest::Client::new(),
+    }
+}
+
+impl Service {
+    pub async fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (u16, Value) {
+        let mut request = self
+            .client
+            .request(method, format!("http://{}{path}", self.address));
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.expect("request");
+        let status = response.status().as_u16();
+        (status, response.json().await.unwrap_or(Value::Null))
+    }
+
+    pub async fn get(&self, path: &str) -> Value {
+        self.send(reqwest::Method::GET, path, None).await.1
+    }
+
+    pub async fn post(&self, path: &str, body: Value) -> (u16, Value) {
+        self.send(reqwest::Method::POST, path, Some(body)).await
+    }
+
+    /// Adds one spool and answers its number.
+    pub async fn add(&self, form: Value) -> i64 {
+        let (status, body) = self.post("/api/filament/spools", form).await;
+        assert_eq!(status, 201, "{body}");
+        body["spools"][0]["number"].as_i64().expect("number")
+    }
+}
+
+pub fn kinds(spool: &Value) -> Vec<String> {
+    spool["history"]
+        .as_array()
+        .expect("history")
+        .iter()
+        .map(|event| event["kind"].as_str().expect("kind").to_string())
+        .collect()
+}

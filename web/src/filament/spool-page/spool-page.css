@@ -41,10 +41,6 @@
   font: var(--type-secondary);
 }
 
-.status-dot.used {
-  background: var(--muted);
-}
-
 .spool-columns {
   display: flex;
   align-items: flex-start;

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { getShelf, getSpool, nextNumber, type Shelf, type Spool } from "./spools";
 import { useLoad } from "./use-catalogue";
 
@@ -11,13 +12,23 @@ export function useShelf() {
   return { shelf: value, error: spoolsError(error) };
 }
 
-/** One spool; `missing` is set when no spool has the number. */
+/**
+ * One spool; `missing` is set when no spool has the number. `replace` shows the spool a change
+ * answered with, without reading it again.
+ */
 export function useSpool(number: number) {
   const { value, error } = useLoad<Spool | "missing">(
     `spool ${number}`,
     async () => (await getSpool(number)) ?? "missing",
   );
-  return { spool: value === "missing" ? null : value, missing: value === "missing", error: spoolsError(error) };
+  const [changed, setChanged] = useState<Spool | null>(null);
+  const latest = changed?.number === number ? changed : null;
+  return {
+    spool: latest ?? (value === "missing" ? null : value),
+    missing: !latest && value === "missing",
+    error: spoolsError(error),
+    replace: setChanged,
+  };
 }
 
 /** The number the next spool will get, or null until it is known. */

@@ -109,6 +109,8 @@ pub struct Counts {
     pub in_printers: usize,
     pub drying: usize,
     pub running_low: usize,
+    /// Used up and archived spools, which the rest of the counts leave out.
+    pub used_up: usize,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -217,5 +219,11 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
 
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     let rows = rows(&state.pool).await?;
-    Ok(Json(shelf(rows, &state.catalogue)).into_response())
+    let mut shelf = shelf(rows, &state.catalogue);
+    let used_up: i64 =
+        sqlx::query_scalar("select count(*) from spools where archived_at is not null")
+            .fetch_one(&state.pool)
+            .await?;
+    shelf.counts.used_up = usize::try_from(used_up).unwrap_or_default();
+    Ok(Json(shelf).into_response())
 }

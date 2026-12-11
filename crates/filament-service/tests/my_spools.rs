@@ -122,7 +122,7 @@ async fn my_spools_are_grouped_by_filament_and_counted() {
     assert_eq!(status, 200);
     assert_eq!(
         shelf["counts"],
-        json!({"spools": 3, "in_printers": 1, "drying": 1, "running_low": 1})
+        json!({"spools": 3, "in_printers": 1, "drying": 1, "running_low": 1, "used_up": 1})
     );
     let groups = shelf["groups"].as_array().expect("groups");
     let names: Vec<_> = groups
@@ -195,7 +195,11 @@ async fn one_spool_opens_by_its_number_with_everything_bought() {
     assert_eq!(one["filament"]["name"], "PLA Basic");
     assert_eq!(one["filament"]["density"], 1.26);
     assert_eq!(one["place"]["name"], "Shelf A");
-    assert_eq!(one["own_spool_grams"], 145.0);
+    assert_eq!(
+        one["holder"],
+        json!({ "kind": "own", "empty_grams": 145.0 })
+    );
+    assert_eq!(one["history"][0]["kind"], "added");
     assert_eq!(one["price"], "24.99");
     assert_eq!(one["currency"], "USD");
     assert_eq!(one["bought_on"], "2026-12-01");

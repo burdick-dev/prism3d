@@ -47,6 +47,8 @@ pub struct ColourName {
     pub name: String,
     pub hex: Option<String>,
     pub hexes: Vec<String>,
+    /// How far light passes through, for HueForge.
+    pub transmission_distance: Option<f64>,
 }
 
 impl From<&Colour> for ColourName {
@@ -56,6 +58,7 @@ impl From<&Colour> for ColourName {
             name: colour.name.clone(),
             hex: colour.hex.clone(),
             hexes: colour.hexes.clone(),
+            transmission_distance: colour.transmission_distance,
         }
     }
 }

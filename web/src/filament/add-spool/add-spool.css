@@ -1,0 +1,181 @@
+/* Add a spool (Figma: Laptop Add a spool 158:2582, Phone Add a spool 140:1915). */
+/* The workshop's forms are cards; this one is a page, so it drops their frame. */
+form.add-spool {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+form.add-spool label {
+  color: inherit;
+  font-size: inherit;
+}
+
+form.add-spool p {
+  margin: 0;
+}
+
+form.add-spool input {
+  width: 100%;
+}
+
+.add-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.add-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.add-side {
+  display: flex;
+  width: 360px;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.add-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.add-card h2 {
+  font: var(--type-card-title);
+}
+
+.add-card .hint {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.add-filament {
+  flex-direction: row;
+  align-items: center;
+}
+
+.add-filament div {
+  min-width: 0;
+  flex: 1;
+}
+
+.add-filament .name {
+  font: var(--type-body-strong);
+}
+
+.add-filament .meta {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.add-filament .change {
+  color: var(--accent);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+.add-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.add-chips > span {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+.add-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.spool-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spool-field span {
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+.spool-field input {
+  height: 40px;
+  padding: 9px 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+.spool-field input::placeholder {
+  color: var(--muted);
+}
+
+.number-note {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.add-side button {
+  width: 100%;
+  padding: 9px 16px;
+  font: var(--type-body-strong);
+}
+
+@media (max-width: 1023px) {
+  .add-columns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .add-side {
+    width: auto;
+  }
+}
+
+@media (max-width: 719px) {
+  .add-spool {
+    gap: 18px;
+  }
+
+  .add-columns,
+  .add-main {
+    gap: 18px;
+  }
+
+  .number-note {
+    padding: 12px;
+    color: var(--ink);
+  }
+
+  .add-side {
+    gap: 10px;
+  }
+}

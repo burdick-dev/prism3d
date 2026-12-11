@@ -1,0 +1,92 @@
+import { describe, expect, test } from "bun:test";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../__tests__/fake-api";
+import { FilamentApp } from "../app";
+import { shelf, spool12 } from "./spool-fixtures";
+
+const SHELF = "GET /api/filament/spools";
+
+function open(path: string, body: unknown = shelf) {
+  window.history.replaceState(null, "", path);
+  const api = fakeApi({ [SHELF]: { body }, "GET /api/filament/spools/12": { body: spool12 } });
+  render(<FilamentApp />);
+  return api;
+}
+
+const rows = () => screen.getAllByRole("listitem").map((item) => item.textContent);
+
+describe("my spools", () => {
+  test("/filament opens my spools, grouped by filament, with the counts", async () => {
+    open("/filament");
+
+    const group = await screen.findByRole("region", { name: "Polymaker PolyTerra PLA" });
+    expect(window.location.pathname).toBe("/filament/spools");
+    expect(screen.getByRole("link", { name: "My spools", current: "page" })).toBeTruthy();
+    expect(within(group).getByText("PLA · 1.75 mm")).toBeTruthy();
+    expect(within(group).getByText("2 spools")).toBeTruthy();
+    expect(rows()).toEqual([
+      "Aqua Blue#12 · H2D Workshop640 g left",
+      "Black#13210 g left",
+      "Prusa Orange#21 · Shelf A1,000 g left",
+    ]);
+    const counts = screen.getAllByRole("term").map((term) => `${term.textContent} ${term.nextSibling?.textContent}`);
+    expect(counts).toEqual(["Spools 3", "In printers 1", "Drying 0", "Running low 1"]);
+  });
+
+  test("a spool's row opens its page, and its back link returns", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+
+    await user.click(await screen.findByRole("link", { name: "Aqua Blue" }));
+    const heading = await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(window.location.pathname).toBe("/filament/spools/12");
+
+    await user.click(screen.getByRole("link", { name: "← My spools" }));
+    expect(await screen.findByRole("region", { name: "Prusament PETG" })).toBeTruthy();
+  });
+
+  test("the search, a material and running low narrow the spools, kept in the address", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+
+    await user.type(await screen.findByRole("searchbox", { name: "Find a spool" }), "#21");
+    expect(rows()).toEqual(["Prusa Orange#21 · Shelf A1,000 g left"]);
+    expect(window.location.search).toBe("?q=%2321");
+
+    await user.clear(screen.getByRole("searchbox", { name: "Find a spool" }));
+    await user.click(screen.getByRole("button", { name: "PLA" }));
+    expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Running low · 1" }));
+    expect(rows()).toEqual(["Black#13210 g left"]);
+    expect(window.location.search).toBe("?material=PLA&low=true");
+
+    await user.type(screen.getByRole("searchbox", { name: "Find a spool" }), "nothing like it");
+    expect(screen.getByText("No spool matches. Try another search.")).toBeTruthy();
+  });
+
+  test("with no spools it points to the catalogue", async () => {
+    open("/filament/spools", {
+      attribution: null,
+      counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0 },
+      groups: [],
+    });
+
+    expect(await screen.findByText("You have no spools yet.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Find a filament in the catalogue to add one" }).getAttribute("href")).toBe(
+      "/filament/catalogue",
+    );
+  });
+
+  test("says so when the spools cannot be read", async () => {
+    window.history.replaceState(null, "", "/filament/spools");
+    fakeApi({ [SHELF]: { status: 500 } });
+    render(<FilamentApp />);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Your spools could not be read. Reload the page to try again.",
+    );
+  });
+});

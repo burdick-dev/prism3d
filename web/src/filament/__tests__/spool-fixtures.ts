@@ -1,0 +1,66 @@
+// Spool answers shaped like the filament service's, for the filament app's tests.
+import type { Group, ListedSpool, Shelf, Spool } from "../data/spools";
+import { attribution } from "./fixtures";
+
+const polyterra = {
+  id: "polymaker-polyterra-pla",
+  brand: "Polymaker",
+  name: "PolyTerra PLA",
+  material: "PLA",
+  diameters: [1.75],
+};
+
+const petg = { id: "prusa-petg", brand: "Prusament", name: "PETG", material: "PETG", diameters: [1.75] };
+
+export function listed(number: number, colour: string, extra: Partial<ListedSpool> = {}): ListedSpool {
+  return {
+    id: `spool-${number}`,
+    number,
+    colour: { id: colour.toLowerCase(), name: colour, hex: "#5ebddb", hexes: [], transmission_distance: null },
+    place: null,
+    remaining_grams: 1000,
+    starting_grams: 1000,
+    running_low: false,
+    ...extra,
+  };
+}
+
+export const groups: Group[] = [
+  {
+    filament: polyterra,
+    spools: [
+      listed(12, "Aqua Blue", {
+        place: { id: "h2d", name: "H2D Workshop", kind: "printer" },
+        remaining_grams: 640,
+      }),
+      listed(13, "Black", { remaining_grams: 210, running_low: true }),
+    ],
+  },
+  { filament: petg, spools: [listed(21, "Prusa Orange", { place: { id: "a", name: "Shelf A", kind: "shelf" } })] },
+];
+
+export const shelf: Shelf = {
+  attribution,
+  counts: { spools: 3, in_printers: 1, drying: 0, running_low: 1 },
+  groups,
+};
+
+export const spool12: Spool = {
+  ...listed(12, "Aqua Blue", {
+    place: { id: "h2d", name: "H2D Workshop", kind: "printer" },
+    remaining_grams: 640,
+  }),
+  colour: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: 1.5 },
+  filament: { ...polyterra, density: 1.32 },
+  bought_as: "spool",
+  own_spool_grams: 145,
+  bought_on: "2026-12-01",
+  seller: "Polymaker",
+  price: "24.99",
+  currency: "USD",
+  lot: "PM2411-07",
+  notes: "Strings a little above 220 °C.",
+  added_at: "2026-12-01T10:00:00Z",
+  archived_at: null,
+  archive_reason: null,
+};

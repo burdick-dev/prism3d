@@ -189,9 +189,22 @@
   gap: 8px;
 }
 
-.sizes li > div {
+.sizes li > div:first-child {
   min-width: 0;
   flex: 1;
+}
+
+.sizes .stores {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+/* Lined up with the cards around it, at every width. */
+.spool-group.your-spools {
+  padding: 20px;
 }
 
 .your-spools header {

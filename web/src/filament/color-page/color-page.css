@@ -160,18 +160,59 @@
 }
 
 @media (max-width: 719px) {
+  /* The swatch and name share the first row; the button sits on its own row below (178:3273). */
   .color-title {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
   }
 
+  .color-title > div {
+    flex-basis: calc(100% - 80px);
+  }
+
   .color-swatches {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .product-details table {
+  /* Each size is its name over one line of codes: "SKU PA06003 · GTIN … · empty spool 145 g". */
+  .product-details table,
+  .product-details tbody,
+  .product-details tr,
+  .product-details th {
     display: block;
-    overflow-x: auto;
+  }
+
+  .product-details thead,
+  .product-details td.none {
+    display: none;
+  }
+
+  .product-details tbody tr {
+    padding: 10px 0;
+  }
+
+  .product-details tbody th,
+  .product-details td {
+    padding: 0;
+  }
+
+  .product-details td {
+    display: inline;
+    color: var(--muted);
+    font: var(--type-secondary);
+  }
+
+  .product-details td::before {
+    content: attr(data-label) " ";
+  }
+
+  .product-details td:not(.none) ~ td:not(.none)::before {
+    content: " · " attr(data-label) " ";
+  }
+
+  .product-details .stores {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

@@ -1,5 +1,18 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./sign-in";
+
+/** Opens the first Bambu Lab Basic PLA's first color and starts adding a spool of it. */
+async function addSpoolOfFirstColor(page: Page): Promise<{ color: string; colorPage: string }> {
+  await page.goto("/filament/catalog?q=bambu+basic&material=PLA");
+  await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
+  const tile = page.getByRole("region", { name: "Colors" }).getByRole("link").first();
+  const color = (await tile.textContent()) ?? "";
+  await tile.click();
+  await expect(page.getByRole("heading", { level: 1, name: color })).toBeVisible();
+  const colorPage = page.url();
+  await page.getByRole("link", { name: "Add a spool", exact: true }).click();
+  return { color, colorPage };
+}
 
 // The proxy forwards /api/filament/ only when prism3d lets the caller in (ADR 0015).
 test("the filament service answers a signed-in person and refuses anyone else", async ({
@@ -91,15 +104,11 @@ test("opening the filament app signed out goes through sign-in and back", async 
   await stranger.close();
 });
 
-// A spool added from a filament's color shows on its own page and in my spools (#123 step 5.2).
+// A spool added from a color's page shows on its own page, in my spools, and back on the color's
+// page (#123 steps 5.2 and 5.5.3).
 test("a person adds a spool from the catalog and finds it in my spools", async ({ page }) => {
   await signIn(page);
-  await page.goto("/filament/catalog?q=bambu+basic&material=PLA");
-  await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
-  const colors = page.getByRole("region", { name: "Colors" });
-  const add = colors.getByRole("link", { name: /^Add a spool of / }).first();
-  const color = ((await add.getAttribute("aria-label")) ?? "").replace("Add a spool of ", "");
-  await add.click();
+  const { color, colorPage } = await addSpoolOfFirstColor(page);
 
   await expect(page.getByRole("heading", { level: 1, name: "Add a spool" })).toBeVisible();
   const lot = `E2E-${Date.now()}`;
@@ -116,17 +125,16 @@ test("a person adds a spool from the catalog and finds it in my spools", async (
   await page.getByRole("searchbox", { name: "Find a spool" }).fill(`#${number}`);
   await expect(page.getByRole("listitem")).toHaveCount(1);
   await expect(page.getByRole("link", { name: color, exact: true })).toBeVisible();
+
+  await page.goto(colorPage);
+  await expect(
+    page.getByRole("region", { name: "Your spools of this color" }).getByText(new RegExp(`^#${number}( ·|$)`)),
+  ).toBeVisible();
 });
 
 test("a person weighs a spool, uses it up, finds it under used up, and puts it back", async ({ page }) => {
   await signIn(page);
-  await page.goto("/filament/catalog?q=bambu+basic&material=PLA");
-  await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
-  await page
-    .getByRole("region", { name: "Colors" })
-    .getByRole("link", { name: /^Add a spool of / })
-    .first()
-    .click();
+  await addSpoolOfFirstColor(page);
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   const number = page.url().split("/").at(-1);
@@ -175,13 +183,7 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
     await expect(page.getByRole("region", { name })).toBeVisible();
   }
 
-  await page.goto("/filament/catalog?q=bambu+basic&material=PLA");
-  await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
-  await page
-    .getByRole("region", { name: "Colors" })
-    .getByRole("link", { name: /^Add a spool of / })
-    .first()
-    .click();
+  await addSpoolOfFirstColor(page);
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   const number = page.url().split("/").at(-1);

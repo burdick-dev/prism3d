@@ -39,6 +39,16 @@
   /* Dark text on a light filament colour band, in either theme. */
   --on-band-light: #23262d;
 
+  /* The filament catalogue's colour filter, one dot per colour family, in either theme. */
+  --family-red: #e5484d;
+  --family-orange: #f76b15;
+  --family-yellow: #ffc53d;
+  --family-green: #30a46c;
+  --family-blue: #0090ff;
+  --family-purple: #8e4ec6;
+  --family-black: #111111;
+  --family-white: #f4f4f4;
+
   --font: "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif;
   --type-page-title: 700 1.75rem / 2.125rem var(--font);
   --type-headline: 700 1.25rem / 1.625rem var(--font);

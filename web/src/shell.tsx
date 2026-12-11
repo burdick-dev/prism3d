@@ -4,7 +4,7 @@ import "./shell.css";
 
 const destinations = [
   { label: "Printers", href: "/" },
-  { label: "Filament" },
+  { label: "Filament", href: "/filament" },
   { label: "Projects" },
   { label: "Settings", href: "/settings" },
 ];

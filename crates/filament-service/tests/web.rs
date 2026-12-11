@@ -1,0 +1,80 @@
+//! The filament app's build, served at /filament. No database is needed to serve it.
+
+use std::path::Path;
+use std::path::PathBuf;
+
+use filament::catalogue::Catalogue;
+use sqlx::PgPool;
+
+/// A build as Vite writes it: the page, and its hashed assets.
+fn build() -> PathBuf {
+    let root = std::env::temp_dir().join(format!("filament-web-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(root.join("assets")).expect("assets");
+    std::fs::write(
+        root.join("index.html"),
+        "<!doctype html><title>Filament</title>",
+    )
+    .expect("page");
+    std::fs::write(root.join("assets/app-1a2b.js"), "console.log('filament')").expect("script");
+    root
+}
+
+async fn serve(web_root: &Path) -> String {
+    let pool = PgPool::connect_lazy("postgres://unused@127.0.0.1/unused").expect("lazy pool");
+    let router = filament_service::router(pool, Catalogue::default(), web_root);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+    address
+}
+
+async fn get(address: &str, path: &str) -> (u16, String, String) {
+    let response = reqwest::get(format!("http://{address}{path}"))
+        .await
+        .expect("request");
+    let status = response.status().as_u16();
+    let kind = response
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    (status, kind, response.text().await.expect("body"))
+}
+
+#[tokio::test]
+async fn every_page_of_the_app_is_its_index_and_assets_are_files() {
+    let root = build();
+    let address = serve(&root).await;
+    for page in [
+        "/filament",
+        "/filament/",
+        "/filament/catalogue",
+        "/filament/catalogue/bambu-pla-basic",
+    ] {
+        let (status, kind, body) = get(&address, page).await;
+        assert_eq!(status, 200, "{page}");
+        assert!(kind.starts_with("text/html"), "{page}: {kind}");
+        assert!(body.contains("<title>Filament</title>"), "{page}");
+    }
+    let (status, kind, body) = get(&address, "/filament/assets/app-1a2b.js").await;
+    assert_eq!((status, body.as_str()), (200, "console.log('filament')"));
+    assert!(kind.contains("javascript"), "{kind}");
+
+    // A missing asset is not the page, so a stale tab fails loudly instead of running HTML.
+    assert_eq!(get(&address, "/filament/assets/gone.js").await.0, 404);
+    // Nothing outside /filament is served from the build.
+    assert_eq!(get(&address, "/index.html").await.0, 404);
+    std::fs::remove_dir_all(root).expect("clean up");
+}
+
+#[tokio::test]
+async fn without_a_build_the_app_is_not_found_and_the_api_still_answers() {
+    let address = serve(Path::new("/nonexistent/web")).await;
+    assert_eq!(get(&address, "/filament").await.0, 404);
+    assert_eq!(get(&address, "/filament/catalogue").await.0, 404);
+    let (status, _, body) = get(&address, "/api/filament/health").await;
+    assert_eq!((status, body.as_str()), (200, "ok"));
+}

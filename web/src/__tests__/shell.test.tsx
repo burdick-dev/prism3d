@@ -4,6 +4,17 @@ import userEvent from "@testing-library/user-event";
 import { Shell } from "../shell";
 
 // Whether the navigation is shown at a phone width is in e2e/workshop.spec.ts.
+describe("the shell's navigation", () => {
+  test("Filament opens the filament app", () => {
+    render(
+      <Shell current="Printers">
+        <p>Page</p>
+      </Shell>,
+    );
+    expect(screen.getByRole("link", { name: "Filament" }).getAttribute("href")).toBe("/filament");
+  });
+});
+
 describe("the shell's menu button", () => {
   test("reports whether it is open, and Escape closes it back onto the button", async () => {
     const user = userEvent.setup();

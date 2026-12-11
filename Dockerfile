@@ -37,6 +37,8 @@ RUN apt-get update \
 COPY --from=rust /src/target/release/filament-service /usr/local/bin/filament-service
 # The whole Open Filament Database snapshot, with its licence, for the catalogue.
 COPY --from=ofd /catalogue/ /usr/share/filament/
+# The filament app (ADR 0008), served at /filament.
+COPY --from=web /src/web/dist-filament /usr/share/filament/web
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin filament
 USER filament
 ENV FILAMENT_BIND=0.0.0.0:8080

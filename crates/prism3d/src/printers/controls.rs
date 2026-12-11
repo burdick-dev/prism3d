@@ -53,7 +53,7 @@ pub(super) struct ControlBody {
     mode: Option<u8>,
     /// For `jog`: `x`, `y`, `z`, or `e`.
     axis: Option<String>,
-    /// For `jog`: millimetres, negative to move back or retract.
+    /// For `jog`: millimeters, negative to move back or retract.
     distance: Option<f64>,
 }
 

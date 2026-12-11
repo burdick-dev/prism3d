@@ -5,21 +5,20 @@ import { fakeApi, type Sent } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import { card, overview, page } from "./fixtures";
 
-const SEARCH = "GET /api/filament/catalogue/filaments";
+const SEARCH = "GET /api/filament/catalog/filaments";
 
 function open(path: string, search: (sent: Sent) => { body: unknown } = () => ({ body: page([]) })) {
   window.history.replaceState(null, "", path);
-  const api = fakeApi({ "GET /api/filament/catalogue": { body: overview }, [SEARCH]: search });
+  const api = fakeApi({ "GET /api/filament/catalog": { body: overview }, [SEARCH]: search });
   render(<FilamentApp />);
   return api;
 }
 
-const lastQuery = (api: ReturnType<typeof fakeApi>) =>
-  api.sent("GET", "/api/filament/catalogue/filaments").at(-1)?.query;
+const lastQuery = (api: ReturnType<typeof fakeApi>) => api.sent("GET", "/api/filament/catalog/filaments").at(-1)?.query;
 
-describe("the filament catalogue", () => {
-  test("the catalogue shows its count and a card per filament", async () => {
-    open("/filament/catalogue", () => ({ body: page([card("pla", "PolyTerra PLA", { owned: 3 })], 2285) }));
+describe("the filament catalog", () => {
+  test("the catalog shows its count and a card per filament", async () => {
+    open("/filament/catalog", () => ({ body: page([card("pla", "PolyTerra PLA", { owned: 3 })], 2285) }));
 
     expect(await screen.findByText("2,285 filaments")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "Filament" })).toBeTruthy();
@@ -28,9 +27,9 @@ describe("the filament catalogue", () => {
     ).toBeTruthy();
     const item = screen.getByRole("listitem");
     expect(within(item).getByRole("link", { name: "PolyTerra PLA" }).getAttribute("href")).toBe(
-      "/filament/catalogue/pla",
+      "/filament/catalog/pla",
     );
-    expect(within(item).getByText("PLA · 1.75 mm · 28 colours")).toBeTruthy();
+    expect(within(item).getByText("PLA · 1.75 mm · 28 colors")).toBeTruthy();
     expect(within(item).getByText("190–230°")).toBeTruthy();
     expect(within(item).getByText("55° · 6 h")).toBeTruthy();
     expect(within(item).getByText("+20")).toBeTruthy();
@@ -40,10 +39,10 @@ describe("the filament catalogue", () => {
 
   test("searching and filtering keep their choices in the address and ask the service", async () => {
     const user = userEvent.setup();
-    const api = open("/filament/catalogue");
+    const api = open("/filament/catalog");
     const material = await screen.findByRole("group", { name: "Material" });
 
-    await user.type(screen.getByRole("searchbox", { name: "Search the catalogue" }), "silk");
+    await user.type(screen.getByRole("searchbox", { name: "Search the catalog" }), "silk");
     expect(lastQuery(api)).toBe("?q=silk");
 
     await user.click(within(material).getByRole("button", { name: "PETG" }));
@@ -56,7 +55,7 @@ describe("the filament catalogue", () => {
     await user.click(screen.getByRole("button", { name: "Carbon fibre" }));
     await user.click(screen.getByRole("button", { name: "Only what I own" }));
 
-    const expected = "?q=silk&material=PETG&brand=polymaker&colour=red&trait=contains_carbon_fiber&owned=true";
+    const expected = "?q=silk&material=PETG&brand=polymaker&color=red&trait=contains_carbon_fiber&owned=true";
     expect(window.location.search).toBe(expected);
     expect(lastQuery(api)).toBe(expected);
 
@@ -65,7 +64,7 @@ describe("the filament catalogue", () => {
   });
 
   test("the six commonest materials are chips and the rest are in a list", async () => {
-    open("/filament/catalogue?material=PC");
+    open("/filament/catalog?material=PC");
     const material = await screen.findByRole("group", { name: "Material" });
     const chips = within(material)
       .getAllByRole("button")
@@ -76,11 +75,11 @@ describe("the filament catalogue", () => {
   });
 });
 
-describe("paging through the catalogue", () => {
+describe("paging through the catalog", () => {
   test("Show more adds the next page after the cards already shown", async () => {
     const user = userEvent.setup();
     const first = Array.from({ length: 48 }, (_, index) => card(`f${index}`, `Filament ${index}`));
-    const api = open("/filament/catalogue", (sent) =>
+    const api = open("/filament/catalog", (sent) =>
       sent.query.includes("offset=48")
         ? { body: page([card("last", "The last one")], 49, 48) }
         : { body: page(first, 49) },
@@ -99,9 +98,9 @@ describe("paging through the catalogue", () => {
     const many = (prefix: string) =>
       Array.from({ length: 48 }, (_, index) => card(`${prefix}${index}`, `${prefix} ${index}`));
     let finishOld: (reply: { body: unknown }) => void = () => {};
-    window.history.replaceState(null, "", "/filament/catalogue");
+    window.history.replaceState(null, "", "/filament/catalog");
     fakeApi({
-      "GET /api/filament/catalogue": { body: overview },
+      "GET /api/filament/catalog": { body: overview },
       [SEARCH]: (sent) => {
         if (sent.query === "?offset=48") return new Promise((resolve) => (finishOld = resolve));
         if (sent.query.startsWith("?q=silk")) return { body: page(many("Silk"), 60) };
@@ -112,7 +111,7 @@ describe("paging through the catalogue", () => {
     await user.click(await screen.findByRole("button", { name: "Show more" }));
     expect((screen.getByRole("button", { name: "Show more" }) as HTMLButtonElement).disabled).toBe(true);
 
-    await user.type(screen.getByRole("searchbox", { name: "Search the catalogue" }), "silk");
+    await user.type(screen.getByRole("searchbox", { name: "Search the catalog" }), "silk");
     expect(await screen.findByRole("link", { name: "Silk 0" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Show more" }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -122,9 +121,9 @@ describe("paging through the catalogue", () => {
   });
 });
 
-describe("when the catalogue has nothing to show", () => {
+describe("when the catalog has nothing to show", () => {
   test("with nothing matching it says so, and names its source with links", async () => {
-    open("/filament/catalogue?q=zzz", () => ({ body: page([], 0) }));
+    open("/filament/catalog?q=zzz", () => ({ body: page([], 0) }));
 
     expect(await screen.findByText("No filament matches. Try fewer filters.")).toBeTruthy();
     const source = screen.getByRole("contentinfo");
@@ -135,23 +134,23 @@ describe("when the catalogue has nothing to show", () => {
     ).toEqual(["https://openfilamentdatabase.org", "https://openfilamentdatabase.org"]);
   });
 
-  test("an unreadable catalogue says so", async () => {
-    window.history.replaceState(null, "", "/filament/catalogue");
-    fakeApi({ "GET /api/filament/catalogue": { body: overview }, [SEARCH]: { status: 500 } });
+  test("an unreadable catalog says so", async () => {
+    window.history.replaceState(null, "", "/filament/catalog");
+    fakeApi({ "GET /api/filament/catalog": { body: overview }, [SEARCH]: { status: 500 } });
     render(<FilamentApp />);
 
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "The filament catalogue could not be read. Reload the page to try again.",
+      "The filament catalog could not be read. Reload the page to try again.",
     );
     expect(screen.queryByText("Looking…")).toBeNull();
   });
 
   test("an ended session goes to sign-in and comes back to the same search", async () => {
-    window.history.replaceState(null, "", "/filament/catalogue?q=pla");
-    const api = fakeApi({ "GET /api/filament/catalogue": { status: 401 }, [SEARCH]: { status: 401 } });
+    window.history.replaceState(null, "", "/filament/catalog?q=pla");
+    const api = fakeApi({ "GET /api/filament/catalog": { status: 401 }, [SEARCH]: { status: 401 } });
     render(<FilamentApp />);
 
-    await waitFor(() => expect(api.navigations()).toContain("/login?next=%2Ffilament%2Fcatalogue%3Fq%3Dpla"));
+    await waitFor(() => expect(api.navigations()).toContain("/login?next=%2Ffilament%2Fcatalog%3Fq%3Dpla"));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

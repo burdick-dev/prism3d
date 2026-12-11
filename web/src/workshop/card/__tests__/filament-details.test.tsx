@@ -21,7 +21,7 @@ const cobalt: Slot = {
     nozzle_max: 230,
     k: 0.02,
     brand: "Bambu Lab",
-    catalogued: true,
+    cataloged: true,
   },
 };
 
@@ -39,7 +39,7 @@ function card(slots: Slot[]) {
 const details = () => screen.queryByRole("region", { name: "Filament in Slot 1 · AMS 1" });
 
 describe("a slot's filament details", () => {
-  test("open on hover with the colour, brand, what is known, and where it came from", async () => {
+  test("open on hover with the color, brand, what is known, and where it came from", async () => {
     jest.useFakeTimers();
     try {
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
@@ -100,9 +100,9 @@ describe("a slot's filament details", () => {
     expect(screen.getByText("Cobalt Blue, PLA Basic, Bambu Lab, 94% left").getAttribute("aria-live")).toBe("polite");
   });
 
-  test("leave out the source when the catalogue did not describe the filament", async () => {
+  test("leave out the source when the catalog did not describe the filament", async () => {
     const user = userEvent.setup();
-    card([{ ...cobalt, filament: { ...(cobalt.filament as NonNullable<Slot["filament"]>), catalogued: false } }]);
+    card([{ ...cobalt, filament: { ...(cobalt.filament as NonNullable<Slot["filament"]>), cataloged: false } }]);
     await user.click(screen.getByRole("button", { name: /PLA/ }));
     expect(within(details() as HTMLElement).queryByRole("link")).toBeNull();
   });

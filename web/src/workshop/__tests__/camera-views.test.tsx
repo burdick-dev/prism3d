@@ -225,7 +225,7 @@ describe("zooming a feed", () => {
     expect(feed.getByText("375%")).toBeTruthy();
   });
 
-  test("a zoomed picture can be dragged, and is centred again at 100%", async () => {
+  test("a zoomed picture can be dragged, and is centered again at 100%", async () => {
     const { user } = workshop({});
     await watch(user);
     const feed = within(screen.getByRole("region", { name: "U1 camera" }));

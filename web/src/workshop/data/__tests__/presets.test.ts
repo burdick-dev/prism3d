@@ -41,7 +41,7 @@ const loaded = printer({
 const labels = (choices: { chips: { label: string }[] }) => choices.chips.map((chip) => chip.label);
 
 describe("a heater's choices", () => {
-  test("start at the heater's target, so Off when it is off, and offer the loaded filament first with its colour", () => {
+  test("start at the heater's target, so Off when it is off, and offer the loaded filament first with its color", () => {
     const choices = heaterChoices(loaded, "Right", 0);
     expect(choices.start).toBe(0);
     expect(choices.chips[0]).toEqual({ label: "PLA · 210°", value: 210, color: "#1F4FBF" });
@@ -125,11 +125,11 @@ describe("the slot feeding a nozzle", () => {
     expect(slotFeeding(loaded, "Right")).toBe(pla);
   });
 
-  test("among slots with the same filament, is the one whose colour the nozzle reports", () => {
+  test("among slots with the same filament, is the one whose color the nozzle reports", () => {
     expect(slotFeeding(two("#d63b2fff"), "T1")).toBe(twin);
   });
 
-  test("is unknown when the colour does not say which", () => {
+  test("is unknown when the color does not say which", () => {
     expect(slotFeeding(two(null), "T1")).toBeUndefined();
     expect(slotFeeding(two("#00FF00"), "T1")).toBeUndefined();
   });

@@ -1,5 +1,5 @@
 /* The job (Figma card, top section): the state and progress, time left, name, detail, and the bar
-   in the state's colour. */
+   in the state's color. */
 .job-block {
   --tone: var(--status-offline);
   display: grid;

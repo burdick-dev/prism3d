@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Banner } from "../../ui";
 import { useArrivalFocus } from "../data/location";
 import { getPlaces, layout, type PlaceCard, type Places as PlacesAnswer } from "../data/places";
-import { useLoad } from "../data/use-catalogue";
+import { useLoad } from "../data/use-catalog";
 import { useNarrow } from "../data/use-narrow";
 import { unreadSpools } from "../data/use-spools";
 import { Sections } from "../frame";

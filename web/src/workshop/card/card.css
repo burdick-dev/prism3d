@@ -212,7 +212,7 @@
   opacity: 0.55;
 }
 
-/* Offline (Figma, Event workflows): the last job and readings, greyed; each reading a dash. */
+/* Offline (Figma, Event workflows): the last job and readings, grayed; each reading a dash. */
 .card.offline :is(.state, .job-left strong, .job, .temps.last strong) {
   color: var(--muted);
 }

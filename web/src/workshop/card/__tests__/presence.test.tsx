@@ -18,7 +18,7 @@ const toolheads = ["T1", "T2", "T3", "T4"].map((label, index) => ({
 
 /** Offline, back online, and resumed (Figma, Event workflows). */
 describe("a printer card as its printer comes and goes", () => {
-  test("an offline printer shows its last job and readings, greyed and timed, never as if live", () => {
+  test("an offline printer shows its last job and readings, grayed and timed, never as if live", () => {
     const seen = 1_765_000_000;
     const at = clockAt(seen);
     render(

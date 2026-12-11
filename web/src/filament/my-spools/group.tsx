@@ -7,10 +7,10 @@ import { Swatch } from "../swatch";
 /** One filament's spools on My spools. */
 export function SpoolGroup({ group }: { group: Group }) {
   const filament = group.filament;
-  const name = filament ? `${filament.brand} ${filament.name}` : "Not in the catalogue";
+  const name = filament ? `${filament.brand} ${filament.name}` : "Not in the catalog";
   const meta = filament
     ? [filament.material, ...(filament.diameters.length ? [`${filament.diameters.join(" / ")} mm`] : [])].join(" · ")
-    : "Their colour has left the Open Filament Database";
+    : "Their color has left the Open Filament Database";
   return (
     <section className="spool-group" aria-label={name}>
       <header>
@@ -30,13 +30,13 @@ export function SpoolGroup({ group }: { group: Group }) {
 }
 
 function SpoolRow({ spool }: { spool: ListedSpool }) {
-  const colour = spool.colour?.name ?? "Unknown colour";
+  const color = spool.color?.name ?? "Unknown color";
   const detail = [`#${spool.number}`, spool.place?.name].filter(Boolean).join(" · ");
   return (
     <li>
-      <Swatch hex={spool.colour?.hex ?? null} hexes={spool.colour?.hexes} size={20} />
+      <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />
       <div className="spool-name">
-        <Link href={`/filament/spools/${spool.number}`}>{colour}</Link>
+        <Link href={`/filament/spools/${spool.number}`}>{color}</Link>
         <p>{detail}</p>
       </div>
       <div className="spool-left">

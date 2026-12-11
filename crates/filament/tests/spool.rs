@@ -9,7 +9,7 @@ use serde_json::json;
 
 fn form(fields: serde_json::Value) -> NewSpools {
     let mut base = json!({
-        "colour_id": "0f6c2f6e-0001-4000-8000-000000000001",
+        "color_id": "0f6c2f6e-0001-4000-8000-000000000001",
         "starting_weight_grams": 1000,
         "bought_as": "spool",
     });
@@ -103,7 +103,7 @@ fn a_form_that_breaks_a_rule_is_refused_with_the_reason() {
 #[test]
 fn a_form_with_an_unknown_kind_of_purchase_is_not_read() {
     let unknown = serde_json::from_value::<NewSpools>(json!({
-        "colour_id": "0f6c2f6e-0001-4000-8000-000000000001",
+        "color_id": "0f6c2f6e-0001-4000-8000-000000000001",
         "starting_weight_grams": 1000,
         "bought_as": "box",
     }));

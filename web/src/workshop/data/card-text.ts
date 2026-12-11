@@ -1,6 +1,6 @@
 import type { Reading } from "./readings";
 
-/** A tile's line under its reading, such as "active · at 220°", its colour, and whether it is at its target. */
+/** A tile's line under its reading, such as "active · at 220°", its color, and whether it is at its target. */
 export type Caption = { text: string; tone?: "heat" | "cool"; at?: boolean };
 
 /** How near a reading must be to its target to be at it, in degrees. */

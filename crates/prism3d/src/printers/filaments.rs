@@ -1,6 +1,6 @@
-//! The filament catalogue: filament details from the Open Filament Database, trimmed when the
+//! The filament catalog: filament details from the Open Filament Database, trimmed when the
 //! image is built (`scripts/filaments.ts`). A slot is matched by the printer maker's filament id,
-//! then its colour to the nearest named colour of that filament. Without a catalogue file the
+//! then its color to the nearest named color of that filament. Without a catalog file the
 //! details show only what the printer reports.
 
 use std::collections::HashMap;
@@ -34,20 +34,20 @@ struct Entry {
     colors: Vec<(String, String)>,
 }
 
-/// How far, in RGB, a slot's colour may be from a named colour and still take its name. Printers
-/// report the spool's colour as written on its tag, which can differ slightly from the catalogue.
-const SAME_COLOUR: u32 = 32;
+/// How far, in RGB, a slot's color may be from a named color and still take its name. Printers
+/// report the spool's color as written on its tag, which can differ slightly from the catalog.
+const SAME_COLOR: u32 = 32;
 
 impl Catalog {
-    /// Reads the catalogue, or returns an empty one when there is none or it cannot be read.
+    /// Reads the catalog, or returns an empty one when there is none or it cannot be read.
     pub fn load(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
             Ok(text) => Self::parse(&text).unwrap_or_else(|error| {
-                tracing::warn!(path = %path.display(), %error, "filament catalogue unreadable");
+                tracing::warn!(path = %path.display(), %error, "filament catalog unreadable");
                 Self::default()
             }),
             Err(_) => {
-                tracing::info!(path = %path.display(), "no filament catalogue; details show what printers report");
+                tracing::info!(path = %path.display(), "no filament catalog; details show what printers report");
                 Self::default()
             }
         }
@@ -55,7 +55,7 @@ impl Catalog {
 
     pub fn parse(text: &str) -> Result<Self, serde_json::Error> {
         let file: File = serde_json::from_str(text)?;
-        tracing::info!(version = %file.version, filaments = file.filaments.len(), "filament catalogue loaded");
+        tracing::info!(version = %file.version, filaments = file.filaments.len(), "filament catalog loaded");
         let by_bambu_id = file
             .filaments
             .into_iter()
@@ -64,7 +64,7 @@ impl Catalog {
         Ok(Self { by_bambu_id })
     }
 
-    /// Names the filament loaded in a nozzle by its id, such as "PLA Basic", when the catalogue
+    /// Names the filament loaded in a nozzle by its id, such as "PLA Basic", when the catalog
     /// knows it. The printer's material, such as "PLA", stays otherwise.
     pub fn name_nozzle(&self, nozzle: &mut NozzleInfo) {
         let entry = nozzle
@@ -76,7 +76,7 @@ impl Catalog {
         }
     }
 
-    /// Fills in what the catalogue knows about a slot's filament, keeping what the printer said.
+    /// Fills in what the catalog knows about a slot's filament, keeping what the printer said.
     pub fn describe(&self, slot: &mut Slot) {
         let Some(filament) = slot.filament.as_mut() else {
             return;
@@ -93,8 +93,8 @@ impl Catalog {
 }
 
 /// Fills only what the printer left out. A range is filled only when the printer gave neither
-/// end, so a printer's own end is never paired with the catalogue's into a range that runs
-/// backwards. `catalogued` is set only when the catalogue added something.
+/// end, so a printer's own end is never paired with the catalog's into a range that runs
+/// backwards. `cataloged` is set only when the catalog added something.
 fn fill(filament: &mut Filament, entry: &Entry, color: Option<&str>) {
     let before = filament.clone();
     filament.brand.get_or_insert_with(|| entry.brand.clone());
@@ -115,16 +115,16 @@ fn fill(filament: &mut Filament, entry: &Entry, color: Option<&str>) {
         (filament.bed_min, filament.bed_max) = (Some(low), Some(high));
     }
     filament.density = filament.density.or(entry.density);
-    filament.catalogued |= *filament != before;
+    filament.cataloged |= *filament != before;
 }
 
-/// The name of the colour nearest `color`, if one is close enough.
+/// The name of the color nearest `color`, if one is close enough.
 fn nearest(colors: &[(String, String)], color: &str) -> Option<String> {
     let target = rgb(color)?;
     colors
         .iter()
         .filter_map(|(name, hex)| Some((distance(rgb(hex)?, target), name)))
-        .filter(|(distance, _)| *distance <= SAME_COLOUR * SAME_COLOUR)
+        .filter(|(distance, _)| *distance <= SAME_COLOR * SAME_COLOR)
         .min_by_key(|(distance, _)| *distance)
         .map(|(_, name)| name.clone())
 }
@@ -146,7 +146,7 @@ fn distance(a: [i32; 3], b: [i32; 3]) -> u32 {
 mod tests {
     use super::*;
 
-    const CATALOGUE: &str = r##"{"version": "2026.12.06", "attribution": "", "filaments": [
+    const CATALOG: &str = r##"{"version": "2026.12.06", "attribution": "", "filaments": [
         {"brand": "Bambu Lab", "name": "PLA Basic", "material": "PLA", "bambu": "GFA00", "density": 1.24,
          "nozzle": [190, 230], "bed": [35, 45],
          "colors": [["Cobalt Blue", "#0056B8"], ["Blue", "#0A2989"], ["Black", "#000000"]]}
@@ -167,12 +167,12 @@ mod tests {
     }
 
     #[test]
-    fn a_bambu_spool_gains_its_brand_colour_name_and_temperatures() {
-        let catalog = Catalog::parse(CATALOGUE).unwrap();
+    fn a_bambu_spool_gains_its_brand_color_name_and_temperatures() {
+        let catalog = Catalog::parse(CATALOG).unwrap();
         let mut spool = slot("GFA00", "#0258B5", Filament::default());
         catalog.describe(&mut spool);
         let filament = spool.filament.unwrap();
-        assert!(filament.catalogued);
+        assert!(filament.cataloged);
         assert_eq!(filament.brand.as_deref(), Some("Bambu Lab"));
         assert_eq!(filament.name.as_deref(), Some("PLA Basic"));
         assert_eq!(filament.color_name.as_deref(), Some("Cobalt Blue"));
@@ -187,8 +187,8 @@ mod tests {
     }
 
     #[test]
-    fn the_printers_own_values_win_and_a_colour_too_far_off_stays_unnamed() {
-        let catalog = Catalog::parse(CATALOGUE).unwrap();
+    fn the_printers_own_values_win_and_a_color_too_far_off_stays_unnamed() {
+        let catalog = Catalog::parse(CATALOG).unwrap();
         let printer_said = Filament {
             name: Some("PLA Basic (tag)".to_string()),
             nozzle_min: Some(200.0),
@@ -206,10 +206,10 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_id_or_no_catalogue_leaves_the_slot_as_reported() {
+    fn an_unknown_id_or_no_catalog_leaves_the_slot_as_reported() {
         let mut unknown = slot("GFL99", "#000000", Filament::default());
-        Catalog::parse(CATALOGUE).unwrap().describe(&mut unknown);
-        assert!(!unknown.filament.as_ref().unwrap().catalogued);
+        Catalog::parse(CATALOG).unwrap().describe(&mut unknown);
+        assert!(!unknown.filament.as_ref().unwrap().cataloged);
         let mut spool = slot("GFA00", "#000000", Filament::default());
         Catalog::load(Path::new("/nonexistent/filaments.json")).describe(&mut spool);
         assert_eq!(
@@ -223,8 +223,8 @@ mod tests {
     }
 
     #[test]
-    fn a_printer_minimum_above_the_catalogue_maximum_never_makes_a_backwards_range() {
-        let catalog = Catalog::parse(CATALOGUE).unwrap();
+    fn a_printer_minimum_above_the_catalog_maximum_never_makes_a_backwards_range() {
+        let catalog = Catalog::parse(CATALOG).unwrap();
         let hot = Filament {
             nozzle_min: Some(240.0),
             ..Filament::default()
@@ -243,8 +243,8 @@ mod tests {
     }
 
     #[test]
-    fn a_filament_the_printer_fully_described_is_not_credited_to_the_catalogue() {
-        let catalog = Catalog::parse(CATALOGUE).unwrap();
+    fn a_filament_the_printer_fully_described_is_not_credited_to_the_catalog() {
+        let catalog = Catalog::parse(CATALOG).unwrap();
         let complete = Filament {
             name: Some("PLA Basic".to_string()),
             color_name: Some("Cobalt Blue".to_string()),
@@ -258,12 +258,19 @@ mod tests {
         };
         let mut spool = slot("GFA00", "#0056B8", complete);
         catalog.describe(&mut spool);
-        assert!(!spool.filament.unwrap().catalogued);
+        assert!(!spool.filament.unwrap().cataloged);
     }
 
     #[test]
-    fn a_nozzles_filament_is_named_by_its_id_when_the_catalogue_knows_it() {
-        let catalog = Catalog::parse(CATALOGUE).unwrap();
+    fn a_slot_saved_with_the_british_spelling_still_reads_as_cataloged() {
+        let saved: Filament =
+            serde_json::from_str(r#"{"name": "PLA Basic", "catalogued": true}"#).unwrap();
+        assert!(saved.cataloged);
+    }
+
+    #[test]
+    fn a_nozzles_filament_is_named_by_its_id_when_the_catalog_knows_it() {
+        let catalog = Catalog::parse(CATALOG).unwrap();
         let mut known = NozzleInfo {
             filament: Some("PLA".to_string()),
             filament_id: Some("GFA00".to_string()),

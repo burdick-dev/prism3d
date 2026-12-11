@@ -1,4 +1,4 @@
-import { fullness, grams, metres, thousands } from "../data/format";
+import { fullness, grams, meters, thousands } from "../data/format";
 import type { Spool } from "../data/spools";
 import { Meter } from "../meter";
 import { HolderRow, WeighRow } from "./weigh";
@@ -71,7 +71,7 @@ function weightTiles(spool: Spool, narrow: boolean): Tile[] {
 function lengthTile(spool: Spool, narrow: boolean): Tile {
   const density = spool.filament?.density ?? null;
   const diameter = spool.filament?.diameters[0] ?? 1.75;
-  const length = metres(spool.remaining_grams, density, diameter);
+  const length = meters(spool.remaining_grams, density, diameter);
   return {
     label: narrow ? "Length" : "Length left",
     value: length === null ? "—" : `${thousands(Math.round(length))} m`,

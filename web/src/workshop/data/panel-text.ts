@@ -49,7 +49,7 @@ export function slotPlace(printer: Printer, slot: Slot) {
   return [unit, `slot ${slot.index}`].filter(Boolean).join(" · ");
 }
 
-/** The nozzle's loaded filament: "PLA · Bambu Green" with its colour, and "PLA Basic · AMS 1 · slot 1". */
+/** The nozzle's loaded filament: "PLA · Bambu Green" with its color, and "PLA Basic · AMS 1 · slot 1". */
 function loadedRow(printer: Printer, label: string, nozzle: NozzleInfo): Row | null {
   const slot = slotFeeding(printer, label);
   if (slot) {
@@ -57,7 +57,7 @@ function loadedRow(printer: Printer, label: string, nozzle: NozzleInfo): Row | n
     const detail = [slot.filament?.name, slotPlace(printer, slot)].filter(Boolean).join(" · ");
     return { name: "Loaded", value, detail, color: slot.color };
   }
-  // With no name, the colour code is the only text that says which filament it is.
+  // With no name, the color code is the only text that says which filament it is.
   const named = nozzle.filament ?? nozzle.filament_id ?? nozzle.filament_color;
   return named ? { name: "Loaded", value: named, color: nozzle.filament_color } : null;
 }

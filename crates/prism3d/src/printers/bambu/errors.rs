@@ -1,5 +1,5 @@
 //! Bambu's error codes as Prism3D's messages (#89). Prism3D owns this table: nothing in it comes
-//! from Bambu's message catalogue except the codes. A code it does not list gets its module's
+//! from Bambu's message catalog except the codes. A code it does not list gets its module's
 //! general message, or the printer message.
 //!
 //! An HMS entry is a 32-bit `attr` and a 32-bit `code`, written together as 16 hex digits. The

@@ -1,5 +1,5 @@
-//! Colour families: the broad colours a person picks from in the catalogue's colour filter. A
-//! colour belongs to one family, worked out from its hex.
+//! Color families: the broad colors a person picks from in the catalog's color filter. A
+//! color belongs to one family, worked out from its hex.
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -15,11 +15,11 @@ pub enum Family {
     Purple,
     Black,
     White,
-    Grey,
+    Gray,
 }
 
 impl Family {
-    /// In the order the colour filter shows them.
+    /// In the order the color filter shows them.
     pub const ALL: [Self; 9] = [
         Self::Red,
         Self::Orange,
@@ -29,10 +29,10 @@ impl Family {
         Self::Purple,
         Self::Black,
         Self::White,
-        Self::Grey,
+        Self::Gray,
     ];
 
-    /// The family of a `#RRGGBB` colour, or `None` when it is not one.
+    /// The family of a `#RRGGBB` color, or `None` when it is not one.
     pub fn of(hex: &str) -> Option<Self> {
         let (hue, chroma, lightness) = measure(hex)?;
         if lightness < 0.18 {
@@ -42,7 +42,7 @@ impl Family {
             return Some(Self::White);
         }
         if chroma < 0.08 {
-            return Some(Self::Grey);
+            return Some(Self::Gray);
         }
         Some(match hue {
             h if !(15.0..345.0).contains(&h) => Self::Red,
@@ -55,7 +55,7 @@ impl Family {
     }
 }
 
-/// Hue in degrees, then chroma (how far the colour is from grey) and lightness from 0 to 1.
+/// Hue in degrees, then chroma (how far the color is from gray) and lightness from 0 to 1.
 fn measure(hex: &str) -> Option<(f64, f64, f64)> {
     let digits = hex.strip_prefix('#').filter(|digits| digits.len() == 6)?;
     let channel = |at: usize| {
@@ -101,7 +101,7 @@ mod tests {
             ("#1A1A1A", Family::Black),
             ("#FFFFFF", Family::White),
             ("#F5F0E6", Family::White),
-            ("#8A8A8A", Family::Grey),
+            ("#8A8A8A", Family::Gray),
             ("#5A3825", Family::Orange),
         ];
         for (hex, family) in cases {

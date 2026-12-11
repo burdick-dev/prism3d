@@ -1,20 +1,20 @@
 import { Banner } from "../../ui";
 import { summary } from "../data/format";
 import { useArrivalFocus } from "../data/location";
-import { useFilament } from "../data/use-catalogue";
+import { useFilament } from "../data/use-catalog";
 import { Attribution } from "../frame";
 import { Link } from "../link";
-import { Colours } from "./colours";
+import { Colors } from "./colors";
 import { PrintSettings, Sizes } from "./settings";
 import "./filament-page.css";
 
-/** One filament: its colours, how to print it, and the sizes it is sold in. */
+/** One filament: its colors, how to print it, and the sizes it is sold in. */
 export function FilamentPage({ id }: { id: string }) {
   const { page, missing, error } = useFilament(id);
   const heading = useArrivalFocus<HTMLHeadingElement>(page !== null || missing);
   const back = (
-    <Link className="back" href="/filament/catalogue">
-      ← Catalogue
+    <Link className="back" href="/filament/catalog">
+      ← Catalog
     </Link>
   );
   if (error || missing) {
@@ -27,7 +27,7 @@ export function FilamentPage({ id }: { id: string }) {
             <h1 ref={heading} tabIndex={-1}>
               Filament not found
             </h1>
-            <p>The catalogue has no filament at this address.</p>
+            <p>The catalog has no filament at this address.</p>
           </div>
         ) : null}
       </>
@@ -53,7 +53,7 @@ export function FilamentPage({ id }: { id: string }) {
           <h1 ref={heading} tabIndex={-1}>
             {filament.name}
           </h1>
-          <p>{summary(filament.material, filament.diameters, filament.colours.length)}</p>
+          <p>{summary(filament.material, filament.diameters, filament.colors.length)}</p>
         </div>
         {filament.data_sheet_url ? (
           <a className="pill secondary" href={filament.data_sheet_url} rel="noreferrer" target="_blank">
@@ -62,7 +62,7 @@ export function FilamentPage({ id }: { id: string }) {
         ) : null}
       </header>
       <div className="filament-columns">
-        <Colours filament={filament.id} colours={filament.colours} owned={page.owned} />
+        <Colors filament={filament.id} colors={filament.colors} owned={page.owned} />
         <div className="filament-side">
           <PrintSettings filament={filament} />
           <Sizes filament={filament} />

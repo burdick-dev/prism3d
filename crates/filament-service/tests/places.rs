@@ -22,7 +22,7 @@ async fn place(service: &Service, form: Value) -> String {
 async fn spool_at(service: &Service, place: Option<&str>) -> i64 {
     service
         .add(json!({
-            "colour_id": BASIC_RED,
+            "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
             "place_id": place,

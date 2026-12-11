@@ -2,14 +2,14 @@
 // filters them. Nothing here renders.
 
 import { loginPath } from "../../sign-in/flow";
-import { answer, read, SignedOut } from "./catalogue";
+import { answer, read, SignedOut } from "./catalog";
 
 export type PlaceKind = "shelf" | "printer" | "dryer" | "used";
 
 /** `path` names the storage a box sits inside: "Shelf A › Dry box 1". */
 export type SpoolPlace = { id: string; name: string; kind: PlaceKind; path: string };
 
-export type SpoolColour = {
+export type SpoolColor = {
   id: string;
   name: string;
   hex: string | null;
@@ -19,18 +19,18 @@ export type SpoolColour = {
 
 export type FilamentName = { id: string; brand: string; name: string; material: string; diameters: number[] };
 
-/** `colour` is null once the colour has left the catalogue. */
+/** `color` is null once the color has left the catalog. */
 export type ListedSpool = {
   id: string;
   number: number;
-  colour: SpoolColour | null;
+  color: SpoolColor | null;
   place: SpoolPlace | null;
   remaining_grams: number;
   starting_grams: number;
   running_low: boolean;
 };
 
-/** One filament's spools; `filament` is null for spools no longer in the catalogue. */
+/** One filament's spools; `filament` is null for spools no longer in the catalog. */
 export type Group = { filament: FilamentName | null; spools: ListedSpool[] };
 
 export type Counts = {
@@ -78,7 +78,7 @@ export type Spool = ListedSpool & {
 
 /** What the Add a spool form sends. Empty fields are left out. */
 export type NewSpools = {
-  colour_id: string;
+  color_id: string;
   count: number;
   starting_weight_grams: number;
   bought_as: BoughtAs;
@@ -166,7 +166,7 @@ export function materialsOf(groups: Group[]): string[] {
 
 /**
  * Each group cut to the spools that match, without groups left empty. The search matches a
- * spool's colour, its filament's brand and name, its place, or its number, with or without "#".
+ * spool's color, its filament's brand and name, its place, or its number, with or without "#".
  */
 export function filtered(groups: Group[], filters: SpoolFilters): Group[] {
   const words = filters.q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -179,7 +179,7 @@ export function filtered(groups: Group[], filters: SpoolFilters): Group[] {
         const text = [
           group.filament?.brand,
           group.filament?.name,
-          spool.colour?.name,
+          spool.color?.name,
           spool.place?.path,
           `#${spool.number}`,
         ]

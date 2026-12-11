@@ -55,11 +55,11 @@ The filament app is a second build from the same `web/src` ([ADR 0008](../adr/00
 | Folder | Holds |
 | --- | --- |
 | `filament/` | `main.tsx`, the entry; `app.tsx`, which chooses the page from the address; and the parts every page uses: the section chips, the credit, links, swatches and the meter that shows what is left of a spool. |
-| `filament/data/` | The catalogue's and your spools' types and requests, how their values read, the page's address, and the hooks that load each page. Nothing here renders. |
-| `filament/catalogue/` | The catalogue: search, filters and cards. |
-| `filament/filament-page/` | A filament's page: its colours, print settings and sizes. |
+| `filament/data/` | The catalog's and your spools' types and requests, how their values read, the page's address, and the hooks that load each page. Nothing here renders. |
+| `filament/catalog/` | The catalog: search, filters and cards. |
+| `filament/filament-page/` | A filament's page: its colors, print settings and sizes. |
 | `filament/my-spools/` | My spools: your spools grouped by filament, their counts, search and filters, and the Used up view. |
-| `filament/add-spool/` | Add a spool: the form for one catalogue colour, and what it sends. |
+| `filament/add-spool/` | Add a spool: the form for one catalog color, and what it sends. |
 | `filament/spool-page/` | One spool, by the number on its label: its weight, where it is, what it cost and its history; updating its weight, editing it, its holder, moving it and finishing with it. |
 | `filament/places/` | Places: storage with the boxes inside it, dryers and the workshop's printers with the spools in each; adding, editing, deleting and ordering places; and One place, My spools for one place. |
 

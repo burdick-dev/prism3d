@@ -1,5 +1,5 @@
 import { Banner } from "../../ui";
-import { Chip } from "../catalogue/filters";
+import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
 import {
@@ -38,7 +38,7 @@ export function MySpools({ search }: { search: string }) {
           </h1>
           {narrow ? null : <p>Your spools, where they are, and how much is left.</p>}
         </div>
-        <Link className="pill primary" href="/filament/catalogue">
+        <Link className="pill primary" href="/filament/catalog">
           {narrow ? "+ Add" : "Add a spool"}
         </Link>
       </header>
@@ -50,7 +50,7 @@ export function MySpools({ search }: { search: string }) {
           className="filament-search"
           type="search"
           aria-label="Find a spool"
-          placeholder={narrow ? "Find a spool" : "Find a spool by colour, brand or number"}
+          placeholder={narrow ? "Find a spool" : "Find a spool by color, brand or number"}
           value={filters.q}
           onChange={(event) => change({ q: event.target.value }, true)}
         />
@@ -147,7 +147,7 @@ function Groups({ shelf, filters }: { shelf: Shelf; filters: SpoolFilters }) {
     return (
       <div className="empty">
         <p>You have no spools yet.</p>
-        <Link href="/filament/catalogue">Find a filament in the catalogue to add one</Link>
+        <Link href="/filament/catalog">Find a filament in the catalog to add one</Link>
       </div>
     );
   }

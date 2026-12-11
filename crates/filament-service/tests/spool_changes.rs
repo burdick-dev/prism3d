@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 fn on_its_own_spool() -> Value {
     json!({
-        "colour_id": BASIC_RED,
+        "color_id": BASIC_RED,
         "starting_weight_grams": 1000,
         "bought_as": "spool",
         "empty_spool_weight_grams": 250,
@@ -188,9 +188,7 @@ async fn editing_records_what_changed_and_never_changes_how_it_was_bought() {
 async fn a_refill_goes_on_a_reusable_spool_and_can_move_to_another() {
     let service = service().await;
     let number = service
-        .add(
-            json!({ "colour_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "refill" }),
-        )
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "refill" }))
         .await;
     let (status, bambu) = service
         .post(
@@ -325,7 +323,7 @@ async fn deleting_removes_a_mistake_but_not_a_spool_that_was_used() {
 async fn a_spool_whose_empty_weight_is_not_known_is_weighed_once_it_is_given() {
     let service = service().await;
     let number = service
-        .add(json!({ "colour_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
     let weigh = format!("/api/filament/spools/{number}/weight");
 

@@ -19,7 +19,7 @@ function spoken(text: string) {
     element?.textContent === text && [...element.children].every((child) => child.textContent !== text);
 }
 
-const colours = ["#1F4FBF", "#F2F2F2", "#8A7360", "#111111", "#6E7A4C", null];
+const colors = ["#1F4FBF", "#F2F2F2", "#8A7360", "#111111", "#6E7A4C", null];
 
 function h3c(overrides: Partial<Printer> = {}) {
   return printer({
@@ -46,7 +46,7 @@ function h3c(overrides: Partial<Printer> = {}) {
         { label: "Part", percent: 0 },
         { label: "Auxiliary", percent: 40 },
       ],
-      nozzles: colours.map((color, index) => ({ label: `${index + 1}`, diameter: 0.4, color, active: index === 0 })),
+      nozzles: colors.map((color, index) => ({ label: `${index + 1}`, diameter: 0.4, color, active: index === 0 })),
       units: [{ name: "AMS 3H", humidity: 34, temperature: 21.9 }],
     },
     ...overrides,

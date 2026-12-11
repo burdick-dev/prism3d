@@ -9,7 +9,7 @@ use axum::extract::Path;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
-use filament::catalogue::Catalogue;
+use filament::catalog::Catalog;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::PgPool;
@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
-use crate::my_spools::ColourName;
+use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 use crate::my_spools::Row;
 use crate::my_spools::rows;
@@ -29,7 +29,7 @@ use crate::my_spools::shelf;
 pub struct Chip {
     id: Uuid,
     number: i64,
-    colour: Option<ColourName>,
+    color: Option<ColorName>,
     filament: Option<FilamentName>,
     remaining_grams: f64,
     starting_grams: f64,
@@ -61,12 +61,12 @@ pub struct PlaceCard {
     spools: Vec<Chip>,
 }
 
-fn chip(row: &Row, catalogue: &Catalogue) -> Chip {
-    let found = row.colour_id.as_deref().and_then(|id| catalogue.colour(id));
+fn chip(row: &Row, catalog: &Catalog) -> Chip {
+    let found = row.color_id.as_deref().and_then(|id| catalog.color(id));
     Chip {
         id: row.id,
         number: row.number,
-        colour: found.map(|(_, colour)| ColourName::from(colour)),
+        color: found.map(|(_, color)| ColorName::from(color)),
         filament: found.map(|(filament, _)| FilamentName::from(filament)),
         remaining_grams: row.remaining_grams,
         starting_grams: row.starting_grams,
@@ -115,7 +115,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
     let mut by_place: HashMap<Uuid, Vec<Chip>> = HashMap::new();
     let mut not_placed = Vec::new();
     for row in rows(&state.pool).await? {
-        let chip = chip(&row, &state.catalogue);
+        let chip = chip(&row, &state.catalog);
         match row.place_id {
             Some(place) => by_place.entry(place).or_default().push(chip),
             None => not_placed.push(chip),
@@ -170,7 +170,7 @@ pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<
                 .is_some_and(|place| place == id || inside.contains(&place))
         })
         .collect();
-    let shelf = shelf(rows, &state.catalogue);
+    let shelf = shelf(rows, &state.catalog);
     Ok(Json(json!({
         "place": {
             "id": place.id,

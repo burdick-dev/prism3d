@@ -1,4 +1,4 @@
-//! The filament service against a disposable Postgres and the fixture catalogue, for the tests
+//! The filament service against a disposable Postgres and the fixture catalog, for the tests
 //! that change spools.
 
 use std::path::PathBuf;
@@ -21,7 +21,7 @@ pub async fn service() -> Service {
     let settings = Settings {
         database_url: postgres.url.clone(),
         bind: "127.0.0.1:0".parse().expect("address"),
-        catalogue: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        catalog: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../filament/tests/fixtures/ofd.json"),
         web_root: "/nonexistent/web".into(),
     };

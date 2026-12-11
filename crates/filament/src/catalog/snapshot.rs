@@ -1,5 +1,5 @@
 //! The Open Filament Database snapshot as it is published (`all.json`). Only the fields the
-//! catalogue shows are read; the rest are ignored, so a new field in the dataset changes nothing.
+//! catalog shows are read; the rest are ignored, so a new field in the dataset changes nothing.
 
 use std::collections::BTreeMap;
 
@@ -53,14 +53,14 @@ pub struct SourceFilament {
     pub discontinued: bool,
 }
 
-/// One colour of a filament.
+/// One color of a filament.
 #[derive(Debug, Deserialize)]
 pub struct Variant {
     pub id: String,
     pub filament_id: String,
     pub name: String,
     pub color_hex: Option<String>,
-    /// More than one hex for a multicolour filament; `null` for most.
+    /// More than one hex for a multicolor filament; `null` for most.
     pub color_hexes: Option<Vec<String>>,
     /// HueForge's transmission distance.
     pub transmission_distance: Option<f64>,
@@ -70,14 +70,14 @@ pub struct Variant {
     pub discontinued: bool,
 }
 
-/// A way one colour is sold: its weight, diameter, and spool.
+/// A way one color is sold: its weight, diameter, and spool.
 #[derive(Debug, Deserialize)]
 pub struct SourceSize {
     pub id: String,
     pub variant_id: String,
     /// Grams of filament.
     pub filament_weight: Option<f64>,
-    /// Millimetres.
+    /// Millimeters.
     pub diameter: Option<f64>,
     /// The older way to mark a refill. Newer rows say so in `container_material` instead.
     #[serde(default)]

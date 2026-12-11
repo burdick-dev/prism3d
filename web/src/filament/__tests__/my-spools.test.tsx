@@ -67,7 +67,7 @@ describe("my spools", () => {
     expect(screen.getByText("No spool matches. Try another search.")).toBeTruthy();
   });
 
-  test("with no spools it points to the catalogue", async () => {
+  test("with no spools it points to the catalog", async () => {
     open("/filament/spools", {
       attribution: null,
       counts: { spools: 0, in_printers: 0, drying: 0, running_low: 0, used_up: 0 },
@@ -75,8 +75,8 @@ describe("my spools", () => {
     });
 
     expect(await screen.findByText("You have no spools yet.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Find a filament in the catalogue to add one" }).getAttribute("href")).toBe(
-      "/filament/catalogue",
+    expect(screen.getByRole("link", { name: "Find a filament in the catalog to add one" }).getAttribute("href")).toBe(
+      "/filament/catalog",
     );
   });
 
@@ -103,7 +103,7 @@ describe("used up spools", () => {
             {
               id: "s9",
               number: 9,
-              colour: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: null },
+              color: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: null },
               filament: { id: "p", brand: "Panchroma", name: "Basic PLA", material: "PLA", diameters: [1.75] },
               remaining_grams: 640,
               starting_grams: 1000,
@@ -115,7 +115,7 @@ describe("used up spools", () => {
             {
               id: "s2",
               number: 2,
-              colour: null,
+              color: null,
               filament: null,
               remaining_grams: 0,
               starting_grams: 1000,
@@ -140,7 +140,7 @@ describe("used up spools", () => {
         .map((item) => item.textContent),
     ).toEqual([
       "#9 Aqua BluePanchroma Basic PLA · given away 19 Nov · $24.99",
-      "#2 Unknown colourNot in the catalogue · used up 2 Nov",
+      "#2 Unknown colorNot in the catalog · used up 2 Nov",
     ]);
     expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();
     expect(within(usedUp).getByRole("link", { name: "#9 Aqua Blue" }).getAttribute("href")).toBe("/filament/spools/9");

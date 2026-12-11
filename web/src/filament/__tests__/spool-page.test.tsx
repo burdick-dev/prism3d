@@ -17,7 +17,7 @@ const terms = (region: HTMLElement) =>
     .map((term) => `${term.textContent}: ${term.nextSibling?.textContent}`);
 
 describe("one spool", () => {
-  test("shows the spool's colour, what is left of it, where it is and what it cost", async () => {
+  test("shows the spool's color, what is left of it, where it is and what it cost", async () => {
     open(spool12);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
@@ -45,7 +45,7 @@ describe("one spool", () => {
     const history = within(screen.getByRole("region", { name: "History" })).getAllByRole("listitem");
     expect(history.map((entry) => entry.textContent)).toEqual([
       "Weight 682 → 640 g10 Dec 2026",
-      "Added from the catalogue1 Dec 2026 · 1,000 g spool · $24.99 from Polymaker",
+      "Added from the catalog1 Dec 2026 · 1,000 g spool · $24.99 from Polymaker",
     ]);
   });
 

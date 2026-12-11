@@ -15,7 +15,7 @@ const running: Reach[] = ["printing", "paused"];
  * The job (Figma card, top section, and Event workflows): the state with its dot and the progress
  * beside it, or the step count while preparing; a headline, which is the time left while printing,
  * the step while preparing, or when and where a paused job paused or an ended one stopped; the job's name on one line, whole in its title, beside the
- * slicer's plate image when there is one; a detail line; the bar, in the state's colour; a Stop or
+ * slicer's plate image when there is one; a detail line; the bar, in the state's color; a Stop or
  * Act error's panel; and, after a job ends, Plate cleared. Offline, it is the last job Prism3D saw, timed by when it last heard
  * from the printer; for a minute after the printer is back, or its job resumes, the detail says so.
  */

@@ -85,7 +85,7 @@ pub fn nozzle(info: &Value) -> NozzleInfo {
     }
 }
 
-/// The name a person recognises: the long file name when the printer reports one.
+/// The name a person recognizes: the long file name when the printer reports one.
 pub fn job_name(job: &Value) -> Option<String> {
     let file = job.get("file")?;
     file.get("display_name")

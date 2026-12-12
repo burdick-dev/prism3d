@@ -63,7 +63,8 @@ Each line is a JSON-LD record. The files share one `@context`, which uses schema
 - At startup the filament service pulls `:latest`'s OCI manifest and the index, then the brand files of brands its spools use. It fetches any other brand file the first time a page needs it, and keeps what it fetched in memory. The registry is set by configuration, so a workshop without internet access can point it at a mirror.
 - It checks `:latest` on an interval and swaps in a new version whole. It fetches only the layers it holds whose digest changed.
 - It checks every layer against its digest. It refuses a version that lacks an id a spool uses, keeps the version it has, and logs why.
-- The image carries a copy of the catalog. The service uses it when the published catalog cannot be fetched.
+- The image carries a copy of the catalog. The service uses it when the published catalog cannot be fetched, and keeps trying the registry. The refusal rule above does not apply to the image copy.
+- A spool whose color the catalog in use lacks, such as a color added after the image was built while the registry cannot be reached, keeps its reference unchanged. It shows that its catalog entry is unavailable, and resolves again once the published catalog is fetched. Nothing rewrites or drops a spool's reference because the catalog in use lacks it.
 - The catalog lives only in memory. Prism3D's database holds spools and a person's own filaments, which refer to the catalog by id.
 - Catalog search in Prism3D finds a filament by brand, material, name and color. Searching across properties belongs to a hosted catalog service, if one is built, not to Prism3D.
 

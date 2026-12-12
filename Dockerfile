@@ -33,8 +33,8 @@ USER root
 RUN apk add --no-cache jq
 COPY docker/fetch-catalog.sh /usr/local/bin/fetch-catalog
 COPY docker/filament-catalog.Dockerfile /usr/local/share/filament-catalog.Dockerfile
-RUN reference="${FILAMENT_CATALOG_REFERENCE:-$(sed -n 's/^FROM //p' /usr/local/share/filament-catalog.Dockerfile)}" \
-    && sh /usr/local/bin/fetch-catalog "$reference" /catalog
+# FILAMENT_CATALOG_REFERENCE reaches the script as an environment variable, as every ARG does.
+RUN sh /usr/local/bin/fetch-catalog /usr/local/share/filament-catalog.Dockerfile /catalog
 
 # The printer service keeps only what its filament details show.
 FROM oven/bun:1 AS filaments

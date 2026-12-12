@@ -71,7 +71,7 @@ async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it
     assert_eq!(holder["label"], "External");
     assert_eq!(
         holder["printer"],
-        json!({ "id": printer, "name": "Voron", "model": "Voron 2.4" })
+        json!({ "id": printer, "name": "Voron", "model": "Voron 2.4", "offline": false })
     );
 
     let id = holder["id"].as_str().expect("id").to_string();

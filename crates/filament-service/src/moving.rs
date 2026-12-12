@@ -1,13 +1,16 @@
 //! Moving a spool between places (#123 step 5.4, ADR 0019). A shelf or cabinet is a spool's home:
 //! moving it there sets the home, with the spot it went to, and moving it into an AMS, an external
 //! holder or a dryer keeps the home, so Return puts it back on the same spot. In an AMS it takes a
-//! position, or none until someone says which.
+//! position, or none until someone says which. A move records when the spool was placed, so a
+//! printer's older report never undoes it (ADR 0019); `seen` records a move a printer saw.
 
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::response::Response;
+use chrono::DateTime;
+use chrono::Utc;
 use filament::place::Destination;
 use filament::place::Grid;
 use filament::place::Spot;
@@ -86,6 +89,49 @@ impl Where {
     }
 }
 
+async fn from_text(change: &mut Change<'_>, from: &Where) -> Result<Option<String>, sqlx::Error> {
+    match from.place_id {
+        Some(id) => spot_text(change, id, from.spot(), from.position).await,
+        None => Ok(None),
+    }
+}
+
+/// Moves the spool `spool` into `place` at `position`, or out of every place when `place` is
+/// `None`, as the printer named `printer` saw it at `seen_at`, and records that in its history.
+/// Its home stays: a printer holds spools only in AMS units and on external holders.
+pub(crate) async fn seen(
+    change: &mut Change<'_>,
+    spool: Uuid,
+    place: Option<Uuid>,
+    position: Option<i32>,
+    seen_at: DateTime<Utc>,
+    printer: &str,
+) -> Result<(), sqlx::Error> {
+    let from: Where = sqlx::query_as(
+        "select place_id, spot_column, spot_row, position from spools where id = $1",
+    )
+    .bind(spool)
+    .fetch_one(&mut **change)
+    .await?;
+    sqlx::query(
+        "update spools set place_id = $2, spot_column = null, spot_row = null, position = $3, \
+         placed_at = $4 where id = $1",
+    )
+    .bind(spool)
+    .bind(place)
+    .bind(position)
+    .bind(seen_at)
+    .execute(&mut **change)
+    .await?;
+    let from_text = from_text(change, &from).await?;
+    let to_text = match place {
+        Some(id) => spot_text(change, id, None, position).await?,
+        None => None,
+    };
+    let detail = json!({ "from": from_text, "to": to_text, "printer": printer });
+    history::record(change, spool, "moved", detail).await
+}
+
 /// Moves the spool with `number` to `to`, and records where it came from.
 async fn move_to(change: &mut Change<'_>, number: i64, to: &Destination) -> Result<(), Failure> {
     let spool = history::current(change, number).await?;
@@ -119,7 +165,7 @@ async fn move_to(change: &mut Change<'_>, number: i64, to: &Destination) -> Resu
     let storage = place.as_ref().is_some_and(|place| place.grid().is_some());
     sqlx::query(
         "update spools set place_id = $2, spot_column = $3, spot_row = $4, position = $6, \
-         home_place_id = case when $5 then $2 else home_place_id end, \
+         placed_at = now(), home_place_id = case when $5 then $2 else home_place_id end, \
          home_column = case when $5 then $3 else home_column end, \
          home_row = case when $5 then $4 else home_row end \
          where id = $1",
@@ -132,10 +178,7 @@ async fn move_to(change: &mut Change<'_>, number: i64, to: &Destination) -> Resu
     .bind(position)
     .execute(&mut **change)
     .await?;
-    let from_text = match from.place_id {
-        Some(id) => spot_text(change, id, from.spot(), from.position).await?,
-        None => None,
-    };
+    let from_text = from_text(change, &from).await?;
     let to_text = match to.place_id {
         Some(id) => spot_text(change, id, spot, position).await?,
         None => None,

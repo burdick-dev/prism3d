@@ -19,8 +19,10 @@ pub mod my_spools;
 mod one_spool;
 mod place_edit;
 mod places;
+mod printer_moves;
 mod printer_places;
 mod printer_slot;
+mod reported;
 mod spools;
 mod tags;
 mod used_up;
@@ -139,7 +141,8 @@ async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
 }
 
 /// Reads the catalog, connects, migrates and binds, in that order, so a failure in any of them
-/// stops startup before the service answers anything.
+/// stops startup before the service answers anything. Then it starts applying the moves printers
+/// report (ADR 0019), whether or not anyone has the app open.
 pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String> {
     let catalog = catalog::load(&settings.catalog)?;
     let pool = PgPool::connect(&settings.database_url)
@@ -152,6 +155,7 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
+    tokio::spawn(printer_moves::watch(pool.clone()));
     let router = router(pool, catalog, &settings.web_root, &settings.public_url);
     Ok((listener, router))
 }

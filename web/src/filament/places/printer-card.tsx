@@ -1,43 +1,46 @@
 import type { PlaceCard } from "../data/places";
 import {
+  amsDetail,
   detachedSummary,
   noPosition,
   type Position,
   type PrinterGroup,
   positionsOf,
   printerSummary,
+  reportedAt,
+  reportedLine,
 } from "../data/printer-places";
 import { Link } from "../link";
 import { Head, placeHref } from "./place-card";
 import { Chips } from "./place-grid";
 
-/**
- * What the printers column says under its cards (Figma 230:2625). Until printers' reports move
- * spools, it says moves are recorded by hand.
- */
+/** What the printers column says under its cards (Figma 230:2625). */
 const PRINTERS_NOTE =
-  "Each AMS is a place of its own and keeps its spools when it is unplugged. For now, record a spool going into " +
-  "or out of a printer yourself.";
+  "Each AMS is a place of its own and keeps its spools when it is unplugged. A printer records only the moves it " +
+  "sees: a spool it reads by its RFID tag is placed here by itself, and a spool taken out goes to Not placed.";
 
 /**
  * One spot under a printer: an AMS position, or an external holder, which opens its place page.
- * Shows its spools or Empty.
+ * Shows its spools or Empty, and what the printer reports there when that differs from its spool.
  */
 function Cell({
   label,
   name,
   href,
   spools,
+  reported,
 }: {
   label: string;
   name: string;
   href?: string;
   spools: PlaceCard["spools"];
+  reported?: string | null;
 }) {
   return (
     <section className="place-spot" aria-label={name}>
       <h4 className="place-spot-label">{href ? <Link href={href}>{label}</Link> : label}</h4>
       {spools.length ? <Chips spools={spools} /> : <p className="place-empty">Empty</p>}
+      {reported ? <p className="place-reported">{reportedLine(reported)}</p> : null}
     </section>
   );
 }
@@ -53,6 +56,7 @@ function Positions({ place, cells }: { place: PlaceCard; cells: Position[] }) {
             label={`Position ${cell.position}`}
             name={`${place.name}, position ${cell.position}`}
             spools={cell.spools}
+            reported={reportedAt(place, cell.position)}
           />
         ))}
       </div>
@@ -67,7 +71,7 @@ function AmsBox({ place }: { place: PlaceCard }) {
     <section className="printer-box" aria-label={place.name}>
       <header className="printer-box-head">
         <Link href={placeHref(place.id)}>{place.name}</Link>
-        {place.unit_model ? <small>{place.unit_model}</small> : null}
+        {amsDetail(place) ? <small>{amsDetail(place)}</small> : null}
       </header>
       <Positions place={place} cells={positionsOf(place)} />
     </section>
@@ -85,6 +89,7 @@ function Holders({ holders, boxed }: { holders: PlaceCard[]; boxed: boolean }) {
           name={holder.name}
           href={placeHref(holder.id)}
           spools={holder.spools}
+          reported={reportedAt(holder, null)}
         />
       ))}
     </div>

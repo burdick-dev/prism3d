@@ -182,7 +182,11 @@ describe("Printers on Places", () => {
     await open();
 
     expect(
-      screen.getByText(/^Each AMS is a place of its own and keeps its spools when it is unplugged\./),
+      screen.getByText(
+        "Each AMS is a place of its own and keeps its spools when it is unplugged. A printer records only the " +
+          "moves it sees: a spool it reads by its RFID tag is placed here by itself, and a spool taken out goes to " +
+          "Not placed.",
+      ),
     ).toBeTruthy();
   });
 

@@ -24,6 +24,8 @@ pub use color::Family;
 pub use entry::ColorEntry;
 pub use entry::Entry;
 pub use entry::FilamentEntry;
+pub use matching::CLOSE;
+pub use matching::distance;
 pub use query::Card;
 pub use query::Facet;
 pub use query::MAX_QUERY;

@@ -1,0 +1,111 @@
+.ha-settings {
+  max-width: 37.375rem;
+  margin-top: 1.5rem;
+  padding: clamp(0.85rem, 4vw, 1.25rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.ha-settings .section-head {
+  margin-top: 0;
+}
+
+.ha-panel {
+  display: grid;
+  gap: 0.75rem;
+  max-width: none;
+  padding: 1rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.ha-panel .actions {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.ha-panel input,
+.ha-panel select {
+  width: 100%;
+  background: var(--surface);
+  border-color: var(--field);
+  color: var(--ink);
+}
+
+.ha-panel p {
+  margin: 0;
+}
+
+.ha-panel > button {
+  justify-self: start;
+}
+
+.ha-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ha-connected {
+  color: var(--status-finished);
+}
+
+.ha-details {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+}
+
+.ha-details dt {
+  font: var(--type-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ha-details dd {
+  margin: 0 0 0.4rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.ha-sensors {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+
+.ha-sensors h3 {
+  font: var(--type-card-title);
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.ha-saved-sensors {
+  display: grid;
+  gap: 0.45rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ha-saved-sensor {
+  overflow-wrap: anywhere;
+  background: var(--sunken);
+  border-radius: 0.45rem;
+  padding: 0.65rem 0.75rem;
+}
+
+.ha-saved-sensor button.secondary {
+  border: 1px solid var(--field);
+  background: var(--surface);
+  color: var(--ink);
+}

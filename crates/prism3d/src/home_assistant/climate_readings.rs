@@ -1,0 +1,76 @@
+//! A read-only snapshot for the filament screen. The request names bounded entity IDs, not a
+//! Home Assistant address. The connection stays private to the printer service.
+
+use std::collections::{BTreeMap, HashSet};
+
+use axum::Router;
+use axum::extract::{Json, State};
+use axum::routing::post;
+use serde::{Deserialize, Serialize};
+
+use super::devices::{Kind, Reading};
+use super::{client, store};
+use crate::app::AppState;
+use crate::error::{ApiError, ApiResult, internal};
+
+const MAX_ENTITIES: usize = 200;
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new().route("/api/home-assistant/climate/readings", post(readings))
+}
+
+#[derive(Deserialize)]
+struct Request {
+    entities: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    source: String,
+    readings: BTreeMap<String, ClimateReading>,
+}
+
+#[derive(Serialize)]
+struct ClimateReading {
+    kind: Kind,
+    #[serde(flatten)]
+    reading: Reading,
+}
+
+async fn readings(
+    State(app): State<AppState>,
+    Json(request): Json<Request>,
+) -> ApiResult<Json<Snapshot>> {
+    if request.entities.is_empty() || request.entities.len() > MAX_ENTITIES {
+        return Err(ApiError::Refused(
+            "Request between 1 and 200 climate entities.",
+        ));
+    }
+    let connection = store::load(&app.pool)
+        .await
+        .map_err(internal("read Home Assistant connection"))?
+        .ok_or(ApiError::Conflict("Home Assistant is not connected."))?;
+    let requested: HashSet<_> = request.entities.into_iter().collect();
+    let states = client::states(&connection)
+        .await
+        .map_err(|_| ApiError::Unavailable("Home Assistant climate readings are unavailable."))?;
+    let readings = states
+        .into_iter()
+        .filter_map(|state| state.into_entity(None))
+        .filter(|entity| {
+            requested.contains(&entity.id)
+                && matches!(entity.kind, Kind::Humidity | Kind::Temperature)
+        })
+        .map(|entity| {
+            let reading = ClimateReading {
+                kind: entity.kind,
+                reading: entity.reading(),
+            };
+            (entity.id, reading)
+        })
+        .collect();
+    Ok(Json(Snapshot {
+        source: connection.url,
+        readings,
+    }))
+}

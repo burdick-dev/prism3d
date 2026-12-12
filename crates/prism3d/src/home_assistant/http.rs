@@ -1,0 +1,125 @@
+//! The workshop API for testing, saving, and using the Home Assistant connection.
+
+use axum::Router;
+use axum::extract::{Json, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use serde::{Deserialize, Serialize};
+
+use super::{client, devices, store};
+use crate::app::AppState;
+use crate::error::{ApiError, ApiResult, internal};
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/settings/home-assistant", get(show).put(save))
+        .route("/api/settings/home-assistant/test", post(test))
+        .route("/api/settings/home-assistant/devices", get(discover))
+        .merge(super::power::routes())
+}
+
+#[derive(Serialize)]
+struct Settings {
+    url: Option<String>,
+    token_saved: bool,
+}
+
+impl Settings {
+    fn from_url(url: Option<String>) -> Self {
+        Self {
+            token_saved: url.is_some(),
+            url,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Draft {
+    url: String,
+    token: Option<String>,
+}
+
+async fn show(State(app): State<AppState>) -> ApiResult<Json<Settings>> {
+    let url = store::url(&app.pool)
+        .await
+        .map_err(internal("read Home Assistant settings"))?;
+    Ok(Json(Settings::from_url(url)))
+}
+
+async fn test(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResult<StatusCode> {
+    let connection = prepare(&app, draft).await?;
+    client::check(&connection).await.map_err(connection_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn save(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResult<Json<Settings>> {
+    let connection = prepare(&app, draft).await?;
+    client::check(&connection).await.map_err(connection_error)?;
+    match store::save(&app.pool, &connection).await {
+        Ok(()) => {}
+        Err(store::SaveError::PowerBound) => {
+            return Err(ApiError::Conflict(
+                "Remove printer power bindings before changing the Home Assistant address.",
+            ));
+        }
+        Err(store::SaveError::Database(error)) => {
+            return Err(ApiError::internal("save Home Assistant settings", error));
+        }
+    }
+    Ok(Json(Settings::from_url(Some(connection.url))))
+}
+
+async fn prepare(app: &AppState, draft: Draft) -> ApiResult<store::Connection> {
+    let url = client::workshop_url(&draft.url).ok_or(ApiError::Refused(
+        "Enter a Home Assistant HTTP or HTTPS address without credentials, a query, or a fragment.",
+    ))?;
+    if let Some(token) = draft.token {
+        let token = token.trim();
+        if token.is_empty() {
+            return Err(ApiError::Refused("Enter a Home Assistant access token."));
+        }
+        return Ok(store::Connection {
+            url,
+            access_token: token.to_owned(),
+        });
+    }
+    store::load(&app.pool)
+        .await
+        .map_err(internal("read Home Assistant connection"))?
+        .filter(|saved| saved.url == url)
+        .ok_or(ApiError::Refused(
+            "Enter an access token for this Home Assistant address.",
+        ))
+}
+
+#[derive(Serialize)]
+struct Devices {
+    source: String,
+    devices: Vec<devices::Device>,
+}
+
+async fn discover(State(app): State<AppState>) -> ApiResult<Json<Devices>> {
+    let connection = store::load(&app.pool)
+        .await
+        .map_err(internal("read Home Assistant connection"))?
+        .ok_or(ApiError::Conflict(
+            "Connect Home Assistant before choosing a device.",
+        ))?;
+    let devices = client::discover(&connection)
+        .await
+        .map_err(connection_error)?;
+    Ok(Json(Devices {
+        source: connection.url,
+        devices,
+    }))
+}
+
+pub(super) fn connection_error(error: client::Error) -> ApiError {
+    match error {
+        client::Error::Rejected => ApiError::Refused("Home Assistant rejected the access token."),
+        client::Error::Unreachable => ApiError::Unavailable("Home Assistant could not be reached."),
+        client::Error::UnexpectedReply => {
+            ApiError::Unavailable("Home Assistant could not provide the requested data.")
+        }
+    }
+}

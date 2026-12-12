@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
+import type { Climate } from "../data/place-climate";
 import { byMaterial, type Chip, type PlaceCard, placeSummary } from "../data/places";
 import { CROWDED, condensed, gridOf } from "../data/spots";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
+import { PlaceClimate } from "./climate";
 import { PLACE_CODE } from "./place-code";
 import { Chips, PlaceGrid } from "./place-grid";
 
@@ -71,11 +73,13 @@ function StoredSpools({ place, narrow }: { place: PlaceCard; narrow: boolean }) 
 export function StorageCard({
   place,
   narrow,
+  climate,
   onEdit,
   onDry,
 }: {
   place: PlaceCard;
   narrow: boolean;
+  climate?: Climate;
   onEdit: (place: PlaceCard) => void;
   onDry: (place: PlaceCard, spools: Chip[]) => void;
 }) {
@@ -102,6 +106,7 @@ export function StorageCard({
   return (
     <section className={`place-card ${place.kind}`} aria-label={place.name}>
       <Head name={place.name} href={placeHref(place.id)} summary={placeSummary(place)} links={links} />
+      <PlaceClimate climate={climate} />
       <StoredSpools place={place} narrow={narrow} />
       {place.kind === "dryer" ? <p className="place-note">Putting a spool in a dryer does not record drying.</p> : null}
     </section>

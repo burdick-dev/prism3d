@@ -34,7 +34,7 @@ export type PlaceCard = {
   /** For a shelf or cabinet, how many columns stand side by side and how many rows each has. */
   columns: number | null;
   rows: number | null;
-  /** Whether a cabinet has an active dehumidifier. */
+  /** Whether the cabinet has a dehumidifier, independent of live readings. */
   dehumidifier: boolean;
   position: number;
   printer_model: string | null;
@@ -100,7 +100,7 @@ export const layout = (places: PlaceCard[]): Layout => ({
 });
 
 /**
- * "Shelf · 3 columns × 2 rows · 8 spools", "Cabinet · 2 rows · dehumidifier on · 3 spools",
+ * "Shelf · 3 columns × 2 rows · 8 spools", "Cabinet · 2 rows · has a dehumidifier · 3 spools",
  * "Dryer · 2 spools · last dried 8 Dec", "Bambu Lab H2D · 2 spools".
  */
 export function placeSummary(place: PlaceCard): string {

@@ -69,4 +69,10 @@ Review rejects a settings process, a notify process, and a deployment value such
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+> The printer service stores notification providers and templates, the Home Assistant connection, plugs, and printer sensors. ntfy takes a server, a topic, and an optional token. Home Assistant takes the workshop URL and token, and may name a notify service. The filament service stores drying defaults, place sensors, and the catalog snapshot settings.
+
+~~The printer service stores notification providers and templates, the Home Assistant connection, plugs, and printer sensors. ntfy takes a server, a topic, and an optional token. Home Assistant takes the workshop URL and token, and may name a notify service. The filament service stores drying defaults, place sensors, and the catalog snapshot settings.~~
+
+The printer service owns the Home Assistant URL and token, printer sensor bindings, and notification configuration. The filament service owns the place climate bindings, drying defaults, and catalog snapshot settings. Settings edits each service's own bindings. The filament UI reads climate observations through the existing printer service and displays them against the bindings from the filament service. A binding names the Home Assistant address it was configured against, so values from a different address cannot fill it. The filament service does not read the Home Assistant token or contact Home Assistant in this slice.

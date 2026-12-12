@@ -1,10 +1,13 @@
-import { expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
+import { expect, jest, test } from "bun:test";
+import { act, render, screen, within } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import { places, SHELF_A } from "./place-fixtures";
 import { shelf } from "./spool-fixtures";
 
+const bindingsPath = "/api/filament/place-climate";
+const readingsPath = "/api/home-assistant/climate/readings";
+const bindingsRoute = `GET ${bindingsPath}`;
 const source = "http://home-assistant.example";
 const binding = {
   place_id: SHELF_A,
@@ -19,8 +22,8 @@ const readings = {
 
 function routes(readingSource = source) {
   return {
-    "GET /api/filament/place-climate": { body: { bindings: [binding] } },
-    "POST /api/home-assistant/climate/readings": { body: { source: readingSource, readings } },
+    [bindingsRoute]: { body: { bindings: [binding] } },
+    [`POST ${readingsPath}`]: { body: { source: readingSource, readings } },
   };
 }
 
@@ -33,6 +36,66 @@ test("Places shows humidity once on its bound shelf without a dehumidifier", asy
   expect(card.getAllByText("41% RH")).toHaveLength(1);
   expect(card.getByText("Unavailable")).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Dry cabinet" })).queryByText("Humidity")).toBeNull();
+});
+
+test.each([
+  ["a 500 response", () => ({ status: 500 })],
+  [
+    "a rejected request",
+    () => {
+      throw new TypeError("Network error");
+    },
+  ],
+] as const)("Places clears stale climate and recovers after %s from bindings", async (_failure, fail) => {
+  jest.useFakeTimers();
+  try {
+    window.history.replaceState(null, "", "/filament/places");
+    const api = fakeApi({ "GET /api/filament/places": { body: places }, ...routes() });
+    render(<FilamentApp />);
+    await act(async () => {});
+    const card = within(screen.getByRole("region", { name: "Shelf A" }));
+    expect(card.getByText("41% RH")).toBeTruthy();
+    const reads = api.sent("POST", readingsPath).length;
+
+    api.route(bindingsRoute, fail);
+    await act(async () => jest.advanceTimersByTime(30_000));
+    expect(card.queryByText("41% RH")).toBeNull();
+    expect(api.sent("POST", readingsPath)).toHaveLength(reads);
+
+    api.route(bindingsRoute, { body: { bindings: [binding] } });
+    await act(async () => jest.advanceTimersByTime(30_000));
+    expect(card.getByText("41% RH")).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("an open Places page discovers bindings after an empty response", async () => {
+  jest.useFakeTimers();
+  try {
+    window.history.replaceState(null, "", "/filament/places");
+    const api = fakeApi({
+      "GET /api/filament/places": { body: places },
+      ...routes(),
+      [bindingsRoute]: { body: { bindings: [] } },
+    });
+    const { unmount } = render(<FilamentApp />);
+    await act(async () => {});
+    const card = within(screen.getByRole("region", { name: "Shelf A" }));
+    expect(card.queryByText("41% RH")).toBeNull();
+    expect(api.sent("POST", readingsPath)).toHaveLength(0);
+
+    api.route(bindingsRoute, { body: { bindings: [binding] } });
+    await act(async () => jest.advanceTimersByTime(30_000));
+    expect(card.getByText("41% RH")).toBeTruthy();
+
+    unmount();
+    const polls = api.sent("GET", bindingsPath).length;
+    await act(async () => jest.advanceTimersByTime(30_000));
+    expect(api.sent("GET", bindingsPath)).toHaveLength(polls);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("One place does not show a value from a different Home Assistant address", async () => {

@@ -6,6 +6,7 @@ mod store;
 use axum::Json;
 use axum::Router;
 use axum::extract::Path;
+use axum::extract::Query;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
@@ -36,6 +37,7 @@ struct Bindings {
 #[derive(Serialize, sqlx::FromRow)]
 struct Binding {
     place_id: Uuid,
+    revision: Uuid,
     #[serde(flatten)]
     #[sqlx(flatten)]
     device: Device,
@@ -72,16 +74,30 @@ async fn save(
 ) -> Result<Json<Binding>, Failure> {
     let Json(device) = form?;
     device.validate()?;
-    let binding = Binding { place_id, device };
+    let binding = Binding {
+        place_id,
+        revision: Uuid::new_v4(),
+        device,
+    };
     store::save(&state.pool, &binding).await?;
     Ok(Json(binding))
+}
+
+#[derive(Deserialize)]
+struct Removal {
+    revision: Uuid,
 }
 
 async fn remove(
     State(state): State<AppState>,
     Path(place_id): Path<Uuid>,
+    Query(removal): Query<Removal>,
 ) -> Result<StatusCode, Failure> {
-    store::remove(&state.pool, place_id).await?;
+    if !store::remove(&state.pool, place_id, removal.revision).await? {
+        return Err(Failure::Conflict(
+            "This sensor binding changed. Review it before removing it.".into(),
+        ));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

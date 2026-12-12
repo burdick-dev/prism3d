@@ -1,5 +1,6 @@
 import {
   addBinding,
+  type Binding,
   type Link,
   readClimateBindings,
   readPlaces,
@@ -29,9 +30,15 @@ export function useBindings(type: SensorType) {
       }
       return result;
     },
-    async remove(target: string) {
-      const result = await removeBinding(type, target);
-      if (result.ok) bindings.update((current) => current.filter((item) => item.target !== target));
+    async remove(binding: Binding) {
+      const result = await removeBinding(type, binding);
+      if (result.ok) {
+        bindings.update((current) =>
+          current.filter((item) => item.target !== binding.target || item.revision !== binding.revision),
+        );
+      } else if (result.status === 409) {
+        bindings.retry();
+      }
       return result;
     },
   };

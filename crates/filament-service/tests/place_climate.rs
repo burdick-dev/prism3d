@@ -40,6 +40,17 @@ async fn put(service: &Service, id: &str, body: Value) -> (u16, Value) {
         .await
 }
 
+async fn detach(service: &Service, id: &str, binding: &Value) -> (u16, Value) {
+    let revision = binding["revision"].as_str().expect("binding revision");
+    service
+        .send(
+            Method::DELETE,
+            &format!("{CLIMATE}/{id}?revision={revision}"),
+            None,
+        )
+        .await
+}
+
 #[tokio::test]
 async fn updates_to_the_same_device_replace_both_entity_slots() {
     let service = service().await;
@@ -50,10 +61,12 @@ async fn updates_to_the_same_device_replace_both_entity_slots() {
     );
     let (status, saved) = put(&service, &shelf, device()).await;
     assert_eq!(status, 200, "{saved}");
+    let revision = saved["revision"].as_str().expect("binding revision");
     assert_eq!(
         saved,
         json!({
             "place_id": shelf,
+            "revision": revision,
             "device_id": "device-1",
             "device_name": "Workshop hygrometer",
             "source": SOURCE,
@@ -74,8 +87,10 @@ async fn updates_to_the_same_device_replace_both_entity_slots() {
     )
     .await;
     assert_eq!(status, 200, "{saved}");
+    let revision = saved["revision"].as_str().expect("binding revision");
     let expected = json!({
         "place_id": shelf,
+        "revision": revision,
         "device_id": "device-1",
         "device_name": "Shelf thermometer",
         "source": SOURCE,
@@ -118,9 +133,7 @@ async fn competing_devices_cannot_both_bind_one_place() {
 
     for _ in 0..2 {
         assert_eq!(
-            service
-                .send(Method::DELETE, &format!("{CLIMATE}/{cabinet}"), None)
-                .await,
+            detach(&service, &cabinet, &saved.1).await,
             (204, Value::Null)
         );
     }
@@ -128,6 +141,53 @@ async fn competing_devices_cannot_both_bind_one_place() {
     let (status, saved) = put(&service, &cabinet, other_source).await;
     assert_eq!(status, 200, "{saved}");
     assert_eq!(saved["source"], "https://other-home-assistant.example");
+}
+
+#[tokio::test]
+async fn stale_climate_confirmation_cannot_remove_edited_readings() {
+    let service = service().await;
+    let shelf = place(&service, "shelf").await;
+    let (status, old) = put(&service, &shelf, device()).await;
+    assert_eq!(status, 200, "{old}");
+    let mut changed = device();
+    changed["entities"] = json!({ "temperature": "sensor.shelf_temperature" });
+    let (status, edited) = put(&service, &shelf, changed).await;
+    assert_eq!(status, 200, "{edited}");
+
+    assert_eq!(detach(&service, &shelf, &old).await.0, 409);
+    assert_ne!(old["revision"], edited["revision"]);
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [edited] }));
+}
+
+#[tokio::test]
+async fn stale_climate_confirmation_cannot_remove_an_identical_relink() {
+    let service = service().await;
+    let shelf = place(&service, "shelf").await;
+    let (status, old) = put(&service, &shelf, device()).await;
+    assert_eq!(status, 200, "{old}");
+    assert_eq!(detach(&service, &shelf, &old).await, (204, Value::Null));
+    let (status, current) = put(&service, &shelf, device()).await;
+    assert_eq!(status, 200, "{current}");
+
+    assert_eq!(detach(&service, &shelf, &old).await.0, 409);
+    assert_ne!(old["revision"], current["revision"]);
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [current] }));
+    for _ in 0..2 {
+        assert_eq!(detach(&service, &shelf, &current).await, (204, Value::Null));
+    }
+}
+
+#[tokio::test]
+async fn climate_detach_requires_a_valid_revision() {
+    let service = service().await;
+    let shelf = place(&service, "shelf").await;
+    let (status, current) = put(&service, &shelf, device()).await;
+    assert_eq!(status, 200, "{current}");
+    for query in ["", "?revision=not-a-revision"] {
+        let target = format!("{CLIMATE}/{shelf}{query}");
+        assert_eq!(service.send(Method::DELETE, &target, None).await.0, 400);
+        assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [current] }));
+    }
 }
 
 #[tokio::test]

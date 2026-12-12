@@ -26,10 +26,11 @@ export function SensorBindings({ canAdd, testing }: { canAdd: boolean; testing: 
     if (busy) return;
     setBusy(true);
     setError(null);
-    const result = await stores[sensor.type].remove(sensor.binding.target);
+    const result = await stores[sensor.type].remove(sensor.binding);
     setBusy(false);
     if (!result.ok) {
       setError(result.error);
+      if (result.status === 409) setRemoving(null);
       return;
     }
     setRemoving(null);
@@ -54,6 +55,7 @@ export function SensorBindings({ canAdd, testing }: { canAdd: boolean; testing: 
         ) : null}
       </div>
       {notice ? <p role="status">{notice}</p> : null}
+      {error && !removing ? <Banner>{error}</Banner> : null}
       <SavedSensors type="power" store={stores.power} onRemove={remove} />
       <SavedSensors type="climate" store={stores.climate} onRemove={remove} />
       {adding && canAdd ? (
@@ -75,7 +77,9 @@ export function SensorBindings({ canAdd, testing }: { canAdd: boolean; testing: 
           busy={busy}
           onConfirm={() => void confirm(removing)}
           onCancel={() => {
-            if (!busy) setRemoving(null);
+            if (busy) return;
+            setRemoving(null);
+            setError(null);
           }}
         >
           Unlink {removing.binding.deviceName} from {removing.destination}? The device in Home Assistant is not changed.

@@ -4,7 +4,7 @@ import type { useConnection } from "./use-connection";
 type Editor = ReturnType<typeof useConnection>;
 
 export function ConnectionForm({ draft, editor }: { draft: NonNullable<Editor["draft"]>; editor: Editor }) {
-  const { pending, reuseToken, feedback, change, cancel, run } = editor;
+  const { address, pending, reuseToken, feedback, change, cancel, run } = editor;
   const busy = pending !== null;
   return (
     <form
@@ -24,6 +24,7 @@ export function ConnectionForm({ draft, editor }: { draft: NonNullable<Editor["d
         disabled={busy}
         onChange={(event) => change({ ...draft, url: event.target.value })}
       />
+      <HttpConnectionWarning address={address} />
       <Field
         label="Access token"
         type="password"
@@ -51,5 +52,16 @@ export function ConnectionForm({ draft, editor }: { draft: NonNullable<Editor["d
         </Button>
       </div>
     </form>
+  );
+}
+
+export function HttpConnectionWarning({ address }: { address: string | null }) {
+  if (!address?.startsWith("http://")) return null;
+
+  return (
+    <p className="ha-connection-warning" role="alert">
+      Warning: The Home Assistant access token travels unencrypted over HTTP. Use HTTP only on a trusted LAN. HTTPS is
+      required across untrusted networks.
+    </p>
   );
 }

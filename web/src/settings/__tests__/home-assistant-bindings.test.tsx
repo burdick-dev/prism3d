@@ -20,12 +20,14 @@ const printer = { id: "printer-1", name: "Prism printer" };
 const place = { id: "shelf-1", name: "Cube shelf", kind: "shelf" };
 const savedPower = {
   printer_id: printer.id,
+  revision: "a66e5083-870b-46fe-8409-35c84bcb0610",
   device_id: plug.id,
   device_name: plug.name,
   entities: { plug_state: null, power: "sensor.plug_power" },
 };
 const savedClimate = {
   place_id: place.id,
+  revision: "7646da72-d488-4d79-a834-42ffa511dc1a",
   device_id: monitor.id,
   device_name: monitor.name,
   source,
@@ -79,6 +81,7 @@ test("saving a power sensor requires a reading and a printer and lists the saved
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(api.sent("PUT", `${powerPath}/${printer.id}`)[0].body).toEqual({
     device_id: "plug",
+    source,
     entities: { power: "sensor.plug_power" },
   });
 });
@@ -150,7 +153,9 @@ test("saved sensors are listed and removal is confirmed before deleting the plac
   api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });
   api.route(`GET ${climatePath}`, { body: { bindings: [savedClimate] } });
   const removePath = `${climatePath}/${place.id}`;
-  api.route(`DELETE ${removePath}`, { status: 204 });
+  api.route(`DELETE ${removePath}`, ({ query }) =>
+    query === "?revision=7646da72-d488-4d79-a834-42ffa511dc1a" ? { status: 204 } : { status: 400 },
+  );
   const user = userEvent.setup();
   render(<Settings />);
   expect(await screen.findByText(/Prism printer · Live power/)).toBeTruthy();
@@ -166,4 +171,39 @@ test("saved sensors are listed and removal is confirmed before deleting the plac
   expect(screen.queryByText("Climate monitor")).toBeNull();
   expect(screen.getByText("Smart plug")).toBeTruthy();
   expect(api.sent("DELETE", removePath)).toHaveLength(1);
+});
+
+test("a stale removal confirmation leaves the replacement linked and requires a new confirmation", async () => {
+  const api = setupApi();
+  api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });
+  const removePath = `${powerPath}/${printer.id}`;
+  const replacement = {
+    ...savedPower,
+    revision: "428d6ca7-2463-46fb-b774-6eea8f90a423",
+    device_name: "Replacement plug",
+  };
+  const user = userEvent.setup();
+  render(<Settings />);
+  await user.click(await screen.findByRole("button", { name: "Remove Smart plug from Prism printer" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  api.route(`GET ${powerPath}`, { body: { bindings: [replacement] } });
+  api.route(`DELETE ${removePath}`, ({ query }) => {
+    if (query === "?revision=a66e5083-870b-46fe-8409-35c84bcb0610") {
+      return { status: 409, body: { error: "This sensor binding changed. Review it before removing it." } };
+    }
+    if (query === "?revision=428d6ca7-2463-46fb-b774-6eea8f90a423") return { status: 204 };
+    return { status: 400 };
+  });
+  await user.click(dialog.getByRole("button", { name: "Remove sensor" }));
+  const remove = await screen.findByRole("button", { name: "Remove Replacement plug from Prism printer" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe("This sensor binding changed. Review it before removing it.");
+  expect(screen.queryByText("Sensor removed.")).toBeNull();
+
+  await user.click(remove);
+  const newDialog = within(await screen.findByRole("alertdialog"));
+  expect(newDialog.getByText(/Unlink Replacement plug/)).toBeTruthy();
+  await user.click(newDialog.getByRole("button", { name: "Remove sensor" }));
+  await screen.findByText("Sensor removed.");
+  expect(screen.queryByText("Replacement plug")).toBeNull();
 });

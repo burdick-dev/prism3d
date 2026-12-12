@@ -5,7 +5,7 @@ mod store;
 use std::collections::HashMap;
 
 use axum::Router;
-use axum::extract::{Json, Path, State};
+use axum::extract::{Json, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,8 @@ use super::http::connection_error;
 use super::{client, store as connection_store};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
+
+const SOURCE_CHANGED: &str = "The Home Assistant address changed. Choose a device again.";
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -30,6 +32,7 @@ pub(super) fn routes() -> Router<AppState> {
 #[derive(sqlx::FromRow, Serialize)]
 struct Binding {
     printer_id: Uuid,
+    revision: Uuid,
     device_id: String,
     device_name: String,
     #[sqlx(flatten)]
@@ -86,6 +89,7 @@ async fn bindings(State(app): State<AppState>) -> ApiResult<Json<Bindings>> {
 
 #[derive(Deserialize)]
 struct Assignment {
+    source: String,
     device_id: String,
     entities: Slots<String>,
 }
@@ -101,6 +105,9 @@ async fn bind(
         .ok_or(ApiError::Conflict(
             "Connect Home Assistant before choosing a device.",
         ))?;
+    if assignment.source != connection.url {
+        return Err(ApiError::Conflict(SOURCE_CHANGED));
+    }
     let device = client::discover(&connection)
         .await
         .map_err(connection_error)?
@@ -111,6 +118,7 @@ async fn bind(
 
     let binding = Binding {
         printer_id,
+        revision: Uuid::new_v4(),
         device_id: device.id,
         device_name: device.name,
         entities: assignment.entities,
@@ -124,9 +132,7 @@ async fn bind(
 fn binding_error(error: store::SaveError) -> ApiError {
     match error {
         store::SaveError::PrinterMissing => ApiError::Status(StatusCode::NOT_FOUND),
-        store::SaveError::ConnectionChanged => {
-            ApiError::Conflict("The Home Assistant address changed. Choose a device again.")
-        }
+        store::SaveError::ConnectionChanged => ApiError::Conflict(SOURCE_CHANGED),
         store::SaveError::DeviceConflict => ApiError::Conflict(
             "Remove this printer's power binding before choosing another device.",
         ),
@@ -136,13 +142,24 @@ fn binding_error(error: store::SaveError) -> ApiError {
     }
 }
 
+#[derive(Deserialize)]
+struct Removal {
+    revision: Uuid,
+}
+
 async fn detach(
     State(app): State<AppState>,
     Path(printer_id): Path<Uuid>,
+    Query(removal): Query<Removal>,
 ) -> ApiResult<StatusCode> {
-    store::detach(&app.pool, printer_id)
+    let gone = store::detach(&app.pool, printer_id, removal.revision)
         .await
         .map_err(internal("remove printer power binding"))?;
+    if !gone {
+        return Err(ApiError::Conflict(
+            "This sensor binding changed. Review it before removing it.",
+        ));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

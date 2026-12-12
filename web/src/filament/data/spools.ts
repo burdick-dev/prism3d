@@ -5,10 +5,20 @@ import { loginPath } from "../../sign-in/flow";
 import { answer, type Drying, read, SignedOut } from "./catalog";
 import type { DryingRun } from "./drying";
 
-export type PlaceKind = "shelf" | "printer" | "dryer" | "used";
+export type PlaceKind = "shelf" | "cabinet" | "printer" | "dryer" | "used";
 
-/** `path` names the storage a box sits inside: "Shelf A › Dry box 1". */
-export type SpoolPlace = { id: string; name: string; kind: PlaceKind; path: string };
+/**
+ * Where a spool is. `path` reads the place and its spot: "Cube shelf, column 3, row 1", or
+ * "Bookshelf, row 2" when the place has one column. `column` and `row` are null with no spot.
+ */
+export type SpoolPlace = {
+  id: string;
+  name: string;
+  kind: PlaceKind;
+  path: string;
+  column: number | null;
+  row: number | null;
+};
 
 export type SpoolColor = {
   id: string;
@@ -99,7 +109,7 @@ export type Spool = ListedSpool & {
   archived_at: string | null;
   archive_reason: string | null;
   /** The storage Return takes it back to; kept while it is in a printer or a dryer. */
-  home: { id: string; path: string } | null;
+  home: { id: string; path: string; column: number | null; row: number | null } | null;
   /** Oldest first. The QR label is not listed: every spool has one. */
   tags: SpoolTag[];
   /** The drying runs it was in, newest first. */

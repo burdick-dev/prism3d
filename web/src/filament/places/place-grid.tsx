@@ -1,0 +1,68 @@
+import { type Chip, chipText } from "../data/places";
+import { type Cell, cells, type Grid, noSpot, spotLabel, spotWords } from "../data/spots";
+import { Link } from "../link";
+import { Swatch } from "../swatch";
+
+/** A spool on a place card (Figma Spool chip 145:2179); it opens the spool. */
+export function SpoolChip({ chip }: { chip: Chip }) {
+  const text = chipText(chip);
+  return (
+    <Link className="place-chip" href={`/filament/spools/${chip.number}`}>
+      <Swatch hex={chip.color?.hex ?? null} hexes={chip.color?.hexes} size={24} />
+      <span>
+        <strong>{text.title}</strong>
+        <small>{text.detail}</small>
+      </span>
+    </Link>
+  );
+}
+
+/** Spools one under another, or two side by side with `pairs`. */
+export function Chips({ spools, pairs = false }: { spools: Chip[]; pairs?: boolean }) {
+  return (
+    <div className={pairs ? "place-chips pairs" : "place-chips"}>
+      {spools.map((chip) => (
+        <SpoolChip key={chip.id} chip={chip} />
+      ))}
+    </div>
+  );
+}
+
+/** One spot: its column and row, and its spools, or Empty. */
+function Spot({ grid, cell }: { grid: Grid; cell: Cell<Chip> }) {
+  return (
+    <section className="place-spot" aria-label={spotWords(grid, cell.column, cell.row)}>
+      <h4 className="place-spot-label">{spotLabel(grid, cell.column, cell.row)}</h4>
+      {cell.spools.length ? (
+        <Chips spools={cell.spools} pairs={grid.columns === 1} />
+      ) : (
+        <p className="place-empty">Empty</p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A shelf or cabinet drawn as it stands (Figma 230:2426): columns side by side, row 1 at the top,
+ * then the spools with no spot yet. A place with one spot shows only its spools.
+ */
+export function PlaceGrid({ grid, spools }: { grid: Grid; spools: Chip[] }) {
+  if (grid.columns === 1 && grid.rows === 1) return <Chips spools={spools} pairs />;
+  const rows = cells(grid, spools);
+  const loose = noSpot(spools);
+  return (
+    <>
+      <div className="place-grid" style={{ gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))` }}>
+        {rows.flat().map((cell) => (
+          <Spot key={`${cell.column}-${cell.row}`} grid={grid} cell={cell} />
+        ))}
+      </div>
+      {loose.length ? (
+        <section className="place-spot" aria-label="No spot yet">
+          <h4 className="place-loose">No spot yet</h4>
+          <Chips spools={loose} pairs />
+        </section>
+      ) : null}
+    </>
+  );
+}

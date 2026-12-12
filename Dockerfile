@@ -1,7 +1,6 @@
-# The filament catalog (ADR 0018) is pulled from GHCR at `latest` unless FILAMENT_CATALOG_VERSION
-# names a tag such as 2026.12.12.1, or a manifest digest. The image's labels record it.
-ARG FILAMENT_CATALOG_VERSION=latest
-ARG FILAMENT_CATALOG_REPOSITORY=ghcr.io/burdick-dev/filament-catalog
+# The filament catalog (ADR 0018) is pulled from GHCR at the tag and digest pinned in
+# docker/filament-catalog.Dockerfile, unless FILAMENT_CATALOG_REFERENCE names another reference.
+ARG FILAMENT_CATALOG_REFERENCE=
 
 FROM rust:1-bookworm AS rust
 WORKDIR /src
@@ -26,16 +25,16 @@ ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
 ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
 
 # The filament catalog burdick-dev/prism3d-filament-catalog publishes (ADR 0018): catalog.sqlite.gz
-# checked against its digests, its manifest, and its license and credits. A build at
-# `latest` reuses the catalog it cached; name a version, or build with --no-cache-filter catalog,
-# to take a newer one.
+# checked against its digests, its manifest, and its license and credits. The reference is read
+# from docker/filament-catalog.Dockerfile, so moving the pin there is what takes a new catalog.
 FROM ghcr.io/oras-project/oras:v1.3.1@sha256:96ef3b6ddc71d8a6b7bcdae517f6b696bcb4f8abac4ea62beec1ee482f433a83 AS catalog
-ARG FILAMENT_CATALOG_VERSION
-ARG FILAMENT_CATALOG_REPOSITORY
+ARG FILAMENT_CATALOG_REFERENCE
 USER root
 RUN apk add --no-cache jq
 COPY docker/fetch-catalog.sh /usr/local/bin/fetch-catalog
-RUN sh /usr/local/bin/fetch-catalog "$FILAMENT_CATALOG_REPOSITORY" "$FILAMENT_CATALOG_VERSION" /catalog
+COPY docker/filament-catalog.Dockerfile /usr/local/share/filament-catalog.Dockerfile
+# FILAMENT_CATALOG_REFERENCE reaches the script as an environment variable, as every ARG does.
+RUN sh /usr/local/bin/fetch-catalog /usr/local/share/filament-catalog.Dockerfile /catalog
 
 # The printer service keeps only what its filament details show.
 FROM oven/bun:1 AS filaments
@@ -46,10 +45,6 @@ RUN bun scripts/filaments.ts /out /src/all.json.gz /src/LICENSE
 
 # The filament service. Compose builds this target; it is reached only through the proxy.
 FROM debian:bookworm-slim AS filament
-ARG FILAMENT_CATALOG_VERSION
-ARG FILAMENT_CATALOG_REPOSITORY
-LABEL dev.burdick.prism3d.filament-catalog.version=$FILAMENT_CATALOG_VERSION \
-      dev.burdick.prism3d.filament-catalog.repository=$FILAMENT_CATALOG_REPOSITORY
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*

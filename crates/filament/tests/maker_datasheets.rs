@@ -1,5 +1,5 @@
 //! Makers' own data sheets, as burdick-dev/filament-datasheets publishes them, over the open
-//! catalogs (ADR 0016, Amendment 1): a maker's sheet wins every value it has.
+//! catalogs (ADR 0016): a maker's sheet wins every value it has.
 
 use filament::catalog::Catalog;
 use filament::catalog::Filament;

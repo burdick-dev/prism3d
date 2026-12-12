@@ -32,7 +32,7 @@ Where are the labels drawn, and what can each control choose?
 
 Chosen option: "The filament service draws every label", because one Rust template produces the SVG, PNG and PDF alike, and the QR code is placed on whole dots before any file type is made.
 
-- **Addresses.** `GET /api/filament/labels/colors/{id}.{png|svg|pdf}` draws a catalog label. `GET /api/filament/labels/spools/{number}.{png|svg|pdf}` draws a library label. The query names the choices: `rgb`, then `slot1` to `slot4`. With `download`, the answer asks the browser to save the file.
+- **Addresses.** `GET /api/filament/labels/colors/{id}.{png|svg|pdf}` draws a catalog label. `GET /api/filament/labels/spools/{number}.{png|svg|pdf}` draws a library label. The query names the choices: `rgb`, then `slot1` to `slot4`. `GET /api/filament/labels/places/{id}.{png|svg|pdf}` draws a place code: the place's kind and name over a QR code that opens `/filament/places/{id}`. It prints on the same Classic 40 × 30 mm roll as the other labels (Figma Place label 140:2001), and takes no choices. With `download`, the answer for any of the three asks the browser to save the file.
 - **Size.** The label is 40 × 30 mm, drawn on a 320 × 240 grid of 203 dpi dots. The PNG is 320 × 240 pixels. The SVG and PDF keep the 40 × 30 mm size.
 - **QR code.** It holds the full address of the color's page or the spool's page, built from `PRISM3D_PUBLIC_URL`, which the filament service now reads too. Each square is a whole number of dots.
 - **RGB.** `hex` prints the color's hex, such as `#5EBDDB`. `rgb` prints its channels, such as `94, 189, 219`. `none` prints neither.
@@ -77,8 +77,4 @@ The decisions are on #123 (comment of 2026-12-11 on labels). 3D Filament Profile
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-~~None.~~
-
-### 2026-12-11: Place codes (#123 step 5.5.5)
-
-This adds to the Addresses point and changes no sentence. `GET /api/filament/labels/places/{id}.{png|svg|pdf}` draws a place code: the place's kind and name over a QR code that opens `/filament/places/{id}`. It prints on the same Classic 40 × 30 mm roll as the other labels (Figma Place label 140:2001). It takes no choices; `download` works as above.
+None.

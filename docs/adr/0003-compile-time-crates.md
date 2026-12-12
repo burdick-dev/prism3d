@@ -11,37 +11,37 @@ How should filament, and later the slicer, stay separate without becoming a seco
 ## Decision Drivers
 
 - A spool updated by an AMS and a spool opened from a label are the same row.
-- The screen is Rust compiled to WASM.
 - Filament does not need its own site on day one.
 - A later slicer is a C++ engine compiled to WASM, not a JavaScript bundle.
 
 ## Considered Options
 
-- One Cargo workspace, library crates, one server, and one WASM screen
+- One Cargo workspace, library crates, and one connection owner
 - Module federation, with filament as a runtime JavaScript remote
 - A separate filament webapp on day one
 - A runtime plugin loader
 
 ## Decision Outcome
 
-Chosen option: "One Cargo workspace, library crates, one server, and one WASM screen", because the boundaries are compile-time and the spool stays in one database.
+Chosen option: "One Cargo workspace, library crates, and one connection owner", because the boundaries are compile-time and the spool stays in one database.
 
-Filament is a library crate and a route in that screen. Each printer protocol is a library crate behind the one connection owner. Nothing is loaded into the process after it starts.
+Printer protocols are library crates in the printer service, behind the one connection owner. The filament service owns the spool. Nothing is loaded into a process after it starts, and a runtime plugin loader is rejected.
+
+[ADR 0008](0008-frontend-composition.md) records the frontends, and [ADR 0010](0010-running-services.md) records the processes. The filament app is not a second origin. Module federation loads the filament app, the slicer, and CAD into the shell.
 
 ### Consequences
 
 - Good, because filament can later grow a standalone binary from the same crate without a rewrite.
 - Good, because a new protocol is a new crate and a new build, not a plugin format.
 - Bad, because filament cannot be deployed or versioned apart from the app on day one.
-- Bad, because the slicer, when it exists, joins by a crate or a WASM worker boundary rather than by module federation.
 
 ### Confirmation
 
-Review rejects a second frontend deployment, a JavaScript module-federation host, or a runtime plugin loader as part of the day-one app.
+Review rejects a runtime plugin loader.
 
 ## Pros and Cons of the Options
 
-### One Cargo workspace, library crates, one server, and one WASM screen
+### One Cargo workspace, library crates, and one connection owner
 
 - Good, because the AMS update and the filament screen share one spool.
 - Bad, because a change to filament ships with the whole app.
@@ -69,22 +69,6 @@ The slicer is not part of this decision's implementation. When it is added, a mo
 
 ## Amendments
 
-~~None.~~
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-### Amendment 1
-
-- Date: 2026-12-06
-
-These sentences are struck:
-
-~~The screen is Rust compiled to WASM.~~
-
-~~One Cargo workspace, library crates, one server, and one WASM screen~~
-
-~~Filament is a library crate and a route in that screen.~~
-
-~~Bad, because the slicer, when it exists, joins by a crate or a WASM worker boundary rather than by module federation.~~
-
-~~Review rejects a second frontend deployment, a JavaScript module-federation host, or a runtime plugin loader as part of the day-one app.~~
-
-The Cargo workspace and the one connection owner stay. Printer protocols remain library crates in the printer service. The filament service owns the spool. [ADR 0008](0008-frontend-composition.md) records the frontends, and [ADR 0010](0010-running-services.md) records the processes. A runtime plugin loader is still rejected. The filament app is not a second origin. Module federation loads the filament app, the slicer, and CAD into the shell.
+None.

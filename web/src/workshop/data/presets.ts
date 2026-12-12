@@ -136,7 +136,7 @@ export function heaterChoices(printer: Printer, heater: string, target: number |
 
 /**
  * A heater's setter while the printer reports a fault on it: Off alone, since turning a faulty
- * heater off is the one safe change (ADR 0012 Amendment 4).
+ * heater off is the one safe change (ADR 0012).
  */
 export function offOnly(choices: Choices, note: string): Choices {
   return { ...choices, opens: 0, chips: choices.chips.filter((chip) => chip.value === 0), limit: 0, note };

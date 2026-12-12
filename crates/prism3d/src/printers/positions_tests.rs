@@ -220,3 +220,25 @@ async fn an_ams_reported_by_another_printer_leaves_the_one_that_went_offline() {
     assert!(attached.contains(&(other, true)), "{attached:?}");
     assert_eq!(attached.len(), 2);
 }
+
+#[tokio::test]
+async fn a_write_tells_the_filament_service_which_printer_changed_once_it_is_stored() {
+    let (postgres, printer) = database().await;
+    let mut listener = sqlx::postgres::PgListener::connect_with(&postgres.pool)
+        .await
+        .expect("listener");
+    listener.listen("printer_positions").await.expect("listen");
+    write(&postgres.pool, printer, &positions_of(&report("PLA")))
+        .await
+        .expect("write");
+    let notice = tokio::time::timeout(std::time::Duration::from_secs(10), listener.recv())
+        .await
+        .expect("the write never notified")
+        .expect("notice");
+    assert_eq!(notice.payload(), printer.to_string());
+    let stored: i64 = sqlx::query_scalar("select count(*) from printer_positions")
+        .fetch_one(&postgres.pool)
+        .await
+        .expect("count");
+    assert_eq!(stored, 4, "the rows are there when the notice arrives");
+}

@@ -33,9 +33,14 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
   const heading = useArrivalFocus<HTMLHeadingElement>(spool !== null || missing);
   const narrow = useNarrow();
   const printers = search.replace(/^\?/, "").split("&").includes(FROM_PRINTERS);
-  const back = (
-    <Link className="back" href={printers ? "/" : MY_SPOOLS}>
-      {printers ? "← Printers" : "← My spools"}
+  // Printers is the workshop's page, outside the filament app, so the browser opens it.
+  const back = printers ? (
+    <a className="back" href="/">
+      ← Printers
+    </a>
+  ) : (
+    <Link className="back" href={MY_SPOOLS}>
+      ← My spools
     </Link>
   );
   if (!spool) {

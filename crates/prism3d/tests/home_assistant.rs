@@ -662,6 +662,49 @@ async fn offline_printers_share_one_entity_registry_and_state_snapshot() {
 }
 
 #[tokio::test]
+async fn power_poll_omits_a_binding_revised_while_waiting_for_home_assistant() {
+    let workshop = PowerWorkshop::start().await;
+    let edited_printer = printer(&workshop.db.pool).await;
+    workshop.ha.add_other_outlet();
+    workshop.bind_meter().await;
+    let url = workshop.binding(edited_printer);
+    let save = || workshop.put(&url, "outlet", json!({"plug_state": "switch.other_plug"}));
+    let original = save().await;
+    assert_eq!(original.status(), StatusCode::OK);
+    let original: Value = original.json().await.unwrap();
+
+    let (requested, resume) = workshop.ha.snapshot_pause.arm();
+    let pending = workshop.readings();
+    tokio::pin!(pending);
+    tokio::select! {
+        signal = requested => signal.unwrap(),
+        result = &mut pending => panic!("poll returned {result} before reading Home Assistant"),
+    }
+
+    // Saving the same device and slots still creates a new binding revision.
+    let updated = tokio::time::timeout(Duration::from_secs(5), save())
+        .await
+        .expect("binding can be saved while Home Assistant is holding the poll");
+    assert_eq!(updated.status(), StatusCode::OK);
+    let updated: Value = updated.json().await.unwrap();
+    assert_ne!(updated["revision"], original["revision"]);
+    resume.send(()).unwrap();
+
+    assert_eq!(
+        pending.await,
+        json!({"readings": [{"printer_id": workshop.printer,
+            "plug_state": {"state": "off", "unit": null},
+            "power": {"state": "0", "unit": "W"},
+            "energy": {"state": "12.5", "unit": "kWh"}
+        }]})
+    );
+    let next = workshop.readings().await;
+    assert!(next["readings"].as_array().unwrap().contains(&json!({
+        "printer_id": edited_printer, "plug_state": {"state": "on", "unit": null}
+    })));
+}
+
+#[tokio::test]
 async fn power_readings_require_each_entity_to_still_belong_to_the_bound_device() {
     let workshop = PowerWorkshop::start().await;
     workshop.bind_meter().await;

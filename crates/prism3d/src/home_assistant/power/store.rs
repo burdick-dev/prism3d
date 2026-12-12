@@ -1,5 +1,7 @@
 //! Store printer power assignments, guarded by the printer and the validated HA address.
 
+use std::collections::HashMap;
+
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -19,6 +21,19 @@ pub(super) async fn list(
     .bind(connection_url)
     .fetch_all(pool)
     .await
+}
+
+pub(super) async fn revisions(
+    pool: &PgPool,
+    connection_url: &str,
+) -> sqlx::Result<HashMap<Uuid, Uuid>> {
+    let rows = sqlx::query_as(
+        "select printer_id, revision from printer_power_bindings where connection_url = $1",
+    )
+    .bind(connection_url)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 pub(super) enum SaveError {

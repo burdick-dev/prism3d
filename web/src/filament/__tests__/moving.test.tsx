@@ -245,11 +245,7 @@ describe("Move to a printer", () => {
 
     await user.click(within(dialog).getByRole("radio", { name: /^H2D Workshop A/ }));
     const picker = within(dialog).getByRole("region", { name: "Position in H2D Workshop A" });
-    expect(
-      within(picker).getByText(
-        "A spool in an AMS position is usually placed by the printer when it reads the spool's RFID tag.",
-      ),
-    ).toBeTruthy();
+    expect(within(picker).getByText("For now, record a spool going into or out of an AMS yourself.")).toBeTruthy();
     await user.click(
       within(within(picker).getByRole("group", { name: "Position" })).getByRole("button", { name: "3" }),
     );

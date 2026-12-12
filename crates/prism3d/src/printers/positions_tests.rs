@@ -192,3 +192,31 @@ async fn a_unit_no_longer_reported_is_not_attached_and_an_unreachable_printer_ch
         "a printer that does not report its holders changes nothing"
     );
 }
+
+#[tokio::test]
+async fn an_ams_reported_by_another_printer_leaves_the_one_that_went_offline() {
+    let (postgres, offline) = database().await;
+    let other = Uuid::new_v4();
+    sqlx::query("insert into printers (id, name, model) values ($1, 'X1C', 'X1C')")
+        .bind(other)
+        .execute(&postgres.pool)
+        .await
+        .expect("printer");
+    write(&postgres.pool, offline, &positions_of(&report("PLA")))
+        .await
+        .expect("write");
+    // The first printer goes offline without saying the AMS left, and the AMS is plugged into
+    // the other.
+    write(&postgres.pool, other, &positions_of(&report("PLA")))
+        .await
+        .expect("write");
+    let attached: Vec<(Uuid, bool)> = sqlx::query_as(
+        "select distinct printer_id, attached from printer_positions where holder = 'ams:0'",
+    )
+    .fetch_all(&postgres.pool)
+    .await
+    .expect("rows");
+    assert!(attached.contains(&(offline, false)), "{attached:?}");
+    assert!(attached.contains(&(other, true)), "{attached:?}");
+    assert_eq!(attached.len(), 2);
+}

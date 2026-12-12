@@ -92,6 +92,20 @@ pub(super) async fn write(
         .execute(&mut *tx)
         .await?;
     }
+    // An AMS is in one printer at a time: one this printer reports by its serial is no longer
+    // attached to a printer that last reported it before going offline.
+    let serials: Vec<&str> = reported
+        .iter()
+        .filter_map(|p| p.unit_serial.as_deref())
+        .collect();
+    sqlx::query(
+        "update printer_positions set attached = false \
+         where printer_id <> $1 and attached and unit_serial = any($2::text[])",
+    )
+    .bind(printer)
+    .bind(&serials)
+    .execute(&mut *tx)
+    .await?;
     let holders: Vec<&str> = reported.iter().map(|p| p.holder.as_str()).collect();
     let numbers: Vec<i32> = reported.iter().map(|p| p.position).collect();
     sqlx::query(

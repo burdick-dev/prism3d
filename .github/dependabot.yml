@@ -38,7 +38,9 @@ updates:
       default-days: 7
 
   # The filament catalog the image bundles (ADR 0018), pinned in docker/filament-catalog.Dockerfile.
-  # It is our own release, so a day's cooldown is enough to withdraw a bad one first.
+  # It is our own release, so a day's cooldown is enough to withdraw a bad one first; the rule
+  # asks for 7, which would hold every catalog back a week.
+  # nosemgrep: package_managers.dependabot.dependabot-missing-cooldown.dependabot-missing-cooldown
   - package-ecosystem: docker
     directory: /docker
     schedule:

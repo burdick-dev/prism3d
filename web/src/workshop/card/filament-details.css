@@ -42,6 +42,24 @@
   font-size: 0.78rem;
 }
 
+/* The slot's spool (Figma 222:1219): a line, then Open spool or Add this spool under it. */
+.filament-details .spool p {
+  margin: 0;
+}
+
+.filament-details .spool a {
+  display: inline-block;
+  margin-top: 0.25rem;
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.filament-details .spool a:hover,
+.filament-details .spool a:focus-visible {
+  text-decoration: underline;
+}
+
 /* A slot or unit a message is about (Figma, Printer messages): a caution mark at the slot's top
    right, or beside the unit's name with the unit outlined in the level's color. */
 .slots .slot .caution {

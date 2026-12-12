@@ -162,7 +162,8 @@ export function whereLines(spool: Spool): { line: string; explain: string | null
       home,
     };
   }
-  const home = spool.home && spool.home.path !== place.path ? spool.home.path : null;
+  const there = spool.home?.id === place.id && spool.home.column === place.column && spool.home.row === place.row;
+  const home = spool.home && !there ? spool.home.path : null;
   return { line: place.path, explain: home ? `Back to ${home} when it comes out.` : null, home };
 }
 

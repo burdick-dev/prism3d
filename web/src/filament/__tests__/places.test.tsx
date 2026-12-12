@@ -181,6 +181,20 @@ describe("Adding and editing places", () => {
     expect(api.sent("POST", PLACES)[0]?.body).toEqual({ name: "Oven", kind: "dryer" });
   });
 
+  test("a column count too long to be a whole number is refused before anything is sent", async () => {
+    const { api, user } = await open(places);
+
+    await user.click(screen.getByRole("button", { name: "Add a place" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a place" });
+    await user.type(within(dialog).getByLabelText("Name"), "Rack D");
+    await user.clear(within(dialog).getByLabelText("Columns"));
+    await user.type(within(dialog).getByLabelText("Columns"), "9".repeat(400));
+    await user.click(within(dialog).getByRole("button", { name: "Add place" }));
+
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("Enter the columns and rows as whole numbers.");
+    expect(api.sent("POST", PLACES)).toHaveLength(0);
+  });
+
   test("making a shelf smaller past its spools is refused, and the dialog says which", async () => {
     const refusal = "Move #5 first. A spool sits in, or has its home in, a column or row this would remove.";
     const { api, user } = await open(places, {

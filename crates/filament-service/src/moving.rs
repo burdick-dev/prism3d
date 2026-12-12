@@ -36,8 +36,9 @@ impl PlaceFacts {
     }
 }
 
+/// Reads a place's kind and size, holding the row so a resize waits until this move is stored.
 async fn facts(change: &mut Change<'_>, id: Uuid) -> Result<Option<PlaceFacts>, sqlx::Error> {
-    sqlx::query_as("select kind, column_count, row_count from places where id = $1")
+    sqlx::query_as("select kind, column_count, row_count from places where id = $1 for share")
         .bind(id)
         .fetch_optional(&mut **change)
         .await

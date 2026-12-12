@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { Spool } from "../data/spools";
@@ -24,8 +24,8 @@ describe("one spool", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
     expect(screen.getByText("Spool #12")).toBeTruthy();
     expect(screen.getByText("In a printer")).toBeTruthy();
-    const meta = screen.getByText("Polymaker PolyTerra PLA").closest("p");
-    expect(meta?.textContent).toBe("Polymaker PolyTerra PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5");
+    const paragraphs = screen.getAllByRole("paragraph").map((paragraph) => paragraph.textContent);
+    expect(paragraphs).toContain("Polymaker PolyTerra PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5");
     expect(screen.getByRole("link", { name: "Polymaker PolyTerra PLA" }).getAttribute("href")).toBe(
       "/filament/catalog/colors/aqua",
     );
@@ -67,7 +67,10 @@ describe("one spool", () => {
     open(spool12, "/filament/spools/12?from=printers");
 
     await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
-    expect(screen.getByRole("link", { name: "← Printers" }).getAttribute("href")).toBe("/");
+    const printers = screen.getByRole("link", { name: "← Printers" });
+    expect(printers.getAttribute("href")).toBe("/");
+    // Left to the browser: the filament app does not take the click.
+    expect(fireEvent.click(printers)).toBe(true);
   });
 
   test("a used-up spool says so", async () => {

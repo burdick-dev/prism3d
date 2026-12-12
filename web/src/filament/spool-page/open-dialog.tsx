@@ -28,7 +28,7 @@ export function OpenDialog({
   onChanged: (spool: Spool) => void;
   onMoved: ReturnType<typeof useMoves>["moved"];
   /** Reads the spool again after a drying run is saved. */
-  onDried: () => void;
+  onDried: () => Promise<void>;
   onClose: () => void;
 }) {
   if (open !== null && typeof open === "object") return <EditDrying run={open} onSaved={onDried} onClose={onClose} />;

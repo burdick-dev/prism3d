@@ -9,7 +9,16 @@ import "./drying.css";
  * Edit drying (Figma 213:3117): how hot, how long and when a typed run was. Its spools and its
  * dryer stay. Laptop only; a phone records drying but does not edit it.
  */
-export function EditDrying({ run, onSaved, onClose }: { run: DryingRun; onSaved: () => void; onClose: () => void }) {
+export function EditDrying({
+  run,
+  onSaved,
+  onClose,
+}: {
+  run: DryingRun;
+  /** Reads the runs again; the dialog stays open until it is done. */
+  onSaved: () => void | Promise<void>;
+  onClose: () => void;
+}) {
   const [temperature, setTemperature] = useState(
     run.temperature_celsius === null ? "" : String(run.temperature_celsius),
   );
@@ -28,9 +37,12 @@ export function EditDrying({ run, onSaved, onClose }: { run: DryingRun; onSaved:
     if (!timing.ok) return setError(timing.error);
     setBusy(true);
     const saved = await editDrying(run.id, timing.value);
-    setBusy(false);
-    if (!saved.ok) return setError(saved.error);
-    onSaved();
+    if (!saved.ok) {
+      setBusy(false);
+      return setError(saved.error);
+    }
+    // Still saving until the runs are read again, so none is edited from what it was before.
+    await onSaved();
     onClose();
   };
   return (

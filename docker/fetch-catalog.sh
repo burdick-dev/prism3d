@@ -4,29 +4,47 @@
 # that names its version and sha256, with the catalog's license and credits under licenses/. The
 # service checks the file against the manifest again whenever it opens it.
 #
-#   fetch-catalog.sh <repository> <version> <out-dir>
+#   fetch-catalog.sh <reference> <out-dir>
 #
-# <version> is a tag such as `latest` or `2026.12.12.1`, or a manifest digest, `sha256:…`. The image
-# build runs it with oras. It refuses any artifact but version 3 of the catalog, and any file whose
-# sha256 is not the one the registry and the catalog's own manifest give it. The files are written
-# to a new folder beside <out-dir>, which then takes <out-dir>'s place, so a catalog and its
-# manifest are never mixed from two versions.
+# <reference> is <repository>:<tag>, <repository>@sha256:… or both, <repository>:<tag>@sha256:…, as
+# docker/filament-catalog.Dockerfile pins it. With a digest, the manifest is fetched by its digest,
+# and a tag must be the version the catalog's manifest names. The image build runs it with oras.
+# It refuses any artifact but version 3 of the catalog, and any file whose sha256 is not the one
+# the registry and the catalog's own manifest give it. The files are written to a new folder beside
+# <out-dir>, which then takes <out-dir>'s place, so a catalog and its manifest are never mixed
+# from two versions.
 set -eu
 
-repository=$1
-version=$2
-out=${3%/}
+reference=$1
+out=${2%/}
 artifact_type=application/vnd.burdick-dev.filament-catalog.v3
 
-case $version in
-  sha256:*) reference="$repository@$version" ;;
-  *) reference="$repository:$version" ;;
+repository=${reference%%@*}
+digest=
+case $reference in
+  *@*) digest=${reference#*@} ;;
 esac
+# A tag follows the last colon of the last path part; an earlier colon is a registry's port.
+version=
+case ${repository##*/} in
+  *:*)
+    version=${repository##*:}
+    repository=${repository%:*}
+    ;;
+esac
+if [ -n "$digest" ]; then
+  by="$repository@$digest"
+elif [ -n "$version" ]; then
+  by="$repository:$version"
+else
+  echo "$reference names neither a tag nor a digest" >&2
+  exit 1
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-oras manifest fetch --output "$work/oci.json" "$reference"
+oras manifest fetch --output "$work/oci.json" "$by"
 found=$(jq -r '.artifactType // .config.mediaType' "$work/oci.json")
 if [ "$found" != "$artifact_type" ]; then
   echo "$reference is $found, not $artifact_type; this Prism3D reads only version 3 of the catalog" >&2
@@ -52,7 +70,7 @@ listed=$(jq -er '.files["catalog.sqlite.gz"]' "$work/manifest.json")
 echo "$listed  $work/catalog.sqlite.gz" | sha256sum -c -
 published=$(jq -er '.version' "$work/manifest.json")
 case $version in
-  latest | sha256:*) ;;
+  "" | latest) ;;
   *)
     if [ "$published" != "$version" ]; then
       echo "$reference names version $published in its manifest" >&2

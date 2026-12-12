@@ -22,6 +22,16 @@
   text-decoration: none;
 }
 
+/* An external holder's label opens its place, styled as the AMS name is: no underline, its own color. */
+.place-spot-label a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.place-spot-label a:hover {
+  text-decoration: underline;
+}
+
 .printer-box-head small {
   color: var(--muted);
   font: var(--type-secondary);

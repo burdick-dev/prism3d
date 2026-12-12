@@ -8,6 +8,7 @@ import { useCameraViewsHere } from "./data/camera-views";
 import { aboutCamera } from "./data/errors";
 import { useMasonry } from "./data/masonry";
 import { fleetCounts, type Printer, reach, visiblePrinters } from "./data/printers";
+import { type PrinterPowerReading, usePowerReadings } from "./data/use-power-readings";
 
 export function Workshop({
   printers,
@@ -96,6 +97,7 @@ function PrinterList({
   onAdd: () => void;
   actionsFor: (printer: Printer) => CardActions;
 }) {
+  const readings = usePowerReadings();
   if (printers === null) return <p className="quiet">Loading printers.</p>;
   if (shown.length === 0) {
     const empty = printers.length === 0;
@@ -115,17 +117,30 @@ function PrinterList({
       </section>
     );
   }
-  return <Cards shown={shown} actionsFor={actionsFor} />;
+  return <Cards shown={shown} actionsFor={actionsFor} readings={readings} />;
 }
 
 /** The cards, packed into masonry columns; the list order is the reading order. */
-function Cards({ shown, actionsFor }: { shown: Printer[]; actionsFor: (printer: Printer) => CardActions }) {
+function Cards({
+  shown,
+  actionsFor,
+  readings,
+}: {
+  shown: Printer[];
+  actionsFor: (printer: Printer) => CardActions;
+  readings: ReadonlyMap<string, PrinterPowerReading> | null;
+}) {
   const grid = useRef<HTMLElement>(null);
   useMasonry(grid, shown.map((printer) => printer.id).join(" "));
   return (
     <section ref={grid} className="cards">
       {shown.map((printer) => (
-        <PrinterCard key={printer.id} printer={printer} actions={actionsFor(printer)} />
+        <PrinterCard
+          key={printer.id}
+          printer={printer}
+          actions={actionsFor(printer)}
+          powerReading={readings?.get(printer.id)}
+        />
       ))}
     </section>
   );

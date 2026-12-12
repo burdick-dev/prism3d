@@ -1,0 +1,217 @@
+//! Climate bindings through the filament API, with a disposable database and no Home Assistant.
+
+// These tests use only part of the shared service helper.
+#[allow(dead_code)]
+mod support;
+
+use reqwest::Method;
+use serde_json::Value;
+use serde_json::json;
+use support::Service;
+use support::service;
+use uuid::Uuid;
+
+const CLIMATE: &str = "/api/filament/place-climate";
+const SOURCE: &str = "http://home-assistant.example:8123/workshop";
+
+async fn place(service: &Service, kind: &str) -> String {
+    let (status, body) = service
+        .post(
+            "/api/filament/places",
+            json!({ "kind": kind, "name": format!("Test {kind}") }),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+    body["id"].as_str().expect("id").to_string()
+}
+
+fn device() -> Value {
+    json!({
+        "device_id": "device-1",
+        "device_name": "Workshop hygrometer",
+        "source": SOURCE,
+        "entities": { "humidity": "sensor.workshop_humidity", "temperature": "sensor.workshop_temperature" }
+    })
+}
+
+async fn put(service: &Service, id: &str, body: Value) -> (u16, Value) {
+    service
+        .send(Method::PUT, &format!("{CLIMATE}/{id}"), Some(body))
+        .await
+}
+
+#[tokio::test]
+async fn updates_to_the_same_device_replace_both_entity_slots() {
+    let service = service().await;
+    let shelf = place(&service, "shelf").await;
+    assert_eq!(
+        service.send(Method::GET, CLIMATE, None).await,
+        (200, json!({ "bindings": [] }))
+    );
+    let (status, saved) = put(&service, &shelf, device()).await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(
+        saved,
+        json!({
+            "place_id": shelf,
+            "device_id": "device-1",
+            "device_name": "Workshop hygrometer",
+            "source": SOURCE,
+            "entities": { "humidity": "sensor.workshop_humidity", "temperature": "sensor.workshop_temperature" }
+        })
+    );
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
+
+    let (status, saved) = put(
+        &service,
+        &shelf,
+        json!({
+            "device_id": "device-1",
+            "device_name": "Shelf thermometer",
+            "source": SOURCE,
+            "entities": { "temperature": "sensor.shelf_temperature" }
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{saved}");
+    let expected = json!({
+        "place_id": shelf,
+        "device_id": "device-1",
+        "device_name": "Shelf thermometer",
+        "source": SOURCE,
+        "entities": { "temperature": "sensor.shelf_temperature" }
+    });
+    assert_eq!(saved, expected);
+    assert_eq!(
+        service.get(CLIMATE).await,
+        json!({ "bindings": [expected] })
+    );
+}
+
+#[tokio::test]
+async fn competing_devices_cannot_both_bind_one_place() {
+    let service = service().await;
+    let cabinet = place(&service, "cabinet").await;
+    let mut other = device();
+    other["device_id"] = json!("device-2");
+    let (first, second) = tokio::join!(
+        put(&service, &cabinet, device()),
+        put(&service, &cabinet, other),
+    );
+    let (saved, refused) = if first.0 == 200 {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(saved.0, 200, "a device must win: {saved:?}");
+    assert_eq!(
+        refused.0, 409,
+        "the other device must be refused: {refused:?}"
+    );
+
+    let mut other_source = device();
+    other_source["device_id"] = saved.1["device_id"].clone();
+    other_source["source"] = json!("https://other-home-assistant.example");
+    let (status, body) = put(&service, &cabinet, other_source.clone()).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved.1] }));
+
+    for _ in 0..2 {
+        assert_eq!(
+            service
+                .send(Method::DELETE, &format!("{CLIMATE}/{cabinet}"), None)
+                .await,
+            (204, Value::Null)
+        );
+    }
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
+    let (status, saved) = put(&service, &cabinet, other_source).await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["source"], "https://other-home-assistant.example");
+}
+
+#[tokio::test]
+async fn deleting_a_place_removes_only_its_binding() {
+    let service = service().await;
+    let shelf = place(&service, "shelf").await;
+    let cabinet = place(&service, "cabinet").await;
+    let first = put(&service, &shelf, device()).await;
+    let other = put(&service, &cabinet, device()).await;
+    assert_eq!(first.0, 200, "{first:?}");
+    assert_eq!(other.0, 200, "{other:?}");
+    assert_eq!(
+        service
+            .send(
+                Method::DELETE,
+                &format!("/api/filament/places/{shelf}"),
+                None
+            )
+            .await
+            .0,
+        204
+    );
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [other.1] }));
+}
+
+#[tokio::test]
+async fn only_existing_storage_places_can_bind_sensors() {
+    let service = service().await;
+    let missing = Uuid::from_u128(1);
+    assert_eq!(put(&service, &missing.to_string(), device()).await.0, 404);
+    let dryer = place(&service, "dryer").await;
+    assert_eq!(put(&service, &dryer, device()).await.0, 422);
+    for kind in ["printer", "used"] {
+        let id = Uuid::new_v4();
+        sqlx::query("insert into places (id, kind, name) values ($1, $2, $2)")
+            .bind(id)
+            .bind(kind)
+            .execute(&service.pool)
+            .await
+            .expect("place");
+        assert_eq!(
+            put(&service, &id.to_string(), device()).await.0,
+            422,
+            "{kind}"
+        );
+    }
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
+}
+
+#[tokio::test]
+async fn only_device_metadata_with_valid_sensor_ids_is_stored() {
+    let service = service().await;
+    let shelf = place(&service, "shelf").await;
+    for (field, invalid) in [
+        ("device_id", json!("")),
+        ("device_id", json!("device\0")),
+        ("device_name", json!(" \t")),
+        ("device_name", json!("Sensor\0")),
+        ("entities", json!({})),
+        ("entities", json!({ "humidity": "binary_sensor.humid" })),
+        ("entities", json!({ "temperature": "sensor." })),
+        (
+            "entities",
+            json!({ "temperature": "sensor.temperature", "humidity": "sensor.bad.id" }),
+        ),
+        ("source", json!("not a URL")),
+        ("source", json!("ftp://home-assistant.example")),
+        (
+            "source",
+            json!("https://user:example@home-assistant.example"),
+        ),
+        (
+            "source",
+            json!("https://home-assistant.example/?token=example"),
+        ),
+        ("source", json!("https://home-assistant.example/#example")),
+        ("source", json!("https://HOME-ASSISTANT.example/")),
+        ("token", json!("not part of this form")),
+    ] {
+        let mut body = device();
+        body[field] = invalid;
+        let (status, error) = put(&service, &shelf, body).await;
+        assert_eq!(status, 422, "{field}: {error}");
+        assert!(error["error"].is_string(), "{error}");
+    }
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
+}

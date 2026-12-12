@@ -18,6 +18,7 @@ describe("the app", () => {
       "GET /api/sign-in-policy": { body: { required: false } },
       "GET /api/identity-providers": { body: [] },
       "GET /api/identity-presets": { body: [] },
+      "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
     });
     render(<App />);
     expect(await screen.findByRole("switch", { name: "Require sign-in" })).toBeTruthy();

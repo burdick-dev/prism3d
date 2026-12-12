@@ -17,6 +17,7 @@ mod labels;
 mod moving;
 pub mod my_spools;
 mod one_spool;
+mod place_climate;
 mod place_edit;
 mod places;
 mod printer_slot;
@@ -196,6 +197,7 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
         .route("/api/filament/health", get(health))
         .merge(catalog::routes())
         .merge(labels::routes())
+        .merge(place_climate::routes())
         .merge(spools::routes())
         .merge(printer_slot::routes())
         .merge(web::routes(web_root))

@@ -15,6 +15,7 @@ use axum::response::Response;
 use axum::routing::get;
 use sqlx::PgPool;
 
+use crate::home_assistant;
 use crate::pages;
 use crate::printers;
 use crate::sign_in;
@@ -59,6 +60,8 @@ pub fn router(state: AppState) -> Router {
     let signed_in = Router::new()
         .route("/api/session/check", get(session_check))
         .merge(sign_in::settings_routes())
+        .merge(home_assistant::routes())
+        .merge(home_assistant::climate_routes())
         .merge(printers::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

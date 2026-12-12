@@ -1,0 +1,167 @@
+import { expect, test } from "bun:test";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Settings } from "../settings";
+import { climatePath, devicesPath, homeAssistantApi, powerPath, source, url } from "./home-assistant-fixtures";
+
+const plug = {
+  id: "plug",
+  name: "Smart plug",
+  area: null,
+  entities: [{ id: "sensor.plug_power", name: "Watts", kind: "power", state: "186", unit: "W" }],
+};
+const monitor = {
+  id: "climate",
+  name: "Climate monitor",
+  area: "Workshop",
+  entities: [{ id: "sensor.humidity", name: "Humidity", kind: "humidity", state: "45", unit: "%" }],
+};
+const printer = { id: "printer-1", name: "Prism printer" };
+const place = { id: "shelf-1", name: "Cube shelf", kind: "shelf" };
+const savedPower = {
+  printer_id: printer.id,
+  device_id: plug.id,
+  device_name: plug.name,
+  entities: { plug_state: null, power: "sensor.plug_power" },
+};
+const savedClimate = {
+  place_id: place.id,
+  device_id: monitor.id,
+  device_name: monitor.name,
+  source,
+  entities: { humidity: "sensor.humidity", temperature: null },
+};
+
+function setupApi() {
+  const api = homeAssistantApi(url);
+  api.route(`GET ${devicesPath}`, { body: { devices: [plug, monitor], source } });
+  api.route("GET /api/printers", { body: [printer] });
+  api.route("GET /api/filament/places", {
+    body: {
+      places: [
+        place,
+        { id: "cabinet-1", name: "Dry cabinet", kind: "cabinet" },
+        { id: "box-1", name: "Sealed bin", kind: "box" },
+        { id: "dryer-1", name: "Spool dryer", kind: "dryer" },
+        { id: printer.id, name: printer.name, kind: "printer" },
+        { id: "used", name: "Used up", kind: "used" },
+      ],
+      not_placed: [],
+    },
+  });
+  return api;
+}
+
+async function begin(type: "power" | "climate") {
+  const user = userEvent.setup();
+  render(<Settings />);
+  await user.click(await screen.findByRole("button", { name: "Add sensor" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  if (type === "climate") await user.click(dialog.getByRole("button", { name: "Climate sensor" }));
+  await user.click(await dialog.findByRole("button", { name: type === "climate" ? /Climate monitor/ : /Smart plug/ }));
+  return { user, dialog };
+}
+
+test("saving a power sensor requires a reading and a printer and lists the saved binding", async () => {
+  const api = setupApi();
+  api.route(`PUT ${powerPath}/${printer.id}`, { body: savedPower });
+  const { user, dialog } = await begin("power");
+  const save = dialog.getByRole("button", { name: "Add sensor" }) as HTMLButtonElement;
+  const printerSelect = await dialog.findByRole("combobox", { name: "Link to printer" });
+  await user.selectOptions(printerSelect, printer.id);
+  expect(save.disabled).toBe(true);
+  await user.selectOptions(dialog.getByRole("combobox", { name: /Live power/ }), "sensor.plug_power");
+  await user.click(save);
+  expect(await screen.findByText("Smart plug")).toBeTruthy();
+  expect(screen.getByText(/Prism printer · Live power/)).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.sent("PUT", `${powerPath}/${printer.id}`)[0].body).toEqual({
+    device_id: "plug",
+    entities: { power: "sensor.plug_power" },
+  });
+});
+
+test("a climate sensor can link to physical storage but not dryers, printers, or used up", async () => {
+  const api = setupApi();
+  api.route(`PUT ${climatePath}/${place.id}`, { body: savedClimate });
+  const { user, dialog } = await begin("climate");
+  const destination = await dialog.findByRole("combobox", { name: "Link to place" });
+  expect(
+    within(destination)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["Choose a place", "Cube shelf", "Dry cabinet", "Sealed bin"]);
+  await user.selectOptions(dialog.getByRole("combobox", { name: /Humidity/ }), "sensor.humidity");
+  await user.selectOptions(destination, place.id);
+  await user.click(dialog.getByRole("button", { name: "Add sensor" }));
+  expect(await screen.findByText(/Cube shelf · Humidity/)).toBeTruthy();
+  expect(api.sent("PUT", `${climatePath}/${place.id}`)[0].body).toEqual({
+    device_id: "climate",
+    device_name: "Climate monitor",
+    source,
+    entities: { humidity: "sensor.humidity" },
+  });
+});
+
+test("an already-bound printer is not available for replacement from Add sensor", async () => {
+  const api = setupApi();
+  api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });
+  const { dialog } = await begin("power");
+  const target = await dialog.findByRole("option", { name: "Prism printer (already linked)" });
+  expect((target as HTMLOptionElement).disabled).toBe(true);
+  expect(dialog.getByText(/remove the existing sensor/i)).toBeTruthy();
+});
+
+test("a save conflict keeps the entity choices and does not claim a sensor was added", async () => {
+  const api = setupApi();
+  api.route(`PUT ${powerPath}/${printer.id}`, () => {
+    api.route(`GET ${powerPath}`, { body: { bindings: [{ ...savedPower, device_name: "Another sensor" }] } });
+    return { status: 409, body: { error: "This printer already has a sensor." } };
+  });
+  const { user, dialog } = await begin("power");
+  const role = dialog.getByRole("combobox", { name: /Live power/ }) as HTMLSelectElement;
+  await user.selectOptions(role, "sensor.plug_power");
+  await user.selectOptions(await dialog.findByRole("combobox", { name: "Link to printer" }), printer.id);
+  await user.click(dialog.getByRole("button", { name: "Add sensor" }));
+  expect((await dialog.findByRole("alert")).textContent).toBe("This printer already has a sensor.");
+  expect(role.value).toBe("sensor.plug_power");
+  expect(
+    ((await dialog.findByRole("option", { name: "Prism printer (already linked)" })) as HTMLOptionElement).disabled,
+  ).toBe(true);
+});
+
+test("a failed climate list leaves power sensors available", async () => {
+  const api = setupApi();
+  api.route(`GET ${climatePath}`, { status: 502 });
+  api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });
+  const user = userEvent.setup();
+  render(<Settings />);
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not read saved climate sensors.");
+  expect(await screen.findByText(/Prism printer · Live power/)).toBeTruthy();
+  api.route(`GET ${climatePath}`, { body: { bindings: [savedClimate] } });
+  await user.click(screen.getByRole("button", { name: "Retry climate sensors" }));
+  expect(await screen.findByText(/Cube shelf · Humidity/)).toBeTruthy();
+});
+
+test("saved sensors are listed and removal is confirmed before deleting the place binding", async () => {
+  const api = setupApi();
+  api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });
+  api.route(`GET ${climatePath}`, { body: { bindings: [savedClimate] } });
+  const removePath = `${climatePath}/${place.id}`;
+  api.route(`DELETE ${removePath}`, { status: 204 });
+  const user = userEvent.setup();
+  render(<Settings />);
+  expect(await screen.findByText(/Prism printer · Live power/)).toBeTruthy();
+  const remove = await screen.findByRole("button", { name: "Remove Climate monitor from Cube shelf" });
+  await user.click(remove);
+  const confirmation = within(await screen.findByRole("alertdialog"));
+  await user.click(confirmation.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByText(/Cube shelf · Humidity/)).toBeTruthy();
+  expect(api.sent("DELETE", removePath)).toEqual([]);
+  await user.click(remove);
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove sensor" }));
+  await screen.findByText("Sensor removed.");
+  expect(screen.queryByText("Climate monitor")).toBeNull();
+  expect(screen.getByText("Smart plug")).toBeTruthy();
+  expect(api.sent("DELETE", removePath)).toHaveLength(1);
+});

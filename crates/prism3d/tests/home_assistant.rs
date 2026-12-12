@@ -1,0 +1,732 @@
+//! Home Assistant settings through the workshop API, against Postgres and a fake HA endpoint.
+mod common;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::WebSocketUpgrade;
+use axum::extract::ws::{Message, WebSocket};
+use axum::routing::get;
+use reqwest::{Client, Response, StatusCode};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+const SETTINGS: &str = "/api/settings/home-assistant";
+const POWER: &str = "/api/settings/home-assistant/power";
+const READINGS: &str = "/api/home-assistant/power/readings";
+const TOKEN: &str = "test-home-assistant-token";
+
+#[tokio::test]
+async fn validates_and_saves_a_connection_without_returning_the_token() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let ha = home_assistant().await;
+    let http = common::client();
+
+    let empty = http
+        .get(format!("{settings}/devices"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(empty.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        http.get(&settings)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap(),
+        json!({"url": null, "token_saved": false})
+    );
+    let input = json!({"url": format!(" {ha}/ "), "token": TOKEN});
+    let test_url = format!("{settings}/test");
+    assert_eq!(
+        http.post(&test_url)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        http.get(&settings)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap(),
+        json!({"url": null, "token_saved": false})
+    );
+    let saved = http.put(&settings).json(&input).send().await.unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    assert_eq!(
+        saved.json::<Value>().await.unwrap(),
+        json!({"url": ha, "token_saved": true})
+    );
+    let restarted = common::serve(&db.pool).await;
+    let saved_test = format!("{}{SETTINGS}/test", restarted.url);
+    assert_eq!(
+        http.post(saved_test)
+            .json(&json!({"url": ha}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[tokio::test]
+async fn rejected_replacement_does_not_overwrite_or_retarget_a_saved_token() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let ha = home_assistant().await;
+    let http = common::client();
+    let good = http
+        .put(&settings)
+        .json(&json!({"url": ha, "token": TOKEN}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(good.status(), StatusCode::OK);
+
+    let wrong = http
+        .put(&settings)
+        .json(&json!({"url": ha, "token": "wrong"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let other = home_assistant().await;
+    let changed = http
+        .put(&settings)
+        .json(&json!({"url": other}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(changed.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let checked = http
+        .post(format!("{settings}/test"))
+        .json(&json!({"url": ha}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(checked.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn discovers_compatible_entities_grouped_by_device_with_area_and_current_values() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let http = common::client();
+    let ha = home_assistant().await;
+    let saved = http
+        .put(&settings)
+        .json(&json!({
+            "url": ha, "token": TOKEN
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+
+    let response = http
+        .get(format!("{settings}/devices"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"source": ha, "devices": [
+            {"id": "meter", "name": "Printer meter", "area": null, "entities": [
+                {"id": "sensor.total", "name": "Energy", "kind": "energy", "state": "12.5", "unit": "kWh"},
+                {"id": "sensor.watts", "name": "Power", "kind": "power", "state": "0", "unit": "W"},
+                {"id": "switch.printer_plug", "name": "Switch", "kind": "plug_state", "state": "off", "unit": null}
+            ]},
+            {"id": "weather", "name": "Shelf monitor", "area": "Workshop", "entities": [
+                {"id": "sensor.shelf_rh", "name": "Humidity", "kind": "humidity", "state": "41", "unit": "%"},
+                {"id": "sensor.shelf_temp", "name": "Temperature", "kind": "temperature", "state": "unavailable", "unit": "°C"}
+            ]}
+        ]})
+    );
+}
+
+#[tokio::test]
+async fn climate_readings_answer_only_for_requested_temperature_and_humidity() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let ha = home_assistant().await;
+    let http = common::client();
+    let saved = http
+        .put(format!("{}{SETTINGS}", app.url))
+        .json(&json!({"url": ha, "token": TOKEN}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+
+    let response = http
+        .post(format!("{}/api/home-assistant/climate/readings", app.url))
+        .json(&json!({"entities": ["sensor.shelf_rh", "sensor.watts", "sensor.missing"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"source": ha, "readings": {
+            "sensor.shelf_rh": {"kind": "humidity", "state": "41", "unit": "%"}
+        }})
+    );
+}
+
+#[tokio::test]
+async fn discovery_and_connection_settings_require_a_session_when_sign_in_is_enabled() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    sqlx::query("update sign_in_policy set required = true")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    for path in [SETTINGS, &format!("{SETTINGS}/devices"), POWER, READINGS] {
+        let response = common::client()
+            .get(format!("{}{path}", app.url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test]
+async fn a_non_home_assistant_endpoint_does_not_become_a_saved_connection() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let http = common::client();
+    let response = http
+        .put(&settings)
+        .json(&json!({"url": app.url, "token": TOKEN}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        http.get(&settings)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap(),
+        json!({"url": null, "token_saved": false})
+    );
+}
+
+#[tokio::test]
+async fn power_is_unconfigured_until_a_home_assistant_connection_is_saved() {
+    let db = common::database().await;
+    let printer_id = printer(&db.pool).await;
+    let app = common::serve(&db.pool).await;
+    let http = common::client();
+    let rejected = http
+        .put(format!("{}{POWER}/{printer_id}", app.url))
+        .json(&json!({"device_id": "meter", "entities": {"power": "sensor.watts"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        read_json(&http, &format!("{}{READINGS}", app.url)).await,
+        json!({"readings": []})
+    );
+}
+
+#[tokio::test]
+async fn saves_one_binding_per_printer_using_the_registry_device_name() {
+    let workshop = PowerWorkshop::start().await;
+    let url = workshop.binding(workshop.printer);
+    let saved = workshop
+        .http
+        .put(&url)
+        .json(&json!({
+            "device_id": "meter", "device_name": "Untrusted name",
+            "entities": {"plug_state": "switch.printer_plug", "power": "sensor.watts"}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    assert_eq!(
+        saved.json::<Value>().await.unwrap(),
+        json!({"printer_id": workshop.printer, "device_id": "meter",
+               "device_name": "Printer meter",
+               "entities": {"plug_state": "switch.printer_plug", "power": "sensor.watts"}})
+    );
+    let edited = workshop
+        .put(&url, "meter", json!({"energy": "sensor.total"}))
+        .await;
+    assert_eq!(edited.status(), StatusCode::OK);
+    let restarted = common::serve(&workshop.db.pool).await;
+    assert_eq!(
+        read_json(&workshop.http, &format!("{}{POWER}", restarted.url)).await,
+        json!({"bindings": [{"printer_id": workshop.printer, "device_id": "meter",
+                            "device_name": "Printer meter", "entities": {"energy": "sensor.total"}}]})
+    );
+}
+
+#[tokio::test]
+async fn requires_at_least_one_entity_and_checks_each_slots_device_and_kind() {
+    let workshop = PowerWorkshop::start().await;
+    let url = workshop.binding(workshop.printer);
+    workshop.ha.add_other_outlet();
+    for (device, entities) in [
+        ("meter", json!({})),
+        ("missing", json!({"power": "sensor.watts"})),
+        ("meter", json!({"power": "sensor.total"})),
+        (
+            "meter",
+            json!({"plug_state": "switch.other_plug", "power": "sensor.watts"}),
+        ),
+        ("meter", json!({"energy": "sensor.interval_energy"})),
+        ("weather", json!({"power": "sensor.shelf_rh"})),
+    ] {
+        assert_eq!(
+            workshop.put(&url, device, entities).await.status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+    assert_eq!(workshop.bindings().await, json!({"bindings": []}));
+    let missing = workshop.binding(Uuid::new_v4());
+    assert_eq!(
+        workshop
+            .put(&missing, "meter", json!({"power": "sensor.watts"}))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn requires_detaching_before_switching_a_printer_to_another_device() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.ha.add_other_outlet();
+    let url = workshop.binding(workshop.printer);
+    workshop.bind_meter().await;
+    let change = || workshop.put(&url, "outlet", json!({"plug_state": "switch.other_plug"}));
+    assert_eq!(change().await.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        workshop.bindings().await["bindings"][0]["device_id"],
+        "meter"
+    );
+
+    assert_eq!(
+        workshop.http.delete(&url).send().await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(change().await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn reads_all_bound_printers_in_one_state_snapshot_even_when_printers_are_offline() {
+    let workshop = PowerWorkshop::start().await;
+    let other_printer = printer(&workshop.db.pool).await;
+    workshop.bind_meter().await;
+    let saved = workshop
+        .put(
+            &workshop.binding(other_printer),
+            "meter",
+            json!({"power": "sensor.watts"}),
+        )
+        .await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    let reads_before_poll = workshop.ha.state_reads.load(Ordering::Relaxed);
+    *workshop.ha.states.lock().unwrap() = json!([
+        {"entity_id": "sensor.watts", "state": "123.5", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
+        {"entity_id": "switch.printer_plug", "state": "off", "attributes": {}}
+    ]);
+
+    let response = workshop.readings().await;
+    let rows = response["readings"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.contains(&json!({"printer_id": workshop.printer,
+        "plug_state": {"state": "off", "unit": null}, "power": {"state": "123.5", "unit": "W"},
+        "energy": {"state": "unavailable", "unit": null}
+    })));
+    assert!(rows.contains(&json!({"printer_id": other_printer,
+        "power": {"state": "123.5", "unit": "W"}
+    })));
+    assert_eq!(
+        workshop.ha.state_reads.load(Ordering::Relaxed),
+        reads_before_poll + 1
+    );
+}
+
+#[tokio::test]
+async fn a_failed_home_assistant_read_returns_unavailable_for_each_configured_slot() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.bind_meter().await;
+    *workshop.ha.states.lock().unwrap() = Value::Null;
+    let unavailable = json!({"state": "unavailable", "unit": null});
+    assert_eq!(
+        workshop.readings().await,
+        json!({"readings": [{"printer_id": workshop.printer,
+            "plug_state": unavailable, "power": unavailable, "energy": unavailable
+        }]})
+    );
+}
+
+#[tokio::test]
+async fn home_assistant_states_without_values_do_not_carry_units_in_the_power_readout() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.bind_meter().await;
+    *workshop.ha.states.lock().unwrap() = json!([
+        {"entity_id": "sensor.watts", "state": "unavailable", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
+        {"entity_id": "sensor.total", "state": "unknown", "attributes": {"device_class": "energy", "state_class": "total_increasing", "unit_of_measurement": "kWh"}},
+        {"entity_id": "switch.printer_plug", "state": "on", "attributes": {}}
+    ]);
+    assert_eq!(
+        workshop.readings().await,
+        json!({"readings": [{"printer_id": workshop.printer,
+            "plug_state": {"state": "on", "unit": null},
+            "power": {"state": "unavailable", "unit": null},
+            "energy": {"state": "unavailable", "unit": null}
+        }]})
+    );
+}
+
+#[tokio::test]
+async fn refuses_to_change_the_home_assistant_address_while_power_is_bound() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.bind_meter().await;
+    let other = start_home_assistant().await;
+    let settings = format!("{}{SETTINGS}", workshop.app.url);
+    let new_connection = || {
+        workshop
+            .http
+            .put(&settings)
+            .json(&json!({"url": other.url, "token": TOKEN}))
+    };
+    assert_eq!(
+        new_connection().send().await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        workshop.readings().await["readings"][0]["power"]["state"],
+        "0"
+    );
+    assert_eq!(other.state_reads.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        read_json(&workshop.http, &settings).await,
+        json!({"url": workshop.ha.url, "token_saved": true})
+    );
+    assert_eq!(
+        workshop
+            .http
+            .put(&settings)
+            .json(&json!({"url": workshop.ha.url}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    let url = workshop.binding(workshop.printer);
+    for _ in 0..2 {
+        assert_eq!(
+            workshop.http.delete(&url).send().await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+    }
+    assert_eq!(
+        new_connection().send().await.unwrap().status(),
+        StatusCode::OK
+    );
+    assert_eq!(workshop.bindings().await, json!({"bindings": []}));
+    assert_eq!(workshop.readings().await, json!({"readings": []}));
+    assert_eq!(other.state_reads.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn rejects_a_binding_validated_at_an_address_changed_during_discovery() {
+    let workshop = PowerWorkshop::start().await;
+    let other = start_home_assistant().await; // Same IDs at a different address.
+    let (requested, resume) = workshop.ha.pause_next_snapshot();
+    let url = workshop.binding(workshop.printer);
+    let pending = workshop.put(&url, "meter", json!({"power": "sensor.watts"}));
+    tokio::pin!(pending);
+    tokio::select! {
+        signal = requested => signal.unwrap(),
+        result = &mut pending => panic!("binding returned {} before discovery", result.status()),
+    }
+
+    let updated = workshop
+        .http
+        .put(format!("{}{SETTINGS}", workshop.app.url))
+        .json(&json!({"url": other.url, "token": TOKEN}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(updated.status(), StatusCode::OK);
+    resume.send(()).unwrap();
+    assert_eq!(pending.await.status(), StatusCode::CONFLICT);
+    assert_eq!(workshop.bindings().await, json!({"bindings": []}));
+    assert_eq!(workshop.readings().await, json!({"readings": []}));
+    assert_eq!(other.state_reads.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn removing_a_printer_cleans_up_its_power_binding() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.bind_meter().await;
+    let printer = format!("{}/api/printers/{}", workshop.app.url, workshop.printer);
+    assert_eq!(
+        workshop.http.delete(printer).send().await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(workshop.bindings().await, json!({"bindings": []}));
+    assert_eq!(workshop.readings().await, json!({"readings": []}));
+}
+
+struct PowerWorkshop {
+    app: common::App,
+    db: common::Database,
+    ha: FakeHomeAssistant,
+    http: Client,
+    printer: Uuid,
+}
+
+impl PowerWorkshop {
+    async fn start() -> Self {
+        let db = common::database().await;
+        let printer = printer(&db.pool).await;
+        let app = common::serve(&db.pool).await;
+        let ha = start_home_assistant().await;
+        let http = common::client();
+        let saved = http
+            .put(format!("{}{SETTINGS}", app.url))
+            .json(&json!({"url": ha.url, "token": TOKEN}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+        Self {
+            app,
+            db,
+            ha,
+            http,
+            printer,
+        }
+    }
+
+    fn binding(&self, printer: Uuid) -> String {
+        format!("{}{POWER}/{printer}", self.app.url)
+    }
+
+    async fn put(&self, url: &str, device: &str, entities: Value) -> Response {
+        self.http
+            .put(url)
+            .json(&json!({"device_id": device, "entities": entities}))
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn bind_meter(&self) {
+        let saved = self.put(&self.binding(self.printer), "meter", json!({
+            "plug_state": "switch.printer_plug", "power": "sensor.watts", "energy": "sensor.total"
+        })).await;
+        assert_eq!(saved.status(), StatusCode::OK);
+    }
+
+    async fn bindings(&self) -> Value {
+        read_json(&self.http, &format!("{}{POWER}", self.app.url)).await
+    }
+
+    async fn readings(&self) -> Value {
+        read_json(&self.http, &format!("{}{READINGS}", self.app.url)).await
+    }
+}
+
+async fn printer(pool: &sqlx::PgPool) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query("insert into printers (id, name, address) values ($1, 'Offline printer', 'http://127.0.0.1:1')")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    id
+}
+
+async fn read_json(http: &Client, url: &str) -> Value {
+    let response = http.get(url).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    response.json().await.unwrap()
+}
+
+#[derive(Clone)]
+struct FakeHomeAssistant {
+    url: String,
+    states: Arc<Mutex<Value>>,
+    state_reads: Arc<AtomicUsize>,
+    pause: Arc<Mutex<Option<SnapshotPause>>>,
+}
+
+struct SnapshotPause {
+    requested: oneshot::Sender<()>,
+    resume: oneshot::Receiver<()>,
+}
+
+impl FakeHomeAssistant {
+    fn add_other_outlet(&self) {
+        self.states
+            .lock()
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"entity_id": "switch.other_plug", "state": "on", "attributes": {}}));
+    }
+
+    fn pause_next_snapshot(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (notice, requested) = oneshot::channel();
+        let (resume, wait) = oneshot::channel();
+        *self.pause.lock().unwrap() = Some(SnapshotPause {
+            requested: notice,
+            resume: wait,
+        });
+        (requested, resume)
+    }
+
+    async fn get_states(&self) -> Value {
+        self.state_reads.fetch_add(1, Ordering::Relaxed);
+        let pause = self.pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            pause.requested.send(()).unwrap();
+            pause.resume.await.unwrap();
+        }
+        self.states.lock().unwrap().clone()
+    }
+}
+
+async fn home_assistant() -> String {
+    start_home_assistant().await.url
+}
+
+async fn start_home_assistant() -> FakeHomeAssistant {
+    let mut fake = FakeHomeAssistant {
+        url: String::new(),
+        states: Arc::new(Mutex::new(fixture("get_states"))),
+        state_reads: Arc::default(),
+        pause: Arc::default(),
+    };
+    let remote = fake.clone();
+    let router = Router::new().route(
+        "/ha/api/websocket",
+        get(move |upgrade: WebSocketUpgrade| async {
+            upgrade.on_upgrade(|socket| ha_session(socket, remote))
+        }),
+    );
+    fake.url = format!("http://{}/ha", common::serve_fake(router).await);
+    fake
+}
+
+async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
+    if !send(
+        &mut socket,
+        json!({"type": "auth_required", "ha_version": "2026.12.0"}),
+    )
+    .await
+    {
+        return;
+    }
+    let Some(auth) = receive(&mut socket).await else {
+        return;
+    };
+    if auth != json!({"type": "auth", "access_token": TOKEN}) {
+        send(
+            &mut socket,
+            json!({"type": "auth_invalid", "message": "Invalid access token"}),
+        )
+        .await;
+        return;
+    }
+    if !send(
+        &mut socket,
+        json!({"type": "auth_ok", "ha_version": "2026.12.0"}),
+    )
+    .await
+    {
+        return;
+    }
+    while let Some(command) = receive(&mut socket).await {
+        let kind = command["type"].as_str().unwrap_or_default();
+        let result = if kind == "get_states" {
+            fake.get_states().await
+        } else {
+            fixture(kind)
+        };
+        if !send(&mut socket, json!({
+            "id": command["id"], "type": "result", "success": !result.is_null(), "result": result
+        })).await {
+            return;
+        }
+    }
+}
+
+fn fixture(command: &str) -> Value {
+    match command {
+        "config/device_registry/list" => json!([
+            {"id": "weather", "area_id": "workshop", "name": "Hardware name", "name_by_user": "Shelf monitor"},
+            {"id": "meter", "area_id": null, "name": "Printer meter", "name_by_user": null},
+            {"id": "outlet", "area_id": null, "name": "Unrelated device", "name_by_user": null}
+        ]),
+        "config/area_registry/list" => json!([{"area_id": "workshop", "name": "Workshop"}]),
+        "config/entity_registry/list_for_display" => json!({"entities": [
+            {"ei": "sensor.shelf_rh", "di": "weather", "en": "Humidity", "pl": "esphome"},
+            {"ei": "sensor.shelf_temp", "di": "weather", "en": "Temperature", "pl": "esphome"},
+            {"ei": "sensor.watts", "di": "meter", "en": "Power", "pl": "mqtt"},
+            {"ei": "sensor.total", "di": "meter", "en": "Energy", "pl": "mqtt"},
+            {"ei": "sensor.interval_energy", "di": "meter", "en": "Energy this interval", "pl": "mqtt"},
+            {"ei": "switch.printer_plug", "di": "meter", "en": "Switch", "pl": "mqtt"},
+            {"ei": "switch.other_plug", "di": "outlet", "en": "Other switch", "pl": "mqtt"},
+            {"ei": "sensor.battery", "di": "weather", "en": "Battery", "pl": "esphome"},
+            {"ei": "light.room", "di": "outlet", "en": "Light", "pl": "mqtt"},
+            {"ei": "sensor.denied", "di": "weather", "en": "Other", "pl": "mqtt"}
+        ]}),
+        "get_states" => json!([
+            {"entity_id": "sensor.shelf_rh", "state": "41", "attributes": {"device_class": "humidity", "unit_of_measurement": "%"}},
+            {"entity_id": "sensor.shelf_temp", "state": "unavailable", "attributes": {"device_class": "temperature", "unit_of_measurement": "°C"}},
+            {"entity_id": "sensor.watts", "state": "0", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
+            {"entity_id": "sensor.total", "state": "12.5", "attributes": {"device_class": "energy", "state_class": "total_increasing", "unit_of_measurement": "kWh"}},
+            {"entity_id": "sensor.interval_energy", "state": "0.04", "attributes": {"device_class": "energy", "state_class": "measurement", "unit_of_measurement": "kWh"}},
+            {"entity_id": "switch.printer_plug", "state": "off", "attributes": {}},
+            {"entity_id": "sensor.battery", "state": "90", "attributes": {"device_class": "battery", "unit_of_measurement": "%"}},
+            {"entity_id": "light.room", "state": "on", "attributes": {}}
+        ]),
+        _ => Value::Null,
+    }
+}
+
+async fn send(socket: &mut WebSocket, value: Value) -> bool {
+    socket
+        .send(Message::Text(value.to_string().into()))
+        .await
+        .is_ok()
+}
+
+async fn receive(socket: &mut WebSocket) -> Option<Value> {
+    let Message::Text(message) = socket.recv().await?.ok()? else {
+        return None;
+    };
+    serde_json::from_str(&message).ok()
+}

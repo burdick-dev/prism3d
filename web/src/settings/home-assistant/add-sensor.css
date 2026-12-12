@@ -1,0 +1,105 @@
+.dialog.ha-device-dialog {
+  width: min(37.375rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+}
+
+.ha-device-dialog .dialog-body {
+  padding: clamp(0.85rem, 4vw, 1.25rem);
+}
+
+.ha-device-dialog h2 {
+  font: var(--type-headline);
+}
+
+.ha-device-dialog h3 {
+  font: var(--type-card-title);
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.ha-device-dialog .chips {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.ha-device-dialog button.chip {
+  border-color: var(--field);
+}
+
+.ha-device-dialog button.chip.current {
+  background: var(--sunken);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.ha-device-dialog label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ha-device-dialog input,
+.ha-device-dialog select {
+  border: 1px solid var(--field);
+  border-radius: 0.65rem;
+  padding: 0.65rem 0.75rem;
+  font: var(--type-body);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.ha-device-results {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ha-device-results button {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.ha-device-results button:hover {
+  border-color: var(--field);
+}
+
+.ha-picked-device {
+  display: grid;
+  gap: 0.35rem;
+  background: var(--sunken);
+  border-radius: 0.45rem;
+  padding: 0.75rem;
+}
+
+.ha-picked-device button.secondary {
+  background: var(--surface);
+  border: 1px solid var(--field);
+  color: var(--ink);
+}
+
+.ha-reading {
+  font: var(--type-reading-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ha-link-form {
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: none;
+}

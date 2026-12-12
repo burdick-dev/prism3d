@@ -37,7 +37,7 @@ function formOf(
 
 /**
  * Add a place, or edit one (Figma 237:3918): a shelf or cabinet is columns side by side, each
- * with rows; a cabinet can have an active dehumidifier; a dryer has neither. A place's kind is
+ * with rows; a cabinet can have a dehumidifier; a dryer has neither. A place's kind is
  * chosen when it is added.
  */
 export function PlaceDialog({
@@ -120,7 +120,7 @@ export function PlaceDialog({
         {kind === "cabinet" ? (
           <label className="place-check">
             <input type="checkbox" checked={dehumidifier} onChange={(event) => setDehumidifier(event.target.checked)} />
-            It has an active dehumidifier
+            It has a dehumidifier
           </label>
         ) : null}
         <p className="spool-note">

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Banner } from "../../ui";
 import { useArrivalFocus } from "../data/location";
+import { usePlaceClimate } from "../data/place-climate";
 import { type Chip, getPlaces, layout, type PlaceCard, type Places as PlacesAnswer } from "../data/places";
 import { useLoad } from "../data/use-catalog";
 import { useNarrow } from "../data/use-narrow";
@@ -42,6 +43,7 @@ type Open =
  */
 export function Places() {
   const { places, error, reload } = usePlaces();
+  const climate = usePlaceClimate();
   const [open, setOpen] = useState<Open>(null);
   const [ordering, setOrdering] = useState(false);
   const narrow = useNarrow();
@@ -69,6 +71,7 @@ export function Places() {
                   key={place.id}
                   place={place}
                   narrow={narrow}
+                  climate={climate.get(place.id)}
                   onEdit={(chosen) => setOpen({ kind: "edit", place: chosen })}
                   onDry={(dryer, spools) => setOpen({ kind: "dry", place: dryer, spools })}
                 />

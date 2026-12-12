@@ -1,8 +1,10 @@
 import type { Ref } from "react";
 import { shortDay } from "../data/drying";
 import { counted } from "../data/format";
+import type { Climate } from "../data/place-climate";
 import type { OnePlace } from "../data/places";
 import { kindParts } from "../data/spots";
+import { PlaceClimate } from "./climate";
 import { toPlaceCode } from "./place-code";
 
 /**
@@ -12,12 +14,14 @@ import { toPlaceCode } from "./place-code";
 export function OnePlaceHeader({
   place,
   spools,
+  climate,
   heading,
   onEdit,
   onDry,
 }: {
   place: OnePlace["place"];
   spools: number;
+  climate?: Climate;
   heading: Ref<HTMLHeadingElement>;
   onEdit: () => void;
   onDry: () => void;
@@ -35,6 +39,7 @@ export function OnePlaceHeader({
           {place.path}
         </h1>
         <p>{summary.join(" · ")}</p>
+        <PlaceClimate climate={climate} />
       </div>
       <div className="places-actions">
         <button type="button" className="pill secondary" onClick={toPlaceCode}>

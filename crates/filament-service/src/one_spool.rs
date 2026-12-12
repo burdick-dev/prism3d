@@ -25,6 +25,7 @@ use crate::my_spools::FilamentName;
 use crate::my_spools::Place;
 use crate::my_spools::entry_of;
 use crate::my_spools::running_low;
+use crate::printer_moves;
 
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
@@ -148,6 +149,7 @@ pub async fn one(
     State(state): State<AppState>,
     Path(number): Path<i64>,
 ) -> Result<Response, Failure> {
+    printer_moves::apply(&state.pool).await?;
     Ok(match load(&state.pool, &state.catalog, number).await? {
         Some(spool) => Json(spool).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),

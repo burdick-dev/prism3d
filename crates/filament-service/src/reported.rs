@@ -1,0 +1,154 @@
+//! What a printer reports in a spot that differs from the spool placed there (ADR 0019; Figma
+//! 230:2426, "Reported Orange PETG here"). A spool without a tag the printer reads cannot be moved
+//! by a report, so when the printer reports a different material or color in its spot, nothing
+//! moves and Places shows what the printer reported. It is worked out when Places is read, never
+//! stored.
+
+use std::collections::HashMap;
+
+use filament::catalog::CLOSE;
+use filament::catalog::Catalog;
+use filament::catalog::Family;
+use filament::catalog::distance;
+use serde::Serialize;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::Failure;
+use crate::printer_moves::report_place;
+
+/// A spot whose report differs from the spool placed there.
+#[derive(Debug, Serialize)]
+pub struct Reported {
+    /// The AMS position, or `null` on an external holder.
+    position: Option<i32>,
+    /// What the printer reports, as a person reads it: "Orange PETG".
+    filament: String,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct Row {
+    place_id: Uuid,
+    kind: String,
+    position: i32,
+    material: Option<String>,
+    color: Option<String>,
+    brand: Option<String>,
+    product: Option<String>,
+    /// The catalog colors of the spools without a printer's tag placed in the spot.
+    spools: Vec<String>,
+}
+
+/// Each AMS or external holder's spots whose report differs from every untagged spool placed
+/// there, by place.
+pub async fn by_place(
+    pool: &PgPool,
+    catalog: &Catalog,
+) -> Result<HashMap<Uuid, Vec<Reported>>, Failure> {
+    // A spot reporting a spool without a tag, or with one no spool here has, and the untagged
+    // spools placed in it.
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "select p.id as place_id, p.kind, pp.position, pp.material, pp.color, pp.brand, \
+         pp.product, array(select s.catalog_id::text from spools s \
+             where s.place_id = p.id and s.archived_at is null and s.catalog_id is not null \
+             and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
+             and not exists (select 1 from spool_tags t where t.spool_id = s.id \
+                 and t.released_at is null and t.kind <> 'nfc') \
+             order by s.number) as spools \
+         from printer_positions pp ",
+        report_place!(),
+        " where pp.attached and pp.loaded and not exists (select 1 from spool_tags t \
+             join spools s on s.id = t.spool_id where t.kind = pp.tag_kind \
+             and t.value = upper(btrim(pp.tag)) and t.released_at is null \
+             and s.archived_at is null) \
+         order by p.id, pp.position",
+    ))
+    .fetch_all(pool)
+    .await?;
+    let mut found: HashMap<Uuid, Vec<Reported>> = HashMap::new();
+    for row in rows {
+        if row.spools.is_empty() || matches_one(catalog, &row)? {
+            continue;
+        }
+        let Some(filament) = filament(catalog, &row)? else {
+            continue;
+        };
+        found.entry(row.place_id).or_default().push(Reported {
+            position: (row.kind == "ams").then_some(row.position),
+            filament,
+        });
+    }
+    Ok(found)
+}
+
+/// Whether the report could be one of the spools placed in its spot: the same material, when it
+/// reports one, and a close color, when it reports one. A spool whose color has left the catalog
+/// is not doubted.
+fn matches_one(catalog: &Catalog, row: &Row) -> Result<bool, filament::catalog::Error> {
+    for id in &row.spools {
+        let Some(entry) = catalog.entry(id)? else {
+            return Ok(true);
+        };
+        let material = row
+            .material
+            .as_deref()
+            .is_none_or(|reported| same_material(reported, &entry.filament.material));
+        let color = match (row.color.as_deref(), entry.color.hex.as_deref()) {
+            (Some(reported), Some(hex)) => distance(reported, hex).is_none_or(|far| far < CLOSE),
+            _ => true,
+        };
+        if material && color {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Materials are the same when one's letters and digits begin the other's, so "PETG" is "PETG-HF"
+/// and "PLA" is "PLA Matte", but "PLA" is not "PETG".
+fn same_material(a: &str, b: &str) -> bool {
+    let key = |text: &str| -> String {
+        text.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_uppercase())
+            .collect()
+    };
+    let (a, b) = (key(a), key(b));
+    !a.is_empty() && !b.is_empty() && (a.starts_with(&b) || b.starts_with(&a))
+}
+
+/// "Orange PETG": the catalog's name for the color the printer describes when the catalog has
+/// it, else the color's family, then the material. `None` when it reports neither.
+fn filament(catalog: &Catalog, row: &Row) -> Result<Option<String>, filament::catalog::Error> {
+    let matched = match (&row.brand, &row.product, &row.color) {
+        (Some(brand), Some(product), Some(hex)) => catalog.slot_color(brand, product, hex)?,
+        _ => None,
+    };
+    let color = match &matched {
+        Some(entry) => Some(entry.color.name.clone()),
+        None => row
+            .color
+            .as_deref()
+            .and_then(Family::of_hex)
+            .map(|family| family.name().to_string()),
+    };
+    let material = row
+        .material
+        .clone()
+        .or_else(|| matched.map(|entry| entry.filament.material));
+    let words: Vec<String> = color.into_iter().chain(material).collect();
+    Ok((!words.is_empty()).then(|| words.join(" ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_material;
+
+    #[test]
+    fn a_material_is_its_own_variants_but_not_another() {
+        assert!(same_material("PETG", "PETG-HF"));
+        assert!(same_material("pla", "PLA Matte"));
+        assert!(!same_material("PLA", "PETG"));
+        assert!(!same_material("", "PLA"));
+    }
+}

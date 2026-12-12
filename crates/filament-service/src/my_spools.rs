@@ -8,6 +8,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
+use chrono::DateTime;
+use chrono::Utc;
 use filament::catalog::Catalog;
 use filament::catalog::ColorEntry;
 use filament::catalog::Drying;
@@ -20,6 +22,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::printer_moves;
 
 /// A spool is running low below this share of its starting weight.
 const RUNNING_LOW: f64 = 0.25;
@@ -41,6 +44,10 @@ pub struct Row {
     pub position: Option<i32>,
     /// Where it goes back to, as a person reads it, when it has a home.
     pub home_path: Option<String>,
+    /// For a spool in no place whose last move took it out of one, that place and spot as a
+    /// person reads them, and when.
+    pub left_from: Option<String>,
+    pub left_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -246,10 +253,16 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
          p.kind as place_kind, spot_text(place_name(p.name, p.label, pr.name), p.column_count, \
          s.spot_column, s.spot_row, s.position) as place_path, \
          s.spot_column, s.spot_row, s.position, \
-         spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path \
+         spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path, \
+         m.left_from, m.left_at \
          from spools s left join places p on p.id = s.place_id \
          left join places h on h.id = s.home_place_id \
          left join printers pr on pr.id = p.printer_id \
+         left join lateral (select l.detail->>'from' as left_from, l.created_at as left_at \
+             from (select e.detail, e.created_at from spool_events e \
+                   where e.spool_id = s.id and e.kind = 'moved' \
+                   order by e.position desc limit 1) l \
+             where l.detail->>'to' is null) m on s.place_id is null \
          where s.archived_at is null order by s.number",
     )
     .fetch_all(pool)
@@ -257,6 +270,7 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
 }
 
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
+    printer_moves::apply(&state.pool).await?;
     let rows = rows(&state.pool).await?;
     let mut shelf = shelf(rows, &state.catalog)?;
     let used_up: i64 =

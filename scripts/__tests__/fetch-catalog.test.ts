@@ -125,12 +125,17 @@ describe("fetch-catalog.sh", () => {
 
   test("a tag that is not the version the digest's manifest names is refused, and the catalog kept", () => {
     const out = join(root, "catalog");
-    mkdirSync(out);
-    writeFileSync(join(out, "manifest.json"), JSON.stringify({ version: "kept" }));
+    const kept = {
+      "manifest.json": JSON.stringify({ version: "kept" }),
+      "catalog.sqlite.gz": "the catalog already there",
+      "licenses/filament-catalog.txt": "its license",
+    };
+    mkdirSync(join(out, "licenses"), { recursive: true });
+    for (const [name, data] of Object.entries(kept)) writeFileSync(join(out, name), data);
     const run = fetchCatalog(`${repository}:2026.12.12.3@${digests["2026.12.12.2"]}`);
     expect(run.code).not.toBe(0);
     expect(run.stderr).toContain("names version 2026.12.12.2 in its manifest");
-    expect(run.version).toBe("kept");
+    for (const [name, data] of Object.entries(kept)) expect(readFileSync(join(out, name), "utf8")).toBe(data);
   });
 
   test("a reference with neither a tag nor a digest is refused", () => {

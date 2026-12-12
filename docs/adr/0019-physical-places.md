@@ -46,6 +46,7 @@ Chosen option: "Physical places with a spot inside them, and printers' reports r
 
 - A shelf or cabinet is one or more columns side by side, like bookcases in a library, and each column has rows. A shelf with one column is a single bookcase.
 - A spool's spot is its place, plus a column (when the place has more than one) and a row on a shelf or cabinet, or a position in an AMS. A spool on a shelf is never placed at a point along a row.
+- A spool can be on a shelf or cabinet with no column or row yet. A place has one code, not one per spot. After a person scans a place's code, each spool they scan goes into that place, and they are asked for its column and row. They can skip the question, and the spool stays in the place with no spot until someone sets one.
 - Places do not nest. Boxes inside shelves go away; a bin is its own cabinet or shelf.
 - A shelf or cabinet's size can be edited. Shrinking it is refused while spools sit in, or have their home in, the columns or rows it would remove, naming them.
 - A climate reading is one humidity and temperature per shelf or cabinet, not per row, from an external sensor (#8).
@@ -56,7 +57,7 @@ Chosen option: "Physical places with a spot inside them, and printers' reports r
 
 ### Moves
 
-- A spool's home is its exact spot on a shelf or cabinet, column and row included. Return puts it back there.
+- A spool's home is its exact spot on a shelf or cabinet, column and row included when it has them. Return puts it back there.
 - When a printer reports a tagged spool in a position, the spool is moved there and its history says the printer saw it. A spool the filament service had in that position before becomes not placed.
 - When a printer reports a position empty, the spool the filament service had there, tagged or not, becomes not placed. Its history names the position it left, and Return is offered.
 - When a printer reports a different material or color in a position than the untagged spool placed there, the position shows the mismatch and nothing moves.

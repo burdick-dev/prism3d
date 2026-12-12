@@ -4,7 +4,7 @@ Report the command, the result, and what it did not cover. A missing toolchain i
 
 ## Today
 
-The repository workflow runs on pull requests and on `main`:
+The repository workflow runs on pull requests:
 
 - `scripts`: `sh -n` and ShellCheck on the repository scripts, and `scripts/size-budget.sh`
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app, the behavioral tests, and `scripts/`, and `tsc` on the behavioral tests
@@ -38,7 +38,9 @@ A test must not talk to a live workshop.
 
 ## Coverage
 
-Rust and web coverage are published to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) on every run, as the `rust` and `web` flags.
+On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests send the reports from their existing test jobs to both services after tests pass. A Repowise upload failure warns without failing CI.
+
+Codecov tracks the reports as separate `rust` and `web` flags:
 
 - `codecov/project` fails when total coverage drops more than 0.5% below the base commit.
 - `codecov/patch` fails when less than 80% of the lines a pull request adds or changes are covered.

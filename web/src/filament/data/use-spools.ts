@@ -12,14 +12,21 @@ export function useShelf() {
   return { shelf: value, error: spoolsError(error) };
 }
 
+/** When any of the spool's drying runs was last recorded or corrected, or 0 for none. */
+const lastDryingChange = (spool: Spool) => Math.max(0, ...spool.drying.map((run) => Date.parse(run.updated_at)));
+
 /**
- * The newer of two answers for one spool. Every change adds to a spool's history and nothing takes
- * from it, so an answer with a shorter history was overtaken by one shown already. A drying run
- * adds no history but is never taken away either, so with the same history, fewer runs is older.
+ * The newer of two answers for one spool. A later read is never behind an earlier one on any of
+ * these: its history (every change adds to it, nothing takes from it), its drying runs (never taken
+ * away), and when a run was last corrected (a correction adds neither). So an answer behind on the
+ * first of them that differs was overtaken by one shown already. On a tie the answer is shown.
  */
 export function newer(shown: Spool | null, answer: Spool): Spool {
   if (shown?.number !== answer.number) return answer;
-  const order = answer.history.length - shown.history.length || answer.drying.length - shown.drying.length;
+  const order =
+    answer.history.length - shown.history.length ||
+    answer.drying.length - shown.drying.length ||
+    lastDryingChange(answer) - lastDryingChange(shown);
   return order < 0 ? shown : answer;
 }
 

@@ -9,9 +9,11 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use filament::catalog::Catalog;
-use filament::catalog::Color;
+use filament::catalog::ColorEntry;
 use filament::catalog::Drying;
-use filament::catalog::Filament;
+use filament::catalog::Entry;
+use filament::catalog::Error;
+use filament::catalog::FilamentEntry;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -62,8 +64,8 @@ pub struct ColorName {
     pub transmission_distance: Option<f64>,
 }
 
-impl From<&Color> for ColorName {
-    fn from(color: &Color) -> Self {
+impl From<&ColorEntry> for ColorName {
+    fn from(color: &ColorEntry) -> Self {
         Self {
             id: color.id.clone(),
             name: color.name.clone(),
@@ -97,11 +99,11 @@ pub struct FilamentName {
     pub drying: Option<Drying>,
 }
 
-impl From<&Filament> for FilamentName {
-    fn from(filament: &Filament) -> Self {
+impl From<&FilamentEntry> for FilamentName {
+    fn from(filament: &FilamentEntry) -> Self {
         Self {
             id: filament.id.clone(),
-            brand: filament.brand.name.clone(),
+            brand: filament.brand.clone(),
             name: filament.name.clone(),
             material: filament.material.clone(),
             diameters: filament.diameters.clone(),
@@ -139,34 +141,39 @@ pub fn running_low(remaining: f64, starting: f64) -> bool {
     starting > 0.0 && remaining < starting * RUNNING_LOW
 }
 
+/// The catalog entry of a spool's color: `None` when the spool has no color, or the catalog lacks
+/// it (ADR 0018). The spool keeps its reference either way.
+pub fn entry_of(catalog: &Catalog, color_id: Option<&str>) -> Result<Option<Entry>, Error> {
+    match color_id {
+        Some(id) => catalog.entry(id),
+        None => Ok(None),
+    }
+}
+
 /// Groups `rows` by filament, in the order brand then name, with each group's spools by number.
-/// Spools no longer in the catalog come last.
-pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
+/// Spools no longer in the catalog come last. Each row's entry is looked up once.
+pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Result<Shelf, Error> {
     let mut counts = Counts::default();
     let mut known: BTreeMap<(String, String, String), Group> = BTreeMap::new();
     let mut unknown = Vec::new();
     for row in rows {
-        let spool = spool(&row, catalog);
+        let entry = entry_of(catalog, row.color_id.as_deref())?;
+        let spool = spool(&row, entry.as_ref());
         counts.spools += 1;
         counts.in_printers += usize::from(row.place_kind.as_deref() == Some("printer"));
         counts.drying += usize::from(row.place_kind.as_deref() == Some("dryer"));
         counts.running_low += usize::from(spool.running_low);
-        let found = row
-            .color_id
-            .as_deref()
-            .and_then(|id| catalog.color(id))
-            .map(|(filament, _)| filament);
-        match found {
-            Some(filament) => {
+        match entry {
+            Some(Entry { filament, .. }) => {
                 let key = (
-                    filament.brand.name.to_lowercase(),
+                    filament.brand.to_lowercase(),
                     filament.name.to_lowercase(),
                     filament.id.clone(),
                 );
                 known
                     .entry(key)
                     .or_insert_with(|| Group {
-                        filament: Some(FilamentName::from(filament)),
+                        filament: Some(FilamentName::from(&filament)),
                         spools: Vec::new(),
                     })
                     .spools
@@ -185,19 +192,15 @@ pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
     for group in &mut groups {
         group.spools.sort_by_key(|spool| spool.number);
     }
-    Shelf {
+    Ok(Shelf {
         attribution: catalog.attribution().map(str::to_string),
         counts,
         groups,
-    }
+    })
 }
 
-fn spool(row: &Row, catalog: &Catalog) -> Spool {
-    let color = row
-        .color_id
-        .as_deref()
-        .and_then(|id| catalog.color(id))
-        .map(|(_, color)| ColorName::from(color));
+fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
+    let color = entry.map(|entry| ColorName::from(&entry.color));
     let place = match (
         row.place_id,
         &row.place_name,
@@ -246,7 +249,7 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
 
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     let rows = rows(&state.pool).await?;
-    let mut shelf = shelf(rows, &state.catalog);
+    let mut shelf = shelf(rows, &state.catalog)?;
     let used_up: i64 =
         sqlx::query_scalar("select count(*) from spools where archived_at is not null")
             .fetch_one(&state.pool)

@@ -12,11 +12,14 @@ Copyright (C) 2026 coffeehorn.
 
 Prism3D is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).
 
-Filament data in the published image comes from these catalogs, each with its license notice beside the data:
+Filament data in the published image comes from the [Prism3D filament catalog](https://github.com/burdick-dev/prism3d-filament-catalog) (MIT), bundled into the image with its license and credits. It is built from these sources, each credited wherever its data is shown:
 
 - the [Open Filament Database](https://openfilamentdatabase.org) (MIT);
+- makers' own technical data sheets;
 - [OpenPrintTag](https://openprinttag.org) (MIT);
 - [FilamentColors.xyz](https://filamentcolors.xyz) (CC BY 4.0).
+
+The printer service's filament details also read the Open Filament Database directly, with its license beside it.
 
 The filament app links FilamentColors.xyz's swatch photos rather than copying them.
 

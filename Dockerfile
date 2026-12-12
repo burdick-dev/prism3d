@@ -1,9 +1,7 @@
-# Makers' data sheets come from burdick-dev/filament-datasheets, which is private. A build given a
-# token reads it; one without leaves the data sheets out, and the service runs without them, as it
-# runs without any catalog but OFDB. Compose passes DATASHEETS=-github and the token, as the BuildKit
-# secret GIT_AUTH_TOKEN.github.com, only when PRISM3D_GITHUB_TOKEN is set (docs/development).
-# BuildKit uses the secret to fetch and keeps it out of every layer.
-ARG DATASHEETS=
+# The filament catalog (ADR 0018) is pulled from GHCR at `latest` unless FILAMENT_CATALOG_VERSION
+# names a tag such as 2026.12.12.1, or a manifest digest. The image's labels record it.
+ARG FILAMENT_CATALOG_VERSION=latest
+ARG FILAMENT_CATALOG_REPOSITORY=ghcr.io/burdick-dev/filament-catalog
 
 FROM rust:1-bookworm AS rust
 WORKDIR /src
@@ -18,8 +16,8 @@ RUN bun install --frozen-lockfile
 COPY web/ ./
 RUN bun run build
 
-# The Open Filament Database (MIT) with its license. Both images use it; it has a stage of its own
-# so the printer image builds from it alone, whatever the other catalogs' sites are doing. ADD
+# The Open Filament Database (MIT) with its license, for the printer service's filament details.
+# The filament catalog does not carry the Bambu filament ids those details are matched by. ADD
 # fetches each file again when it changes, so every image carries the data as it was on the day
 # it was built.
 FROM oven/bun:1 AS ofdb
@@ -27,45 +25,17 @@ WORKDIR /src
 ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
 ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
 
-# No data sheets: an empty folder.
-FROM oven/bun:1 AS datasheets
-RUN mkdir -p /out
-
-# The data sheets repository at main, gathered into the one file the service reads, with its
-# license (MIT). ADD fetches main again whenever it moves.
-FROM oven/bun:1 AS datasheets-github
-ADD https://github.com/burdick-dev/filament-datasheets.git#main /src/datasheets
-RUN mkdir -p /out/licenses \
-    && cd /src/datasheets \
-    && bun src/gather.ts /out/datasheets.json \
-    && install -m 0644 LICENSE /out/licenses/datasheets-LICENSE \
-    && chmod 0644 /out/datasheets.json
-
-FROM datasheets${DATASHEETS} AS datasheets-chosen
-
-# The catalogs the filament service merges (ADR 0016), each with its license: the Open Filament
-# Database, OpenPrintTag (MIT), FilamentColors.xyz (CC BY 4.0) and, when the build had a token,
-# makers' data sheets (MIT). The FilamentColors.xyz API is read by RUN, which runs again whenever
-# a file above it changes.
-FROM oven/bun:1 AS catalogs
-WORKDIR /src
-COPY --from=ofdb /src/all.json.gz /src/LICENSE /src/
-COPY --from=datasheets-chosen /out/ /catalog/
-ADD https://codeload.github.com/OpenPrintTag/openprinttag-database/tar.gz/refs/heads/main /src/openprinttag.tar.gz
-COPY scripts/catalogs.ts scripts/
-RUN mkdir -p /catalog/licenses /src/openprinttag \
-    && gunzip -c /src/all.json.gz > /catalog/ofdb.json \
-    && install -m 0644 /src/LICENSE /catalog/licenses/ofdb-LICENSE \
-    && tar -xzf /src/openprinttag.tar.gz -C /src/openprinttag --strip-components=1 \
-    && bun scripts/catalogs.ts openprinttag /src/openprinttag/data /catalog/openprinttag.json \
-    && install -m 0644 /src/openprinttag/LICENSE /catalog/licenses/openprinttag-LICENSE \
-    && bun scripts/catalogs.ts filamentcolors /catalog/filamentcolors.json \
-    && printf '%s\n' \
-        'Swatch data and photo links from FilamentColors.xyz (https://filamentcolors.xyz),' \
-        'licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).' \
-        'Prism3D matches the swatches to catalog colors; the data is otherwise unchanged.' \
-        > /catalog/licenses/filamentcolors-LICENSE \
-    && chmod 0644 /catalog/*.json
+# The filament catalog burdick-dev/prism3d-filament-catalog publishes (ADR 0018): catalog.sqlite.gz
+# checked against its digests, its manifest, and its license and credits. A build at
+# `latest` reuses the catalog it cached; name a version, or build with --no-cache-filter catalog,
+# to take a newer one.
+FROM ghcr.io/oras-project/oras:v1.3.1@sha256:96ef3b6ddc71d8a6b7bcdae517f6b696bcb4f8abac4ea62beec1ee482f433a83 AS catalog
+ARG FILAMENT_CATALOG_VERSION
+ARG FILAMENT_CATALOG_REPOSITORY
+USER root
+RUN apk add --no-cache jq
+COPY docker/fetch-catalog.sh /usr/local/bin/fetch-catalog
+RUN sh /usr/local/bin/fetch-catalog "$FILAMENT_CATALOG_REPOSITORY" "$FILAMENT_CATALOG_VERSION" /catalog
 
 # The printer service keeps only what its filament details show.
 FROM oven/bun:1 AS filaments
@@ -76,12 +46,20 @@ RUN bun scripts/filaments.ts /out /src/all.json.gz /src/LICENSE
 
 # The filament service. Compose builds this target; it is reached only through the proxy.
 FROM debian:bookworm-slim AS filament
+ARG FILAMENT_CATALOG_VERSION
+ARG FILAMENT_CATALOG_REPOSITORY
+LABEL dev.burdick.prism3d.filament-catalog.version=$FILAMENT_CATALOG_VERSION \
+      dev.burdick.prism3d.filament-catalog.repository=$FILAMENT_CATALOG_REPOSITORY
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=rust /src/target/release/filament-service /usr/local/bin/filament-service
-# The catalogs the filament service merges, with their licenses (ADR 0016).
-COPY --from=catalogs /catalog/ /usr/share/filament/catalog/
+# The filament catalog, unpacked into memory at startup (ADR 0018). The service checks it here as it
+# would at startup, against its manifest's sha256 and every row, so an image never carries a
+# catalog it would refuse.
+COPY --from=catalog /catalog/catalog.sqlite.gz /catalog/manifest.json /usr/share/filament/catalog/
+COPY --from=catalog /catalog/licenses/ /usr/share/filament/licenses/
+RUN ["filament-service", "check-catalog", "/usr/share/filament/catalog"]
 # The filament app (ADR 0008), served at /filament.
 COPY --from=web /src/web/dist-filament /usr/share/filament/web
 # Figtree, which the service carries to draw labels (ADR 0017), and its license.

@@ -8,6 +8,22 @@ async fn main() -> ExitCode {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
+    // `filament-service check-catalog <folder>`: the image build checks the catalog it bundles.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [command, folder] = args.as_slice()
+        && command == "check-catalog"
+    {
+        return match filament_service::check_catalog(std::path::Path::new(folder)) {
+            Ok(summary) => {
+                tracing::info!("{summary}");
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                tracing::error!("{message}");
+                ExitCode::from(1)
+            }
+        };
+    }
     if let Err(message) = filament_service::run(|name| std::env::var(name).ok()).await {
         tracing::error!("{message}");
         return ExitCode::from(1);

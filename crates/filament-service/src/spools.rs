@@ -10,6 +10,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::delete;
 use axum::routing::get;
+use axum::routing::patch;
 use axum::routing::post;
 use axum::routing::put;
 use filament::spool::Checked;
@@ -22,6 +23,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::drying;
 use crate::edit;
 use crate::finishing;
 use crate::history;
@@ -83,6 +85,8 @@ pub fn routes() -> Router<AppState> {
                 .patch(place_edit::edit)
                 .delete(place_edit::delete),
         )
+        .route("/api/filament/drying", post(drying::record))
+        .route("/api/filament/drying/{id}", patch(drying::edit))
         .route(
             "/api/filament/reusable-spools",
             get(holders::list).post(holders::add),

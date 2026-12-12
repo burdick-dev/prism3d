@@ -1,0 +1,207 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../__tests__/fake-api";
+import { FilamentApp } from "../app";
+import type { DryingRun } from "../data/drying";
+import type { Spool } from "../data/spools";
+import { DRYER, places } from "./place-fixtures";
+import { shelf, spool12 } from "./spool-fixtures";
+
+const PATH = "/api/filament/spools/12";
+
+/** Times in the test machine's own zone, as the screen shows them. */
+const local = (text: string) => new Date(text).toISOString();
+
+const run = (id: string, more: Partial<DryingRun> = {}): DryingRun => ({
+  id,
+  place: { id: DRYER, name: "Sunlu dryer" },
+  started_at: local("2026-12-08T14:00"),
+  temperature_celsius: 55,
+  hours: 6,
+  notes: null,
+  spools: [
+    { number: 12, color: "Aqua Blue" },
+    { number: 21, color: "Prusa Orange" },
+  ],
+  ...more,
+});
+
+const oven = run("oven", {
+  place: null,
+  started_at: local("2026-12-02T09:00"),
+  temperature_celsius: 50,
+  hours: 4,
+  notes: "Kitchen oven, tray on the top rack",
+});
+
+const inDryer: Spool = { ...spool12, place: { id: DRYER, name: "Sunlu dryer", kind: "dryer", path: "Sunlu dryer" } };
+
+async function open(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
+  window.history.replaceState(null, "", "/filament/spools/12");
+  const api = fakeApi({
+    [`GET ${PATH}`]: { body: spool },
+    "GET /api/filament/places": { body: places },
+    "GET /api/filament/spools": { body: shelf },
+    ...routes,
+  });
+  render(<FilamentApp />);
+  await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
+  return { api, user: userEvent.setup() };
+}
+
+const card = () => screen.getByRole("region", { name: "Drying" });
+const rows = () =>
+  within(card())
+    .queryAllByRole("listitem")
+    .map((row) => row.textContent);
+const details = () => screen.getByRole("region", { name: "Details" });
+
+/** A phone-width window, for as long as a test needs it. */
+const realMatchMedia = window.matchMedia;
+function phone() {
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+}
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
+
+describe("Drying on a spool's page", () => {
+  test("the card lists its runs newest first, and Details says when it last dried", async () => {
+    await open({ ...spool12, drying: [run("sunlu"), oven] });
+
+    expect(rows()).toEqual([
+      "8 Dec · Sunlu dryerTyped by a person55 °C · 6 hEdit",
+      "2 Dec · Somewhere elseTyped by a personKitchen oven, tray on the top rack50 °C · 4 hEdit",
+    ]);
+    expect(within(details()).getByText("Last dried").nextSibling?.textContent).toBe("8 Dec 2026");
+  });
+
+  test("a spool never dried has an empty card and no Last dried", async () => {
+    await open(spool12);
+
+    expect(rows()).toEqual([]);
+    expect(within(details()).queryByText("Last dried")).toBeNull();
+  });
+});
+
+describe("Record drying from a spool's page", () => {
+  test("Record drying starts in the spool's dryer at the catalog's values, and the run shows once saved", async () => {
+    let answer = inDryer;
+    const { api, user } = await open(inDryer, {
+      [`GET ${PATH}`]: () => ({ body: answer }),
+      "POST /api/filament/drying": () => {
+        answer = { ...inDryer, drying: [run("new", { spools: [{ number: 12, color: "Aqua Blue" }] })] };
+        return { status: 201, body: { id: "new" } };
+      },
+    });
+
+    await user.click(within(card()).getByRole("button", { name: "Record drying" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record drying" });
+    await within(dialog).findByRole("option", { name: "Sunlu dryer" });
+    expect(within(dialog).getByRole("combobox", { name: "Where" })).toHaveProperty("value", DRYER);
+    expect(within(dialog).getByText("#12 Aqua Blue")).toBeTruthy();
+    expect(within(dialog).getByText("Polymaker PolyTerra PLA · catalog 55 °C for 6 h")).toBeTruthy();
+    expect(within(dialog).getByRole("textbox", { name: "Temperature" })).toHaveProperty("value", "55");
+    expect(within(dialog).getByRole("textbox", { name: "Time" })).toHaveProperty("value", "6");
+    fireEvent.change(within(dialog).getByLabelText("Started"), { target: { value: "2026-12-08T14:00" } });
+    await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
+
+    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toEqual({
+      place_id: DRYER,
+      spools: [12],
+      temperature_celsius: 55,
+      hours: 6,
+      started_at: local("2026-12-08T14:00"),
+      notes: null,
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByText("8 Dec · Sunlu dryer")).toBeTruthy();
+    expect(within(details()).getByText("Last dried")).toBeTruthy();
+  });
+
+  test("a run somewhere else with another spool suggests the cooler catalog and says where in Notes", async () => {
+    const { api, user } = await open(spool12, { "POST /api/filament/drying": { status: 201, body: { id: "new" } } });
+
+    await user.click(within(card()).getByRole("button", { name: "Record drying" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record drying" });
+    await within(dialog).findByRole("option", { name: "Sunlu dryer" });
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Where" }), "Somewhere else");
+    await user.click(within(dialog).getByRole("button", { name: "+ Pick a spool" }));
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Pick a spool" }), "21");
+    expect(within(dialog).getByText("Suggested: 55 °C for 6 h")).toBeTruthy();
+    expect(within(dialog).getByText(/#21 Prusa Orange’s catalog says 65 °C/)).toBeTruthy();
+    await user.clear(within(dialog).getByRole("textbox", { name: "Time" }));
+    await user.type(within(dialog).getByRole("textbox", { name: "Time" }), "8");
+    await user.type(within(dialog).getByRole("textbox", { name: "Notes" }), "  Kitchen oven ");
+    await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
+
+    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({
+      place_id: null,
+      spools: [12, 21],
+      temperature_celsius: 55,
+      hours: 8,
+      notes: "Kitchen oven",
+    });
+  });
+
+  test("the service's refusal stays in the dialog, and a run needs a spool", async () => {
+    const { user } = await open(spool12, {
+      "POST /api/filament/drying": { status: 422, body: { error: "A drying run can't start in the future." } },
+    });
+
+    await user.click(within(card()).getByRole("button", { name: "Record drying" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record drying" });
+    await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
+    expect(await within(dialog).findByText("A drying run can't start in the future.")).toBeTruthy();
+
+    await user.click(within(dialog).getByRole("button", { name: "Remove #12" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
+    expect(within(dialog).getByText("Pick a spool.")).toBeTruthy();
+  });
+});
+
+describe("Edit drying, and what a phone or a used-up spool can do", () => {
+  test("Edit drying corrects how hot, how long and when, and says when it ended", async () => {
+    const { api, user } = await open(
+      { ...spool12, drying: [run("sunlu")] },
+      { "PATCH /api/filament/drying/sunlu": { status: 204 } },
+    );
+
+    await user.click(within(card()).getByRole("button", { name: "Edit drying of 8 Dec · Sunlu dryer" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit drying" });
+    expect(within(dialog).getByText("8 Dec · Sunlu dryer · #12 Aqua Blue and #21 Prusa Orange")).toBeTruthy();
+    expect(within(dialog).getByText("Ended 8 Dec 20:00.")).toBeTruthy();
+    await user.clear(within(dialog).getByRole("textbox", { name: "Time" }));
+    await user.type(within(dialog).getByRole("textbox", { name: "Time" }), "8");
+    expect(within(dialog).getByText("Ended 8 Dec 22:00.")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(api.sent("PATCH", "/api/filament/drying/sunlu")[0]?.body).toEqual({
+      temperature_celsius: 55,
+      hours: 8,
+      started_at: local("2026-12-08T14:00"),
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("on a phone a run can be recorded but not edited", async () => {
+    phone();
+    await open({ ...spool12, drying: [run("sunlu")] });
+
+    expect(within(card()).getByRole("button", { name: "Record" })).toBeTruthy();
+    expect(within(card()).queryByRole("button", { name: /Edit drying/ })).toBeNull();
+  });
+
+  test("a used-up spool keeps its runs but takes no new one, and with none has no card", async () => {
+    const usedUp = { archived_at: "2026-12-10T10:00:00Z", archive_reason: "used_up" };
+    await open({ ...spool12, ...usedUp, drying: [oven] });
+    expect(rows()).toHaveLength(1);
+    expect(within(card()).queryByRole("button", { name: "Record drying" })).toBeNull();
+  });
+});

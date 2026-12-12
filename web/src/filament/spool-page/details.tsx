@@ -1,4 +1,5 @@
 import { Banner } from "../../ui";
+import { shortDay } from "../data/drying";
 import { day, money } from "../data/format";
 import { whereLines } from "../data/places";
 import type { Spool } from "../data/spools";
@@ -47,7 +48,7 @@ const boughtAs = { spool: "Spool", cardboard: "Cardboard spool", refill: "Refill
 
 type Row = [label: string, value: string | null];
 
-/** What was paid and where, what that is worth now, and the lot. */
+/** What was paid and where, what that is worth now, the lot, and when it was last dried. */
 export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void }) {
   const purchase: Row[] = [
     ["Bought", spool.bought_on ? day(spool.bought_on) : null],
@@ -55,7 +56,11 @@ export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void })
     ["Seller", spool.seller],
     ...prices(spool),
   ];
-  const lot: Row[] = [["Lot", spool.lot]];
+  const dried = spool.drying[0]?.started_at;
+  const use: Row[] = [
+    ["Lot", spool.lot],
+    ["Last dried", dried ? `${shortDay(dried)} ${new Date(dried).getFullYear()}` : null],
+  ];
   return (
     <section className="spool-panel" aria-labelledby="details-title">
       <header>
@@ -65,7 +70,7 @@ export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void })
         </button>
       </header>
       <Rows rows={purchase} />
-      {spool.lot ? <Rows rows={lot} /> : null}
+      {use.some(([, value]) => value !== null) ? <Rows rows={use} /> : null}
       {spool.notes ? (
         <div className="spool-notes">
           <h3>Notes</h3>

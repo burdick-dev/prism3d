@@ -9,9 +9,17 @@ const panchroma: FilamentName = {
   name: "Basic PLA",
   material: "PLA",
   diameters: [1.75],
+  drying: { temperature: 50, hours: 6 },
 };
 
-const jayo: FilamentName = { id: "jayo-petg", brand: "JAYO", name: "PETG", material: "PETG", diameters: [1.75] };
+const jayo: FilamentName = {
+  id: "jayo-petg",
+  brand: "JAYO",
+  name: "PETG",
+  material: "PETG",
+  diameters: [1.75],
+  drying: { temperature: 65, hours: 6 },
+};
 
 export function chip(number: number, color: string, more: Partial<Chip> = {}): Chip {
   return {
@@ -35,6 +43,7 @@ export function place(id: string, name: string, more: Partial<PlaceCard> = {}): 
     capacity: null,
     position: 0,
     printer_model: null,
+    last_dried: null,
     spools: [],
     ...more,
   };

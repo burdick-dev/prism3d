@@ -1,0 +1,97 @@
+/* Record drying and Edit drying (Figma 160:2684, 213:3117; phone sheet 211:3080), and the
+   Drying card's value column (143:2387). */
+
+.spool-drying li > .drying-value {
+  color: var(--muted);
+  font: var(--type-body);
+  white-space: nowrap;
+}
+
+.drying-spools {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.drying-spools legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+.drying-spools ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drying-spools li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.drying-spools li .place-chip {
+  flex: 1;
+}
+
+.filament .drying-spools .text-link {
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-decoration: none;
+}
+
+.filament .drying-pick {
+  padding: 10px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: var(--type-body);
+  text-align: left;
+}
+
+.drying-timing {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.drying-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.spool-form .drying-suggestion p {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.drying-suggestion small {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+@media (max-width: 719px) {
+  .drying-timing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .drying-timing .drying-started {
+    grid-column: 1 / -1;
+  }
+}

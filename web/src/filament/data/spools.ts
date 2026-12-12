@@ -2,7 +2,8 @@
 // filters them. Nothing here renders.
 
 import { loginPath } from "../../sign-in/flow";
-import { answer, read, SignedOut } from "./catalog";
+import { answer, type Drying, read, SignedOut } from "./catalog";
+import type { DryingRun } from "./drying";
 
 export type PlaceKind = "shelf" | "printer" | "dryer" | "used";
 
@@ -17,7 +18,15 @@ export type SpoolColor = {
   transmission_distance: number | null;
 };
 
-export type FilamentName = { id: string; brand: string; name: string; material: string; diameters: number[] };
+/** `drying` is how the catalog says to dry it, for Record drying's suggestion. */
+export type FilamentName = {
+  id: string;
+  brand: string;
+  name: string;
+  material: string;
+  diameters: number[];
+  drying: Drying;
+};
 
 /** `color` is null once the color has left the catalog. */
 export type ListedSpool = {
@@ -93,6 +102,8 @@ export type Spool = ListedSpool & {
   home: { id: string; path: string } | null;
   /** Oldest first. The QR label is not listed: every spool has one. */
   tags: SpoolTag[];
+  /** The drying runs it was in, newest first. */
+  drying: DryingRun[];
   /** Oldest first. */
   history: SpoolEvent[];
 };

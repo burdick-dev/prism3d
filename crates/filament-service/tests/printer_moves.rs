@@ -576,3 +576,40 @@ async fn reports_are_applied_when_the_printer_service_writes_them_with_no_one_re
         .expect("notice");
     assert!(not_placed(second).await);
 }
+
+#[tokio::test]
+async fn a_spool_whose_catalog_material_is_unknown_is_compared_by_color_alone() {
+    let catalog = std::env::temp_dir().join(format!("prism3d-no-material-{}", Uuid::new_v4()));
+    let rows = format!(
+        "{}\nupdate filaments set material = null where id = 'bambu-pla-basic';",
+        test_support::CATALOG_ROWS
+    );
+    test_support::write_catalog(&catalog, test_support::CATALOG_SCHEMA, &rows);
+    let service = support::service_with(test_support::migrated_by_prism3d().await, catalog).await;
+    printer(&service, H2D, "H2D").await;
+    workshop(&service, H2D).await;
+    let ams = place(&places(&service).await, "H2D A")["id"].clone();
+    spool(&service, &ams, Some(1), None).await;
+    let reported = |color| {
+        let service = &service;
+        async move {
+            let content = Content {
+                material: Some("PLA"),
+                color: Some(color),
+                ..Content::default()
+            };
+            report(service, H2D, (None, 1), content, None).await;
+            place(&places(service).await, "H2D A")["reported"]
+                .as_array()
+                .expect("reported")
+                .len()
+        }
+    };
+
+    assert_eq!(
+        reported("#C3301F").await,
+        0,
+        "its own red, whatever the material"
+    );
+    assert_eq!(reported("#FFFFFF").await, 1, "another color still differs");
+}

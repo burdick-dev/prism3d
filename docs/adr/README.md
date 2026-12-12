@@ -2,7 +2,11 @@
 
 An ADR records one decision that later code has to follow. It is not a product brief and not a ticket. Prism3D uses [MADR](https://adr.github.io/madr/) sections, with the status written in the document rather than in front matter, so a later change can strike a line.
 
-Number files `0001-short-title.md`. Do not renumber an accepted record.
+Number files `0001-short-title.md`. Do not renumber a record.
+
+## Proposed until Milestone 1
+
+No record is accepted before Milestone 1 ships. Until then every record stays `proposed`, including after the pull request that adds it merges, and a later change edits the record in place in its own pull request.
 
 ## Immutable once accepted
 
@@ -10,7 +14,7 @@ After a record is accepted, do not edit its context, options, outcome, or conseq
 
 A new numbered record is only for a new decision. It may cite an amendment. It does not replace the old text by deletion.
 
-Copy [the template](template.md). Status is `proposed` until the pull request that adds it is accepted, then `accepted`.
+Copy [the template](template.md). Status is `proposed` until Milestone 1, then `accepted`.
 
 ## Records
 

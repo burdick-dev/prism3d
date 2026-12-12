@@ -1,6 +1,6 @@
 # Run the same service with Helm or Docker Compose
 
-- Status: accepted
+- Status: proposed
 - Deciders: coffeehorn
 - Date: 2026-12-06
 

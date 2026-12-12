@@ -1,6 +1,6 @@
 # Test owned infrastructure for real and other protocols from fixtures
 
-- Status: accepted
+- Status: proposed
 - Deciders: coffeehorn
 - Date: 2026-12-06
 

@@ -1,6 +1,6 @@
 # Keep one Postgres schema and migrate it with SQLx
 
-- Status: accepted
+- Status: proposed
 - Deciders: coffeehorn
 - Date: 2026-12-06
 

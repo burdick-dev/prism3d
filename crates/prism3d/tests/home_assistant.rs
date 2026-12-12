@@ -128,9 +128,10 @@ async fn tokenless_save_conflicts_if_the_saved_token_rotates_during_authenticati
     let ha = start_home_assistant().await;
     assert_authentication_race(
         &ha,
-        (&ha.url, ROTATED_TOKEN),
-        reqwest::Method::PUT,
-        None,
+        &[(&ha.url, ROTATED_TOKEN)],
+        (reqwest::Method::PUT, None),
+        true,
+        AuthReply::Accept,
         StatusCode::CONFLICT,
     )
     .await;
@@ -142,9 +143,10 @@ async fn tokenless_save_conflicts_if_the_saved_address_changes_during_authentica
     let other = home_assistant().await;
     assert_authentication_race(
         &ha,
-        (&other, TOKEN),
-        reqwest::Method::PUT,
-        None,
+        &[(&other, TOKEN)],
+        (reqwest::Method::PUT, None),
+        true,
+        AuthReply::Accept,
         StatusCode::CONFLICT,
     )
     .await;
@@ -155,9 +157,10 @@ async fn tokenless_test_conflicts_if_the_saved_token_rotates_during_authenticati
     let ha = start_home_assistant().await;
     assert_authentication_race(
         &ha,
-        (&ha.url, ROTATED_TOKEN),
-        reqwest::Method::POST,
-        None,
+        &[(&ha.url, ROTATED_TOKEN)],
+        (reqwest::Method::POST, None),
+        true,
+        AuthReply::Accept,
         StatusCode::CONFLICT,
     )
     .await;
@@ -169,9 +172,10 @@ async fn tokenless_test_conflicts_if_the_saved_address_changes_during_authentica
     let other = home_assistant().await;
     assert_authentication_race(
         &ha,
-        (&other, TOKEN),
-        reqwest::Method::POST,
-        None,
+        &[(&other, TOKEN)],
+        (reqwest::Method::POST, None),
+        true,
+        AuthReply::Accept,
         StatusCode::CONFLICT,
     )
     .await;
@@ -183,10 +187,127 @@ async fn explicit_draft_test_is_independent_of_a_saved_address_change() {
     let other = home_assistant().await;
     assert_authentication_race(
         &ha,
-        (&other, TOKEN),
-        reqwest::Method::POST,
-        Some(TOKEN),
+        &[(&other, TOKEN)],
+        (reqwest::Method::POST, Some(TOKEN)),
+        true,
+        AuthReply::Accept,
         StatusCode::NO_CONTENT,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn tokenless_save_prefers_a_conflict_when_a_rotated_token_is_rejected() {
+    let ha = start_home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&ha.url, ROTATED_TOKEN)],
+        (reqwest::Method::PUT, None),
+        true,
+        AuthReply::Reject,
+        StatusCode::CONFLICT,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn tokenless_test_prefers_a_conflict_when_a_rotated_token_is_rejected() {
+    let ha = start_home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&ha.url, ROTATED_TOKEN)],
+        (reqwest::Method::POST, None),
+        true,
+        AuthReply::Reject,
+        StatusCode::CONFLICT,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn tokenless_authentication_returns_the_auth_error_when_the_saved_connection_is_unchanged() {
+    let ha = start_home_assistant().await;
+    for method in [reqwest::Method::POST, reqwest::Method::PUT] {
+        assert_authentication_race(
+            &ha,
+            &[(&ha.url, TOKEN)],
+            (method, None),
+            true,
+            AuthReply::Reject,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn tokenless_save_conflicts_after_switching_away_and_back_during_authentication() {
+    let ha = start_home_assistant().await;
+    let other = home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&other, TOKEN), (&ha.url, TOKEN)],
+        (reqwest::Method::PUT, None),
+        true,
+        AuthReply::Reject,
+        StatusCode::CONFLICT,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn rejected_explicit_draft_test_is_independent_of_a_saved_token_rotation() {
+    let ha = start_home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&ha.url, ROTATED_TOKEN)],
+        (reqwest::Method::POST, Some(TOKEN)),
+        true,
+        AuthReply::Reject,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn explicit_initial_save_cannot_overwrite_a_faster_initial_save() {
+    let ha = start_home_assistant().await;
+    let other = home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&other, ROTATED_TOKEN)],
+        (reqwest::Method::PUT, Some(TOKEN)),
+        false,
+        AuthReply::Accept,
+        StatusCode::CONFLICT,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn explicit_save_cannot_overwrite_an_acknowledged_token_rotation() {
+    let ha = start_home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&ha.url, ROTATED_TOKEN)],
+        (reqwest::Method::PUT, Some(TOKEN)),
+        true,
+        AuthReply::Accept,
+        StatusCode::CONFLICT,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn explicit_rotation_cannot_overwrite_an_acknowledged_save_of_identical_settings() {
+    let ha = start_home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&ha.url, TOKEN)],
+        (reqwest::Method::PUT, Some(ROTATED_TOKEN)),
+        true,
+        AuthReply::Accept,
+        StatusCode::CONFLICT,
     )
     .await;
 }
@@ -227,32 +348,25 @@ async fn tokenless_reuse_of_an_already_replaced_address_conflicts_instead_of_val
             .send()
             .await
             .unwrap();
-        assert_eq!(stale.status(), StatusCode::CONFLICT);
-        assert_eq!(
-            stale.json::<Value>().await.unwrap(),
-            json!({"error": "The saved Home Assistant connection changed. Reload settings and try again."})
-        );
+        assert_connection_changed(stale).await;
     }
 }
 
 async fn assert_authentication_race(
     ha: &FakeHomeAssistant,
-    (replacement_url, replacement_token): (&str, &str),
-    method: reqwest::Method,
-    draft_token: Option<&str>,
+    replacements: &[(&str, &str)],
+    (method, draft_token): (reqwest::Method, Option<&str>),
+    initially_saved: bool,
+    auth_reply: AuthReply,
     expected: StatusCode,
 ) {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;
     let settings = format!("{}{SETTINGS}", app.url);
     let http = common::client();
-    let saved = http
-        .put(&settings)
-        .json(&json!({"url": ha.url, "token": TOKEN}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(saved.status(), StatusCode::OK);
+    if initially_saved {
+        save_connection(&http, &settings, &ha.url, TOKEN).await;
+    }
 
     let (requested, resume) = ha.auth_pause.arm();
     let endpoint = if method == reqwest::Method::POST {
@@ -271,31 +385,53 @@ async fn assert_authentication_race(
         result = &mut pending => panic!("request returned {:?} before authentication", result),
     }
 
-    let replacement = http
-        .put(&settings)
-        .json(&json!({"url": replacement_url, "token": replacement_token}))
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await
-        .expect("replacement can save without waiting for the pending authentication");
-    assert_eq!(replacement.status(), StatusCode::OK);
-    resume.send(()).unwrap();
+    for (url, token) in replacements {
+        save_connection(&http, &settings, url, token).await;
+    }
+    resume.send(auth_reply).unwrap();
     let response = pending.await.unwrap();
+    assert_eq!(response.status(), expected);
+    if expected == StatusCode::CONFLICT {
+        assert_connection_changed(response).await;
+    } else if expected == StatusCode::UNPROCESSABLE_ENTITY {
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"error": "Home Assistant rejected the access token."})
+        );
+    }
 
+    let (expected_url, expected_token) = replacements.last().copied().unwrap_or((&ha.url, TOKEN));
     let (url, token): (String, String) =
         sqlx::query_as("select url, access_token from home_assistant_connection")
             .fetch_one(&db.pool)
             .await
             .unwrap();
-    assert_eq!(url, replacement_url);
-    assert_eq!(token, replacement_token);
-    assert_eq!(response.status(), expected);
-    if expected == StatusCode::CONFLICT {
-        assert_eq!(
-            response.json::<Value>().await.unwrap(),
-            json!({"error": "The saved Home Assistant connection changed. Reload settings and try again."})
-        );
-    }
+    assert_eq!(url, expected_url);
+    assert!(
+        token == expected_token,
+        "the acknowledged token should remain saved"
+    );
+}
+
+async fn save_connection(http: &Client, settings: &str, url: &str, token: &str) {
+    let saved = http
+        .put(settings)
+        .json(&json!({"url": url, "token": token}))
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .expect("saving must not wait for a different request's authentication");
+    assert_eq!(saved.status(), StatusCode::OK);
+}
+
+async fn assert_connection_changed(response: Response) {
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = response.json::<Value>().await.unwrap();
+    assert_eq!(body["code"], "home_assistant_connection_changed");
+    assert_eq!(
+        body["error"],
+        "The saved Home Assistant connection changed. Reload settings and try again."
+    );
 }
 
 #[tokio::test]
@@ -321,9 +457,10 @@ async fn discovers_compatible_entities_grouped_by_device_with_area_and_current_v
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    let discovery: Value = response.json().await.unwrap();
     assert_eq!(
-        response.json::<Value>().await.unwrap(),
-        json!({"source": ha, "devices": [
+        discovery,
+        json!({"source": ha, "source_id": discovery_source_id(&discovery), "devices": [
             {"id": "meter", "name": "Printer meter", "area": null, "entities": [
                 {"id": "sensor.total", "name": "Energy", "kind": "energy", "state": "12.5", "unit": "kWh"},
                 {"id": "sensor.watts", "name": "Power", "kind": "power", "state": "0", "unit": "W"},
@@ -343,13 +480,9 @@ async fn climate_readings_answer_only_for_requested_temperature_and_humidity() {
     let app = common::serve(&db.pool).await;
     let ha = home_assistant().await;
     let http = common::client();
-    let saved = http
-        .put(format!("{}{SETTINGS}", app.url))
-        .json(&json!({"url": ha, "token": TOKEN}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(saved.status(), StatusCode::OK);
+    let settings = format!("{}{SETTINGS}", app.url);
+    save_connection(&http, &settings, &ha, TOKEN).await;
+    let discovery = read_json(&http, &format!("{settings}/devices")).await;
 
     let response = http
         .post(format!("{}/api/home-assistant/climate/readings", app.url))
@@ -360,10 +493,60 @@ async fn climate_readings_answer_only_for_requested_temperature_and_humidity() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.json::<Value>().await.unwrap(),
-        json!({"source": ha, "readings": {
+        json!({"source": ha, "source_id": discovery_source_id(&discovery), "readings": {
             "sensor.shelf_rh": {"kind": "humidity", "state": "41", "unit": "%"}
         }})
     );
+}
+
+#[tokio::test]
+async fn climate_source_survives_token_rotation_but_not_return_to_an_address() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let first = home_assistant().await;
+    let other = home_assistant().await;
+    let http = common::client();
+    let settings = format!("{}{SETTINGS}", app.url);
+    let devices = format!("{settings}/devices");
+
+    save_connection(&http, &settings, &first, TOKEN).await;
+    let original = read_json(&http, &devices).await;
+    let original_id = discovery_source_id(&original);
+
+    save_connection(&http, &settings, &first, ROTATED_TOKEN).await;
+    assert_eq!(
+        discovery_source_id(&read_json(&http, &devices).await),
+        original_id
+    );
+
+    save_connection(&http, &settings, &other, TOKEN).await;
+    let other_id = discovery_source_id(&read_json(&http, &devices).await);
+    assert_ne!(other_id, original_id);
+
+    save_connection(&http, &settings, &first, ROTATED_TOKEN).await;
+    let returned = read_json(&http, &devices).await;
+    let returned_id = discovery_source_id(&returned);
+    assert_eq!(returned["source"], first);
+    assert_ne!(returned_id, original_id);
+    assert_ne!(returned_id, other_id);
+
+    let response = http
+        .post(format!("{}/api/home-assistant/climate/readings", app.url))
+        .json(&json!({"entities": ["sensor.shelf_rh"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"source": first, "source_id": returned_id, "readings": {
+            "sensor.shelf_rh": {"kind": "humidity", "state": "41", "unit": "%"}
+        }})
+    );
+}
+
+fn discovery_source_id(discovery: &Value) -> Uuid {
+    serde_json::from_value(discovery["source_id"].clone()).expect("discovery source ID")
 }
 
 #[tokio::test]
@@ -969,19 +1152,26 @@ struct FakeHomeAssistant {
     state_reads: Arc<AtomicUsize>,
     commands: Arc<Mutex<Vec<String>>>,
     snapshot_pause: PausableReply,
-    auth_pause: PausableReply,
+    auth_pause: PausableReply<AuthReply>,
 }
 
 #[derive(Clone, Default)]
-struct PausableReply(Arc<Mutex<Option<ReplyPause>>>);
+struct PausableReply<T = ()>(Arc<Mutex<Option<ReplyPause<T>>>>);
 
-struct ReplyPause {
+struct ReplyPause<T> {
     requested: oneshot::Sender<()>,
-    resume: oneshot::Receiver<()>,
+    resume: oneshot::Receiver<T>,
 }
 
-impl PausableReply {
-    fn arm(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+#[derive(Clone, Debug, Default, PartialEq)]
+enum AuthReply {
+    #[default]
+    Accept,
+    Reject,
+}
+
+impl<T: Default> PausableReply<T> {
+    fn arm(&self) -> (oneshot::Receiver<()>, oneshot::Sender<T>) {
         let (notice, requested) = oneshot::channel();
         let (resume, wait) = oneshot::channel();
         *self.0.lock().unwrap() = Some(ReplyPause {
@@ -991,11 +1181,13 @@ impl PausableReply {
         (requested, resume)
     }
 
-    async fn wait(&self) {
+    async fn wait(&self) -> T {
         let pause = self.0.lock().unwrap().take();
         if let Some(pause) = pause {
             pause.requested.send(()).unwrap();
-            pause.resume.await.unwrap();
+            pause.resume.await.unwrap()
+        } else {
+            T::default()
         }
     }
 }
@@ -1056,8 +1248,10 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
     let Some(auth) = receive(&mut socket).await else {
         return;
     };
-    if auth != json!({"type": "auth", "access_token": TOKEN})
-        && auth != json!({"type": "auth", "access_token": ROTATED_TOKEN})
+    let reply = fake.auth_pause.wait().await;
+    if reply == AuthReply::Reject
+        || (auth != json!({"type": "auth", "access_token": TOKEN})
+            && auth != json!({"type": "auth", "access_token": ROTATED_TOKEN}))
     {
         send(
             &mut socket,
@@ -1066,7 +1260,6 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
         .await;
         return;
     }
-    fake.auth_pause.wait().await;
     if !send(
         &mut socket,
         json!({"type": "auth_ok", "ha_version": "2026.12.0"}),

@@ -7,6 +7,7 @@ use axum::Router;
 use axum::extract::{Json, State};
 use axum::routing::post;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::devices::{Kind, Reading};
 use super::{client, store};
@@ -27,6 +28,7 @@ struct Request {
 #[derive(Serialize)]
 struct Snapshot {
     source: String,
+    source_id: Uuid,
     readings: BTreeMap<String, ClimateReading>,
 }
 
@@ -46,12 +48,12 @@ async fn readings(
             "Request between 1 and 200 climate entities.",
         ));
     }
-    let connection = store::load(&app.pool)
+    let saved = store::load(&app.pool)
         .await
         .map_err(internal("read Home Assistant connection"))?
         .ok_or(ApiError::Conflict("Home Assistant is not connected."))?;
     let requested: HashSet<_> = request.entities.into_iter().collect();
-    let states = client::states(&connection)
+    let states = client::states(&saved.credentials)
         .await
         .map_err(|_| ApiError::Unavailable("Home Assistant climate readings are unavailable."))?;
     let readings = states
@@ -70,7 +72,8 @@ async fn readings(
         })
         .collect();
     Ok(Json(Snapshot {
-        source: connection.url,
+        source: saved.credentials.url,
+        source_id: saved.source_id,
         readings,
     }))
 }

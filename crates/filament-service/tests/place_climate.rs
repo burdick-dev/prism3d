@@ -17,13 +17,18 @@ use uuid::Uuid;
 const CLIMATE: &str = "/api/filament/place-climate";
 const SOURCE: &str = "http://home-assistant.example:8123/workshop";
 const OTHER_SOURCE: &str = "https://other-home-assistant.example";
+const SOURCE_ID: Uuid = Uuid::from_u128(1);
+const OTHER_SOURCE_ID: Uuid = Uuid::from_u128(2);
+const RETURN_SOURCE_ID: Uuid = Uuid::from_u128(3);
 
-async fn set_source<'e>(executor: impl sqlx::PgExecutor<'e>, source: &str) {
+// Set the values published by the printer service; its settings tests exercise source rotation.
+async fn set_source<'e>(executor: impl sqlx::PgExecutor<'e>, source: &str, source_id: Uuid) {
     sqlx::query(
-        "insert into home_assistant_connection (url, access_token) values ($1, 'fixture-only') \
-         on conflict (singleton) do update set url = excluded.url, access_token = excluded.access_token",
+        "insert into home_assistant_connection (url, source_id, access_token) values ($1, $2, 'fixture-only') \
+         on conflict (singleton) do update set url = excluded.url, source_id = excluded.source_id",
     )
     .bind(source)
+    .bind(source_id)
     .execute(executor)
     .await
     .expect("save the workshop's Home Assistant address");
@@ -31,7 +36,7 @@ async fn set_source<'e>(executor: impl sqlx::PgExecutor<'e>, source: &str) {
 
 async fn connected_service() -> Service {
     let service = service().await;
-    set_source(&service.pool, SOURCE).await;
+    set_source(&service.pool, SOURCE, SOURCE_ID).await;
     service
 }
 
@@ -51,6 +56,7 @@ fn device() -> Value {
         "device_id": "device-1",
         "device_name": "Workshop hygrometer",
         "source": SOURCE,
+        "source_id": SOURCE_ID,
         "entities": { "humidity": "sensor.workshop_humidity", "temperature": "sensor.workshop_temperature" }
     })
 }
@@ -91,6 +97,7 @@ async fn updates_to_the_same_device_replace_both_entity_slots() {
             "device_id": "device-1",
             "device_name": "Workshop hygrometer",
             "source": SOURCE,
+            "source_id": SOURCE_ID,
             "entities": { "humidity": "sensor.workshop_humidity", "temperature": "sensor.workshop_temperature" }
         })
     );
@@ -103,6 +110,7 @@ async fn updates_to_the_same_device_replace_both_entity_slots() {
             "device_id": "device-1",
             "device_name": "Shelf thermometer",
             "source": SOURCE,
+            "source_id": SOURCE_ID,
             "entities": { "temperature": "sensor.shelf_temperature" }
         }),
     )
@@ -115,6 +123,7 @@ async fn updates_to_the_same_device_replace_both_entity_slots() {
         "device_id": "device-1",
         "device_name": "Shelf thermometer",
         "source": SOURCE,
+        "source_id": SOURCE_ID,
         "entities": { "temperature": "sensor.shelf_temperature" }
     });
     assert_eq!(saved, expected);
@@ -148,7 +157,8 @@ async fn competing_devices_cannot_both_bind_one_place() {
     let mut other_source = device();
     other_source["device_id"] = saved.1["device_id"].clone();
     other_source["source"] = json!(OTHER_SOURCE);
-    set_source(&service.pool, OTHER_SOURCE).await;
+    other_source["source_id"] = json!(OTHER_SOURCE_ID);
+    set_source(&service.pool, OTHER_SOURCE, OTHER_SOURCE_ID).await;
     let (status, body) = put(&service, &cabinet, other_source.clone()).await;
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["code"], Value::Null, "{body}");
@@ -172,7 +182,7 @@ fn assert_stale_source(response: (u16, Value)) {
         (
             409,
             json!({
-                "error": "The Home Assistant address changed. Choose a device again.",
+                "error": "The Home Assistant connection changed. Choose a device again.",
                 "code": "home_assistant_source_changed"
             })
         )
@@ -187,9 +197,38 @@ async fn a_switch_preserves_existing_bindings_but_refuses_old_source_saves() {
     let (status, saved) = put(&service, &shelf, device()).await;
     assert_eq!(status, 200, "{saved}");
 
-    set_source(&service.pool, OTHER_SOURCE).await;
+    set_source(&service.pool, OTHER_SOURCE, OTHER_SOURCE_ID).await;
     assert_stale_source(put(&service, &shelf, device()).await);
     assert_stale_source(put(&service, &cabinet, device()).await);
+    let mut wrong_address = device();
+    wrong_address["source_id"] = json!(OTHER_SOURCE_ID);
+    assert_stale_source(put(&service, &cabinet, wrong_address).await);
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
+}
+
+#[tokio::test]
+async fn returning_to_an_address_requires_removing_and_relinking_its_old_binding() {
+    let service = connected_service().await;
+    let shelf = place(&service, "shelf").await;
+    let (status, old) = put(&service, &shelf, device()).await;
+    assert_eq!(status, 200, "{old}");
+
+    set_source(&service.pool, OTHER_SOURCE, OTHER_SOURCE_ID).await;
+    set_source(&service.pool, SOURCE, RETURN_SOURCE_ID).await;
+    assert_stale_source(put(&service, &shelf, device()).await);
+
+    // Fresh discovery can report an identical URL and device ID from a different HA.
+    let mut fresh = device();
+    fresh["source_id"] = json!(RETURN_SOURCE_ID);
+    let (status, body) = put(&service, &shelf, fresh.clone()).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["code"], Value::Null, "{body}");
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [old] }));
+
+    assert_eq!(detach(&service, &shelf, &old).await, (204, Value::Null));
+    let (status, saved) = put(&service, &shelf, fresh).await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["source_id"], json!(RETURN_SOURCE_ID));
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
 }
 
@@ -210,7 +249,7 @@ async fn a_binding_waits_for_an_in_flight_connection_switch() {
         .fetch_one(&mut *switch)
         .await
         .expect("connection pid");
-    set_source(&mut *switch, OTHER_SOURCE).await;
+    set_source(&mut *switch, OTHER_SOURCE, OTHER_SOURCE_ID).await;
 
     let save = put(&service, &shelf, device());
     tokio::pin!(save);
@@ -245,7 +284,7 @@ async fn a_connection_switch_waits_for_a_binding_to_commit() {
         response = &mut save => panic!("save finished despite locked binding: {response:?}"),
         pid = wait_until_blocked_by(&service.pool, blocker) => pid,
     };
-    let switch = set_source(&service.pool, OTHER_SOURCE);
+    let switch = set_source(&service.pool, OTHER_SOURCE, OTHER_SOURCE_ID);
     tokio::pin!(switch);
     tokio::select! {
         () = &mut switch => panic!("switch finished before the binding committed"),
@@ -428,6 +467,8 @@ async fn only_device_metadata_with_valid_sensor_ids_is_stored() {
         ),
         ("source", json!("https://home-assistant.example/#example")),
         ("source", json!("https://HOME-ASSISTANT.example/")),
+        ("source_id", json!(null)),
+        ("source_id", json!("not a UUID")),
         ("token", json!("not part of this form")),
     ] {
         let mut body = device();
@@ -436,5 +477,11 @@ async fn only_device_metadata_with_valid_sensor_ids_is_stored() {
         assert_eq!(status, 422, "{field}: {error}");
         assert!(error["error"].is_string(), "{error}");
     }
+    let mut missing_source_id = device();
+    missing_source_id
+        .as_object_mut()
+        .unwrap()
+        .remove("source_id");
+    assert_eq!(put(&service, &shelf, missing_source_id).await.0, 422);
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
 }

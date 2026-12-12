@@ -6,7 +6,7 @@ use crate::Failure;
 
 pub(super) async fn list(pool: &PgPool) -> Result<Vec<Binding>, sqlx::Error> {
     sqlx::query_as(
-        "select place_id, revision, device_id, device_name, source, humidity, temperature \
+        "select place_id, revision, device_id, device_name, source, source_id, humidity, temperature \
          from place_climate_bindings order by place_id",
     )
     .fetch_all(pool)
@@ -30,28 +30,30 @@ pub(super) async fn save(pool: &PgPool, binding: &Binding) -> Result<(), Failure
 
     let device = &binding.device;
     // Lock the published connection row through the commit so a switch cannot overtake this save.
-    let source: Option<String> =
-        sqlx::query_scalar("select url from home_assistant_source for share")
+    let source: Option<(String, Uuid)> =
+        sqlx::query_as("select url, source_id from home_assistant_source for share")
             .fetch_optional(&mut *change)
             .await?;
-    if source.as_deref() != Some(device.source.as_str()) {
+    if !source.is_some_and(|(url, id)| url == device.source && id == device.source_id) {
         return Err(Failure::HomeAssistantSourceChanged);
     }
 
     // Check identity in the upsert to avoid overwriting another assignment under concurrent PUTs.
     let result = sqlx::query(
         "insert into place_climate_bindings as current \
-             (place_id, device_id, device_name, source, humidity, temperature, revision) \
-         values ($1, $2, $3, $4, $5, $6, $7) \
+             (place_id, device_id, device_name, source, source_id, humidity, temperature, revision) \
+         values ($1, $2, $3, $4, $5, $6, $7, $8) \
          on conflict (place_id) do update set \
              device_name = excluded.device_name, humidity = excluded.humidity, \
              temperature = excluded.temperature, revision = excluded.revision \
-         where current.device_id = excluded.device_id and current.source = excluded.source",
+         where current.device_id = excluded.device_id and current.source = excluded.source \
+             and current.source_id = excluded.source_id",
     )
     .bind(binding.place_id)
     .bind(&device.device_id)
     .bind(&device.device_name)
     .bind(&device.source)
+    .bind(device.source_id)
     .bind(&device.entities.humidity)
     .bind(&device.entities.temperature)
     .bind(binding.revision)

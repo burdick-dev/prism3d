@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 
 const roles = ["humidity", "temperature"] as const;
 type Role = (typeof roles)[number];
-type Binding = { place_id: string; source: string; entities: Partial<Record<Role, string | null>> };
+type Source = { source: string; source_id: string };
+type Binding = Source & { place_id: string; entities: Partial<Record<Role, string | null>> };
 type Reading = { kind: Role; state: string; unit: string | null };
-type Snapshot = { source: string; readings: Record<string, Reading> };
+type Snapshot = Source & { readings: Record<string, Reading> };
 export type Climate = Partial<Record<Role, string>>;
 const READ_INTERVAL = 30_000;
 const BATCH_SIZE = 200;
@@ -43,7 +44,10 @@ function view(binding: Binding, snapshots: (Snapshot | null)[]): Climate {
   for (const role of roles) {
     const id = binding.entities[role];
     if (!id) continue;
-    const reading = snapshots.find((s) => s?.source === binding.source && s.readings[id])?.readings[id];
+    const snapshot = snapshots.find(
+      (s) => s?.source_id && s.source_id === binding.source_id && s.source === binding.source && s.readings[id],
+    );
+    const reading = snapshot?.readings[id];
     climate[role] = format(reading, role);
   }
   return climate;

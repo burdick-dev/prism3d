@@ -2,7 +2,15 @@ import { expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Settings } from "../settings";
-import { climatePath, devicesPath, homeAssistantApi, powerPath, source, url } from "./home-assistant-fixtures";
+import {
+  climatePath,
+  devicesPath,
+  homeAssistantApi,
+  powerPath,
+  source,
+  sourceId,
+  url,
+} from "./home-assistant-fixtures";
 
 const plug = {
   id: "plug",
@@ -31,12 +39,13 @@ const savedClimate = {
   device_id: monitor.id,
   device_name: monitor.name,
   source,
+  source_id: sourceId,
   entities: { humidity: "sensor.humidity", temperature: null },
 };
 
 function setupApi() {
   const api = homeAssistantApi(url);
-  api.route(`GET ${devicesPath}`, { body: { devices: [plug, monitor], source } });
+  api.route(`GET ${devicesPath}`, { body: { devices: [plug, monitor], source, source_id: sourceId } });
   api.route("GET /api/printers", { body: [printer] });
   api.route("GET /api/filament/places", {
     body: {
@@ -104,6 +113,7 @@ test("a climate sensor can link to physical storage and holders, not unsupported
     device_id: "climate",
     device_name: "Climate monitor",
     source,
+    source_id: sourceId,
     entities: { humidity: "sensor.humidity" },
   });
 });
@@ -141,13 +151,20 @@ test.each(["power", "climate"] as const)("a stale %s source sends the picker bac
   const destination = isPower ? printer : place;
   const device = isPower ? plug : monitor;
   const target = `${isPower ? powerPath : climatePath}/${destination.id}`;
-  const replacementSource = "https://another-ha.example";
+  const replacementSource = isPower ? "https://another-ha.example" : source;
+  const replacementId = "9bb46683-fec3-4fd7-bb34-ae17c7440c89";
   const replacement = { ...device, id: "replacement", name: "Replacement sensor" };
-  const error = "The Home Assistant address changed. Choose a device again.";
+  const error = `The Home Assistant ${isPower ? "address" : "connection"} changed. Choose a device again.`;
   api.route(`PUT ${target}`, () => {
-    api.route(`GET ${devicesPath}`, { body: { devices: [replacement], source: replacementSource } });
+    api.route(`GET ${devicesPath}`, {
+      body: { devices: [replacement], source: replacementSource, source_id: replacementId },
+    });
     api.route(`PUT ${target}`, {
-      body: { ...(isPower ? savedPower : savedClimate), device_id: replacement.id, device_name: replacement.name },
+      body: {
+        ...(isPower ? savedPower : { ...savedClimate, source_id: replacementId }),
+        device_id: replacement.id,
+        device_name: replacement.name,
+      },
     });
     return { status: 409, body: { error, code: "home_assistant_source_changed" } };
   });
@@ -172,7 +189,11 @@ test.each(["power", "climate"] as const)("a stale %s source sends the picker bac
   await user.click(next);
   await save();
   expect(await screen.findByText("Replacement sensor")).toBeTruthy();
-  expect(api.sent("PUT", target)[1].body).toMatchObject({ device_id: replacement.id, source: replacementSource });
+  expect(api.sent("PUT", target)[1].body).toMatchObject({
+    device_id: replacement.id,
+    source: replacementSource,
+    ...(isPower ? {} : { source_id: replacementId }),
+  });
 });
 
 test("a failed climate list leaves power sensors available", async () => {

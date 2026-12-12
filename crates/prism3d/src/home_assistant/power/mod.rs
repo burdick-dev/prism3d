@@ -105,7 +105,8 @@ async fn bind(
         .map_err(internal("read Home Assistant connection"))?
         .ok_or(ApiError::Conflict(
             "Connect Home Assistant before choosing a device.",
-        ))?;
+        ))?
+        .credentials;
     if assignment.source != connection.url {
         return Err(SOURCE_CHANGED);
     }
@@ -177,12 +178,13 @@ struct PrinterReading {
 }
 
 async fn readings(State(app): State<AppState>) -> ApiResult<Json<Readings>> {
-    let Some(connection) = connection_store::load(&app.pool)
+    let Some(saved) = connection_store::load(&app.pool)
         .await
         .map_err(internal("read Home Assistant connection"))?
     else {
         return Ok(Json(Readings { readings: vec![] }));
     };
+    let connection = saved.credentials;
     // The address can change between DB reads. Only use bindings for the exact
     // saved connection we will contact, regardless of another Settings update.
     let bindings = store::list(&app.pool, Some(&connection.url))

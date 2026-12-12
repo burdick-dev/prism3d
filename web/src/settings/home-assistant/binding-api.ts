@@ -1,7 +1,7 @@
 import type { Places } from "../../filament/data/places";
 import type { Printer } from "../../workshop/data/printers";
 import { type Result, requestEmpty, requestJson } from "./api";
-import type { Role, SensorType } from "./sensors";
+import type { DiscoverySource, Role, SensorType } from "./sensors";
 
 const paths = {
   power: "/api/settings/home-assistant/power",
@@ -20,9 +20,9 @@ export type Binding = {
 };
 type CommonBinding = { revision: string; device_id: string; device_name: string; entities: LinkedEntities };
 type PowerBinding = CommonBinding & { printer_id: string };
-type ClimateBinding = CommonBinding & { place_id: string; source: string };
+type ClimateBinding = CommonBinding & DiscoverySource & { place_id: string };
 
-export type Link = { target: string; deviceId: string; deviceName: string; source: string; entities: EntityChoices };
+export type Link = DiscoverySource & { target: string; deviceId: string; deviceName: string; entities: EntityChoices };
 
 function toBinding(dto: PowerBinding | ClimateBinding): Binding {
   return {
@@ -68,7 +68,8 @@ function bindingPath(type: SensorType, id: string) {
 
 export async function addBinding(type: SensorType, link: Link) {
   const assignment = { device_id: link.deviceId, source: link.source, entities: link.entities };
-  const body = type === "power" ? assignment : { ...assignment, device_name: link.deviceName };
+  const body =
+    type === "power" ? assignment : { ...assignment, device_name: link.deviceName, source_id: link.source_id };
   const result = await requestJson<PowerBinding | ClimateBinding>(
     bindingPath(type, link.target),
     "Could not add the sensor.",

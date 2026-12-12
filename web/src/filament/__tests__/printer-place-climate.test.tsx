@@ -6,6 +6,7 @@ import { AMS, DETACHED, LEFT, places } from "./place-fixtures";
 
 test("attached and detached AMS units and external holders show their own climate readings", async () => {
   const source = "http://home-assistant.example";
+  const source_id = "e5c948c1-a1c7-4c2c-8211-c045e61af28e";
   const targets = [
     { id: AMS, name: "H2D Workshop A", value: "21" },
     { id: DETACHED, name: "H2D Workshop B", value: "22" },
@@ -20,6 +21,7 @@ test("attached and detached AMS units and external holders show their own climat
         bindings: targets.map(({ id, value }) => ({
           place_id: id,
           source,
+          source_id,
           entities: { temperature: sensor(value) },
         })),
       },
@@ -27,6 +29,7 @@ test("attached and detached AMS units and external holders show their own climat
     "POST /api/home-assistant/climate/readings": {
       body: {
         source,
+        source_id,
         readings: Object.fromEntries(
           targets.map(({ value }) => [sensor(value), { kind: "temperature", state: value, unit: "°C" }]),
         ),

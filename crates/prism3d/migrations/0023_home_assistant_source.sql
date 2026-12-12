@@ -1,3 +1,3 @@
--- Publish the canonical address, not the credential, for place climate binding saves.
+-- Publish the saved address and its source identity, not the credential or settings revision.
 create view home_assistant_source as
-select url from home_assistant_connection;
+select url, source_id from home_assistant_connection;

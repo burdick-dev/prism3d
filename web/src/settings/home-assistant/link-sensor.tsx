@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Banner, Button, Select } from "../../ui";
 import type { EntityChoices as Choices } from "./binding-api";
 import { EntityChoices } from "./entity-choices";
-import type { Device, SensorType } from "./sensors";
+import type { Device, DiscoverySource, SensorType } from "./sensors";
 import type { BindingStore } from "./use-bindings";
 
 export function LinkSensor({
@@ -17,7 +17,7 @@ export function LinkSensor({
 }: {
   device: Device;
   type: SensorType;
-  source: string;
+  source: DiscoverySource;
   store: BindingStore;
   busy: boolean;
   onBack: () => void;
@@ -30,14 +30,15 @@ export function LinkSensor({
   const options = targetOptions(store);
   const allowed = options.some((option) => option.id === target && !option.linked);
   const entries = Object.entries(choices).filter(([, id]) => id);
-  const ready = allowed && entries.length > 0 && (type !== "climate" || Boolean(source));
+  const missingSource = type === "climate" && !(source.source && source.source_id);
+  const ready = allowed && entries.length > 0 && !missingSource;
 
   async function save() {
     if (busy || !ready) return;
     setError(null);
     const result = await onSave({
       target,
-      source,
+      ...source,
       deviceId: device.id,
       deviceName: device.name,
       entities: Object.fromEntries(entries),
@@ -75,7 +76,7 @@ export function LinkSensor({
           setError(null);
         }}
       />
-      {type === "climate" && !source ? (
+      {missingSource ? (
         <Banner>Could not identify the Home Assistant connection. Reopen Add sensor to try again.</Banner>
       ) : null}
       <p className="hint">Choose at least one entity and a destination.</p>

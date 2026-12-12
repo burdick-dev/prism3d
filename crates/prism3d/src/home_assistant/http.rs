@@ -39,9 +39,24 @@ struct Draft {
     token: Option<String>,
 }
 
-const CONNECTION_CHANGED: ApiError = ApiError::Conflict(
-    "The saved Home Assistant connection changed. Reload settings and try again.",
-);
+const CONNECTION_CHANGED: ApiError = ApiError::CodedConflict {
+    code: "home_assistant_connection_changed",
+    reason: "The saved Home Assistant connection changed. Reload settings and try again.",
+};
+
+enum PreparedConnection {
+    Draft(store::Connection),
+    Saved(store::SavedConnection),
+}
+
+impl PreparedConnection {
+    fn credentials(&self) -> &store::Connection {
+        match self {
+            Self::Draft(credentials) => credentials,
+            Self::Saved(saved) => &saved.credentials,
+        }
+    }
+}
 
 async fn show(State(app): State<AppState>) -> ApiResult<Json<Settings>> {
     let url = store::url(&app.pool)
@@ -51,42 +66,56 @@ async fn show(State(app): State<AppState>) -> ApiResult<Json<Settings>> {
 }
 
 async fn test(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResult<StatusCode> {
-    authenticate(&app, &draft).await?;
+    let prepared = prepare(&app, &draft).await?;
+    authenticate(&app, &prepared).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn save(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResult<Json<Settings>> {
-    let connection = authenticate(&app, &draft).await?;
-    if draft.token.is_some() {
-        store::save(&app.pool, &connection)
+    let prepared = prepare(&app, &draft).await?;
+    // Capture the revision before contacting Home Assistant, without holding a lock.
+    let revision = if matches!(&prepared, PreparedConnection::Draft(_)) {
+        store::revision(&app.pool)
+            .await
+            .map_err(internal("read Home Assistant settings revision"))?
+    } else {
+        None
+    };
+    authenticate(&app, &prepared).await?;
+    if let PreparedConnection::Draft(connection) = &prepared {
+        store::save(&app.pool, connection, revision)
             .await
             .map_err(|error| match error {
+                store::SaveError::ConnectionChanged => CONNECTION_CHANGED,
                 store::SaveError::PowerBound => ApiError::Conflict(
                     "Remove printer power bindings before changing the Home Assistant address.",
                 ),
                 store::SaveError::Database(error) => {
-                    ApiError::internal("save Home Assistant settings", error)
+                    credential_database_error("save Home Assistant settings", error)
                 }
             })?;
     }
-    Ok(Json(Settings::from_url(Some(connection.url))))
+    Ok(Json(Settings::from_url(Some(
+        prepared.credentials().url.clone(),
+    ))))
 }
 
-async fn authenticate(app: &AppState, draft: &Draft) -> ApiResult<store::Connection> {
-    let connection = prepare(app, draft).await?;
-    client::check(&connection).await.map_err(connection_error)?;
-    if draft.token.is_none() {
-        let current = store::is_current(&app.pool, &connection)
-            .await
-            .map_err(internal("verify Home Assistant connection"))?;
+async fn authenticate(app: &AppState, prepared: &PreparedConnection) -> ApiResult<()> {
+    let result = client::check(prepared.credentials()).await;
+    // A rejected saved token may already have been replaced. Check the saved pair
+    // before answering with the result of authenticating those credentials.
+    if let PreparedConnection::Saved(saved) = prepared {
+        let current = store::is_current(&app.pool, saved).await.map_err(|error| {
+            credential_database_error("verify Home Assistant connection", error)
+        })?;
         if !current {
             return Err(CONNECTION_CHANGED);
         }
     }
-    Ok(connection)
+    result.map_err(connection_error)
 }
 
-async fn prepare(app: &AppState, draft: &Draft) -> ApiResult<store::Connection> {
+async fn prepare(app: &AppState, draft: &Draft) -> ApiResult<PreparedConnection> {
     let url = client::workshop_url(&draft.url).ok_or(ApiError::Refused(
         "Enter a Home Assistant HTTP or HTTPS address without credentials, a query, or a fragment.",
     ))?;
@@ -95,10 +124,10 @@ async fn prepare(app: &AppState, draft: &Draft) -> ApiResult<store::Connection> 
         if token.is_empty() {
             return Err(ApiError::Refused("Enter a Home Assistant access token."));
         }
-        return Ok(store::Connection {
+        return Ok(PreparedConnection::Draft(store::Connection {
             url,
             access_token: token.to_owned(),
-        });
+        }));
     }
     let saved = store::load(&app.pool)
         .await
@@ -106,30 +135,40 @@ async fn prepare(app: &AppState, draft: &Draft) -> ApiResult<store::Connection> 
         .ok_or(ApiError::Refused(
             "Enter an access token for this Home Assistant address.",
         ))?;
-    if saved.url != url {
+    if saved.credentials.url != url {
         return Err(CONNECTION_CHANGED);
     }
-    Ok(saved)
+    Ok(PreparedConnection::Saved(saved))
+}
+
+fn credential_database_error(what: &'static str, error: sqlx::Error) -> ApiError {
+    // Server error text for statements with bound credentials may include row data.
+    match error.as_database_error() {
+        Some(db) => ApiError::internal(what, db.code().as_deref().unwrap_or("database error")),
+        None => ApiError::internal(what, error),
+    }
 }
 
 #[derive(Serialize)]
 struct Devices {
     source: String,
+    source_id: uuid::Uuid,
     devices: Vec<devices::Device>,
 }
 
 async fn discover(State(app): State<AppState>) -> ApiResult<Json<Devices>> {
-    let connection = store::load(&app.pool)
+    let saved = store::load(&app.pool)
         .await
         .map_err(internal("read Home Assistant connection"))?
         .ok_or(ApiError::Conflict(
             "Connect Home Assistant before choosing a device.",
         ))?;
-    let devices = client::discover(&connection)
+    let devices = client::discover(&saved.credentials)
         .await
         .map_err(connection_error)?;
     Ok(Json(Devices {
-        source: connection.url,
+        source: saved.credentials.url,
+        source_id: saved.source_id,
         devices,
     }))
 }

@@ -3,7 +3,7 @@ import { Banner, Button } from "../../ui";
 import { readDevices } from "./api";
 import { DeviceSearch } from "./device-search";
 import { LinkSensor } from "./link-sensor";
-import { type Device, type SensorType, sensorTypes } from "./sensors";
+import { type Device, type DiscoverySource, type SensorType, sensorTypes } from "./sensors";
 import type { BindingStore } from "./use-bindings";
 import { useResource } from "./use-resource";
 import "../../confirm-dialog.css";
@@ -23,11 +23,11 @@ export function AddSensor({
   const title = useId();
   const [type, setType] = useState<SensorType>("power");
   const [query, setQuery] = useState("");
-  const [device, setDevice] = useState<Device | null>(null);
+  const [picked, setPicked] = useState<{ device: Device; source: DiscoverySource } | null>(null);
   const [saving, setSaving] = useState(false);
   const [sourceNotice, setSourceNotice] = useState<string | null>(null);
   const resource = useResource(readDevices);
-  const source = resource.result?.ok ? resource.result.data.source : "";
+  const discovery = resource.result?.ok ? resource.result.data : null;
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -41,7 +41,7 @@ export function AddSensor({
 
   useEffect(() => {
     step.current?.focus();
-  }, [device]);
+  }, [picked]);
 
   const save: BindingStore["add"] = async (link) => {
     setSaving(true);
@@ -51,7 +51,7 @@ export function AddSensor({
       onSaved();
     } else if (result.status === 409 && result.code === "home_assistant_source_changed") {
       setSourceNotice(result.error);
-      setDevice(null);
+      setPicked(null);
       setQuery("");
       resource.retry();
     }
@@ -70,19 +70,19 @@ export function AddSensor({
     >
       <div className="dialog-body">
         <h2 id={title} ref={step} tabIndex={-1}>
-          {device ? "Choose compatible entities" : "Find a Home Assistant device"}
+          {picked ? "Choose compatible entities" : "Find a Home Assistant device"}
         </h2>
         <p>
-          {device
+          {picked
             ? "Choose the readings to use and where they belong."
             : "Choose a sensor type, then search compatible devices by name or area."}
         </p>
         <div className="ha-panel">
           <h3>Add sensor</h3>
           {sourceNotice ? <Banner>{sourceNotice}</Banner> : null}
-          {source ? (
+          {discovery?.source ? (
             <p className="hint">
-              Home Assistant: <span>{source}</span>
+              Home Assistant: <span>{discovery.source}</span>
             </p>
           ) : null}
           <fieldset className="chips" aria-label="Sensor type" disabled={saving}>
@@ -95,7 +95,7 @@ export function AddSensor({
                 onClick={() => {
                   if (type !== id) {
                     setType(id);
-                    setDevice(null);
+                    setPicked(null);
                   }
                 }}
               >
@@ -103,14 +103,14 @@ export function AddSensor({
               </Button>
             ))}
           </fieldset>
-          {device ? (
+          {picked ? (
             <LinkSensor
-              device={device}
+              device={picked.device}
               type={type}
-              source={source}
+              source={picked.source}
               store={stores[type]}
               busy={saving}
-              onBack={() => setDevice(null)}
+              onBack={() => setPicked(null)}
               onCancel={onCancel}
               onSave={save}
             />
@@ -121,9 +121,10 @@ export function AddSensor({
                 query={query}
                 type={type}
                 onQuery={setQuery}
-                onPick={(picked) => {
+                onPick={(device) => {
+                  if (!discovery) return;
                   setSourceNotice(null);
-                  setDevice(picked);
+                  setPicked({ device, source: { source: discovery.source, source_id: discovery.source_id } });
                 }}
               />
               <div className="actions">
@@ -134,7 +135,7 @@ export function AddSensor({
             </>
           )}
         </div>
-        {!device ? (
+        {!picked ? (
           <p className="hint">
             Each result groups readings from one device. Only compatible entities appear in the next step.
           </p>

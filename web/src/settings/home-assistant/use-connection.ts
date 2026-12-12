@@ -45,10 +45,9 @@ export function useConnection(initial: Connection) {
     setDraft(null);
   }
 
-  async function refuse(body: ConnectionInput, failure: Extract<Result<never>, { ok: false }>) {
+  async function refuse(failure: Extract<Result<never>, { ok: false }>) {
     let { error } = failure;
-    // Only reuse can conflict with the saved pair; an explicit save can also conflict with power bindings.
-    if (body.token === undefined && failure.status === 409) {
+    if (failure.status === 409 && failure.code === "home_assistant_connection_changed") {
       setCheck("failed");
       const current = await readConnection();
       if (current.ok) setSaved(current.data);
@@ -59,7 +58,7 @@ export function useConnection(initial: Connection) {
 
   async function save(body: ConnectionInput) {
     const result = await saveConnection(body);
-    if (!result.ok) return refuse(body, result);
+    if (!result.ok) return refuse(result);
     setSaved(result.data);
     setDraft(null);
     setCheck("connected");
@@ -69,7 +68,7 @@ export function useConnection(initial: Connection) {
   async function test(body: ConnectionInput) {
     const result = await testConnection(body);
     if (!draft) setCheck(result.ok ? "connected" : "failed");
-    if (!result.ok) return refuse(body, result);
+    if (!result.ok) return refuse(result);
     const success = draft ? "Connection test passed. Changes are not saved yet." : "Connection test passed.";
     setFeedback({ success });
   }

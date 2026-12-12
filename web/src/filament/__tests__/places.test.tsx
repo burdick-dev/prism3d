@@ -181,6 +181,35 @@ describe("Adding and editing places", () => {
     expect(api.sent("POST", PLACES)[0]?.body).toEqual({ name: "Oven", kind: "dryer" });
   });
 
+  test("editing a cabinet keeps its dehumidifier", async () => {
+    const { api, user } = await open(places, { [`PATCH ${PLACES}/${CABINET}`]: { body: { id: CABINET } } });
+
+    await user.click(within(card("Dry cabinet")).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Dry cabinet" });
+    expect(within(dialog).queryByRole("group", { name: "Kind" })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(api.sent("PATCH", `${PLACES}/${CABINET}`)[0]?.body).toEqual({
+      name: "Dry cabinet",
+      columns: 1,
+      rows: 2,
+      dehumidifier: true,
+    });
+  });
+
+  test("Edit order moves a place up and saves the new order", async () => {
+    const { api, user } = await open(places, { [`PUT ${PLACES}/order`]: { status: 204 } });
+
+    await user.click(screen.getByRole("button", { name: "Edit order" }));
+    await user.click(screen.getByRole("button", { name: "Move Sunlu dryer up" }));
+    await user.click(screen.getByRole("button", { name: "Save order" }));
+
+    const ids = places.places.map((entry) => entry.id);
+    expect(api.sent("PUT", `${PLACES}/order`)[0]?.body).toEqual({ ids: [ids[0], ids[1], ids[3], ids[2]] });
+  });
+});
+
+describe("What adding or editing a place refuses", () => {
   test("a column count too long to be a whole number is refused before anything is sent", async () => {
     const { api, user } = await open(places);
 
@@ -212,22 +241,6 @@ describe("Adding and editing places", () => {
     expect(api.sent("PATCH", `${PLACES}/${SHELF_A}`)[0]?.body).toEqual({ name: "Shelf A", columns: 3, rows: 1 });
   });
 
-  test("editing a cabinet keeps its dehumidifier", async () => {
-    const { api, user } = await open(places, { [`PATCH ${PLACES}/${CABINET}`]: { body: { id: CABINET } } });
-
-    await user.click(within(card("Dry cabinet")).getByRole("button", { name: "Edit" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit Dry cabinet" });
-    expect(within(dialog).queryByRole("group", { name: "Kind" })).toBeNull();
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-
-    expect(api.sent("PATCH", `${PLACES}/${CABINET}`)[0]?.body).toEqual({
-      name: "Dry cabinet",
-      columns: 1,
-      rows: 2,
-      dehumidifier: true,
-    });
-  });
-
   test("a place with spools in it is not deleted, and says why", async () => {
     const refusal = "Move its spools first. A place with spools in it is not deleted.";
     const { user } = await open(places, { [`DELETE ${PLACES}/${DRYER}`]: { status: 409, body: { error: refusal } } });
@@ -237,17 +250,6 @@ describe("Adding and editing places", () => {
     await user.click(within(dialog).getByRole("button", { name: "Delete place" }));
 
     expect((await within(dialog).findByRole("alert")).textContent).toBe(refusal);
-  });
-
-  test("Edit order moves a place up and saves the new order", async () => {
-    const { api, user } = await open(places, { [`PUT ${PLACES}/order`]: { status: 204 } });
-
-    await user.click(screen.getByRole("button", { name: "Edit order" }));
-    await user.click(screen.getByRole("button", { name: "Move Sunlu dryer up" }));
-    await user.click(screen.getByRole("button", { name: "Save order" }));
-
-    const ids = places.places.map((entry) => entry.id);
-    expect(api.sent("PUT", `${PLACES}/order`)[0]?.body).toEqual({ ids: [ids[0], ids[1], ids[3], ids[2]] });
   });
 });
 

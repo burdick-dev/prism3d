@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Banner, Button } from "../../ui";
 import type { Color, Filament } from "../data/catalog";
-import { navigate, useArrivalFocus } from "../data/location";
+import { FROM_PRINTERS, navigate, useArrivalFocus } from "../data/location";
 import { withFrom } from "../data/printer-slot";
 import { addSpools } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
@@ -40,7 +40,11 @@ export function Adding({ filament, color, back, from }: AddingProps) {
       const added = await addSpools(checked.body);
       if (!added.ok) return setFailure(added.error);
       const [first] = added.numbers;
-      navigate(added.numbers.length === 1 && first !== undefined ? `/filament/spools/${first}` : "/filament/spools");
+      // A spool added from a printer's slot keeps the way back to Printers.
+      const back = from ? `?${FROM_PRINTERS}` : "";
+      navigate(
+        added.numbers.length === 1 && first !== undefined ? `/filament/spools/${first}${back}` : "/filament/spools",
+      );
     } finally {
       setSaving(false);
     }

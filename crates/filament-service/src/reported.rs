@@ -93,10 +93,11 @@ fn matches_one(catalog: &Catalog, row: &Row) -> Result<bool, filament::catalog::
             .material
             .as_deref()
             .is_none_or(|reported| same_material(reported, &entry.filament.material));
-        let color = match (row.color.as_deref(), entry.color.hex.as_deref()) {
-            (Some(reported), Some(hex)) => distance(reported, hex).is_none_or(|far| far < CLOSE),
-            _ => true,
-        };
+        let color = row.color.as_deref().is_none_or(|reported| {
+            let mut hexes = entry.color.hex.iter().chain(&entry.color.hexes).peekable();
+            hexes.peek().is_none()
+                || hexes.any(|hex| distance(reported, hex).is_none_or(|far| far < CLOSE))
+        });
         if material && color {
             return Ok(true);
         }

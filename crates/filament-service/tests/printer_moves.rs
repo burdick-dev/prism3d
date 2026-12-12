@@ -21,6 +21,8 @@ const X1C: Uuid = Uuid::from_u128(2);
 const SERIAL: &str = "19C06A510600123";
 const TAG_A: &str = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 const TAG_B: &str = "0718293A4B5C6D7E8F90A1B2C3D4E5F6";
+/// Blue Purple, whose colors are #2850E0 and #8E3FC8.
+const BLUE_PURPLE: &str = "0f6c2f6e-0001-4000-8000-000000000004";
 
 async fn printer(service: &Service, id: Uuid, name: &str) {
     sqlx::query("insert into printers (id, name, model) values ($1, $2, $2)")
@@ -235,7 +237,14 @@ async fn a_spot_reported_empty_leaves_its_spool_not_placed_with_its_return() {
     let holder = place(&places(&service).await, "H2D External right")["id"].clone();
     let on_holder = spool(&service, &holder, None, Some(TAG_B)).await;
 
-    report(&service, H2D, (None, 2), Content::default(), None).await;
+    // The printer saw position 2 empty half an hour ago; the service applies that only now.
+    sqlx::query("update spools set placed_at = now() - interval '40 minutes' where number = $1")
+        .bind(in_ams)
+        .execute(&service.pool)
+        .await
+        .expect("placed earlier");
+    let seen = Utc::now() - chrono::Duration::minutes(30);
+    report(&service, H2D, (None, 2), Content::default(), Some(seen)).await;
     report(
         &service,
         H2D,
@@ -252,6 +261,14 @@ async fn a_spot_reported_empty_leaves_its_spool_not_placed_with_its_return() {
         .map(|chip| chip["number"].as_i64().unwrap())
         .collect();
     assert_eq!(out, [in_ams, on_holder], "tagged or not");
+    let taken_out: DateTime<Utc> =
+        serde_json::from_value(places["not_placed"][0]["taken_out"]["at"].clone())
+            .expect("taken out at");
+    assert_eq!(
+        taken_out.timestamp_micros(),
+        seen.timestamp_micros(),
+        "taken out when the printer saw it, not when the service applied it"
+    );
     assert_eq!(
         last_move(&one(&service, in_ams).await),
         json!({ "from": "H2D A, position 2", "to": null, "printer": "H2D" }),
@@ -325,6 +342,34 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
     let spool = one(&service, number).await;
     assert_eq!(spool["place"]["path"], "H2D A, position 1", "nothing moved");
     assert_eq!(moves(&spool), 0);
+
+    // A multicolor spool is no mismatch when the printer reports any one of its colors.
+    service
+        .add(json!({
+            "color_id": BLUE_PURPLE,
+            "starting_weight_grams": 1000,
+            "bought_as": "refill",
+            "place_id": ams,
+            "position": 2,
+        }))
+        .await;
+    let purple = Content {
+        material: Some("PLA"),
+        color: Some("#8E3FC8"),
+        ..Content::default()
+    };
+    report(&service, H2D, (None, 2), purple, None).await;
+    let positions: Vec<Value> = place(&places(&service).await, "H2D A")["reported"]
+        .as_array()
+        .expect("reported")
+        .iter()
+        .map(|spot| spot["position"].clone())
+        .collect();
+    assert_eq!(
+        positions,
+        [json!(1)],
+        "the purple in Blue Purple is its own"
+    );
 }
 
 #[tokio::test]
@@ -344,10 +389,17 @@ async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
         "an offline printer's AMS stays attached, and its printer says it is offline"
     );
 
-    sqlx::query("update printer_positions set attached = false where unit_id = 0")
-        .execute(&service.pool)
-        .await
-        .expect("unplug");
+    // Unplugged, with a report newer than the spool's placement that says position 4 is empty:
+    // only a report from an AMS attached now is applied, so the spool stays.
+    sqlx::query(
+        "update printer_positions set attached = false, \
+         loaded = case when position = 4 then false else loaded end, \
+         seen_at = case when position = 4 then now() + interval '1 second' else seen_at end \
+         where unit_id = 0",
+    )
+    .execute(&service.pool)
+    .await
+    .expect("unplug");
     let places_now = places(&service).await;
     let unplugged = place(&places_now, "H2D A");
     assert_eq!(unplugged["attached"], false);
@@ -484,13 +536,35 @@ async fn an_ams_moved_to_another_printer_by_its_serial_keeps_recording_moves() {
 #[tokio::test]
 async fn reports_are_applied_when_the_printer_service_writes_them_with_no_one_reading() {
     let (service, ams) = h2d().await;
-    let number = spool(&service, &ams, Some(3), None).await;
+    let first = spool(&service, &ams, Some(3), None).await;
+    let second = spool(&service, &ams, Some(2), None).await;
     let mut moved = sqlx::postgres::PgListener::connect_with(&service.pool)
         .await
         .expect("listener");
     moved.listen("printer_moves").await.expect("listen");
+    let not_placed = |number: i64| {
+        let pool = service.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<Uuid>>("select place_id from spools where number = $1")
+                .bind(number)
+                .fetch_one(&pool)
+                .await
+                .expect("place")
+                .is_none()
+        }
+    };
 
+    // With no notice and no one reading, only the service's own scan every 30 seconds applies
+    // this. Once it has, the service is listening, and its next scan is 30 seconds away.
     report(&service, H2D, (None, 3), Content::default(), None).await;
+    tokio::time::timeout(std::time::Duration::from_secs(40), moved.recv())
+        .await
+        .expect("the scan never applied the report")
+        .expect("notice");
+    assert!(not_placed(first).await);
+
+    // So a report applied well before then was applied because the printer service said so.
+    report(&service, H2D, (None, 2), Content::default(), None).await;
     sqlx::query("select pg_notify('printer_positions', $1)")
         .bind(H2D.to_string())
         .execute(&service.pool)
@@ -498,12 +572,7 @@ async fn reports_are_applied_when_the_printer_service_writes_them_with_no_one_re
         .expect("notify");
     tokio::time::timeout(std::time::Duration::from_secs(10), moved.recv())
         .await
-        .expect("the report was never applied")
+        .expect("the notice did not apply the report")
         .expect("notice");
-    let place: Option<Uuid> = sqlx::query_scalar("select place_id from spools where number = $1")
-        .bind(number)
-        .fetch_one(&service.pool)
-        .await
-        .expect("place");
-    assert_eq!(place, None);
+    assert!(not_placed(second).await);
 }

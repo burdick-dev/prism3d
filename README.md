@@ -2,6 +2,7 @@
 
 Filament 3D printing. Print, slice, model, and manage.
 
+[![Codecov](https://codecov.io/gh/burdick-dev/prism3d/graph/badge.svg?branch=main)](https://codecov.io/gh/burdick-dev/prism3d)
 [![Semgrep](https://github.com/burdick-dev/prism3d/actions/workflows/semgrep.yml/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/semgrep.yml)
 [![CodeQL - Code Quality](https://github.com/burdick-dev/prism3d/actions/workflows/github-code-quality/codeql/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/github-code-quality/codeql)
 [![Dependabot Updates](https://github.com/burdick-dev/prism3d/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/dependabot/dependabot-updates)

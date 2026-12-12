@@ -62,7 +62,7 @@ Tagging is a person's step for now; it can be automated after a merge later.
 Each JSONL line is a JSON-LD record. The files share one `@context`, which uses schema.org for products and `Discontinued`, QUDT for units, and the catalog's own published vocabulary for the rest. A reader that ignores `@context` reads plain JSON.
 
 **Bundled into Prism3D's image.**
-- The image build pulls `catalog.sqlite` from `ghcr.io/burdick-dev/filament-catalog`, at `:latest` unless the build names a version, checks it against its digest, and puts it in the image. The image's labels record the catalog version.
+- The image build pulls `catalog.sqlite` from `ghcr.io/burdick-dev/filament-catalog`, at the tag and digest pinned in the repository, never `:latest`, checks it against its digest, and puts it in the image. Dependabot proposes each new catalog as a pull request that moves the pin, so a catalog whose schema Prism3D does not read fails that pull request's checks instead of every build.
 - At startup the filament service loads `catalog.sqlite` into an in-memory SQLite database and answers every catalog question from it with SQL. It fetches no catalog while it runs.
 - Prism3D does not show stock or price yet. Showing them, from the stores a workshop chooses and for its region, is a later decision (#158); it will look them up live through the catalog's store links and store nothing about them.
 - A newer catalog reaches a workshop with a newer image. Once images are published on merge, a catalog tag starts a Prism3D image build.

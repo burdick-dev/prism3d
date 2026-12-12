@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
-import { useArrivalFocus } from "../data/location";
+import { colorHref } from "../data/catalog";
+import { FROM_PRINTERS, useArrivalFocus } from "../data/location";
 import type { Spool } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
@@ -12,6 +13,7 @@ import { Details, WhereItIs } from "./details";
 import { DryingCard, useDryingReread } from "./drying-card";
 import { useMoves } from "./move";
 import { type Open, OpenDialog } from "./open-dialog";
+import { SpoolDatasheet } from "./spool-datasheet";
 import { Tags } from "./tags";
 import { UsedUpBanner } from "./used-up-banner";
 import { SCALE_FIELD } from "./weigh";
@@ -23,16 +25,17 @@ import "../places/one-place.css";
 import "../places/places.css";
 
 /** One spool, opened by the number on its label (#123 steps 5.2 and 5.3). */
-export function SpoolPage({ number }: { number: number }) {
+export function SpoolPage({ number, search = "" }: { number: number; search?: string }) {
   const { spool, missing, error, replace } = useSpool(number);
   const [open, setOpen] = useState<Open>(null);
   const moves = useMoves(number, replace);
   const drying = useDryingReread(number, replace);
   const heading = useArrivalFocus<HTMLHeadingElement>(spool !== null || missing);
   const narrow = useNarrow();
+  const printers = search.replace(/^\?/, "").split("&").includes(FROM_PRINTERS);
   const back = (
-    <Link className="back" href={MY_SPOOLS}>
-      ← My spools
+    <Link className="back" href={printers ? "/" : MY_SPOOLS}>
+      {printers ? "← Printers" : "← My spools"}
     </Link>
   );
   if (!spool) {
@@ -69,7 +72,9 @@ export function SpoolPage({ number }: { number: number }) {
           <h1 ref={heading} tabIndex={-1}>
             {spool.color?.name ?? "Unknown color"}
           </h1>
-          <p className="spool-meta">{meta(spool, narrow)}</p>
+          <p className="spool-meta">
+            <Meta spool={spool} narrow={narrow} />
+          </p>
         </div>
         <HeaderAction
           spool={spool}
@@ -82,6 +87,7 @@ export function SpoolPage({ number }: { number: number }) {
       <div className="spool-columns">
         <div className="spool-main">
           <Weight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
+          {spool.filament ? <SpoolDatasheet filamentId={spool.filament.id} /> : null}
         </div>
         <div className="spool-side">
           <WhereItIs
@@ -180,9 +186,25 @@ function Status({ spool }: { spool: Spool }) {
 }
 
 /** "Panchroma Basic PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5"; shorter on a phone. */
+/** The header's filament and color line, whose filament opens its color in the catalog. */
+function Meta({ spool, narrow }: { spool: Spool; narrow: boolean }) {
+  const [name, ...rest] = metaParts(spool, narrow);
+  if (!spool.filament || !spool.color || name === undefined) return <>{meta(spool, narrow)}</>;
+  return (
+    <>
+      <Link href={colorHref(spool.color.id)}>{name}</Link>
+      {rest.map((part) => ` · ${part}`).join("")}
+    </>
+  );
+}
+
 function meta(spool: Spool, narrow: boolean): string {
+  return metaParts(spool, narrow).join(" · ");
+}
+
+function metaParts(spool: Spool, narrow: boolean): string[] {
   const filament = spool.filament;
-  if (!filament) return "Its color has left the Open Filament Database.";
+  if (!filament) return ["Its color has left the Open Filament Database."];
   const parts = [`${filament.brand} ${filament.name}`];
   if (!narrow) {
     parts.push(filament.material);
@@ -192,5 +214,5 @@ function meta(spool: Spool, narrow: boolean): string {
   if (hex) parts.push(`#${hex.replace(/^#/, "").toUpperCase()}`);
   const td = spool.color?.transmission_distance;
   if (td != null) parts.push(`TD ${td}`);
-  return parts.join(" · ");
+  return parts;
 }

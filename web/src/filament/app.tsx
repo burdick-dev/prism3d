@@ -45,7 +45,7 @@ function pageAt(path: string, search: string): { key: string; view: ReactNode } 
   const place = placeId(path);
   if (place) return { key: path, view: <OnePlace key={place} id={place} search={search} /> };
   const number = spoolNumber(path);
-  if (number !== null) return { key: path, view: <SpoolPage key={number} number={number} /> };
+  if (number !== null) return { key: path, view: <SpoolPage key={number} number={number} search={search} /> };
   const color = idAfter(path, COLORS);
   if (color) return { key: path, view: <ColorPage key={color} id={color} search={search} /> };
   const id = idAfter(path, CATALOG);

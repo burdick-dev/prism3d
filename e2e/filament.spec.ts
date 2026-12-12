@@ -382,8 +382,9 @@ test("a person adds the spool in a printer's slot from its RFID tag", async ({ p
   await expect(page.getByRole("textbox", { name: "Remaining now" })).toHaveValue("800 g");
   await page.getByRole("textbox", { name: "Seller" }).fill("Bambu Lab");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
-  const number = Number(page.url().split("/").at(-1));
+  await expect(page).toHaveURL(/\/filament\/spools\/\d+\?from=printers$/);
+  await expect(page.getByRole("link", { name: "← Printers" })).toHaveAttribute("href", "/");
+  const number = Number(new URL(page.url()).pathname.split("/").at(-1));
 
   const found = await page.request.get("/api/filament/printer-slot", { params: { tag_kind: "bambu_rfid", tag } });
   expect((await found.json()).spool).toMatchObject({ number, remaining_weight_grams: 800 });

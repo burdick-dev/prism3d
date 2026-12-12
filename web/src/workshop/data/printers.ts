@@ -33,6 +33,8 @@ export type Slot = {
   /** How much filament is left, in percent, when the printer knows. */
   remaining?: number;
   filament?: Filament;
+  /** The spool's RFID tag, when the printer read one, as the filament service stores it. */
+  tag?: { kind: string; value: string };
 };
 
 /** What the printer says about the filament in a slot. */

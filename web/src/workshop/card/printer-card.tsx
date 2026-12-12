@@ -112,6 +112,7 @@ function CardBody({ printer, state, actions }: Part) {
       ) : null}
       {online && printer.slots ? (
         <CardFilament
+          printerId={printer.id}
           slots={printer.slots}
           units={details.units}
           ranOut={ranOutSlot(printer)}

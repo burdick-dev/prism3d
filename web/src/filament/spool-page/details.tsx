@@ -35,7 +35,7 @@ export function WhereItIs({
           </button>
           {where.home ? (
             <button type="button" className="pill secondary" disabled={returning} onClick={onReturn}>
-              Return to {where.home}
+              Return to its home
             </button>
           ) : null}
         </div>

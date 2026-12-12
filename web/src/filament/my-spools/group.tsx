@@ -32,7 +32,7 @@ export function SpoolGroup({ group }: { group: Group }) {
 /** A spool on a list: its color, number and place, and how much is left. */
 export function SpoolRow({ spool }: { spool: ListedSpool }) {
   const color = spool.color?.name ?? "Unknown color";
-  const detail = [`#${spool.number}`, spool.place?.name].filter(Boolean).join(" · ");
+  const detail = [`#${spool.number}`, spool.place?.path].filter(Boolean).join(" · ");
   return (
     <li>
       <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />

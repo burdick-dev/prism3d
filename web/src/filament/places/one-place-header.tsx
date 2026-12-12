@@ -2,28 +2,30 @@ import type { Ref } from "react";
 import { shortDay } from "../data/drying";
 import { counted } from "../data/format";
 import type { OnePlace } from "../data/places";
+import { kindParts } from "../data/spots";
 import { toPlaceCode } from "./place-code";
 
 /**
- * One place's name, what it holds, and its buttons. A dryer also says when it last dried a spool
- * and can record drying (Figma 213:3590).
+ * One place's name, what kind it is and how big, what it holds, and its buttons. A dryer also says when it last dried a spool
+ * and can record drying (Figma 213:3590). A printer's place is edited on the Printers page.
  */
 export function OnePlaceHeader({
   place,
   spools,
   heading,
+  onEdit,
   onDry,
 }: {
   place: OnePlace["place"];
   spools: number;
   heading: Ref<HTMLHeadingElement>;
+  onEdit: () => void;
   onDry: () => void;
 }) {
   const dryer = place.kind === "dryer";
   const summary = [
-    ...(dryer ? ["Dryer"] : []),
+    ...kindParts(place),
     counted(spools, "spool", "spools"),
-    ...(place.capacity ? [`holds ${place.capacity}`] : []),
     ...(place.last_dried ? [`last dried ${shortDay(place.last_dried)}`] : []),
   ];
   return (
@@ -38,6 +40,11 @@ export function OnePlaceHeader({
         <button type="button" className="pill secondary" onClick={toPlaceCode}>
           Place code
         </button>
+        {place.kind === "printer" ? null : (
+          <button type="button" className="pill secondary" onClick={onEdit}>
+            Edit
+          </button>
+        )}
         {dryer ? (
           <button type="button" className="pill secondary" onClick={onDry}>
             Record drying

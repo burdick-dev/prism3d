@@ -38,7 +38,7 @@ export const groups: Group[] = [
     filament: polyterra,
     spools: [
       listed(12, "Aqua Blue", {
-        place: { id: "h2d", name: "H2D Workshop", kind: "printer", path: "H2D Workshop" },
+        place: { id: "h2d", name: "H2D Workshop", kind: "printer", path: "H2D Workshop", column: null, row: null },
         remaining_grams: 640,
       }),
       listed(13, "Black", { remaining_grams: 210, running_low: true }),
@@ -46,7 +46,11 @@ export const groups: Group[] = [
   },
   {
     filament: petg,
-    spools: [listed(21, "Prusa Orange", { place: { id: "a", name: "Shelf A", kind: "shelf", path: "Shelf A" } })],
+    spools: [
+      listed(21, "Prusa Orange", {
+        place: { id: "a", name: "Shelf A", kind: "shelf", path: "Shelf A", column: null, row: null },
+      }),
+    ],
   },
 ];
 
@@ -58,7 +62,7 @@ export const shelf: Shelf = {
 
 export const spool12: Spool = {
   ...listed(12, "Aqua Blue", {
-    place: { id: "h2d", name: "H2D Workshop", kind: "printer", path: "H2D Workshop" },
+    place: { id: "h2d", name: "H2D Workshop", kind: "printer", path: "H2D Workshop", column: null, row: null },
     remaining_grams: 640,
   }),
   color: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: 1.5 },
@@ -74,7 +78,7 @@ export const spool12: Spool = {
   added_at: "2026-12-01T10:00:00Z",
   archived_at: null,
   archive_reason: null,
-  home: { id: "a", path: "Shelf A" },
+  home: { id: "a", path: "Shelf A", column: null, row: null },
   tags: [
     {
       id: "rfid",

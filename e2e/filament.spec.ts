@@ -204,7 +204,7 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
   const dryer = `E2E dryer ${stamp}`;
   await page.goto("/filament/places");
   for (const [name, kind] of [
-    [shelf, "Storage"],
+    [shelf, "Shelf"],
     [dryer, "Dryer"],
   ]) {
     await page.getByRole("button", { name: "Add a place" }).click();
@@ -246,7 +246,7 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
     await expect(where.getByText(name, { exact: true })).toBeVisible();
   }
   await page.unroute(/\/api\/filament\/spools\/\d+\/place$/);
-  await where.getByRole("button", { name: `Return to ${shelf}` }).click();
+  await where.getByRole("button", { name: "Return to its home" }).click();
   await expect(where.getByText(shelf, { exact: true })).toBeVisible();
 
   await page.goto("/filament/places");
@@ -263,7 +263,7 @@ test("a person opens a shelf's code from Places and prints it", async ({ page })
   await page.getByRole("button", { name: "Add a place" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a place" });
   await dialog.getByLabel("Name").fill(shelf);
-  await dialog.getByRole("button", { name: "Storage", exact: true }).click();
+  await dialog.getByRole("button", { name: "Shelf", exact: true }).click();
   await dialog.getByRole("button", { name: "Add place" }).click();
 
   await page.getByRole("link", { name: `Code for ${shelf}` }).click();

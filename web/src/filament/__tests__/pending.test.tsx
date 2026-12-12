@@ -22,7 +22,7 @@ function held() {
 
 const atHome: Spool = {
   ...spool12,
-  place: { id: "a", name: "Shelf A", kind: "shelf", path: "Shelf A" },
+  place: { id: "a", name: "Shelf A", kind: "shelf", path: "Shelf A", column: null, row: null },
   history: [
     ...spool12.history,
     { kind: "moved", detail: { from: "H2D Workshop", to: "Shelf A" }, at: "2026-12-11T10:00:00Z" },
@@ -45,7 +45,7 @@ describe("a change on its way", () => {
     const back = held();
     const user = await openSpool({ [`POST ${PATH}/return`]: back.route });
 
-    await user.click(within(where()).getByRole("button", { name: "Return to Shelf A" }));
+    await user.click(within(where()).getByRole("button", { name: "Return to its home" }));
     expect(moveButtons().map((button) => (button as HTMLButtonElement).disabled)).toEqual([true, true]);
 
     back.send({ body: atHome });
@@ -60,11 +60,11 @@ describe("a change on its way", () => {
       [`PUT ${PATH}/place`]: { body: atHome },
     });
 
-    await user.click(within(where()).getByRole("button", { name: "Return to Shelf A" }));
+    await user.click(within(where()).getByRole("button", { name: "Return to its home" }));
     expect((await within(where()).findByRole("alert")).textContent).toBe(refusal);
     await user.click(within(where()).getByRole("button", { name: "Move" }));
     const dialog = screen.getByRole("dialog", { name: "Move #12 Aqua Blue" });
-    await user.click(await within(dialog).findByRole("radio", { name: /^Shelf A\s*1 of 12/ }));
+    await user.click(await within(dialog).findByRole("radio", { name: /^Shelf A\s*Shelf · 3 columns × 2 rows/ }));
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
     expect(await within(where()).findByText("Shelf A")).toBeTruthy();
@@ -80,7 +80,7 @@ describe("a change on its way", () => {
     };
     const user = await openSpool({ [`POST ${PATH}/return`]: back.route, [`POST ${PATH}/weight`]: { body: weighed } });
 
-    await user.click(within(where()).getByRole("button", { name: "Return to Shelf A" }));
+    await user.click(within(where()).getByRole("button", { name: "Return to its home" }));
     await user.type(screen.getByLabelText("Or set what is left"), "500");
     await user.click(within(screen.getByRole("form", { name: "Update weight" })).getByRole("button", { name: "Save" }));
     const left = { selector: ".spool-reading strong" };
@@ -103,7 +103,10 @@ describe("a change on its way", () => {
     expect((within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
 
     moving.send({
-      body: { ...spool12, place: { id: DRYER, name: "Sunlu dryer", kind: "dryer", path: "Sunlu dryer" } },
+      body: {
+        ...spool12,
+        place: { id: DRYER, name: "Sunlu dryer", kind: "dryer", path: "Sunlu dryer", column: null, row: null },
+      },
     });
     expect(await within(where()).findByText("Sunlu dryer")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();

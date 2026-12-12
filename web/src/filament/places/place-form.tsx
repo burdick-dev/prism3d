@@ -1,52 +1,72 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
-import { addPlace, deletePlace, editPlace, type PlaceCard, type StoredKind } from "../data/places";
+import { addPlace, deletePlace, editPlace, type PlaceCard, type PlaceForm, type StoredKind } from "../data/places";
 import { SpoolDialog } from "../spool-page/dialog";
 
+/** What Edit place needs of the place it edits. */
+export type Editable = Pick<PlaceCard, "id" | "name" | "kind" | "columns" | "rows" | "dehumidifier">;
+
+const KINDS: [StoredKind, string][] = [
+  ["shelf", "Shelf"],
+  ["cabinet", "Cabinet"],
+  ["dryer", "Dryer"],
+];
+
+const storedKind = (kind: PlaceCard["kind"] | undefined): StoredKind =>
+  kind === "cabinet" || kind === "dryer" ? kind : "shelf";
+
+/** A whole number typed in a field, or null when it is not one. */
+const whole = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : null);
+
+/** The form as it is sent, or why it cannot be. */
+function formOf(
+  fields: { name: string; kind: StoredKind; columns: string; rows: string; dehumidifier: boolean },
+  adding: boolean,
+): PlaceForm | string {
+  const form: PlaceForm = { name: fields.name, kind: adding ? fields.kind : undefined };
+  if (fields.kind === "dryer") return form;
+  const columns = whole(fields.columns);
+  const rows = whole(fields.rows);
+  if (columns === null || rows === null) return "Enter the columns and rows as whole numbers.";
+  return { ...form, columns, rows, dehumidifier: fields.kind === "cabinet" ? fields.dehumidifier : undefined };
+}
+
 /**
- * Add a place, or edit one (not drawn in Figma; its fields are the ones the place cards show).
- * Storage can sit inside other storage, one level deep, and can say how many spools it holds.
+ * Add a place, or edit one (Figma 237:3918): a shelf or cabinet is columns side by side, each
+ * with rows; a cabinet can have an active dehumidifier; a dryer has neither. A place's kind is
+ * chosen when it is added.
  */
 export function PlaceDialog({
   place,
-  places,
   onSaved,
+  onDeleted = onSaved,
   onClose,
 }: {
   /** The place being edited; none adds one. */
-  place: PlaceCard | null;
-  places: PlaceCard[];
+  place: Editable | null;
   onSaved: () => void;
+  /** After Delete place; the same as `onSaved` unless the page shows only this place. */
+  onDeleted?: () => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(place?.name ?? "");
-  const [kind, setKind] = useState<StoredKind>(place?.kind === "dryer" ? "dryer" : "shelf");
-  const [parent, setParent] = useState(place?.parent_id ?? "");
-  const [capacity, setCapacity] = useState(place?.capacity?.toString() ?? "");
+  const [kind, setKind] = useState<StoredKind>(storedKind(place?.kind));
+  const [columns, setColumns] = useState(String(place?.columns ?? 1));
+  const [rows, setRows] = useState(String(place?.rows ?? 1));
+  const [dehumidifier, setDehumidifier] = useState(place?.dehumidifier ?? false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const hasBoxes = place !== null && places.some((other) => other.parent_id === place.id);
-  const parents = places.filter(
-    (other) => other.kind === "shelf" && other.parent_id === null && other.id !== place?.id,
-  );
-  const finish = (saved: { ok: true } | { ok: false; error: string }) => {
+  const finish = (saved: { ok: true } | { ok: false; error: string }, done = onSaved) => {
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
-    onSaved();
+    done();
     onClose();
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const holds = capacity.trim() ? Number(capacity) : null;
-    if (holds !== null && !Number.isInteger(holds))
-      return setError("Enter how many spools it holds as a whole number.");
-    const form = {
-      name,
-      kind: place ? undefined : kind,
-      parent_id: kind === "shelf" && parent ? parent : null,
-      capacity: holds,
-    };
+    const form = formOf({ name, kind, columns, rows, dehumidifier }, place === null);
+    if (typeof form === "string") return setError(form);
     setBusy(true);
     finish(place ? await editPlace(place.id, form) : await addPlace(form));
   };
@@ -57,56 +77,53 @@ export function PlaceDialog({
   const remove = async () => {
     if (!place) return;
     setBusy(true);
-    finish(await deletePlace(place.id));
+    finish(await deletePlace(place.id), onDeleted);
   };
   return (
     <SpoolDialog
       title={place ? `Edit ${place.name}` : "Add a place"}
-      detail="A shelf, rack, box or cabinet, or a dryer. Printers come from the Printers page."
+      detail="Somewhere you keep spools. Printers come from the Printers page."
       className="place-dialog"
       onClose={close}
     >
       <form className="spool-form" onSubmit={submit} noValidate>
-        <label>
-          <span>Name</span>
-          <input value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
         {place ? null : (
           // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
           <div className="spool-reason" role="group" aria-label="Kind">
             <span>Kind</span>
-            <Chip on={kind === "shelf"} onClick={() => setKind("shelf")}>
-              Storage
-            </Chip>
-            <Chip on={kind === "dryer"} onClick={() => setKind("dryer")}>
-              Dryer
-            </Chip>
+            {KINDS.map(([value, label]) => (
+              <Chip key={value} on={kind === value} onClick={() => setKind(value)}>
+                {label}
+              </Chip>
+            ))}
           </div>
         )}
-        <div className="spool-form-row">
-          {kind === "shelf" && !hasBoxes ? (
+        <label>
+          <span>Name</span>
+          <input value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        {kind === "dryer" ? null : (
+          <div className="spool-form-row">
             <label>
-              <span>Inside</span>
-              <select value={parent} onChange={(event) => setParent(event.target.value)}>
-                <option value="">Nothing: it stands on its own</option>
-                {parents.map((other) => (
-                  <option key={other.id} value={other.id}>
-                    {other.name}
-                  </option>
-                ))}
-              </select>
+              <span>Columns</span>
+              <input inputMode="numeric" value={columns} onChange={(event) => setColumns(event.target.value)} />
             </label>
-          ) : null}
-          <label>
-            <span>Holds</span>
-            <input
-              inputMode="numeric"
-              placeholder="Spools, optional"
-              value={capacity}
-              onChange={(event) => setCapacity(event.target.value)}
-            />
+            <label>
+              <span>Rows</span>
+              <input inputMode="numeric" value={rows} onChange={(event) => setRows(event.target.value)} />
+            </label>
+          </div>
+        )}
+        {kind === "cabinet" ? (
+          <label className="place-check">
+            <input type="checkbox" checked={dehumidifier} onChange={(event) => setDehumidifier(event.target.checked)} />
+            It has an active dehumidifier
           </label>
-        </div>
+        ) : null}
+        <p className="spool-note">
+          Columns stand side by side, like bookcases, and each has rows. Making a place smaller is refused while spools
+          sit in the columns or rows it would remove. A dryer has no columns or rows.
+        </p>
         {error ? <Banner>{error}</Banner> : null}
         <div className="spool-actions">
           {place ? (

@@ -1,6 +1,6 @@
 # One Rust service owns printer connections
 
-- Status: accepted
+- Status: proposed
 - Deciders: coffeehorn
 - Date: 2026-12-06
 

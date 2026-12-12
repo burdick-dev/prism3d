@@ -1,6 +1,6 @@
 # Compose the app from crates, not federated sites
 
-- Status: accepted
+- Status: proposed
 - Deciders: coffeehorn
 - Date: 2026-12-06
 

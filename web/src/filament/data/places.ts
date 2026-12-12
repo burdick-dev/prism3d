@@ -49,7 +49,7 @@ export type PlaceCard = {
   /** For a shelf or cabinet, how many columns stand side by side and how many rows each has. */
   columns: number | null;
   rows: number | null;
-  /** Whether a cabinet has an active dehumidifier. */
+  /** Whether the cabinet has a dehumidifier, independent of live readings. */
   dehumidifier: boolean;
   position: number;
   /** For an AMS or external holder, its printer; null once the workshop no longer has it. */
@@ -120,7 +120,7 @@ export const moveSpool = (number: number, placeId: string | null, spot: SpotChoi
 export const returnSpool = (number: number) => send<Spool>("POST", `/api/filament/spools/${number}/return`);
 
 /**
- * "Shelf · 3 columns × 2 rows · 8 spools", "Cabinet · 2 rows · dehumidifier on · 3 spools",
+ * "Shelf · 3 columns × 2 rows · 8 spools", "Cabinet · 2 rows · has a dehumidifier · 3 spools",
  * "Dryer · 2 spools · last dried 8 Dec".
  */
 export function placeSummary(place: PlaceCard): string {

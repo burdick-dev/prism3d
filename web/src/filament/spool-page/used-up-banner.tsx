@@ -1,7 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
 import { day } from "../data/format";
-import { historyLines } from "../data/history";
 import { restoreSpool } from "../data/spool-changes";
 import type { Spool } from "../data/spools";
 import { weighingOf } from "./weigh";
@@ -39,7 +38,7 @@ export function UsedUpBanner({ spool, onChanged }: { spool: Spool; onChanged: (s
         <div>
           <p className="spool-used-up-title">{title}</p>
           <p className="spool-note">
-            Archived: it no longer shows in My spools, Places, totals or Spoolman’s lists. Its history and what you paid
+            Archived: it no longer shows in My spools, Places, totals or Spoolman’s lists. Its prints and what you paid
             are kept.
           </p>
         </div>
@@ -68,25 +67,6 @@ export function UsedUpBanner({ spool, onChanged }: { spool: Spool; onChanged: (s
           {error ? <Banner>{error}</Banner> : null}
         </form>
       ) : null}
-    </section>
-  );
-}
-
-/** History, newest first (Figma: History card on One spool). */
-export function History({ spool }: { spool: Spool }) {
-  const lines = historyLines(spool.history);
-  return (
-    <section className="spool-panel" aria-labelledby="history-title">
-      <h2 id="history-title">History</h2>
-      <ol className="spool-history">
-        {lines.map((line, index) => (
-          // Counted from the oldest, so an entry keeps its key as newer ones are added above it.
-          <li key={lines.length - index}>
-            <strong>{line.title}</strong>
-            <span>{line.detail}</span>
-          </li>
-        ))}
-      </ol>
     </section>
   );
 }

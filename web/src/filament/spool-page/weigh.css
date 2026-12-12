@@ -73,35 +73,6 @@
   background: var(--surface);
 }
 
-.spool-history {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.spool-history li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 0;
-  font: var(--type-body-strong);
-}
-
-.spool-history li + li {
-  border-top: 1px solid var(--line);
-}
-
-.spool-history li:first-child {
-  padding-top: 0;
-}
-
-.spool-history span {
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
 @media (max-width: 719px) {
   .spool-title {
     flex-wrap: wrap;

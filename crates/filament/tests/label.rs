@@ -24,7 +24,7 @@ fn catalog() -> Catalog {
 
 fn red_label(choices: Choices) -> Label {
     let catalog = catalog();
-    let (filament, color) = catalog.color(RED).expect("red");
+    let (filament, color) = catalog.color(RED).expect("query").expect("red");
     Label::for_color(&filament, &color, choices, RED_PAGE.into())
 }
 
@@ -67,7 +67,7 @@ fn a_catalog_label_prints_the_color_with_figmas_default_slots() {
 #[test]
 fn a_library_label_prints_the_spool_number_and_what_is_left_on_it() {
     let catalog = catalog();
-    let found = catalog.color(RED);
+    let found = catalog.color(RED).expect("query");
     let found = found.as_ref().map(|(filament, color)| (filament, color));
     let link = "https://prism3d.example/filament/s/12".to_string();
     let full = Label::for_spool(12, found, 1000.0, Choices::SPOOL, link.clone());
@@ -129,7 +129,7 @@ fn the_png_has_one_pixel_per_printer_dot_and_its_qr_code_opens_the_colors_page()
 #[test]
 fn a_link_too_long_for_a_sharp_qr_code_is_refused_rather_than_printed_without_one() {
     let catalog = catalog();
-    let (filament, color) = catalog.color(RED).expect("red");
+    let (filament, color) = catalog.color(RED).expect("query").expect("red");
     let long = format!("https://{}.example/filament", "prism3d".repeat(20));
     let label = Label::for_color(&filament, &color, Choices::COLOR, long);
     for format in [Format::Png, Format::Svg, Format::Pdf] {

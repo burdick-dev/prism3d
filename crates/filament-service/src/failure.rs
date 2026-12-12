@@ -20,6 +20,15 @@ pub enum Failure {
     NotFound(String),
     /// The database failed. 500; the details go to the log, not the caller.
     Database(sqlx::Error),
+    /// The catalog refused the question (422, with words the app can show), or failed to answer
+    /// it (500; the details go to the log).
+    Catalog(filament::catalog::Error),
+}
+
+impl From<filament::catalog::Error> for Failure {
+    fn from(error: filament::catalog::Error) -> Self {
+        Self::Catalog(error)
+    }
 }
 
 impl From<sqlx::Error> for Failure {
@@ -41,6 +50,16 @@ impl IntoResponse for Failure {
             Self::Refused(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),
             Self::NotFound(message) => (StatusCode::NOT_FOUND, message),
+            Self::Catalog(filament::catalog::Error::Refused(message)) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, message)
+            }
+            Self::Catalog(error) => {
+                tracing::error!(%error, "catalog request failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "The filament service could not read its catalog.".to_string(),
+                )
+            }
             Self::Database(error) => {
                 tracing::error!(%error, "database request failed");
                 (

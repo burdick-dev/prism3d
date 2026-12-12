@@ -8,6 +8,8 @@ description = "Helpers the workspace's integration tests share: a disposable Pos
 
 [dependencies]
 rusqlite = { version = "0.43", features = ["bundled"] }
+flate2 = "1"
+sha2 = "0.10"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "migrate"] }
 testcontainers = "0.27.0"
 tokio = { version = "1.54.1", features = ["time"] }

@@ -1449,6 +1449,7 @@ name = "filament"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "flate2",
  "qrcode",
  "resvg",
  "rqrr",
@@ -1456,6 +1457,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "svg2pdf",
  "test-support",
  "ttf-parser",
@@ -5093,7 +5095,9 @@ dependencies = [
 name = "test-support"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "rusqlite",
+ "sha2 0.10.9",
  "sqlx",
  "testcontainers",
  "tokio",

@@ -57,18 +57,21 @@ impl Sources {
         self.0.get(field).copied()
     }
 
-    /// Reads a `sources` column: a JSON object of field names to source ids. A source Prism3D does
-    /// not know is left out; the catalog is checked for those when it is opened.
-    pub(super) fn parse(json: Option<&str>) -> Self {
-        let named: BTreeMap<String, String> = json
-            .and_then(|json| serde_json::from_str(json).ok())
-            .unwrap_or_default();
-        Self(
-            named
-                .into_iter()
-                .filter_map(|(field, id)| Some((field, Source::from_id(&id)?)))
-                .collect(),
-        )
+    /// Reads a `sources` column: a JSON object of field names to source ids. Null is no sources.
+    pub(super) fn parse(json: Option<&str>) -> Result<Self, String> {
+        let Some(json) = json else {
+            return Ok(Self::default());
+        };
+        let named: BTreeMap<String, String> =
+            serde_json::from_str(json).map_err(|error| format!("sources: {error}"))?;
+        named
+            .into_iter()
+            .map(|(field, id)| match Source::from_id(&id) {
+                Some(source) => Ok((field, source)),
+                None => Err(format!("sources: unknown source {id:?}")),
+            })
+            .collect::<Result<_, _>>()
+            .map(Self)
     }
 
     /// Records where a value came from, for values Prism3D sums up itself, such as a filament's

@@ -5,8 +5,8 @@
 use rusqlite::OptionalExtension;
 
 use super::Catalog;
-use super::Color;
-use super::Filament;
+use super::Entry;
+use super::Error;
 use super::matching::CLOSE;
 use super::matching::brand_key;
 use super::matching::product_key;
@@ -15,7 +15,12 @@ impl Catalog {
     /// The color of `brand`'s `product` nearest to `hex`, or `None` when the catalog has no such
     /// filament or none of its colors is close. The product's name is compared by its words, so
     /// "PLA Basic" finds "Basic PLA" too.
-    pub fn slot_color(&self, brand: &str, product: &str, hex: &str) -> Option<(Filament, Color)> {
+    pub fn slot_color(
+        &self,
+        brand: &str,
+        product: &str,
+        hex: &str,
+    ) -> Result<Option<Entry>, Error> {
         let nearest: Option<String> = self
             .db()
             .query_row(
@@ -27,8 +32,10 @@ impl Catalog {
                 rusqlite::params![brand_key(brand), product_key(product), hex, CLOSE],
                 |row| row.get(0),
             )
-            .optional()
-            .expect("a catalog query");
-        self.color(&nearest?)
+            .optional()?;
+        match nearest {
+            Some(id) => self.entry(&id),
+            None => Ok(None),
+        }
     }
 }

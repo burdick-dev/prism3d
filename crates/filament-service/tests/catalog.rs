@@ -138,13 +138,32 @@ async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_ca
 }
 
 #[tokio::test]
+async fn a_search_too_long_to_answer_cheaply_is_refused_with_words_to_show() {
+    let postgres = test_support::migrated_by_prism3d().await;
+    let (listener, router) = filament_service::start(&settings(&postgres.url, test_catalog()))
+        .await
+        .expect("start");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+
+    let words = ["pla"; 13].join("+");
+    let (status, refused) = get(
+        &address,
+        &format!("/api/filament/catalog/filaments?q={words}"),
+    )
+    .await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["error"], "Search for at most 12 words.");
+}
+
+#[tokio::test]
 async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
     // The catalog is read before the database is touched, so no database is needed here.
     let made =
         Folder(std::env::temp_dir().join(format!("filament-catalog-{}", std::process::id())));
     let folder = made.0.clone();
     std::fs::create_dir_all(&folder).expect("folder");
-    std::fs::write(folder.join("catalog.sqlite"), "not a database").expect("catalog");
+    test_support::pack_catalog(&folder, b"not a database");
     let schema = Folder(folder.with_extension("schema"));
     let changed = test_support::CATALOG_SCHEMA.replace(
         "CREATE INDEX filaments_material on filaments(material);",

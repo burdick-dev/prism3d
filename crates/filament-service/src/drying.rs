@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::my_spools::entry_of;
 
 /// The hottest a typed run may be. Filament dryers and ovens used for filament stay below it.
 const HOTTEST: i32 = 150;
@@ -237,7 +238,7 @@ pub async fn runs(
     connection: &mut PgConnection,
     catalog: &Catalog,
     spool: Uuid,
-) -> Result<Vec<Run>, sqlx::Error> {
+) -> Result<Vec<Run>, Failure> {
     let rows: Vec<RunRow> = sqlx::query_as(
         "select e.id, e.place_id, p.name as place_name, e.started_at, e.temperature_celsius, \
          e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
@@ -253,33 +254,35 @@ pub async fn runs(
     .bind(spool)
     .fetch_all(&mut *connection)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| Run {
-            id: row.id,
-            place: row
-                .place_id
-                .zip(row.place_name)
-                .map(|(id, name)| RunPlace { id, name }),
-            started_at: row.started_at,
-            temperature_celsius: row.temperature_celsius,
-            hours: row.hours,
-            notes: row.notes,
-            updated_at: row.updated_at,
-            spools: row
+    rows.into_iter()
+        .map(|row| {
+            let spools = row
                 .numbers
                 .into_iter()
                 .zip(row.colors)
-                .map(|(number, color)| RunSpool {
-                    number,
-                    color: color
-                        .as_deref()
-                        .and_then(|id| catalog.color(id))
-                        .map(|(_, color)| color.name.clone()),
+                .map(|(number, color)| {
+                    let entry = entry_of(catalog, color.as_deref())?;
+                    Ok(RunSpool {
+                        number,
+                        color: entry.map(|entry| entry.color.name),
+                    })
                 })
-                .collect(),
+                .collect::<Result<_, Failure>>()?;
+            Ok(Run {
+                id: row.id,
+                place: row
+                    .place_id
+                    .zip(row.place_name)
+                    .map(|(id, name)| RunPlace { id, name }),
+                started_at: row.started_at,
+                temperature_celsius: row.temperature_celsius,
+                hours: row.hours,
+                notes: row.notes,
+                updated_at: row.updated_at,
+                spools,
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// When each dryer last started a run, for its card on Places and its own page.

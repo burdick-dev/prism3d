@@ -17,6 +17,8 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::drying;
+use crate::drying::Run;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 use crate::my_spools::Place;
@@ -126,6 +128,8 @@ pub struct Spool {
     archive_reason: Option<String>,
     /// Oldest first. The QR label is not one: every spool has it.
     tags: Vec<Tag>,
+    /// The drying runs it was in, newest first.
+    drying: Vec<Run>,
     /// Oldest first.
     history: Vec<Event>,
 }
@@ -146,8 +150,8 @@ pub async fn load(
     catalog: &Catalog,
     number: i64,
 ) -> Result<Option<Spool>, sqlx::Error> {
-    // The spool, its history and its tags come from one snapshot, so a tag added between two
-    // reads never shows without its history entry.
+    // The spool and its tags, drying runs and history come from one snapshot, so a change made
+    // between two reads never shows half done.
     let mut tx = pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
@@ -188,8 +192,17 @@ pub async fn load(
     .bind(row.id)
     .fetch_all(&mut *tx)
     .await?;
+    let drying = drying::runs(&mut tx, catalog, row.id).await?;
     tx.commit().await?;
-    Ok(Some(spool(row, catalog, tags, history)))
+    Ok(Some(spool(
+        row,
+        catalog,
+        Lists {
+            tags,
+            drying,
+            history,
+        },
+    )))
 }
 
 fn holder(row: &Row) -> Option<Holder> {
@@ -209,7 +222,14 @@ fn holder(row: &Row) -> Option<Holder> {
     }
 }
 
-fn spool(row: Row, catalog: &Catalog, tags: Vec<Tag>, history: Vec<Event>) -> Spool {
+/// What the spool's other tables hold for it.
+struct Lists {
+    tags: Vec<Tag>,
+    drying: Vec<Run>,
+    history: Vec<Event>,
+}
+
+fn spool(row: Row, catalog: &Catalog, lists: Lists) -> Spool {
     let found = row.color_id.as_deref().and_then(|id| catalog.color(id));
     let color = found.map(|(_, color)| ColorName::from(color));
     let filament = found.map(|(filament, _)| Filament {
@@ -253,7 +273,8 @@ fn spool(row: Row, catalog: &Catalog, tags: Vec<Tag>, history: Vec<Event>) -> Sp
         added_at: row.added_at,
         archived_at: row.archived_at,
         archive_reason: row.archive_reason,
-        tags,
-        history,
+        tags: lists.tags,
+        drying: lists.drying,
+        history: lists.history,
     }
 }

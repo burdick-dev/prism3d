@@ -1,0 +1,294 @@
+//! Drying runs typed by a person (#123 step 5.6; Figma Record drying 160:2684, Edit drying
+//! 213:3117, Drying card 143:2387). A run says when, how hot and how long, which spools were in it,
+//! and the dryer it was in, or none for somewhere else such as an oven. Recording a run moves no
+//! spool, and it is not a change to the spool: the spool's page lists it on its Drying card only.
+//! Runs an AMS records wait for step 7.
+
+use std::collections::HashMap;
+
+use axum::Json;
+use axum::extract::Path;
+use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use chrono::DateTime;
+use chrono::TimeDelta;
+use chrono::Utc;
+use filament::catalog::Catalog;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::json;
+use sqlx::PgConnection;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::Failure;
+
+/// The hottest a typed run may be. Filament dryers and ovens used for filament stay below it.
+const HOTTEST: i32 = 150;
+
+/// The longest a typed run may be: a week.
+const LONGEST_HOURS: f64 = 168.0;
+
+/// How far ahead of the service's clock a start may be, for a phone whose clock runs fast.
+const CLOCK_SLACK: TimeDelta = TimeDelta::minutes(5);
+
+/// How hot, how long and when: what Record drying and Edit drying both send.
+#[derive(Debug, Deserialize)]
+pub struct Timing {
+    temperature_celsius: i32,
+    hours: f64,
+    started_at: DateTime<Utc>,
+}
+
+impl Timing {
+    /// The run's length in seconds, once each value is one a person could mean.
+    fn seconds(&self) -> Result<i64, Failure> {
+        if !(1..=HOTTEST).contains(&self.temperature_celsius) {
+            return Err(Failure::Refused(format!(
+                "Type a temperature from 1 to {HOTTEST} °C."
+            )));
+        }
+        if !(self.hours > 0.0 && self.hours <= LONGEST_HOURS) {
+            return Err(Failure::Refused(format!(
+                "Type how long it dried, up to {LONGEST_HOURS} h."
+            )));
+        }
+        if self.started_at > Utc::now() + CLOCK_SLACK {
+            return Err(Failure::Refused(
+                "A drying run can't start in the future.".to_string(),
+            ));
+        }
+        // Whole seconds; at least one, so a very short run is still a run.
+        Ok(((self.hours * 3600.0).round() as i64).max(1))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NewRun {
+    /// A dryer place, or none for somewhere else.
+    place_id: Option<Uuid>,
+    /// The spools in it, by number.
+    spools: Vec<i64>,
+    #[serde(flatten)]
+    timing: Timing,
+    notes: Option<String>,
+}
+
+/// Records one run for every spool in it.
+pub async fn record(
+    State(state): State<AppState>,
+    form: Result<Json<NewRun>, JsonRejection>,
+) -> Result<Response, Failure> {
+    let Json(form) = form?;
+    let seconds = form.timing.seconds()?;
+    let mut numbers = form.spools.clone();
+    numbers.sort_unstable();
+    numbers.dedup();
+    if numbers.is_empty() {
+        return Err(Failure::Refused("Pick a spool.".to_string()));
+    }
+    let notes = form
+        .notes
+        .as_deref()
+        .map(str::trim)
+        .filter(|notes| !notes.is_empty());
+    let mut change = state.pool.begin().await?;
+    if let Some(place) = form.place_id {
+        dryer(&mut change, place).await?;
+    }
+    let spools = in_use(&mut change, &numbers).await?;
+    let id: Uuid = sqlx::query_scalar(
+        "insert into drying_entries (id, place_id, started_at, temperature_celsius, \
+         duration_seconds, notes) values (gen_random_uuid(), $1, $2, $3, $4, $5) returning id",
+    )
+    .bind(form.place_id)
+    .bind(form.timing.started_at)
+    .bind(form.timing.temperature_celsius)
+    .bind(seconds)
+    .bind(notes)
+    .fetch_one(&mut *change)
+    .await?;
+    sqlx::query(
+        "insert into drying_entry_spools (drying_entry_id, spool_id) select $1, unnest($2::uuid[])",
+    )
+    .bind(id)
+    .bind(&spools)
+    .execute(&mut *change)
+    .await?;
+    change.commit().await?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+}
+
+/// Changes how hot, how long and when a run was. Its spools and its dryer stay.
+pub async fn edit(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    form: Result<Json<Timing>, JsonRejection>,
+) -> Result<Response, Failure> {
+    let Json(form) = form?;
+    let seconds = form.seconds()?;
+    let changed = sqlx::query(
+        "update drying_entries set temperature_celsius = $2, duration_seconds = $3, \
+         started_at = $4, updated_at = clock_timestamp() where id = $1",
+    )
+    .bind(id)
+    .bind(form.temperature_celsius)
+    .bind(seconds)
+    .bind(form.started_at)
+    .execute(&state.pool)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(Failure::NotFound("No drying run has that id.".to_string()));
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Refuses a place that is not a dryer. A run somewhere else names no place.
+async fn dryer(change: &mut PgConnection, place: Uuid) -> Result<(), Failure> {
+    let kind: Option<String> = sqlx::query_scalar("select kind from places where id = $1")
+        .bind(place)
+        .fetch_optional(&mut *change)
+        .await?;
+    match kind.as_deref() {
+        None => Err(Failure::NotFound("No place has that id.".to_string())),
+        Some("dryer") => Ok(()),
+        Some(_) => Err(Failure::Refused(
+            "Pick a dryer, or Somewhere else.".to_string(),
+        )),
+    }
+}
+
+/// The ids of the spools with `numbers`, each one not used up.
+async fn in_use(change: &mut PgConnection, numbers: &[i64]) -> Result<Vec<Uuid>, Failure> {
+    let found: Vec<(i64, Uuid, bool)> = sqlx::query_as(
+        "select number, id, archived_at is not null from spools where number = any($1)",
+    )
+    .bind(numbers)
+    .fetch_all(&mut *change)
+    .await?;
+    let by_number: HashMap<i64, (Uuid, bool)> = found
+        .into_iter()
+        .map(|(number, id, archived)| (number, (id, archived)))
+        .collect();
+    numbers
+        .iter()
+        .map(|number| match by_number.get(number) {
+            None => Err(Failure::NotFound(format!(
+                "No spool has the number {number}."
+            ))),
+            Some((_, true)) => Err(Failure::Refused(format!(
+                "#{number} is used up, so it can't be dried."
+            ))),
+            Some((id, false)) => Ok(*id),
+        })
+        .collect()
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct RunRow {
+    id: Uuid,
+    place_id: Option<Uuid>,
+    place_name: Option<String>,
+    started_at: DateTime<Utc>,
+    temperature_celsius: Option<i32>,
+    hours: f64,
+    notes: Option<String>,
+    updated_at: DateTime<Utc>,
+    numbers: Vec<i64>,
+    colors: Vec<Option<String>>,
+}
+
+/// A spool in a run, as the run names it: "#21 Cherry Red".
+#[derive(Debug, Serialize)]
+pub struct RunSpool {
+    number: i64,
+    /// `None` when the color has left the catalog.
+    color: Option<String>,
+}
+
+/// One run as a spool's Drying card lists it.
+#[derive(Debug, Serialize)]
+pub struct Run {
+    id: Uuid,
+    /// The dryer, or `None` for somewhere else.
+    place: Option<RunPlace>,
+    started_at: DateTime<Utc>,
+    temperature_celsius: Option<i32>,
+    hours: f64,
+    notes: Option<String>,
+    /// When it was recorded or last corrected, so the page can tell an older read of it.
+    updated_at: DateTime<Utc>,
+    /// Every spool in the run, this one too, by number.
+    spools: Vec<RunSpool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RunPlace {
+    id: Uuid,
+    name: String,
+}
+
+/// The runs `spool` was in, newest first.
+pub async fn runs(
+    connection: &mut PgConnection,
+    catalog: &Catalog,
+    spool: Uuid,
+) -> Result<Vec<Run>, sqlx::Error> {
+    let rows: Vec<RunRow> = sqlx::query_as(
+        "select e.id, e.place_id, p.name as place_name, e.started_at, e.temperature_celsius, \
+         e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
+         array_agg(s.number order by s.number) as numbers, \
+         array_agg(s.catalog_id::text order by s.number) as colors \
+         from drying_entries e \
+         join drying_entry_spools des on des.drying_entry_id = e.id \
+         join spools s on s.id = des.spool_id \
+         left join places p on p.id = e.place_id \
+         where e.id in (select drying_entry_id from drying_entry_spools where spool_id = $1) \
+         group by e.id, p.name order by e.started_at desc, e.id",
+    )
+    .bind(spool)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| Run {
+            id: row.id,
+            place: row
+                .place_id
+                .zip(row.place_name)
+                .map(|(id, name)| RunPlace { id, name }),
+            started_at: row.started_at,
+            temperature_celsius: row.temperature_celsius,
+            hours: row.hours,
+            notes: row.notes,
+            updated_at: row.updated_at,
+            spools: row
+                .numbers
+                .into_iter()
+                .zip(row.colors)
+                .map(|(number, color)| RunSpool {
+                    number,
+                    color: color
+                        .as_deref()
+                        .and_then(|id| catalog.color(id))
+                        .map(|(_, color)| color.name.clone()),
+                })
+                .collect(),
+        })
+        .collect())
+}
+
+/// When each dryer last started a run, for its card on Places and its own page.
+pub async fn last_dried(pool: &PgPool) -> Result<HashMap<Uuid, DateTime<Utc>>, sqlx::Error> {
+    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+        "select place_id, max(started_at) from drying_entries \
+         where place_id is not null group by place_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
+}

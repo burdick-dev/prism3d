@@ -98,15 +98,17 @@ function Materials({ place, spools }: { place: PlaceCard; spools: Chip[] }) {
   );
 }
 
-/** A shelf, rack, box or dryer on Places, with the boxes inside it. */
+/** A shelf, rack, box or dryer on Places, with the boxes inside it. A dryer can record drying. */
 export function StorageCard({
   place,
   boxes,
   onEdit,
+  onDry,
 }: {
   place: PlaceCard;
   boxes: PlaceCard[];
   onEdit: (place: PlaceCard) => void;
+  onDry: (place: PlaceCard, spools: Chip[]) => void;
 }) {
   const all = [...place.spools, ...boxes.flatMap((box) => box.spools)];
   const crowded = all.length > CROWDED;
@@ -115,6 +117,16 @@ export function StorageCard({
       <Link className="text-link" href={placeHref(place.id) + PLACE_CODE} aria-label={`Code for ${place.name}`}>
         Code
       </Link>
+      {place.kind === "dryer" ? (
+        <button
+          type="button"
+          className="text-link"
+          aria-label={`Record drying in ${place.name}`}
+          onClick={() => onDry(place, all)}
+        >
+          Record drying
+        </button>
+      ) : null}
       <button type="button" className="text-link" onClick={() => onEdit(place)}>
         Edit
       </button>

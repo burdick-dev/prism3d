@@ -312,3 +312,48 @@ test("a person adds an NFC tag to a spool, is refused it on another, and removes
   await tags.getByRole("button", { name: `Remove NFC tag ${tag}` }).click();
   await expect(tags.getByText(tag, { exact: true })).toBeHidden();
 });
+
+// Drying is recorded, not inferred (#123 step 5.6): a run in a dryer shows on the spool and the dryer.
+test("a person records drying for a spool in a dryer, corrects it, and sees it on the dryer", async ({ page }) => {
+  await signIn(page);
+  const dryer = `E2E drying dryer ${Date.now()}`;
+  await page.goto("/filament/places");
+  await page.getByRole("button", { name: "Add a place" }).click();
+  const add = page.getByRole("dialog", { name: "Add a place" });
+  await add.getByLabel("Name").fill(dryer);
+  await add.getByRole("button", { name: "Dryer", exact: true }).click();
+  await add.getByRole("button", { name: "Add place" }).click();
+  await expect(page.getByRole("region", { name: dryer })).toBeVisible();
+
+  await addSpoolOfFirstColor(page);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
+  const where = page.getByRole("region", { name: "Where it is" });
+  await where.getByRole("button", { name: "Move" }).click();
+  const move = page.getByRole("dialog", { name: /^Move #/ });
+  await move.getByRole("radio", { name: new RegExp(dryer) }).check();
+  await move.getByRole("button", { name: "Move", exact: true }).click();
+  await expect(where.getByText(dryer, { exact: true })).toBeVisible();
+
+  const drying = page.getByRole("region", { name: "Drying" });
+  await drying.getByRole("button", { name: "Record drying" }).click();
+  const record = page.getByRole("dialog", { name: "Record drying" });
+  await expect(record.getByRole("combobox", { name: "Where" }).locator("option:checked")).toHaveText(dryer);
+  await record.getByRole("textbox", { name: "Temperature" }).fill("55");
+  await record.getByRole("textbox", { name: "Time" }).fill("6");
+  await record.getByRole("button", { name: "Save drying" }).click();
+  await expect(record).toBeHidden();
+  await expect(drying.getByText(new RegExp(`· ${dryer}$`))).toBeVisible();
+  await expect(drying.getByText("55 °C · 6 h")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Details" }).getByText("Last dried")).toBeVisible();
+
+  await drying.getByRole("button", { name: /^Edit drying of / }).click();
+  const edit = page.getByRole("dialog", { name: "Edit drying" });
+  await edit.getByRole("textbox", { name: "Time" }).fill("8");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toBeHidden();
+  await expect(drying.getByText("55 °C · 8 h")).toBeVisible();
+
+  await page.goto("/filament/places");
+  await expect(page.getByRole("region", { name: dryer }).getByText(/· last dried \d+ \w{3}$/)).toBeVisible();
+});

@@ -8,7 +8,7 @@ import { places, RACK_C } from "./place-fixtures";
 import { shelf } from "./spool-fixtures";
 
 const rack: OnePlace = {
-  place: { id: RACK_C, name: "Rack C", kind: "shelf", path: "Rack C", capacity: 150 },
+  place: { id: RACK_C, name: "Rack C", kind: "shelf", path: "Rack C", capacity: 150, last_dried: null },
   shelf,
 };
 

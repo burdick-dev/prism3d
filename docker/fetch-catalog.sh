@@ -4,19 +4,26 @@
 # that names its version and sha256, with the catalog's license and credits under licenses/. The
 # service checks the file against the manifest again whenever it opens it.
 #
-#   fetch-catalog.sh <reference> <out-dir>
+#   fetch-catalog.sh <pin-file> <out-dir>
 #
-# <reference> is <repository>:<tag>, <repository>@sha256:… or both, <repository>:<tag>@sha256:…, as
-# docker/filament-catalog.Dockerfile pins it. With a digest, the manifest is fetched by its digest,
-# and a tag must be the version the catalog's manifest names. The image build runs it with oras.
+# The reference is the FROM line of <pin-file> (docker/filament-catalog.Dockerfile), or
+# FILAMENT_CATALOG_REFERENCE when it is set and not empty. It is <repository>:<tag>,
+# <repository>@sha256:… or both, <repository>:<tag>@sha256:…. With a digest, the manifest is fetched
+# by its digest, and a tag must be the version the catalog's manifest names. The image build runs it
+# with oras.
 # It refuses any artifact but version 3 of the catalog, and any file whose sha256 is not the one
 # the registry and the catalog's own manifest give it. The files are written to a new folder beside
 # <out-dir>, which then takes <out-dir>'s place, so a catalog and its manifest are never mixed
 # from two versions.
 set -eu
 
-reference=$1
+pin=$1
 out=${2%/}
+reference=${FILAMENT_CATALOG_REFERENCE:-$(sed -n 's/^FROM //p' "$pin")}
+if [ -z "$reference" ]; then
+  echo "$pin has no FROM line, and FILAMENT_CATALOG_REFERENCE is not set" >&2
+  exit 1
+fi
 artifact_type=application/vnd.burdick-dev.filament-catalog.v3
 
 repository=${reference%%@*}

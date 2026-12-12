@@ -81,7 +81,7 @@ test("saving a power sensor requires a reading and a printer and lists the saved
   });
 });
 
-test("a climate sensor can link to physical storage but not dryers, printers, or used up", async () => {
+test("a climate sensor can link to shelves and cabinets, not unsupported place kinds", async () => {
   const api = setupApi();
   api.route(`PUT ${climatePath}/${place.id}`, { body: savedClimate });
   const { user, dialog } = await begin("climate");
@@ -90,7 +90,7 @@ test("a climate sensor can link to physical storage but not dryers, printers, or
     within(destination)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Choose a place", "Cube shelf", "Dry cabinet", "Sealed bin"]);
+  ).toEqual(["Choose a place", "Cube shelf", "Dry cabinet"]);
   await user.selectOptions(dialog.getByRole("combobox", { name: /Humidity/ }), "sensor.humidity");
   await user.selectOptions(destination, place.id);
   await user.click(dialog.getByRole("button", { name: "Add sensor" }));

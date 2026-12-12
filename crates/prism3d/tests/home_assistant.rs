@@ -390,7 +390,7 @@ async fn home_assistant_states_without_values_do_not_carry_units_in_the_power_re
     let workshop = PowerWorkshop::start().await;
     workshop.bind_meter().await;
     *workshop.ha.states.lock().unwrap() = json!([
-        {"entity_id": "sensor.watts", "state": "unavailable", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
+        {"entity_id": "sensor.watts", "state": "   ", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
         {"entity_id": "sensor.total", "state": "unknown", "attributes": {"device_class": "energy", "state_class": "total_increasing", "unit_of_measurement": "kWh"}},
         {"entity_id": "switch.printer_plug", "state": "on", "attributes": {}}
     ]);
@@ -687,7 +687,7 @@ fn fixture(command: &str) -> Value {
     match command {
         "config/device_registry/list" => json!([
             {"id": "weather", "area_id": "workshop", "name": "Hardware name", "name_by_user": "Shelf monitor"},
-            {"id": "meter", "area_id": null, "name": "Printer meter", "name_by_user": null},
+            {"id": "meter", "area_id": null, "name": "Printer meter", "name_by_user": "  "},
             {"id": "outlet", "area_id": null, "name": "Unrelated device", "name_by_user": null}
         ]),
         "config/area_registry/list" => json!([{"area_id": "workshop", "name": "Workshop"}]),
@@ -697,7 +697,7 @@ fn fixture(command: &str) -> Value {
             {"ei": "sensor.watts", "di": "meter", "en": "Power", "pl": "mqtt"},
             {"ei": "sensor.total", "di": "meter", "en": "Energy", "pl": "mqtt"},
             {"ei": "sensor.interval_energy", "di": "meter", "en": "Energy this interval", "pl": "mqtt"},
-            {"ei": "switch.printer_plug", "di": "meter", "en": "Switch", "pl": "mqtt"},
+            {"ei": "switch.printer_plug", "di": "meter", "en": "", "pl": "mqtt"},
             {"ei": "switch.other_plug", "di": "outlet", "en": "Other switch", "pl": "mqtt"},
             {"ei": "sensor.battery", "di": "weather", "en": "Battery", "pl": "esphome"},
             {"ei": "light.room", "di": "outlet", "en": "Light", "pl": "mqtt"},
@@ -709,7 +709,7 @@ fn fixture(command: &str) -> Value {
             {"entity_id": "sensor.watts", "state": "0", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
             {"entity_id": "sensor.total", "state": "12.5", "attributes": {"device_class": "energy", "state_class": "total_increasing", "unit_of_measurement": "kWh"}},
             {"entity_id": "sensor.interval_energy", "state": "0.04", "attributes": {"device_class": "energy", "state_class": "measurement", "unit_of_measurement": "kWh"}},
-            {"entity_id": "switch.printer_plug", "state": "off", "attributes": {}},
+            {"entity_id": "switch.printer_plug", "state": "off", "attributes": {"friendly_name": " Switch "}},
             {"entity_id": "sensor.battery", "state": "90", "attributes": {"device_class": "battery", "unit_of_measurement": "%"}},
             {"entity_id": "light.room", "state": "on", "attributes": {}}
         ]),

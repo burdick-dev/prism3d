@@ -6,7 +6,8 @@ export const devicesPath = `${connectionPath}/devices`;
 export const powerPath = `${connectionPath}/power`;
 export const climatePath = "/api/filament/place-climate";
 export const url = "https://home-assistant.example";
-export const source = "https://home-assistant.example/";
+// A valid, distinct discovery source proves the binding uses it, not the saved form's URL.
+export const source = "https://home-assistant.example/ha";
 export const token = "example-token-not-a-secret";
 
 export function homeAssistantApi(saved: string | null = null) {

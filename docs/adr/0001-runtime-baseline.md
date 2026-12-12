@@ -48,7 +48,6 @@ Review rejects a change that adds a second printer-connection owner, stores work
 ### One Rust service, Postgres for records, and object storage for files
 
 - Good, because the session owner is obvious.
-- Good, because the screen and the server can share Rust types where that helps.
 - Bad, because every printer protocol is implemented in this service until a later decision splits one out.
 
 ### Split the server between Rust and Go before a boundary exists

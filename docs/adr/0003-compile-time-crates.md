@@ -1,4 +1,4 @@
-# Compose the app from crates, not federated sites
+# Build the services from crates, and load no plugins at runtime
 
 - Status: proposed
 - Deciders: coffeehorn
@@ -6,7 +6,7 @@
 
 ## Context and Problem Statement
 
-How should filament, and later the slicer, stay separate without becoming a second application on day one?
+How should filament, and later the slicer, stay separate on the server without becoming a second application on day one? How the screens are put together is [ADR 0008](0008-frontend-composition.md)'s decision.
 
 ## Decision Drivers
 
@@ -17,7 +17,7 @@ How should filament, and later the slicer, stay separate without becoming a seco
 ## Considered Options
 
 - One Cargo workspace, library crates, and one connection owner
-- Module federation, with filament as a runtime JavaScript remote
+- Module federation for the services, with filament as a runtime JavaScript remote
 - A separate filament webapp on day one
 - A runtime plugin loader
 
@@ -27,13 +27,13 @@ Chosen option: "One Cargo workspace, library crates, and one connection owner", 
 
 Printer protocols are library crates in the printer service, behind the one connection owner. The filament service owns the spool. Nothing is loaded into a process after it starts, and a runtime plugin loader is rejected.
 
-[ADR 0008](0008-frontend-composition.md) records the frontends, and [ADR 0010](0010-running-services.md) records the processes. The filament app is not a second origin. Module federation loads the filament app, the slicer, and CAD into the shell.
+[ADR 0008](0008-frontend-composition.md) records the frontends, and [ADR 0010](0010-running-services.md) records the processes. The filament app is not a second origin. Module federation loads the filament app, the slicer, and CAD into the shell; that composes screens, not services, and does not change how the services are built.
 
 ### Consequences
 
-- Good, because filament can later grow a standalone binary from the same crate without a rewrite.
+- Good, because the filament service became its own program from the same crates without a rewrite ([ADR 0015](0015-filament-service-process.md)).
 - Good, because a new protocol is a new crate and a new build, not a plugin format.
-- Bad, because filament cannot be deployed or versioned apart from the app on day one.
+- Bad, because filament is built and released with the rest of the workspace, not versioned apart from it.
 
 ### Confirmation
 
@@ -46,10 +46,10 @@ Review rejects a runtime plugin loader.
 - Good, because the AMS update and the filament screen share one spool.
 - Bad, because a change to filament ships with the whole app.
 
-### Module federation, with filament as a runtime JavaScript remote
+### Module federation for the services, with filament as a runtime JavaScript remote
 
 - Good, because a JavaScript host can load a remote UI after startup.
-- Bad, because this screen is WASM, and federation would add a JavaScript shell to compose it.
+- Bad, because it composes screens, not services: the spool, its rows and the AMS update still need one owner on the server. ADR 0008 uses it for the screens only.
 
 ### A separate filament webapp on day one
 

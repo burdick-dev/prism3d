@@ -1,5 +1,6 @@
 import { expect, jest, test } from "bun:test";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, renderHook, screen, within } from "@testing-library/react";
+import { usePowerReadings } from "../data/use-power-readings";
 import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";
 import { workshop } from "./workshop-api";
@@ -109,7 +110,7 @@ test("refreshes one fleet snapshot separately from printer ticks", async () => {
   }
 });
 
-test("an unavailable readings endpoint does not block the card or leave stale live values", async () => {
+test("the readings poll keeps configured roles unavailable until it recovers or confirms detachment", async () => {
   jest.useFakeTimers();
   try {
     const api = workshop();
@@ -123,11 +124,86 @@ test("an unavailable readings endpoint does not block the card or leave stale li
     await act(async () => jest.advanceTimersByTime(10_000));
     expect(cardNamed("U1").getByText("9 W")).toBeTruthy();
 
+    api.route(route, { body: { readings: [{ printer_id: "1", power: { state: "unavailable", unit: null } }] } });
+    await act(async () => jest.advanceTimersByTime(10_000));
+    expect(cardNamed("U1").getByText("Unavailable")).toBeTruthy();
+
     api.route(route, { status: 503 });
     await act(async () => jest.advanceTimersByTime(10_000));
-    expect(cardNamed("U1").queryByRole("region", { name: "Power readings" })).toBeNull();
+    const unavailable = within(cardNamed("U1").getByRole("region", { name: "Power readings" }));
+    expect(unavailable.getByText("Power now")).toBeTruthy();
+    expect(unavailable.getByText("Unavailable")).toBeTruthy();
+    expect(unavailable.queryByText("Plug")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+
+    api.route(route, { body: { readings: [{ printer_id: "1", power: { state: "12", unit: "W" } }] } });
+    await act(async () => jest.advanceTimersByTime(10_000));
+    expect(cardNamed("U1").getByText("12 W")).toBeTruthy();
+
+    api.route(route, () => {
+      throw new TypeError("network unavailable");
+    });
+    await act(async () => jest.advanceTimersByTime(10_000));
+    expect(cardNamed("U1").getByText("Unavailable")).toBeTruthy();
+    expect(cardNamed("U1").queryByText("12 W")).toBeNull();
+
+    api.route(route, { body: { readings: [] } });
+    await act(async () => jest.advanceTimersByTime(10_000));
+    expect(cardNamed("U1").queryByRole("region", { name: "Power readings" })).toBeNull();
   } finally {
     jest.useRealTimers();
   }
+});
+
+test("a failed poll keeps the binding revision but invalidates every configured reading", async () => {
+  jest.useFakeTimers();
+  try {
+    const api = workshop();
+    api.route(route, {
+      body: {
+        readings: [
+          {
+            printer_id: "1",
+            revision: "meter-revision",
+            plug_state: { state: "on", unit: null },
+            power: { state: "9", unit: "W" },
+            energy: { state: "42", unit: "kWh" },
+          },
+        ],
+      },
+    });
+    const { result } = renderHook(usePowerReadings);
+    await act(async () => {});
+    api.route(route, { status: 503 });
+    await act(async () => jest.advanceTimersByTime(10_000));
+    expect(result.current.readings?.get("1")).toEqual({
+      printer_id: "1",
+      revision: "meter-revision",
+      plug_state: { state: "unavailable", unit: null },
+      power: { state: "unavailable", unit: null },
+      energy: { state: "unavailable", unit: null },
+    });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a manual refresh supersedes a pending poll and reads the new plug state", async () => {
+  const api = workshop();
+  let finishPoll = () => {};
+  api.route(route, () => {
+    return new Promise((resolve) => {
+      finishPoll = () => {
+        resolve({ body: { readings: [{ printer_id: "1", plug_state: { state: "off", unit: null } }] } });
+      };
+    });
+  });
+  const { result } = renderHook(usePowerReadings);
+
+  api.route(route, { body: { readings: [{ printer_id: "1", plug_state: { state: "on", unit: null } }] } });
+  await act(async () => result.current.refresh());
+  expect(result.current.readings?.get("1")?.plug_state?.state).toBe("on");
+
+  await act(async () => finishPoll());
+  expect(result.current.readings?.get("1")?.plug_state?.state).toBe("on");
 });

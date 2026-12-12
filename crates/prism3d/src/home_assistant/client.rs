@@ -1,4 +1,4 @@
-//! Read the Home Assistant WebSocket API. Keep credentials and protocol errors off the wire
+//! Use the Home Assistant WebSocket API. Keep credentials and protocol errors off the wire
 //! back to the browser.
 
 use std::time::Duration;
@@ -81,6 +81,65 @@ pub(super) async fn device_readings(connection: &Connection) -> Result<DeviceRea
     .map_err(|_| Error::Unreachable)?
 }
 
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SwitchState {
+    On,
+    Off,
+}
+
+/// A switch whose registry owner and readable on/off state were verified on this connection.
+pub(super) struct VerifiedSwitch {
+    socket: Socket,
+    entity_id: String,
+}
+
+impl VerifiedSwitch {
+    pub async fn find(
+        connection: &Connection,
+        device_id: &str,
+        entity_id: String,
+    ) -> Result<Option<Self>, Error> {
+        if !entity_id.strip_prefix("switch.").is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+        }) {
+            return Ok(None);
+        }
+        timeout(DEADLINE, async {
+            let mut socket = authenticate(connection).await?;
+            let entities = entity_registry(&mut socket, 1).await?;
+            let states = state_snapshot(&mut socket, 2).await?;
+            let readings = entities.into_device_readings(states);
+            Ok(readings
+                .has_known_plug_state(device_id, &entity_id)
+                .then_some(Self { socket, entity_id }))
+        })
+        .await
+        .map_err(|_| Error::Unreachable)?
+    }
+
+    pub async fn set(mut self, state: SwitchState) -> Result<(), Error> {
+        let service = match state {
+            SwitchState::On => "turn_on",
+            SwitchState::Off => "turn_off",
+        };
+        let request = json!({
+            "id": 3, "type": "call_service", "domain": "switch", "service": service,
+            "target": {"entity_id": self.entity_id}
+        });
+        timeout(DEADLINE, async {
+            send(&mut self.socket, request).await?;
+            successful_reply::<Value>(&mut self.socket, 3).await?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| Error::Unreachable)?
+    }
+}
+
 async fn entity_registry(socket: &mut Socket, id: u32) -> Result<Entities, Error> {
     command(socket, id, "config/entity_registry/list_for_display").await
 }
@@ -135,11 +194,20 @@ async fn command<T: for<'de> Deserialize<'de>>(
     kind: &str,
 ) -> Result<T, Error> {
     send(socket, json!({"id": id, "type": kind})).await?;
+    successful_reply(socket, id)
+        .await?
+        .ok_or(Error::UnexpectedReply)
+}
+
+async fn successful_reply<T: for<'de> Deserialize<'de>>(
+    socket: &mut Socket,
+    id: u32,
+) -> Result<Option<T>, Error> {
     let reply: Reply<T> = receive(socket).await?;
     if reply.kind != "result" || reply.id != id || !reply.success {
         return Err(Error::UnexpectedReply);
     }
-    reply.result.ok_or(Error::UnexpectedReply)
+    Ok(reply.result)
 }
 
 async fn send(socket: &mut Socket, value: Value) -> Result<(), Error> {

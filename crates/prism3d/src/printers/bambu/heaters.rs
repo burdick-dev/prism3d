@@ -27,6 +27,8 @@ pub(super) struct Heaters {
     pub extruding: Option<f64>,
     pub bed: Option<f64>,
     pub chamber: Option<f64>,
+    pub bed_target: Option<f64>,
+    pub chamber_target: Option<f64>,
     pub toolheads: Vec<Toolhead>,
 }
 
@@ -34,12 +36,16 @@ pub(super) struct Heaters {
 /// top of `print`, where the H2 and H3 values cannot be trusted.
 pub(super) fn heaters(print: &Value) -> Heaters {
     let device = print.get("device").unwrap_or(&Value::Null);
-    let reading = |path: &str, old: &str| {
-        device
-            .pointer(path)
-            .or_else(|| print.get(old))
-            .and_then(number)
-            .map(|value| packed(value).0)
+    let reading = |path: &str, temp: &str, target: &str| {
+        if let Some(value) = device.pointer(path).and_then(number) {
+            let (temp, target) = packed(value);
+            (Some(temp), target)
+        } else {
+            (
+                print.get(temp).and_then(number),
+                print.get(target).and_then(number),
+            )
+        }
     };
     let toolheads = extruders(device).unwrap_or_else(|| {
         let temperature = print.get("nozzle_temper").and_then(number);
@@ -63,11 +69,16 @@ pub(super) fn heaters(print: &Value) -> Heaters {
             .find(|toolhead| toolhead.active)
             .and_then(|toolhead| toolhead.temperature),
     };
+    let (bed, bed_target) = reading("/bed/info/temp", "bed_temper", "bed_target_temper");
+    let (chamber, chamber_target) =
+        reading("/ctc/info/temp", "chamber_temper", "chamber_target_temper");
     Heaters {
         nozzle,
         extruding,
-        bed: reading("/bed/info/temp", "bed_temper"),
-        chamber: reading("/ctc/info/temp", "chamber_temper"),
+        bed,
+        chamber,
+        bed_target,
+        chamber_target,
         toolheads,
     }
 }

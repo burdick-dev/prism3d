@@ -18,6 +18,16 @@ pub(super) async fn readings(
     address: &str,
     token: Option<&str>,
 ) -> Option<Readings> {
+    let status = query_status(http, address, token, false).await?;
+    Some(parse_readings(&status))
+}
+
+pub(super) async fn query_status(
+    http: &reqwest::Client,
+    address: &str,
+    token: Option<&str>,
+    require_all_toolheads: bool,
+) -> Option<Value> {
     let listed = request(http, &format!("{address}/printer/objects/list"), token)
         .send()
         .await
@@ -49,8 +59,19 @@ pub(super) async fn readings(
     if !response.status().is_success() {
         return None;
     }
-    let body: Value = response.json().await.ok()?;
-    Some(parse_readings(body.pointer("/result/status")?))
+    let mut body: Value = response.json().await.ok()?;
+    let status = body.pointer_mut("/result/status")?.take();
+    // Missing objects can be omitted in the dashboard, but a power-off check
+    // needs every listed extruder so an unreported hotend cannot be missed.
+    if require_all_toolheads
+        && wanted
+            .iter()
+            .filter(|name| extruder_index(name).is_some())
+            .any(|name| status.get(name).is_none())
+    {
+        return None;
+    }
+    Some(status)
 }
 
 const CHAMBER_SENSORS: [&str; 2] = ["temperature_sensor chamber", "temperature_sensor cavity"];
@@ -113,6 +134,7 @@ pub(super) fn wanted_objects<'a>(objects: &[&'a str]) -> Vec<&'a str> {
         "toolhead",
         "print_task_config",
         "print_stats",
+        "virtual_sdcard",
         "fan",
     ] {
         if objects.contains(&name) {
@@ -170,6 +192,8 @@ pub(super) fn parse_readings(status: &Value) -> Readings {
         chamber: CHAMBER_SENSORS
             .iter()
             .find_map(|sensor| temperature(status, sensor)),
+        bed_target: status.pointer("/heater_bed/target").and_then(Value::as_f64),
+        chamber_target: None,
         toolheads,
         positions: slots.as_ref().map(|slots| positions(slots)),
         slots,

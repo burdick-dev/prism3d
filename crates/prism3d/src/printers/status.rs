@@ -105,6 +105,8 @@ pub struct Readings {
     pub nozzle: Option<f64>,
     pub bed: Option<f64>,
     pub chamber: Option<f64>,
+    pub bed_target: Option<f64>,
+    pub chamber_target: Option<f64>,
     pub toolheads: Vec<Toolhead>,
     /// `None` when the printer does not report what is loaded.
     pub slots: Option<Vec<Slot>>,

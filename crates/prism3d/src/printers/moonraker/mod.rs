@@ -162,6 +162,28 @@ pub async fn status(
     })
 }
 
+pub(super) async fn check_power_off(
+    http: &reqwest::Client,
+    target: super::protocol::Target<'_>,
+) -> Result<(), super::power_off::Refusal> {
+    use super::power_off::{Refusal, check};
+    let status = readings::query_status(http, target.address, target.secret, true)
+        .await
+        .ok_or(Refusal::Unavailable)?;
+    if status
+        .pointer("/virtual_sdcard/is_active")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
+        return Err(Refusal::Busy);
+    }
+    let job = status
+        .pointer("/print_stats/state")
+        .and_then(serde_json::Value::as_str);
+    let readings = readings::parse_readings(&status);
+    check(job, &readings)
+}
+
 pub(super) fn request(
     http: &reqwest::Client,
     url: &str,

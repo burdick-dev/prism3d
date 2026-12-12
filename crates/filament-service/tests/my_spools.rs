@@ -1,7 +1,5 @@
 //! Reading your spools back through the API: the list grouped by filament, and one spool by its
-//! number, against a disposable Postgres and a small catalog snapshot.
-
-use std::path::PathBuf;
+//! number, against a disposable Postgres and the test catalog.
 
 use filament_service::Settings;
 use serde_json::Value;
@@ -9,7 +7,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Colors in the fixture snapshot.
+/// Colors in the test catalog.
 const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 const BASIC_JADE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 const PETG_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
@@ -27,8 +25,7 @@ async fn service() -> Service {
         database_url: postgres.url.clone(),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
-        catalog: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../filament/tests/fixtures/catalog"),
+        catalog: test_support::catalog().to_path_buf(),
         web_root: "/nonexistent/web".into(),
     };
     let (listener, router) = filament_service::start(&settings).await.expect("start");
@@ -156,20 +153,40 @@ async fn my_spools_are_grouped_by_filament_and_counted() {
 }
 
 #[tokio::test]
-async fn a_spool_whose_color_left_the_catalog_is_still_listed() {
+async fn a_spool_whose_color_the_catalog_lacks_keeps_it_and_shows_it_unavailable() {
+    // Such as a spool added from a newer catalog before a rollback (ADR 0018).
     let service = service().await;
+    let lacking = "9f1c0d6e-0001-4000-8000-0000000000ff";
     service
         .sql(
             "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
-             bought_as) values (gen_random_uuid(), gen_random_uuid(), 1000, 1000, 'spool')",
+             bought_as) values (gen_random_uuid(), '9f1c0d6e-0001-4000-8000-0000000000ff', \
+             1000, 1000, 'spool')",
         )
         .await;
 
     let (_, shelf) = service.get("/api/filament/spools").await;
-
     assert_eq!(shelf["groups"][0]["filament"], Value::Null);
     assert_eq!(shelf["groups"][0]["spools"][0]["color"], Value::Null);
     assert_eq!(shelf["counts"]["spools"], 1);
+
+    let (status, one) = service.get("/api/filament/spools/1").await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        (&one["color"], &one["filament"]),
+        (&Value::Null, &Value::Null)
+    );
+    let (status, _) = service
+        .get(&format!("/api/filament/catalog/colors/{lacking}"))
+        .await;
+    assert_eq!(status, 404);
+
+    // Nothing rewrote or dropped its reference.
+    let kept: String = sqlx::query_scalar("select catalog_id::text from spools where number = 1")
+        .fetch_one(&service.pool)
+        .await
+        .expect("spool");
+    assert_eq!(kept, lacking);
 }
 
 #[tokio::test]

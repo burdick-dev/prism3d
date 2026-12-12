@@ -9,21 +9,23 @@ const bindingsPath = "/api/filament/place-climate";
 const readingsPath = "/api/home-assistant/climate/readings";
 const bindingsRoute = `GET ${bindingsPath}`;
 const source = "http://home-assistant.example";
+const sourceId = "e5c948c1-a1c7-4c2c-8211-c045e61af28e";
 const binding = {
   place_id: SHELF_A,
   device_id: "shelf-monitor",
   device_name: "Shelf monitor",
   source,
+  source_id: sourceId,
   entities: { humidity: "sensor.shelf_humidity", temperature: "sensor.shelf_temperature" },
 };
 const readings = {
   "sensor.shelf_humidity": { kind: "humidity", state: "41", unit: "%" },
 };
 
-function routes(readingSource = source) {
+function routes(readingSource = source, readingSourceId = sourceId) {
   return {
     [bindingsRoute]: { body: { bindings: [binding] } },
-    [`POST ${readingsPath}`]: { body: { source: readingSource, readings } },
+    [`POST ${readingsPath}`]: { body: { source: readingSource, source_id: readingSourceId, readings } },
   };
 }
 
@@ -43,6 +45,7 @@ test("Places renders readings on both sides of the 200-entity snapshot limit", a
   const bindings = shelves.map(({ id }, index) => ({
     place_id: id,
     source,
+    source_id: sourceId,
     entities: { humidity: `sensor.humidity_${index}` },
   }));
   window.history.replaceState(null, "", "/filament/places");
@@ -55,6 +58,7 @@ test("Places renders readings on both sides of the 200-entity snapshot limit", a
       return {
         body: {
           source,
+          source_id: sourceId,
           readings: Object.fromEntries(
             entities.map((id) => [
               id,
@@ -132,13 +136,16 @@ test("an open Places page discovers bindings after an empty response", async () 
   }
 });
 
-test("One place does not show a value from a different Home Assistant address", async () => {
+test.each([
+  ["a different Home Assistant address", "http://other-home-assistant.example", sourceId],
+  ["a new source at the original address", source, "9bb46683-fec3-4fd7-bb34-ae17c7440c89"],
+])("One place does not show a value from %s", async (_scenario, readingSource, readingSourceId) => {
   window.history.replaceState(null, "", `/filament/places/${SHELF_A}`);
   fakeApi({
     [`GET /api/filament/places/${SHELF_A}`]: {
       body: { place: { ...places.places[0], path: "Shelf A" }, shelf },
     },
-    ...routes("http://other-home-assistant.example"),
+    ...routes(readingSource, readingSourceId),
   });
   render(<FilamentApp />);
   const climate = within(await screen.findByRole("list", { name: "External climate" }));

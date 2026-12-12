@@ -55,7 +55,7 @@ impl IntoResponse for Failure {
                 return (
                     StatusCode::CONFLICT,
                     Json(json!({
-                        "error": "The Home Assistant address changed. Choose a device again.",
+                        "error": "The Home Assistant connection changed. Choose a device again.",
                         "code": "home_assistant_source_changed"
                     })),
                 )

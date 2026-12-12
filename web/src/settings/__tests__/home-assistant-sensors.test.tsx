@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Settings } from "../settings";
-import { devicesPath, homeAssistantApi, source, url } from "./home-assistant-fixtures";
+import { devicesPath, homeAssistantApi, source, sourceId, url } from "./home-assistant-fixtures";
 
 const devices = [
   {
@@ -42,7 +42,7 @@ async function openSensors() {
 
 test("device search matches names and areas within the chosen sensor type", async () => {
   const api = homeAssistantApi(url);
-  api.route(`GET ${devicesPath}`, { body: { devices, source } });
+  api.route(`GET ${devicesPath}`, { body: { devices, source, source_id: sourceId } });
   const { user, dialog } = await openSensors();
   await user.click(dialog.getByRole("button", { name: "Climate sensor" }));
   const search = dialog.getByRole("searchbox", { name: "Search devices" });
@@ -60,7 +60,7 @@ test("device search matches names and areas within the chosen sensor type", asyn
 
 test("a selected device offers only its entities for each climate role", async () => {
   const api = homeAssistantApi(url);
-  api.route(`GET ${devicesPath}`, { body: { devices, source } });
+  api.route(`GET ${devicesPath}`, { body: { devices, source, source_id: sourceId } });
   const { user, dialog } = await openSensors();
   await user.click(dialog.getByRole("button", { name: "Climate sensor" }));
   await user.click(await dialog.findByRole("button", { name: /Cube shelf monitor/ }));
@@ -85,7 +85,7 @@ test("a selected device offers only its entities for each climate role", async (
 
 test("power setup keeps plug state, live power, and cumulative energy in separate roles", async () => {
   const api = homeAssistantApi(url);
-  api.route(`GET ${devicesPath}`, { body: { devices, source } });
+  api.route(`GET ${devicesPath}`, { body: { devices, source, source_id: sourceId } });
   const { user, dialog } = await openSensors();
   await user.click(dialog.getByRole("button", { name: "Power meter / smart plug" }));
   await user.click(await dialog.findByRole("button", { name: /H2D smart plug/ }));
@@ -108,7 +108,7 @@ test("a discovery failure is shown separately from an empty device list and can 
   api.route(`GET ${devicesPath}`, { status: 502, body: { error: "Home Assistant is unreachable." } });
   const { user, dialog } = await openSensors();
   expect((await dialog.findByRole("alert")).textContent).toBe("Home Assistant is unreachable.");
-  api.route(`GET ${devicesPath}`, { body: { devices: [], source } });
+  api.route(`GET ${devicesPath}`, { body: { devices: [], source, source_id: sourceId } });
   await user.click(dialog.getByRole("button", { name: "Retry" }));
   expect(await dialog.findByText(/no compatible devices/i)).toBeTruthy();
   expect(dialog.queryByRole("alert")).toBeNull();

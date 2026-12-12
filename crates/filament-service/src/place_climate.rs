@@ -1,5 +1,5 @@
 //! Place climate bindings (#8). The printer service owns the Home Assistant connection;
-//! `source` identifies that connection, but filament never contacts it.
+//! `source` and `source_id` identify the saved source, but filament never contacts it.
 
 mod store;
 
@@ -49,6 +49,7 @@ struct Device {
     device_id: String,
     device_name: String,
     source: String,
+    source_id: Uuid,
     #[sqlx(flatten)]
     entities: Entities,
 }

@@ -5,6 +5,7 @@ create table place_climate_bindings (
     device_id text not null,
     device_name text not null,
     source text not null,
+    source_id uuid not null,
     humidity text,
     temperature text,
     check (humidity is not null or temperature is not null)

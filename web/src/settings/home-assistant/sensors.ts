@@ -17,7 +17,8 @@ export type Entity = {
 };
 
 export type Device = { id: string; name: string; area: string | null; entities: Entity[] };
-export type Discovery = { source: string; devices: Device[] };
+export type DiscoverySource = { source: string; source_id: string };
+export type Discovery = DiscoverySource & { devices: Device[] };
 
 export const sensorTypes = {
   power: { label: "Power meter / smart plug", roles: ["plug_state", "power", "energy"] },

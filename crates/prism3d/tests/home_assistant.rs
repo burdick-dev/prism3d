@@ -389,16 +389,7 @@ async fn assert_authentication_race(
         save_connection(&http, &settings, url, token).await;
     }
     resume.send(auth_reply).unwrap();
-    let response = pending.await.unwrap();
-    assert_eq!(response.status(), expected);
-    if expected == StatusCode::CONFLICT {
-        assert_connection_changed(response).await;
-    } else if expected == StatusCode::UNPROCESSABLE_ENTITY {
-        assert_eq!(
-            response.json::<Value>().await.unwrap(),
-            json!({"error": "Home Assistant rejected the access token."})
-        );
-    }
+    assert_authentication_result(pending.await.unwrap(), expected).await;
 
     let (expected_url, expected_token) = replacements.last().copied().unwrap_or((&ha.url, TOKEN));
     let (url, token): (String, String) =
@@ -411,6 +402,18 @@ async fn assert_authentication_race(
         token == expected_token,
         "the acknowledged token should remain saved"
     );
+}
+
+async fn assert_authentication_result(response: Response, expected: StatusCode) {
+    assert_eq!(response.status(), expected);
+    match expected {
+        StatusCode::CONFLICT => assert_connection_changed(response).await,
+        StatusCode::UNPROCESSABLE_ENTITY => assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"error": "Home Assistant rejected the access token."})
+        ),
+        _ => {}
+    }
 }
 
 async fn save_connection(http: &Client, settings: &str, url: &str, token: &str) {

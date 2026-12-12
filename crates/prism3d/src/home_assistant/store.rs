@@ -79,7 +79,7 @@ pub(super) async fn save(
     } else {
         sqlx::query(
             "insert into home_assistant_connection (url, access_token) values ($1, $2)
-             on conflict (singleton) do nothing",
+             on conflict do nothing",
         )
         .bind(&connection.url)
         .bind(&connection.access_token)

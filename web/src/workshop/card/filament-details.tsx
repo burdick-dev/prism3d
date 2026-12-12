@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { PrinterError } from "../data/errors";
 import { filamentRows, filamentSummary, filamentTitle, slotPlace, textOn } from "../data/filament";
 import type { Slot } from "../data/printers";
+import { type SlotAnswer, type SlotUnit, useSlotSpool } from "../data/slot-spool";
 import { HoverDetails } from "./hover-details";
 import { PlaceMessage } from "./place-message";
 import { SlotSpoolBox } from "./slot-spool";
@@ -15,13 +16,13 @@ const database = "https://openfilamentdatabase.org";
 export function SlotWithDetails({
   slot,
   printerId,
-  unit,
+  unit = {},
   message = null,
   children,
 }: {
   slot: Slot;
   printerId: string;
-  unit?: string;
+  unit?: SlotUnit;
   message?: PrinterError | null;
   children: ReactNode;
 }) {
@@ -36,6 +37,16 @@ export function SlotWithDetails({
   );
 }
 
+/**
+ * "Position 3 · H2D Workshop A" or "H2D Workshop External left" once the filament service names
+ * the slot's place, or the slot as the printer names it.
+ */
+function placeLine(slot: Slot, unit: SlotUnit, answer: SlotAnswer): string {
+  const place = answer.place;
+  if (!place) return slotPlace(slot, unit.name);
+  return place.position === null ? place.name : `Position ${place.position} · ${place.name}`;
+}
+
 function FilamentDetails({
   id,
   slot,
@@ -46,19 +57,24 @@ function FilamentDetails({
   id: string;
   slot: Slot;
   printerId: string;
-  unit?: string;
+  unit: SlotUnit;
   message: PrinterError | null;
 }) {
   const filament = slot.filament;
+  const answer = useSlotSpool(slot, printerId, unit);
   return (
-    <section id={id} className="details-panel filament-details" aria-label={`Filament in ${slotPlace(slot, unit)}`}>
+    <section
+      id={id}
+      className="details-panel filament-details"
+      aria-label={`Filament in ${slotPlace(slot, unit.name)}`}
+    >
       <header
         className={slot.color ? textOn(slot.color) : undefined}
         style={slot.color ? { background: slot.color } : undefined}
       >
         <h4>{filamentTitle(slot)}</h4>
         {filament?.brand ? <span className="brand">{filament.brand}</span> : null}
-        <p>{slotPlace(slot, unit)}</p>
+        <p>{placeLine(slot, unit, answer)}</p>
       </header>
       {message ? <PlaceMessage error={message} /> : null}
       <dl>
@@ -87,7 +103,7 @@ function FilamentDetails({
           .
         </p>
       ) : null}
-      <SlotSpoolBox slot={slot} printerId={printerId} unit={unit} />
+      <SlotSpoolBox slot={slot} printerId={printerId} unit={unit} answer={answer.spool} />
     </section>
   );
 }

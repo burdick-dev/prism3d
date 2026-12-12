@@ -17,6 +17,7 @@ mod nozzle_cache;
 mod pictures;
 mod plate;
 mod plate_image;
+mod positions;
 mod protocol;
 mod prusalink;
 mod session;

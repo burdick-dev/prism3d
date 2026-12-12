@@ -35,6 +35,8 @@ export type Slot = {
   filament?: Filament;
   /** The spool's RFID tag, when the printer read one, as the filament service stores it. */
   tag?: { kind: string; value: string };
+  /** For an external spool, its holder as the printer service keys it: "external:255". */
+  holder?: string;
 };
 
 /** What the printer says about the filament in a slot. */

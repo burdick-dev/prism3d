@@ -18,16 +18,17 @@ pub(super) async fn readings(
     address: &str,
     token: Option<&str>,
 ) -> Option<Readings> {
-    let status = query_status(http, address, token, false).await?;
+    let listed = list_objects(http, address, token).await?;
+    let objects: Vec<&str> = listed.iter().filter_map(Value::as_str).collect();
+    let status = query_objects(http, address, token, &wanted_objects(&objects)).await?;
     Some(parse_readings(&status))
 }
 
-pub(super) async fn query_status(
+pub(super) async fn list_objects(
     http: &reqwest::Client,
     address: &str,
     token: Option<&str>,
-    require_all_toolheads: bool,
-) -> Option<Value> {
+) -> Option<Vec<Value>> {
     let listed = request(http, &format!("{address}/printer/objects/list"), token)
         .send()
         .await
@@ -35,14 +36,18 @@ pub(super) async fn query_status(
     if !listed.status().is_success() {
         return None;
     }
-    let listed: Value = listed.json().await.ok()?;
-    let objects: Vec<&str> = listed
-        .pointer("/result/objects")?
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    let wanted = wanted_objects(&objects);
+    let mut body: Value = listed.json().await.ok()?;
+    Some(std::mem::take(
+        body.pointer_mut("/result/objects")?.as_array_mut()?,
+    ))
+}
+
+pub(super) async fn query_objects(
+    http: &reqwest::Client,
+    address: &str,
+    token: Option<&str>,
+    wanted: &[&str],
+) -> Option<Value> {
     let query = wanted
         .iter()
         .map(|name| urlencoding::encode(name).into_owned())
@@ -60,23 +65,12 @@ pub(super) async fn query_status(
         return None;
     }
     let mut body: Value = response.json().await.ok()?;
-    let status = body.pointer_mut("/result/status")?.take();
-    // Missing objects can be omitted in the dashboard, but a power-off check
-    // needs every listed extruder so an unreported hotend cannot be missed.
-    if require_all_toolheads
-        && wanted
-            .iter()
-            .filter(|name| extruder_index(name).is_some())
-            .any(|name| status.get(name).is_none())
-    {
-        return None;
-    }
-    Some(status)
+    Some(body.pointer_mut("/result/status")?.take())
 }
 
 const CHAMBER_SENSORS: [&str; 2] = ["temperature_sensor chamber", "temperature_sensor cavity"];
 
-fn extruder_index(name: &str) -> Option<u32> {
+pub(super) fn extruder_index(name: &str) -> Option<u32> {
     let suffix = name.strip_prefix("extruder")?;
     if suffix.is_empty() {
         Some(0)

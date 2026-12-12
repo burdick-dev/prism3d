@@ -14,9 +14,10 @@ type EditProps = {
   onCancel: () => void;
   onSaved: () => void;
   onConflict: (error: string) => void;
+  fallbackFocus: () => HTMLElement | null;
 };
 
-export function EditSensor({ sensor, store, onCancel, onSaved, onConflict }: EditProps) {
+export function EditSensor({ sensor, store, onCancel, onSaved, onConflict, fallbackFocus }: EditProps) {
   const resource = useResource(readDevices);
   const [saving, setSaving] = useState(false);
   const save: BindingStore["save"] = async (link) => {
@@ -29,7 +30,7 @@ export function EditSensor({ sensor, store, onCancel, onSaved, onConflict }: Edi
   };
 
   return (
-    <SensorDialog heading="Edit sensor" busy={saving} onCancel={onCancel}>
+    <SensorDialog heading="Edit sensor" busy={saving} onCancel={onCancel} fallbackFocus={fallbackFocus}>
       <p>Change the readings assigned to this device and destination.</p>
       <div className="ha-panel">
         <EditAssignment sensor={sensor} resource={resource} busy={saving} onSave={save} onCancel={onCancel} />

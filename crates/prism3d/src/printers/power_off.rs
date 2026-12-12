@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use sqlx::PgConnection;
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::status::Readings;
@@ -19,19 +20,30 @@ pub(crate) enum Refusal {
     Heating,
 }
 
-/// An idle reply from a specific printer connection, usable for one immediate manual command.
+/// An idle reply from a specific printer connection. While this exists, the session waits
+/// rather than accepting another control. Dropping the proof (including on cancellation)
+/// releases it.
 pub(crate) struct Proof {
     printer: Connection,
-    checked: Instant,
+    valid_until: Instant,
+    lease: oneshot::Sender<()>,
 }
 
 impl Proof {
-    pub(super) fn new(printer: Connection, checked: Instant) -> Self {
-        Self { printer, checked }
+    pub(super) fn new(printer: Connection, lease: oneshot::Sender<()>) -> Self {
+        Self {
+            printer,
+            valid_until: Instant::now() + Duration::from_secs(2),
+            lease,
+        }
+    }
+
+    pub(crate) fn valid_until(&self) -> Instant {
+        self.valid_until
     }
 
     pub(crate) fn is_fresh(&self) -> bool {
-        self.checked.elapsed() < Duration::from_secs(2)
+        !self.lease.is_closed() && Instant::now() < self.valid_until
     }
 
     pub(crate) async fn lock_current(&self, tx: &mut PgConnection) -> sqlx::Result<bool> {

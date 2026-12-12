@@ -141,6 +141,14 @@ impl DeviceReadings {
 }
 
 impl Entities {
+    pub fn owns_entity(&self, device_id: &str, entity_id: &str) -> bool {
+        let mut matches = self.entities.iter().filter(|entry| entry.ei == entity_id);
+        matches
+            .next()
+            .is_some_and(|entry| entry.di.as_deref() == Some(device_id))
+            && matches.next().is_none()
+    }
+
     pub fn into_device_readings(self, states: Vec<State>) -> DeviceReadings {
         DeviceReadings(
             self.with_states(states)

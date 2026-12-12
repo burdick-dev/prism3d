@@ -1,4 +1,6 @@
 import "./power-readings.css";
+import { useState } from "react";
+import { Banner } from "../../ui";
 import type { Printer } from "../data/printers";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import { PlugControl } from "./plug-control";
@@ -19,6 +21,7 @@ export function CardPowerReadings({
   reading?: PrinterPowerReading;
   refresh?: () => void;
 }) {
+  const [notice, setNotice] = useState<string | null>(null);
   const { power, plug_state: plug } = reading ?? {};
   if (!power && !plug) return null;
 
@@ -40,6 +43,7 @@ export function CardPowerReadings({
           </>
         ) : null}
       </dl>
+      {notice ? <Banner>{notice}</Banner> : null}
       {refresh && reading?.revision && (plug?.state === "on" || plug?.state === "off") ? (
         <PlugControl
           key={`${reading.revision}:${plug.state}`}
@@ -47,6 +51,7 @@ export function CardPowerReadings({
           revision={reading.revision}
           state={plug.state}
           refresh={refresh}
+          onNotice={setNotice}
         />
       ) : null}
     </section>

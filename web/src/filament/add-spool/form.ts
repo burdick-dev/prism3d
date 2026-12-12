@@ -17,8 +17,10 @@ export type Form = {
   remaining: string;
   /** The RFID tag a printer read, for a spool added from its slot. */
   rfid: RfidTag | null;
-  /** The printer's place, for a spool added from its slot. */
+  /** The AMS or external holder the slot is, for a spool added from its slot. */
   placeId: string | null;
+  /** The slot's position in that AMS. */
+  position: number | null;
 };
 
 /** The design shows prices in dollars; a currency setting comes later. */
@@ -58,6 +60,7 @@ export function blank(color: Color): Form {
     remaining: "",
     rfid: null,
     placeId: null,
+    position: null,
   };
 }
 
@@ -65,12 +68,18 @@ export function blank(color: Color): Form {
  * A form for the spool in a printer's slot: its tag and place, and what is left worked out from
  * the slot's percent of the starting weight.
  */
-export function fromSlot(color: Color, rfid: RfidTag, placeId: string | null, percent: number | null): Form {
+export function fromSlot(
+  color: Color,
+  rfid: RfidTag,
+  place: { id: string; position: number | null } | null,
+  percent: number | null,
+): Form {
   // A slot's spool starts at 1000 g when the catalog gives the color no size (decision of 2026-12-12).
   const form = { ...blank(color), ...(sizesOf(color).length ? {} : { starting: "1000 g" }) };
   const starting = amount(form.starting, "g");
   const left = percent !== null && starting !== null && !Number.isNaN(starting) ? (starting * percent) / 100 : null;
-  return { ...form, rfid, placeId, remaining: left === null ? "" : `${Math.round(left)} g` };
+  const remaining = left === null ? "" : `${Math.round(left)} g`;
+  return { ...form, rfid, placeId: place?.id ?? null, position: place?.position ?? null, remaining };
 }
 
 /** The form with another size chosen: its weight becomes the starting weight. */
@@ -99,6 +108,12 @@ export function amount(text: string, unit: "g" | "$"): number | null {
 }
 
 const filled = (text: string) => text.trim() || undefined;
+
+/** The slot's place and its position in an AMS, for a spool added from a printer's slot. */
+function placed(form: Form): Pick<NewSpools, "place_id" | "position"> {
+  if (!form.placeId) return {};
+  return form.position === null ? { place_id: form.placeId } : { place_id: form.placeId, position: form.position };
+}
 
 /** What to send, or the words to show when the form cannot be sent yet. */
 export function request(form: Form, color: Color): { ok: true; body: NewSpools } | { ok: false; error: string } {
@@ -129,7 +144,7 @@ export function request(form: Form, color: Color): { ok: true; body: NewSpools }
       nfc_tag: filled(form.nfc),
       ...(remaining !== null ? { remaining_weight_grams: remaining } : {}),
       ...(form.rfid ? { rfid_tag: form.rfid } : {}),
-      ...(form.placeId ? { place_id: form.placeId } : {}),
+      ...placed(form),
     },
   };
 }

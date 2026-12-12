@@ -1,0 +1,400 @@
+//! AMS units and external holders as places, made from what the printers report (ADR 0019). The
+//! printer service writes `printer_positions`; these tests write its rows directly.
+
+// The printer places need only part of the shared service helper.
+#[allow(dead_code)]
+mod support;
+
+use filament_service::MIGRATION_HISTORY;
+use reqwest::Method;
+use serde_json::Value;
+use serde_json::json;
+use support::BASIC_RED;
+use support::Service;
+use support::service;
+use support::service_on;
+use uuid::Uuid;
+
+const H2D: Uuid = Uuid::from_u128(1);
+const X1C: Uuid = Uuid::from_u128(2);
+const CORE_ONE: Uuid = Uuid::from_u128(3);
+
+async fn printer(service: &Service, id: Uuid, name: &str, model: &str) {
+    sqlx::query("insert into printers (id, name, model) values ($1, $2, $3)")
+        .bind(id)
+        .bind(name)
+        .bind(model)
+        .execute(&service.pool)
+        .await
+        .expect("printer");
+}
+
+/// The rows the printer service writes for one AMS unit with `count` positions, all empty.
+async fn ams(service: &Service, printer: Uuid, unit: i32, serial: Option<&str>, count: i32) {
+    for position in 1..=count {
+        sqlx::query(
+            "insert into printer_positions (printer_id, holder, unit_id, unit_serial, unit_model, \
+             position) values ($1, 'ams:' || $2, $2, $3, 'AMS 2 Pro', $4)",
+        )
+        .bind(printer)
+        .bind(unit)
+        .bind(serial)
+        .bind(position)
+        .execute(&service.pool)
+        .await
+        .expect("ams position");
+    }
+}
+
+async fn external(service: &Service, printer: Uuid, holder: &str, label: &str) {
+    sqlx::query(
+        "insert into printer_positions (printer_id, holder, label, position) values ($1, $2, $3, 1)",
+    )
+    .bind(printer)
+    .bind(holder)
+    .bind(label)
+    .execute(&service.pool)
+    .await
+    .expect("external holder");
+}
+
+/// What the printer service writes when a unit stops being reported while its printer answers.
+async fn unplug(service: &Service, printer: Uuid, unit: i32) {
+    sqlx::query(
+        "update printer_positions set attached = false where printer_id = $1 and unit_id = $2",
+    )
+    .bind(printer)
+    .bind(unit)
+    .execute(&service.pool)
+    .await
+    .expect("unplug");
+}
+
+async fn places(service: &Service) -> Vec<Value> {
+    service.get("/api/filament/places").await["places"]
+        .as_array()
+        .expect("places")
+        .clone()
+}
+
+fn named<'a>(places: &'a [Value], name: &str) -> &'a Value {
+    places
+        .iter()
+        .find(|place| place["name"] == name)
+        .unwrap_or_else(|| panic!("no place named {name} in {places:?}"))
+}
+
+fn names(places: &[Value], kind: &str) -> Vec<String> {
+    places
+        .iter()
+        .filter(|place| place["kind"] == kind)
+        .map(|place| place["name"].as_str().expect("name").to_string())
+        .collect()
+}
+
+async fn spool_in(service: &Service, place: &Value, position: Option<i32>) -> i64 {
+    service
+        .add(json!({
+            "color_id": BASIC_RED,
+            "starting_weight_grams": 1000,
+            "bought_as": "refill",
+            "place_id": place["id"],
+            "position": position,
+        }))
+        .await
+}
+
+async fn move_to(service: &Service, number: i64, to: Value) -> (u16, Value) {
+    service
+        .send(
+            Method::PUT,
+            &format!("/api/filament/spools/{number}/place"),
+            Some(to),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn each_ams_and_external_holder_a_printer_reports_is_a_place() {
+    let service = service().await;
+    printer(&service, H2D, "H2D", "H2D").await;
+    printer(&service, CORE_ONE, "Core One", "Core One").await;
+    ams(&service, H2D, 0, Some("19C06A510600123"), 4).await;
+    ams(&service, H2D, 1, None, 4).await;
+    external(&service, H2D, "external:255", "External right").await;
+    external(&service, H2D, "external:254", "External left").await;
+
+    let places = places(&service).await;
+    assert_eq!(names(&places, "ams"), ["H2D A", "H2D B"]);
+    assert_eq!(
+        names(&places, "external"),
+        [
+            "Core One External",
+            "H2D External left",
+            "H2D External right"
+        ],
+        "a printer that reports no holder has one External holder"
+    );
+    let first = named(&places, "H2D A");
+    assert_eq!(
+        (
+            &first["unit_model"],
+            &first["positions"],
+            &first["attached"]
+        ),
+        (&json!("AMS 2 Pro"), &json!(4), &json!(true))
+    );
+    assert_eq!(first["printer"]["name"], "H2D");
+    assert_eq!(
+        named(&places, "H2D External left")["label"],
+        "External left"
+    );
+}
+
+#[tokio::test]
+async fn an_ams_with_a_serial_moves_to_another_printer_with_its_spools_and_its_name() {
+    let service = service().await;
+    printer(&service, H2D, "H2D", "H2D").await;
+    printer(&service, X1C, "X1C", "X1 Carbon").await;
+    ams(&service, X1C, 0, Some("OTHER"), 4).await;
+    ams(&service, H2D, 0, Some("19C06A510600123"), 4).await;
+    let before = places(&service).await;
+    let number = spool_in(&service, named(&before, "H2D A"), Some(3)).await;
+    let path = format!("/api/filament/spools/{number}");
+    assert_eq!(
+        service.get(&path).await["place"]["path"],
+        "H2D A, position 3"
+    );
+
+    unplug(&service, H2D, 0).await;
+    let unplugged = places(&service).await;
+    let detached = named(&unplugged, "H2D A");
+    assert_eq!(detached["attached"], false);
+    assert_eq!(
+        detached["printer"]["name"], "H2D",
+        "a detached AMS names the printer it was last on"
+    );
+    assert_eq!(detached["spools"][0]["number"], number);
+
+    ams(&service, X1C, 1, Some("19C06A510600123"), 4).await;
+    let moved = places(&service).await;
+    assert_eq!(names(&moved, "ams"), ["H2D A", "X1C A"]);
+    let ams = named(&moved, "H2D A");
+    assert_eq!(
+        (&ams["attached"], &ams["printer"]["name"]),
+        (&json!(true), &json!("X1C"))
+    );
+    assert_eq!(
+        ams["spools"][0]["position"], 3,
+        "its spools stay where they were in it"
+    );
+}
+
+#[tokio::test]
+async fn an_ams_without_a_serial_is_its_printers_unit_and_a_new_name_is_unique() {
+    let service = service().await;
+    printer(&service, H2D, "H2D", "H2D").await;
+    printer(&service, X1C, "X1C", "X1 Carbon").await;
+    // A place someone named before the AMS was reported.
+    let (status, _) = service
+        .post(
+            "/api/filament/places",
+            json!({ "name": "X1C A", "kind": "dryer" }),
+        )
+        .await;
+    assert_eq!(status, 201);
+    ams(&service, H2D, 0, None, 4).await;
+    ams(&service, X1C, 0, None, 4).await;
+    places(&service).await;
+    let places = places(&service).await;
+    assert_eq!(
+        names(&places, "ams"),
+        ["H2D A", "X1C A 2"],
+        "each printer's unit 0 is its own AMS, added once, named apart from every place"
+    );
+}
+
+#[tokio::test]
+async fn a_spool_moves_into_an_ams_position_or_onto_a_holder_and_keeps_its_home() {
+    let service = service().await;
+    printer(&service, H2D, "H2D", "H2D").await;
+    ams(&service, H2D, 0, None, 4).await;
+    external(&service, H2D, "external:255", "External right").await;
+    let (_, shelf) = service
+        .post(
+            "/api/filament/places",
+            json!({ "name": "Rack", "kind": "shelf", "rows": 2 }),
+        )
+        .await;
+    let places = places(&service).await;
+    let ams = named(&places, "H2D A")["id"].clone();
+    let holder = named(&places, "H2D External right")["id"].clone();
+    let number = service
+        .add(json!({
+            "color_id": BASIC_RED,
+            "starting_weight_grams": 1000,
+            "bought_as": "refill",
+            "place_id": shelf["id"],
+        }))
+        .await;
+    move_to(
+        &service,
+        number,
+        json!({ "place_id": shelf["id"], "row": 2 }),
+    )
+    .await;
+
+    for (to, why) in [
+        (
+            json!({ "place_id": ams, "position": 5 }),
+            "past the last position",
+        ),
+        (
+            json!({ "place_id": holder, "position": 1 }),
+            "a position on a holder",
+        ),
+        (json!({ "place_id": ams, "row": 1 }), "a row in an AMS"),
+        (
+            json!({ "place_id": shelf["id"], "position": 1 }),
+            "a position on a shelf",
+        ),
+    ] {
+        let (status, body) = move_to(&service, number, to).await;
+        assert_eq!(status, 422, "{why}: {body}");
+    }
+
+    let (status, spool) =
+        move_to(&service, number, json!({ "place_id": ams, "position": 3 })).await;
+    assert_eq!(status, 200, "{spool}");
+    let path = format!("/api/filament/spools/{number}");
+    let spool = service.get(&path).await;
+    assert_eq!(spool["place"]["path"], "H2D A, position 3");
+    assert_eq!(spool["place"]["position"], 3);
+    assert_eq!(spool["home"]["path"], "Rack, row 2", "an AMS is not a home");
+    let (status, _) = move_to(&service, number, json!({ "place_id": holder })).await;
+    assert_eq!(status, 200);
+    let spool = service.get(&path).await;
+    assert_eq!(spool["place"]["path"], "H2D External right");
+    let last = spool["history"]
+        .as_array()
+        .expect("history")
+        .last()
+        .cloned();
+    assert_eq!(
+        last.expect("moved")["detail"],
+        json!({ "from": "H2D A, position 3", "to": "H2D External right" })
+    );
+    let counts = service.get("/api/filament/spools").await["counts"].clone();
+    assert_eq!(counts["in_printers"], 1);
+}
+
+#[tokio::test]
+async fn an_ams_is_renamed_but_not_reshaped_and_a_holder_is_not_renamed() {
+    let service = service().await;
+    printer(&service, H2D, "H2D", "H2D").await;
+    ams(&service, H2D, 0, None, 4).await;
+    let places = places(&service).await;
+    let ams = format!(
+        "/api/filament/places/{}",
+        named(&places, "H2D A")["id"].as_str().unwrap()
+    );
+    let holder = format!(
+        "/api/filament/places/{}",
+        named(&places, "H2D External")["id"].as_str().unwrap()
+    );
+
+    let (status, body) = service
+        .send(
+            Method::PATCH,
+            &ams,
+            Some(json!({ "name": "Left AMS", "rows": 2 })),
+        )
+        .await;
+    assert_eq!(status, 422, "{body}");
+    let (status, body) = service
+        .send(Method::PATCH, &ams, Some(json!({ "name": "Left AMS" })))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let (status, _) = service
+        .send(Method::PATCH, &holder, Some(json!({ "name": "Mine" })))
+        .await;
+    assert_eq!(status, 409);
+    let (status, _) = service.send(Method::DELETE, &ams, None).await;
+    assert_eq!(status, 409, "an AMS a printer reports would come back");
+
+    let places = self::places(&service).await;
+    assert_eq!(
+        names(&places, "ams"),
+        ["Left AMS"],
+        "the next sync keeps its name"
+    );
+    unplug(&service, H2D, 0).await;
+    let (status, _) = service.send(Method::DELETE, &ams, None).await;
+    assert_eq!(status, 204, "an empty AMS no printer reports can go");
+}
+
+#[tokio::test]
+async fn a_slot_names_its_ams_and_position_for_the_printer_card() {
+    let service = service().await;
+    printer(&service, H2D, "H2D", "H2D").await;
+    ams(&service, H2D, 0, Some("19C06A510600123"), 4).await;
+    external(&service, H2D, "external:254", "External left").await;
+    let slot = service
+        .get(&format!(
+            "/api/filament/printer-slot?printer={H2D}&unit_id=0&slot=3"
+        ))
+        .await;
+    assert_eq!(
+        (&slot["place"]["name"], &slot["place"]["position"]),
+        (&json!("H2D A"), &json!(3))
+    );
+    let slot = service
+        .get(&format!(
+            "/api/filament/printer-slot?printer={H2D}&holder=external:254"
+        ))
+        .await;
+    assert_eq!(slot["place"]["name"], "H2D External left");
+}
+
+#[tokio::test]
+async fn a_printer_place_becomes_its_printers_external_holder_with_its_spools() {
+    let postgres = test_support::migrated_by_prism3d().await;
+    let mut before = sqlx::migrate!("./migrations");
+    before.dangerous_set_table_name(MIGRATION_HISTORY);
+    before
+        .run_to(6, &postgres.pool)
+        .await
+        .expect("migrations to 0006");
+    let place = Uuid::from_u128(10);
+    for statement in [
+        "insert into printers (id, name, model) values ('00000000-0000-0000-0000-000000000001', \
+         'H2D', 'H2D')",
+        "insert into places (id, kind, name, printer_id) values \
+         ('00000000-0000-0000-0000-00000000000a', 'printer', 'H2D', \
+          '00000000-0000-0000-0000-000000000001')",
+        "insert into spools (id, place_id, remaining_weight_grams, starting_weight_grams, \
+         catalog_id, bought_as) values (gen_random_uuid(), '00000000-0000-0000-0000-00000000000a', \
+         800, 1000, '0f6c2f6e-0001-4000-8000-000000000001', 'refill')",
+    ] {
+        sqlx::query(statement)
+            .execute(&postgres.pool)
+            .await
+            .expect(statement);
+    }
+    let service = service_on(postgres).await;
+    external(&service, H2D, "external:255", "External right").await;
+
+    let places = places(&service).await;
+    let holder = named(&places, "H2D External");
+    assert_eq!(holder["id"], json!(place));
+    assert_eq!(holder["kind"], "external");
+    assert_eq!(
+        holder["spools"].as_array().map(Vec::len),
+        Some(1),
+        "it keeps its spools, and is shown while it holds them"
+    );
+    assert_eq!(
+        names(&places, "external"),
+        ["H2D External", "H2D External right"]
+    );
+}

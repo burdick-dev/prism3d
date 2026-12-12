@@ -12,8 +12,12 @@ mod link;
 mod motion;
 mod nozzle;
 mod plate_image;
+mod positions;
 mod report;
 mod stage;
+
+#[cfg(test)]
+pub(crate) use report::parse as parse_report;
 pub(super) mod tls;
 
 use std::time::Duration;

@@ -1,23 +1,35 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
 import { grams } from "../data/format";
-import { getPlaces, layout, moveSpool, type PlaceCard, type Places, returnSpool } from "../data/places";
+import { getPlaces, moveSpool, type PlaceCard, type Places, returnSpool, type SpotChoice } from "../data/places";
+import { layout, moveDetail as printerDetail } from "../data/printer-places";
 import type { Spool } from "../data/spools";
-import { type Grid, gridOf, kindParts, spotWords } from "../data/spots";
+import { type Grid, gridOf, kindParts } from "../data/spots";
 import { useLoad } from "../data/use-catalog";
 import { SpoolDialog } from "./dialog";
-import { SpotPicker } from "./spot-picker";
+import { homeNote, useChoice } from "./move-choice";
+import { PositionPicker, SpotPicker } from "./spot-picker";
 
 /**
- * Shelves, cabinets and dryers in your order, then printers, each with what it is and how big. The
- * dehumidifier is left out here, as in Figma 237:4004.
+ * Shelves, cabinets and dryers in your order, then each printer's AMS units and external holders,
+ * then AMS units no printer reports now; each with what it is and how big. The dehumidifier is left
+ * out here, as in Figma 237:4004.
  */
 function options(places: PlaceCard[]): { place: PlaceCard; detail: string }[] {
-  const { storage, printers } = layout(places);
+  const { storage, printers, detached } = layout(places);
+  const printed = [...printers.flatMap((group) => [...group.units, ...group.holders]), ...detached];
   return [
     ...storage.map((place) => ({ place, detail: kindParts({ ...place, dehumidifier: false }).join(" · ") })),
-    ...printers.map((place) => ({ place, detail: place.printer_model ?? "Printer" })),
+    ...printed.map((place) => ({ place, detail: printerDetail(place) })),
   ];
+}
+
+/** What a move sends for the chosen spot: a row and column, unless the place has one; or an AMS position. */
+function spotOf(target: PlaceCard | null, grid: Grid | null, choice: ReturnType<typeof useChoice>): SpotChoice | null {
+  if (target?.kind === "ams") return choice.position === null ? null : { position: choice.position };
+  if (!grid) return null;
+  const column = grid.columns > 1 ? (choice.column ?? undefined) : undefined;
+  return { column, row: choice.row ?? undefined };
 }
 
 /** "Bambu Lab PLA Matte · 610 g · not placed · its home is Cube shelf, column 3, row 1". */
@@ -51,44 +63,9 @@ export function useMoves(number: number, replace: (spool: Spool) => void) {
   return { returning, error, goHome, moved };
 }
 
-/** The spot a move to place `id` starts at: where the spool is now, or its home's spot. */
-function startingSpot(spool: Spool, id: string | null): { column: number | null; row: number | null } {
-  if (id !== null && id === spool.place?.id)
-    return { column: spool.place?.column ?? null, row: spool.place?.row ?? null };
-  if (id !== null && id === spool.home?.id) return { column: spool.home?.column ?? null, row: spool.home?.row ?? null };
-  return { column: null, row: null };
-}
-
-/** "Column 3, row 1 is its home.", or "Its home is {path}." when the home has no spot. */
-function homeNote(spool: Spool, grid: Grid, placeId: string): string | null {
-  const home = spool.home;
-  if (!home || home.id !== placeId) return null;
-  if (home.row === null) return `Its home is ${home.path}.`;
-  return `${spotWords(grid, home.column ?? 1, home.row)} is its home.`;
-}
-
-/** The place and spot chosen in Move, starting where the spool is now. */
-function useChoice(spool: Spool) {
-  const start = spool.place?.id ?? null;
-  const [chosen, setChosen] = useState<string | null>(start);
-  const [column, setColumn] = useState<number | null>(startingSpot(spool, start).column);
-  const [row, setRow] = useState<number | null>(startingSpot(spool, start).row);
-  const choose = (id: string | null) => {
-    setChosen(id);
-    const spot = startingSpot(spool, id);
-    setColumn(spot.column);
-    setRow(spot.row);
-  };
-  const unchanged =
-    chosen === (spool.place?.id ?? null) &&
-    column === (spool.place?.column ?? null) &&
-    row === (spool.place?.row ?? null);
-  return { chosen, column, row, choose, setColumn, setRow, unchanged };
-}
-
 /**
- * Move a spool to another place and a spot in it (Figma 237:4004). Moving it to a shelf or
- * cabinet makes that spot its home; Return to its home puts it back there.
+ * Move a spool to another place and a spot in it, or a position in an AMS (Figma 237:4004). Moving
+ * it to a shelf or cabinet makes that spot its home; Return to its home puts it back there.
  */
 export function Move({
   spool,
@@ -102,7 +79,7 @@ export function Move({
   const { value, error: unread } = useLoad<Places>("places for move", getPlaces);
   const choice = useChoice(spool);
   // A refusal belongs to the choice it was for; changing the place or spot clears it.
-  const chosen = `${choice.chosen}:${choice.column}:${choice.row}`;
+  const chosen = `${choice.chosen}:${choice.column}:${choice.row}:${choice.position}`;
   const [failure, setFailure] = useState<{ chosen: string; error: string } | null>(null);
   const error = failure?.chosen === chosen ? failure.error : null;
   const [busy, setBusy] = useState(false);
@@ -118,10 +95,7 @@ export function Move({
     event.preventDefault();
     if (choice.unchanged) return onClose();
     setBusy(true);
-    // A place with one column takes only the row.
-    const column = grid && grid.columns > 1 ? (choice.column ?? undefined) : undefined;
-    const spot = grid ? { column, row: choice.row ?? undefined } : null;
-    finish(await moveSpool(spool.number, choice.chosen, spot));
+    finish(await moveSpool(spool.number, choice.chosen, spotOf(target, grid, choice)));
   };
   const goHome = async () => {
     setBusy(true);
@@ -170,6 +144,14 @@ export function Move({
             note={homeNote(spool, grid, target.id)}
             onColumn={choice.setColumn}
             onRow={choice.setRow}
+          />
+        ) : null}
+        {target?.kind === "ams" && target.positions ? (
+          <PositionPicker
+            name={target.name}
+            count={target.positions}
+            position={choice.position}
+            onPosition={choice.setPosition}
           />
         ) : null}
         {error ? <Banner>{error}</Banner> : null}

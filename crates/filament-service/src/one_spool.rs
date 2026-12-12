@@ -50,6 +50,7 @@ struct Row {
     place_path: Option<String>,
     spot_column: Option<i32>,
     spot_row: Option<i32>,
+    position: Option<i32>,
     home_id: Option<Uuid>,
     home_path: Option<String>,
     home_column: Option<i32>,
@@ -118,7 +119,7 @@ pub struct Spool {
     color: Option<ColorName>,
     filament: Option<Filament>,
     place: Option<Place>,
-    /// The shelf it goes back to when it comes out of a printer or a dryer.
+    /// The shelf it goes back to when it comes out of an AMS, an external holder or a dryer.
     home: Option<Home>,
     remaining_grams: f64,
     starting_grams: f64,
@@ -167,10 +168,11 @@ pub async fn load(pool: &PgPool, catalog: &Catalog, number: i64) -> Result<Optio
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
-         s.archived_at, s.archive_reason, p.id as place_id, coalesce(pr.name, p.name) as place_name, \
-         p.kind as place_kind, \
-         spot_text(coalesce(pr.name, p.name), p.column_count, s.spot_column, s.spot_row) as place_path, \
-         s.spot_column, s.spot_row, h.id as home_id, \
+         s.archived_at, s.archive_reason, p.id as place_id, \
+         place_name(p.name, p.label, pr.name) as place_name, p.kind as place_kind, \
+         spot_text(place_name(p.name, p.label, pr.name), p.column_count, s.spot_column, \
+         s.spot_row, s.position) as place_path, \
+         s.spot_column, s.spot_row, s.position, h.id as home_id, \
          spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path, \
          s.home_column, s.home_row, r.id as reusable_id, r.name as reusable_name, \
          r.empty_weight_grams::float8 as reusable_grams \
@@ -251,6 +253,7 @@ fn spool(row: Row, entry: Option<Entry>, lists: Lists) -> Spool {
             path,
             column: row.spot_column,
             row: row.spot_row,
+            position: row.position,
         }),
         _ => None,
     };

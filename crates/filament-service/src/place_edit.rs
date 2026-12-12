@@ -1,7 +1,8 @@
-//! Adding, editing, deleting and ordering places (#123 step 5.4, ADR 0019). Printers come from
-//! the workshop, so they are not added, renamed or deleted here. A place with spools in it is not
-//! deleted: its spools are moved first. A shelf or cabinet is not made smaller while a spool sits
-//! in, or has its home in, a column or row it would lose.
+//! Adding, editing, deleting and ordering places (#123 step 5.4, ADR 0019). AMS units and
+//! external holders come from what the printers report, so they are not added here; an AMS can
+//! be renamed, and either is deleted only once no printer reports it. A place with spools in it is
+//! not deleted: its spools are moved first. A shelf or cabinet is not made smaller while a spool
+//! sits in, or has its home in, a column or row it would lose.
 
 use axum::Json;
 use axum::extract::Path;
@@ -21,6 +22,8 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::Failure;
 use crate::history::Change;
+use crate::printer_places::attached;
+use crate::printer_places::shown_holder;
 
 fn no_place() -> Failure {
     Failure::NotFound("No place has that id.".to_string())
@@ -65,10 +68,47 @@ pub async fn add(
 
 fn editable(kind: &str) -> Result<PlaceKind, Failure> {
     PlaceKind::parse(kind).ok_or_else(|| {
-        Failure::Conflict(
-            "A printer's place comes from the workshop. Rename the printer there.".to_string(),
-        )
+        Failure::Conflict(match kind {
+            "external" => {
+                "An external holder is named after its printer. Rename the printer on Printers."
+                    .to_string()
+            }
+            _ => "This place is not changed here.".to_string(),
+        })
     })
+}
+
+/// Renames the AMS with `id`, the one thing about it a person changes.
+async fn rename(mut change: Change<'_>, id: Uuid, form: PlaceForm) -> Result<Response, Failure> {
+    let name = form.rename().map_err(Failure::Refused)?;
+    sqlx::query("update places set name = $2 where id = $1")
+        .bind(id)
+        .bind(&name)
+        .execute(&mut *change)
+        .await?;
+    change.commit().await?;
+    Ok(Json(json!({ "id": id })).into_response())
+}
+
+/// Refuses to delete an AMS or external holder a printer still reports: it would come back.
+async fn check_unreported(change: &mut Change<'_>, id: Uuid) -> Result<(), Failure> {
+    let reported: bool = sqlx::query_scalar(concat!(
+        "select ",
+        attached!(),
+        " or (p.kind = 'external' and pr.id is not null and ",
+        shown_holder!(),
+        ") from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
+    ))
+    .bind(id)
+    .fetch_one(&mut **change)
+    .await?;
+    if reported {
+        return Err(Failure::Conflict(
+            "A printer reports it, so it would come back. Unplug it or remove the printer first."
+                .to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses to make the place with `id` smaller than `grid` while a spool sits in, or has its
@@ -102,8 +142,11 @@ pub async fn edit(
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
     let mut change = state.pool.begin().await?;
-    let kind = editable(&kind_of(&mut change, id).await?)?;
-    let place = checked(form, Some(kind))?;
+    let kind = kind_of(&mut change, id).await?;
+    if kind == "ams" {
+        return rename(change, id, form).await;
+    }
+    let place = checked(form, Some(editable(&kind)?))?;
     if let Some(grid) = place.grid {
         check_size(&mut change, id, grid).await?;
     }
@@ -129,7 +172,12 @@ pub async fn delete(
     Path(id): Path<Uuid>,
 ) -> Result<Response, Failure> {
     let mut change = state.pool.begin().await?;
-    editable(&kind_of(&mut change, id).await?)?;
+    let kind = kind_of(&mut change, id).await?;
+    if matches!(kind.as_str(), "ams" | "external") {
+        check_unreported(&mut change, id).await?;
+    } else {
+        editable(&kind)?;
+    }
     let spools: i64 = sqlx::query_scalar(
         "select count(*) from spools where place_id = $1 and archived_at is null",
     )

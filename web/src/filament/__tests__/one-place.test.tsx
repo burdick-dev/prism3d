@@ -16,6 +16,7 @@ const inRack = (column: number | null, row: number | null): SpoolPlace => ({
   path: row === null ? "Rack C" : `Rack C, column ${column}, row ${row}`,
   column,
   row,
+  position: null,
 });
 
 /** The three spools of the fixtures, two at column 1, row 1 and one with no spot. */
@@ -191,9 +192,32 @@ describe("Editing from One place", () => {
     expect(window.location.pathname).toBe("/filament/places");
   });
 
-  test("a printer's place has no Edit", async () => {
-    await open("", { ...rack, place: { ...rack.place, kind: "printer", columns: null, rows: null } });
+  test("an external holder has no Edit, since it is named after its printer", async () => {
+    await open("", { ...rack, place: { ...rack.place, kind: "external", columns: null, rows: null } });
 
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+  });
+
+  test("an AMS is only renamed: its kind and positions come from its printer", async () => {
+    window.history.replaceState(null, "", `/filament/places/${RACK_C}`);
+    const api = fakeApi({
+      [`GET /api/filament/places/${RACK_C}`]: {
+        body: { ...rack, place: { ...rack.place, kind: "ams", columns: null, rows: null } },
+      },
+      [`PATCH /api/filament/places/${RACK_C}`]: { body: { id: RACK_C } },
+    });
+    render(<FilamentApp />);
+    await screen.findByRole("heading", { level: 1, name: "Rack C" });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Rename Rack C" }));
+    expect(dialog.queryByRole("textbox", { name: "Columns" })).toBeNull();
+    await user.clear(dialog.getByRole("textbox", { name: "Name" }));
+    await user.type(dialog.getByRole("textbox", { name: "Name" }), "H2D Workshop A");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+
+    expect(api.sent("PATCH", `/api/filament/places/${RACK_C}`)[0]?.body).toEqual({ name: "H2D Workshop A" });
   });
 });

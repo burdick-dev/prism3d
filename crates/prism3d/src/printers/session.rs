@@ -17,10 +17,12 @@ use super::finish_photo;
 use super::finish_photo::Finish;
 use super::history;
 use super::history::History;
+use super::history::unix_now;
 use super::jobs::Jobs;
 use super::pictures::Image;
 use super::pictures::Pictures;
 use super::plate_image::Fetched;
+use super::positions::Positions;
 use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::Live;
@@ -175,6 +177,7 @@ impl Sessions {
             finish_photos: self.finish_photos.clone(),
             cameras: self.cameras.clone(),
             finish: Finish::new(self.photo_every),
+            positions: Positions::default(),
         };
         let task = tokio::spawn(session.run(inbox, Jobs::new(id)));
         tasks.insert(id, Handle { task, commands });
@@ -215,6 +218,7 @@ struct Session {
     finish_photos: Pictures,
     cameras: Option<Cameras>,
     finish: Finish,
+    positions: Positions,
 }
 
 impl Session {
@@ -251,8 +255,9 @@ impl Session {
         }
     }
 
-    /// After a poll is saved: the job moves along, a finished job's photo is kept, and the plate
-    /// image is fetched. Gives back a control that arrived mid-fetch.
+    /// After a poll is saved: the job moves along, what the printer holds is recorded, a finished
+    /// job's photo is kept, and the plate image is fetched. Gives back a control that arrived
+    /// mid-fetch.
     async fn saved(
         &mut self,
         jobs: &mut Jobs,
@@ -261,6 +266,7 @@ impl Session {
         inbox: &mut mpsc::Receiver<Command>,
     ) -> Option<Command> {
         self.track(jobs, update).await;
+        self.positions.after_poll(&self.pool, self.id, update).await;
         if let Some((job, image)) = finished {
             self.keep_picture(&self.finish_photos, job, image);
         }
@@ -378,13 +384,6 @@ impl Session {
             self.finish_photos.forget(self.id);
         }
     }
-}
-
-/// Seconds since the Unix epoch, by the wall clock.
-pub(crate) fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs() as i64)
 }
 
 /// Starts a session for every saved printer. Called once at startup.

@@ -41,6 +41,8 @@ function setupApi() {
       places: [
         place,
         { id: "cabinet-1", name: "Dry cabinet", kind: "cabinet" },
+        { id: "ams-1", name: "Workshop AMS A", kind: "ams" },
+        { id: "holder-1", name: "External left", kind: "external" },
         { id: "box-1", name: "Sealed bin", kind: "box" },
         { id: "dryer-1", name: "Spool dryer", kind: "dryer" },
         { id: printer.id, name: printer.name, kind: "printer" },
@@ -81,7 +83,7 @@ test("saving a power sensor requires a reading and a printer and lists the saved
   });
 });
 
-test("a climate sensor can link to shelves and cabinets, not unsupported place kinds", async () => {
+test("a climate sensor can link to physical storage and holders, not unsupported place kinds", async () => {
   const api = setupApi();
   api.route(`PUT ${climatePath}/${place.id}`, { body: savedClimate });
   const { user, dialog } = await begin("climate");
@@ -90,7 +92,7 @@ test("a climate sensor can link to shelves and cabinets, not unsupported place k
     within(destination)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Choose a place", "Cube shelf", "Dry cabinet"]);
+  ).toEqual(["Choose a place", "Cube shelf", "Dry cabinet", "Workshop AMS A", "External left"]);
   await user.selectOptions(dialog.getByRole("combobox", { name: /Humidity/ }), "sensor.humidity");
   await user.selectOptions(destination, place.id);
   await user.click(dialog.getByRole("button", { name: "Add sensor" }));

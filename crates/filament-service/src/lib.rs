@@ -20,6 +20,7 @@ mod one_spool;
 mod place_climate;
 mod place_edit;
 mod places;
+mod printer_places;
 mod printer_slot;
 mod spools;
 mod tags;

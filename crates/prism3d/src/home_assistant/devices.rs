@@ -129,6 +129,15 @@ impl DeviceReadings {
             .filter(|(current_device, entity)| current_device == device_id && entity.kind == kind)
             .map_or_else(Reading::unavailable, |(_, entity)| entity.reading())
     }
+
+    pub fn has_known_plug_state(&self, device_id: &str, entity_id: &str) -> bool {
+        matches!(
+            self.reading(device_id, entity_id, Kind::PlugState)
+                .state
+                .as_str(),
+            "on" | "off"
+        )
+    }
 }
 
 impl Entities {

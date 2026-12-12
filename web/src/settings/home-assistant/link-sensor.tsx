@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { Banner, Button, Select } from "../../ui";
-import type { EntityChoices as Choices } from "./binding-api";
+import type { Binding, EntityChoices as Choices } from "./binding-api";
 import { EntityChoices } from "./entity-choices";
-import type { Device, DiscoverySource, SensorType } from "./sensors";
+import { type Device, type DiscoverySource, rolesFor, type SensorType } from "./sensors";
 import type { BindingStore } from "./use-bindings";
 
 export function LinkSensor({
   device,
   type,
   source,
-  store,
+  destination,
   busy,
   onBack,
   onCancel,
@@ -18,20 +18,22 @@ export function LinkSensor({
   device: Device;
   type: SensorType;
   source: DiscoverySource;
-  store: BindingStore;
+  destination: { store: BindingStore } | { binding: Binding; name: string };
   busy: boolean;
-  onBack: () => void;
+  onBack?: () => void;
   onCancel: () => void;
-  onSave: BindingStore["add"];
+  onSave: BindingStore["save"];
 }) {
-  const [choices, setChoices] = useState<Choices>({});
-  const [target, setTarget] = useState("");
+  const edit = "binding" in destination ? destination : null;
+  const [choices, setChoices] = useState<Choices>(edit?.binding.entities ?? {});
+  const [newTarget, setTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const options = targetOptions(store);
-  const allowed = options.some((option) => option.id === target && !option.linked);
+  const target = edit?.binding.target ?? newTarget;
+  const options = "store" in destination ? targetOptions(destination.store) : [];
+  const allowed = edit !== null || options.some((option) => option.id === target && !option.linked);
   const entries = Object.entries(choices).filter(([, id]) => id);
-  const missingSource = type === "climate" && !(source.source && source.source_id);
-  const ready = allowed && entries.length > 0 && !missingSource;
+  const warning = assignmentWarning(type, source, device, choices);
+  const ready = allowed && entries.length > 0 && !warning;
 
   async function save() {
     if (busy || !ready) return;
@@ -40,8 +42,9 @@ export function LinkSensor({
       target,
       ...source,
       deviceId: device.id,
-      deviceName: device.name,
+      deviceName: edit?.binding.deviceName ?? device.name,
       entities: Object.fromEntries(entries),
+      revision: edit?.binding.revision,
     });
     if (!result.ok) setError(result.error);
   }
@@ -65,32 +68,53 @@ export function LinkSensor({
           setError(null);
         }}
       />
-      <TargetField
-        type={type}
-        store={store}
-        options={options}
-        target={target}
-        busy={busy}
-        onChange={(id) => {
-          setTarget(id);
-          setError(null);
-        }}
-      />
-      {missingSource ? (
-        <Banner>Could not identify the Home Assistant connection. Reopen Add sensor to try again.</Banner>
-      ) : null}
-      <p className="hint">Choose at least one entity and a destination.</p>
+      {"store" in destination ? (
+        <TargetField
+          type={type}
+          store={destination.store}
+          options={options}
+          target={target}
+          busy={busy}
+          onChange={(id) => {
+            setTarget(id);
+            setError(null);
+          }}
+        />
+      ) : (
+        <dl className="ha-details">
+          <dt>Linked {type === "power" ? "printer" : "place"}</dt>
+          <dd>{destination.name}</dd>
+        </dl>
+      )}
+      {warning ? <Banner>{warning}</Banner> : null}
+      <p className="hint">{edit ? "Choose at least one entity." : "Choose at least one entity and a destination."}</p>
       {error ? <Banner>{error}</Banner> : null}
       <div className="actions">
         <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" disabled={!ready || busy}>
-          {busy ? "Adding…" : "Add sensor"}
+          {submitLabel(edit !== null, busy)}
         </Button>
       </div>
     </form>
   );
+}
+
+function assignmentWarning(type: SensorType, source: DiscoverySource, device: Device, choices: Choices) {
+  if (type === "climate" && !(source.source && source.source_id)) {
+    return "Could not identify the Home Assistant connection. Reopen the sensor editor to try again.";
+  }
+  const unavailable = rolesFor(device, type).some(({ kind, entities }) => {
+    const choice = choices[kind];
+    return choice && !entities.some(({ id }) => id === choice);
+  });
+  return unavailable ? "Replace or clear unavailable entities before saving." : null;
+}
+
+function submitLabel(editing: boolean, busy: boolean) {
+  if (editing) return busy ? "Saving…" : "Save changes";
+  return busy ? "Adding…" : "Add sensor";
 }
 
 function targetOptions({ bindings, destinations }: BindingStore) {

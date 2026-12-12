@@ -1,5 +1,7 @@
 import "./power-readings.css";
+import type { Printer } from "../data/printers";
 import type { PrinterPowerReading } from "../data/use-power-readings";
+import { PlugControl } from "./plug-control";
 
 function plugText(state: string) {
   if (state === "on") return "On";
@@ -8,12 +10,20 @@ function plugText(state: string) {
 }
 
 /** The live meter and plug are independent of what the printer itself reports. */
-export function CardPowerReadings({ reading }: { reading?: PrinterPowerReading }) {
+export function CardPowerReadings({
+  printer,
+  reading,
+  refresh,
+}: {
+  printer: Printer;
+  reading?: PrinterPowerReading;
+  refresh?: () => void;
+}) {
   const { power, plug_state: plug } = reading ?? {};
   if (!power && !plug) return null;
 
   return (
-    <section aria-label="Power readings">
+    <section className="power-footer" aria-label="Power readings">
       <dl className="power-readings">
         {power ? (
           <>
@@ -30,6 +40,15 @@ export function CardPowerReadings({ reading }: { reading?: PrinterPowerReading }
           </>
         ) : null}
       </dl>
+      {refresh && reading?.revision && (plug?.state === "on" || plug?.state === "off") ? (
+        <PlugControl
+          key={`${reading.revision}:${plug.state}`}
+          printer={printer}
+          revision={reading.revision}
+          state={plug.state}
+          refresh={refresh}
+        />
+      ) : null}
     </section>
   );
 }

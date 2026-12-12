@@ -95,6 +95,28 @@ pub async fn status(http: &reqwest::Client, target: Target<'_>) -> Result<Printe
     Ok(readings::parse_status(&status, job_name))
 }
 
+pub(super) async fn check_power_off(
+    http: &reqwest::Client,
+    target: Target<'_>,
+) -> Result<(), super::power_off::Refusal> {
+    use super::power_off::{Refusal, check};
+    let raw = get_json(http, target, "/api/v1/status")
+        .await
+        .map_err(|()| Refusal::Unavailable)?
+        .ok_or(Refusal::Unavailable)?;
+    // The dashboard maps BUSY and unknown states to standby; they aren't evidence of idleness.
+    match raw.pointer("/printer/state").and_then(Value::as_str) {
+        Some("IDLE" | "READY" | "FINISHED" | "STOPPED") => {}
+        Some("PRINTING" | "PAUSED" | "ATTENTION" | "BUSY" | "ERROR") => return Err(Refusal::Busy),
+        _ => return Err(Refusal::Unavailable),
+    }
+    let status = readings::parse_status(&raw, None);
+    check(
+        status.job_state.as_deref(),
+        &status.readings.ok_or(Refusal::Unavailable)?,
+    )
+}
+
 /// The thumbnail PrusaLink links from the current job's file, while that job is still `expected`.
 pub async fn thumbnail(
     http: &reqwest::Client,

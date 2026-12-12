@@ -1,5 +1,4 @@
 import {
-  addBinding,
   type Binding,
   type Link,
   readClimateBindings,
@@ -7,6 +6,7 @@ import {
   readPowerBindings,
   readPrinters,
   removeBinding,
+  saveBinding,
 } from "./binding-api";
 import type { SensorType } from "./sensors";
 import { useResource } from "./use-resource";
@@ -20,8 +20,8 @@ export function useBindings(type: SensorType) {
   return {
     bindings,
     destinations,
-    async add(link: Link) {
-      const result = await addBinding(type, link);
+    async save(link: Link) {
+      const result = await saveBinding(type, link);
       if (result.ok) {
         const binding = result.data;
         bindings.update((current) => [...current.filter((item) => item.target !== binding.target), binding]);

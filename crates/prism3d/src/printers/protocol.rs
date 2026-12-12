@@ -186,6 +186,18 @@ impl Protocol {
             Protocol::Bambu => Live::Bambu(bambu::Live::default()),
         }
     }
+
+    pub(super) async fn check_power_off(
+        self,
+        http: &reqwest::Client,
+        target: Target<'_>,
+    ) -> Result<(), super::power_off::Refusal> {
+        match self {
+            Self::Moonraker => moonraker::check_power_off(http, target).await,
+            Self::PrusaLink => prusalink::check_power_off(http, target).await,
+            Self::Bambu => bambu::check_power_off(target).await,
+        }
+    }
 }
 
 /// What a session polls and sends controls through.

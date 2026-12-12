@@ -30,6 +30,11 @@
   font: var(--type-body);
 }
 
+/* The filament's name opens its color in the catalog (Figma 248:2500). */
+.spool-meta a {
+  color: inherit;
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;

@@ -38,15 +38,16 @@ Chosen option: "Physical places with a spot inside them, and printers' reports r
 
 | Kind | What it records | Who changes it |
 |---|---|---|
-| Shelf | Rows × columns, editable; a climate reading | A person |
-| Cabinet | Rows × columns, editable; whether it has an active dehumidifier; a climate reading | A person |
+| Shelf | Columns × rows, editable; a climate reading | A person |
+| Cabinet | Columns × rows, editable; whether it has an active dehumidifier; a climate reading | A person |
 | Dryer | Nothing more than today | A person |
 | AMS | Its positions (1–4, or 1–2 for an AMS HT), the printer it is attached to now | Added when a printer first reports it; a person can rename it |
 | External holder | Part of a printer, as the printer reports it | Added from the printer's report |
 
-- A spool's spot is its place, plus a row (and a column, when the place has more than one) on a shelf or cabinet, or a position in an AMS. A spool on a shelf is never placed at a point along a row.
+- A shelf or cabinet is one or more columns side by side, like bookcases in a library, and each column has rows. A shelf with one column is a single bookcase.
+- A spool's spot is its place, plus a column (when the place has more than one) and a row on a shelf or cabinet, or a position in an AMS. A spool on a shelf is never placed at a point along a row.
 - Places do not nest. Boxes inside shelves go away; a bin is its own cabinet or shelf.
-- A shelf or cabinet's size can be edited. Shrinking it is refused while spools sit in the rows or columns it would remove, naming them.
+- A shelf or cabinet's size can be edited. Shrinking it is refused while spools sit in the columns or rows it would remove, naming them.
 - A climate reading is one humidity and temperature per shelf or cabinet, not per row, from an external sensor (#8).
 - A dryer has no positions.
 - An AMS is its own place, so it can move between printers with its spools. It is named after its printer and Bambu's unit letter, such as "H2D A" or "X1C A", unique in the workshop, and keeps its name when it moves until a person renames it. It is recognized by its serial number when the printer reports one.
@@ -55,7 +56,7 @@ Chosen option: "Physical places with a spot inside them, and printers' reports r
 
 ### Moves
 
-- A spool's home is its exact spot on a shelf or cabinet, row and column included. Return puts it back there.
+- A spool's home is its exact spot on a shelf or cabinet, column and row included. Return puts it back there.
 - When a printer reports a tagged spool in a position, the spool is moved there and its history says the printer saw it. A spool the filament service had in that position before becomes not placed.
 - When a printer reports a position empty, the spool the filament service had there, tagged or not, becomes not placed. Its history names the position it left, and Return is offered.
 - When a printer reports a different material or color in a position than the untagged spool placed there, the position shows the mismatch and nothing moves.
@@ -67,7 +68,7 @@ The printer service writes what it sees: each AMS unit, each position and extern
 
 ### Consequences
 
-- Good, because a spool's place reads the way a person finds it: "Cube shelf, row 2, column 3" or "H2D A, position 3".
+- Good, because a spool's place reads the way a person finds it: "Cube shelf, column 3, row 2" or "H2D A, position 3".
 - Good, because an AMS moved between printers keeps its spools, and a switched-off printer loses nothing.
 - Good, because a printer never moves a spool it did not see move.
 - Bad, because a spool taken out of an AMS is not placed until someone returns or moves it.
@@ -85,7 +86,7 @@ The printer service writes what it sees: each AMS unit, each position and extern
 
 ### Physical places with a spot inside them, and printers' reports recorded as moves
 
-- Good, because every location is one place plus at most a row and column or a position.
+- Good, because every location is one place plus at most a column and row or a position.
 - Good, because moves are recorded the same way whether a person or a printer saw them.
 - Bad, because it needs a migration of places and spools, and Figma changes.
 

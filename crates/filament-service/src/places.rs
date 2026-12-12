@@ -1,6 +1,6 @@
-//! The Places page and one place (#123 step 5.4). Each workshop printer is a place, added here
-//! the first time Places is read; every read names it as the printer is named now. Archived spools
-//! are left out.
+//! The Places page and one place (#123 step 5.4, ADR 0019). Each workshop printer is a place,
+//! added here the first time Places is read; every read names it as the printer is named now.
+//! Archived spools are left out.
 
 use std::collections::HashMap;
 
@@ -37,6 +37,9 @@ pub struct Chip {
     remaining_grams: f64,
     starting_grams: f64,
     running_low: bool,
+    /// Its column and row on a shelf or cabinet, when it has a spot.
+    column: Option<i32>,
+    row: Option<i32>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -44,8 +47,9 @@ struct PlaceRow {
     id: Uuid,
     name: String,
     kind: String,
-    parent_id: Option<Uuid>,
-    capacity: Option<i32>,
+    column_count: Option<i32>,
+    row_count: Option<i32>,
+    dehumidifier: bool,
     position: i32,
     printer_model: Option<String>,
 }
@@ -55,9 +59,11 @@ pub struct PlaceCard {
     id: Uuid,
     name: String,
     kind: String,
-    /// The shelf a box sits inside.
-    parent_id: Option<Uuid>,
-    capacity: Option<i32>,
+    /// For a shelf or cabinet, how many columns stand side by side and how many rows each has.
+    columns: Option<i32>,
+    rows: Option<i32>,
+    /// Whether a cabinet has an active dehumidifier.
+    dehumidifier: bool,
     position: i32,
     /// For a printer place, the printer's model as the workshop knows it.
     printer_model: Option<String>,
@@ -76,6 +82,8 @@ fn chip(row: &Row, catalog: &Catalog) -> Chip {
         remaining_grams: row.remaining_grams,
         starting_grams: row.starting_grams,
         running_low: running_low(row.remaining_grams, row.starting_grams),
+        column: row.spot_column,
+        row: row.spot_row,
     }
 }
 
@@ -102,9 +110,10 @@ pub async fn sync_printers(pool: &PgPool) -> Result<(), sqlx::Error> {
 /// once nothing is in it.
 async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
     sqlx::query_as(
-        "select p.id, coalesce(pr.name, p.name) as name, p.kind, p.parent_id, p.capacity, p.position, \
-         pr.model as printer_model from places p left join printers pr on pr.id = p.printer_id \
-         where p.kind in ('shelf', 'dryer', 'printer') \
+        "select p.id, coalesce(pr.name, p.name) as name, p.kind, p.column_count, p.row_count, \
+         p.dehumidifier, p.position, pr.model as printer_model \
+         from places p left join printers pr on pr.id = p.printer_id \
+         where p.kind in ('shelf', 'cabinet', 'dryer', 'printer') \
          and (p.printer_id is null or pr.id is not null \
               or exists (select 1 from spools s where s.place_id = p.id and s.archived_at is null)) \
          order by p.position, lower(p.name), p.id",
@@ -135,8 +144,9 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
             id: place.id,
             name: place.name,
             kind: place.kind,
-            parent_id: place.parent_id,
-            capacity: place.capacity,
+            columns: place.column_count,
+            rows: place.row_count,
+            dehumidifier: place.dehumidifier,
             position: place.position,
             printer_model: place.printer_model,
         })
@@ -149,33 +159,25 @@ struct OnePlace {
     id: Uuid,
     name: String,
     kind: String,
-    path: String,
-    capacity: Option<i32>,
+    column_count: Option<i32>,
+    row_count: Option<i32>,
+    dehumidifier: bool,
 }
 
-/// One place: My spools for the spools in it and in the boxes inside it.
+/// One place: My spools for the spools in it.
 pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
     let place: Option<OnePlace> = sqlx::query_as(
-        "select p.id, coalesce(pr.name, p.name) as name, p.kind, \
-         coalesce(pp.name || ' › ', '') || coalesce(pr.name, p.name) as path, p.capacity \
-         from places p left join places pp on pp.id = p.parent_id \
-         left join printers pr on pr.id = p.printer_id where p.id = $1",
+        "select p.id, coalesce(pr.name, p.name) as name, p.kind, p.column_count, p.row_count, \
+         p.dehumidifier from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
     )
     .bind(id)
     .fetch_optional(&state.pool)
     .await?;
     let place = place.ok_or_else(|| Failure::NotFound("No place has that id.".to_string()))?;
-    let inside: Vec<Uuid> = sqlx::query_scalar("select id from places where parent_id = $1")
-        .bind(id)
-        .fetch_all(&state.pool)
-        .await?;
     let rows: Vec<Row> = rows(&state.pool)
         .await?
         .into_iter()
-        .filter(|row| {
-            row.place_id
-                .is_some_and(|place| place == id || inside.contains(&place))
-        })
+        .filter(|row| row.place_id == Some(id))
         .collect();
     let shelf = shelf(rows, &state.catalog);
     let last_dried = drying::last_dried(&state.pool).await?.remove(&place.id);
@@ -184,8 +186,10 @@ pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<
             "id": place.id,
             "name": place.name,
             "kind": place.kind,
-            "path": place.path,
-            "capacity": place.capacity,
+            "path": place.name,
+            "columns": place.column_count,
+            "rows": place.row_count,
+            "dehumidifier": place.dehumidifier,
             "last_dried": last_dried,
         },
         "shelf": shelf,

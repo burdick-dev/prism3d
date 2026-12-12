@@ -67,7 +67,7 @@ impl Service {
 
     async fn place(&self, name: &str) -> Uuid {
         let id = Uuid::new_v4();
-        sqlx::query("insert into places (id, kind, name) values ($1, 'shelf', $2)")
+        sqlx::query("insert into places (id, kind, name, column_count, row_count) values ($1, 'shelf', $2, 1, 1)")
             .bind(id)
             .bind(name)
             .execute(&self.pool)

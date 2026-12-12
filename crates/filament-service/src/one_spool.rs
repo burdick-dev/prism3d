@@ -46,6 +46,8 @@ struct Row {
     place_name: Option<String>,
     place_kind: Option<String>,
     place_path: Option<String>,
+    spot_column: Option<i32>,
+    spot_row: Option<i32>,
     home_id: Option<Uuid>,
     home_path: Option<String>,
     reusable_id: Option<Uuid>,
@@ -163,14 +165,14 @@ pub async fn load(
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
          s.archived_at, s.archive_reason, p.id as place_id, coalesce(pr.name, p.name) as place_name, \
-         p.kind as place_kind, coalesce(pp.name || ' › ', '') || coalesce(pr.name, p.name) as place_path, h.id as home_id, \
-         coalesce(hp.name || ' › ', '') || h.name as home_path, r.id as reusable_id, r.name as reusable_name, \
+         p.kind as place_kind, \
+         spot_text(coalesce(pr.name, p.name), p.column_count, s.spot_column, s.spot_row) as place_path, \
+         s.spot_column, s.spot_row, h.id as home_id, \
+         spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path, r.id as reusable_id, r.name as reusable_name, \
          r.empty_weight_grams::float8 as reusable_grams \
          from spools s left join places p on p.id = s.place_id \
-         left join places pp on pp.id = p.parent_id \
          left join printers pr on pr.id = p.printer_id \
          left join places h on h.id = s.home_place_id \
-         left join places hp on hp.id = h.parent_id \
          left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
          where s.number = $1",
     )
@@ -243,6 +245,8 @@ fn spool(row: Row, catalog: &Catalog, lists: Lists) -> Spool {
             name,
             kind,
             path,
+            column: row.spot_column,
+            row: row.spot_row,
         }),
         _ => None,
     };

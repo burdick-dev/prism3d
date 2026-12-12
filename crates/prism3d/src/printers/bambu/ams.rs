@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::device::hex_color;
 use super::device::number;
+use super::positions::externals;
 use crate::printers::status::Filament;
 use crate::printers::status::Slot;
 use crate::printers::status::SlotTag;
@@ -20,6 +21,7 @@ pub(super) fn filament(print: &Value) -> (Vec<Unit>, Option<Vec<Slot>>) {
         .zip(list)
         .map(|(name, unit)| Unit {
             name,
+            id: unit_id(unit).and_then(|id| u32::try_from(id).ok()),
             humidity: climate(unit, "humidity_raw"),
             temperature: climate(unit, "temp"),
         })
@@ -82,8 +84,14 @@ fn names(units: &[Value]) -> Vec<String> {
         .collect()
 }
 
+/// The unit's id, such as 0 for the first AMS or 128 for the first AMS HT.
+pub(super) fn unit_id(unit: &Value) -> Option<i32> {
+    let id = unit.get("id").and_then(number)?;
+    (0.0..=255.0).contains(&id).then_some(id as i32)
+}
+
 /// Bits 0 to 3 of the unit's `info`, or its id when `info` is missing.
-fn kind(unit: &Value) -> &'static str {
+pub(super) fn kind(unit: &Value) -> &'static str {
     let info = unit
         .get("info")
         .and_then(Value::as_str)
@@ -98,21 +106,19 @@ fn kind(unit: &Value) -> &'static str {
     }
 }
 
-fn tray_number(tray: &Value) -> Option<usize> {
+pub(super) fn tray_number(tray: &Value) -> Option<usize> {
     let id = tray.get("id").and_then(number)?;
     (0.0..64.0).contains(&id).then(|| id as usize + 1)
 }
 
-/// The external spools that hold filament. The H2 printers send a list as `vir_slot`; the
-/// others one `vt_tray`.
+/// The external spools that hold filament, each with the holder it is on.
 fn external(print: &Value) -> Vec<Slot> {
-    let spools: Vec<&Value> = match print.get("vir_slot").and_then(Value::as_array) {
-        Some(list) => list.iter().collect(),
-        None => print.get("vt_tray").into_iter().collect(),
-    };
-    spools
+    externals(print)
         .into_iter()
-        .map(slot)
+        .map(|holder| Slot {
+            holder: Some(holder.key),
+            ..slot(holder.spool)
+        })
         .filter(|slot| slot.loaded)
         .enumerate()
         .map(|(position, slot)| Slot {
@@ -124,7 +130,7 @@ fn external(print: &Value) -> Vec<Slot> {
 }
 
 /// One tray or spool. `remain` is a percentage; outside 1 to 100 it is unknown.
-fn slot(tray: &Value) -> Slot {
+pub(super) fn slot(tray: &Value) -> Slot {
     let text = |key: &str| {
         tray.get(key)
             .and_then(Value::as_str)

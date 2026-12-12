@@ -32,6 +32,7 @@ export function chip(number: number, color: string, more: Partial<Chip> = {}): C
     running_low: false,
     column: null,
     row: null,
+    position: null,
     home: null,
     ...more,
   };
@@ -49,7 +50,11 @@ export function place(id: string, name: string, more: Partial<PlaceCard> = {}): 
     rows: 1,
     dehumidifier: false,
     position: 0,
-    printer_model: null,
+    printer: null,
+    label: null,
+    unit_model: null,
+    positions: null,
+    attached: false,
     last_dried: null,
     spools: [],
     ...more,
@@ -60,7 +65,30 @@ export const SHELF_A = "0f6c2f6e-0000-4000-8000-00000000000a";
 export const CABINET = "0f6c2f6e-0000-4000-8000-00000000000b";
 export const RACK_C = "0f6c2f6e-0000-4000-8000-00000000000c";
 export const DRYER = "0f6c2f6e-0000-4000-8000-00000000000d";
-export const PRINTER = "0f6c2f6e-0000-4000-8000-00000000000e";
+export const AMS = "0f6c2f6e-0000-4000-8000-00000000000e";
+export const LEFT = "0f6c2f6e-0000-4000-8000-00000000000f";
+export const RIGHT = "0f6c2f6e-0000-4000-8000-000000000010";
+export const DETACHED = "0f6c2f6e-0000-4000-8000-000000000011";
+
+const h2d = { id: "printer-h2d", name: "H2D Workshop", model: "Bambu Lab H2D" };
+
+/** An AMS attached to H2D Workshop. */
+function ams(id: string, name: string, more: Partial<PlaceCard> = {}): PlaceCard {
+  return place(id, name, {
+    kind: "ams",
+    columns: null,
+    rows: null,
+    printer: h2d,
+    unit_model: "AMS 2 Pro",
+    positions: 4,
+    attached: true,
+    ...more,
+  });
+}
+
+/** One of H2D Workshop's external holders. */
+const holder = (id: string, label: string, more: Partial<PlaceCard> = {}) =>
+  place(id, `H2D Workshop ${label}`, { kind: "external", columns: null, rows: null, printer: h2d, label, ...more });
 
 /** Thirteen spools, one more than a card lists one by one. */
 const crowd = Array.from({ length: 13 }, (_, index) =>
@@ -69,7 +97,8 @@ const crowd = Array.from({ length: 13 }, (_, index) =>
 
 /**
  * Shelf A is three columns by two rows, with a spool that has no spot yet; the cabinet is one
- * column of two rows; Rack C is too big to draw; then a dryer and a printer.
+ * column of two rows; Rack C is too big to draw; then a dryer. H2D Workshop has an AMS and two
+ * external holders, and an AMS HT unplugged from it keeps a spool.
  */
 export const places: Places = {
   places: [
@@ -92,12 +121,16 @@ export const places: Places = {
     }),
     place(RACK_C, "Rack C", { columns: 4, rows: 6, spools: crowd }),
     place(DRYER, "Sunlu dryer", { kind: "dryer", columns: null, rows: null, spools: [chip(21, "Cherry Red")] }),
-    place(PRINTER, "H2D Workshop", {
-      kind: "printer",
-      columns: null,
-      rows: null,
-      printer_model: "Bambu Lab H2D",
-      spools: [chip(12, "Aqua Blue")],
+    ams(AMS, "H2D Workshop A", {
+      spools: [chip(12, "Aqua Blue", { position: 2 }), chip(3, "Bambu Green", { position: 1 })],
+    }),
+    holder(LEFT, "External left"),
+    holder(RIGHT, "External right", { spools: [chip(27, "White")] }),
+    ams(DETACHED, "H2D Workshop B", {
+      unit_model: "AMS HT",
+      positions: 1,
+      attached: false,
+      spools: [chip(40, "Orange", { position: 1 })],
     }),
   ],
   not_placed: [],

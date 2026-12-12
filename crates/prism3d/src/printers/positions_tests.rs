@@ -1,0 +1,194 @@
+//! What each poll writes to `printer_positions`, against a disposable Postgres.
+
+use serde_json::json;
+use sqlx::types::chrono::DateTime;
+use sqlx::types::chrono::Utc;
+
+use super::*;
+use crate::printers::status::Readings;
+
+/// A Bambu report as the printer service reads it: one AMS with a serial and two trays, and an
+/// H2's two external holders, both empty.
+fn report(first_tray: &str) -> serde_json::Value {
+    json!({"print": {
+        "ams": {"ams": [{"id": "0", "info": "1003", "sn": "19C06A510600123", "tray": [
+            {"id": "0", "tray_type": first_tray, "tray_color": "FF8800FF", "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"},
+            {"id": "1", "tray_type": ""}
+        ]}]},
+        "vir_slot": [{"id": "255", "tray_type": ""}, {"id": "254", "tray_type": ""}]
+    }})
+}
+
+fn poll(report: &serde_json::Value) -> PrinterStatus {
+    crate::printers::bambu::parse_report(report)
+}
+
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+struct Row {
+    holder: String,
+    unit_serial: Option<String>,
+    label: Option<String>,
+    position: i32,
+    attached: bool,
+    loaded: bool,
+    material: Option<String>,
+    tag: Option<String>,
+    seen_at: DateTime<Utc>,
+}
+
+async fn rows(pool: &PgPool) -> Vec<Row> {
+    sqlx::query_as(
+        "select holder, unit_serial, label, position, attached, loaded, material, tag, seen_at \
+         from printer_positions order by holder, position",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("rows")
+}
+
+async fn database() -> (test_support::Postgres, Uuid) {
+    let postgres = test_support::postgres().await;
+    crate::migrate(&postgres.pool).await.expect("migrate");
+    let printer = Uuid::new_v4();
+    sqlx::query("insert into printers (id, name, model) values ($1, 'H2D Workshop', 'H2D')")
+        .bind(printer)
+        .execute(&postgres.pool)
+        .await
+        .expect("printer");
+    (postgres, printer)
+}
+
+#[tokio::test]
+async fn a_bambu_report_records_each_ams_position_and_its_empty_external_holders() {
+    let (postgres, printer) = database().await;
+    let mut positions = Positions::default();
+    positions
+        .after_poll(&postgres.pool, printer, &poll(&report("PLA")))
+        .await;
+    let rows = rows(&postgres.pool).await;
+    let named: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.holder.as_str(),
+                row.position,
+                row.label.as_deref(),
+                row.loaded,
+            )
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("ams:0", 1, None, true),
+            ("ams:0", 2, None, false),
+            ("external:254", 1, Some("External left"), false),
+            ("external:255", 1, Some("External right"), false),
+        ]
+    );
+    assert_eq!(rows[0].unit_serial.as_deref(), Some("19C06A510600123"));
+    assert_eq!(rows[0].material.as_deref(), Some("PLA"));
+    assert_eq!(
+        rows[0].tag.as_deref(),
+        Some("A1B2C3D4E5F60718293A4B5C6D7E8F90")
+    );
+    assert!(rows.iter().all(|row| row.attached));
+}
+
+#[tokio::test]
+async fn only_a_change_of_content_moves_when_it_was_seen() {
+    let (postgres, printer) = database().await;
+    let mut positions = Positions::default();
+    positions
+        .after_poll(&postgres.pool, printer, &poll(&report("PLA")))
+        .await;
+    let first = rows(&postgres.pool).await;
+    // A session that already wrote this report writes nothing, so a row changed meanwhile stays.
+    sqlx::query("update printer_positions set material = 'marked'")
+        .execute(&postgres.pool)
+        .await
+        .expect("mark");
+    positions
+        .after_poll(&postgres.pool, printer, &poll(&report("PLA")))
+        .await;
+    assert!(
+        rows(&postgres.pool)
+            .await
+            .iter()
+            .all(|row| row.material.as_deref() == Some("marked")),
+        "an unchanged report writes nothing"
+    );
+    // A new session writes the same report again; only what differs from the table moves.
+    write(&postgres.pool, printer, &positions_of(&report("PLA")))
+        .await
+        .expect("write");
+    let again = rows(&postgres.pool).await;
+    assert!(
+        again[0].seen_at > first[0].seen_at,
+        "the marked row changed back"
+    );
+    positions
+        .after_poll(&postgres.pool, printer, &poll(&report("PETG")))
+        .await;
+    let changed = rows(&postgres.pool).await;
+    assert_eq!(changed[0].material.as_deref(), Some("PETG"));
+    assert!(
+        changed[0].seen_at > again[0].seen_at,
+        "new content, new time"
+    );
+    assert_eq!(
+        changed[1].seen_at, again[1].seen_at,
+        "an empty tray that stayed empty keeps its time"
+    );
+}
+
+fn positions_of(report: &serde_json::Value) -> Vec<Position> {
+    poll(report)
+        .readings
+        .and_then(|readings| readings.positions)
+        .expect("positions")
+}
+
+#[tokio::test]
+async fn a_unit_no_longer_reported_is_not_attached_and_an_unreachable_printer_changes_nothing() {
+    let (postgres, printer) = database().await;
+    let mut positions = Positions::default();
+    positions
+        .after_poll(&postgres.pool, printer, &poll(&report("PLA")))
+        .await;
+    positions
+        .after_poll(&postgres.pool, printer, &PrinterStatus::unavailable())
+        .await;
+    assert!(rows(&postgres.pool).await.iter().all(|row| row.attached));
+
+    let mut unplugged = report("PLA");
+    unplugged["print"]["ams"]["ams"] = json!([]);
+    positions
+        .after_poll(&postgres.pool, printer, &poll(&unplugged))
+        .await;
+    let rows = rows(&postgres.pool).await;
+    let attached: Vec<_> = rows
+        .iter()
+        .map(|row| (row.holder.as_str(), row.attached, row.loaded))
+        .collect();
+    assert_eq!(
+        attached,
+        [
+            ("ams:0", false, true),
+            ("ams:0", false, false),
+            ("external:254", true, false),
+            ("external:255", true, false),
+        ],
+        "the unit keeps its rows and what it last held"
+    );
+    let none = PrinterStatus {
+        readings: Some(Readings::default()),
+        ..poll(&unplugged)
+    };
+    positions.after_poll(&postgres.pool, printer, &none).await;
+    assert_eq!(
+        self::rows(&postgres.pool).await.len(),
+        4,
+        "a printer that does not report its holders changes nothing"
+    );
+}

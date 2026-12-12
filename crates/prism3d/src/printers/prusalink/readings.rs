@@ -58,6 +58,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
                 nozzle: None,
             }],
             slots: None,
+            positions: None,
             light: None,
             details: Details::default(),
         }),

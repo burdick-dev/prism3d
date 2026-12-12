@@ -8,6 +8,7 @@ use super::device;
 use super::errors;
 use super::heaters;
 use super::motion;
+use super::positions;
 use super::stage;
 use crate::printers::status::Details;
 use crate::printers::status::PrinterStatus;
@@ -104,6 +105,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
             chamber: heaters.chamber,
             toolheads: heaters.toolheads,
             slots,
+            positions: Some(positions::positions(print)),
             light: light(print),
             details: Details {
                 units,

@@ -315,6 +315,13 @@ fn series(readings: &Readings) -> Vec<Reading> {
 #[path = "history_shape.rs"]
 mod shape;
 
+/// Seconds since the Unix epoch, by the wall clock.
+pub(crate) fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64)
+}
+
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod tests;

@@ -20,24 +20,37 @@ export type Chip = {
   /** Its column and row on a shelf or cabinet, or null when it has no spot yet. */
   column: number | null;
   row: number | null;
+  /** Its position in an AMS, or null outside one or with no position yet. */
+  position: number | null;
   /** Where Return puts it, as a person reads it ("Cube shelf, column 3, row 1"), when it has a home. */
   home: string | null;
 };
 
-/** The places you add; printers come from the workshop. */
+/** The places you add; AMS units and external holders come from what printers report. */
 export type StoredKind = "shelf" | "cabinet" | "dryer";
+
+/** The printer an AMS or external holder is on, or for an AMS not attached, the one it was last on. */
+export type PlacePrinter = { id: string; name: string; model: string | null };
 
 export type PlaceCard = {
   id: string;
   name: string;
-  kind: StoredKind | "printer";
+  kind: StoredKind | "ams" | "external";
   /** For a shelf or cabinet, how many columns stand side by side and how many rows each has. */
   columns: number | null;
   rows: number | null;
   /** Whether a cabinet has an active dehumidifier. */
   dehumidifier: boolean;
   position: number;
-  printer_model: string | null;
+  /** For an AMS or external holder, its printer; null once the workshop no longer has it. */
+  printer: PlacePrinter | null;
+  /** For an external holder, its name on the printer: "External left". */
+  label: string | null;
+  /** For an AMS, its model ("AMS 2 Pro") and how many positions it has. */
+  unit_model: string | null;
+  positions: number | null;
+  /** For an AMS, whether its printer reports it attached now. */
+  attached: boolean;
   /** For a dryer, when its latest drying run started. */
   last_dried: string | null;
   spools: Chip[];
@@ -59,7 +72,10 @@ export type OnePlace = {
   shelf: Shelf;
 };
 
-/** What Add a place and Edit place send. Only a shelf or cabinet has columns and rows. */
+/**
+ * What Add a place and Edit place send. Only a shelf or cabinet has columns and rows; an AMS
+ * sends only its name.
+ */
 export type PlaceForm = {
   name: string;
   kind?: StoredKind;
@@ -82,8 +98,8 @@ export const deletePlace = (id: string) => send<null>("DELETE", `/api/filament/p
 
 export const orderPlaces = (ids: string[]) => send<null>("PUT", "/api/filament/places/order", { ids });
 
-/** A spot a move asks for; `column` is left out in a place with one column. */
-export type SpotChoice = { column?: number; row?: number };
+/** A spot a move asks for; `column` is left out in a place with one column. An AMS has positions instead. */
+export type SpotChoice = { column?: number; row?: number; position?: number };
 
 /** Moves the spool; `placeId` null takes it out of every place, and no spot leaves it at none. */
 export const moveSpool = (number: number, placeId: string | null, spot: SpotChoice | null = null) =>
@@ -91,22 +107,13 @@ export const moveSpool = (number: number, placeId: string | null, spot: SpotChoi
 
 export const returnSpool = (number: number) => send<Spool>("POST", `/api/filament/spools/${number}/return`);
 
-/** Storage in your order, dryers among it; then the printers. */
-export type Layout = { storage: PlaceCard[]; printers: PlaceCard[] };
-
-export const layout = (places: PlaceCard[]): Layout => ({
-  storage: places.filter((place) => place.kind !== "printer"),
-  printers: places.filter((place) => place.kind === "printer"),
-});
-
 /**
  * "Shelf · 3 columns × 2 rows · 8 spools", "Cabinet · 2 rows · dehumidifier on · 3 spools",
- * "Dryer · 2 spools · last dried 8 Dec", "Bambu Lab H2D · 2 spools".
+ * "Dryer · 2 spools · last dried 8 Dec".
  */
 export function placeSummary(place: PlaceCard): string {
   const spools = place.spools;
   const parts = [...kindParts(place), counted(spools.length, "spool", "spools")];
-  if (place.kind === "printer" && place.printer_model) parts.unshift(place.printer_model);
   const low = spools.filter((spool) => spool.running_low).length;
   if (spools.length > CROWDED && low > 0) parts.push(`${low} running low`);
   if (place.last_dried) parts.push(`last dried ${shortDay(place.last_dried)}`);

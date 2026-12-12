@@ -44,8 +44,12 @@ fn a_place_code_names_its_kind_in_capitals_and_the_place_as_its_page_does() {
     let dryer = PlaceLabel::new("dryer", "Sunlu dryer", RACK_PAGE.into());
     assert_eq!(dryer.kind, "DRYER");
     assert_eq!(
-        PlaceLabel::new("printer", "U1", RACK_PAGE.into()).kind,
-        "PRINTER"
+        PlaceLabel::new("ams", "H2D A", RACK_PAGE.into()).kind,
+        "AMS"
+    );
+    assert_eq!(
+        PlaceLabel::new("external", "U1 External 2", RACK_PAGE.into()).kind,
+        "EXTERNAL HOLDER"
     );
     assert_eq!(
         PlaceLabel::new("used", "Used up", RACK_PAGE.into()).kind,

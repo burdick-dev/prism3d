@@ -1,16 +1,17 @@
 // A spool a printer reports in a slot (#12): the spool that has its RFID tag, the catalog color
-// its description matches, and the printer's place, so Add a spool can open filled in from it.
+// its description matches, and the place the slot is (an AMS and its position, or an external
+// holder), so Add a spool can open filled in from it.
 
 import { read } from "./catalog";
 
 export type PrinterSlot = {
   spool: { number: number; color_name: string | null; remaining_weight_grams: number } | null;
   color: { filament_id: string; color_id: string } | null;
-  place: { id: string; name: string } | null;
+  place: { id: string; name: string; position: number | null } | null;
 };
 
 /** The slot's parameters the filament service answers from, as the printer card sends them. */
-const ASKED = ["tag_kind", "tag", "brand", "product", "color", "printer"];
+const ASKED = ["tag_kind", "tag", "brand", "product", "color", "printer", "unit_id", "slot", "holder"];
 
 export function getPrinterSlot(params: URLSearchParams): Promise<PrinterSlot> {
   const asked = new URLSearchParams();

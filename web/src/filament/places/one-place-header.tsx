@@ -7,7 +7,8 @@ import { toPlaceCode } from "./place-code";
 
 /**
  * One place's name, what kind it is and how big, what it holds, and its buttons. A dryer also says when it last dried a spool
- * and can record drying (Figma 213:3590). A printer's place is edited on the Printers page.
+ * and can record drying (Figma 213:3590). An AMS is only renamed, and an external holder is named
+ * after its printer, so it has no Edit.
  */
 export function OnePlaceHeader({
   place,
@@ -40,9 +41,9 @@ export function OnePlaceHeader({
         <button type="button" className="pill secondary" onClick={toPlaceCode}>
           Place code
         </button>
-        {place.kind === "printer" ? null : (
+        {place.kind === "external" ? null : (
           <button type="button" className="pill secondary" onClick={onEdit}>
-            Edit
+            {place.kind === "ams" ? "Rename" : "Edit"}
           </button>
         )}
         {dryer ? (

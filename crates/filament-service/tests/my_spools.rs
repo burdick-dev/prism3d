@@ -75,10 +75,15 @@ impl Service {
 
     async fn place(&self, kind: &str, name: &str) -> Uuid {
         let id = Uuid::new_v4();
+        // An external holder belongs to a printer; this one's printer is not in the workshop.
         sqlx::query(
-            "insert into places (id, kind, name, column_count, row_count) values ($1, $2, $3, \
+            "insert into places (id, kind, name, column_count, row_count, printer_id, holder, \
+             label) values ($1, $2, $3, \
              case when $2 in ('shelf', 'cabinet') then 1 end, \
-             case when $2 in ('shelf', 'cabinet') then 1 end)",
+             case when $2 in ('shelf', 'cabinet') then 1 end, \
+             case when $2 = 'external' then gen_random_uuid() end, \
+             case when $2 = 'external' then 'external' end, \
+             case when $2 = 'external' then 'External' end)",
         )
         .bind(id)
         .bind(kind)
@@ -109,7 +114,7 @@ fn spool(color: &str, place: Option<Uuid>) -> Value {
 #[tokio::test]
 async fn my_spools_are_grouped_by_filament_and_counted() {
     let service = service().await;
-    let printer = service.place("printer", "H2D Workshop").await;
+    let printer = service.place("external", "H2D Workshop").await;
     let dryer = service.place("dryer", "Sunlu dryer").await;
     service.add(spool(PETG_ORANGE, None)).await;
     service.add(spool(BASIC_JADE, Some(printer))).await;

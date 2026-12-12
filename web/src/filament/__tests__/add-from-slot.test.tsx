@@ -12,6 +12,7 @@ const TAG = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 const SLOT = new URLSearchParams({
   printer: "printer-1",
   slot: "3",
+  unit_id: "0",
   unit: "AMS 1",
   tag_kind: "bambu_rfid",
   tag: TAG,
@@ -24,7 +25,7 @@ const SLOT = new URLSearchParams({
 const MATCHED: PrinterSlot = {
   spool: null,
   color: { filament_id: "polymaker-polyterra-pla", color_id: "polyterra-black" },
-  place: { id: "place-h2d", name: "H2D Workshop" },
+  place: { id: "place-h2d", name: "H2D Workshop A", position: 3 },
 };
 
 function open(slot: PrinterSlot, search = SLOT) {
@@ -50,13 +51,13 @@ describe("adding the spool in a printer's slot", () => {
     const api = open(MATCHED);
     expect(
       await screen.findByText(
-        "Polymaker PolyTerra PLA in Charcoal Black, read from AMS 1 › Slot 3 on H2D Workshop. Add the price and seller, then save.",
+        "Polymaker PolyTerra PLA in Charcoal Black, read from Position 3 on H2D Workshop A. Add the price and seller, then save.",
       ),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "← Printers" }).getAttribute("href")).toBe("/");
     expect(field("Remaining now").value).toBe("800 g");
     expect(screen.queryByRole("textbox", { name: "How many" })).toBeNull();
-    expect(field("Place").value).toBe("H2D Workshop › AMS 1 › Slot 3");
+    expect(field("Place").value).toBe("H2D Workshop A › Position 3");
     expect(field("Place").readOnly).toBe(true);
     expect(field("RFID tag").value).toBe(TAG);
     expect(await screen.findByText("This spool becomes #32. Its RFID tag links it to the slot.")).toBeTruthy();
@@ -68,6 +69,8 @@ describe("adding the spool in a printer's slot", () => {
       product: "PolyTerra PLA",
       color: "#2B2B2B",
       printer: "printer-1",
+      unit_id: "0",
+      slot: "3",
     });
   });
 
@@ -91,6 +94,7 @@ describe("adding the spool in a printer's slot", () => {
       remaining_weight_grams: 800,
       rfid_tag: { kind: "bambu_rfid", value: TAG },
       place_id: "place-h2d",
+      position: 3,
     });
   });
 
@@ -139,7 +143,9 @@ describe("choosing another color for a printer's slot", () => {
     await user.click(await screen.findByRole("link", { name: "Change" }));
     await user.click(await screen.findByRole("link", { name: cotton.name }));
     await user.click(await screen.findByRole("link", { name: "Add a spool" }));
-    expect(await screen.findByText(/^Polymaker PolyTerra PLA in Cotton White, read from AMS 1 › Slot 3/)).toBeTruthy();
+    expect(
+      await screen.findByText(/^Polymaker PolyTerra PLA in Cotton White, read from Position 3 on H2D Workshop A/),
+    ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
     expect(api.sent("POST", "/api/filament/spools")[0]?.body).toMatchObject({
@@ -147,6 +153,7 @@ describe("choosing another color for a printer's slot", () => {
       remaining_weight_grams: 800,
       rfid_tag: { kind: "bambu_rfid", value: TAG },
       place_id: "place-h2d",
+      position: 3,
     });
   });
 });

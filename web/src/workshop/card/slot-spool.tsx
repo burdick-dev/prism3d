@@ -1,17 +1,22 @@
 import type { Slot } from "../data/printers";
-import { addFromSlotHref, useSlotSpool } from "../data/slot-spool";
+import { addFromSlotHref, type SlotSpool, type SlotUnit } from "../data/slot-spool";
 
 /**
  * The spool in a slot (Figma 222:1219): one of your spools, found by the slot's RFID tag; a tag
  * no spool has, which can be added as a spool; or no tag, which can't be matched yet.
  */
-export function SlotSpoolBox({ slot, printerId, unit }: { slot: Slot; printerId: string; unit?: string }) {
+export function SlotSpoolBox({
+  slot,
+  printerId,
+  unit,
+  answer,
+}: {
+  slot: Slot;
+  printerId: string;
+  unit: SlotUnit;
+  answer: SlotSpool;
+}) {
   if (!slot.tag) return <p className="spool">No RFID tag, so this slot can't be matched to a spool yet.</p>;
-  return <TaggedSpool slot={slot} printerId={printerId} unit={unit} />;
-}
-
-function TaggedSpool({ slot, printerId, unit }: { slot: Slot; printerId: string; unit?: string }) {
-  const answer = useSlotSpool(slot.tag);
   if (answer.state === "reading") {
     return (
       <p className="spool" aria-live="polite">

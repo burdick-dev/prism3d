@@ -16,18 +16,26 @@ const KINDS: [StoredKind, string][] = [
 const storedKind = (kind: PlaceCard["kind"] | undefined): StoredKind =>
   kind === "cabinet" || kind === "dryer" ? kind : "shelf";
 
+const ADD = "Somewhere you keep spools. AMS units and external holders come from what your printers report.";
+const RENAME = "An AMS keeps its kind and positions. Only its name changes.";
+
+const titleOf = (place: Editable | null) =>
+  place ? `${place.kind === "ams" ? "Rename" : "Edit"} ${place.name}` : "Add a place";
+
 /** A whole number typed in a field, or null when it is not one or too long to be exact. */
 function whole(text: string): number | null {
   const number = /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
   return Number.isSafeInteger(number) ? number : null;
 }
 
-/** The form as it is sent, or why it cannot be. */
+/** The form as it is sent, or why it cannot be. An AMS only changes its name. */
 function formOf(
   fields: { name: string; kind: StoredKind; columns: string; rows: string; dehumidifier: boolean },
   adding: boolean,
+  ams: boolean,
 ): PlaceForm | string {
   const form: PlaceForm = { name: fields.name, kind: adding ? fields.kind : undefined };
+  if (ams) return { name: fields.name };
   if (fields.kind === "dryer") return form;
   const columns = whole(fields.columns);
   const rows = whole(fields.rows);
@@ -38,7 +46,7 @@ function formOf(
 /**
  * Add a place, or edit one (Figma 237:3918): a shelf or cabinet is columns side by side, each
  * with rows; a cabinet can have an active dehumidifier; a dryer has neither. A place's kind is
- * chosen when it is added.
+ * chosen when it is added. An AMS is only renamed: its kind and positions come from its printer.
  */
 export function PlaceDialog({
   place,
@@ -60,6 +68,7 @@ export function PlaceDialog({
   const [dehumidifier, setDehumidifier] = useState(place?.dehumidifier ?? false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const ams = place?.kind === "ams";
   const finish = (saved: { ok: true } | { ok: false; error: string }, done = onSaved) => {
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
@@ -68,7 +77,7 @@ export function PlaceDialog({
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const form = formOf({ name, kind, columns, rows, dehumidifier }, place === null);
+    const form = formOf({ name, kind, columns, rows, dehumidifier }, place === null, ams);
     if (typeof form === "string") return setError(form);
     setBusy(true);
     finish(place ? await editPlace(place.id, form) : await addPlace(form));
@@ -83,12 +92,7 @@ export function PlaceDialog({
     finish(await deletePlace(place.id), onDeleted);
   };
   return (
-    <SpoolDialog
-      title={place ? `Edit ${place.name}` : "Add a place"}
-      detail="Somewhere you keep spools. Printers come from the Printers page."
-      className="place-dialog"
-      onClose={close}
-    >
+    <SpoolDialog title={titleOf(place)} detail={ams ? RENAME : ADD} className="place-dialog" onClose={close}>
       <form className="spool-form" onSubmit={submit} noValidate>
         {place ? null : (
           // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
@@ -105,7 +109,7 @@ export function PlaceDialog({
           <span>Name</span>
           <input value={name} onChange={(event) => setName(event.target.value)} />
         </label>
-        {kind === "dryer" ? null : (
+        {kind === "dryer" || ams ? null : (
           <div className="spool-form-row">
             <label>
               <span>Columns</span>
@@ -123,10 +127,12 @@ export function PlaceDialog({
             It has an active dehumidifier
           </label>
         ) : null}
-        <p className="spool-note">
-          Columns stand side by side, like bookcases, and each has rows. Making a place smaller is refused while spools
-          sit in the columns or rows it would remove. A dryer has no columns or rows.
-        </p>
+        {ams ? null : (
+          <p className="spool-note">
+            Columns stand side by side, like bookcases, and each has rows. Making a place smaller is refused while
+            spools sit in the columns or rows it would remove. A dryer has no columns or rows.
+          </p>
+        )}
         {error ? <Banner>{error}</Banner> : null}
         <div className="spool-actions">
           {place ? (

@@ -2,6 +2,7 @@ import "./detail.css";
 import type { Unit } from "../data/details";
 import { aboutSlot, aboutUnit, type PrinterError } from "../data/errors";
 import { type Slot, slotLabel } from "../data/printers";
+import type { SlotUnit } from "../data/slot-spool";
 import { SlotWithDetails } from "./filament-details";
 import { CautionMark, PlaceMessage } from "./place-message";
 import { CardSection } from "./section";
@@ -98,7 +99,7 @@ function FilamentUnit({
         ) : null}
       </header>
       {message ? <PlaceMessage error={message} /> : null}
-      <Slots printerId={printerId} slots={slots} unit={name} ranOut={ranOut} messages={messages} />
+      <Slots printerId={printerId} slots={slots} unit={{ name, id: unit.id }} ranOut={ranOut} messages={messages} />
     </section>
   );
 }
@@ -112,7 +113,7 @@ function Slots({
 }: {
   printerId: string;
   slots: Slot[];
-  unit?: string;
+  unit?: SlotUnit;
   ranOut?: Slot | null;
   messages?: PrinterError[];
 }) {

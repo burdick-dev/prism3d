@@ -17,7 +17,11 @@ pub struct Service {
 }
 
 pub async fn service() -> Service {
-    let postgres = test_support::migrated_by_prism3d().await;
+    service_on(test_support::migrated_by_prism3d().await).await
+}
+
+/// The service on a database a test prepared, such as one holding rows an older migration left.
+pub async fn service_on(postgres: test_support::Postgres) -> Service {
     let settings = Settings {
         database_url: postgres.url.clone(),
         public_url: "https://prism3d.example".into(),

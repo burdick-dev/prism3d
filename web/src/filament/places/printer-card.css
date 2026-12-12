@@ -1,0 +1,47 @@
+/* A printer on Places with its AMS units and external holders (Figma 230:2570, 230:2598, 232:2172). */
+.printer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.printer-box-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.printer-box-head a {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+.printer-box-head small {
+  color: var(--muted);
+  font: var(--type-secondary);
+  white-space: nowrap;
+}
+
+/* Positions and holders two side by side, 1 and 2 on the first row (Figma 230:2580). */
+.printer-cells {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px 8px;
+}
+
+.printer-cells.one {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 719px) {
+  .printer-cells {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -29,7 +29,9 @@ describe("one spool", () => {
     expect(within(weight).getByText("640 g").parentElement?.textContent).toBe("640 g left of 1,000 g · 64%");
     expect(terms(weight)).toEqual(["Net when new: 1,000 g", "Empty spool: 145 g", "Used: 360 g", "Length left: 202 m"]);
 
-    expect(within(screen.getByRole("region", { name: "Where it is" })).getByText("H2D Workshop")).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "Where it is" })).getByText("H2D Workshop A, position 2"),
+    ).toBeTruthy();
     const details = screen.getByRole("region", { name: "Details" });
     expect(terms(details)).toEqual([
       "Bought: 1 Dec 2026",

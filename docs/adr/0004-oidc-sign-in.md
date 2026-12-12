@@ -1,6 +1,6 @@
 # The web app signs in through one OIDC issuer
 
-- Status: accepted
+- Status: proposed
 - Deciders: coffeehorn
 - Date: 2026-12-06
 

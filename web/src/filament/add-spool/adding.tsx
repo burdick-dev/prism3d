@@ -1,0 +1,96 @@
+import { type FormEvent, type ReactNode, useState } from "react";
+import { Banner, Button } from "../../ui";
+import type { Color, Filament } from "../data/catalog";
+import { navigate, useArrivalFocus } from "../data/location";
+import { addSpools } from "../data/spools";
+import { useNarrow } from "../data/use-narrow";
+import { useNextNumber } from "../data/use-spools";
+import { FilamentCard, SizeCard, TagsCard, ThisSpoolCard } from "./cards";
+import { blank, type Form, request } from "./form";
+
+/** A spool in a printer's slot (Figma 223:3426): its form filled in, and where it is. */
+export type FromSlot = {
+  form: Form;
+  /** The printer's place, when the filament service has one. */
+  printer: string | null;
+  /** "AMS 1 › Slot 3". */
+  slot: string;
+};
+
+type AddingProps = { filament: Filament; color: Color; back: ReactNode; from?: FromSlot };
+
+/** The Add a spool form for one catalog color, blank or filled in from a printer's slot. */
+export function Adding({ filament, color, back, from }: AddingProps) {
+  const narrow = useNarrow();
+  const next = useNextNumber();
+  const heading = useArrivalFocus<HTMLHeadingElement>();
+  const [form, setForm] = useState<Form>(() => from?.form ?? blank(color));
+  const [failure, setFailure] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const checked = request(form, color);
+    if (!checked.ok) return setFailure(checked.error);
+    setSaving(true);
+    try {
+      const added = await addSpools(checked.body);
+      if (!added.ok) return setFailure(added.error);
+      const [first] = added.numbers;
+      navigate(added.numbers.length === 1 && first !== undefined ? `/filament/spools/${first}` : "/filament/spools");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="add-spool" onSubmit={(event) => void save(event)} noValidate>
+      {back}
+      <header className="filament-header">
+        <h1 ref={heading} tabIndex={-1}>
+          Add a spool
+        </h1>
+        {narrow ? null : <Intro filament={filament} color={color} from={from} />}
+      </header>
+      <div className="add-columns">
+        <div className="add-main">
+          <FilamentCard filament={filament} color={color} />
+          <SizeCard color={color} form={form} setForm={setForm} />
+          <ThisSpoolCard form={form} setForm={setForm} place={from ? placeOf(from) : undefined} />
+          {narrow ? null : <TagsCard form={form} setForm={setForm} />}
+        </div>
+        <div className="add-side">
+          {next !== null ? <NumberNote next={next} narrow={narrow} tagged={from !== undefined} /> : null}
+          {failure ? <Banner>{failure}</Banner> : null}
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function Intro({ filament, color, from }: { filament: Filament; color: Color; from?: FromSlot }) {
+  const named = `${filament.brand.name} ${filament.name} in ${color.name}`;
+  if (!from) return <p>{named}, from the Open Filament Database.</p>;
+  const where = from.printer ? `${from.slot} on ${from.printer}` : from.slot;
+  return (
+    <p>
+      {named}, read from {where}. Add the price and seller, then save.
+    </p>
+  );
+}
+
+/** Where a spool from a slot goes: "H2D Workshop › AMS 1 › Slot 3". */
+const placeOf = (from: FromSlot) => (from.printer ? `${from.printer} › ${from.slot}` : from.slot);
+
+function NumberNote({ next, narrow, tagged }: { next: number; narrow: boolean; tagged: boolean }) {
+  let more = ` Adding more than one numbers them from #${next} up.`;
+  if (tagged) more = " Its RFID tag links it to the slot.";
+  return (
+    <p className="number-note">
+      This spool becomes #{next}.{narrow ? null : more}
+    </p>
+  );
+}

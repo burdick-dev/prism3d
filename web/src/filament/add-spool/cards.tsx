@@ -10,9 +10,9 @@ import { emptySpool, type Form, sizesOf, withSize } from "./form";
 type Editing = { form: Form; setForm: Dispatch<SetStateAction<Form>> };
 
 /** A labeled field as the design draws it: the label above, in capitals. */
-function Field({ label, ...props }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+function Field({ label, wide, ...props }: { label: string; wide?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
   return (
-    <label className="spool-field">
+    <label className={wide ? "spool-field wide" : "spool-field"}>
       <span>{label}</span>
       <input {...props} />
     </label>
@@ -84,8 +84,11 @@ export function SizeCard({ color, form, setForm }: Editing & { color: Color }) {
   );
 }
 
-/** How many, how much, and where it was bought. */
-export function ThisSpoolCard({ form, setForm }: Editing) {
+/**
+ * How many, how much, and where it was bought. A spool from a printer's slot (`place` set) is one
+ * spool, so it asks what is left instead of how many, and shows the slot it is in.
+ */
+export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: string }) {
   const bind = (key: keyof Form) => ({
     value: String(form[key]),
     onChange: (event: { target: { value: string } }) =>
@@ -95,8 +98,13 @@ export function ThisSpoolCard({ form, setForm }: Editing) {
     <section className="add-card" aria-labelledby="this-spool-title">
       <h2 id="this-spool-title">This spool</h2>
       <div className="add-fields">
-        <Field label="How many" inputMode="numeric" {...bind("count")} />
+        {place === undefined ? (
+          <Field label="How many" inputMode="numeric" {...bind("count")} />
+        ) : (
+          <Field label="Remaining now" inputMode="decimal" {...bind("remaining")} />
+        )}
         <Field label="Starting weight" inputMode="decimal" {...bind("starting")} />
+        {place === undefined ? null : <Field label="Place" wide value={place} readOnly />}
         <Field label="Price" inputMode="decimal" {...bind("price")} />
         <Field label="Seller" {...bind("seller")} />
         <Field label="Bought" type="date" {...bind("bought")} />
@@ -106,7 +114,7 @@ export function ThisSpoolCard({ form, setForm }: Editing) {
   );
 }
 
-/** The NFC tag stuck on the spool, if it has one. */
+/** The NFC tag stuck on the spool, if it has one, and the RFID tag a printer read. */
 export function TagsCard({ form, setForm }: Editing) {
   return (
     <section className="add-card" aria-labelledby="tags-title">
@@ -118,6 +126,7 @@ export function TagsCard({ form, setForm }: Editing) {
           value={form.nfc}
           onChange={(event) => setForm((current) => ({ ...current, nfc: event.target.value }))}
         />
+        {form.rfid ? <Field label="RFID tag" value={form.rfid.value} readOnly /> : null}
       </div>
       <p className="hint">A USB NFC reader that types the tag ID works in this field too.</p>
     </section>

@@ -37,7 +37,7 @@ describe("Tags", () => {
 
     expect(rows()).toEqual([
       "QR labelOpens this spool#12",
-      "Bambu RFIDTag 6A1F…C2D0From the AMS",
+      "RFID tagTag 6A1F…C2D0From the AMS",
       "NFC tag04:A2:5B:7C:91:3E:80Remove",
     ]);
   });
@@ -89,7 +89,7 @@ describe("Tags", () => {
 
     expect(rows()).toEqual([
       "QR labelStill opens this spool#12",
-      "Bambu RFIDReleased on 28 Nov 2026, free for another spool—",
+      "RFID tagReleased on 28 Nov 2026, free for another spool—",
     ]);
     expect(within(card()).queryByRole("button", { name: "Add a tag" })).toBeNull();
   });

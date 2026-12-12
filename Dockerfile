@@ -25,8 +25,8 @@ WORKDIR /src
 ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
 ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
 
-# The filament catalog burdick-dev/prism3d-filament-catalog publishes (ADR 0018): catalog.sqlite,
-# checked against its digests and unpacked, its manifest, and its license and credits. A build at
+# The filament catalog burdick-dev/prism3d-filament-catalog publishes (ADR 0018): catalog.sqlite.gz
+# checked against its digests, its manifest, and its license and credits. A build at
 # `latest` reuses the catalog it cached; name a version, or build with --no-cache-filter catalog,
 # to take a newer one.
 FROM ghcr.io/oras-project/oras:v1.3.1@sha256:96ef3b6ddc71d8a6b7bcdae517f6b696bcb4f8abac4ea62beec1ee482f433a83 AS catalog
@@ -54,9 +54,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=rust /src/target/release/filament-service /usr/local/bin/filament-service
-# The filament catalog, read into memory at startup (ADR 0018). The service checks it here as it
-# would at startup, so an image never carries a catalog it would refuse.
-COPY --from=catalog /catalog/catalog.sqlite /catalog/manifest.json /usr/share/filament/catalog/
+# The filament catalog, unpacked into memory at startup (ADR 0018). The service checks it here as it
+# would at startup, against its manifest's sha256 and every row, so an image never carries a
+# catalog it would refuse.
+COPY --from=catalog /catalog/catalog.sqlite.gz /catalog/manifest.json /usr/share/filament/catalog/
 COPY --from=catalog /catalog/licenses/ /usr/share/filament/licenses/
 RUN ["filament-service", "check-catalog", "/usr/share/filament/catalog"]
 # The filament app (ADR 0008), served at /filament.

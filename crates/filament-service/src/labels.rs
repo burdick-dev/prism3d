@@ -77,7 +77,7 @@ async fn color(
 ) -> Result<Response, Failure> {
     let missing = || Failure::NotFound("No catalog color has that label.".into());
     let (id, format) = split(&file).ok_or_else(missing)?;
-    let (filament, color) = state.catalog.color(id).ok_or_else(missing)?;
+    let (filament, color) = state.catalog.color(id)?.ok_or_else(missing)?;
     let choices = picks.choices(Choices::COLOR, false)?;
     // One path segment, as the web app's own links write it, whatever the catalog's id holds.
     let link = format!(
@@ -115,7 +115,10 @@ async fn spool(
     let (color_id, remaining_grams) = spool_facts(&state.pool, number)
         .await?
         .ok_or_else(missing)?;
-    let found = color_id.as_deref().and_then(|id| state.catalog.color(id));
+    let found = match color_id.as_deref() {
+        Some(id) => state.catalog.color(id)?,
+        None => None,
+    };
     let choices = picks.choices(Choices::SPOOL, true)?;
     // The short link Figma gives the spool, so the QR code stays small.
     let link = format!("{}/filament/s/{number}", state.public_url);

@@ -16,6 +16,7 @@ use serde_json::json;
 
 use crate::AppState;
 use crate::Failure;
+use crate::my_spools::entry_of;
 use crate::places::sync_printers;
 
 pub fn routes() -> Router<AppState> {
@@ -65,23 +66,24 @@ async fn slot(
         }
         _ => None,
     };
-    let spool = tagged.map(|spool| {
-        let color = spool
-            .catalog_id
-            .and_then(|id| state.catalog.color(&id.to_string()))
-            .map(|(_, color)| color.name);
-        json!({
-            "number": spool.number,
-            "color_name": color,
-            "remaining_weight_grams": spool.remaining_weight_grams,
-        })
-    });
+    let spool = match tagged {
+        Some(spool) => {
+            let id = spool.catalog_id.map(|id| id.to_string());
+            let color = entry_of(&state.catalog, id.as_deref())?.map(|entry| entry.color.name);
+            Some(json!({
+                "number": spool.number,
+                "color_name": color,
+                "remaining_weight_grams": spool.remaining_weight_grams,
+            }))
+        }
+        None => None,
+    };
     let matched = match (&slot.brand, &slot.product, &slot.color) {
-        (Some(brand), Some(product), Some(hex)) => state.catalog.slot_color(brand, product, hex),
+        (Some(brand), Some(product), Some(hex)) => state.catalog.slot_color(brand, product, hex)?,
         _ => None,
     };
     let color = matched
-        .map(|(filament, color)| json!({ "filament_id": filament.id, "color_id": color.id }));
+        .map(|entry| json!({ "filament_id": entry.filament.id, "color_id": entry.color.id }));
     let place = match slot.printer {
         Some(printer) => {
             sync_printers(&state.pool).await?;

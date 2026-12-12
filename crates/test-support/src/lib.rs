@@ -18,6 +18,7 @@ use testcontainers::runners::AsyncRunner;
 pub use catalog::ROWS as CATALOG_ROWS;
 pub use catalog::SCHEMA as CATALOG_SCHEMA;
 pub use catalog::catalog;
+pub use catalog::pack as pack_catalog;
 pub use catalog::write as write_catalog;
 
 /// An empty Postgres 17 that is removed when this value is dropped. Each caller migrates it.

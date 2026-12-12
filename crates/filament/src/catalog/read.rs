@@ -10,6 +10,7 @@ use super::Brand;
 use super::Catalog;
 use super::Color;
 use super::Drying;
+use super::Error;
 use super::Filament;
 use super::Hardness;
 use super::Measured;
@@ -31,13 +32,16 @@ pub(super) const RESOLVE: &str =
 const COLOR_ORDER: &str = "order by fold(name), id";
 
 impl Catalog {
-    pub fn filament(&self, id: &str) -> Option<Filament> {
-        read(&self.db(), id).expect("a catalog query")
+    /// A filament with everything its page shows. `Ok(None)` when the catalog has no such filament.
+    pub fn filament(&self, id: &str) -> Result<Option<Filament>, Error> {
+        Ok(read(&self.db(), id)?)
     }
 
-    /// A color, by its own id or another source's id for it, and the filament it is a color of.
-    /// `None` when the catalog lacks it, as a spool added from a newer catalog may (ADR 0018).
-    pub fn color(&self, id: &str) -> Option<(Filament, Color)> {
+    /// A color, by its own id or another source's id for it, and the filament it is a color of,
+    /// with all of that filament's colors. `Ok(None)` when the catalog lacks it, as it may lack a
+    /// spool's color added from a newer catalog (ADR 0018). Lists that only name a spool's color
+    /// read [`Catalog::entry`] instead.
+    pub fn color(&self, id: &str) -> Result<Option<(Filament, Color)>, Error> {
         let db = self.db();
         let found: Option<(String, String)> = db
             .query_row(
@@ -45,16 +49,19 @@ impl Catalog {
                 [id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
-            .optional()
-            .expect("a catalog query");
-        let (color, filament) = found?;
-        let filament = read(&db, &filament).expect("a catalog query")?;
+            .optional()?;
+        let Some((color, filament)) = found else {
+            return Ok(None);
+        };
+        let Some(filament) = read(&db, &filament)? else {
+            return Ok(None);
+        };
         let color = filament
             .colors
             .iter()
-            .find(|known| known.id == color)?
-            .clone();
-        Some((filament, color))
+            .find(|known| known.id == color)
+            .cloned();
+        Ok(color.map(|color| (filament, color)))
     }
 }
 
@@ -80,27 +87,40 @@ fn range(row: &Row, low: &str, high: &str) -> rusqlite::Result<Option<Range>> {
     Ok(Range::of(row.get(low)?, row.get(high)?))
 }
 
-/// A JSON array column, such as `hexes`.
-fn list<T: serde::de::DeserializeOwned>(row: &Row, column: &str) -> rusqlite::Result<Vec<T>> {
-    let json: Option<String> = row.get(column)?;
-    Ok(json
-        .and_then(|json| serde_json::from_str(&json).ok())
-        .unwrap_or_default())
+/// A failure to read `column` as what it should hold. Opening the catalog checks every row, so
+/// this is a fault, never a person's mistake.
+pub(super) fn malformed(row: &Row, column: &str, why: String) -> rusqlite::Error {
+    let at = row.as_ref().column_index(column).unwrap_or(0);
+    rusqlite::Error::FromSqlConversionFailure(at, rusqlite::types::Type::Text, why.into())
 }
 
-/// A source column. The catalog is checked for sources Prism3D does not know when it is opened.
+/// A JSON column, such as `hexes`; its empty value when the column is null.
+pub(super) fn json<T: serde::de::DeserializeOwned + Default>(
+    row: &Row,
+    column: &str,
+) -> rusqlite::Result<T> {
+    match row.get::<_, Option<String>>(column)? {
+        Some(text) => serde_json::from_str(&text)
+            .map_err(|error| malformed(row, column, format!("{column}: {error}"))),
+        None => Ok(T::default()),
+    }
+}
+
+fn list<T: serde::de::DeserializeOwned>(row: &Row, column: &str) -> rusqlite::Result<Vec<T>> {
+    json(row, column)
+}
+
+/// A source column. Opening the catalog refuses a source Prism3D does not know.
 fn source(row: &Row, column: &str) -> rusqlite::Result<Source> {
     let id: Option<String> = row.get(column)?;
-    Ok(id
-        .as_deref()
+    id.as_deref()
         .and_then(Source::from_id)
-        .unwrap_or(Source::OpenFilamentDatabase))
+        .ok_or_else(|| malformed(row, column, format!("{column}: unknown source {id:?}")))
 }
 
 fn sources(row: &Row) -> rusqlite::Result<Sources> {
-    Ok(Sources::parse(
-        row.get::<_, Option<String>>("sources")?.as_deref(),
-    ))
+    let text: Option<String> = row.get("sources")?;
+    Sources::parse(text.as_deref()).map_err(|why| malformed(row, "sources", why))
 }
 
 fn flag(row: &Row, column: &str) -> rusqlite::Result<bool> {

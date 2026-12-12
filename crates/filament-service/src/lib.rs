@@ -161,7 +161,9 @@ pub fn check_catalog(folder: &Path) -> Result<String, String> {
     let catalog = Catalog::open(folder)
         .map_err(|error| format!("filament catalog unreadable: {error}"))?
         .ok_or_else(|| format!("no filament catalog in {}", folder.display()))?;
-    let overview = catalog.overview();
+    let overview = catalog
+        .overview()
+        .map_err(|error| format!("filament catalog unreadable: {error}"))?;
     Ok(format!(
         "filament catalog {}: {} filaments from {} brands",
         overview.version.unwrap_or("without a version"),

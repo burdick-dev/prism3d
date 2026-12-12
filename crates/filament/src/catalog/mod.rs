@@ -1,9 +1,12 @@
 //! The filament catalog Prism3D reads: the one burdick-dev/prism3d-filament-catalog builds and
-//! publishes, bundled into the image as `catalog.sqlite` (ADR 0018). It is loaded into an in-memory
-//! SQLite database once, and every question is answered from it with SQL. Prism3D never writes to
-//! it. Each value names the source it came from (ADR 0016).
+//! publishes, bundled into the image as `catalog.sqlite.gz` with its `manifest.json` (ADR 0018). It
+//! is checked and loaded into an in-memory SQLite database once, and every question is answered
+//! from it with SQL. Prism3D never writes to it. Each value names the source it came from
+//! (ADR 0016).
 
+mod checks;
 pub mod color;
+mod entry;
 mod matching;
 mod query;
 mod read;
@@ -18,8 +21,13 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 pub use color::Family;
+pub use entry::ColorEntry;
+pub use entry::Entry;
+pub use entry::FilamentEntry;
 pub use query::Card;
 pub use query::Facet;
+pub use query::MAX_QUERY;
+pub use query::MAX_WORDS;
 pub use query::Overview;
 pub use query::Page;
 pub use query::Query;
@@ -30,11 +38,39 @@ pub use store::MANIFEST;
 pub use store::SCHEMA;
 pub use store::Unreadable;
 
+/// A catalog question that could not be answered.
+#[derive(Debug)]
+pub enum Error {
+    /// The question asks more than the catalog answers, such as a search with too many words. The
+    /// words are for the person who asked.
+    Refused(String),
+    /// The catalog could not answer. Its rows were checked when it was opened, so this is a fault
+    /// to log, not something the person did.
+    Failed(rusqlite::Error),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(message) => f.write_str(message),
+            Self::Failed(error) => write!(f, "filament catalog query failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<rusqlite::Error> for Error {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
 /// The catalog the service answers from. It never changes while the service runs.
 #[derive(Debug)]
 pub struct Catalog {
     /// The catalog's version, such as `2026.12.12.1`, from its `manifest.json`. `None` when there
-    /// is no catalog, or no manifest beside it.
+    /// is no catalog.
     version: Option<String>,
     /// The credit for every source the catalog holds data from. `None` when it has none.
     attribution: Option<String>,

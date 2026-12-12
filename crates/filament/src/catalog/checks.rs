@@ -1,0 +1,202 @@
+//! What opening the catalog checks before the service answers from it, so a catalog the readers
+//! cannot read is refused where the image is built, never at a request: its schema, the sources it
+//! names, the JSON in its columns, and that each id names one color (ADR 0018).
+
+use rusqlite::Connection;
+
+use super::Family;
+use super::SCHEMA;
+use super::Source;
+use super::Unreadable;
+
+type SchemaEntry = (String, String, Option<String>);
+
+/// Runs every check, in order.
+pub(super) fn all(db: &Connection) -> Result<(), Unreadable> {
+    schema(db)?;
+    sources(db)?;
+    json(db)?;
+    origins(db)?;
+    aliases(db)
+}
+
+/// Every table and index, as `(type, name, sql)`.
+fn schema_of(db: &Connection) -> rusqlite::Result<Vec<SchemaEntry>> {
+    let mut statement = db.prepare(
+        "select type, name, sql from sqlite_master where name not like 'sqlite_%' \
+         order by type, name",
+    )?;
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect()
+}
+
+/// Refuses a catalog whose tables or indexes differ in any way from [`SCHEMA`].
+fn schema(db: &Connection) -> Result<(), Unreadable> {
+    let expected = Connection::open_in_memory()?;
+    expected.execute_batch(SCHEMA)?;
+    let (want, have) = (schema_of(&expected)?, schema_of(db)?);
+    if want == have {
+        return Ok(());
+    }
+    let mut differs: Vec<&str> = want
+        .iter()
+        .filter(|entry| !have.contains(entry))
+        .chain(have.iter().filter(|entry| !want.contains(entry)))
+        .map(|(_, name, _)| name.as_str())
+        .collect();
+    differs.dedup();
+    Err(Unreadable::new(format!(
+        "the catalog's schema is not the one this Prism3D reads: {} differ",
+        differs.join(", ")
+    )))
+}
+
+/// The first few values `sql` answers, one text column each.
+fn found(db: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement = db.prepare(&format!("{sql} limit 5"))?;
+    statement.query_map([], |row| row.get(0))?.collect()
+}
+
+/// Refuses a catalog when `sql` finds anything, naming what it found.
+fn none(db: &Connection, sql: &str, what: &str) -> Result<(), Unreadable> {
+    let found = found(db, sql)?;
+    if found.is_empty() {
+        return Ok(());
+    }
+    Err(Unreadable::new(format!("{what}: {}", found.join(", "))))
+}
+
+/// Refuses a catalog whose `sources` table names a source Prism3D cannot show.
+fn sources(db: &Connection) -> Result<(), Unreadable> {
+    let mut statement = db.prepare("select id from sources order by id")?;
+    let ids: Vec<String> = statement
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let unknown: Vec<&str> = ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| Source::from_id(id).is_none())
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    Err(Unreadable::new(format!(
+        "the catalog names sources this Prism3D does not know: {}",
+        unknown.join(", ")
+    )))
+}
+
+/// The JSON columns readers parse, and what each must hold when it is not null.
+const ARRAYS: [(&str, &str, &str); 4] = [
+    ("filaments", "diameters", "number"),
+    ("colors", "hexes", "text"),
+    ("colors", "families", "text"),
+    ("colors", "traits", "text"),
+];
+/// The tables with a `sources` map, and the column that names a row in them.
+const OBJECTS: [(&str, &str); 3] = [("filaments", "id"), ("colors", "id"), ("sizes", "color_id")];
+
+/// Refuses a catalog with a JSON column that does not parse as what its readers expect: arrays
+/// of numbers or text, `sources` objects of text, and only the color families the filter knows.
+fn json(db: &Connection) -> Result<(), Unreadable> {
+    for (table, column, kind) in ARRAYS {
+        none(
+            db,
+            &format!(
+                "select id from {table} where {column} is not null and \
+                 (not json_valid({column}) or json_type({column}) <> 'array' or exists \
+                 (select 1 from json_each({table}.{column}) j where j.type not in ({})))",
+                if kind == "number" {
+                    "'integer', 'real'"
+                } else {
+                    "'text'"
+                }
+            ),
+            &format!("{table}.{column} is not a JSON array of {kind}s in rows"),
+        )?;
+    }
+    for (table, key) in OBJECTS {
+        none(
+            db,
+            &format!(
+                "select {key} from {table} where sources is not null and \
+                 (not json_valid(sources) or json_type(sources) <> 'object' or exists \
+                 (select 1 from json_each({table}.sources) j where j.type <> 'text'))"
+            ),
+            &format!("{table}.sources is not a JSON object of source ids in rows"),
+        )?;
+    }
+    let families: Vec<String> = Family::ALL
+        .iter()
+        .map(|family| format!("'{}'", family.id()))
+        .collect();
+    none(
+        db,
+        &format!(
+            "select distinct j.value from colors c, json_each(c.families) j \
+             where j.value not in ({})",
+            families.join(", ")
+        ),
+        "colors.families names families the color filter does not know",
+    )
+}
+
+/// Refuses a catalog whose rows name a source its `sources` table lacks: every origin, every
+/// source of a result, store link or alias, and every source in a `sources` map. A filament's or
+/// color's origin and a result's source are required.
+fn origins(db: &Connection) -> Result<(), Unreadable> {
+    let unknown = "not in (select id from sources)";
+    // (table, column, whether a row must name one)
+    let columns = [
+        ("filaments", "origin", true),
+        ("colors", "origin", true),
+        ("measurements", "source", true),
+        ("brands", "origin", false),
+        ("color_aliases", "source", false),
+        ("store_links", "source", false),
+    ];
+    for (table, column, required) in columns {
+        let missing = if required {
+            format!("{column} is null or ")
+        } else {
+            String::new()
+        };
+        none(
+            db,
+            &format!(
+                "select distinct coalesce({column}, 'null') from {table} \
+                 where {missing}{column} {unknown}"
+            ),
+            &format!("{table}.{column} names sources the catalog's sources table lacks"),
+        )?;
+    }
+    for (table, _) in OBJECTS {
+        none(
+            db,
+            &format!(
+                "select distinct j.value from {table}, json_each({table}.sources) j \
+                 where j.value {unknown}"
+            ),
+            &format!("{table}.sources names sources the catalog's sources table lacks"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Refuses a catalog where an alias is another color's own id, or names no color. A color id must
+/// name one color, whichever way it is looked up (ADR 0016).
+fn aliases(db: &Connection) -> Result<(), Unreadable> {
+    none(
+        db,
+        "select a.alias from color_aliases a join colors c on c.id = a.alias \
+         where a.color_id <> c.id",
+        "color_aliases gives other colors' own ids to a color",
+    )?;
+    none(
+        db,
+        "select a.alias from color_aliases a \
+         where not exists (select 1 from colors c where c.id = a.color_id)",
+        "color_aliases names colors the catalog lacks",
+    )
+}

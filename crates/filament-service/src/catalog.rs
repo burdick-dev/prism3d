@@ -61,8 +61,8 @@ pub async fn owned(pool: &PgPool) -> Result<Owned, sqlx::Error> {
         .collect())
 }
 
-async fn overview(State(state): State<AppState>) -> Response {
-    Json(state.catalog.overview()).into_response()
+async fn overview(State(state): State<AppState>) -> Result<Response, Failure> {
+    Ok(Json(state.catalog.overview()?).into_response())
 }
 
 async fn search(
@@ -70,14 +70,14 @@ async fn search(
     UrlQuery(query): UrlQuery<Query>,
 ) -> Result<Response, Failure> {
     let owned = owned(&state.pool).await?;
-    Ok(Json(state.catalog.search(&query, &owned)).into_response())
+    Ok(Json(state.catalog.search(&query, &owned)?).into_response())
 }
 
 async fn filament(
     State(state): State<AppState>,
     UrlPath(id): UrlPath<String>,
 ) -> Result<Response, Failure> {
-    let Some(filament) = state.catalog.filament(&id) else {
+    let Some(filament) = state.catalog.filament(&id)? else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
     let owned = owned(&state.pool).await?;
@@ -101,7 +101,7 @@ async fn color(
     State(state): State<AppState>,
     UrlPath(id): UrlPath<String>,
 ) -> Result<Response, Failure> {
-    let Some((filament, color)) = state.catalog.color(&id) else {
+    let Some((filament, color)) = state.catalog.color(&id)? else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
     let owned = owned(&state.pool).await?;

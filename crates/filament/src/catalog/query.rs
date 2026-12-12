@@ -10,15 +10,21 @@ use serde::Serialize;
 
 use super::Catalog;
 use super::Drying;
+use super::Error;
 use super::Family;
 use super::Owned;
 use super::Range;
 use super::Temperatures;
+use super::read::json;
 
 /// Cards on a page unless the caller asks for another number.
 pub const DEFAULT_LIMIT: usize = 48;
 /// The most cards one page holds.
 pub const MAX_LIMIT: usize = 200;
+/// The longest search, in characters.
+pub const MAX_QUERY: usize = 200;
+/// The most words a search may have. Each is a pass over every filament and color.
+pub const MAX_WORDS: usize = 12;
 /// Swatches a card shows before it says how many more colors there are.
 pub const SWATCHES: usize = 8;
 
@@ -107,30 +113,29 @@ const MATCHING: &str = "select f.*, b.name as brand_name, \
      from filaments f join brands b on b.id = f.brand_id where 1";
 
 impl Catalog {
-    pub fn overview(&self) -> Overview<'_> {
+    pub fn overview(&self) -> Result<Overview<'_>, Error> {
         let db = self.db();
-        let count = |sql: &str| -> usize {
-            db.query_row(sql, [], |row| row.get::<_, i64>(0))
-                .map(|count| usize::try_from(count).unwrap_or(0))
-                .expect("a catalog query")
+        let count = |sql: &str| -> Result<usize, Error> {
+            let count: i64 = db.query_row(sql, [], |row| row.get(0))?;
+            Ok(usize::try_from(count).unwrap_or(0))
         };
         let filament_count =
-            count("select count(*) from filaments f join brands b on b.id = f.brand_id");
+            count("select count(*) from filaments f join brands b on b.id = f.brand_id")?;
         let brand_count = count(
             "select count(*) from brands b where exists \
              (select 1 from filaments f where f.brand_id = b.id)",
-        );
+        )?;
         let materials = facets(
             &db,
             "select coalesce(material, ''), coalesce(material, ''), count(*) from filaments f \
              join brands b on b.id = f.brand_id group by 1",
-        );
+        )?;
         let brands = facets(
             &db,
             "select b.id, b.name, count(*) from filaments f join brands b on b.id = f.brand_id \
              group by b.id",
-        );
-        Overview {
+        )?;
+        Ok(Overview {
             version: self.version(),
             attribution: self.attribution(),
             filament_count,
@@ -138,13 +143,15 @@ impl Catalog {
             materials,
             brands,
             colors: Family::ALL,
-        }
+        })
     }
 
-    /// The filaments that match, by brand then name, with how many spools you own of each.
-    pub fn search(&self, query: &Query, owned: &Owned) -> Page<'_> {
-        let owned = serde_json::to_string(owned).expect("counts as JSON");
-        let (filters, values) = filters(query);
+    /// The filaments that match, by brand then name, with how many spools you own of each. A
+    /// search longer than [`MAX_QUERY`] characters or with more than [`MAX_WORDS`] words is
+    /// refused, never cut short.
+    pub fn search(&self, query: &Query, owned: &Owned) -> Result<Page<'_>, Error> {
+        let (filters, values) = filters(query)?;
+        let owned = serde_json::to_string(owned).unwrap_or_else(|_| "{}".into());
         let mut params: Vec<&dyn ToSql> = vec![&owned];
         params.extend(values.iter().map(|value| value as &dyn ToSql));
         let matching = format!(
@@ -154,14 +161,22 @@ impl Catalog {
         let offset = query.offset.unwrap_or(0);
         let limit = query.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT);
         let db = self.db();
-        let total: i64 = db
-            .query_row(
-                &format!("select count(*) from ({matching})"),
-                params.as_slice(),
-                |row| row.get(0),
-            )
-            .expect("a catalog query");
-        let page = format!(
+        let total: i64 = db.query_row(
+            &format!("select count(*) from ({matching})"),
+            params.as_slice(),
+            |row| row.get(0),
+        )?;
+        let total = usize::try_from(total).unwrap_or(0);
+        let mut page = Page {
+            attribution: self.attribution(),
+            total,
+            offset,
+            filaments: Vec::new(),
+        };
+        if offset >= total || limit == 0 {
+            return Ok(page);
+        }
+        let sql = format!(
             "select m.*, (select count(*) from colors c where c.filament_id = m.id) as color_count, \
                (select json_group_array(hex) from (select hex from colors c \
                 where c.filament_id = m.id and hex is not null order by fold(name), id \
@@ -169,22 +184,35 @@ impl Catalog {
              from ({matching}) m order by fold(m.brand_name), fold(m.name), m.id \
              limit {limit} offset {offset}"
         );
-        let mut statement = db.prepare(&page).expect("a catalog query");
-        let filaments = statement
-            .query_map(params.as_slice(), card)
-            .and_then(Iterator::collect)
-            .expect("a catalog query");
-        Page {
-            attribution: self.attribution(),
-            total: usize::try_from(total).unwrap_or(0),
-            offset,
-            filaments,
-        }
+        let mut statement = db.prepare(&sql)?;
+        page.filaments = statement
+            .query_map(params.as_slice(), card)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(page)
     }
 }
 
+/// The words a search must each find, lower-cased. Refuses a search too long to answer cheaply.
+fn words(query: &Query) -> Result<Vec<String>, Error> {
+    let Some(q) = &query.q else {
+        return Ok(Vec::new());
+    };
+    if q.chars().count() > MAX_QUERY {
+        return Err(Error::Refused(format!(
+            "Search for at most {MAX_QUERY} characters."
+        )));
+    }
+    let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+    if words.len() > MAX_WORDS {
+        return Err(Error::Refused(format!(
+            "Search for at most {MAX_WORDS} words."
+        )));
+    }
+    Ok(words)
+}
+
 /// The `and …` clauses a query's filters add, and the values they bind, numbered from `?2`.
-fn filters(query: &Query) -> (String, Vec<String>) {
+fn filters(query: &Query) -> Result<(String, Vec<String>), Error> {
     let mut sql = String::new();
     let mut values: Vec<String> = Vec::new();
     // Binds a value and answers its number: `?1` is the owned counts.
@@ -192,13 +220,19 @@ fn filters(query: &Query) -> (String, Vec<String>) {
         values.push(value);
         values.len() + 1
     }
-    let words = query.q.iter().flat_map(|q| q.split_whitespace());
-    for word in words {
-        let at = bind(&mut values, word.to_lowercase());
+    let words = words(query)?;
+    if !words.is_empty() {
+        // Every word, bound as one JSON array, must be in the brand, name or material, or in the
+        // name of one of its colors.
+        let at = bind(
+            &mut values,
+            serde_json::to_string(&words).unwrap_or_else(|_| "[]".into()),
+        );
         sql.push_str(&format!(
-            " and (instr(fold(b.name || ' ' || f.name || ' ' || coalesce(f.material, '')), ?{at}) > 0 \
+            " and not exists (select 1 from json_each(?{at}) w where not ( \
+               instr(fold(b.name || ' ' || f.name || ' ' || coalesce(f.material, '')), w.value) > 0 \
                or exists (select 1 from colors c where c.filament_id = f.id \
-                          and instr(fold(c.name), ?{at}) > 0))"
+                          and instr(fold(c.name), w.value) > 0)))"
         ));
     }
     if let Some(material) = &query.material {
@@ -223,17 +257,10 @@ fn filters(query: &Query) -> (String, Vec<String>) {
                where c.filament_id = f.id and fold(j.value) = ?{at})"
         ));
     }
-    (sql, values)
+    Ok((sql, values))
 }
 
 fn card(row: &Row) -> rusqlite::Result<Card> {
-    let json = |column: &str| -> rusqlite::Result<Vec<String>> {
-        let text: Option<String> = row.get(column)?;
-        Ok(text
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default())
-    };
-    let diameters: Option<String> = row.get("diameters")?;
     let count = |column: &str| -> rusqlite::Result<usize> {
         Ok(usize::try_from(row.get::<_, i64>(column)?).unwrap_or(0))
     };
@@ -244,11 +271,9 @@ fn card(row: &Row) -> rusqlite::Result<Card> {
         material: row
             .get::<_, Option<String>>("material")?
             .unwrap_or_default(),
-        diameters: diameters
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default(),
+        diameters: json(row, "diameters")?,
         color_count: count("color_count")?,
-        swatches: json("swatches")?,
+        swatches: json(row, "swatches")?,
         nozzle: Range::of(row.get("nozzle_min")?, row.get("nozzle_max")?),
         bed: Range::of(row.get("bed_min")?, row.get("bed_max")?),
         drying: Drying::of(row.get("drying_temp")?, row.get("drying_hours")?),
@@ -258,8 +283,8 @@ fn card(row: &Row) -> rusqlite::Result<Card> {
 }
 
 /// Choices for a filter from `(id, name, count)` rows, most filaments first, then by name.
-fn facets(db: &Connection, sql: &str) -> Vec<Facet> {
-    let mut statement = db.prepare(sql).expect("a catalog query");
+fn facets(db: &Connection, sql: &str) -> rusqlite::Result<Vec<Facet>> {
+    let mut statement = db.prepare(sql)?;
     let mut facets: Vec<Facet> = statement
         .query_map([], |row| {
             Ok(Facet {
@@ -267,9 +292,8 @@ fn facets(db: &Connection, sql: &str) -> Vec<Facet> {
                 name: row.get(1)?,
                 count: usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
             })
-        })
-        .and_then(Iterator::collect)
-        .expect("a catalog query");
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     facets.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
-    facets
+    Ok(facets)
 }

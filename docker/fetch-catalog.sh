@@ -1,18 +1,21 @@
 #!/bin/sh
 # Pulls the filament catalog that burdick-dev/prism3d-filament-catalog publishes (ADR 0018) and
-# writes what the filament service reads into <out-dir>: catalog.sqlite, unpacked, and the
-# manifest.json that names its version, with the catalog's license and credits under licenses/.
+# writes what the filament service reads into <out-dir>: catalog.sqlite.gz and the manifest.json
+# that names its version and sha256, with the catalog's license and credits under licenses/. The
+# service checks the file against the manifest again whenever it opens it.
 #
 #   fetch-catalog.sh <repository> <version> <out-dir>
 #
 # <version> is a tag such as `latest` or `2026.12.12.1`, or a manifest digest, `sha256:…`. The image
 # build runs it with oras. It refuses any artifact but version 3 of the catalog, and any file whose
-# sha256 is not the one the registry and the catalog's own manifest give it.
+# sha256 is not the one the registry and the catalog's own manifest give it. The files are written
+# to a new folder beside <out-dir>, which then takes <out-dir>'s place, so a catalog and its
+# manifest are never mixed from two versions.
 set -eu
 
 repository=$1
 version=$2
-out=$3
+out=${3%/}
 artifact_type=application/vnd.burdick-dev.filament-catalog.v3
 
 case $version in
@@ -58,12 +61,20 @@ case $version in
     ;;
 esac
 
-mkdir -p "$out/licenses"
-gunzip -c "$work/catalog.sqlite.gz" > "$out/catalog.sqlite"
-cp "$work/manifest.json" "$out/manifest.json"
+next="$out.next.$$"
+rm -rf "$next"
+mkdir -p "$next/licenses"
+cp "$work/catalog.sqlite.gz" "$work/manifest.json" "$next/"
 # The catalog is MIT; each source keeps its own license and asks to be credited where its data is
 # shown. The service shows the same credit from the catalog's sources table.
 jq -r '"The filament catalog, version \(.version), from https://github.com/burdick-dev/prism3d-filament-catalog, licensed under the \(.license) license.\n\n\(.attribution)\n\nSources:\n" + ([.sources[] | "- \(.name) (\(.license), \(.url)): \(.credit)"] | join("\n"))' \
-  "$work/manifest.json" > "$out/licenses/filament-catalog.txt"
-chmod 0644 "$out/catalog.sqlite" "$out/manifest.json" "$out/licenses/filament-catalog.txt"
+  "$work/manifest.json" > "$next/licenses/filament-catalog.txt"
+chmod 0644 "$next/catalog.sqlite.gz" "$next/manifest.json" "$next/licenses/filament-catalog.txt"
+if [ -e "$out" ]; then
+  mv "$out" "$out.old.$$"
+  mv "$next" "$out"
+  rm -rf "$out.old.$$"
+else
+  mv "$next" "$out"
+fi
 echo "filament catalog $published from $reference"

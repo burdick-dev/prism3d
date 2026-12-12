@@ -23,6 +23,7 @@ use crate::drying;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 use crate::my_spools::Row;
+use crate::my_spools::entry_of;
 use crate::my_spools::rows;
 use crate::my_spools::running_low;
 use crate::my_spools::shelf;
@@ -74,22 +75,22 @@ pub struct PlaceCard {
     spools: Vec<Chip>,
 }
 
-fn chip(row: &Row, catalog: &Catalog) -> Chip {
-    let found = row.color_id.as_deref().and_then(|id| catalog.color(id));
-    Chip {
+fn chip(row: &Row, catalog: &Catalog) -> Result<Chip, filament::catalog::Error> {
+    let found = entry_of(catalog, row.color_id.as_deref())?;
+    Ok(Chip {
         id: row.id,
         number: row.number,
-        color: found.as_ref().map(|(_, color)| ColorName::from(color)),
+        color: found.as_ref().map(|entry| ColorName::from(&entry.color)),
         filament: found
             .as_ref()
-            .map(|(filament, _)| FilamentName::from(filament)),
+            .map(|entry| FilamentName::from(&entry.filament)),
         remaining_grams: row.remaining_grams,
         starting_grams: row.starting_grams,
         running_low: running_low(row.remaining_grams, row.starting_grams),
         column: row.spot_column,
         row: row.spot_row,
         home: row.home_path.clone(),
-    }
+    })
 }
 
 /// Adds a place for each workshop printer that has none, and follows a printer's new name.
@@ -135,7 +136,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
     let mut by_place: HashMap<Uuid, Vec<Chip>> = HashMap::new();
     let mut not_placed = Vec::new();
     for row in rows(&state.pool).await? {
-        let chip = chip(&row, &state.catalog);
+        let chip = chip(&row, &state.catalog)?;
         match row.place_id {
             Some(place) => by_place.entry(place).or_default().push(chip),
             None => not_placed.push(chip),
@@ -184,7 +185,7 @@ pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<
         .into_iter()
         .filter(|row| row.place_id == Some(id))
         .collect();
-    let shelf = shelf(rows, &state.catalog);
+    let shelf = shelf(rows, &state.catalog)?;
     let last_dried = drying::last_dried(&state.pool).await?.remove(&place.id);
     Ok(Json(json!({
         "place": {

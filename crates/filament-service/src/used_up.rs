@@ -15,6 +15,7 @@ use crate::AppState;
 use crate::Failure;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
+use crate::my_spools::entry_of;
 
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
@@ -57,25 +58,22 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     let spools: Vec<UsedUp> = rows
         .into_iter()
         .map(|row| {
-            let found = row
-                .color_id
-                .as_deref()
-                .and_then(|id| state.catalog.color(id));
-            UsedUp {
+            let found = entry_of(&state.catalog, row.color_id.as_deref())?;
+            Ok(UsedUp {
                 id: row.id,
                 number: row.number,
-                color: found.as_ref().map(|(_, color)| ColorName::from(color)),
+                color: found.as_ref().map(|entry| ColorName::from(&entry.color)),
                 filament: found
                     .as_ref()
-                    .map(|(filament, _)| FilamentName::from(filament)),
+                    .map(|entry| FilamentName::from(&entry.filament)),
                 remaining_grams: row.remaining_grams,
                 starting_grams: row.starting_grams,
                 price: row.price,
                 currency: row.currency,
                 archived_at: row.archived_at,
                 reason: row.reason,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_, filament::catalog::Error>>()?;
     Ok(Json(json!({ "spools": spools })).into_response())
 }

@@ -11,6 +11,7 @@ use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
 use filament::catalog::Catalog;
+use filament::catalog::Entry;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -22,6 +23,7 @@ use crate::drying::Run;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 use crate::my_spools::Place;
+use crate::my_spools::entry_of;
 use crate::my_spools::running_low;
 
 #[derive(Debug, sqlx::FromRow)]
@@ -152,11 +154,7 @@ pub async fn one(
 }
 
 /// The spool with `number`, or `None` when no spool has it.
-pub async fn load(
-    pool: &PgPool,
-    catalog: &Catalog,
-    number: i64,
-) -> Result<Option<Spool>, sqlx::Error> {
+pub async fn load(pool: &PgPool, catalog: &Catalog, number: i64) -> Result<Option<Spool>, Failure> {
     // The spool and its tags, drying runs and history come from one snapshot, so a change made
     // between two reads never shows half done.
     let mut tx = pool.begin().await?;
@@ -202,9 +200,10 @@ pub async fn load(
     .await?;
     let drying = drying::runs(&mut tx, catalog, row.id).await?;
     tx.commit().await?;
+    let entry = entry_of(catalog, row.color_id.as_deref())?;
     Ok(Some(spool(
         row,
-        catalog,
+        entry,
         Lists {
             tags,
             drying,
@@ -237,12 +236,11 @@ struct Lists {
     history: Vec<Event>,
 }
 
-fn spool(row: Row, catalog: &Catalog, lists: Lists) -> Spool {
-    let found = row.color_id.as_deref().and_then(|id| catalog.color(id));
-    let color = found.as_ref().map(|(_, color)| ColorName::from(color));
-    let filament = found.as_ref().map(|(filament, _)| Filament {
-        name: FilamentName::from(filament),
-        density: filament.density,
+fn spool(row: Row, entry: Option<Entry>, lists: Lists) -> Spool {
+    let color = entry.as_ref().map(|entry| ColorName::from(&entry.color));
+    let filament = entry.as_ref().map(|entry| Filament {
+        name: FilamentName::from(&entry.filament),
+        density: entry.filament.density,
     });
     let holder = holder(&row);
     let place = match (row.place_id, row.place_name, row.place_kind, row.place_path) {

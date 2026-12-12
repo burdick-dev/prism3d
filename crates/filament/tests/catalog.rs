@@ -2,7 +2,11 @@
 //! memory and asked with SQL (ADR 0018).
 
 use filament::catalog::Catalog;
+use filament::catalog::Entry;
+use filament::catalog::Error;
 use filament::catalog::Family;
+use filament::catalog::MAX_QUERY;
+use filament::catalog::MAX_WORDS;
 use filament::catalog::Owned;
 use filament::catalog::Query;
 use filament::catalog::Source;
@@ -24,7 +28,7 @@ fn catalog() -> Catalog {
 }
 
 fn ids(catalog: &Catalog, query: &Query) -> Vec<String> {
-    let page = catalog.search(query, &Owned::new());
+    let page = catalog.search(query, &Owned::new()).expect("query");
     page.filaments.into_iter().map(|card| card.id).collect()
 }
 
@@ -39,7 +43,7 @@ fn written(name: &str, schema: &str, rows: &str) -> std::path::PathBuf {
 #[test]
 fn the_overview_counts_what_can_be_shown_and_carries_the_credit() {
     let catalog = catalog();
-    let overview = catalog.overview();
+    let overview = catalog.overview().expect("query");
     assert_eq!(overview.version, Some("2026.12.12.1"));
     let credit = overview.attribution.expect("credit");
     assert!(
@@ -84,7 +88,9 @@ fn the_overview_counts_what_can_be_shown_and_carries_the_credit() {
 #[test]
 fn every_filament_is_listed_by_brand_then_name() {
     let catalog = catalog();
-    let page = catalog.search(&Query::default(), &Owned::new());
+    let page = catalog
+        .search(&Query::default(), &Owned::new())
+        .expect("query");
     assert_eq!(page.total, 5);
     assert_eq!(
         ids(&catalog, &Query::default()),
@@ -203,25 +209,29 @@ fn filters_narrow_by_material_brand_color_and_trait() {
 #[test]
 fn a_page_skips_and_limits_but_reports_every_match() {
     let catalog = catalog();
-    let page = catalog.search(
-        &Query {
-            offset: Some(1),
-            limit: Some(1),
-            ..Query::default()
-        },
-        &Owned::new(),
-    );
+    let page = catalog
+        .search(
+            &Query {
+                offset: Some(1),
+                limit: Some(1),
+                ..Query::default()
+            },
+            &Owned::new(),
+        )
+        .expect("query");
     assert_eq!(page.total, 5);
     assert_eq!(page.offset, 1);
     let ids: Vec<&str> = page.filaments.iter().map(|card| card.id.as_str()).collect();
     assert_eq!(ids, ["bambu-pla-silk"]);
-    let past_the_end = catalog.search(
-        &Query {
-            offset: Some(10),
-            ..Query::default()
-        },
-        &Owned::new(),
-    );
+    let past_the_end = catalog
+        .search(
+            &Query {
+                offset: Some(10),
+                ..Query::default()
+            },
+            &Owned::new(),
+        )
+        .expect("query");
     assert_eq!(past_the_end.total, 5);
     assert!(past_the_end.filaments.is_empty());
 }
@@ -237,7 +247,7 @@ fn a_card_counts_the_spools_you_own_and_only_what_i_own_keeps_those() {
         (PETG_ORANGE.to_string(), 0),
         ("0f6c2f6e-0001-4000-8000-0000000000ff".to_string(), 5),
     ]);
-    let page = catalog.search(&Query::default(), &owned);
+    let page = catalog.search(&Query::default(), &owned).expect("query");
     let counts: Vec<(&str, usize)> = page
         .filaments
         .iter()
@@ -253,13 +263,15 @@ fn a_card_counts_the_spools_you_own_and_only_what_i_own_keeps_those() {
             ("prusa-petg", 0)
         ]
     );
-    let mine = catalog.search(
-        &Query {
-            owned: true,
-            ..Query::default()
-        },
-        &owned,
-    );
+    let mine = catalog
+        .search(
+            &Query {
+                owned: true,
+                ..Query::default()
+            },
+            &owned,
+        )
+        .expect("query");
     assert_eq!(mine.total, 1);
     assert_eq!(mine.filaments[0].id, "bambu-pla-basic");
 }
@@ -267,14 +279,14 @@ fn a_card_counts_the_spools_you_own_and_only_what_i_own_keeps_those() {
 #[test]
 fn a_color_is_found_by_its_id_or_another_sources_id_for_it() {
     let catalog = catalog();
-    let (filament, color) = catalog.color(BASIC_JADE).expect("color");
+    let (filament, color) = catalog.color(BASIC_JADE).expect("query").expect("color");
     assert_eq!(
         (filament.id.as_str(), color.name.as_str()),
         ("bambu-pla-basic", "Jade White")
     );
     // The filament lists every color, the one found among them.
     assert_eq!(filament.colors.len(), 4);
-    let (_, red) = catalog.color(RED_ALIAS).expect("by alias");
+    let (_, red) = catalog.color(RED_ALIAS).expect("query").expect("by alias");
     assert_eq!(red.id, BASIC_RED);
 }
 
@@ -285,16 +297,20 @@ fn a_color_the_catalog_lacks_is_not_found_and_nothing_breaks() {
     assert!(
         catalog
             .color("0f6c2f6e-0001-4000-8000-0000000000ff")
+            .expect("query")
             .is_none()
     );
-    assert!(catalog.color("").is_none());
-    assert!(catalog.filament("missing").is_none());
+    assert!(catalog.color("").expect("query").is_none());
+    assert!(catalog.filament("missing").expect("query").is_none());
 }
 
 #[test]
 fn a_filament_shows_its_settings_and_colors_with_where_each_value_came_from() {
     let catalog = catalog();
-    let basic = catalog.filament("bambu-pla-basic").expect("filament");
+    let basic = catalog
+        .filament("bambu-pla-basic")
+        .expect("query")
+        .expect("filament");
     assert_eq!(basic.origin, Source::OpenFilamentDatabase);
     assert_eq!(basic.brand.name, "Bambu Lab");
     assert_eq!(basic.density, Some(1.26));
@@ -334,7 +350,10 @@ fn a_filament_shows_its_settings_and_colors_with_where_each_value_came_from() {
 #[test]
 fn a_filament_sums_up_how_each_size_is_sold_across_its_colors() {
     let catalog = catalog();
-    let basic = catalog.filament("bambu-pla-basic").expect("filament");
+    let basic = catalog
+        .filament("bambu-pla-basic")
+        .expect("query")
+        .expect("filament");
 
     // Across the colors: one entry per weight, diameter and refill, naming each store once.
     let sizes: Vec<(f64, f64, bool, Option<f64>)> = basic
@@ -364,7 +383,10 @@ fn a_filament_sums_up_how_each_size_is_sold_across_its_colors() {
     );
     assert!(basic.sizes[1].stores.is_empty());
 
-    let silk = catalog.filament("bambu-pla-silk").expect("filament");
+    let silk = catalog
+        .filament("bambu-pla-silk")
+        .expect("query")
+        .expect("filament");
     let dual = &silk.colors[0];
     assert_eq!(dual.hexes, ["#2850E0", "#8E3FC8"]);
     assert_eq!(dual.traits, ["coextruded", "silk"]);
@@ -375,7 +397,10 @@ fn a_filament_sums_up_how_each_size_is_sold_across_its_colors() {
 #[test]
 fn each_result_from_a_data_sheet_names_its_source_in_order() {
     let catalog = catalog();
-    let petg = catalog.filament("prusa-petg").expect("filament");
+    let petg = catalog
+        .filament("prusa-petg")
+        .expect("query")
+        .expect("filament");
     let results: Vec<(&str, Option<&str>, f64, Source)> = petg
         .datasheet
         .iter()
@@ -406,7 +431,10 @@ fn each_result_from_a_data_sheet_names_its_source_in_order() {
 #[test]
 fn each_color_has_its_own_sizes_barcodes_and_store_links() {
     let catalog = catalog();
-    let basic = catalog.filament("bambu-pla-basic").expect("filament");
+    let basic = catalog
+        .filament("bambu-pla-basic")
+        .expect("query")
+        .expect("filament");
     let link = |store: &str, url: &str| StoreLink {
         store: store.to_string(),
         url: url.to_string(),
@@ -448,29 +476,38 @@ fn each_color_has_its_own_sizes_barcodes_and_store_links() {
 #[test]
 fn a_printer_slot_finds_its_brand_product_and_nearest_color() {
     let catalog = catalog();
-    let (filament, color) = catalog
+    let Entry { filament, color } = catalog
         .slot_color("Bambu Lab", "PLA Basic", "#C42F22")
+        .expect("query")
         .expect("found");
     assert_eq!(
         (filament.id.as_str(), color.id.as_str()),
         ("bambu-pla-basic", BASIC_RED)
     );
-    let (_, white) = catalog
+    let white = catalog
         .slot_color("bambulab", "basic pla", "FFFFFFFF")
+        .expect("query")
         .expect("found");
-    assert_eq!(white.id, BASIC_JADE);
+    assert_eq!(white.color.id, BASIC_JADE);
     // Another brand's color of the same hex, a product the brand lacks, and a color too far off
     // all find nothing.
     assert!(
         catalog
             .slot_color("Bambu Lab", "PLA Basic", "#FF6A13")
+            .expect("query")
             .is_none()
     );
-    assert!(catalog.slot_color("Bambu Lab", "PETG", "#FF6A13").is_none());
+    assert!(
+        catalog
+            .slot_color("Bambu Lab", "PETG", "#FF6A13")
+            .expect("query")
+            .is_none()
+    );
     assert!(
         catalog
             .slot_color("Prusament", "PETG", "#FF6A13")
-            .is_some_and(|(_, color)| color.id == PETG_ORANGE)
+            .expect("query")
+            .is_some_and(|entry| entry.color.id == PETG_ORANGE)
     );
 }
 
@@ -479,12 +516,18 @@ fn without_a_catalog_there_is_none_and_an_empty_one_answers_nothing() {
     let nowhere = std::env::temp_dir().join("prism3d-no-catalog-here");
     assert!(Catalog::open(&nowhere).expect("no error").is_none());
     let empty = Catalog::empty();
-    let overview = empty.overview();
+    let overview = empty.overview().expect("query");
     assert_eq!((overview.filament_count, overview.brand_count), (0, 0));
     assert_eq!(overview.attribution, None);
     assert_eq!(overview.version, None);
-    assert_eq!(empty.search(&Query::default(), &Owned::new()).total, 0);
-    assert!(empty.color(BASIC_RED).is_none());
+    assert_eq!(
+        empty
+            .search(&Query::default(), &Owned::new())
+            .expect("query")
+            .total,
+        0
+    );
+    assert!(empty.color(BASIC_RED).expect("query").is_none());
 }
 
 #[test]
@@ -524,10 +567,139 @@ fn a_catalog_naming_a_source_prism3d_does_not_know_is_refused() {
 #[test]
 fn a_file_that_is_not_a_catalog_is_refused() {
     let folder = std::env::temp_dir().join(format!("prism3d-catalog-junk-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("folder");
-    std::fs::write(folder.join("catalog.sqlite"), b"not a database").expect("file");
+    test_support::pack_catalog(&folder, b"not a database");
     assert!(Catalog::open(&folder).is_err());
-    std::fs::write(folder.join("catalog.sqlite"), b"").expect("file");
     // An empty file is an empty database: it has none of the catalog's tables.
+    test_support::pack_catalog(&folder, b"");
     assert!(Catalog::open(&folder).is_err());
+}
+
+#[test]
+fn a_catalog_is_opened_only_with_the_manifest_that_names_its_sha256() {
+    let folder = written(
+        "manifest",
+        test_support::CATALOG_SCHEMA,
+        test_support::CATALOG_ROWS,
+    );
+    let manifest = folder.join("manifest.json");
+    let named = std::fs::read_to_string(&manifest).expect("manifest");
+    // A catalog.sqlite.gz from one version beside the manifest of another.
+    let other = named.replace(r#""catalog.sqlite.gz": ""#, r#""catalog.sqlite.gz": "00"#);
+    std::fs::write(&manifest, other).expect("manifest");
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(refused.to_string().contains("sha256"), "{refused}");
+    std::fs::write(&manifest, r#"{"version": "x", "files": {}}"#).expect("manifest");
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(refused.to_string().contains("lists no sha256"), "{refused}");
+    std::fs::remove_file(&manifest).expect("manifest");
+    assert!(Catalog::open(&folder).is_err());
+}
+
+/// The test catalog's rows with `from` replaced by `to`, which must be there.
+fn rows_with(from: &str, to: &str) -> String {
+    assert!(test_support::CATALOG_ROWS.contains(from), "{from}");
+    test_support::CATALOG_ROWS.replacen(from, to, 1)
+}
+
+#[test]
+fn a_catalog_whose_json_columns_do_not_parse_is_refused() {
+    let broken = [
+        ("'[\"#2850E0\",\"#8E3FC8\"]'", "'not json'", "colors.hexes"),
+        (
+            "'[\"blue\",\"purple\"]'",
+            "'[\"blue\",\"teal\"]'",
+            "colors.families",
+        ),
+        (
+            "'[\"coextruded\",\"silk\"]'",
+            "'{\"silk\": true}'",
+            "colors.traits",
+        ),
+        ("'[1.75,2.85]'", "'[\"1.75\"]'", "filaments.diameters"),
+        (
+            "'{\"density\":\"ofdb\"}'",
+            "'[\"ofdb\"]'",
+            "filaments.sources",
+        ),
+        (
+            "'{\"barcode\":\"ofdb\"}'",
+            "'{\"barcode\":\"somewhere\"}'",
+            "sizes.sources",
+        ),
+    ];
+    for (at, (from, to, column)) in broken.into_iter().enumerate() {
+        let folder = written(
+            &format!("json-{at}"),
+            test_support::CATALOG_SCHEMA,
+            &rows_with(from, to),
+        );
+        let refused = Catalog::open(&folder).expect_err(column);
+        assert!(refused.to_string().contains(column), "{column}: {refused}");
+    }
+}
+
+#[test]
+fn a_catalog_whose_rows_name_a_source_it_does_not_list_is_refused() {
+    let broken = [
+        (
+            "'Sky Blue', '#7EC8E3', NULL, 'filamentcolors'",
+            "'Sky Blue', '#7EC8E3', NULL, NULL",
+            "colors.origin",
+        ),
+        (
+            "'ISO 306', 'ofdb'",
+            "'ISO 306', 'someone'",
+            "measurements.source",
+        ),
+    ];
+    for (at, (from, to, column)) in broken.into_iter().enumerate() {
+        let folder = written(
+            &format!("origin-{at}"),
+            test_support::CATALOG_SCHEMA,
+            &rows_with(from, to),
+        );
+        let refused = Catalog::open(&folder).expect_err(column);
+        assert!(refused.to_string().contains(column), "{column}: {refused}");
+    }
+}
+
+#[test]
+fn a_catalog_whose_alias_is_another_colors_own_id_is_refused() {
+    // Jade White's own id given to Red as an alias: the id would name two colors.
+    let rows = format!(
+        "{}\ninsert into color_aliases values ('{BASIC_JADE}', '{BASIC_RED}', 'openprinttag', NULL);",
+        test_support::CATALOG_ROWS
+    );
+    let folder = written("alias", test_support::CATALOG_SCHEMA, &rows);
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(refused.to_string().contains(BASIC_JADE), "{refused}");
+
+    let rows = format!(
+        "{}\ninsert into color_aliases values ('an-alias', 'no-such-color', 'openprinttag', NULL);",
+        test_support::CATALOG_ROWS
+    );
+    let folder = written("dangling", test_support::CATALOG_SCHEMA, &rows);
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(refused.to_string().contains("an-alias"), "{refused}");
+}
+
+#[test]
+fn a_search_too_long_to_answer_cheaply_is_refused_not_cut_short() {
+    let catalog = catalog();
+    let search = |q: String| {
+        catalog.search(
+            &Query {
+                q: Some(q),
+                ..Query::default()
+            },
+            &Owned::new(),
+        )
+    };
+    let most = ["pla"; MAX_WORDS].join(" ");
+    assert_eq!(search(most.clone()).expect("answered").total, 4);
+    let refused = search(format!("{most} basic")).expect_err("refused");
+    assert!(matches!(refused, Error::Refused(_)), "{refused}");
+    assert!(refused.to_string().contains("words"), "{refused}");
+    let refused = search("p".repeat(MAX_QUERY + 1)).expect_err("refused");
+    assert!(refused.to_string().contains("characters"), "{refused}");
 }

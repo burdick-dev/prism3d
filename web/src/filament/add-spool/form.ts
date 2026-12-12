@@ -66,7 +66,8 @@ export function blank(color: Color): Form {
  * the slot's percent of the starting weight.
  */
 export function fromSlot(color: Color, rfid: RfidTag, placeId: string | null, percent: number | null): Form {
-  const form = blank(color);
+  // A slot's spool starts at 1000 g when the catalog gives the color no size (decision of 2026-12-12).
+  const form = { ...blank(color), ...(sizesOf(color).length ? {} : { starting: "1000 g" }) };
   const starting = amount(form.starting, "g");
   const left = percent !== null && starting !== null && !Number.isNaN(starting) ? (starting * percent) / 100 : null;
   return { ...form, rfid, placeId, remaining: left === null ? "" : `${Math.round(left)} g` };
@@ -107,8 +108,8 @@ export function request(form: Form, color: Color): { ok: true; body: NewSpools }
   const starting = amount(form.starting, "g");
   if (starting === null || Number.isNaN(starting)) return { ok: false, error: "Enter the starting weight in grams." };
   const remaining = amount(form.remaining, "g");
-  if (Number.isNaN(remaining) || (remaining !== null && remaining > starting)) {
-    return { ok: false, error: "Enter what is left in grams, up to the starting weight." };
+  if (Number.isNaN(remaining) || (remaining !== null && (remaining <= 0 || remaining > starting))) {
+    return { ok: false, error: "Enter what is left in grams, more than 0 and up to the starting weight." };
   }
   const price = amount(form.price, "$");
   if (Number.isNaN(price)) return { ok: false, error: "Enter the price as a number, such as 24.99." };

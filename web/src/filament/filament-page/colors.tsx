@@ -1,8 +1,9 @@
 import { type Color, colorHref } from "../data/catalog";
+import { withFrom } from "../data/printer-slot";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 
-type ColorsProps = { colors: Color[]; owned: Record<string, number> };
+type ColorsProps = { colors: Color[]; owned: Record<string, number>; from?: string };
 
 /** "TD 1.5 · You own 1": a color's transmission distance and how many spools of it you own. */
 export function colorNotes(color: Color, owned: number): string {
@@ -15,7 +16,7 @@ export function colorNotes(color: Color, owned: number): string {
 }
 
 /** Every color of the filament; each opens its color page (Figma 175:3295). */
-export function Colors({ colors, owned }: ColorsProps) {
+export function Colors({ colors, owned, from = "" }: ColorsProps) {
   return (
     <section className="filament-panel colors" aria-labelledby="colors-title">
       <header className="panel-head">
@@ -30,7 +31,7 @@ export function Colors({ colors, owned }: ColorsProps) {
             <li key={color.id} className={count > 0 ? "owned" : undefined}>
               <Swatch hex={color.hex} hexes={color.hexes} size={28} />
               <div>
-                <Link className="name" href={colorHref(color.id)}>
+                <Link className="name" href={withFrom(colorHref(color.id), from)}>
                   {color.name}
                 </Link>
                 {notes ? <p className="notes">{notes}</p> : null}

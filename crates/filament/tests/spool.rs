@@ -161,8 +161,9 @@ fn a_spool_from_a_printer_keeps_its_rfid_tag_and_what_is_left() {
 }
 
 #[test]
-fn what_is_left_stays_between_nothing_and_the_starting_weight_and_a_tag_is_for_one_spool() {
-    for left in [json!(-0.0001), json!(1000.001)] {
+fn what_is_left_is_more_than_nothing_and_no_more_than_the_starting_weight_and_a_tag_is_for_one_spool()
+ {
+    for left in [json!(-1), json!(0), json!(0.0001), json!(1000.001)] {
         let refused = form(json!({ "remaining_weight_grams": left })).check();
         assert_eq!(refused, Err(Refusal::RemainingWeight));
     }

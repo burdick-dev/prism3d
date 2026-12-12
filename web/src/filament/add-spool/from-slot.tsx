@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Banner } from "../../ui";
 import { useArrivalFocus } from "../data/location";
-import { getPrinterSlot, type PrinterSlot, slotPath, slotPercent } from "../data/printer-slot";
+import { getPrinterSlot, type PrinterSlot, slotOnly, slotPath, slotPercent } from "../data/printer-slot";
 import { useFilament, useLoad } from "../data/use-catalog";
 import { Link } from "../link";
 import { Adding } from "./adding";
@@ -21,7 +21,10 @@ export function AddFromSlot({ params }: { params: URLSearchParams }) {
     </Link>
   );
   const tagged = Boolean(params.get("tag_kind") && params.get("tag"));
-  if (slot?.color && !slot.spool && tagged) return <Matched slot={slot} params={params} back={back} />;
+  const chosen = chosenColor(params);
+  if (slot && (chosen ?? slot.color) && !slot.spool && tagged) {
+    return <Matched slot={{ ...slot, color: chosen ?? slot.color }} params={params} back={back} />;
+  }
   return (
     <>
       {back}
@@ -50,7 +53,7 @@ function Matched({ slot, params, back }: { slot: PrinterSlot; params: URLSearchP
   if (page && color) {
     const tag = { kind: params.get("tag_kind") ?? "", value: params.get("tag") ?? "" };
     const form = fromSlot(color, tag, slot.place?.id ?? null, slotPercent(params));
-    const from = { form, printer: slot.place?.name ?? null, slot: slotPath(params) };
+    const from = { form, printer: slot.place?.name ?? null, slot: slotPath(params), search: slotOnly(params) };
     return <Adding key={color.id} filament={page.filament} color={color} back={back} from={from} />;
   }
   return (
@@ -64,6 +67,13 @@ function Matched({ slot, params, back }: { slot: PrinterSlot; params: URLSearchP
       ) : null}
     </>
   );
+}
+
+/** A color chosen in the catalog for the slot, which wins over the one the slot matched. */
+function chosenColor(params: URLSearchParams): PrinterSlot["color"] {
+  const filament = params.get("chosen_filament");
+  const color = params.get("chosen_color");
+  return filament && color ? { filament_id: filament, color_id: color } : null;
 }
 
 /** A slot that already has a spool, has no tag, or matches no catalog color. */

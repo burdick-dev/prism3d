@@ -3,6 +3,7 @@ import { addSpoolHref } from "../add-spool/add-spool";
 import { type Color, type Filament, filamentHref } from "../data/catalog";
 import { grams, NONE, sourceName, swatchFill } from "../data/format";
 import { useArrivalFocus } from "../data/location";
+import { fromOf } from "../data/printer-slot";
 import { useColor } from "../data/use-catalog";
 import { printTiles, sizeName, Tiles } from "../filament-page/settings";
 import { YourSpools } from "../filament-page/your-spools";
@@ -18,7 +19,7 @@ import "./color-page.css";
  * One color of a filament (Figma 177:3111, phone 178:3273): its swatches and codes, how it is
  * sold, your spools of it, and how to print it.
  */
-export function ColorPage({ id }: { id: string }) {
+export function ColorPage({ id, search = "" }: { id: string; search?: string }) {
   const { page, missing, error } = useColor(id);
   const heading = useArrivalFocus<HTMLHeadingElement>(page !== null || missing);
   if (!page) {
@@ -65,7 +66,7 @@ export function ColorPage({ id }: { id: string }) {
           <button type="button" className="pill secondary" onClick={toLabel}>
             Print label
           </button>
-          <Link className="pill primary" href={addSpoolHref(filament.id, color.id)}>
+          <Link className="pill primary" href={addSpoolHref(filament.id, color.id, fromOf(search))}>
             Add a spool
           </Link>
         </div>

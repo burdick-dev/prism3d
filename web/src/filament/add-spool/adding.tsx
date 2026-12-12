@@ -2,6 +2,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Banner, Button } from "../../ui";
 import type { Color, Filament } from "../data/catalog";
 import { navigate, useArrivalFocus } from "../data/location";
+import { withFrom } from "../data/printer-slot";
 import { addSpools } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useNextNumber } from "../data/use-spools";
@@ -15,6 +16,8 @@ export type FromSlot = {
   printer: string | null;
   /** "AMS 1 › Slot 3". */
   slot: string;
+  /** The slot's parameters, carried through the catalog when another color is chosen. */
+  search: string;
 };
 
 type AddingProps = { filament: Filament; color: Color; back: ReactNode; from?: FromSlot };
@@ -54,7 +57,7 @@ export function Adding({ filament, color, back, from }: AddingProps) {
       </header>
       <div className="add-columns">
         <div className="add-main">
-          <FilamentCard filament={filament} color={color} />
+          <FilamentCard filament={filament} color={color} change={from ? changeFor(filament, from) : undefined} />
           <SizeCard color={color} form={form} setForm={setForm} />
           <ThisSpoolCard form={form} setForm={setForm} place={from ? placeOf(from) : undefined} />
           {narrow ? null : <TagsCard form={form} setForm={setForm} />}
@@ -81,6 +84,10 @@ function Intro({ filament, color, from }: { filament: Filament; color: Color; fr
     </p>
   );
 }
+
+/** Choosing another color for a slot's spool keeps the slot (#12). */
+const changeFor = (filament: Filament, from: FromSlot) =>
+  withFrom(`/filament/catalog/${encodeURIComponent(filament.id)}`, from.search);
 
 /** Where a spool from a slot goes: "H2D Workshop › AMS 1 › Slot 3". */
 const placeOf = (from: FromSlot) => (from.printer ? `${from.printer} › ${from.slot}` : from.slot);

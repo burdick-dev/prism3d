@@ -21,6 +21,25 @@ export function getPrinterSlot(params: URLSearchParams): Promise<PrinterSlot> {
   return read<PrinterSlot>(`/api/filament/printer-slot?${asked}`);
 }
 
+/**
+ * A slot whose spool is being added travels through the catalog as one `from` parameter, so
+ * choosing another color keeps its tag, place and what is left. These read and carry it.
+ */
+export const fromOf = (search: string) => new URLSearchParams(search).get("from") ?? "";
+
+export function withFrom(href: string, from: string): string {
+  if (!from) return href;
+  return `${href}${href.includes("?") ? "&" : "?"}${new URLSearchParams({ from })}`;
+}
+
+/** The slot's own parameters, without a color chosen in the catalog. */
+export function slotOnly(params: URLSearchParams): string {
+  const slot = new URLSearchParams(params);
+  slot.delete("chosen_filament");
+  slot.delete("chosen_color");
+  return slot.toString();
+}
+
 /** Where the slot is, as Add a spool names it: "AMS 1 › Slot 3", or "External spool". */
 export function slotPath(params: URLSearchParams): string {
   if (params.get("external")) return "External spool";

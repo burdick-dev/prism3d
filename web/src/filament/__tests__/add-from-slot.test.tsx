@@ -5,7 +5,7 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { today } from "../add-spool/form";
 import { FilamentApp } from "../app";
 import type { PrinterSlot } from "../data/printer-slot";
-import { polyterra } from "./fixtures";
+import { attribution, cotton, polyterra } from "./fixtures";
 import { spool12 } from "./spool-fixtures";
 
 const TAG = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
@@ -35,6 +35,9 @@ function open(slot: PrinterSlot, search = SLOT) {
     "GET /api/filament/spools/next-number": { body: { number: 32 } },
     "POST /api/filament/spools": { status: 201, body: { spools: [{ id: "spool-12", number: 12 }] } },
     "GET /api/filament/spools/12": { body: spool12 },
+    "GET /api/filament/catalog/colors/polyterra-white": {
+      body: { attribution, filament: polyterra.filament, color: cotton, owned: 0 },
+    },
   });
   render(<FilamentApp />);
   return api;
@@ -98,7 +101,7 @@ describe("adding the spool in a printer's slot", () => {
     await user.clear(left);
     await user.type(left, "1200 g");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByText("Enter what is left in grams, up to the starting weight.")).toBeTruthy();
+    expect(screen.getByText("Enter what is left in grams, more than 0 and up to the starting weight.")).toBeTruthy();
     expect(api.sent("POST", "/api/filament/spools")).toEqual([]);
   });
 
@@ -126,5 +129,24 @@ describe("adding the spool in a printer's slot", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Color not found" })).toBeTruthy();
     expect(screen.getByText(/^This slot has no RFID tag, so it can't be added from the printer\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+});
+
+describe("choosing another color for a printer's slot", () => {
+  test("keeps the slot's tag, place and what is left", async () => {
+    const user = userEvent.setup();
+    const api = open(MATCHED);
+    await user.click(await screen.findByRole("link", { name: "Change" }));
+    await user.click(await screen.findByRole("link", { name: cotton.name }));
+    await user.click(await screen.findByRole("link", { name: "Add a spool" }));
+    expect(await screen.findByText(/^Polymaker PolyTerra PLA in Cotton White, read from AMS 1 › Slot 3/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
+    expect(api.sent("POST", "/api/filament/spools")[0]?.body).toMatchObject({
+      color_id: "polyterra-white",
+      remaining_weight_grams: 800,
+      rfid_tag: { kind: "bambu_rfid", value: TAG },
+      place_id: "place-h2d",
+    });
   });
 });

@@ -8,9 +8,17 @@ import "./add-spool.css";
 
 export const ADD_SPOOL = "/filament/spools/new";
 
-/** Where Add a spool opens for a color of a filament. */
-export const addSpoolHref = (filament: string, color: string) =>
-  `${ADD_SPOOL}?${new URLSearchParams({ filament, color })}`;
+/**
+ * Where Add a spool opens for a color of a filament; with `from`, for a printer's slot whose
+ * color was chosen in the catalog.
+ */
+export function addSpoolHref(filament: string, color: string, from = ""): string {
+  if (!from) return `${ADD_SPOOL}?${new URLSearchParams({ filament, color })}`;
+  const slot = new URLSearchParams(from);
+  slot.set("chosen_filament", filament);
+  slot.set("chosen_color", color);
+  return `${ADD_SPOOL}?${slot}`;
+}
 
 /**
  * Adds spools of one catalog color (#10, #123 step 5.2), or the spool in a printer's slot when

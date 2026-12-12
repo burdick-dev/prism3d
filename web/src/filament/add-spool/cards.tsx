@@ -20,7 +20,7 @@ function Field({ label, wide, ...props }: { label: string; wide?: boolean } & In
 }
 
 /** The color being added, and a way back to choose another. */
-export function FilamentCard({ filament, color }: { filament: Filament; color: Color }) {
+export function FilamentCard({ filament, color, change }: { filament: Filament; color: Color; change?: string }) {
   const meta = [`${filament.brand.name} ${filament.name}`, filament.material];
   if (filament.diameters.length) meta.push(`${filament.diameters.join(" / ")} mm`);
   return (
@@ -30,7 +30,7 @@ export function FilamentCard({ filament, color }: { filament: Filament; color: C
         <p className="name">{color.name}</p>
         <p className="meta">{meta.join(" · ")}</p>
       </div>
-      <Link className="change" href={`/filament/catalog/${encodeURIComponent(filament.id)}`}>
+      <Link className="change" href={change ?? `/filament/catalog/${encodeURIComponent(filament.id)}`}>
         Change
       </Link>
     </section>

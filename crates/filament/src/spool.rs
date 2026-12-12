@@ -144,7 +144,8 @@ impl Refusal {
                 "A tag belongs to one spool. Add the spools one at a time to tag them.".to_string()
             }
             Self::RemainingWeight => {
-                "What is left must be between 0 g and the starting weight.".to_string()
+                "What is left must be more than 0 g and no more than the starting weight."
+                    .to_string()
             }
         }
     }
@@ -180,13 +181,13 @@ impl NewSpools {
         if (nfc_tag.is_some() || rfid_tag.is_some()) && count > 1 {
             return Err(Refusal::TagForManySpools);
         }
-        // Below 0 is refused before rounding, as the empty spool weight is.
-        let remaining_weight_grams = match self.remaining_weight_grams {
-            Some(left) if left < Decimal::ZERO => return Err(Refusal::RemainingWeight),
-            Some(left) => grams(left),
-            None => starting_weight_grams,
-        };
-        if remaining_weight_grams > starting_weight_grams {
+        // A spool with nothing left is used up, so it is never added: weighing one to 0 g
+        // archives it and releases its tags.
+        let remaining_weight_grams = self
+            .remaining_weight_grams
+            .map_or(starting_weight_grams, grams);
+        if remaining_weight_grams <= Decimal::ZERO || remaining_weight_grams > starting_weight_grams
+        {
             return Err(Refusal::RemainingWeight);
         }
         Ok(Checked {

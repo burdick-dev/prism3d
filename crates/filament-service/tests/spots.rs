@@ -235,3 +235,46 @@ async fn a_shelf_is_not_made_smaller_past_a_spool_or_its_home() {
         (&json!(3), &json!(1))
     );
 }
+
+#[tokio::test]
+async fn a_used_up_spool_put_back_loses_a_spot_its_shelf_no_longer_has() {
+    let service = service().await;
+    let cube = place(
+        &service,
+        json!({ "name": "Cube shelf", "kind": "shelf", "columns": 3, "rows": 2 }),
+    )
+    .await;
+    let number = spool_at(&service, &cube).await;
+    move_to(
+        &service,
+        number,
+        json!({ "place_id": cube, "column": 3, "row": 2 }),
+    )
+    .await;
+    let path = format!("/api/filament/spools/{number}");
+    let (status, body) = service.post(&format!("{path}/used-up"), json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = service
+        .send(
+            Method::PATCH,
+            &format!("/api/filament/places/{cube}"),
+            Some(json!({ "name": "Cube shelf", "columns": 2, "rows": 2 })),
+        )
+        .await;
+    assert_eq!(
+        status, 200,
+        "a used-up spool does not hold its spot: {body}"
+    );
+
+    let (status, body) = service
+        .post(&format!("{path}/restore"), json!({ "scale_grams": 450 }))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let spool = service.get(&path).await;
+    assert_eq!(
+        spool["place"]["path"], "Cube shelf",
+        "it comes back with no spot yet"
+    );
+    assert_eq!(spool["home"]["path"], "Cube shelf");
+    assert!(spool["home"]["column"].is_null());
+}

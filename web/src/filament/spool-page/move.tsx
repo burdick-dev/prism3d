@@ -101,13 +101,16 @@ export function Move({
 }) {
   const { value, error: unread } = useLoad<Places>("places for move", getPlaces);
   const choice = useChoice(spool);
-  const [error, setError] = useState<string | null>(null);
+  // A refusal belongs to the choice it was for; changing the place or spot clears it.
+  const chosen = `${choice.chosen}:${choice.column}:${choice.row}`;
+  const [failure, setFailure] = useState<{ chosen: string; error: string } | null>(null);
+  const error = failure?.chosen === chosen ? failure.error : null;
   const [busy, setBusy] = useState(false);
   const target = value?.places.find((place) => place.id === choice.chosen) ?? null;
   const grid = target ? gridOf(target) : null;
   const finish = (moved: Awaited<ReturnType<typeof returnSpool>>) => {
     setBusy(false);
-    if (!moved.ok) return setError(moved.error);
+    if (!moved.ok) return setFailure({ chosen, error: moved.error });
     onMoved(moved.value);
     onClose();
   };

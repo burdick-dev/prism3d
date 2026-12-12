@@ -15,6 +15,7 @@ use filament::spool_change::Weighing;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
@@ -159,6 +160,7 @@ pub async fn restore(
     .bind(remaining)
     .execute(&mut *change)
     .await?;
+    forget_lost_spots(&mut change, spool.id).await?;
     record(
         &mut change,
         spool.id,
@@ -168,6 +170,28 @@ pub async fn restore(
     .await?;
     change.commit().await?;
     answer(&state, number).await
+}
+
+/// A used-up spool keeps its spot and its home's spot, but its place may have been made smaller
+/// meanwhile. A spot the place no longer has becomes "No spot yet".
+async fn forget_lost_spots(change: &mut Change<'_>, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "update spools s set spot_column = null, spot_row = null from places p \
+         where s.id = $1 and p.id = s.place_id \
+         and (s.spot_column > p.column_count or s.spot_row > p.row_count)",
+    )
+    .bind(id)
+    .execute(&mut **change)
+    .await?;
+    sqlx::query(
+        "update spools s set home_column = null, home_row = null from places p \
+         where s.id = $1 and p.id = s.home_place_id \
+         and (s.home_column > p.column_count or s.home_row > p.row_count)",
+    )
+    .bind(id)
+    .execute(&mut **change)
+    .await?;
+    Ok(())
 }
 
 /// Deletes a spool added by mistake, with its tags and history. Its number is not given out again.

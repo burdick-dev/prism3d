@@ -126,6 +126,8 @@ describe("Move", () => {
 
     expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: SHELF_A, column: 3 });
     expect((await within(dialog).findByRole("alert")).textContent).toBe(refusal);
+    await user.click(within(row).getByRole("button", { name: "1" }));
+    expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
   test("Return to its home in Move puts the spool back on its spot", async () => {
@@ -155,6 +157,13 @@ describe("a spool in no place", () => {
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual(["Move"]);
+  });
+
+  test("a spool in another place with its home's name can still go back home", async () => {
+    const twin: SpoolPlace = { id: DRYER, name: "Shelf A", kind: "dryer", path: "Shelf A", column: null, row: null };
+    await openSpool({ ...spool12, place: twin, home: { id: SHELF_A, path: "Shelf A", column: null, row: null } });
+
+    expect(within(where()).getByRole("button", { name: "Return to its home" })).toBeTruthy();
   });
 
   test("a spool taken out of every place can still go back to its storage", async () => {

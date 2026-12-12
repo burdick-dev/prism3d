@@ -16,8 +16,11 @@ const KINDS: [StoredKind, string][] = [
 const storedKind = (kind: PlaceCard["kind"] | undefined): StoredKind =>
   kind === "cabinet" || kind === "dryer" ? kind : "shelf";
 
-/** A whole number typed in a field, or null when it is not one. */
-const whole = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : null);
+/** A whole number typed in a field, or null when it is not one or too long to be exact. */
+function whole(text: string): number | null {
+  const number = /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
+  return Number.isSafeInteger(number) ? number : null;
+}
 
 /** The form as it is sent, or why it cannot be. */
 function formOf(

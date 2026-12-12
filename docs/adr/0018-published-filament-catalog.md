@@ -6,7 +6,7 @@
 
 ## Context and Problem Statement
 
-Prism3D merges the Open Filament Database (OFDB), OpenPrintTag, FilamentColors.xyz and makers' data sheets when the filament service starts (ADR 0016). The catalogs are baked into the image, so a catalog is only as new as the image. Makers' data sheets are already scraped and checked in a separate repository, burdick-dev/filament-datasheets. Every Prism3D repeats the same merge, and the merge rules live in Prism3D while the scraping lives elsewhere.
+Prism3D merges the Open Filament Database (OFDB), OpenPrintTag, FilamentColors.xyz and makers' data sheets when the filament service starts, by the rules of ADR 0016. The catalogs are baked into the image, so a catalog is only as new as the image. Makers' data sheets are already scraped and checked in a separate repository, burdick-dev/filament-datasheets. Every Prism3D repeats the same merge, and the merge rules live in Prism3D while the scraping lives elsewhere.
 
 The catalog should say more than any one source does: what each maker sells, what has been discontinued, and which revision of a product a spool is. 3D Filament Profiles lists 1,252 brands and 38,487 filaments; OFDB has 186 brands and 16,264 colors. A catalog that size needs collecting on its own schedule, from many more sources than Prism3D should know about.
 
@@ -35,7 +35,7 @@ Where is the catalog built, how does it reach Prism3D, and how do a person's own
 
 Chosen option: "Build the catalog in its own repository, publish it to GHCR, and bundle it into the image at build time", because the catalog is built once and costs nothing to host, and Prism3D fetches nothing while it runs.
 
-**Built in its own repository.** [burdick-dev/prism3d-filament-catalog](https://github.com/burdick-dev/prism3d-filament-catalog), named burdick-dev/filament-datasheets until 2026-12-12, builds the whole catalog. It starts from OFDB and adds makers' data sheets, makers' stores, OpenPrintTag and FilamentColors.xyz, by the rules ADR 0016 and its amendments set: which source wins, how colors match, ids and aliases, printed test pieces only, and the automated checks.
+**Built in its own repository.** [burdick-dev/prism3d-filament-catalog](https://github.com/burdick-dev/prism3d-filament-catalog), named burdick-dev/filament-datasheets until 2026-12-12, builds the whole catalog. It starts from OFDB and adds makers' data sheets, makers' stores, OpenPrintTag and FilamentColors.xyz, by the rules ADR 0016 sets: which source wins, how colors match, ids and aliases, printed test pieces only, and the automated checks.
 
 **A reference dataset in the repository.** What has been collected lives in `catalog.db`, a [DoltLite](https://github.com/dolthub/doltlite) file committed in the repository: SQLite with Dolt's commits, branches and diffs. Every change to it is a Dolt commit, so its history answers what was known and when. It records when each source was last checked, so a run fetches only what is stale. An entry a source stops listing is kept and marked with the day it went missing; nothing is deleted because a source dropped it. Raw sheets are not in it; they are cached by their hash.
 
@@ -119,7 +119,7 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 
 ## More Information
 
-This decision changes three earlier ones, each by an amendment to its record: [ADR 0016 Amendment 4](0016-merged-filament-catalog.md#amendment-4) moves the merge out of Prism3D, [ADR 0007 Amendment 4](0007-schema-migrations.md#amendment-4) sets what a spool points at, and [ADR 0014 Amendment 3](0014-spoolman-compatible-api.md#amendment-3) keeps the Spoolman API from changing the catalog.
+This decision changes three earlier ones: [ADR 0016](0016-merged-filament-catalog.md) now runs its merge in the catalog build rather than in Prism3D, [ADR 0007](0007-schema-migrations.md) has a spool point at a published catalog color or a person's own filament, and [ADR 0014](0014-spoolman-compatible-api.md) keeps the Spoolman API from changing the catalog.
 
 The shape was proven in burdick-dev/prism3d-filament-catalog #8 and #9: a collect run opened its own pull request, the guard passed, it merged itself, and a tag published `catalog-2026.12.12.1` to GHCR.
 

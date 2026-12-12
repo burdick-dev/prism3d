@@ -42,11 +42,8 @@ describe("one spool", () => {
     ]);
     expect(within(details).getByText("Strings a little above 220 °C.")).toBeTruthy();
 
-    const history = within(screen.getByRole("region", { name: "History" })).getAllByRole("listitem");
-    expect(history.map((entry) => entry.textContent)).toEqual([
-      "Weight 682 → 640 g10 Dec 2026",
-      "Added from the catalog1 Dec 2026 · 1,000 g spool · $24.99 from Polymaker",
-    ]);
+    // Its prints and drying are its history (Figma 143:2129); the changes made to it are not listed.
+    expect(screen.queryByRole("region", { name: "History" })).toBeNull();
   });
 
   test("a used-up spool says so", async () => {

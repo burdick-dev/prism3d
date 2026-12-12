@@ -117,9 +117,7 @@ export function EditSpool({
           {field("lot", "Lot")}
         </div>
         {field("notes", "Notes")}
-        <p className="spool-note">
-          Weight, place, print settings and tags are changed on the spool page. Every change goes into the history.
-        </p>
+        <p className="spool-note">Weight, place, print settings and tags are changed on the spool page.</p>
         {error ? <Banner>{error}</Banner> : null}
         <div className="spool-actions">
           <button type="button" className="pill secondary" onClick={onClose}>

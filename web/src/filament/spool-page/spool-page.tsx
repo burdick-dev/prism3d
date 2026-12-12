@@ -13,7 +13,7 @@ import { EditSpool } from "./edit-spool";
 import { Move, useMoves } from "./move";
 import { PutOn } from "./put-on";
 import { AddTag, Tags } from "./tags";
-import { History, UsedUpBanner } from "./used-up-banner";
+import { UsedUpBanner } from "./used-up-banner";
 import { SCALE_FIELD } from "./weigh";
 import { Weight } from "./weight";
 import "./spool-page.css";
@@ -83,7 +83,6 @@ export function SpoolPage({ number }: { number: number }) {
       <div className="spool-columns">
         <div className="spool-main">
           <Weight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
-          <History spool={spool} />
         </div>
         <div className="spool-side">
           <WhereItIs
@@ -95,7 +94,7 @@ export function SpoolPage({ number }: { number: number }) {
           />
           <Details spool={spool} onEdit={() => setOpen("edit")} />
           <Tags spool={spool} narrow={narrow} onAdd={() => setOpen("tag")} onChanged={replace} />
-          {/* Every change to the spool adds to its history, so the preview follows it. */}
+          {/* The service records every change to the spool, though the page does not list them, so the preview follows their count. */}
           <LabelCard of={{ spool: spool.number }} revision={spool.history.length} />
         </div>
       </div>

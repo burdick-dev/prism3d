@@ -174,13 +174,12 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   // The catalog gives this color no empty-spool weight, so only what is left can be set.
   await weigh.getByLabel(/what is left/i).fill("640");
   await weigh.getByRole("button", { name: "Save" }).click();
-  const history = page.getByRole("region", { name: "History" });
-  await expect(history.getByText(/^Weight \d+ → 640 g$/)).toBeVisible();
+  const left = page.locator(".spool-reading strong");
+  await expect(left).toHaveText("640 g");
 
   await page.getByRole("region", { name: "Details" }).getByRole("button", { name: "Edit" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Mark as used up" }).click();
   await expect(page.getByText(/^Used up on /)).toBeVisible();
-  await expect(history.getByText("Used up and archived")).toBeVisible();
 
   await page.getByRole("link", { name: "← My spools" }).click();
   await page.getByRole("button", { name: /^Used up · \d+$/ }).click();
@@ -193,7 +192,9 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   await page.getByRole("form", { name: "Not used up after all" }).getByLabel("Or set what is left").fill("200");
   await page.getByRole("button", { name: "Put back" }).click();
   await expect(page.getByRole("button", { name: "Update weight" })).toBeVisible();
-  await expect(history.getByText("Not used up after all")).toBeVisible();
+  await expect(left).toHaveText("200 g");
+  // Its prints and drying are its history; the changes made to it are not listed.
+  await expect(page.getByRole("region", { name: "History" })).toHaveCount(0);
 });
 
 test("a person adds a shelf and a dryer, moves a spool between them, and returns it home", async ({ page }) => {
@@ -247,7 +248,6 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
   await page.unroute(/\/api\/filament\/spools\/\d+\/place$/);
   await where.getByRole("button", { name: `Return to ${shelf}` }).click();
   await expect(where.getByText(shelf, { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "History" }).getByText(`Moved ${dryer} → ${shelf}`)).toBeVisible();
 
   await page.goto("/filament/places");
   await expect(
@@ -302,7 +302,6 @@ test("a person adds an NFC tag to a spool, is refused it on another, and removes
   await expect(await addTag()).toBeHidden();
   const tags = page.getByRole("region", { name: "Tags" });
   await expect(tags.getByText(tag, { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "History" }).getByText("NFC tag added")).toBeVisible();
 
   await page.goto(spools[1]);
   const refused = await addTag();
@@ -312,5 +311,4 @@ test("a person adds an NFC tag to a spool, is refused it on another, and removes
   await page.goto(spools[0]);
   await tags.getByRole("button", { name: `Remove NFC tag ${tag}` }).click();
   await expect(tags.getByText(tag, { exact: true })).toBeHidden();
-  await expect(page.getByRole("region", { name: "History" }).getByText("NFC tag removed")).toBeVisible();
 });

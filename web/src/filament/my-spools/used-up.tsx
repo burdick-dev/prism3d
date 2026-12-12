@@ -53,8 +53,8 @@ export function UsedUp({ narrow }: { narrow: boolean }) {
       </ul>
       <p className="used-up-note">
         {narrow
-          ? "Kept with their history and what you paid. Their numbers are never reused."
-          : "Used-up spools are kept with their history and what you paid. Their numbers are never given to another spool."}
+          ? "Kept with their prints and what you paid. Their numbers are never reused."
+          : "Used-up spools are kept with their prints and what you paid. Their numbers are never given to another spool."}
       </p>
     </section>
   );

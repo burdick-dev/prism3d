@@ -95,3 +95,13 @@ This sentence is struck:
 ~~It may point at an Open Filament Database identity.~~
 
 It may point at a color of the merged filament catalog (ADR 0016). That is the Open Filament Database's id for a color it has, and another catalog's id for a color only that catalog has. Once a catalog that wins has the color too, the other catalog's id still finds it (#123).
+
+### Amendment 4
+
+- Date: 2026-12-11
+
+This sentence of Amendment 3 is struck:
+
+~~It may point at a color of the merged filament catalog (ADR 0016). That is the Open Filament Database's id for a color it has, and another catalog's id for a color only that catalog has. Once a catalog that wins has the color too, the other catalog's id still finds it (#123).~~
+
+A spool points at exactly one of: a color of the published filament catalog with the product revision it is, or a filament the person added ([ADR 0018](0018-published-filament-catalog.md)). The catalog's color ids are the merged catalog's (ADR 0016), and an id never stops resolving. A person's own filaments are rows of the filament service; the catalog is not stored in the database. A spool saved before this from a color that has since left the catalog, such as one only SpoolmanDB had ([ADR 0016 Amendment 1](0016-merged-filament-catalog.md#amendment-1)), keeps its id and shows with no catalog color. It is the one exception to pointing at exactly one of the two, and lasts until a person points it at a catalog color or a filament of their own.

@@ -168,3 +168,25 @@ This sentence is struck:
 It is replaced by:
 
 The image build reads burdick-dev/filament-datasheets at `main` and gathers its records into `datasheets.json`, with its license, when the build is given a GitHub token that can read that repository. The token is a build secret: it is used to fetch and is in no layer of the image. A build without a token, such as CI's, leaves the data sheets out, and the service runs without them, as it runs without any catalog but OFDB.
+
+### Amendment 4
+
+- Date: 2026-12-11
+
+The catalog is merged and published outside Prism3D, and the image build bundles the published catalog ([ADR 0018](0018-published-filament-catalog.md)).
+
+The merge rules above still hold. They run in the catalog build instead of in the filament service, so every image built from a catalog version has the same catalog.
+
+These sentences are struck:
+
+~~Chosen option: OFDB as the base, filled in and added to from OpenPrintTag and FilamentColors.xyz, with makers' data sheets over them, merged when the service starts.~~
+
+~~**Reading.** The service reads and merges the catalogs once when it starts. Without OFDB the catalog is empty and the service still starts. Without another catalog, that catalog is left out. A catalog that is there but cannot be read stops startup.~~
+
+~~The image build reads burdick-dev/filament-datasheets at `main` and gathers its records into `datasheets.json`, with its license, when the build is given a GitHub token that can read that repository. The token is a build secret: it is used to fetch and is in no layer of the image. A build without a token, such as CI's, leaves the data sheets out, and the service runs without them, as it runs without any catalog but OFDB.~~
+
+They are replaced by:
+
+Chosen option: OFDB as the base, filled in and added to from OpenPrintTag and FilamentColors.xyz, with makers' data sheets over them, merged by the catalog build and published (ADR 0018).
+
+**Reading.** The filament service loads the catalog bundled in its image, as ADR 0018 sets out. It merges nothing itself.

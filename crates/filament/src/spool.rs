@@ -53,6 +53,34 @@ pub struct NewSpools {
     pub lot: Option<String>,
     /// An NFC tag's UID, typed or read by a USB reader. Only for a single spool.
     pub nfc_tag: Option<String>,
+    /// The RFID tag a printer read on the spool, when it is added from a printer's slot. Only
+    /// for a single spool.
+    pub rfid_tag: Option<RfidTag>,
+    /// Grams left now, when it is not new, such as a spool added from a printer's slot. A new
+    /// spool has its starting weight left.
+    pub remaining_weight_grams: Option<Decimal>,
+}
+
+/// An RFID tag as a printer reports it (#12).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RfidTag {
+    pub kind: RfidKind,
+    pub value: String,
+}
+
+/// Each maker's RFID tags are their own kind. Only Bambu Lab's are read so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RfidKind {
+    BambuRfid,
+}
+
+impl RfidKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::BambuRfid => "bambu_rfid",
+        }
+    }
 }
 
 fn one() -> i64 {
@@ -73,6 +101,9 @@ pub struct Checked {
     pub bought_on: Option<NaiveDate>,
     pub lot: Option<String>,
     pub nfc_tag: Option<String>,
+    pub rfid_tag: Option<(RfidKind, String)>,
+    /// Grams left now; the starting weight for a new spool.
+    pub remaining_weight_grams: Decimal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +123,7 @@ pub enum Refusal {
     Currency,
     PriceWithoutCurrency,
     TagForManySpools,
+    RemainingWeight,
 }
 
 impl Refusal {
@@ -109,7 +141,10 @@ impl Refusal {
                 "A price needs a currency, and a currency a price.".to_string()
             }
             Self::TagForManySpools => {
-                "An NFC tag belongs to one spool. Add the spools one at a time to tag them."
+                "A tag belongs to one spool. Add the spools one at a time to tag them.".to_string()
+            }
+            Self::RemainingWeight => {
+                "What is left must be more than 0 g and no more than the starting weight."
                     .to_string()
             }
         }
@@ -140,8 +175,20 @@ impl NewSpools {
             return Err(Refusal::RefillHasNoSpool);
         }
         let nfc_tag = filled(self.nfc_tag);
-        if nfc_tag.is_some() && count > 1 {
+        let rfid_tag = self
+            .rfid_tag
+            .and_then(|tag| Some((tag.kind, filled(Some(tag.value))?.to_ascii_uppercase())));
+        if (nfc_tag.is_some() || rfid_tag.is_some()) && count > 1 {
             return Err(Refusal::TagForManySpools);
+        }
+        // A spool with nothing left is used up, so it is never added: weighing one to 0 g
+        // archives it and releases its tags.
+        let remaining_weight_grams = self
+            .remaining_weight_grams
+            .map_or(starting_weight_grams, grams);
+        if remaining_weight_grams <= Decimal::ZERO || remaining_weight_grams > starting_weight_grams
+        {
+            return Err(Refusal::RemainingWeight);
         }
         Ok(Checked {
             color_id: self.color_id,
@@ -155,6 +202,8 @@ impl NewSpools {
             bought_on: self.bought_on,
             lot: filled(self.lot),
             nfc_tag,
+            rfid_tag,
+            remaining_weight_grams,
         })
     }
 }

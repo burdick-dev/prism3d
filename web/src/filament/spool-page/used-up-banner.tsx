@@ -63,7 +63,7 @@ export function UsedUpBanner({ spool, onChanged }: { spool: Spool; onChanged: (s
               {busy ? "Putting back…" : "Put back"}
             </button>
           </div>
-          <p className="spool-note">Its NFC and Bambu RFID tags stay released; link them again if it keeps them.</p>
+          <p className="spool-note">Its NFC and RFID tags stay released; link them again if it keeps them.</p>
           {error ? <Banner>{error}</Banner> : null}
         </form>
       ) : null}

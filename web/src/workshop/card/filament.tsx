@@ -14,11 +14,13 @@ import { CardSection } from "./section";
  * wrong, and a unit, which has no details to open, shows the message under its header.
  */
 export function CardFilament({
+  printerId,
   slots,
   units,
   ranOut,
   messages = [],
 }: {
+  printerId: string;
   slots: Slot[];
   units: Unit[];
   ranOut?: Slot | null;
@@ -29,10 +31,11 @@ export function CardFilament({
   const loose = slots.filter((slot) => !slot.external && slot.unit == null);
   return (
     <CardSection title="Filament">
-      {loose.length ? <Slots slots={loose} ranOut={ranOut} messages={messages} /> : null}
+      {loose.length ? <Slots printerId={printerId} slots={loose} ranOut={ranOut} messages={messages} /> : null}
       {units.map((unit, place) => (
         <FilamentUnit
           key={unit.name}
+          printerId={printerId}
           name={unit.name}
           unit={unit}
           slots={slots.filter((slot) => slot.unit === place)}
@@ -43,7 +46,7 @@ export function CardFilament({
       ))}
       {external.length ? (
         <section className="external" aria-label="External">
-          <Slots slots={external} />
+          <Slots printerId={printerId} slots={external} />
           <p>{external.length === 1 ? "External spool" : "External spools"}</p>
         </section>
       ) : null}
@@ -53,6 +56,7 @@ export function CardFilament({
 
 /** A filament unit, "AMS 1", with its humidity and temperature as "18% RH · 27°". */
 function FilamentUnit({
+  printerId,
   name,
   unit,
   slots,
@@ -60,6 +64,7 @@ function FilamentUnit({
   messages,
   message,
 }: {
+  printerId: string;
   name: string;
   unit: Unit;
   slots: Slot[];
@@ -93,17 +98,19 @@ function FilamentUnit({
         ) : null}
       </header>
       {message ? <PlaceMessage error={message} /> : null}
-      <Slots slots={slots} unit={name} ranOut={ranOut} messages={messages} />
+      <Slots printerId={printerId} slots={slots} unit={name} ranOut={ranOut} messages={messages} />
     </section>
   );
 }
 
 function Slots({
+  printerId,
   slots,
   unit,
   ranOut,
   messages = [],
 }: {
+  printerId: string;
   slots: Slot[];
   unit?: string;
   ranOut?: Slot | null;
@@ -134,7 +141,7 @@ function Slots({
           );
         }
         return (
-          <SlotWithDetails key={key} slot={slot} unit={unit} message={message ?? null}>
+          <SlotWithDetails key={key} slot={slot} printerId={printerId} unit={unit} message={message ?? null}>
             {content}
           </SlotWithDetails>
         );

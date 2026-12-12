@@ -252,6 +252,17 @@ pub struct Slot {
     /// What the printer says about the filament, such as from a Bambu RFID tag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filament: Option<Filament>,
+    /// The spool's RFID tag, when the printer read one. The filament service links spools by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<SlotTag>,
+}
+
+/// An RFID tag a printer read on a spool, named as the filament service stores it: `kind` is
+/// the maker's tag kind, such as `bambu_rfid`, and `value` what identifies the spool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlotTag {
+    pub kind: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

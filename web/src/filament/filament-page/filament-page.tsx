@@ -2,6 +2,7 @@ import { Banner } from "../../ui";
 import { addSpoolHref } from "../add-spool/add-spool";
 import { summary } from "../data/format";
 import { useArrivalFocus } from "../data/location";
+import { fromOf } from "../data/printer-slot";
 import { useFilament } from "../data/use-catalog";
 import { Attribution } from "../frame";
 import { Link } from "../link";
@@ -15,7 +16,8 @@ import "./filament-page.css";
  * One filament (Figma 175:3273): its colors, how to print it, its material, the sizes it is sold
  * in, its data sheet, and your spools of it.
  */
-export function FilamentPage({ id }: { id: string }) {
+export function FilamentPage({ id, search = "" }: { id: string; search?: string }) {
+  const from = fromOf(search);
   const { page, missing, error } = useFilament(id);
   const heading = useArrivalFocus<HTMLHeadingElement>(page !== null || missing);
   const back = (
@@ -64,13 +66,13 @@ export function FilamentPage({ id }: { id: string }) {
         </div>
         {first ? (
           // The form starts on the first color; its Change link comes back here to pick another.
-          <Link className="pill primary" href={addSpoolHref(filament.id, first.id)}>
+          <Link className="pill primary" href={addSpoolHref(filament.id, first.id, from)}>
             Add a spool
           </Link>
         ) : null}
       </header>
       <div className="filament-columns">
-        <Colors colors={filament.colors} owned={page.owned} />
+        <Colors colors={filament.colors} owned={page.owned} from={from} />
         <div className="filament-side">
           <Tiles id="settings-title" title="Print settings" tiles={printTiles(filament)} sources={filament.sources} />
           <Tiles id="material-title" title="Material" tiles={materialTiles(filament)} sources={filament.sources} />

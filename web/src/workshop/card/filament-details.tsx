@@ -5,19 +5,22 @@ import { filamentRows, filamentSummary, filamentTitle, slotPlace, textOn } from 
 import type { Slot } from "../data/printers";
 import { HoverDetails } from "./hover-details";
 import { PlaceMessage } from "./place-message";
+import { SlotSpoolBox } from "./slot-spool";
 
 const database = "https://openfilamentdatabase.org";
 /**
  * A loaded slot that shows its filament's details when hovered over, focused, or pressed
- * (Figma frame 19). A message about the slot comes first in its details (Figma, Printer messages).
+ * (Figma frames 19 and 19b). A message about the slot comes first in its details (Figma, Printer messages).
  */
 export function SlotWithDetails({
   slot,
+  printerId,
   unit,
   message = null,
   children,
 }: {
   slot: Slot;
+  printerId: string;
   unit?: string;
   message?: PrinterError | null;
   children: ReactNode;
@@ -26,7 +29,7 @@ export function SlotWithDetails({
     <HoverDetails
       className={message ? `slot loaded flagged ${message.level}` : "slot loaded"}
       summary={filamentSummary(slot)}
-      details={(id) => <FilamentDetails id={id} slot={slot} unit={unit} message={message} />}
+      details={(id) => <FilamentDetails id={id} slot={slot} printerId={printerId} unit={unit} message={message} />}
     >
       {children}
     </HoverDetails>
@@ -36,11 +39,13 @@ export function SlotWithDetails({
 function FilamentDetails({
   id,
   slot,
+  printerId,
   unit,
   message,
 }: {
   id: string;
   slot: Slot;
+  printerId: string;
   unit?: string;
   message: PrinterError | null;
 }) {
@@ -82,7 +87,7 @@ function FilamentDetails({
           .
         </p>
       ) : null}
-      <p className="spool">No spool linked. Spool management comes later.</p>
+      <SlotSpoolBox slot={slot} printerId={printerId} unit={unit} />
     </section>
   );
 }

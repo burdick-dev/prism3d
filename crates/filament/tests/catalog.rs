@@ -348,3 +348,32 @@ fn a_snapshot_that_is_not_one_is_refused() {
     assert!(Catalog::default().is_empty());
     assert!(!catalog().is_empty());
 }
+
+#[test]
+fn a_printer_slot_finds_its_brand_product_and_nearest_color() {
+    let catalog = catalog();
+    let (filament, color) = catalog
+        .slot_color("Bambu Lab", "PLA Basic", "#C42F22")
+        .expect("found");
+    assert_eq!(
+        (filament.id.as_str(), color.id.as_str()),
+        ("bambu-pla-basic", BASIC_RED)
+    );
+    let (_, white) = catalog
+        .slot_color("bambulab", "basic pla", "FFFFFFFF")
+        .expect("found");
+    assert_eq!(white.id, BASIC_JADE);
+    // Another brand's color of the same hex, a product the brand lacks, and a color too far off
+    // all find nothing.
+    assert!(
+        catalog
+            .slot_color("Bambu Lab", "PLA Basic", "#FF6A13")
+            .is_none()
+    );
+    assert!(catalog.slot_color("Bambu Lab", "PETG", "#FF6A13").is_none());
+    assert!(
+        catalog
+            .slot_color("Prusament", "PETG", "#FF6A13")
+            .is_some_and(|(_, c)| c.id == PETG_ORANGE)
+    );
+}

@@ -72,7 +72,7 @@ export type EventKind =
   | "tag_added"
   | "tag_removed";
 
-/** An NFC tag typed by hand or a Bambu RFID tag the AMS read. A released one is free for another spool. */
+/** An NFC tag typed by hand or an RFID tag a printer read. A released one is free for another spool. */
 export type SpoolTag = {
   id: string;
   kind: "nfc" | "bambu_rfid";
@@ -121,7 +121,14 @@ export type NewSpools = {
   bought_on?: string;
   lot?: string;
   nfc_tag?: string;
+  /** Grams left now, when the spool is not new. */
+  remaining_weight_grams?: number;
+  rfid_tag?: RfidTag;
+  place_id?: string;
 };
+
+/** An RFID tag a printer read on a spool, such as a Bambu Lab tray's. */
+export type RfidTag = { kind: string; value: string };
 
 export const getShelf = () => read<Shelf>("/api/filament/spools");
 

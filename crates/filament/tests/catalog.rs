@@ -1,61 +1,83 @@
-//! The catalog built from a small Open Filament Database snapshot.
+//! The catalog as Prism3D reads it: the test catalog, with the published schema, loaded into
+//! memory and asked with SQL (ADR 0018).
 
 use filament::catalog::Catalog;
 use filament::catalog::Family;
 use filament::catalog::Owned;
 use filament::catalog::Query;
+use filament::catalog::Source;
 use filament::catalog::StoreLink;
 
-/// Color ids in the fixture.
+/// Color ids in the test catalog.
 const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 const BASIC_JADE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 const PETG_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
+/// OpenPrintTag's id for Red, kept in `color_aliases`.
+const RED_ALIAS: &str = "7a1d0c2e-0002-4000-8000-000000000001";
+const ELEGOO_PLA: &str = "2b918e7f-a640-583d-a88a-1f3c4d01dd2d";
+const POLYMAKER_PLA: &str = "d21a7b92-1449-50cd-a5a5-6765c1c91bc9";
 
 fn catalog() -> Catalog {
-    Catalog::from_json(include_bytes!("fixtures/catalog/ofdb.json")).expect("snapshot")
+    Catalog::open(test_support::catalog())
+        .expect("readable")
+        .expect("a catalog")
 }
 
 fn ids(catalog: &Catalog, query: &Query) -> Vec<String> {
     let page = catalog.search(query, &Owned::new());
-    page.filaments
-        .iter()
-        .map(|card| card.id.to_string())
-        .collect()
+    page.filaments.into_iter().map(|card| card.id).collect()
+}
+
+/// A catalog folder of its own, written from `schema` and `rows`.
+fn written(name: &str, schema: &str, rows: &str) -> std::path::PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("prism3d-catalog-{name}-{}", std::process::id()));
+    test_support::write_catalog(&folder, schema, rows);
+    folder
 }
 
 #[test]
 fn the_overview_counts_what_can_be_shown_and_carries_the_credit() {
     let catalog = catalog();
     let overview = catalog.overview();
-    assert_eq!(overview.version, Some("2026.12.10"));
+    assert_eq!(overview.version, Some("2026.12.12.1"));
+    let credit = overview.attribution.expect("credit");
     assert!(
-        overview
-            .attribution
-            .expect("credit")
-            .starts_with("Catalog data from the Open Filament Database")
+        credit.starts_with(
+            "Catalog data from the Open Filament Database (SimplyPrint, MIT, \
+             https://openfilamentdatabase.org), makers' own technical data sheets"
+        ),
+        "{credit}"
     );
-    // The filament whose brand is missing cannot be shown, and a brand with no filaments is
-    // not one the catalog offers.
-    assert_eq!(overview.filament_count, 3);
-    assert_eq!(overview.brand_count, 2);
+    assert!(
+        credit.contains(
+            "OpenPrintTag (Prusa Research, MIT, https://openprinttag.org) and FilamentColors.xyz"
+        ),
+        "{credit}"
+    );
+    assert_eq!(overview.filament_count, 5);
+    assert_eq!(overview.brand_count, 4);
     let materials: Vec<(&str, usize)> = overview
         .materials
         .iter()
         .map(|facet| (facet.name.as_str(), facet.count))
         .collect();
-    assert_eq!(materials, [("PLA", 2), ("PETG", 1)]);
-    let brands: Vec<(&str, &str, usize)> = overview
+    assert_eq!(materials, [("PLA", 4), ("PETG", 1)]);
+    let brands: Vec<(&str, usize)> = overview
         .brands
         .iter()
-        .map(|facet| (facet.id.as_str(), facet.name.as_str(), facet.count))
+        .map(|facet| (facet.name.as_str(), facet.count))
         .collect();
     assert_eq!(
         brands,
         [
-            ("brand-bambu", "Bambu Lab", 2),
-            ("brand-prusa", "Prusament", 1)
+            ("Bambu Lab", 2),
+            ("Elegoo", 1),
+            ("Polymaker", 1),
+            ("Prusament", 1)
         ]
     );
+    assert_eq!(overview.brands[0].id, "brand-bambu");
     assert_eq!(overview.colors.first(), Some(&Family::Red));
 }
 
@@ -63,19 +85,30 @@ fn the_overview_counts_what_can_be_shown_and_carries_the_credit() {
 fn every_filament_is_listed_by_brand_then_name() {
     let catalog = catalog();
     let page = catalog.search(&Query::default(), &Owned::new());
-    assert_eq!(page.total, 3);
+    assert_eq!(page.total, 5);
     assert_eq!(
         ids(&catalog, &Query::default()),
-        ["bambu-pla-basic", "bambu-pla-silk", "prusa-petg"]
+        [
+            "bambu-pla-basic",
+            "bambu-pla-silk",
+            ELEGOO_PLA,
+            POLYMAKER_PLA,
+            "prusa-petg"
+        ]
     );
     let card = &page.filaments[0];
     assert_eq!(
-        (card.brand, card.name, card.material),
+        (
+            card.brand.as_str(),
+            card.name.as_str(),
+            card.material.as_str()
+        ),
         ("Bambu Lab", "PLA Basic", "PLA")
     );
     assert_eq!(card.diameters, [1.75, 2.85]);
-    assert_eq!(card.color_count, 2);
-    assert_eq!(card.swatches, ["#C12E1F", "#FFFFFF"]);
+    assert_eq!(card.color_count, 4);
+    // Its colors by name.
+    assert_eq!(card.swatches, ["#0086D6", "#FFFFFF", "#A5DAC2", "#C12E1F"]);
     let drying = card.drying.expect("drying");
     assert_eq!((drying.temperature, drying.hours), (Some(55.0), Some(8.0)));
     let nozzle = card.nozzle.expect("nozzle");
@@ -101,8 +134,11 @@ fn every_word_searched_for_must_appear_in_the_brand_name_material_or_a_color() {
     assert_eq!(search("  JADE  "), ["bambu-pla-basic"]);
     assert_eq!(search("prusament orange"), ["prusa-petg"]);
     assert_eq!(search("silk+ gold"), ["bambu-pla-silk"]);
+    assert_eq!(search("polyterra"), [POLYMAKER_PLA]);
     assert!(search("prusament gold").is_empty());
     assert!(search("nobody").is_empty());
+    // A word is matched as text, never as a pattern.
+    assert!(search("%").is_empty());
 }
 
 #[test]
@@ -123,7 +159,7 @@ fn filters_narrow_by_material_brand_color_and_trait() {
         }),
         ["bambu-pla-basic", "bambu-pla-silk"]
     );
-    // A multicolor filament belongs to the family of each of its colors.
+    // A multicolor filament belongs to the family of each of its colors, as the catalog names them.
     assert_eq!(
         only(Query {
             color: Some(Family::Purple),
@@ -138,36 +174,29 @@ fn filters_narrow_by_material_brand_color_and_trait() {
         }),
         ["bambu-pla-basic"]
     );
+    for with_trait in ["silk", "Silk"] {
+        assert_eq!(
+            only(Query {
+                with_trait: Some(with_trait.to_string()),
+                ..Query::default()
+            }),
+            ["bambu-pla-silk"]
+        );
+    }
     assert_eq!(
-        only(Query {
-            with_trait: Some("silk".to_string()),
-            ..Query::default()
-        }),
-        ["bambu-pla-silk"]
-    );
-    // In any case, as the material is.
-    assert_eq!(
-        only(Query {
-            with_trait: Some("Silk".to_string()),
-            ..Query::default()
-        }),
-        ["bambu-pla-silk"]
-    );
-    // A trait set to false is not one the color has.
-    assert!(
         only(Query {
             with_trait: Some("matte".to_string()),
             ..Query::default()
-        })
-        .is_empty()
+        }),
+        ["bambu-pla-basic"]
     );
-    assert_eq!(
+    assert!(
         only(Query {
             material: Some("PLA".to_string()),
             color: Some(Family::Orange),
             ..Query::default()
-        }),
-        Vec::<String>::new()
+        })
+        .is_empty()
     );
 }
 
@@ -182,9 +211,9 @@ fn a_page_skips_and_limits_but_reports_every_match() {
         },
         &Owned::new(),
     );
-    assert_eq!(page.total, 3);
+    assert_eq!(page.total, 5);
     assert_eq!(page.offset, 1);
-    let ids: Vec<&str> = page.filaments.iter().map(|card| card.id).collect();
+    let ids: Vec<&str> = page.filaments.iter().map(|card| card.id.as_str()).collect();
     assert_eq!(ids, ["bambu-pla-silk"]);
     let past_the_end = catalog.search(
         &Query {
@@ -193,29 +222,34 @@ fn a_page_skips_and_limits_but_reports_every_match() {
         },
         &Owned::new(),
     );
-    assert_eq!(past_the_end.total, 3);
+    assert_eq!(past_the_end.total, 5);
     assert!(past_the_end.filaments.is_empty());
 }
 
 #[test]
 fn a_card_counts_the_spools_you_own_and_only_what_i_own_keeps_those() {
     let catalog = catalog();
+    // A spool saved with another source's id for a color counts for that color.
     let owned = Owned::from([
         (BASIC_RED.to_string(), 2),
+        (RED_ALIAS.to_string(), 1),
         (BASIC_JADE.to_string(), 1),
         (PETG_ORANGE.to_string(), 0),
+        ("0f6c2f6e-0001-4000-8000-0000000000ff".to_string(), 5),
     ]);
     let page = catalog.search(&Query::default(), &owned);
     let counts: Vec<(&str, usize)> = page
         .filaments
         .iter()
-        .map(|card| (card.id, card.owned))
+        .map(|card| (card.id.as_str(), card.owned))
         .collect();
     assert_eq!(
         counts,
         [
-            ("bambu-pla-basic", 3),
+            ("bambu-pla-basic", 4),
             ("bambu-pla-silk", 0),
+            (ELEGOO_PLA, 0),
+            (POLYMAKER_PLA, 0),
             ("prusa-petg", 0)
         ]
     );
@@ -231,36 +265,76 @@ fn a_card_counts_the_spools_you_own_and_only_what_i_own_keeps_those() {
 }
 
 #[test]
-fn a_color_is_found_with_its_filament() {
+fn a_color_is_found_by_its_id_or_another_sources_id_for_it() {
     let catalog = catalog();
     let (filament, color) = catalog.color(BASIC_JADE).expect("color");
     assert_eq!(
         (filament.id.as_str(), color.name.as_str()),
         ("bambu-pla-basic", "Jade White")
     );
+    // The filament lists every color, the one found among them.
+    assert_eq!(filament.colors.len(), 4);
+    let (_, red) = catalog.color(RED_ALIAS).expect("by alias");
+    assert_eq!(red.id, BASIC_RED);
+}
+
+#[test]
+fn a_color_the_catalog_lacks_is_not_found_and_nothing_breaks() {
+    // A spool added from a newer catalog keeps its id; this catalog answers that it lacks it.
+    let catalog = catalog();
     assert!(
         catalog
             .color("0f6c2f6e-0001-4000-8000-0000000000ff")
             .is_none()
     );
+    assert!(catalog.color("").is_none());
+    assert!(catalog.filament("missing").is_none());
 }
 
 #[test]
-fn a_filament_shows_its_colors_settings_and_where_to_buy_each_size() {
+fn a_filament_shows_its_settings_and_colors_with_where_each_value_came_from() {
     let catalog = catalog();
     let basic = catalog.filament("bambu-pla-basic").expect("filament");
+    assert_eq!(basic.origin, Source::OpenFilamentDatabase);
+    assert_eq!(basic.brand.name, "Bambu Lab");
     assert_eq!(basic.density, Some(1.26));
+    assert_eq!(
+        basic.sources.get("density"),
+        Some(Source::OpenFilamentDatabase)
+    );
+    let chamber = basic.chamber.expect("chamber");
+    assert_eq!((chamber.min, chamber.max), (Some(15.0), Some(35.0)));
+    assert_eq!(basic.sources.get("chamber"), Some(Source::OpenPrintTag));
+    let hardness = basic.shore_hardness.expect("hardness");
+    assert_eq!((hardness.scale, hardness.value), ('D', 83.0));
+    assert_eq!(basic.fan, None);
     assert_eq!(
         basic.data_sheet_url.as_deref(),
         Some("https://example.test/pla-basic.pdf")
     );
-    let red = &basic.colors[0];
-    assert_eq!(
-        (red.name.as_str(), red.hex.as_deref()),
-        ("Red", Some("#C12E1F"))
-    );
+    let names: Vec<&str> = basic
+        .colors
+        .iter()
+        .map(|color| color.name.as_str())
+        .collect();
+    assert_eq!(names, ["Cyan", "Jade White", "Mint", "Red"]);
+    let red = &basic.colors[3];
+    assert_eq!(red.hex.as_deref(), Some("#C12E1F"));
     assert_eq!(red.transmission_distance, Some(1.6));
-    assert!(red.traits.is_empty() && red.hexes.is_empty());
+    assert_eq!(red.lab, Some([45.1, 58.2, 41.7]));
+    assert_eq!(red.traits, ["matte"]);
+    assert_eq!(red.pantone.as_deref(), Some("7626 C"));
+    assert_eq!(red.sources.get("pantone"), Some(Source::FilamentColors));
+    let measured = red.measured.as_ref().expect("measured");
+    assert_eq!(measured.hex.as_deref(), Some("#C3301F"));
+    assert_eq!(measured.url, "https://filamentcolors.xyz/swatch/101/");
+    assert_eq!(basic.colors[0].origin, Source::OpenPrintTag);
+}
+
+#[test]
+fn a_filament_sums_up_how_each_size_is_sold_across_its_colors() {
+    let catalog = catalog();
+    let basic = catalog.filament("bambu-pla-basic").expect("filament");
 
     // Across the colors: one entry per weight, diameter and refill, naming each store once.
     let sizes: Vec<(f64, f64, bool, Option<f64>)> = basic
@@ -284,31 +358,60 @@ fn a_filament_shows_its_colors_settings_and_where_to_buy_each_size() {
         ]
     );
     assert_eq!(basic.sizes[0].stores, ["Bambu Lab Store", "Other Shop"]);
+    assert_eq!(
+        basic.sizes[0].sources.get("empty_spool_weight"),
+        Some(Source::OpenFilamentDatabase)
+    );
     assert!(basic.sizes[1].stores.is_empty());
 
     let silk = catalog.filament("bambu-pla-silk").expect("filament");
-    let dual = &silk.colors[1];
+    let dual = &silk.colors[0];
     assert_eq!(dual.hexes, ["#2850E0", "#8E3FC8"]);
     assert_eq!(dual.traits, ["coextruded", "silk"]);
     assert!(dual.discontinued);
+    assert!(silk.discontinued);
+}
 
-    assert!(catalog.filament("orphan").is_none());
-    assert!(catalog.filament("missing").is_none());
+#[test]
+fn each_result_from_a_data_sheet_names_its_source_in_order() {
+    let catalog = catalog();
+    let petg = catalog.filament("prusa-petg").expect("filament");
+    let results: Vec<(&str, Option<&str>, f64, Source)> = petg
+        .datasheet
+        .iter()
+        .map(|result| {
+            (
+                result.property.as_str(),
+                result.direction.as_deref(),
+                result.value,
+                result.source,
+            )
+        })
+        .collect();
+    assert_eq!(
+        results,
+        [
+            ("tensile_strength", Some("XY"), 50.0, Source::MakerDataSheet),
+            ("heat_deflection_045", None, 74.0, Source::MakerDataSheet),
+            ("vicat_softening", None, 85.0, Source::OpenFilamentDatabase),
+            ("melt_flow_rate", None, 20.0, Source::OpenFilamentDatabase),
+        ]
+    );
+    assert_eq!(petg.datasheet[0].plus_minus, Some(1.5));
+    assert_eq!(petg.datasheet[0].standard.as_deref(), Some("ISO 527"));
+    assert_eq!(petg.sources.get("nozzle"), Some(Source::MakerDataSheet));
+    assert_eq!(petg.min_nozzle, Some(0.25));
 }
 
 #[test]
 fn each_color_has_its_own_sizes_barcodes_and_store_links() {
     let catalog = catalog();
     let basic = catalog.filament("bambu-pla-basic").expect("filament");
-    let red = &basic.colors[0];
-    // Each color links to its own page at each store. A link to a store the snapshot does not
-    // list is left out.
     let link = |store: &str, url: &str| StoreLink {
         store: store.to_string(),
         url: url.to_string(),
     };
-    let jade = &basic.colors[1];
-    // A refill is one whether the dataset marks it the older way or by its container.
+    let (jade, red) = (&basic.colors[1], &basic.colors[3]);
     let jade_sizes: Vec<(f64, f64, bool)> = jade
         .sizes
         .iter()
@@ -322,8 +425,9 @@ fn each_color_has_its_own_sizes_barcodes_and_store_links() {
             (1000.0, 2.85, false)
         ]
     );
-    // The barcode is the GTIN, or the older EAN when there is no GTIN.
     assert_eq!(red.sizes[0].barcode.as_deref(), Some("6975337030128"));
+    assert_eq!(red.sizes[0].sku.as_deref(), Some("10200"));
+    assert_eq!(red.sizes[0].sources.get("sku"), Some(Source::OpenPrintTag));
     assert_eq!(jade.sizes[0].barcode.as_deref(), Some("6975337030135"));
     assert_eq!(jade.sizes[1].barcode, None);
     assert_eq!(
@@ -339,14 +443,6 @@ fn each_color_has_its_own_sizes_barcodes_and_store_links() {
     );
     assert_eq!(red.sizes[0].empty_spool_weight, Some(250.0));
     assert!(red.sizes[1].refill);
-}
-
-#[test]
-fn a_snapshot_that_is_not_one_is_refused() {
-    assert!(Catalog::from_json(b"{}").is_err());
-    assert!(Catalog::from_json(b"not json").is_err());
-    assert!(Catalog::default().is_empty());
-    assert!(!catalog().is_empty());
 }
 
 #[test]
@@ -374,6 +470,64 @@ fn a_printer_slot_finds_its_brand_product_and_nearest_color() {
     assert!(
         catalog
             .slot_color("Prusament", "PETG", "#FF6A13")
-            .is_some_and(|(_, c)| c.id == PETG_ORANGE)
+            .is_some_and(|(_, color)| color.id == PETG_ORANGE)
     );
+}
+
+#[test]
+fn without_a_catalog_there_is_none_and_an_empty_one_answers_nothing() {
+    let nowhere = std::env::temp_dir().join("prism3d-no-catalog-here");
+    assert!(Catalog::open(&nowhere).expect("no error").is_none());
+    let empty = Catalog::empty();
+    let overview = empty.overview();
+    assert_eq!((overview.filament_count, overview.brand_count), (0, 0));
+    assert_eq!(overview.attribution, None);
+    assert_eq!(overview.version, None);
+    assert_eq!(empty.search(&Query::default(), &Owned::new()).total, 0);
+    assert!(empty.color(BASIC_RED).is_none());
+}
+
+#[test]
+fn a_catalog_whose_schema_is_not_the_published_one_is_refused() {
+    let added = test_support::CATALOG_SCHEMA.replace(
+        "CREATE TABLE brands(id text primary key, name text not null,",
+        "CREATE TABLE brands(id text primary key, name text not null, country text,",
+    );
+    assert_ne!(added, test_support::CATALOG_SCHEMA);
+    let rows = test_support::CATALOG_ROWS.replace(
+        "insert into brands values (",
+        "insert into brands (id, name, origin, missing_since) values (",
+    );
+    let folder = written("schema", &added, &rows);
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(refused.to_string().contains("brands"), "{refused}");
+
+    let no_index = test_support::CATALOG_SCHEMA
+        .replace("CREATE INDEX colors_filament on colors(filament_id);", "");
+    let folder = written("index", &no_index, test_support::CATALOG_ROWS);
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(refused.to_string().contains("colors_filament"), "{refused}");
+}
+
+#[test]
+fn a_catalog_naming_a_source_prism3d_does_not_know_is_refused() {
+    let rows = format!(
+        "{}\ninsert into sources values ('somewhere', 'Somewhere', 'MIT', \
+         'https://example.test', 'Somewhere');",
+        test_support::CATALOG_ROWS
+    );
+    let folder = written("source", test_support::CATALOG_SCHEMA, &rows);
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(refused.to_string().contains("somewhere"), "{refused}");
+}
+
+#[test]
+fn a_file_that_is_not_a_catalog_is_refused() {
+    let folder = std::env::temp_dir().join(format!("prism3d-catalog-junk-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    std::fs::write(folder.join("catalog.sqlite"), b"not a database").expect("file");
+    assert!(Catalog::open(&folder).is_err());
+    std::fs::write(folder.join("catalog.sqlite"), b"").expect("file");
+    // An empty file is an empty database: it has none of the catalog's tables.
+    assert!(Catalog::open(&folder).is_err());
 }

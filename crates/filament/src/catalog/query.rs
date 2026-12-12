@@ -1,16 +1,18 @@
 //! Searching the catalog: the overview its page opens with, and a page of filament cards that
-//! match a search and filters.
+//! match a search and filters. Catalog search finds a filament by brand, material, name and color
+//! (ADR 0018).
 
-use std::collections::HashMap;
-
+use rusqlite::Connection;
+use rusqlite::Row;
+use rusqlite::ToSql;
 use serde::Deserialize;
 use serde::Serialize;
 
 use super::Catalog;
 use super::Drying;
 use super::Family;
-use super::Filament;
 use super::Owned;
+use super::Range;
 use super::Temperatures;
 
 /// Cards on a page unless the caller asks for another number.
@@ -70,20 +72,20 @@ pub struct Page<'a> {
     /// Matching filaments in all.
     pub total: usize,
     pub offset: usize,
-    pub filaments: Vec<Card<'a>>,
+    pub filaments: Vec<Card>,
 }
 
 /// A filament as the catalog's grid shows it.
 #[derive(Debug, Serialize)]
-pub struct Card<'a> {
-    pub id: &'a str,
-    pub brand: &'a str,
-    pub name: &'a str,
-    pub material: &'a str,
-    pub diameters: &'a [f64],
+pub struct Card {
+    pub id: String,
+    pub brand: String,
+    pub name: String,
+    pub material: String,
+    pub diameters: Vec<f64>,
     pub color_count: usize,
     /// The first few colors' hexes.
-    pub swatches: Vec<&'a str>,
+    pub swatches: Vec<String>,
     pub nozzle: Option<Temperatures>,
     pub bed: Option<Temperatures>,
     pub drying: Option<Drying>,
@@ -92,127 +94,182 @@ pub struct Card<'a> {
     pub owned: usize,
 }
 
+/// Spools owned of each color, from the JSON object bound as `?1`, by the color each id names.
+const OWNED: &str = "owned (color_id, count) as ( \
+       select coalesce((select color_id from color_aliases where alias = j.key), j.key), j.value \
+       from json_each(?1) j)";
+
+/// Every filament that can be shown, with how many spools are owned of it. Filters add to its
+/// `where`.
+const MATCHING: &str = "select f.*, b.name as brand_name, \
+       coalesce((select sum(o.count) from owned o join colors c on c.id = o.color_id \
+                 where c.filament_id = f.id), 0) as owned \
+     from filaments f join brands b on b.id = f.brand_id where 1";
+
 impl Catalog {
     pub fn overview(&self) -> Overview<'_> {
-        let mut materials: HashMap<&str, usize> = HashMap::new();
-        let mut brands: HashMap<&str, (&str, usize)> = HashMap::new();
-        for filament in &self.filaments {
-            *materials.entry(&filament.material).or_default() += 1;
-            brands
-                .entry(&filament.brand.id)
-                .or_insert((&filament.brand.name, 0))
-                .1 += 1;
-        }
-        let brand_count = brands.len();
+        let db = self.db();
+        let count = |sql: &str| -> usize {
+            db.query_row(sql, [], |row| row.get::<_, i64>(0))
+                .map(|count| usize::try_from(count).unwrap_or(0))
+                .expect("a catalog query")
+        };
+        let filament_count =
+            count("select count(*) from filaments f join brands b on b.id = f.brand_id");
+        let brand_count = count(
+            "select count(*) from brands b where exists \
+             (select 1 from filaments f where f.brand_id = b.id)",
+        );
+        let materials = facets(
+            &db,
+            "select coalesce(material, ''), coalesce(material, ''), count(*) from filaments f \
+             join brands b on b.id = f.brand_id group by 1",
+        );
+        let brands = facets(
+            &db,
+            "select b.id, b.name, count(*) from filaments f join brands b on b.id = f.brand_id \
+             group by b.id",
+        );
         Overview {
-            version: self.version.as_deref(),
+            version: self.version(),
             attribution: self.attribution(),
-            filament_count: self.filaments.len(),
+            filament_count,
             brand_count,
-            materials: facets(
-                materials
-                    .into_iter()
-                    .map(|(name, count)| (name, name, count)),
-            ),
-            brands: facets(
-                brands
-                    .into_iter()
-                    .map(|(id, (name, count))| (id, name, count)),
-            ),
+            materials,
+            brands,
             colors: Family::ALL,
         }
     }
 
-    /// The filaments that match, with how many spools you own of each.
+    /// The filaments that match, by brand then name, with how many spools you own of each.
     pub fn search(&self, query: &Query, owned: &Owned) -> Page<'_> {
-        let words: Vec<String> = query
-            .q
-            .iter()
-            .flat_map(|q| q.split_whitespace())
-            .map(str::to_lowercase)
-            .collect();
-        let matching: Vec<(&Filament, usize)> = self
-            .filaments
-            .iter()
-            .filter(|filament| matches(filament, query, &words))
-            .map(|filament| (filament, owned_of(filament, owned)))
-            .filter(|&(_, count)| !query.owned || count > 0)
-            .collect();
+        let owned = serde_json::to_string(owned).expect("counts as JSON");
+        let (filters, values) = filters(query);
+        let mut params: Vec<&dyn ToSql> = vec![&owned];
+        params.extend(values.iter().map(|value| value as &dyn ToSql));
+        let matching = format!(
+            "with {OWNED}, matching as ({MATCHING}{filters}) select * from matching where {}",
+            if query.owned { "owned > 0" } else { "1" }
+        );
         let offset = query.offset.unwrap_or(0);
         let limit = query.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT);
+        let db = self.db();
+        let total: i64 = db
+            .query_row(
+                &format!("select count(*) from ({matching})"),
+                params.as_slice(),
+                |row| row.get(0),
+            )
+            .expect("a catalog query");
+        let page = format!(
+            "select m.*, (select count(*) from colors c where c.filament_id = m.id) as color_count, \
+               (select json_group_array(hex) from (select hex from colors c \
+                where c.filament_id = m.id and hex is not null order by fold(name), id \
+                limit {SWATCHES})) as swatches \
+             from ({matching}) m order by fold(m.brand_name), fold(m.name), m.id \
+             limit {limit} offset {offset}"
+        );
+        let mut statement = db.prepare(&page).expect("a catalog query");
+        let filaments = statement
+            .query_map(params.as_slice(), card)
+            .and_then(Iterator::collect)
+            .expect("a catalog query");
         Page {
             attribution: self.attribution(),
-            total: matching.len(),
+            total: usize::try_from(total).unwrap_or(0),
             offset,
-            filaments: matching
-                .into_iter()
-                .skip(offset)
-                .take(limit)
-                .map(|(filament, owned)| card(filament, owned))
-                .collect(),
+            filaments,
         }
     }
 }
 
-/// Spools owned of any color of the filament.
-pub(super) fn owned_of(filament: &Filament, owned: &Owned) -> usize {
-    filament
-        .colors
-        .iter()
-        .filter_map(|color| owned.get(&color.id))
-        .sum()
+/// The `and …` clauses a query's filters add, and the values they bind, numbered from `?2`.
+fn filters(query: &Query) -> (String, Vec<String>) {
+    let mut sql = String::new();
+    let mut values: Vec<String> = Vec::new();
+    // Binds a value and answers its number: `?1` is the owned counts.
+    fn bind(values: &mut Vec<String>, value: String) -> usize {
+        values.push(value);
+        values.len() + 1
+    }
+    let words = query.q.iter().flat_map(|q| q.split_whitespace());
+    for word in words {
+        let at = bind(&mut values, word.to_lowercase());
+        sql.push_str(&format!(
+            " and (instr(fold(b.name || ' ' || f.name || ' ' || coalesce(f.material, '')), ?{at}) > 0 \
+               or exists (select 1 from colors c where c.filament_id = f.id \
+                          and instr(fold(c.name), ?{at}) > 0))"
+        ));
+    }
+    if let Some(material) = &query.material {
+        let at = bind(&mut values, material.to_lowercase());
+        sql.push_str(&format!(" and fold(f.material) = ?{at}"));
+    }
+    if let Some(brand) = &query.brand {
+        let at = bind(&mut values, brand.clone());
+        sql.push_str(&format!(" and f.brand_id = ?{at}"));
+    }
+    if let Some(family) = query.color {
+        let at = bind(&mut values, family.id().to_string());
+        sql.push_str(&format!(
+            " and exists (select 1 from colors c, json_each(c.families) j \
+               where c.filament_id = f.id and j.value = ?{at})"
+        ));
+    }
+    if let Some(with_trait) = &query.with_trait {
+        let at = bind(&mut values, with_trait.to_lowercase());
+        sql.push_str(&format!(
+            " and exists (select 1 from colors c, json_each(c.traits) j \
+               where c.filament_id = f.id and fold(j.value) = ?{at})"
+        ));
+    }
+    (sql, values)
 }
 
-fn facets<'a>(counts: impl Iterator<Item = (&'a str, &'a str, usize)>) -> Vec<Facet> {
-    let mut facets: Vec<Facet> = counts
-        .map(|(id, name, count)| Facet {
-            id: id.to_string(),
-            name: name.to_string(),
-            count,
+fn card(row: &Row) -> rusqlite::Result<Card> {
+    let json = |column: &str| -> rusqlite::Result<Vec<String>> {
+        let text: Option<String> = row.get(column)?;
+        Ok(text
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default())
+    };
+    let diameters: Option<String> = row.get("diameters")?;
+    let count = |column: &str| -> rusqlite::Result<usize> {
+        Ok(usize::try_from(row.get::<_, i64>(column)?).unwrap_or(0))
+    };
+    Ok(Card {
+        id: row.get("id")?,
+        brand: row.get("brand_name")?,
+        name: row.get("name")?,
+        material: row
+            .get::<_, Option<String>>("material")?
+            .unwrap_or_default(),
+        diameters: diameters
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default(),
+        color_count: count("color_count")?,
+        swatches: json("swatches")?,
+        nozzle: Range::of(row.get("nozzle_min")?, row.get("nozzle_max")?),
+        bed: Range::of(row.get("bed_min")?, row.get("bed_max")?),
+        drying: Drying::of(row.get("drying_temp")?, row.get("drying_hours")?),
+        discontinued: row.get::<_, Option<i64>>("discontinued")?.unwrap_or(0) != 0,
+        owned: count("owned")?,
+    })
+}
+
+/// Choices for a filter from `(id, name, count)` rows, most filaments first, then by name.
+fn facets(db: &Connection, sql: &str) -> Vec<Facet> {
+    let mut statement = db.prepare(sql).expect("a catalog query");
+    let mut facets: Vec<Facet> = statement
+        .query_map([], |row| {
+            Ok(Facet {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                count: usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+            })
         })
-        .collect();
+        .and_then(Iterator::collect)
+        .expect("a catalog query");
     facets.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
     facets
-}
-
-fn matches(filament: &Filament, query: &Query, words: &[String]) -> bool {
-    let search = &filament.search;
-    words.iter().all(|word| search.text.contains(word.as_str()))
-        && query
-            .material
-            .as_ref()
-            .is_none_or(|material| filament.material.eq_ignore_ascii_case(material))
-        && query
-            .brand
-            .as_ref()
-            .is_none_or(|brand| filament.brand.id == *brand)
-        && query
-            .color
-            .is_none_or(|family| search.families.contains(&family))
-        && query
-            .with_trait
-            .as_ref()
-            .is_none_or(|with_trait| search.traits.contains(&with_trait.to_lowercase()))
-}
-
-fn card(filament: &Filament, owned: usize) -> Card<'_> {
-    Card {
-        id: &filament.id,
-        brand: &filament.brand.name,
-        name: &filament.name,
-        material: &filament.material,
-        diameters: &filament.diameters,
-        color_count: filament.colors.len(),
-        swatches: filament
-            .colors
-            .iter()
-            .filter_map(|color| color.hex.as_deref())
-            .take(SWATCHES)
-            .collect(),
-        nozzle: filament.nozzle,
-        bed: filament.bed,
-        drying: filament.drying,
-        discontinued: filament.discontinued,
-        owned,
-    }
 }

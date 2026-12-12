@@ -1,25 +1,20 @@
-//! The filament catalog: the Open Filament Database, filled in and added to from OpenPrintTag and
-//! FilamentColors.xyz, with makers' own data sheets winning every value they have (ADR 0016). Each
-//! filament is gathered with its brand, colors, print settings, sizes and store links, ready to
-//! search, and each value names its source.
+//! The filament catalog Prism3D reads: the one burdick-dev/prism3d-filament-catalog builds and
+//! publishes, bundled into the image as `catalog.sqlite` (ADR 0018). It is loaded into an in-memory
+//! SQLite database once, and every question is answered from it with SQL. Prism3D never writes to
+//! it. Each value names the source it came from (ADR 0016).
 
-mod build;
 pub mod color;
-mod datasheets;
-pub mod filamentcolors;
 mod matching;
-mod merge;
-mod ofdb;
-mod offers;
-pub mod openprinttag;
 mod query;
+mod read;
 mod slot;
-pub mod snapshot;
 mod source;
+mod store;
 
-use std::collections::BTreeSet;
 use std::collections::HashMap;
+use std::sync::Mutex;
 
+use rusqlite::Connection;
 use serde::Serialize;
 
 pub use color::Family;
@@ -30,110 +25,41 @@ pub use query::Page;
 pub use query::Query;
 pub use source::Source;
 pub use source::Sources;
+pub use store::CATALOG;
+pub use store::MANIFEST;
+pub use store::SCHEMA;
+pub use store::Unreadable;
 
 /// The catalog the service answers from. It never changes while the service runs.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Catalog {
-    /// The snapshot's version, such as `2026.12.10`. `None` when there is no snapshot.
+    /// The catalog's version, such as `2026.12.12.1`, from its `manifest.json`. `None` when there
+    /// is no catalog, or no manifest beside it.
     version: Option<String>,
-    /// The credit for every source the catalog holds data from.
+    /// The credit for every source the catalog holds data from. `None` when it has none.
     attribution: Option<String>,
-    /// Ordered by brand, then name.
-    filaments: Vec<Filament>,
-    by_id: HashMap<String, usize>,
-    /// A color's id to its filament's place and its own place among that filament's colors.
-    by_color: HashMap<String, (usize, usize)>,
-    /// The filaments a data sheet record names that the catalog does not have.
-    strays: Vec<String>,
+    /// The catalog, in memory and read-only.
+    db: Mutex<Connection>,
 }
 
 /// How many spools a person has of each color, by the color's id. Archived spools do not count.
 pub type Owned = HashMap<String, usize>;
 
-/// The catalogs, as the image carries them. Only the Open Filament Database is required.
-#[derive(Debug, Default)]
-pub struct Inputs<'a> {
-    /// The Open Filament Database snapshot as published (`all.json`).
-    pub ofdb: &'a [u8],
-    pub openprinttag: Option<&'a [u8]>,
-    pub filamentcolors: Option<&'a [u8]>,
-    /// Makers' data sheets as burdick-dev/filament-datasheets publishes them (`datasheets.json`).
-    pub datasheets: Option<&'a [u8]>,
-}
-
-/// A catalog that could not be read, and which one.
-#[derive(Debug)]
-pub struct Unreadable {
-    pub source: Source,
-    pub error: serde_json::Error,
-}
-
-impl std::fmt::Display for Unreadable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.source.credit(), self.error)
+impl Default for Catalog {
+    /// An empty catalog: the published tables with no rows.
+    fn default() -> Self {
+        Self::empty()
     }
 }
-
-impl std::error::Error for Unreadable {}
 
 impl Catalog {
-    /// Reads an Open Filament Database snapshot as published (`all.json`), with nothing merged in.
-    pub fn from_json(bytes: &[u8]) -> Result<Self, serde_json::Error> {
-        Self::from_inputs(&Inputs {
-            ofdb: bytes,
-            ..Inputs::default()
-        })
-        .map_err(|unreadable| unreadable.error)
-    }
-
-    /// Reads every catalog given and merges them (ADR 0016).
-    pub fn from_inputs(inputs: &Inputs) -> Result<Self, Unreadable> {
-        fn read<T: serde::de::DeserializeOwned>(
-            source: Source,
-            bytes: &[u8],
-        ) -> Result<T, Unreadable> {
-            serde_json::from_slice(bytes).map_err(|error| Unreadable { source, error })
-        }
-        let snapshot: snapshot::Snapshot = read(Source::OpenFilamentDatabase, inputs.ofdb)?;
-        let mut parts = merge::Parts::default();
-        if let Some(bytes) = inputs.openprinttag {
-            parts.openprinttag = Some(read(Source::OpenPrintTag, bytes)?);
-        }
-        if let Some(bytes) = inputs.filamentcolors {
-            parts.filamentcolors = Some(read(Source::FilamentColors, bytes)?);
-        }
-        let sheets = match inputs.datasheets {
-            Some(bytes) => Some(read(Source::MakerDataSheet, bytes)?),
-            None => None,
-        };
-        Ok(build::catalog(snapshot, parts, sheets))
-    }
-
-    pub fn filament(&self, id: &str) -> Option<&Filament> {
-        self.by_id.get(id).map(|&at| &self.filaments[at])
-    }
-
-    /// A color and the filament it is a color of.
-    pub fn color(&self, id: &str) -> Option<(&Filament, &Color)> {
-        self.by_color.get(id).map(|&(filament, color)| {
-            let filament = &self.filaments[filament];
-            (filament, &filament.colors[color])
-        })
-    }
-
     /// The credit to show wherever catalog data is shown.
     pub fn attribution(&self) -> Option<&str> {
         self.attribution.as_deref()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.filaments.is_empty()
-    }
-
-    /// The filaments a data sheet record names that the catalog does not have. Their records are
-    /// left out; the service warns about them, so a record that lost its filament is noticed.
-    pub fn strays(&self) -> &[String] {
-        &self.strays
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
     }
 }
 
@@ -178,8 +104,6 @@ pub struct Filament {
     pub colors: Vec<Color>,
     /// How the filament is sold, across its colors. Each color has its own store links.
     pub sizes: Vec<SizeSummary>,
-    #[serde(skip)]
-    search: Search,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -244,7 +168,14 @@ pub struct Drying {
     pub hours: Option<f64>,
 }
 
-#[derive(Debug, Serialize)]
+impl Drying {
+    /// `None` when neither is known.
+    pub fn of(temperature: Option<f64>, hours: Option<f64>) -> Option<Self> {
+        (temperature.is_some() || hours.is_some()).then_some(Self { temperature, hours })
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Color {
     pub id: String,
     /// The catalog that lists this color. The Open Filament Database unless only another catalog
@@ -272,10 +203,6 @@ pub struct Color {
     pub sizes: Vec<Size>,
     /// Where each value above came from, by its field name.
     pub sources: Sources,
-    /// The ids other catalogs give this color. A spool saved with one of them while that catalog
-    /// alone had the color still finds it once a catalog that wins has it too (ADR 0016).
-    #[serde(skip)]
-    aliases: Vec<String>,
 }
 
 /// A FilamentColors.xyz swatch. Its photos are linked, not copied (ADR 0016).
@@ -291,7 +218,7 @@ pub struct Measured {
 }
 
 /// A way a color is sold.
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Size {
     /// Grams of filament.
     pub weight: f64,
@@ -341,13 +268,4 @@ pub struct SizeSummary {
 pub struct StoreLink {
     pub store: String,
     pub url: String,
-}
-
-/// What a filter or search compares against, worked out once when the catalog is built.
-#[derive(Debug, Default)]
-struct Search {
-    /// Brand, name, material and color names, in lower case.
-    text: String,
-    families: BTreeSet<Family>,
-    traits: BTreeSet<String>,
 }

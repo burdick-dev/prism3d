@@ -79,8 +79,10 @@ fn chip(row: &Row, catalog: &Catalog) -> Chip {
     Chip {
         id: row.id,
         number: row.number,
-        color: found.map(|(_, color)| ColorName::from(color)),
-        filament: found.map(|(filament, _)| FilamentName::from(filament)),
+        color: found.as_ref().map(|(_, color)| ColorName::from(color)),
+        filament: found
+            .as_ref()
+            .map(|(filament, _)| FilamentName::from(filament)),
         remaining_grams: row.remaining_grams,
         starting_grams: row.starting_grams,
         running_low: running_low(row.remaining_grams, row.starting_grams),

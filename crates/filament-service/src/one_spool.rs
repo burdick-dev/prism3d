@@ -239,8 +239,8 @@ struct Lists {
 
 fn spool(row: Row, catalog: &Catalog, lists: Lists) -> Spool {
     let found = row.color_id.as_deref().and_then(|id| catalog.color(id));
-    let color = found.map(|(_, color)| ColorName::from(color));
-    let filament = found.map(|(filament, _)| Filament {
+    let color = found.as_ref().map(|(_, color)| ColorName::from(color));
+    let filament = found.as_ref().map(|(filament, _)| Filament {
         name: FilamentName::from(filament),
         density: filament.density,
     });

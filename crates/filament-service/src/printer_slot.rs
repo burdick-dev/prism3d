@@ -69,7 +69,7 @@ async fn slot(
         let color = spool
             .catalog_id
             .and_then(|id| state.catalog.color(&id.to_string()))
-            .map(|(_, color)| color.name.as_str());
+            .map(|(_, color)| color.name);
         json!({
             "number": spool.number,
             "color_name": color,

@@ -75,6 +75,7 @@ export function useConnection(initial: Connection) {
 
   return {
     savedUrl,
+    address,
     check,
     canBrowse: savedUrl !== null && check !== "failed",
     draft,

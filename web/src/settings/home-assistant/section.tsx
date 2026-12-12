@@ -1,6 +1,6 @@
 import { Banner, Button } from "../../ui";
 import { type Connection, readConnection } from "./api";
-import { ConnectionForm } from "./connection-form";
+import { ConnectionForm, HttpConnectionWarning } from "./connection-form";
 import { SensorBindings } from "./sensor-bindings";
 import { useConnection } from "./use-connection";
 import { useResource } from "./use-resource";
@@ -63,6 +63,7 @@ function ConnectionSummary({ editor }: { editor: ReturnType<typeof useConnection
             <dt>Access token</dt>
             <dd>Token saved · not shown again</dd>
           </dl>
+          <HttpConnectionWarning address={savedUrl} />
         </>
       ) : (
         <p>Not connected</p>

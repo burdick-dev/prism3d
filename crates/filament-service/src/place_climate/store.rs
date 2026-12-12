@@ -6,7 +6,7 @@ use crate::Failure;
 
 pub(super) async fn list(pool: &PgPool) -> Result<Vec<Binding>, sqlx::Error> {
     sqlx::query_as(
-        "select place_id, device_id, device_name, source, humidity, temperature \
+        "select place_id, revision, device_id, device_name, source, humidity, temperature \
          from place_climate_bindings order by place_id",
     )
     .fetch_all(pool)
@@ -32,11 +32,11 @@ pub(super) async fn save(pool: &PgPool, binding: &Binding) -> Result<(), Failure
     // Check identity in the upsert to avoid overwriting another assignment under concurrent PUTs.
     let result = sqlx::query(
         "insert into place_climate_bindings as current \
-             (place_id, device_id, device_name, source, humidity, temperature) \
-         values ($1, $2, $3, $4, $5, $6) \
+             (place_id, device_id, device_name, source, humidity, temperature, revision) \
+         values ($1, $2, $3, $4, $5, $6, $7) \
          on conflict (place_id) do update set \
              device_name = excluded.device_name, humidity = excluded.humidity, \
-             temperature = excluded.temperature \
+             temperature = excluded.temperature, revision = excluded.revision \
          where current.device_id = excluded.device_id and current.source = excluded.source",
     )
     .bind(binding.place_id)
@@ -45,6 +45,7 @@ pub(super) async fn save(pool: &PgPool, binding: &Binding) -> Result<(), Failure
     .bind(&device.source)
     .bind(&device.entities.humidity)
     .bind(&device.entities.temperature)
+    .bind(binding.revision)
     .execute(&mut *change)
     .await?;
     if result.rows_affected() == 0 {
@@ -56,10 +57,22 @@ pub(super) async fn save(pool: &PgPool, binding: &Binding) -> Result<(), Failure
     Ok(())
 }
 
-pub(super) async fn remove(pool: &PgPool, place_id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query("delete from place_climate_bindings where place_id = $1")
-        .bind(place_id)
-        .execute(pool)
-        .await?;
-    Ok(())
+/// Returns false when a different revision remains at this place.
+pub(super) async fn remove(pool: &PgPool, place_id: Uuid, revision: Uuid) -> sqlx::Result<bool> {
+    let removed =
+        sqlx::query("delete from place_climate_bindings where place_id = $1 and revision = $2")
+            .bind(place_id)
+            .bind(revision)
+            .execute(pool)
+            .await?;
+    if removed.rows_affected() > 0 {
+        return Ok(true);
+    }
+    // A no-op is idempotent only if there is no binding left. Never delete after this read.
+    sqlx::query_scalar(
+        "select not exists (select 1 from place_climate_bindings where place_id = $1)",
+    )
+    .bind(place_id)
+    .fetch_one(pool)
+    .await
 }

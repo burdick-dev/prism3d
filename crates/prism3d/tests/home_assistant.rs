@@ -3,6 +3,7 @@ mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::WebSocketUpgrade;
@@ -17,6 +18,7 @@ const SETTINGS: &str = "/api/settings/home-assistant";
 const POWER: &str = "/api/settings/home-assistant/power";
 const READINGS: &str = "/api/home-assistant/power/readings";
 const TOKEN: &str = "test-home-assistant-token";
+const ROTATED_TOKEN: &str = "rotated-test-home-assistant-token";
 
 #[tokio::test]
 async fn validates_and_saves_a_connection_without_returning_the_token() {
@@ -119,6 +121,65 @@ async fn rejected_replacement_does_not_overwrite_or_retarget_a_saved_token() {
         .await
         .unwrap();
     assert_eq!(checked.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn tokenless_save_conflicts_if_the_saved_token_rotates_during_authentication() {
+    let ha = start_home_assistant().await;
+    assert_stale_save_conflicts(&ha, &ha.url, ROTATED_TOKEN).await;
+}
+
+#[tokio::test]
+async fn tokenless_save_conflicts_if_the_saved_address_changes_during_authentication() {
+    let ha = start_home_assistant().await;
+    let other = home_assistant().await;
+    assert_stale_save_conflicts(&ha, &other, TOKEN).await;
+}
+
+async fn assert_stale_save_conflicts(
+    ha: &FakeHomeAssistant,
+    replacement_url: &str,
+    replacement_token: &str,
+) {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let http = common::client();
+    let saved = http
+        .put(&settings)
+        .json(&json!({"url": ha.url, "token": TOKEN}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+
+    let (requested, resume) = ha.auth_pause.arm();
+    let pending = http.put(&settings).json(&json!({"url": ha.url})).send();
+    tokio::pin!(pending);
+    tokio::select! {
+        signal = requested => signal.unwrap(),
+        result = &mut pending => panic!("save returned {:?} before authentication", result),
+    }
+
+    let replacement = http
+        .put(&settings)
+        .json(&json!({"url": replacement_url, "token": replacement_token}))
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .expect("replacement can save without waiting for the pending authentication");
+    assert_eq!(replacement.status(), StatusCode::OK);
+    resume.send(()).unwrap();
+    let response = pending.await.unwrap();
+
+    let (url, token): (String, String) =
+        sqlx::query_as("select url, access_token from home_assistant_connection")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(url, replacement_url);
+    assert_eq!(token, replacement_token);
+    assert_eq!(response.status(), StatusCode::CONFLICT);
 }
 
 #[tokio::test]
@@ -240,7 +301,10 @@ async fn power_is_unconfigured_until_a_home_assistant_connection_is_saved() {
     let http = common::client();
     let rejected = http
         .put(format!("{}{POWER}/{printer_id}", app.url))
-        .json(&json!({"device_id": "meter", "entities": {"power": "sensor.watts"}}))
+        .json(&json!({
+            "source": "https://home-assistant.example", "device_id": "meter",
+            "entities": {"power": "sensor.watts"}
+        }))
         .send()
         .await
         .unwrap();
@@ -252,6 +316,51 @@ async fn power_is_unconfigured_until_a_home_assistant_connection_is_saved() {
 }
 
 #[tokio::test]
+async fn power_binding_rejects_a_stale_source_before_discovery() {
+    let workshop = PowerWorkshop::start().await;
+    let settings = format!("{}{SETTINGS}", workshop.app.url);
+    let discovery = read_json(&workshop.http, &format!("{settings}/devices")).await;
+    let other = start_home_assistant().await; // Same IDs at a different address.
+    let updated = workshop
+        .http
+        .put(&settings)
+        .json(&json!({"url": other.url, "token": TOKEN}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(updated.status(), StatusCode::OK);
+
+    let rejected = workshop
+        .http
+        .put(workshop.binding(workshop.printer))
+        .json(&json!({
+            "source": discovery["source"], "device_id": "meter",
+            "entities": {"power": "sensor.watts"}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::CONFLICT);
+    assert_eq!(other.state_reads.load(Ordering::Relaxed), 0);
+    assert_eq!(workshop.bindings().await, json!({"bindings": []}));
+}
+
+#[tokio::test]
+async fn power_binding_requires_a_source() {
+    let workshop = PowerWorkshop::start().await;
+    let rejected = workshop
+        .http
+        .put(workshop.binding(workshop.printer))
+        .json(&json!({"device_id": "meter", "entities": {"power": "sensor.watts"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(workshop.ha.state_reads.load(Ordering::Relaxed), 0);
+    assert_eq!(workshop.bindings().await, json!({"bindings": []}));
+}
+
+#[tokio::test]
 async fn saves_one_binding_per_printer_using_the_registry_device_name() {
     let workshop = PowerWorkshop::start().await;
     let url = workshop.binding(workshop.printer);
@@ -259,6 +368,7 @@ async fn saves_one_binding_per_printer_using_the_registry_device_name() {
         .http
         .put(&url)
         .json(&json!({
+            "source": workshop.ha.url,
             "device_id": "meter", "device_name": "Untrusted name",
             "entities": {"plug_state": "switch.printer_plug", "power": "sensor.watts"}
         }))
@@ -266,9 +376,11 @@ async fn saves_one_binding_per_printer_using_the_registry_device_name() {
         .await
         .unwrap();
     assert_eq!(saved.status(), StatusCode::OK);
+    let saved: Value = saved.json().await.unwrap();
+    let revision = saved["revision"].as_str().expect("binding revision");
     assert_eq!(
-        saved.json::<Value>().await.unwrap(),
-        json!({"printer_id": workshop.printer, "device_id": "meter",
+        saved,
+        json!({"printer_id": workshop.printer, "revision": revision, "device_id": "meter",
                "device_name": "Printer meter",
                "entities": {"plug_state": "switch.printer_plug", "power": "sensor.watts"}})
     );
@@ -276,10 +388,12 @@ async fn saves_one_binding_per_printer_using_the_registry_device_name() {
         .put(&url, "meter", json!({"energy": "sensor.total"}))
         .await;
     assert_eq!(edited.status(), StatusCode::OK);
+    let edited: Value = edited.json().await.unwrap();
+    let revision = edited["revision"].as_str().expect("binding revision");
     let restarted = common::serve(&workshop.db.pool).await;
     assert_eq!(
         read_json(&workshop.http, &format!("{}{POWER}", restarted.url)).await,
-        json!({"bindings": [{"printer_id": workshop.printer, "device_id": "meter",
+        json!({"bindings": [{"printer_id": workshop.printer, "revision": revision, "device_id": "meter",
                             "device_name": "Printer meter", "entities": {"energy": "sensor.total"}}]})
     );
 }
@@ -324,16 +438,67 @@ async fn requires_detaching_before_switching_a_printer_to_another_device() {
     workshop.bind_meter().await;
     let change = || workshop.put(&url, "outlet", json!({"plug_state": "switch.other_plug"}));
     assert_eq!(change().await.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        workshop.bindings().await["bindings"][0]["device_id"],
-        "meter"
-    );
+    let current = workshop.bindings().await["bindings"][0].clone();
+    assert_eq!(current["device_id"], "meter");
 
     assert_eq!(
-        workshop.http.delete(&url).send().await.unwrap().status(),
+        workshop.detach(&url, &current).await,
         StatusCode::NO_CONTENT
     );
     assert_eq!(change().await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn stale_power_confirmation_cannot_remove_edited_readings() {
+    let workshop = PowerWorkshop::start().await;
+    let url = workshop.binding(workshop.printer);
+    workshop.bind_meter().await;
+    let old = workshop.bindings().await["bindings"][0].clone();
+    let edited = workshop
+        .put(&url, "meter", json!({"energy": "sensor.total"}))
+        .await;
+    assert_eq!(edited.status(), StatusCode::OK);
+    let edited: Value = edited.json().await.unwrap();
+
+    assert_eq!(workshop.detach(&url, &old).await, StatusCode::CONFLICT);
+    assert_ne!(old["revision"], edited["revision"]);
+    assert_eq!(workshop.bindings().await, json!({"bindings": [edited]}));
+}
+
+#[tokio::test]
+async fn stale_power_confirmation_cannot_remove_an_identical_relink() {
+    let workshop = PowerWorkshop::start().await;
+    let url = workshop.binding(workshop.printer);
+    workshop.bind_meter().await;
+    let old = workshop.bindings().await["bindings"][0].clone();
+    assert_eq!(workshop.detach(&url, &old).await, StatusCode::NO_CONTENT);
+    workshop.bind_meter().await;
+
+    assert_eq!(workshop.detach(&url, &old).await, StatusCode::CONFLICT);
+    let current = workshop.bindings().await["bindings"][0].clone();
+    assert_ne!(old["revision"], current["revision"]);
+    assert_eq!(old["entities"], current["entities"]);
+    assert_eq!(
+        workshop.detach(&url, &current).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        workshop.detach(&url, &current).await,
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[tokio::test]
+async fn power_detach_requires_a_valid_revision() {
+    let workshop = PowerWorkshop::start().await;
+    let url = workshop.binding(workshop.printer);
+    workshop.bind_meter().await;
+    let current = workshop.bindings().await;
+    for target in [url.clone(), format!("{url}?revision=not-a-revision")] {
+        let response = workshop.http.delete(target).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(workshop.bindings().await, current);
+    }
 }
 
 #[tokio::test]
@@ -442,9 +607,10 @@ async fn refuses_to_change_the_home_assistant_address_while_power_is_bound() {
     );
 
     let url = workshop.binding(workshop.printer);
+    let current = workshop.bindings().await["bindings"][0].clone();
     for _ in 0..2 {
         assert_eq!(
-            workshop.http.delete(&url).send().await.unwrap().status(),
+            workshop.detach(&url, &current).await,
             StatusCode::NO_CONTENT
         );
     }
@@ -461,7 +627,7 @@ async fn refuses_to_change_the_home_assistant_address_while_power_is_bound() {
 async fn rejects_a_binding_validated_at_an_address_changed_during_discovery() {
     let workshop = PowerWorkshop::start().await;
     let other = start_home_assistant().await; // Same IDs at a different address.
-    let (requested, resume) = workshop.ha.pause_next_snapshot();
+    let (requested, resume) = workshop.ha.snapshot_pause.arm();
     let url = workshop.binding(workshop.printer);
     let pending = workshop.put(&url, "meter", json!({"power": "sensor.watts"}));
     tokio::pin!(pending);
@@ -536,7 +702,7 @@ impl PowerWorkshop {
     async fn put(&self, url: &str, device: &str, entities: Value) -> Response {
         self.http
             .put(url)
-            .json(&json!({"device_id": device, "entities": entities}))
+            .json(&json!({"source": self.ha.url, "device_id": device, "entities": entities}))
             .send()
             .await
             .unwrap()
@@ -551,6 +717,17 @@ impl PowerWorkshop {
 
     async fn bindings(&self) -> Value {
         read_json(&self.http, &format!("{}{POWER}", self.app.url)).await
+    }
+
+    async fn detach(&self, url: &str, binding: &Value) -> StatusCode {
+        let revision = binding["revision"].as_str().expect("binding revision");
+        self.http
+            .delete(url)
+            .query(&[("revision", revision)])
+            .send()
+            .await
+            .unwrap()
+            .status()
     }
 
     async fn readings(&self) -> Value {
@@ -579,12 +756,36 @@ struct FakeHomeAssistant {
     url: String,
     states: Arc<Mutex<Value>>,
     state_reads: Arc<AtomicUsize>,
-    pause: Arc<Mutex<Option<SnapshotPause>>>,
+    snapshot_pause: PausableReply,
+    auth_pause: PausableReply,
 }
 
-struct SnapshotPause {
+#[derive(Clone, Default)]
+struct PausableReply(Arc<Mutex<Option<ReplyPause>>>);
+
+struct ReplyPause {
     requested: oneshot::Sender<()>,
     resume: oneshot::Receiver<()>,
+}
+
+impl PausableReply {
+    fn arm(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (notice, requested) = oneshot::channel();
+        let (resume, wait) = oneshot::channel();
+        *self.0.lock().unwrap() = Some(ReplyPause {
+            requested: notice,
+            resume: wait,
+        });
+        (requested, resume)
+    }
+
+    async fn wait(&self) {
+        let pause = self.0.lock().unwrap().take();
+        if let Some(pause) = pause {
+            pause.requested.send(()).unwrap();
+            pause.resume.await.unwrap();
+        }
+    }
 }
 
 impl FakeHomeAssistant {
@@ -597,23 +798,9 @@ impl FakeHomeAssistant {
             .push(json!({"entity_id": "switch.other_plug", "state": "on", "attributes": {}}));
     }
 
-    fn pause_next_snapshot(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
-        let (notice, requested) = oneshot::channel();
-        let (resume, wait) = oneshot::channel();
-        *self.pause.lock().unwrap() = Some(SnapshotPause {
-            requested: notice,
-            resume: wait,
-        });
-        (requested, resume)
-    }
-
     async fn get_states(&self) -> Value {
         self.state_reads.fetch_add(1, Ordering::Relaxed);
-        let pause = self.pause.lock().unwrap().take();
-        if let Some(pause) = pause {
-            pause.requested.send(()).unwrap();
-            pause.resume.await.unwrap();
-        }
+        self.snapshot_pause.wait().await;
         self.states.lock().unwrap().clone()
     }
 }
@@ -627,7 +814,8 @@ async fn start_home_assistant() -> FakeHomeAssistant {
         url: String::new(),
         states: Arc::new(Mutex::new(fixture("get_states"))),
         state_reads: Arc::default(),
-        pause: Arc::default(),
+        snapshot_pause: PausableReply::default(),
+        auth_pause: PausableReply::default(),
     };
     let remote = fake.clone();
     let router = Router::new().route(
@@ -652,7 +840,9 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
     let Some(auth) = receive(&mut socket).await else {
         return;
     };
-    if auth != json!({"type": "auth", "access_token": TOKEN}) {
+    if auth != json!({"type": "auth", "access_token": TOKEN})
+        && auth != json!({"type": "auth", "access_token": ROTATED_TOKEN})
+    {
         send(
             &mut socket,
             json!({"type": "auth_invalid", "message": "Invalid access token"}),
@@ -660,6 +850,7 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
         .await;
         return;
     }
+    fake.auth_pause.wait().await;
     if !send(
         &mut socket,
         json!({"type": "auth_ok", "ha_version": "2026.12.0"}),

@@ -14,10 +14,11 @@ type LinkedEntities = Partial<Record<Role, string | null>>;
 
 export type Binding = {
   target: string;
+  revision: string;
   deviceName: string;
   entities: LinkedEntities;
 };
-type CommonBinding = { device_id: string; device_name: string; entities: LinkedEntities };
+type CommonBinding = { revision: string; device_id: string; device_name: string; entities: LinkedEntities };
 type PowerBinding = CommonBinding & { printer_id: string };
 type ClimateBinding = CommonBinding & { place_id: string; source: string };
 
@@ -26,6 +27,7 @@ export type Link = { target: string; deviceId: string; deviceName: string; sourc
 function toBinding(dto: PowerBinding | ClimateBinding): Binding {
   return {
     target: "printer_id" in dto ? dto.printer_id : dto.place_id,
+    revision: dto.revision,
     deviceName: dto.device_name,
     entities: dto.entities,
   };
@@ -65,8 +67,8 @@ function bindingPath(type: SensorType, id: string) {
 }
 
 export async function addBinding(type: SensorType, link: Link) {
-  const roles = { device_id: link.deviceId, entities: link.entities };
-  const body = type === "power" ? roles : { ...roles, device_name: link.deviceName, source: link.source };
+  const assignment = { device_id: link.deviceId, source: link.source, entities: link.entities };
+  const body = type === "power" ? assignment : { ...assignment, device_name: link.deviceName };
   const result = await requestJson<PowerBinding | ClimateBinding>(
     bindingPath(type, link.target),
     "Could not add the sensor.",
@@ -75,6 +77,7 @@ export async function addBinding(type: SensorType, link: Link) {
   return mapped(result, toBinding);
 }
 
-export function removeBinding(type: SensorType, id: string) {
-  return requestEmpty(bindingPath(type, id), "Could not remove the sensor.", { method: "DELETE" });
+export function removeBinding(type: SensorType, { target, revision }: Binding) {
+  const path = `${bindingPath(type, target)}?${new URLSearchParams({ revision })}`;
+  return requestEmpty(path, "Could not remove the sensor.", { method: "DELETE" });
 }

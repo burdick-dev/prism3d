@@ -70,7 +70,8 @@ export function usePlaceClimate(placeId?: string) {
       const next = await readClimate(bindings, controller.signal);
       if (controller.signal.aborted) return;
       setValues(next);
-      if (bindings.length) timer = setTimeout(() => void refresh(), READ_INTERVAL);
+      // Retry failed lookups and discover bindings saved while the page is open.
+      timer = setTimeout(() => void refresh(), READ_INTERVAL);
     }
     void refresh();
     return () => {

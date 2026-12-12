@@ -38,6 +38,14 @@
   margin: 0;
 }
 
+.ha-connection-warning {
+  padding: 0.65rem 0.75rem;
+  background: var(--sunken);
+  border-inline-start: 0.2rem solid var(--status-paused);
+  border-radius: 0.45rem;
+  color: var(--ink);
+}
+
 .ha-panel > button {
   justify-self: start;
 }

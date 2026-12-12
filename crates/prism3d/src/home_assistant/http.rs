@@ -53,10 +53,21 @@ async fn test(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResul
 }
 
 async fn save(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResult<Json<Settings>> {
+    let reuse_saved_token = draft.token.is_none();
     let connection = prepare(&app, draft).await?;
     client::check(&connection).await.map_err(connection_error)?;
-    match store::save(&app.pool, &connection).await {
+    let result = if reuse_saved_token {
+        store::ensure_current(&app.pool, &connection).await
+    } else {
+        store::save(&app.pool, &connection).await
+    };
+    match result {
         Ok(()) => {}
+        Err(store::SaveError::ConnectionChanged) => {
+            return Err(ApiError::Conflict(
+                "The saved Home Assistant connection changed. Reload settings and try again.",
+            ));
+        }
         Err(store::SaveError::PowerBound) => {
             return Err(ApiError::Conflict(
                 "Remove printer power bindings before changing the Home Assistant address.",

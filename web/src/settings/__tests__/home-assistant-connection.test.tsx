@@ -4,12 +4,50 @@ import userEvent from "@testing-library/user-event";
 import { Settings } from "../settings";
 import { connectionPath, homeAssistantApi, testPath, token, url } from "./home-assistant-fixtures";
 
+const httpUrl = "http://home-assistant.example:8123";
+const unencryptedToken = /Home Assistant.*token.*unencrypted/i;
+
 async function configure() {
   const user = userEvent.setup();
   render(<Settings />);
   await user.click(await screen.findByRole("button", { name: "Connect Home Assistant" }));
   return user;
 }
+
+test("a valid HTTP draft warns about the unencrypted token before testing or saving", async () => {
+  homeAssistantApi();
+  const user = await configure();
+  const address = screen.getByLabelText("Home Assistant URL");
+
+  await user.type(address, "HTTP://");
+  expect(screen.queryByText(unencryptedToken)).toBeNull();
+  await user.type(address, "home-assistant.example:8123/");
+  expect(screen.getByText(unencryptedToken).textContent).toMatch(/HTTPS.*untrusted networks/i);
+
+  await user.type(address, "?invalid");
+  expect(screen.queryByText(unencryptedToken)).toBeNull();
+  await user.clear(address);
+  await user.type(address, url);
+  expect(screen.queryByText(unencryptedToken)).toBeNull();
+});
+
+test("a saved HTTP connection warns without blocking testing or saving", async () => {
+  const api = homeAssistantApi(httpUrl);
+  api.route(`POST ${testPath}`, { status: 204 });
+  api.route(`PUT ${connectionPath}`, { body: { url: httpUrl, token_saved: true } });
+  const user = userEvent.setup();
+  render(<Settings />);
+
+  const testConnection = await screen.findByRole("button", { name: "Test connection" });
+  expect(screen.getByText(unencryptedToken).textContent).toMatch(/HTTPS.*untrusted networks/i);
+  await user.click(testConnection);
+  await screen.findByText("Connection test passed.");
+
+  await user.click(screen.getByRole("button", { name: "Edit connection" }));
+  await user.click(screen.getByRole("button", { name: "Save connection" }));
+  await screen.findByText("Connection saved.");
+  expect(screen.getByText(unencryptedToken)).toBeTruthy();
+});
 
 test("a tested draft does not unlock sensor setup until the connection is saved", async () => {
   const api = homeAssistantApi();
@@ -44,6 +82,7 @@ test("a saved connection can be tested without sending or showing the stored tok
 
   expect(await screen.findByRole("button", { name: "Add sensor" })).toBeTruthy();
   expect(screen.getByText("Connection saved")).toBeTruthy();
+  expect(screen.queryByText(unencryptedToken)).toBeNull();
   await user.click(await screen.findByRole("button", { name: "Test connection" }));
   await screen.findByText("Connection test passed.");
   expect(screen.getByText("Connected")).toBeTruthy();

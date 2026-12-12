@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Button } from "../../ui";
+import { Banner, Button } from "../../ui";
 import { readDevices } from "./api";
 import { DeviceSearch } from "./device-search";
 import { LinkSensor } from "./link-sensor";
@@ -25,6 +25,7 @@ export function AddSensor({
   const [query, setQuery] = useState("");
   const [device, setDevice] = useState<Device | null>(null);
   const [saving, setSaving] = useState(false);
+  const [sourceNotice, setSourceNotice] = useState<string | null>(null);
   const resource = useResource(readDevices);
   const source = resource.result?.ok ? resource.result.data.source : "";
 
@@ -46,7 +47,14 @@ export function AddSensor({
     setSaving(true);
     const result = await stores[type].add(link);
     setSaving(false);
-    if (result.ok) onSaved();
+    if (result.ok) {
+      onSaved();
+    } else if (result.status === 409 && result.code === "home_assistant_source_changed") {
+      setSourceNotice(result.error);
+      setDevice(null);
+      setQuery("");
+      resource.retry();
+    }
     return result;
   };
 
@@ -71,6 +79,12 @@ export function AddSensor({
         </p>
         <div className="ha-panel">
           <h3>Add sensor</h3>
+          {sourceNotice ? <Banner>{sourceNotice}</Banner> : null}
+          {source ? (
+            <p className="hint">
+              Home Assistant: <span>{source}</span>
+            </p>
+          ) : null}
           <fieldset className="chips" aria-label="Sensor type" disabled={saving}>
             {(["power", "climate"] as const).map((id) => (
               <Button
@@ -102,7 +116,16 @@ export function AddSensor({
             />
           ) : (
             <>
-              <DeviceSearch resource={resource} query={query} type={type} onQuery={setQuery} onPick={setDevice} />
+              <DeviceSearch
+                resource={resource}
+                query={query}
+                type={type}
+                onQuery={setQuery}
+                onPick={(picked) => {
+                  setSourceNotice(null);
+                  setDevice(picked);
+                }}
+              />
               <div className="actions">
                 <Button type="button" variant="secondary" onClick={onCancel}>
                   Cancel

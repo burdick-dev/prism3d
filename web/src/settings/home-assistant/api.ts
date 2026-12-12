@@ -5,10 +5,10 @@ const path = "/api/settings/home-assistant";
 
 export type Connection = { url: string | null; token_saved: boolean };
 export type ConnectionInput = { url: string; token?: string };
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number };
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; code?: string };
 type RequestOptions = { method?: string; body?: unknown; signal?: AbortSignal; redact?: string };
 
-export function readConnection(signal: AbortSignal) {
+export function readConnection(signal?: AbortSignal) {
   return requestJson<Connection>(path, "Could not read the Home Assistant settings.", { signal });
 }
 
@@ -70,7 +70,12 @@ async function request<T>(
 }
 
 async function refusal(response: Response, fallback: string, token?: string): Promise<Result<never>> {
-  const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+  const payload = (await response.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
   const error = (typeof payload?.error === "string" && payload.error.trim()) || fallback;
-  return { ok: false, status: response.status, error: token ? error.replaceAll(token, "[redacted]") : error };
+  return {
+    ok: false,
+    status: response.status,
+    code: typeof payload?.code === "string" ? payload.code : undefined,
+    error: token ? error.replaceAll(token, "[redacted]") : error,
+  };
 }

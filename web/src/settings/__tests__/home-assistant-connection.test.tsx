@@ -6,6 +6,8 @@ import { connectionPath, homeAssistantApi, testPath, token, url } from "./home-a
 
 const httpUrl = "http://home-assistant.example:8123";
 const unencryptedToken = /Home Assistant.*token.*unencrypted/i;
+const changedConnection = "The saved Home Assistant connection changed. Reload settings and try again.";
+const replacementUrl = "https://replacement-home-assistant.example";
 
 async function configure() {
   const user = userEvent.setup();
@@ -103,6 +105,85 @@ test("a non-204 reply does not report an apparently successful test", async () =
   await user.click(await screen.findByRole("button", { name: "Test connection" }));
   expect((await screen.findByRole("alert")).textContent).toMatch(/could not test/i);
   expect(screen.queryByText("Connection test passed.")).toBeNull();
+});
+
+test("a stale saved test refreshes the address and blocks adding sensors until it passes at the new address", async () => {
+  const api = homeAssistantApi(url);
+  const user = userEvent.setup();
+  render(<Settings />);
+  const testConnection = await screen.findByRole("button", { name: "Test connection" });
+  expect(screen.getByRole("button", { name: "Add sensor" })).toBeTruthy();
+
+  api.route(`POST ${testPath}`, { status: 409, body: { error: changedConnection } });
+  api.route(`GET ${connectionPath}`, { body: { url: replacementUrl, token_saved: true } });
+  await user.click(testConnection);
+
+  expect(await screen.findByText(replacementUrl)).toBeTruthy();
+  expect(screen.queryByText(url)).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe(changedConnection);
+  expect(screen.queryByRole("button", { name: "Add sensor" })).toBeNull();
+
+  api.route(`POST ${testPath}`, ({ body }) =>
+    (body as { url: string }).url === replacementUrl ? { status: 204 } : { status: 422 },
+  );
+  await user.click(testConnection);
+  expect(await screen.findByRole("button", { name: "Add sensor" })).toBeTruthy();
+  expect(screen.getByText("Connected")).toBeTruthy();
+});
+
+test("a stale tokenless save refreshes the saved connection without dropping draft edits", async () => {
+  const api = homeAssistantApi(url);
+  const user = userEvent.setup();
+  render(<Settings />);
+  await user.click(await screen.findByRole("button", { name: "Edit connection" }));
+  const address = screen.getByLabelText("Home Assistant URL") as HTMLInputElement;
+  await user.type(address, "/");
+
+  api.route(`PUT ${connectionPath}`, { status: 409, body: { error: changedConnection } });
+  api.route(`GET ${connectionPath}`, { body: { url: replacementUrl, token_saved: true } });
+  await user.click(screen.getByRole("button", { name: "Save connection" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(changedConnection);
+  expect(address.value).toBe(`${url}/`);
+  expect(screen.getByText(/enter a long-lived access token/i)).toBeTruthy();
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByText(replacementUrl)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add sensor" })).toBeNull();
+});
+
+test("sensor setup stays blocked if refreshing settings after a conflict fails", async () => {
+  const api = homeAssistantApi(url);
+  const user = userEvent.setup();
+  render(<Settings />);
+  const testConnection = await screen.findByRole("button", { name: "Test connection" });
+  api.route(`POST ${testPath}`, { status: 409, body: { error: changedConnection } });
+  api.route(`GET ${connectionPath}`, { status: 500 });
+  await user.click(testConnection);
+
+  expect((await screen.findByRole("alert")).textContent).toMatch(/could not read the Home Assistant settings/i);
+  expect(screen.queryByRole("button", { name: "Add sensor" })).toBeNull();
+});
+
+test("a conflict saving an explicit new address does not invalidate the saved connection", async () => {
+  const api = homeAssistantApi(url);
+  const user = userEvent.setup();
+  render(<Settings />);
+  await user.click(await screen.findByRole("button", { name: "Edit connection" }));
+  const address = screen.getByLabelText("Home Assistant URL") as HTMLInputElement;
+  await user.clear(address);
+  await user.type(address, replacementUrl);
+  const password = screen.getByLabelText("Access token") as HTMLInputElement;
+  await user.type(password, token);
+
+  const bound = "Remove printer power bindings before changing the Home Assistant address.";
+  api.route(`PUT ${connectionPath}`, { status: 409, body: { error: bound } });
+  await user.click(screen.getByRole("button", { name: "Save connection" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(bound);
+  expect(address.value).toBe(replacementUrl);
+  expect(password.value).toBe(token);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByText(url)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add sensor" })).toBeTruthy();
 });
 
 test("a trailing slash on the saved URL does not require a new token", async () => {

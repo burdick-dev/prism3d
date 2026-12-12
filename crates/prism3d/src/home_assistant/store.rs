@@ -21,28 +21,21 @@ pub(super) async fn load(pool: &PgPool) -> Result<Option<Connection>, sqlx::Erro
 }
 
 pub(super) enum SaveError {
-    ConnectionChanged,
     PowerBound,
     Database(sqlx::Error),
 }
 
-pub(super) async fn ensure_current(
+pub(super) async fn is_current(
     pool: &PgPool,
     connection: &Connection,
-) -> Result<(), SaveError> {
-    // Reusing the saved connection changes nothing; only confirm the pair we authenticated.
-    let current: bool = sqlx::query_scalar(
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
         "select exists (select 1 from home_assistant_connection where url = $1 and access_token = $2)",
     )
     .bind(&connection.url)
     .bind(&connection.access_token)
     .fetch_one(pool)
     .await
-    .map_err(SaveError::Database)?;
-    if !current {
-        return Err(SaveError::ConnectionChanged);
-    }
-    Ok(())
 }
 
 pub(super) async fn save(pool: &PgPool, connection: &Connection) -> Result<(), SaveError> {

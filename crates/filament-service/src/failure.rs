@@ -16,6 +16,8 @@ pub enum Failure {
     Refused(String),
     /// The request clashes with what is stored. 409, with words the app can show.
     Conflict(String),
+    /// 409 with a code telling Settings to reload the Home Assistant picker.
+    HomeAssistantSourceChanged,
     /// What the request names does not exist. 404, with words the app can show.
     NotFound(String),
     /// The database failed. 500; the details go to the log, not the caller.
@@ -49,6 +51,16 @@ impl IntoResponse for Failure {
             Self::Unreadable(status, message) => (status, message),
             Self::Refused(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),
+            Self::HomeAssistantSourceChanged => {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(json!({
+                        "error": "The Home Assistant address changed. Choose a device again.",
+                        "code": "home_assistant_source_changed"
+                    })),
+                )
+                    .into_response();
+            }
             Self::NotFound(message) => (StatusCode::NOT_FOUND, message),
             Self::Catalog(filament::catalog::Error::Refused(message)) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, message)

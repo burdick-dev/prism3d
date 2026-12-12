@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { type Connection, type ConnectionInput, saveConnection, testConnection } from "./api";
+import {
+  type Connection,
+  type ConnectionInput,
+  type Result,
+  readConnection,
+  saveConnection,
+  testConnection,
+} from "./api";
 
 type Action = "test" | "save";
 type Feedback = { error?: string; success?: string };
@@ -38,9 +45,21 @@ export function useConnection(initial: Connection) {
     setDraft(null);
   }
 
+  async function refuse(body: ConnectionInput, failure: Extract<Result<never>, { ok: false }>) {
+    let { error } = failure;
+    // Only reuse can conflict with the saved pair; an explicit save can also conflict with power bindings.
+    if (body.token === undefined && failure.status === 409) {
+      setCheck("failed");
+      const current = await readConnection();
+      if (current.ok) setSaved(current.data);
+      else error = `${error} ${current.error}`;
+    }
+    setFeedback({ error });
+  }
+
   async function save(body: ConnectionInput) {
     const result = await saveConnection(body);
-    if (!result.ok) return setFeedback({ error: result.error });
+    if (!result.ok) return refuse(body, result);
     setSaved(result.data);
     setDraft(null);
     setCheck("connected");
@@ -50,7 +69,7 @@ export function useConnection(initial: Connection) {
   async function test(body: ConnectionInput) {
     const result = await testConnection(body);
     if (!draft) setCheck(result.ok ? "connected" : "failed");
-    if (!result.ok) return setFeedback({ error: result.error });
+    if (!result.ok) return refuse(body, result);
     const success = draft ? "Connection test passed. Changes are not saved yet." : "Connection test passed.";
     setFeedback({ success });
   }

@@ -12,7 +12,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 use url::Url;
 
-use super::devices::{Device, Registry, State};
+use super::devices::{Device, DeviceReadings, Entities, Registry, State};
 use super::store::Connection;
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -52,8 +52,8 @@ pub(super) async fn discover(connection: &Connection) -> Result<Vec<Device>, Err
         let registry = Registry {
             devices: command(&mut socket, 1, "config/device_registry/list").await?,
             areas: command(&mut socket, 2, "config/area_registry/list").await?,
-            entities: command(&mut socket, 3, "config/entity_registry/list_for_display").await?,
-            states: command(&mut socket, 4, "get_states").await?,
+            entities: entity_registry(&mut socket, 3).await?,
+            states: state_snapshot(&mut socket, 4).await?,
         };
         Ok(registry.into_devices())
     })
@@ -64,10 +64,29 @@ pub(super) async fn discover(connection: &Connection) -> Result<Vec<Device>, Err
 pub(super) async fn states(connection: &Connection) -> Result<Vec<State>, Error> {
     timeout(DEADLINE, async {
         let mut socket = authenticate(connection).await?;
-        command(&mut socket, 1, "get_states").await
+        state_snapshot(&mut socket, 1).await
     })
     .await
     .map_err(|_| Error::Unreachable)?
+}
+
+pub(super) async fn device_readings(connection: &Connection) -> Result<DeviceReadings, Error> {
+    timeout(DEADLINE, async {
+        let mut socket = authenticate(connection).await?;
+        let entities = entity_registry(&mut socket, 1).await?;
+        let states = state_snapshot(&mut socket, 2).await?;
+        Ok(entities.into_device_readings(states))
+    })
+    .await
+    .map_err(|_| Error::Unreachable)?
+}
+
+async fn entity_registry(socket: &mut Socket, id: u32) -> Result<Entities, Error> {
+    command(socket, id, "config/entity_registry/list_for_display").await
+}
+
+async fn state_snapshot(socket: &mut Socket, id: u32) -> Result<Vec<State>, Error> {
+    command(socket, id, "get_states").await
 }
 
 async fn authenticate(connection: &Connection) -> Result<Socket, Error> {

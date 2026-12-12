@@ -29,6 +29,15 @@ pub(super) async fn save(pool: &PgPool, binding: &Binding) -> Result<(), Failure
     }
 
     let device = &binding.device;
+    // Lock the published connection row through the commit so a switch cannot overtake this save.
+    let source: Option<String> =
+        sqlx::query_scalar("select url from home_assistant_source for share")
+            .fetch_optional(&mut *change)
+            .await?;
+    if source.as_deref() != Some(device.source.as_str()) {
+        return Err(Failure::HomeAssistantSourceChanged);
+    }
+
     // Check identity in the upsert to avoid overwriting another assignment under concurrent PUTs.
     let result = sqlx::query(
         "insert into place_climate_bindings as current \

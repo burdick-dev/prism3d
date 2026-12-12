@@ -39,6 +39,10 @@ struct Draft {
     token: Option<String>,
 }
 
+const CONNECTION_CHANGED: ApiError = ApiError::Conflict(
+    "The saved Home Assistant connection changed. Reload settings and try again.",
+);
+
 async fn show(State(app): State<AppState>) -> ApiResult<Json<Settings>> {
     let url = store::url(&app.pool)
         .await
@@ -47,44 +51,46 @@ async fn show(State(app): State<AppState>) -> ApiResult<Json<Settings>> {
 }
 
 async fn test(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResult<StatusCode> {
-    let connection = prepare(&app, draft).await?;
-    client::check(&connection).await.map_err(connection_error)?;
+    authenticate(&app, &draft).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn save(State(app): State<AppState>, Json(draft): Json<Draft>) -> ApiResult<Json<Settings>> {
-    let reuse_saved_token = draft.token.is_none();
-    let connection = prepare(&app, draft).await?;
-    client::check(&connection).await.map_err(connection_error)?;
-    let result = if reuse_saved_token {
-        store::ensure_current(&app.pool, &connection).await
-    } else {
-        store::save(&app.pool, &connection).await
-    };
-    match result {
-        Ok(()) => {}
-        Err(store::SaveError::ConnectionChanged) => {
-            return Err(ApiError::Conflict(
-                "The saved Home Assistant connection changed. Reload settings and try again.",
-            ));
-        }
-        Err(store::SaveError::PowerBound) => {
-            return Err(ApiError::Conflict(
-                "Remove printer power bindings before changing the Home Assistant address.",
-            ));
-        }
-        Err(store::SaveError::Database(error)) => {
-            return Err(ApiError::internal("save Home Assistant settings", error));
-        }
+    let connection = authenticate(&app, &draft).await?;
+    if draft.token.is_some() {
+        store::save(&app.pool, &connection)
+            .await
+            .map_err(|error| match error {
+                store::SaveError::PowerBound => ApiError::Conflict(
+                    "Remove printer power bindings before changing the Home Assistant address.",
+                ),
+                store::SaveError::Database(error) => {
+                    ApiError::internal("save Home Assistant settings", error)
+                }
+            })?;
     }
     Ok(Json(Settings::from_url(Some(connection.url))))
 }
 
-async fn prepare(app: &AppState, draft: Draft) -> ApiResult<store::Connection> {
+async fn authenticate(app: &AppState, draft: &Draft) -> ApiResult<store::Connection> {
+    let connection = prepare(app, draft).await?;
+    client::check(&connection).await.map_err(connection_error)?;
+    if draft.token.is_none() {
+        let current = store::is_current(&app.pool, &connection)
+            .await
+            .map_err(internal("verify Home Assistant connection"))?;
+        if !current {
+            return Err(CONNECTION_CHANGED);
+        }
+    }
+    Ok(connection)
+}
+
+async fn prepare(app: &AppState, draft: &Draft) -> ApiResult<store::Connection> {
     let url = client::workshop_url(&draft.url).ok_or(ApiError::Refused(
         "Enter a Home Assistant HTTP or HTTPS address without credentials, a query, or a fragment.",
     ))?;
-    if let Some(token) = draft.token {
+    if let Some(token) = &draft.token {
         let token = token.trim();
         if token.is_empty() {
             return Err(ApiError::Refused("Enter a Home Assistant access token."));
@@ -94,13 +100,16 @@ async fn prepare(app: &AppState, draft: Draft) -> ApiResult<store::Connection> {
             access_token: token.to_owned(),
         });
     }
-    store::load(&app.pool)
+    let saved = store::load(&app.pool)
         .await
         .map_err(internal("read Home Assistant connection"))?
-        .filter(|saved| saved.url == url)
         .ok_or(ApiError::Refused(
             "Enter an access token for this Home Assistant address.",
-        ))
+        ))?;
+    if saved.url != url {
+        return Err(CONNECTION_CHANGED);
+    }
+    Ok(saved)
 }
 
 #[derive(Serialize)]

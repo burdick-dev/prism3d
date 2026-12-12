@@ -1,4 +1,4 @@
-# Makers' data sheets come from burdick-dev/filament-datasheets, which is private. A build given a
+# Makers' data sheets come from burdick-dev/prism3d-filament-catalog, which is private. A build given a
 # token reads it; one without leaves the data sheets out, and the service runs without them, as it
 # runs without any catalog but OFDB. Compose passes DATASHEETS=-github and the token, as the BuildKit
 # secret GIT_AUTH_TOKEN.github.com, only when PRISM3D_GITHUB_TOKEN is set (docs/development).
@@ -31,12 +31,14 @@ ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LI
 FROM oven/bun:1 AS datasheets
 RUN mkdir -p /out
 
-# The data sheets repository at main, gathered into the one file the service reads, with its
-# license (MIT). ADD fetches main again whenever it moves.
+# The catalog repository at main, its data sheet records gathered into the one file the service
+# reads, with its license (MIT). The records are in a DoltLite file, so gathering needs the
+# repository's dependencies. ADD fetches main again whenever it moves.
 FROM oven/bun:1 AS datasheets-github
-ADD https://github.com/burdick-dev/filament-datasheets.git#main /src/datasheets
+ADD https://github.com/burdick-dev/prism3d-filament-catalog.git#main /src/datasheets
 RUN mkdir -p /out/licenses \
     && cd /src/datasheets \
+    && bun install --frozen-lockfile --production \
     && bun src/gather.ts /out/datasheets.json \
     && install -m 0644 LICENSE /out/licenses/datasheets-LICENSE \
     && chmod 0644 /out/datasheets.json

@@ -30,7 +30,7 @@ pub const OFDB: &str = "ofdb.json";
 pub const OPENPRINTTAG: &str = "openprinttag.json";
 /// FilamentColors.xyz swatches, gathered from its API by the image build.
 pub const FILAMENTCOLORS: &str = "filamentcolors.json";
-/// Makers' data sheets, as burdick-dev/filament-datasheets publishes them.
+/// Makers' data sheets, as burdick-dev/prism3d-filament-catalog publishes them.
 pub const DATASHEETS: &str = "datasheets.json";
 
 /// Reads and merges the catalogs in `folder`. Without the Open Filament Database snapshot the

@@ -1,4 +1,4 @@
-//! Makers' own technical data sheets, as burdick-dev/filament-datasheets publishes them
+//! Makers' own technical data sheets, as burdick-dev/prism3d-filament-catalog publishes them
 //! (`datasheets.json`). A maker's sheet is more authoritative than any open database, so each value
 //! a record has replaces the catalog's and names the sheet as its source (ADR 0016, Amendment 1).
 //!

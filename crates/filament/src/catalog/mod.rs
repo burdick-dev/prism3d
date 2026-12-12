@@ -56,7 +56,7 @@ pub struct Inputs<'a> {
     pub ofdb: &'a [u8],
     pub openprinttag: Option<&'a [u8]>,
     pub filamentcolors: Option<&'a [u8]>,
-    /// Makers' data sheets as burdick-dev/filament-datasheets publishes them (`datasheets.json`).
+    /// Makers' data sheets as burdick-dev/prism3d-filament-catalog publishes them (`datasheets.json`).
     pub datasheets: Option<&'a [u8]>,
 }
 

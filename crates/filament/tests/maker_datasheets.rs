@@ -1,4 +1,4 @@
-//! Makers' own data sheets, as burdick-dev/filament-datasheets publishes them, over the open
+//! Makers' own data sheets, as burdick-dev/prism3d-filament-catalog publishes them, over the open
 //! catalogs (ADR 0016, Amendment 1): a maker's sheet wins every value it has.
 
 use filament::catalog::Catalog;
@@ -156,7 +156,7 @@ fn the_credit_names_the_makers_sheets_and_where_they_are_gathered() {
         "{credit}"
     );
     assert!(
-        credit.contains("https://github.com/burdick-dev/filament-datasheets"),
+        credit.contains("https://github.com/burdick-dev/prism3d-filament-catalog"),
         "{credit}"
     );
 }

@@ -35,7 +35,7 @@ services:
       context: .
       target: filament
       # With PRISM3D_GITHUB_TOKEN set, the build reads makers' data sheets from the private
-      # burdick-dev/filament-datasheets; without it, the catalog has none (docs/development).
+      # burdick-dev/prism3d-filament-catalog; without it, the catalog has none (docs/development).
       args:
         DATASHEETS: ${PRISM3D_GITHUB_TOKEN:+-github}
       secrets:
@@ -91,6 +91,6 @@ services:
     restart: on-failure
 
 secrets:
-  # A GitHub token that can read burdick-dev/filament-datasheets, used only while building.
+  # A GitHub token that can read burdick-dev/prism3d-filament-catalog, used only while building.
   GIT_AUTH_TOKEN.github.com:
     environment: PRISM3D_GITHUB_TOKEN

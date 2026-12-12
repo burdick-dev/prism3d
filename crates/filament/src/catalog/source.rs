@@ -8,7 +8,7 @@ use serde::Serialize;
 /// here wins (ADR 0016, Amendment 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub enum Source {
-    /// The maker's own technical data sheet, as burdick-dev/filament-datasheets publishes it. A
+    /// The maker's own technical data sheet, as burdick-dev/prism3d-filament-catalog publishes it. A
     /// maker's sheet is more authoritative than any open database, so it wins every value it has.
     #[serde(rename = "maker")]
     MakerDataSheet,
@@ -35,7 +35,7 @@ impl Source {
         match self {
             Self::MakerDataSheet => {
                 "makers' own technical data sheets, each linked from its filament (gathered by \
-                 burdick-dev, MIT, https://github.com/burdick-dev/filament-datasheets)"
+                 burdick-dev, MIT, https://github.com/burdick-dev/prism3d-filament-catalog)"
             }
             Self::OpenFilamentDatabase => {
                 "the Open Filament Database (SimplyPrint, MIT, https://openfilamentdatabase.org)"

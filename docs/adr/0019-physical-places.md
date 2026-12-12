@@ -116,4 +116,8 @@ Each report records when the printer saw it. The filament service applies a repo
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+~~A climate reading is one humidity and temperature per shelf or cabinet, not per row, from an external sensor (#8).~~
+
+A physical place other than a printer or dryer may bind an external temperature sensor, an external humidity sensor, or both. Show these once per place, not per row or per spool, and separately from any climate sensor built into an AMS. Whether a cabinet has a dehumidifier is descriptive; it does not imply a sensor binding, live readings from the dehumidifier, or that it is running.

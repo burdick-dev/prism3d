@@ -43,6 +43,19 @@ export function detachedSummary(place: PlaceCard): string {
   return [kind, place.kind === "ams" ? "not attached" : "printer removed", ...last].join(" · ");
 }
 
+/** "AMS 2 Pro · printer offline": an attached AMS's model, and whether its printer is offline. */
+export function amsDetail(place: PlaceCard): string {
+  const offline = place.printer?.offline ? ["printer offline"] : [];
+  return [...(place.unit_model ? [place.unit_model] : []), ...offline].join(" · ");
+}
+
+/** What the printer reports at `position` (null on an external holder) when it differs from the spool there. */
+export const reportedAt = (place: PlaceCard, position: number | null) =>
+  place.reported.find((reported) => reported.position === position)?.filament ?? null;
+
+/** "Reported Orange PETG here" (Figma 232:2159). */
+export const reportedLine = (filament: string) => `Reported ${filament} here`;
+
 export type Position = { position: number; spools: Chip[] };
 
 /** An AMS's positions, 1 first, with the spools in each; `all` false keeps only those holding one. */

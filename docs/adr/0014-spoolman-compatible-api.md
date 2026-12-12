@@ -51,7 +51,7 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 
 **Usage and weights:**
 - `use` with `use_weight` subtracts grams.
-- `use` with `use_length` converts millimetres to grams using the filament's density and diameter.
+- `use` with `use_length` converts millimeters to grams using the filament's density and diameter.
 - `measure` takes the gross weight and subtracts the empty spool weight.
 - Each of these changes the spool through the same filament-service path as a filament-used event from the printer service.
 - The remaining weight never goes below zero.

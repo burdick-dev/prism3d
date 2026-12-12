@@ -41,7 +41,6 @@ A job keeps started, paused, resumed, stopped, failed, finished, and filament-us
 - Good, because Helm and Compose do not need a separate migration job.
 - Good, because a bad statement fails in the same way in tests and at startup.
 - Bad, because a correction to a shipped migration requires a new migration instead of an edit.
-- Bad, because the catalog import cannot arrive inside the first migration. The spool's catalog pointer stays empty until that import exists.
 
 ### Confirmation
 

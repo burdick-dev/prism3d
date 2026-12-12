@@ -20,7 +20,7 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 
 - [0001 One Rust service owns printer connections](0001-runtime-baseline.md)
 - [0002 License the workshop under the AGPL](0002-agpl.md)
-- [0003 Compose the app from crates, not federated sites](0003-compile-time-crates.md)
+- [0003 Build the services from crates, and load no plugins at runtime](0003-compile-time-crates.md)
 - [0004 The web app signs in through one OIDC issuer](0004-oidc-sign-in.md)
 - [0005 Test owned infrastructure for real and other protocols from fixtures](0005-testing-trophy.md)
 - [0006 Run the same service with Helm or Docker Compose](0006-helm-and-compose.md)

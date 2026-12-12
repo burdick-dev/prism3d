@@ -37,6 +37,17 @@ async function choices(): Promise<{ dryers: Dryer[]; spools: DryingSpool[] }> {
   };
 }
 
+/** The choices, and whether they are still loading (`pending`) or could not be read (`unread`). */
+function useChoices() {
+  const { value, error } = useLoad("drying choices", choices);
+  return {
+    dryers: value?.dryers ?? [],
+    spools: value?.spools ?? [],
+    unread: error !== null,
+    pending: value === null && error === null,
+  };
+}
+
 /**
  * Record drying (Figma 160:2684; a sheet on a phone, 211:3080): one run for every spool in it, in
  * a dryer or somewhere else. It moves no spool. The temperature and time start at the suggestion
@@ -51,10 +62,11 @@ export function RecordDrying({
   /** The dryer it opened from, if any. */
   placeId: string | null;
   spools: DryingSpool[];
-  onSaved: () => void;
+  /** Reads the runs again; the dialog stays open until it is done. */
+  onSaved: () => void | Promise<void>;
   onClose: () => void;
 }) {
-  const { value: options, error: unread } = useLoad("drying choices", choices);
+  const { dryers, spools: shelved, unread, pending } = useChoices();
   const [where, setWhere] = useState<string | null>(placeId);
   const [picked, setPicked] = useState<DryingSpool[]>(spools);
   const [picking, setPicking] = useState(false);
@@ -66,14 +78,13 @@ export function RecordDrying({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const dryers = options?.dryers ?? [];
   // Only a listed dryer is sent, so what is saved is what Where shows.
   const chosen = where ?? dryers[0]?.id ?? ELSEWHERE;
   const place = dryers.some((dryer) => dryer.id === chosen) ? chosen : ELSEWHERE;
   const suggested = suggestion(picked);
   const shownTemperature = temperature ?? (suggested?.temperature == null ? "" : String(suggested.temperature));
   const shownHours = hours ?? (suggested?.hours == null ? "" : String(suggested.hours));
-  const addable = (options?.spools ?? []).filter((spool) => !picked.some((other) => other.number === spool.number));
+  const addable = shelved.filter((spool) => !picked.some((other) => other.number === spool.number));
   const close = () => {
     if (!busy) onClose();
   };
@@ -89,9 +100,12 @@ export function RecordDrying({
       spools: picked.map((spool) => spool.number),
       notes: notes.trim() || null,
     });
-    setBusy(false);
-    if (!saved.ok) return setError(saved.error);
-    onSaved();
+    if (!saved.ok) {
+      setBusy(false);
+      return setError(saved.error);
+    }
+    // Still saving until the runs are read again, so none is edited from what it was before.
+    await onSaved();
     onClose();
   };
   return (
@@ -188,7 +202,8 @@ export function RecordDrying({
           <button type="button" className="pill secondary" disabled={busy} onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="pill primary" disabled={busy}>
+          {/* Not while the dryers load: until then Where can only show Somewhere else. */}
+          <button type="submit" className="pill primary" disabled={busy || pending}>
             {busy ? "Saving…" : "Save drying"}
           </button>
         </div>

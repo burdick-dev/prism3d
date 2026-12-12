@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Banner } from "../../ui";
 import { type DryingRun, runTitle, runValue } from "../data/drying";
 import { getSpool, type Spool } from "../data/spools";
@@ -8,17 +8,21 @@ const UNREAD = "The drying was saved, but this spool could not be read again. Re
 
 /**
  * A drying run spans several spools, so saving one answers with no spool: `reread` reads this one
- * again, and `unread` says when that failed, so the card does not quietly show the old runs.
+ * again, and `unread` says when that failed, so the card does not quietly show the old runs. Only
+ * the latest read is shown, so a slow earlier one can't bring back a run as it was before an edit.
  */
 export function useDryingReread(number: number, replace: (spool: Spool) => void) {
   const [unread, setUnread] = useState(false);
+  const latest = useRef(0);
   const reread = async () => {
+    const mine = ++latest.current;
     try {
       const again = await getSpool(number);
+      if (mine !== latest.current) return;
       if (again) replace(again);
       setUnread(false);
     } catch {
-      setUnread(true);
+      if (mine === latest.current) setUnread(true);
     }
   };
   return { reread, unread };
@@ -65,7 +69,8 @@ export function DryingCard({
                 {run.notes ? <small>{run.notes}</small> : null}
               </span>
               <span className="drying-value">{runValue(run)}</span>
-              {narrow ? null : (
+              {/* Not while the runs shown may be old: an edit would send their old values back. */}
+              {narrow || unread ? null : (
                 <button
                   type="button"
                   className="text-link"

@@ -5,7 +5,7 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { OnePlace } from "../data/places";
 import { dryingCard, inDryer, openSpool, run, SPOOL_PATH } from "./drying-fixtures";
-import { DRYER } from "./place-fixtures";
+import { DRYER, places } from "./place-fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
 
 const recordDialog = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -89,15 +89,17 @@ describe("Drying says when a read fails", () => {
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: null, spools: [12] });
   });
 
-  test("a run saved but not read back says so on the spool's Drying card", async () => {
+  test("a run saved but not read back says so, and its old runs can't be edited from there", async () => {
+    const dried = { ...spool12, drying: [run("sunlu")] };
     let saved = false;
-    const { user } = await openSpool(spool12, {
-      [`GET ${SPOOL_PATH}`]: () => (saved ? { status: 500 } : { body: spool12 }),
+    const { user } = await openSpool(dried, {
+      [`GET ${SPOOL_PATH}`]: () => (saved ? { status: 500 } : { body: dried }),
       "POST /api/filament/drying": () => {
         saved = true;
         return { status: 201, body: { id: "n" } };
       },
     });
+    expect(within(dryingCard()).getByRole("button", { name: /^Edit drying of / })).toBeTruthy();
     const dialog = await recordDialog(user);
     await within(dialog).findByRole("option", { name: "Sunlu dryer" });
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
@@ -105,6 +107,28 @@ describe("Drying says when a read fails", () => {
     expect(
       await within(dryingCard()).findByText(/The drying was saved, but this spool could not be read again/),
     ).toBeTruthy();
+    expect(within(dryingCard()).queryByRole("button", { name: /^Edit drying of / })).toBeNull();
+  });
+
+  test("Save waits for the dryers, so a spool in one is not saved somewhere else", async () => {
+    let release = () => {};
+    const loaded = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { api, user } = await openSpool(inDryer, {
+      "GET /api/filament/places": async () => {
+        await loaded;
+        return { body: places };
+      },
+      "POST /api/filament/drying": { status: 201, body: { id: "n" } },
+    });
+    const dialog = await recordDialog(user);
+
+    expect(within(dialog).getByRole("button", { name: "Save drying" })).toHaveProperty("disabled", true);
+    release();
+    await within(dialog).findByRole("option", { name: "Sunlu dryer" });
+    await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
+    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER });
   });
 
   test("a dryer's page read again after drying keeps its spools and says it could not be read", async () => {

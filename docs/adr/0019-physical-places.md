@@ -47,7 +47,7 @@ Chosen option: "Physical places with a spot inside them, and printers' reports r
 - A shelf or cabinet is one or more columns side by side, like bookcases in a library, and each column has rows. A shelf with one column is a single bookcase.
 - A spool's spot is its place, plus a column (when the place has more than one) and a row on a shelf or cabinet, or a position in an AMS. A spool on a shelf is never placed at a point along a row.
 - Places do not nest. Boxes inside shelves go away; a bin is its own cabinet or shelf.
-- A shelf or cabinet's size can be edited. Shrinking it is refused while spools sit in the columns or rows it would remove, naming them.
+- A shelf or cabinet's size can be edited. Shrinking it is refused while spools sit in, or have their home in, the columns or rows it would remove, naming them.
 - A climate reading is one humidity and temperature per shelf or cabinet, not per row, from an external sensor (#8).
 - A dryer has no positions.
 - An AMS is its own place, so it can move between printers with its spools. It is named after its printer and Bambu's unit letter, such as "H2D A" or "X1C A", unique in the workshop, and keeps its name when it moves until a person renames it. It is recognized by its serial number when the printer reports one.
@@ -66,6 +66,8 @@ Chosen option: "Physical places with a spot inside them, and printers' reports r
 
 The printer service writes what it sees: each AMS unit, each position and external holder, and what each reports, in a table it owns. The filament service reads that table, as it reads `printers` today (ADR 0015), and is the only writer of places and spools. It turns a change in what a printer reports into the moves above.
 
+Each report records when the printer saw it. The filament service applies a report to a position only when the spool it would move was placed before the printer saw it. A move a person records after that wins, and the report is skipped.
+
 ### Consequences
 
 - Good, because a spool's place reads the way a person finds it: "Cube shelf, column 3, row 2" or "H2D A, position 3".
@@ -80,7 +82,7 @@ The printer service writes what it sees: each AMS unit, each position and extern
 - No spool row holds a toolhead.
 - Only the filament service writes `places` and `spools`; the printer service writes only its own slot table.
 - A move recorded from a printer's report names the printer in the spool's history.
-- Integration tests cover a tagged spool moving in, a position reported empty, an untagged mismatch, and an AMS that stops being reported.
+- Integration tests cover a tagged spool moving in, a position reported empty, an untagged mismatch, an AMS that stops being reported, and a report seen before a person's later move.
 
 ## Pros and Cons of the Options
 

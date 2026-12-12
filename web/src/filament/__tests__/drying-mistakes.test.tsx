@@ -133,7 +133,16 @@ describe("Drying says when a read fails", () => {
 
   test("a dryer's page read again after drying keeps its spools and says it could not be read", async () => {
     const sunlu: OnePlace = {
-      place: { id: DRYER, name: "Sunlu dryer", kind: "dryer", path: "Sunlu dryer", capacity: 2, last_dried: null },
+      place: {
+        id: DRYER,
+        name: "Sunlu dryer",
+        kind: "dryer",
+        path: "Sunlu dryer",
+        columns: null,
+        rows: null,
+        dehumidifier: false,
+        last_dried: null,
+      },
       shelf,
     };
     let saved = false;
@@ -155,6 +164,6 @@ describe("Drying says when a read fails", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
 
     expect(await screen.findByText("Your spools could not be read. Reload the page to try again.")).toBeTruthy();
-    expect(screen.getByText("Dryer · 3 spools · holds 2")).toBeTruthy();
+    expect(screen.getByText("Dryer · 3 spools")).toBeTruthy();
   });
 });

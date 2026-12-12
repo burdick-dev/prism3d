@@ -75,13 +75,17 @@ impl Service {
 
     async fn place(&self, kind: &str, name: &str) -> Uuid {
         let id = Uuid::new_v4();
-        sqlx::query("insert into places (id, kind, name) values ($1, $2, $3)")
-            .bind(id)
-            .bind(kind)
-            .bind(name)
-            .execute(&self.pool)
-            .await
-            .expect("place");
+        sqlx::query(
+            "insert into places (id, kind, name, column_count, row_count) values ($1, $2, $3, \
+             case when $2 in ('shelf', 'cabinet') then 1 end, \
+             case when $2 in ('shelf', 'cabinet') then 1 end)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(name)
+        .execute(&self.pool)
+        .await
+        .expect("place");
         id
     }
 

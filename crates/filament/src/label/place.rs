@@ -28,9 +28,9 @@ const HELP_TEXT: &str = "Scan with a phone camera to open this place.";
 /// Everything printed on a place code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaceLabel {
-    /// `SHELF`, `DRYER`, `PRINTER` or `USED UP`.
+    /// `SHELF`, `CABINET`, `DRYER`, `PRINTER` or `USED UP`.
     pub kind: String,
-    /// The place as its page names it, such as `Shelf A › Dry box 1`.
+    /// The place as its page names it, such as `Cube shelf`.
     pub name: String,
     /// The place's page, which the QR code opens.
     pub link: String,

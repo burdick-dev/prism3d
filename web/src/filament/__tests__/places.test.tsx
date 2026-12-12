@@ -1,10 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
-import type { Places } from "../data/places";
-import { DRYER, place, places, SHELF_A } from "./place-fixtures";
+import type { PlaceCard, Places } from "../data/places";
+import { at, CABINET, chip, DRYER, place, places, SHELF_A } from "./place-fixtures";
 
 const PLACES = "/api/filament/places";
 
@@ -22,55 +22,122 @@ async function open(answer: Places = places, routes: Parameters<typeof fakeApi>[
   return { api, user: userEvent.setup() };
 }
 
+/** Places with one place changed. */
+const changed = (id: string, more: Partial<PlaceCard>): Places => ({
+  ...places,
+  places: places.places.map((entry) => (entry.id === id ? { ...entry, ...more } : entry)),
+});
+
+/** A phone-width window, for as long as a test needs it. */
+const realMatchMedia = window.matchMedia;
+function phone() {
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+}
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
+
 const card = (name: string) => screen.getByRole("region", { name });
+const spot = (place: string, name: string) => within(card(place)).getByRole("region", { name });
 
 describe("Places", () => {
-  test("storage shows its boxes and spools, a dryer and a printer show theirs", async () => {
+  test("a shelf draws its columns and rows, with empty spots and the spools with no spot yet", async () => {
     await open();
 
     const shelf = card("Shelf A");
-    expect(within(shelf).getByText("2 spools · holds 12")).toBeTruthy();
-    const box = within(shelf).getByRole("region", { name: "Shelf A › Dry box 1" });
-    expect(within(box).getByText("1 of 4")).toBeTruthy();
-    expect(within(box).getByText("3 free")).toBeTruthy();
-    const black = within(shelf).getByRole("link", { name: /#4 Black/ });
+    expect(within(shelf).getByText("Shelf · 3 columns × 2 rows · 4 spools")).toBeTruthy();
+    const black = within(spot("Shelf A", "Column 1, row 1")).getByRole("link", { name: /#4 Black/ });
     expect(black.getAttribute("href")).toBe("/filament/spools/4");
     expect(black.textContent).toContain("Panchroma Basic PLA · 95 g · running low");
-
-    expect(within(card("Sunlu dryer")).getByText("Dryer · 1 spool · holds 2")).toBeTruthy();
-    expect(within(card("Sunlu dryer")).getByText("Putting a spool in a dryer does not record drying.")).toBeTruthy();
-    expect(within(card("H2D Workshop")).getByText("Bambu Lab H2D · 1 spool")).toBeTruthy();
-    expect(within(card("Not placed")).getByText("No spools")).toBeTruthy();
-    expect(within(card("Reusable spools")).getByText("Bambu reusable spool")).toBeTruthy();
+    expect(within(spot("Shelf A", "Column 1, row 1")).getByText("Col 1 · Row 1")).toBeTruthy();
+    expect(within(spot("Shelf A", "Column 2, row 2")).getByRole("link", { name: /#5 Jade White/ })).toBeTruthy();
+    expect(within(spot("Shelf A", "Column 3, row 1")).getByText("Empty")).toBeTruthy();
+    expect(within(spot("Shelf A", "Column 3, row 2")).getByText("Empty")).toBeTruthy();
+    expect(within(spot("Shelf A", "No spot yet")).getByRole("link", { name: /#33 Galaxy Black/ })).toBeTruthy();
   });
 
-  test("a crowded place counts its spools by material and opens to list them", async () => {
+  test("a cabinet with one column names its rows only, and says its dehumidifier is on", async () => {
+    await open();
+
+    const cabinet = card("Dry cabinet");
+    expect(within(cabinet).getByText("Cabinet · 2 rows · dehumidifier on · 1 spool")).toBeTruthy();
+    expect(within(spot("Dry cabinet", "Row 1")).getByText("Row 1")).toBeTruthy();
+    expect(within(spot("Dry cabinet", "Row 1")).getByRole("link", { name: /#15 Charcoal/ })).toBeTruthy();
+    expect(within(spot("Dry cabinet", "Row 2")).getByText("Empty")).toBeTruthy();
+    expect(within(cabinet).queryByRole("region", { name: "No spot yet" })).toBeNull();
+  });
+
+  test("a place with one spot shows only its spools", async () => {
+    await open(changed(SHELF_A, { columns: 1, rows: 1, spools: [chip(4, "Black", at(1, 1)), chip(33, "Galaxy")] }));
+
+    const shelf = card("Shelf A");
+    expect(within(shelf).getByText("Shelf · 2 spools")).toBeTruthy();
+    expect(within(shelf).getAllByRole("link", { name: /^#/ })).toHaveLength(2);
+    expect(within(shelf).queryByRole("region")).toBeNull();
+  });
+
+  test("a place with too many spools counts them by material and opens to show them", async () => {
     await open();
 
     const rack = card("Rack C");
-    expect(within(rack).getByText("13 spools · 4 running low · holds 150")).toBeTruthy();
+    expect(within(rack).getByText("Shelf · 4 columns × 6 rows · 13 spools · 4 running low")).toBeTruthy();
     expect(within(rack).queryByRole("link", { name: /#100/ })).toBeNull();
     const rows = within(rack)
       .getAllByRole("listitem")
       .map((row) => row.textContent);
     expect(rows).toEqual(["PLA9+1", "PETG4"]);
+    expect(
+      within(rack).getByText(
+        "Too big to show here. Open the place to see its columns and rows, or to search and filter its spools.",
+      ),
+    ).toBeTruthy();
     expect(within(rack).getByRole("link", { name: "Open Rack C →" })).toBeTruthy();
   });
 
-  test("a box in a crowded place keeps its name and Edit", async () => {
-    const crowded = places.places.map((entry) =>
-      entry.id === SHELF_A ? { ...entry, spools: places.places[2].spools } : entry,
-    );
-    const { user } = await open({ ...places, places: crowded });
+  test("a place wider than three columns is shown by material", async () => {
+    await open(changed(SHELF_A, { columns: 4 }));
 
-    const box = within(card("Shelf A")).getByRole("region", { name: "Shelf A › Dry box 1" });
-    expect(within(box).queryByRole("link", { name: /#13/ })).toBeNull();
-    await user.click(within(box).getByRole("button", { name: "Edit" }));
-    expect(screen.getByRole("dialog", { name: "Edit Dry box 1" })).toBeTruthy();
+    const shelf = card("Shelf A");
+    expect(within(shelf).queryByRole("region")).toBeNull();
+    expect(
+      within(shelf).getByText(
+        "Too big to show here. Open the place to see its columns and rows, or to search and filter its spools.",
+      ),
+    ).toBeTruthy();
+    expect(within(shelf).getByRole("link", { name: "Open Shelf A →" })).toBeTruthy();
   });
 
-  test("adding a place sends its name, kind, box and capacity, then shows it", async () => {
-    const added = { ...places, places: [...places.places, place("new", "Shelf B")] };
+  test("on a phone a place wider than two columns is shown by material, and a cabinet is still drawn", async () => {
+    phone();
+    await open();
+
+    expect(within(card("Shelf A")).queryByRole("region")).toBeNull();
+    expect(within(card("Shelf A")).getByText(/^Too big to show here/)).toBeTruthy();
+    expect(within(card("Dry cabinet")).getByRole("region", { name: "Row 1" })).toBeTruthy();
+  });
+});
+
+describe("Places' other cards", () => {
+  test("a dryer and a printer list their spools", async () => {
+    await open();
+
+    expect(within(card("Sunlu dryer")).getByText("Dryer · 1 spool")).toBeTruthy();
+    expect(within(card("Sunlu dryer")).getByText("Putting a spool in a dryer does not record drying.")).toBeTruthy();
+    expect(within(card("H2D Workshop")).getByText("Bambu Lab H2D · 1 spool")).toBeTruthy();
+    expect(within(card("Not placed")).getByText("No spools")).toBeTruthy();
+    expect(within(card("Reusable spools")).getByText("Bambu reusable spool")).toBeTruthy();
+  });
+});
+
+describe("Adding and editing places", () => {
+  test("adding a cabinet sends its name, kind, columns, rows and dehumidifier, then shows it", async () => {
+    const cabinet = place("new", "Bin", { kind: "cabinet", columns: 2, rows: 3, dehumidifier: true });
+    const added = { ...places, places: [...places.places, cabinet] };
     let reads = 0;
     const { api, user } = await open(places, {
       [`GET ${PLACES}`]: () => ({ body: reads++ ? added : places }),
@@ -79,19 +146,99 @@ describe("Places", () => {
 
     await user.click(screen.getByRole("button", { name: "Add a place" }));
     const dialog = screen.getByRole("dialog", { name: "Add a place" });
-    await user.type(within(dialog).getByLabelText("Name"), "Shelf B");
-    await user.selectOptions(within(dialog).getByLabelText("Inside"), SHELF_A);
-    await user.type(within(dialog).getByLabelText("Holds"), "6");
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Cabinet" }));
+    await user.type(within(dialog).getByLabelText("Name"), "Bin");
+    await user.clear(within(dialog).getByLabelText("Columns"));
+    await user.type(within(dialog).getByLabelText("Columns"), "2");
+    await user.clear(within(dialog).getByLabelText("Rows"));
+    await user.type(within(dialog).getByLabelText("Rows"), "3");
+    await user.click(within(dialog).getByRole("checkbox", { name: "It has an active dehumidifier" }));
     await user.click(within(dialog).getByRole("button", { name: "Add place" }));
 
     expect(api.sent("POST", PLACES)[0]?.body).toEqual({
-      name: "Shelf B",
-      kind: "shelf",
-      parent_id: SHELF_A,
-      capacity: 6,
+      name: "Bin",
+      kind: "cabinet",
+      columns: 2,
+      rows: 3,
+      dehumidifier: true,
     });
-    expect(await screen.findByRole("region", { name: "Shelf B" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Bin" })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("adding a dryer asks for no columns or rows and sends none", async () => {
+    const { api, user } = await open(places, { [`POST ${PLACES}`]: { status: 201, body: { id: "new" } } });
+
+    await user.click(screen.getByRole("button", { name: "Add a place" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a place" });
+    await user.click(within(dialog).getByRole("button", { name: "Dryer" }));
+    expect(within(dialog).queryByLabelText("Columns")).toBeNull();
+    expect(within(dialog).queryByLabelText("Rows")).toBeNull();
+    await user.type(within(dialog).getByLabelText("Name"), "Oven");
+    await user.click(within(dialog).getByRole("button", { name: "Add place" }));
+
+    expect(api.sent("POST", PLACES)[0]?.body).toEqual({ name: "Oven", kind: "dryer" });
+  });
+
+  test("editing a cabinet keeps its dehumidifier", async () => {
+    const { api, user } = await open(places, { [`PATCH ${PLACES}/${CABINET}`]: { body: { id: CABINET } } });
+
+    await user.click(within(card("Dry cabinet")).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Dry cabinet" });
+    expect(within(dialog).queryByRole("group", { name: "Kind" })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(api.sent("PATCH", `${PLACES}/${CABINET}`)[0]?.body).toEqual({
+      name: "Dry cabinet",
+      columns: 1,
+      rows: 2,
+      dehumidifier: true,
+    });
+  });
+
+  test("Edit order moves a place up and saves the new order", async () => {
+    const { api, user } = await open(places, { [`PUT ${PLACES}/order`]: { status: 204 } });
+
+    await user.click(screen.getByRole("button", { name: "Edit order" }));
+    await user.click(screen.getByRole("button", { name: "Move Sunlu dryer up" }));
+    await user.click(screen.getByRole("button", { name: "Save order" }));
+
+    const ids = places.places.map((entry) => entry.id);
+    expect(api.sent("PUT", `${PLACES}/order`)[0]?.body).toEqual({ ids: [ids[0], ids[1], ids[3], ids[2]] });
+  });
+});
+
+describe("What adding or editing a place refuses", () => {
+  test("a column count too long to be a whole number is refused before anything is sent", async () => {
+    const { api, user } = await open(places);
+
+    await user.click(screen.getByRole("button", { name: "Add a place" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a place" });
+    await user.type(within(dialog).getByLabelText("Name"), "Rack D");
+    await user.clear(within(dialog).getByLabelText("Columns"));
+    await user.type(within(dialog).getByLabelText("Columns"), "9".repeat(400));
+    await user.click(within(dialog).getByRole("button", { name: "Add place" }));
+
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("Enter the columns and rows as whole numbers.");
+    expect(api.sent("POST", PLACES)).toHaveLength(0);
+  });
+
+  test("making a shelf smaller past its spools is refused, and the dialog says which", async () => {
+    const refusal = "Move #5 first. A spool sits in, or has its home in, a column or row this would remove.";
+    const { api, user } = await open(places, {
+      [`PATCH ${PLACES}/${SHELF_A}`]: { status: 409, body: { error: refusal } },
+    });
+
+    await user.click(within(card("Shelf A")).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Shelf A" });
+    expect((within(dialog).getByLabelText("Columns") as HTMLInputElement).value).toBe("3");
+    await user.clear(within(dialog).getByLabelText("Rows"));
+    await user.type(within(dialog).getByLabelText("Rows"), "1");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(refusal);
+    expect(api.sent("PATCH", `${PLACES}/${SHELF_A}`)[0]?.body).toEqual({ name: "Shelf A", columns: 3, rows: 1 });
   });
 
   test("a place with spools in it is not deleted, and says why", async () => {
@@ -104,15 +251,41 @@ describe("Places", () => {
 
     expect((await within(dialog).findByRole("alert")).textContent).toBe(refusal);
   });
+});
 
-  test("Edit order moves a place up and saves the new order", async () => {
-    const { api, user } = await open(places, { [`PUT ${PLACES}/order`]: { status: 204 } });
+describe("Not placed", () => {
+  test("a spool with a home says where it is and Return puts it back", async () => {
+    const out = chip(11, "Charcoal", { home: "Shelf A, column 3, row 1" });
+    const loose = chip(12, "Aqua Blue");
+    const before: Places = { ...places, not_placed: [out, loose] };
+    let returned = false;
+    const { api, user } = await open(before, {
+      [`GET ${PLACES}`]: () => ({ body: returned ? { ...places, not_placed: [loose] } : before }),
+      "POST /api/filament/spools/11/return": () => {
+        returned = true;
+        return { body: {} };
+      },
+    });
 
-    await user.click(screen.getByRole("button", { name: "Edit order" }));
-    await user.click(screen.getByRole("button", { name: "Move Sunlu dryer up" }));
-    await user.click(screen.getByRole("button", { name: "Save order" }));
+    const notPlaced = card("Not placed");
+    expect(within(notPlaced).getByText("Its home is Shelf A, column 3, row 1.")).toBeTruthy();
+    expect(within(notPlaced).getAllByRole("button", { name: /^Return/ })).toHaveLength(1);
+    await user.click(within(notPlaced).getByRole("button", { name: "Return #11 to Shelf A, column 3, row 1" }));
 
-    const ids = places.places.map((entry) => entry.id);
-    expect(api.sent("PUT", `${PLACES}/order`)[0]?.body).toEqual({ ids: [ids[0], ids[3], ids[2]] });
+    expect(api.sent("POST", "/api/filament/spools/11/return")).toHaveLength(1);
+    expect(await within(card("Not placed")).findByText("1 spool")).toBeTruthy();
+    expect(within(card("Not placed")).queryByText(/Its home is/)).toBeNull();
+  });
+
+  test("a Return that is refused says why", async () => {
+    const refusal = "It has no storage place to go back to. Use Move.";
+    const { user } = await open(
+      { ...places, not_placed: [chip(11, "Charcoal", { home: "Shelf A" })] },
+      { "POST /api/filament/spools/11/return": { status: 409, body: { error: refusal } } },
+    );
+
+    await user.click(within(card("Not placed")).getByRole("button", { name: "Return #11 to Shelf A" }));
+
+    expect((await within(card("Not placed")).findByRole("alert")).textContent).toBe(refusal);
   });
 });

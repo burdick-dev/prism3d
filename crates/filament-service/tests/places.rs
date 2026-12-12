@@ -1,5 +1,5 @@
-//! Places through the API (#123 step 5.4): storage with boxes inside it, dryers, the workshop's
-//! printers, moving a spool and putting it back where it lives.
+//! Places through the API (#123 step 5.4): storage, dryers, the workshop's printers, moving a
+//! spool and putting it back where it lives. Columns, rows and spots are in `spots.rs`.
 
 mod support;
 
@@ -101,67 +101,6 @@ async fn each_workshop_printer_is_a_place_and_follows_its_name() {
         .send(Method::DELETE, &format!("/api/filament/places/{id}"), None)
         .await;
     assert_eq!(status, 409, "a printer's place goes when the printer does");
-}
-
-#[tokio::test]
-async fn boxes_go_one_level_deep_inside_storage() {
-    let service = service().await;
-    let rack = place(
-        &service,
-        json!({ "name": "Rack C", "kind": "shelf", "capacity": 24 }),
-    )
-    .await;
-    let dry_box = place(
-        &service,
-        json!({ "name": "Dry box 1", "kind": "shelf", "parent_id": rack }),
-    )
-    .await;
-    let dryer = place(&service, json!({ "name": "Sunlu", "kind": "dryer" })).await;
-
-    for (form, why) in [
-        (
-            json!({ "name": "Tray", "kind": "shelf", "parent_id": dry_box }),
-            "a box inside a box",
-        ),
-        (
-            json!({ "name": "Tray", "kind": "shelf", "parent_id": dryer }),
-            "a box inside a dryer",
-        ),
-        (
-            json!({ "name": "Hot", "kind": "dryer", "parent_id": rack }),
-            "a dryer inside storage",
-        ),
-        (json!({ "name": "  ", "kind": "shelf" }), "no name"),
-        (
-            json!({ "name": "Tray", "kind": "shelf", "capacity": 0 }),
-            "room for nothing",
-        ),
-    ] {
-        let (status, body) = service.post("/api/filament/places", form).await;
-        assert_eq!(status, 422, "{why}: {body}");
-    }
-    let (status, body) = service
-        .send(
-            Method::PATCH,
-            &format!("/api/filament/places/{rack}"),
-            Some(json!({ "name": "Rack C", "parent_id": dryer })),
-        )
-        .await;
-    assert_eq!(
-        status, 422,
-        "storage with boxes in it stays on its own: {body}"
-    );
-
-    let number = spool_at(&service, Some(&dry_box)).await;
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
-    assert_eq!(spool["place"]["path"], "Rack C › Dry box 1");
-
-    let one = service.get(&format!("/api/filament/places/{rack}")).await;
-    assert_eq!(one["place"]["capacity"], 24);
-    assert_eq!(
-        one["shelf"]["counts"]["spools"], 1,
-        "a place counts the boxes inside it: {one}"
-    );
 }
 
 #[tokio::test]

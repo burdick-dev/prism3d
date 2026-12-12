@@ -1,0 +1,199 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../__tests__/fake-api";
+import { FilamentApp } from "../app";
+import type { OnePlace } from "../data/places";
+import type { Group, SpoolPlace } from "../data/spools";
+import { RACK_C } from "./place-fixtures";
+import { groups, shelf } from "./spool-fixtures";
+
+/** Rack C, at a spot or at none. */
+const inRack = (column: number | null, row: number | null): SpoolPlace => ({
+  id: RACK_C,
+  name: "Rack C",
+  kind: "shelf",
+  path: row === null ? "Rack C" : `Rack C, column ${column}, row ${row}`,
+  column,
+  row,
+});
+
+/** The three spools of the fixtures, two at column 1, row 1 and one with no spot. */
+const racked: Group[] = [
+  {
+    ...groups[0],
+    spools: [
+      { ...groups[0].spools[0], place: inRack(1, 1) },
+      { ...groups[0].spools[1], place: inRack(null, null) },
+    ],
+  },
+  { ...groups[1], spools: [{ ...groups[1].spools[0], place: inRack(1, 1) }] },
+];
+
+const rack: OnePlace = {
+  place: {
+    id: RACK_C,
+    name: "Rack C",
+    kind: "shelf",
+    path: "Rack C",
+    columns: 4,
+    rows: 6,
+    dehumidifier: false,
+    last_dried: null,
+  },
+  shelf: { ...shelf, groups: racked },
+};
+
+async function open(search = "", answer: OnePlace = rack) {
+  window.history.replaceState(null, "", `/filament/places/${RACK_C}${search}`);
+  fakeApi({ [`GET /api/filament/places/${RACK_C}`]: { body: answer } });
+  render(<FilamentApp />);
+  await screen.findByRole("heading", { level: 1, name: "Rack C" });
+  return userEvent.setup();
+}
+
+const realMatchMedia = window.matchMedia;
+function phone() {
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+}
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
+
+const view = () => screen.getByRole("group", { name: "Show" });
+const spots = () => screen.getByRole("region", { name: /^Columns and rows$|^Column \d+$/ });
+
+describe("One place", () => {
+  test("a shelf opens on its columns and rows, and a spot opens its spools", async () => {
+    const user = await open();
+
+    expect(screen.getByText("Shelf · 4 columns × 6 rows · 3 spools")).toBeTruthy();
+    expect(within(view()).getByRole("button", { name: "Columns and rows" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(spots()).getByText("24 spots")).toBeTruthy();
+    expect(within(spots()).getAllByText("Empty")).toHaveLength(23);
+    expect(
+      within(spots()).getByText("1 spool is on Rack C without a column and row. Open them to set one."),
+    ).toBeTruthy();
+
+    await user.click(within(spots()).getByRole("button", { name: "Column 1, row 1: 2 spools" }));
+
+    expect(window.location.search).toBe("?view=every&spot=1-1");
+    expect(screen.getByRole("link", { name: "Aqua Blue" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Prusa Orange" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Black" })).toBeNull();
+  });
+
+  test("the spools with no spot yet open on their own", async () => {
+    const user = await open();
+
+    await user.click(within(spots()).getByRole("button", { name: /without a column and row/ }));
+
+    expect(window.location.search).toBe("?view=every&spot=none");
+    expect(screen.getByRole("link", { name: "Black" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Aqua Blue" })).toBeNull();
+  });
+
+  test("on a phone it shows one column at a time", async () => {
+    phone();
+    const user = await open();
+
+    expect(within(spots()).getByRole("heading", { name: "Column 1" })).toBeTruthy();
+    expect(within(spots()).getByText("6 rows")).toBeTruthy();
+    expect(within(spots()).getByRole("button", { name: "Column 1, row 1: 2 spools" })).toBeTruthy();
+    await user.click(within(spots()).getByRole("button", { name: "Col 2" }));
+
+    expect(within(spots()).getByRole("heading", { name: "Column 2" })).toBeTruthy();
+    expect(within(spots()).getAllByText("Empty")).toHaveLength(6);
+  });
+
+  test("counts what is in it, lists a row per filament, and a row opens its spools", async () => {
+    const user = await open("?view=filaments");
+
+    const counts = screen.getAllByRole("definition").map((count) => count.textContent);
+    expect(counts).toEqual(["3", "2", "1.9 kg", "1"]);
+    const rows = within(screen.getByRole("region", { name: "By filament" })).getAllByRole("button");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Polymaker PolyTerra PLAPLA · 2 spools · 0.9 kg1 low›",
+      "Prusament PETGPETG · 1 spool · 1.0 kg›",
+    ]);
+
+    await user.click(rows[1]);
+
+    expect(window.location.search).toBe("?view=every&filament=prusa-petg");
+    expect(screen.getByRole("link", { name: "Prusa Orange" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Aqua Blue" })).toBeNull();
+  });
+
+  test("a dryer has no columns and rows, and opens on a row per filament", async () => {
+    await open("", {
+      ...rack,
+      place: { ...rack.place, kind: "dryer", columns: null, rows: null },
+    });
+
+    expect(screen.getByText("Dryer · 3 spools")).toBeTruthy();
+    expect(within(view()).queryByRole("button", { name: "Columns and rows" })).toBeNull();
+    expect(screen.getByRole("region", { name: "By filament" })).toBeTruthy();
+  });
+});
+
+describe("Editing from One place", () => {
+  test("Edit opens the place's form and saves it, then shows it again", async () => {
+    let edited = false;
+    window.history.replaceState(null, "", `/filament/places/${RACK_C}`);
+    const api = fakeApi({
+      [`GET /api/filament/places/${RACK_C}`]: () => ({
+        body: edited ? { ...rack, place: { ...rack.place, name: "Rack D", path: "Rack D" } } : rack,
+      }),
+      [`PATCH /api/filament/places/${RACK_C}`]: () => {
+        edited = true;
+        return { body: { id: RACK_C } };
+      },
+    });
+    render(<FilamentApp />);
+    await screen.findByRole("heading", { level: 1, name: "Rack C" });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Rack C" });
+    await user.clear(within(dialog).getByLabelText("Name"));
+    await user.type(within(dialog).getByLabelText("Name"), "Rack D");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(api.sent("PATCH", `/api/filament/places/${RACK_C}`)[0]?.body).toEqual({
+      name: "Rack D",
+      columns: 4,
+      rows: 6,
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Rack D" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a deleted place goes back to Places", async () => {
+    window.history.replaceState(null, "", `/filament/places/${RACK_C}`);
+    fakeApi({
+      [`GET /api/filament/places/${RACK_C}`]: { body: { ...rack, shelf: { ...shelf, groups: [] } } },
+      [`DELETE /api/filament/places/${RACK_C}`]: { status: 204 },
+      "GET /api/filament/places": { body: { places: [], not_placed: [] } },
+      "GET /api/filament/reusable-spools": { body: { reusable_spools: [] } },
+    });
+    render(<FilamentApp />);
+    await screen.findByRole("heading", { level: 1, name: "Rack C" });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete place" }));
+
+    expect(window.location.pathname).toBe("/filament/places");
+  });
+
+  test("a printer's place has no Edit", async () => {
+    await open("", { ...rack, place: { ...rack.place, kind: "printer", columns: null, rows: null } });
+
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+});

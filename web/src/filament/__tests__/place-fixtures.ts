@@ -30,17 +30,24 @@ export function chip(number: number, color: string, more: Partial<Chip> = {}): C
     remaining_grams: 1000,
     starting_grams: 1000,
     running_low: false,
+    column: null,
+    row: null,
+    home: null,
     ...more,
   };
 }
+
+/** A spool chip at a column and row. */
+export const at = (column: number, row: number) => ({ column, row });
 
 export function place(id: string, name: string, more: Partial<PlaceCard> = {}): PlaceCard {
   return {
     id,
     name,
     kind: "shelf",
-    parent_id: null,
-    capacity: null,
+    columns: 1,
+    rows: 1,
+    dehumidifier: false,
     position: 0,
     printer_model: null,
     last_dried: null,
@@ -50,7 +57,7 @@ export function place(id: string, name: string, more: Partial<PlaceCard> = {}): 
 }
 
 export const SHELF_A = "0f6c2f6e-0000-4000-8000-00000000000a";
-export const DRY_BOX = "0f6c2f6e-0000-4000-8000-00000000000b";
+export const CABINET = "0f6c2f6e-0000-4000-8000-00000000000b";
 export const RACK_C = "0f6c2f6e-0000-4000-8000-00000000000c";
 export const DRYER = "0f6c2f6e-0000-4000-8000-00000000000d";
 export const PRINTER = "0f6c2f6e-0000-4000-8000-00000000000e";
@@ -60,14 +67,35 @@ const crowd = Array.from({ length: 13 }, (_, index) =>
   chip(100 + index, `Color ${index}`, index < 4 ? { filament: jayo, running_low: true } : {}),
 );
 
+/**
+ * Shelf A is three columns by two rows, with a spool that has no spot yet; the cabinet is one
+ * column of two rows; Rack C is too big to draw; then a dryer and a printer.
+ */
 export const places: Places = {
   places: [
-    place(SHELF_A, "Shelf A", { capacity: 12, spools: [chip(4, "Black", { remaining_grams: 95, running_low: true })] }),
-    place(DRY_BOX, "Dry box 1", { parent_id: SHELF_A, capacity: 4, spools: [chip(13, "Azure Blue")] }),
-    place(RACK_C, "Rack C", { capacity: 150, spools: crowd }),
-    place(DRYER, "Sunlu dryer", { kind: "dryer", capacity: 2, spools: [chip(21, "Cherry Red")] }),
+    place(SHELF_A, "Shelf A", {
+      columns: 3,
+      rows: 2,
+      spools: [
+        chip(4, "Black", { remaining_grams: 95, running_low: true, ...at(1, 1) }),
+        chip(13, "Azure Blue", at(2, 1)),
+        chip(5, "Jade White", at(2, 2)),
+        chip(33, "Galaxy Black"),
+      ],
+    }),
+    place(CABINET, "Dry cabinet", {
+      kind: "cabinet",
+      columns: 1,
+      rows: 2,
+      dehumidifier: true,
+      spools: [chip(15, "Charcoal", { filament: jayo, ...at(1, 1) })],
+    }),
+    place(RACK_C, "Rack C", { columns: 4, rows: 6, spools: crowd }),
+    place(DRYER, "Sunlu dryer", { kind: "dryer", columns: null, rows: null, spools: [chip(21, "Cherry Red")] }),
     place(PRINTER, "H2D Workshop", {
       kind: "printer",
+      columns: null,
+      rows: null,
       printer_model: "Bambu Lab H2D",
       spools: [chip(12, "Aqua Blue")],
     }),

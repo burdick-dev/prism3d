@@ -125,18 +125,10 @@ async fn a_label_refuses_choices_it_cannot_print_and_labels_that_do_not_exist() 
 #[tokio::test]
 async fn a_place_code_opens_the_places_page_and_saves_under_its_name() {
     let service = service().await;
-    let (status, rack) = service
-        .post(
-            "/api/filament/places",
-            json!({ "name": "Rack C", "kind": "shelf" }),
-        )
-        .await;
-    assert_eq!(status, 201, "{rack}");
-    let rack = rack["id"].as_str().expect("id").to_string();
     let (status, dry_box) = service
         .post(
             "/api/filament/places",
-            json!({ "name": "Dry box 1", "kind": "shelf", "parent_id": rack }),
+            json!({ "name": "Dry cabinet", "kind": "cabinet", "columns": 1, "rows": 2 }),
         )
         .await;
     assert_eq!(status, 201, "{dry_box}");
@@ -161,7 +153,7 @@ async fn a_place_code_opens_the_places_page_and_saves_under_its_name() {
     assert_eq!(header(&pdf, "content-type"), "application/pdf");
     assert_eq!(
         header(&pdf, "content-disposition"),
-        "attachment; filename=\"place-rack-c-dry-box-1-label.pdf\""
+        "attachment; filename=\"place-dry-cabinet-label.pdf\""
     );
 
     let nobody = uuid::Uuid::new_v4();

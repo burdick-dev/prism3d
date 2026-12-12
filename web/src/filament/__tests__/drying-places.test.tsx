@@ -44,7 +44,7 @@ describe("Drying from Places", () => {
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER, spools: [21] });
     expect(
       await within(screen.getByRole("region", { name: "Sunlu dryer" })).findByText(
-        "Dryer · 1 spool · holds 2 · last dried 8 Dec",
+        "Dryer · 1 spool · last dried 8 Dec",
       ),
     ).toBeTruthy();
   });
@@ -64,7 +64,16 @@ describe("Drying from Places", () => {
 
 describe("Drying from One place", () => {
   const sunlu: OnePlace = {
-    place: { id: DRYER, name: "Sunlu dryer", kind: "dryer", path: "Sunlu dryer", capacity: 2, last_dried: null },
+    place: {
+      id: DRYER,
+      name: "Sunlu dryer",
+      kind: "dryer",
+      path: "Sunlu dryer",
+      columns: null,
+      rows: null,
+      dehumidifier: false,
+      last_dried: null,
+    },
     shelf,
   };
 
@@ -83,7 +92,7 @@ describe("Drying from One place", () => {
     render(<FilamentApp />);
     await screen.findByRole("heading", { level: 1, name: "Sunlu dryer" });
     const user = userEvent.setup();
-    expect(screen.getByText("Dryer · 3 spools · holds 2")).toBeTruthy();
+    expect(screen.getByText("Dryer · 3 spools")).toBeTruthy();
     expect(screen.getByText("Putting a spool in a dryer does not record drying.")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Record drying" }));
@@ -92,7 +101,7 @@ describe("Drying from One place", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
 
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER, spools: [12, 13, 21] });
-    expect(await screen.findByText("Dryer · 3 spools · holds 2 · last dried 8 Dec")).toBeTruthy();
+    expect(await screen.findByText("Dryer · 3 spools · last dried 8 Dec")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "Sunlu dryer" })).toBeTruthy();
   });
 
@@ -100,13 +109,16 @@ describe("Drying from One place", () => {
     window.history.replaceState(null, "", `/filament/places/${RACK_C}`);
     fakeApi({
       [`GET ${PLACES}/${RACK_C}`]: {
-        body: { ...sunlu, place: { ...sunlu.place, id: RACK_C, name: "Rack C", path: "Rack C", kind: "shelf" } },
+        body: {
+          ...sunlu,
+          place: { ...sunlu.place, id: RACK_C, name: "Rack C", path: "Rack C", kind: "shelf", columns: 1, rows: 1 },
+        },
       },
     });
     render(<FilamentApp />);
     await screen.findByRole("heading", { level: 1, name: "Rack C" });
 
-    expect(screen.getByText("3 spools · holds 2")).toBeTruthy();
+    expect(screen.getByText("Shelf · 3 spools")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Record drying" })).toBeNull();
     expect(screen.queryByText("Putting a spool in a dryer does not record drying.")).toBeNull();
   });

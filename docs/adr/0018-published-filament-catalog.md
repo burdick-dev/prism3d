@@ -18,7 +18,7 @@ Where is the catalog built, how does it reach Prism3D, and how do a person's own
 
 - The catalog is one thing, built in one place, and every Prism3D reads the same one.
 - A source dropping an entry does not drop it from the catalog. A spool's catalog id never stops resolving.
-- Stock and price change by the hour. They are looked up live, never stored in the catalog.
+- Stock and price change by the hour, and differ by store and region. They are never stored in the catalog.
 - Prism3D never fetches the catalog while it runs, and keeps working without a network.
 - Prism3D searches the catalog only to match a spool to a known filament. It shows everything known about that filament.
 - A person's own filaments are never shown as catalog entries.
@@ -48,7 +48,7 @@ Chosen option: "Build the catalog in its own repository, publish it to GHCR, and
 **What the catalog holds.**
 - Every brand, filament and color, with everything known about each: settings, density, transmission distance, sizes and spool weights, data sheets with the quotes values were read from, results by direction, photos as links, and store links.
 - **Discontinued.** A color becomes discontinued when its maker stops selling it, from the maker's own store or site where it has one, not when a source drops it.
-- **Store links**, not stock. Each color keeps its maker's product page and the store's own id for it, so stock and price can be looked up live. Stock and price are never in the catalog.
+- **Store links**, not stock. Each color keeps its maker's product page and the store's own id for it. Stock and price are never in the catalog.
 - **Product revisions.** A revision is the maker changing the product: a new revision of its data sheet, a "V2" product, or a reformulation that changes its values under the same name. Each revision keeps its own sheet, results and settings, and the date it appeared. A correction to our data or a new photo is not a revision; it is kept in the catalog's history.
 - **Withdrawn ids.** An entry that never existed, such as a product a source invented, is withdrawn: its id stays, marked withdrawn, and is never reused.
 
@@ -64,7 +64,7 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 **Bundled into Prism3D's image.**
 - The image build pulls `catalog.sqlite` from `ghcr.io/burdick-dev/filament-catalog`, at `:latest` unless the build names a version, checks it against its digest, and puts it in the image. The image's labels record the catalog version.
 - At startup the filament service loads `catalog.sqlite` into an in-memory SQLite database and answers every catalog question from it with SQL. It fetches no catalog while it runs.
-- Stock and price are looked up live from the maker's store, through the color's store link, when a page shows them. A lookup that fails shows them as unknown and changes nothing else. Nothing about stock is stored.
+- Prism3D does not show stock or price yet. Showing them, from the stores a workshop chooses and for its region, is a later decision (#158); it will look them up live through the catalog's store links and store nothing about them.
 - A newer catalog reaches a workshop with a newer image. Once images are published on merge, a catalog tag starts a Prism3D image build.
 - The catalog lives only in memory. Prism3D's database holds spools and a person's own filaments, which refer to the catalog by id.
 - A spool whose color the bundled catalog lacks, such as one added from a newer image before a rollback, keeps its reference unchanged and shows that its catalog entry is unavailable. Nothing rewrites or drops a spool's reference because the catalog in use lacks it.
@@ -81,7 +81,6 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 - Good, because a spool keeps resolving to what it is, whatever its sources later do.
 - Good, because the published catalog can be used by anyone, not only Prism3D.
 - Bad, because discontinued states are only as current as the image. A workshop that does not update sees an older catalog.
-- Bad, because showing stock means Prism3D calls makers' stores while it runs, and a store learns that a workshop looked.
 - Bad, because the whole catalog is in the image, perhaps 30 to 60 MB at 3D Filament Profiles' scale.
 - Bad, because `catalog.db` is a binary file in git. Its diffs are read with SQL, not on GitHub, and the repository grows with every change in the world. A day's changes to 6% of OFDB's colors added about 50 KB packed in the proof.
 - Bad, because DoltLite is in beta.

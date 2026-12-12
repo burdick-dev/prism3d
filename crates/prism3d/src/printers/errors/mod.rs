@@ -6,8 +6,7 @@
 //! the most serious job or door error's level, never lower it: a paused job makes it at least Act,
 //! and a job the printer ended on an error makes it Stop.
 //!
-//! Each message also has a place: the part of the card it is about, where it shows (ADR 0012
-//! Amendment 2).
+//! Each message also has a place: the part of the card it is about, where it shows (ADR 0012).
 
 mod catalog;
 

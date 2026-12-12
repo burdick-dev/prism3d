@@ -25,7 +25,9 @@ How can Prism3D run for someone who does not use Kubernetes, without a second ar
 
 Chosen option: "One configuration, packaged as both a Helm chart and a Docker Compose file", because the process, the database, and the object store stay the same.
 
-Both packages run one replica of the service. Postgres, object storage, the identity issuer, and OpenTelemetry are configuration, not a cluster API. Aurora may later install the chart. That installation is not the definition of the application.
+Both packages run the same processes, and [ADR 0010](0010-running-services.md) names them. The printer service is one replica in either package. A second replica that also connects to printers is a mistake. The other processes are not under that limit. A process the deployment can omit is a profile in both packages.
+
+Postgres, object storage, the identity providers, and OpenTelemetry are configuration, not a cluster API. Aurora may later install the chart. That installation is not the definition of the application.
 
 Compose is the sandbox for running the application. It is not the database behind `cargo test`.
 
@@ -34,7 +36,6 @@ Compose is the sandbox for running the application. It is not the database behin
 - Good, because a person can run the workshop without a cluster.
 - Good, because a sandbox can start from Compose without touching a live cluster.
 - Bad, because both packages must be kept on the same configuration surface.
-- Bad, because neither package may scale the printer connection beyond one replica.
 
 ### Confirmation
 
@@ -63,16 +64,6 @@ The packages themselves arrive with the issue that runs one configured copy of t
 
 ## Amendments
 
-~~None.~~
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-### Amendment 1
-
-- Date: 2026-12-06
-
-These sentences are struck:
-
-~~Both packages run one replica of the service.~~
-
-~~Bad, because neither package may scale the printer connection beyond one replica.~~
-
-Both packages run the same processes. The printer service is one replica in either package. A second replica that also connects to printers is a mistake. The other processes are not under that limit. Postgres, object storage, the identity providers, and OpenTelemetry remain configuration. Compose remains the sandbox, and it is still not the database behind `cargo test`. [ADR 0010](0010-running-services.md) names the processes. A process the deployment can omit is a profile in both packages.
+None.

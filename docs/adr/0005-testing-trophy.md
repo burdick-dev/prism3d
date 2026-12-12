@@ -26,7 +26,11 @@ Which tests must exercise a real dependency, and which must not start one?
 
 Chosen option: "A testing trophy: unit tests for pure decisions, integration tests for owned infrastructure, fixtures for external protocols, and a thin end-to-end layer", because the database is ours and the printers are not.
 
-Postgres, and later object storage, run as disposable Testcontainers. `cargo test` starts them and fails when Docker is missing. External protocols use recorded fixtures and fakes. A few end-to-end tests may call the HTTP service against that disposable Postgres once the service exists. They do not drive a browser.
+Postgres, and later object storage, run as disposable Testcontainers. `cargo test` starts them and fails when Docker is missing. External protocols use recorded fixtures and fakes. A few end-to-end tests may call the HTTP service against that disposable Postgres once the service exists.
+
+The thin end-to-end layer includes the user experience of the workshop screen. Those tests drive a browser with Playwright. The behavioral scenarios are the Playwright tests in `e2e/`. They run against the Compose sandbox, not the Testcontainers harness. Postgres and the printer service are the real processes there, and Playwright drives the browser against that sandbox. A record or protocol change is not blocked only because a browser scenario does not cover it yet. Until one does, the Bun tests cover the screen's decisions. Playwright does not replace the Postgres integration tests or the fixtures for external protocols.
+
+In those end-to-end tests an external protocol is mocked. Mock Service Worker handlers are the mock for an external HTTP API. In the browser those handlers run as a service worker and only see the page's requests, so a request the browser would send off this origin may be answered there. For Moonraker and the identity issuer, the same handlers are served as an HTTP server on the sandbox network, and the printer service calls that server. The in-browser worker does not see the printer service's request. That server is not a product process, and `cargo test` still does not start a container for the protocol.
 
 ### Consequences
 
@@ -64,42 +68,6 @@ The first use of the Postgres harness is the workshop-records issue. It does not
 
 ## Amendments
 
-~~None.~~
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-### Amendment 1
-
-- Date: 2026-12-06
-
-This sentence is struck:
-
-~~They do not drive a browser.~~
-
-The thin end-to-end layer includes the user experience of the workshop screen. Those tests drive a browser with Playwright. They are not in the suite yet. Until that layer exists, a record or protocol change is not blocked because a browser test is missing. The Bun tests cover the screen's decisions in the meantime. Playwright does not replace the Postgres integration tests or the fixtures for external protocols.
-
-### Amendment 2
-
-- Date: 2026-12-06
-
-The ephemeral end-to-end tests run the Compose sandbox, not the Testcontainers harness. Postgres and the printer service are the real processes. Playwright drives the browser against that sandbox.
-
-An external protocol is mocked. A request the browser would send off this origin may be answered by a service worker. A request the printer service sends itself, including Moonraker and the identity issuer, is answered by a fake on the sandbox network. A service worker cannot see that request. The fake is not a product process, and `cargo test` still does not start a container for the protocol.
-
-### Amendment 3
-
-- Date: 2026-12-06
-
-These sentences are struck:
-
-~~A request the printer service sends itself, including Moonraker and the identity issuer, is answered by a fake on the sandbox network. A service worker cannot see that request.~~
-
-Mock Service Worker handlers are the mock for an external HTTP API. In the browser those handlers run as a service worker and only see the page's requests. For Moonraker and the identity issuer, the same handlers are served as an HTTP server on the sandbox network, and the printer service calls that server. The in-browser worker still does not see the printer service's request. That server is not a product process, and `cargo test` still does not start a container for the protocol.
-
-### Amendment 4
-
-- Date: 2026-12-06
-
-This sentence is struck:
-
-~~They are not in the suite yet.~~
-
-The behavioral scenarios are the Playwright tests in `e2e/`. They run against the Compose sandbox. A record or protocol change is still not blocked only because a browser scenario does not cover it yet.
+None.

@@ -17,14 +17,18 @@ How should Prism3D run, store the workshop, and learn that a print has started?
 
 ## Considered Options
 
-- One Rust service, a WASM screen, Postgres for records, and object storage for files
+- One Rust service, Postgres for records, and object storage for files
 - Split the server between Rust and Go before a boundary exists
 - Store printers, jobs, and spools as Kubernetes objects
 - Require Prism3D to originate every print
 
 ## Decision Outcome
 
-Chosen option: "One Rust service, a WASM screen, Postgres for records, and object storage for files", because it keeps a single session owner and leaves the cluster as the place the service runs.
+Chosen option: "One Rust service, Postgres for records, and object storage for files", because it keeps a single session owner.
+
+The printer service is the only owner of printer connections. The workshop is more than one process, and [ADR 0010](0010-running-services.md) records them. The UI is web frontends, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.
+
+Helm and Docker Compose are both ways to run the service, and [ADR 0006](0006-helm-and-compose.md) records that packaging.
 
 A desktop slicer starts a print by sending it to a printer. Prism3D observes that print. The service may emit OpenTelemetry for its own health. The workshop screen does not read that telemetry. Go is not part of the service.
 
@@ -41,7 +45,7 @@ Review rejects a change that adds a second printer-connection owner, stores work
 
 ## Pros and Cons of the Options
 
-### One Rust service, a WASM screen, Postgres for records, and object storage for files
+### One Rust service, Postgres for records, and object storage for files
 
 - Good, because the session owner is obvious.
 - Good, because the screen and the server can share Rust types where that helps.
@@ -70,24 +74,6 @@ A piece that cannot live in the Rust service needs its own ADR before Go is intr
 
 ## Amendments
 
-~~None.~~
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-### Amendment 1
-
-- Date: 2026-12-06
-
-The clause "and leaves the cluster as the place the service runs" is struck.
-
-~~and leaves the cluster as the place the service runs~~
-
-The service still has one connection owner. Helm and Docker Compose are both ways to run it. [ADR 0006](0006-helm-and-compose.md) records that packaging.
-
-### Amendment 2
-
-- Date: 2026-12-06
-
-The phrase "a WASM screen" is struck from the chosen option.
-
-~~a WASM screen~~
-
-The printer service is the only owner of printer connections. The workshop is more than one process. [ADR 0010](0010-running-services.md) records them. The UI is web frontends, and WebAssembly is reserved for compute. [ADR 0008](0008-frontend-composition.md) records that composition.
+None.

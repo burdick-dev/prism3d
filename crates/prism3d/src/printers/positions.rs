@@ -2,7 +2,9 @@
 //! `printer_positions` for the filament service to read. This is the only code that writes that
 //! table. A session writes it after a poll is saved, and only when what the printer reports has
 //! changed since it last wrote: a printer that does not answer changes nothing, and a unit no
-//! longer reported while it answers stays, marked as not attached.
+//! longer reported while it answers stays, marked as not attached. Each write notifies
+//! `printer_positions` when it commits, with the printer's id, so the filament service applies the
+//! moves it reports at once.
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -119,6 +121,11 @@ pub(super) async fn write(
     .bind(&numbers)
     .execute(&mut *tx)
     .await?;
+    // Postgres delivers a notice sent in a transaction only when it commits.
+    sqlx::query("select pg_notify('printer_positions', $1)")
+        .bind(printer.to_string())
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await
 }
 

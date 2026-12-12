@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Climate } from "../data/place-climate";
 import { byMaterial, type Chip, type PlaceCard, placeSummary } from "../data/places";
-import { CROWDED, condensed, gridOf } from "../data/spots";
+import { condensed, gridOf } from "../data/spots";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 import { PlaceClimate } from "./climate";
@@ -109,16 +109,6 @@ export function StorageCard({
       <PlaceClimate climate={climate} />
       <StoredSpools place={place} narrow={narrow} />
       {place.kind === "dryer" ? <p className="place-note">Putting a spool in a dryer does not record drying.</p> : null}
-    </section>
-  );
-}
-
-/** A workshop printer, with the spools in it. Its slots come in a later step. */
-export function PrinterCard({ place }: { place: PlaceCard }) {
-  return (
-    <section className="place-card printer" aria-label={place.name}>
-      <Head name={place.name} href={placeHref(place.id)} summary={placeSummary(place)} />
-      {place.spools.length > CROWDED ? <Materials place={place} note={TOO_MANY} /> : <Chips spools={place.spools} />}
     </section>
   );
 }

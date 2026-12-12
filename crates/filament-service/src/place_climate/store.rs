@@ -1,4 +1,3 @@
-use filament::place::PlaceKind;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -23,12 +22,9 @@ pub(super) async fn save(pool: &PgPool, binding: &Binding) -> Result<(), Failure
             .fetch_optional(&mut *change)
             .await?;
     let kind = kind.ok_or_else(|| Failure::NotFound("No place has that id.".into()))?;
-    if !matches!(
-        PlaceKind::parse(&kind),
-        Some(PlaceKind::Shelf | PlaceKind::Cabinet)
-    ) {
+    if !matches!(kind.as_str(), "shelf" | "cabinet" | "ams" | "external") {
         return Err(Failure::Refused(
-            "Climate sensors can only be linked to shelves and cabinets.".into(),
+            "Choose a shelf, cabinet, AMS unit, or external holder for a climate sensor.".into(),
         ));
     }
 

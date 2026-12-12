@@ -154,27 +154,56 @@ async fn deleting_a_place_removes_only_its_binding() {
 }
 
 #[tokio::test]
-async fn only_existing_storage_places_can_bind_sensors() {
+async fn a_missing_place_a_dryer_and_used_up_cannot_bind_sensors() {
     let service = service().await;
     let missing = Uuid::from_u128(1);
     assert_eq!(put(&service, &missing.to_string(), device()).await.0, 404);
     let dryer = place(&service, "dryer").await;
     assert_eq!(put(&service, &dryer, device()).await.0, 422);
-    for kind in ["printer", "used"] {
-        let id = Uuid::new_v4();
-        sqlx::query("insert into places (id, kind, name) values ($1, $2, $2)")
-            .bind(id)
-            .bind(kind)
-            .execute(&service.pool)
-            .await
-            .expect("place");
-        assert_eq!(
-            put(&service, &id.to_string(), device()).await.0,
-            422,
-            "{kind}"
-        );
-    }
+    let used = Uuid::new_v4();
+    sqlx::query("insert into places (id, kind, name) values ($1, 'used', 'Used up')")
+        .bind(used)
+        .execute(&service.pool)
+        .await
+        .expect("used up");
+    assert_eq!(put(&service, &used.to_string(), device()).await.0, 422);
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
+}
+
+#[tokio::test]
+async fn an_ams_and_an_external_holder_can_each_bind_external_climate() {
+    let service = service().await;
+    let printer = Uuid::new_v4();
+    let ams = Uuid::new_v4();
+    let holder = Uuid::new_v4();
+    sqlx::query("insert into printers (id, name) values ($1, 'Workshop printer')")
+        .bind(printer)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into places (id, kind, name, printer_id, unit_id, position_count) \
+         values ($1, 'ams', 'AMS A', $2, 0, 4)",
+    )
+    .bind(ams)
+    .bind(printer)
+    .execute(&service.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into places (id, kind, name, printer_id, holder, label) \
+         values ($1, 'external', 'External', $2, 'external', 'External')",
+    )
+    .bind(holder)
+    .bind(printer)
+    .execute(&service.pool)
+    .await
+    .unwrap();
+    for id in [ams, holder] {
+        let (status, binding) = put(&service, &id.to_string(), device()).await;
+        assert_eq!(status, 200, "{binding}");
+        assert_eq!(binding["place_id"], id.to_string());
+    }
 }
 
 #[tokio::test]
@@ -195,10 +224,7 @@ async fn only_device_metadata_with_valid_sensor_ids_is_stored() {
         ),
         ("source", json!("not a URL")),
         ("source", json!("ftp://home-assistant.example")),
-        (
-            "source",
-            json!("https://user:example@home-assistant.example"),
-        ),
+        ("source", json!("https://user@home-assistant.example")),
         (
             "source",
             json!("https://home-assistant.example/?token=example"),

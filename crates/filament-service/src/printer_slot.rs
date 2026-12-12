@@ -1,7 +1,7 @@
 //! What the filament service knows about a spool a printer reports in a slot (#12; Figma
-//! 222:1219 and 223:3426): the spool that has the slot's RFID tag, and the catalog color the
-//! printer's description matches, and the printer's place, so the slot can be added as a spool
-//! when no spool has it.
+//! 222:1219 and 223:3426): the spool that has the slot's RFID tag, the catalog color the printer's
+//! description matches, and the place the slot is, an AMS and its position or an external holder,
+//! so the printer card can name it and the slot can be added as a spool when no spool has it.
 
 use axum::Json;
 use axum::Router;
@@ -17,7 +17,8 @@ use serde_json::json;
 use crate::AppState;
 use crate::Failure;
 use crate::my_spools::entry_of;
-use crate::places::sync_printers;
+use crate::printer_places;
+use crate::printer_places::attached;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/filament/printer-slot", get(slot))
@@ -37,6 +38,46 @@ struct Slot {
     color: Option<String>,
     /// The printer's id in the workshop.
     printer: Option<uuid::Uuid>,
+    /// The printer's id for the slot's AMS unit, for a slot in an AMS.
+    unit_id: Option<i32>,
+    /// The slot's number in its AMS unit, from 1.
+    slot: Option<i32>,
+    /// The external holder, keyed as the printer service keys it, for an external spool.
+    holder: Option<String>,
+}
+
+/// The place a slot is: the AMS it is in, with its position, or the external holder it is on.
+/// A slot that names neither is on its printer's "External" holder.
+async fn slot_place(
+    pool: &sqlx::PgPool,
+    printer: uuid::Uuid,
+    slot: &Slot,
+) -> Result<Option<serde_json::Value>, sqlx::Error> {
+    printer_places::sync(pool).await?;
+    if let Some(unit) = slot.unit_id {
+        // An AMS that was unplugged keeps its printer and unit id, so the one attached wins.
+        let ams: Option<(uuid::Uuid, String)> = sqlx::query_as(concat!(
+            "select p.id, p.name from places p where p.kind = 'ams' and p.printer_id = $1 \
+             and p.unit_id = $2 order by ",
+            attached!(),
+            " desc limit 1",
+        ))
+        .bind(printer)
+        .bind(unit)
+        .fetch_optional(pool)
+        .await?;
+        return Ok(ams.map(|(id, name)| json!({ "id": id, "name": name, "position": slot.slot })));
+    }
+    let holder: Option<(uuid::Uuid, String)> = sqlx::query_as(
+        "select p.id, place_name(p.name, p.label, pr.name) from places p \
+         left join printers pr on pr.id = p.printer_id \
+         where p.kind = 'external' and p.printer_id = $1 and p.holder = coalesce($2, 'external')",
+    )
+    .bind(printer)
+    .bind(&slot.holder)
+    .fetch_optional(pool)
+    .await?;
+    Ok(holder.map(|(id, name)| json!({ "id": id, "name": name, "position": null })))
 }
 
 #[derive(sqlx::FromRow)]
@@ -46,7 +87,7 @@ struct Tagged {
     remaining_weight_grams: Decimal,
 }
 
-/// The spool with the slot's tag, the catalog color it matches, and the printer's place, each
+/// The spool with the slot's tag, the catalog color it matches, and the place the slot is, each
 /// `null` when there is none.
 async fn slot(
     State(state): State<AppState>,
@@ -85,18 +126,8 @@ async fn slot(
     let color = matched
         .map(|entry| json!({ "filament_id": entry.filament.id, "color_id": entry.color.id }));
     let place = match slot.printer {
-        Some(printer) => {
-            sync_printers(&state.pool).await?;
-            sqlx::query_as::<_, (uuid::Uuid, String)>(
-                "select p.id, coalesce(pr.name, p.name) from places p \
-                 left join printers pr on pr.id = p.printer_id where p.printer_id = $1",
-            )
-            .bind(printer)
-            .fetch_optional(&state.pool)
-            .await?
-        }
+        Some(printer) => slot_place(&state.pool, printer, &slot).await?,
         None => None,
     };
-    let place = place.map(|(id, name)| json!({ "id": id, "name": name }));
     Ok(Json(json!({ "spool": spool, "color": color, "place": place })).into_response())
 }

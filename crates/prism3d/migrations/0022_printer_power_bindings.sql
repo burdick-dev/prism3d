@@ -1,6 +1,4 @@
 -- Device and entity IDs are meaningful only at the saved Home Assistant address.
-alter table home_assistant_connection add unique (url);
-
 create table printer_power_bindings (
     printer_id uuid primary key,
     connection_url text not null,

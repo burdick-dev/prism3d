@@ -26,7 +26,7 @@ describe("my spools", () => {
     expect(within(group).getByText("PLA · 1.75 mm")).toBeTruthy();
     expect(within(group).getByText("2 spools")).toBeTruthy();
     expect(rows()).toEqual([
-      "Aqua Blue#12 · H2D Workshop640 g left",
+      "Aqua Blue#12 · H2D Workshop A, position 2640 g left",
       "Black#13210 g left",
       "Prusa Orange#21 · Shelf A1,000 g left",
     ]);

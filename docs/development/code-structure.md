@@ -61,7 +61,7 @@ The filament app is a second build from the same `web/src` ([ADR 0008](../adr/00
 | `filament/my-spools/` | My spools: your spools grouped by filament, their counts, search and filters, and the Used up view. |
 | `filament/add-spool/` | Add a spool: the form for one catalog color, and what it sends. |
 | `filament/spool-page/` | One spool, by the number on its label: its weight, where it is, what it cost and its history; updating its weight, editing it, its holder, moving it and finishing with it. |
-| `filament/places/` | Places: storage with the boxes inside it, dryers and the workshop's printers with the spools in each; adding, editing, deleting and ordering places; and One place, My spools for one place. |
+| `filament/places/` | Places: storage with the boxes inside it, dryers, and each printer's AMS units and external holders with the spools in each; adding, editing, deleting and ordering places; and One place, My spools for one place. |
 
 Across the web app, tests live in a `__tests__` folder beside the code they cover, such as `workshop/card/__tests__/` or `sign-in/__tests__/`. Helpers every test uses (the DOM setup, the fake API, and accessibility queries) sit in `web/src/__tests__/`. Tests of the whole screen live in `workshop/__tests__/`, one file for each thing a person does there: the list, adding, editing, and controls. Shared fixtures and fake-API helpers sit in the same `__tests__` folder; they are not tests themselves and do not count towards coverage.
 

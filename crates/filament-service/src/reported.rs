@@ -89,10 +89,13 @@ fn matches_one(catalog: &Catalog, row: &Row) -> Result<bool, filament::catalog::
         let Some(entry) = catalog.entry(id)? else {
             return Ok(true);
         };
-        let material = row
-            .material
-            .as_deref()
-            .is_none_or(|reported| same_material(reported, &entry.filament.material));
+        // A catalog entry with no material, or a report with none, cannot differ in material.
+        let known = &entry.filament.material;
+        let material = known.trim().is_empty()
+            || row
+                .material
+                .as_deref()
+                .is_none_or(|reported| same_material(reported, known));
         let color = row.color.as_deref().is_none_or(|reported| {
             let mut hexes = entry.color.hex.iter().chain(&entry.color.hexes).peekable();
             hexes.peek().is_none()
@@ -105,16 +108,16 @@ fn matches_one(catalog: &Catalog, row: &Row) -> Result<bool, filament::catalog::
     Ok(false)
 }
 
-/// Materials are the same when one's letters and digits begin the other's, so "PETG" is "PETG-HF"
-/// and "PLA" is "PLA Matte", but "PLA" is not "PETG".
+/// Materials are the same when one's words begin the other's, so "PETG" is "PETG-HF" and "PLA"
+/// is "PLA Matte", but "PLA" is not "PETG", nor "PC" "PCTG".
 fn same_material(a: &str, b: &str) -> bool {
-    let key = |text: &str| -> String {
-        text.chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|c| c.to_ascii_uppercase())
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_ascii_uppercase)
             .collect()
     };
-    let (a, b) = (key(a), key(b));
+    let (a, b) = (words(a), words(b));
     !a.is_empty() && !b.is_empty() && (a.starts_with(&b) || b.starts_with(&a))
 }
 
@@ -151,5 +154,10 @@ mod tests {
         assert!(same_material("pla", "PLA Matte"));
         assert!(!same_material("PLA", "PETG"));
         assert!(!same_material("", "PLA"));
+        assert!(
+            !same_material("PC", "PCTG"),
+            "a word, not its first letters"
+        );
+        assert!(same_material("PLA-CF", "PLA CF"));
     }
 }

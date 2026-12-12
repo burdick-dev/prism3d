@@ -5,11 +5,12 @@ import { loginPath } from "../../sign-in/flow";
 import { answer, type Drying, read, SignedOut } from "./catalog";
 import type { DryingRun } from "./drying";
 
-export type PlaceKind = "shelf" | "cabinet" | "printer" | "dryer" | "used";
+export type PlaceKind = "shelf" | "cabinet" | "dryer" | "ams" | "external" | "used";
 
 /**
- * Where a spool is. `path` reads the place and its spot: "Cube shelf, column 3, row 1", or
- * "Bookshelf, row 2" when the place has one column. `column` and `row` are null with no spot.
+ * Where a spool is. `path` reads the place and its spot: "Cube shelf, column 3, row 1", "Bookshelf,
+ * row 2" when the place has one column, or "H2D A, position 3". `column` and `row` are null with no
+ * spot, and `position` outside an AMS or with no position yet.
  */
 export type SpoolPlace = {
   id: string;
@@ -18,6 +19,7 @@ export type SpoolPlace = {
   path: string;
   column: number | null;
   row: number | null;
+  position: number | null;
 };
 
 export type SpoolColor = {
@@ -108,7 +110,7 @@ export type Spool = ListedSpool & {
   added_at: string;
   archived_at: string | null;
   archive_reason: string | null;
-  /** The storage Return takes it back to; kept while it is in a printer or a dryer. */
+  /** The storage Return takes it back to; kept while it is in an AMS, on a holder or in a dryer. */
   home: { id: string; path: string; column: number | null; row: number | null } | null;
   /** Oldest first. The QR label is not listed: every spool has one. */
   tags: SpoolTag[];
@@ -135,6 +137,8 @@ export type NewSpools = {
   remaining_weight_grams?: number;
   rfid_tag?: RfidTag;
   place_id?: string;
+  /** Its position in that place, when the place is an AMS. */
+  position?: number;
 };
 
 /** An RFID tag a printer read on a spool, such as a Bambu Lab tray's. */

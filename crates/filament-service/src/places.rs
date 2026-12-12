@@ -1,6 +1,6 @@
-//! The Places page and one place (#123 step 5.4, ADR 0019). Each workshop printer is a place,
-//! added here the first time Places is read; every read names it as the printer is named now.
-//! Archived spools are left out.
+//! The Places page and one place (#123 step 5.4, ADR 0019). The AMS units and external holders the
+//! workshop's printers report are places, added here when Places is read; every read names an
+//! external holder after its printer as the printer is named now. Archived spools are left out.
 
 use std::collections::HashMap;
 
@@ -27,6 +27,9 @@ use crate::my_spools::entry_of;
 use crate::my_spools::rows;
 use crate::my_spools::running_low;
 use crate::my_spools::shelf;
+use crate::printer_places;
+use crate::printer_places::attached;
+use crate::printer_places::shown_holder;
 
 /// A spool as a place card shows it.
 #[derive(Debug, Serialize)]
@@ -41,6 +44,8 @@ pub struct Chip {
     /// Its column and row on a shelf or cabinet, when it has a spot.
     column: Option<i32>,
     row: Option<i32>,
+    /// Its position in an AMS, when it has one.
+    position: Option<i32>,
     /// Where Return puts it, as a person reads it, when it has a home.
     home: Option<String>,
 }
@@ -54,7 +59,22 @@ struct PlaceRow {
     row_count: Option<i32>,
     dehumidifier: bool,
     position: i32,
+    printer_id: Option<Uuid>,
+    printer_name: Option<String>,
     printer_model: Option<String>,
+    label: Option<String>,
+    unit_model: Option<String>,
+    position_count: Option<i32>,
+    attached: bool,
+}
+
+/// The printer an AMS or external holder is part of: attached to now, or for an AMS that is not
+/// attached, the one it was last on. `None` once the workshop no longer has it.
+#[derive(Debug, Serialize)]
+pub struct Printer {
+    id: Uuid,
+    name: String,
+    model: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -68,8 +88,15 @@ pub struct PlaceCard {
     /// Whether a cabinet has an active dehumidifier.
     dehumidifier: bool,
     position: i32,
-    /// For a printer place, the printer's model as the workshop knows it.
-    printer_model: Option<String>,
+    /// For an AMS or external holder, its printer.
+    printer: Option<Printer>,
+    /// For an external holder, its name on the printer, such as "External left".
+    label: Option<String>,
+    /// For an AMS, its model, such as "AMS 2 Pro", and how many positions it has.
+    unit_model: Option<String>,
+    positions: Option<i32>,
+    /// For an AMS, whether its printer reports it attached now.
+    attached: bool,
     /// For a dryer, when its latest drying run started.
     last_dried: Option<DateTime<Utc>>,
     spools: Vec<Chip>,
@@ -89,48 +116,31 @@ fn chip(row: &Row, catalog: &Catalog) -> Result<Chip, filament::catalog::Error> 
         running_low: running_low(row.remaining_grams, row.starting_grams),
         column: row.spot_column,
         row: row.spot_row,
+        position: row.position,
         home: row.home_path.clone(),
     })
 }
 
-/// Adds a place for each workshop printer that has none, and follows a printer's new name.
-pub async fn sync_printers(pool: &PgPool) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into places (id, kind, name, printer_id) \
-         select gen_random_uuid(), 'printer', pr.name, pr.id from printers pr \
-         where not exists (select 1 from places p where p.printer_id = pr.id) \
-         on conflict (printer_id) where printer_id is not null do nothing",
-    )
-    .execute(pool)
-    .await?;
-    sqlx::query(
-        "update places p set name = pr.name from printers pr \
-         where p.printer_id = pr.id and p.name <> pr.name",
-    )
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-/// Every place in your order, then by name. A printer the workshop no longer has is left out
-/// once nothing is in it.
+/// Every place in your order, then by name. An external holder is left out once its printer no
+/// longer reports it and nothing is in it.
 async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
-    sqlx::query_as(
-        "select p.id, coalesce(pr.name, p.name) as name, p.kind, p.column_count, p.row_count, \
-         p.dehumidifier, p.position, pr.model as printer_model \
-         from places p left join printers pr on pr.id = p.printer_id \
-         where p.kind in ('shelf', 'cabinet', 'dryer', 'printer') \
-         and (p.printer_id is null or pr.id is not null \
-              or exists (select 1 from spools s where s.place_id = p.id and s.archived_at is null)) \
-         order by p.position, lower(p.name), p.id",
-    )
+    sqlx::query_as(concat!(
+        "select p.id, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
+         p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
+         pr.model as printer_model, p.label, p.unit_model, p.position_count, ",
+        attached!(),
+        " as attached from places p left join printers pr on pr.id = p.printer_id \
+         where p.kind in ('shelf', 'cabinet', 'dryer', 'ams') or (p.kind = 'external' and ",
+        shown_holder!(),
+        ") order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
+    ))
     .fetch_all(pool)
     .await
 }
 
 /// Places with the spools in each, and the spools in none.
 pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure> {
-    sync_printers(&state.pool).await?;
+    printer_places::sync(&state.pool).await?;
     let places = place_rows(&state.pool).await?;
     let last_dried = drying::last_dried(&state.pool).await?;
     let mut by_place: HashMap<Uuid, Vec<Chip>> = HashMap::new();
@@ -147,6 +157,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
         .map(|place| PlaceCard {
             spools: by_place.remove(&place.id).unwrap_or_default(),
             last_dried: last_dried.get(&place.id).copied(),
+            printer: printer(&place),
             id: place.id,
             name: place.name,
             kind: place.kind,
@@ -154,10 +165,21 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
             rows: place.row_count,
             dehumidifier: place.dehumidifier,
             position: place.position,
-            printer_model: place.printer_model,
+            label: place.label,
+            unit_model: place.unit_model,
+            positions: place.position_count,
+            attached: place.attached,
         })
         .collect();
     Ok(Json(json!({ "places": places, "not_placed": not_placed })).into_response())
+}
+
+fn printer(place: &PlaceRow) -> Option<Printer> {
+    Some(Printer {
+        id: place.printer_id?,
+        name: place.printer_name.clone()?,
+        model: place.printer_model.clone(),
+    })
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -173,8 +195,9 @@ struct OnePlace {
 /// One place: My spools for the spools in it.
 pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
     let place: Option<OnePlace> = sqlx::query_as(
-        "select p.id, coalesce(pr.name, p.name) as name, p.kind, p.column_count, p.row_count, \
-         p.dehumidifier from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
+        "select p.id, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
+         p.row_count, p.dehumidifier from places p left join printers pr on pr.id = p.printer_id \
+         where p.id = $1",
     )
     .bind(id)
     .fetch_optional(&state.pool)

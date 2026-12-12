@@ -1,5 +1,6 @@
 // Which of your spools a printer's slot holds, asked of the filament service by the slot's RFID
-// tag (#12, Figma 222:1219), and where Add a spool opens filled in from a slot no spool has.
+// tag, and the place the slot is: its AMS and position, or its external holder (#12, ADR 0019,
+// Figma 222:1219). Also where Add a spool opens filled in from a slot no spool has.
 
 import { useEffect, useState } from "react";
 import type { Slot } from "./printers";
@@ -7,17 +8,27 @@ import type { Slot } from "./printers";
 /** A spool as the filament service names it for a slot. */
 export type TaggedSpool = { number: number; color_name: string | null; remaining_weight_grams: number };
 
+/** The place the filament service has for a slot: "H2D Workshop A" and its position. */
+export type SlotPlace = { id: string; name: string; position: number | null };
+
 export type SlotSpool =
   | { state: "reading" }
   | { state: "unread" }
   | { state: "none" }
   | { state: "found"; spool: TaggedSpool };
 
+export type SlotAnswer = { spool: SlotSpool; place: SlotPlace | null };
+
+/** Where a slot is, as the printer card knows it: its unit's name and the printer's id for that unit. */
+export type SlotUnit = { name?: string; id?: number };
+
 /** Where Add a spool opens in the filament app, filled in from this slot. */
-export function addFromSlotHref(slot: Slot, printerId: string, unit: string | undefined): string {
+export function addFromSlotHref(slot: Slot, printerId: string, unit: SlotUnit): string {
   const params = new URLSearchParams({ printer: printerId, slot: String(slot.index) });
-  if (unit) params.set("unit", unit);
+  if (unit.name) params.set("unit", unit.name);
+  if (unit.id != null) params.set("unit_id", String(unit.id));
   if (slot.external) params.set("external", "1");
+  if (slot.holder) params.set("holder", slot.holder);
   if (slot.tag) {
     params.set("tag_kind", slot.tag.kind);
     params.set("tag", slot.tag.value);
@@ -31,31 +42,49 @@ export function addFromSlotHref(slot: Slot, printerId: string, unit: string | un
   return `/filament/spools/new?${params}`;
 }
 
-/** The spool with the slot's tag, read when the slot's details open. */
-export function useSlotSpool(tag: Slot["tag"]): SlotSpool {
-  const [answer, setAnswer] = useState<SlotSpool>({ state: "reading" });
-  const kind = tag?.kind;
-  const value = tag?.value;
+/** What the filament service is asked about a slot, or null when it has nothing to answer. */
+function askedOf(slot: Slot, printerId: string, unit: SlotUnit): string | null {
+  const inAms = !slot.external && unit.id != null;
+  const onHolder = slot.external && Boolean(slot.holder);
+  if (!slot.tag && !inAms && !onHolder) return null;
+  const params = new URLSearchParams({ printer: printerId });
+  if (slot.tag) {
+    params.set("tag_kind", slot.tag.kind);
+    params.set("tag", slot.tag.value);
+  }
+  if (inAms) {
+    params.set("unit_id", String(unit.id));
+    params.set("slot", String(slot.index));
+  }
+  if (onHolder && slot.holder) params.set("holder", slot.holder);
+  return params.toString();
+}
+
+/** The spool with the slot's tag and the place the slot is, read when the slot's details open. */
+export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit): SlotAnswer {
+  const [answer, setAnswer] = useState<SlotAnswer>({ spool: { state: "reading" }, place: null });
+  const asked = askedOf(slot, printerId, unit);
+  const tagged = Boolean(slot.tag);
   useEffect(() => {
-    if (!kind || !value) return;
+    if (!asked) return;
     let current = true;
-    setAnswer({ state: "reading" });
-    const params = new URLSearchParams({ tag_kind: kind, tag: value });
-    fetch(`/api/filament/printer-slot?${params}`, {
+    setAnswer({ spool: { state: "reading" }, place: null });
+    fetch(`/api/filament/printer-slot?${asked}`, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     })
       .then(async (response) => {
         if (!response.ok) throw new Error(String(response.status));
-        const body = (await response.json()) as { spool: TaggedSpool | null };
-        if (current) setAnswer(body.spool ? { state: "found", spool: body.spool } : { state: "none" });
+        const body = (await response.json()) as { spool: TaggedSpool | null; place: SlotPlace | null };
+        const spool: SlotSpool = body.spool ? { state: "found", spool: body.spool } : { state: "none" };
+        if (current) setAnswer({ spool: tagged ? spool : { state: "none" }, place: body.place ?? null });
       })
       .catch(() => {
-        if (current) setAnswer({ state: "unread" });
+        if (current) setAnswer({ spool: { state: "unread" }, place: null });
       });
     return () => {
       current = false;
     };
-  }, [kind, value]);
+  }, [asked, tagged]);
   return answer;
 }

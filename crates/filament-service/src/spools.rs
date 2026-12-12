@@ -13,6 +13,7 @@ use axum::routing::get;
 use axum::routing::patch;
 use axum::routing::post;
 use axum::routing::put;
+use filament::place::check_position;
 use filament::spool::Checked;
 use filament::spool::NewSpools;
 use serde::Serialize;
@@ -116,13 +117,18 @@ async fn add(
     }
     let mut transaction = state.pool.begin().await?;
     if let Some(place) = spools.place_id {
-        let known: bool = sqlx::query_scalar("select exists (select 1 from places where id = $1)")
-            .bind(place)
-            .fetch_one(&mut *transaction)
-            .await?;
-        if !known {
-            return Err(Failure::Refused("That place does not exist.".to_string()));
-        }
+        let positions: Option<Option<i32>> =
+            sqlx::query_scalar("select position_count from places where id = $1")
+                .bind(place)
+                .fetch_optional(&mut *transaction)
+                .await?;
+        let positions =
+            positions.ok_or_else(|| Failure::Refused("That place does not exist.".to_string()))?;
+        check_position(positions, spools.position).map_err(Failure::Refused)?;
+    } else if spools.position.is_some() {
+        return Err(Failure::Refused(
+            "Choose the AMS for its position.".to_string(),
+        ));
     }
     let mut added = Vec::new();
     for _ in 0..spools.count {
@@ -152,9 +158,9 @@ async fn insert(
     let number: i64 = sqlx::query_scalar(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
-         bought_on, lot) values ($1, $2, $3, \
+         bought_on, lot, position) values ($1, $2, $3, \
          (select id from places where id = $3 and kind in ('shelf', 'cabinet')), \
-         $4, $12, $5, $6, $7, $8, $9, $10, $11) returning number",
+         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13) returning number",
     )
     .bind(id)
     .bind(spools.color_id)
@@ -168,6 +174,7 @@ async fn insert(
     .bind(spools.bought_on)
     .bind(spools.lot.as_deref())
     .bind(spools.remaining_weight_grams)
+    .bind(spools.position)
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;

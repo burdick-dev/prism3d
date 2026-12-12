@@ -60,7 +60,8 @@ export type NozzleInfo = {
   filament_id: string | null;
   filament_color: string | null;
 };
-export type Unit = { name: string; humidity: number | null; temperature: number | null };
+/** A filament unit; `id` is the printer's own number for it, when it reports one. */
+export type Unit = { name: string; humidity: number | null; temperature: number | null; id?: number };
 
 export const noDetails: Details = {
   layer: null,

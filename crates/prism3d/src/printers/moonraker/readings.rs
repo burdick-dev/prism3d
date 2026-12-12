@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::details;
 use super::request;
+use crate::printers::status::Position;
 use crate::printers::status::Readings;
 use crate::printers::status::Slot;
 use crate::printers::status::Toolhead;
@@ -162,6 +163,7 @@ pub(super) fn parse_readings(status: &Value) -> Readings {
         .find(|toolhead| toolhead.active)
         .or(toolheads.first())
         .and_then(|toolhead| toolhead.temperature);
+    let slots = status.get("print_task_config").map(parse_slots);
     let mut readings = Readings {
         nozzle,
         bed: temperature(status, "heater_bed"),
@@ -169,7 +171,8 @@ pub(super) fn parse_readings(status: &Value) -> Readings {
             .iter()
             .find_map(|sensor| temperature(status, sensor)),
         toolheads,
-        slots: status.get("print_task_config").map(parse_slots),
+        positions: slots.as_ref().map(|slots| positions(slots)),
+        slots,
         light: light_on(status),
         details: details::details(status),
     };
@@ -212,8 +215,23 @@ fn parse_slots(config: &Value) -> Vec<Slot> {
                 loaded,
                 material,
                 color,
+                holder: Some(format!("external:{}", index + 1)),
                 ..Slot::default()
             }
+        })
+        .collect()
+}
+
+/// Each feed channel is an external holder of its own, "External 1" to "External 4" on a U1.
+fn positions(slots: &[Slot]) -> Vec<Position> {
+    slots
+        .iter()
+        .map(|slot| Position {
+            holder: format!("external:{}", slot.index),
+            label: Some(format!("External {}", slot.index)),
+            position: 1,
+            slot: slot.clone(),
+            ..Position::default()
         })
         .collect()
 }
@@ -305,6 +323,42 @@ mod tests {
     }
 
     #[test]
+    fn each_feed_channel_is_an_external_holder_empty_or_not() {
+        let status = serde_json::json!({
+            "extruder": {"temperature": 22.0},
+            "print_task_config": {
+                "filament_exist": [true, false, true, true],
+                "filament_type": ["PLA", "NONE", "NONE", "PETG"],
+                "filament_color_rgba": ["FF8800FF", "FFFFFFFF", "00FF00FF", "zzzzzzzz"]
+            }
+        });
+        let readings = parse_readings(&status);
+        let holders: Vec<_> = readings
+            .positions
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|position| {
+                (
+                    position.holder.as_str(),
+                    position.label.as_deref(),
+                    position.slot.loaded,
+                )
+            })
+            .collect();
+        assert_eq!(
+            holders,
+            [
+                ("external:1", Some("External 1"), true),
+                ("external:2", Some("External 2"), false),
+                ("external:3", Some("External 3"), true),
+                ("external:4", Some("External 4"), true),
+            ],
+            "each channel is an external holder"
+        );
+    }
+
+    #[test]
     fn a_single_nozzle_is_not_marked_active_and_reports_no_slots() {
         let status = serde_json::json!({
             "extruder": {"temperature": 200.0},
@@ -317,5 +371,6 @@ mod tests {
         assert_eq!(readings.nozzle, Some(200.0));
         assert_eq!(readings.chamber, None);
         assert_eq!(readings.slots, None);
+        assert_eq!(readings.positions, None);
     }
 }

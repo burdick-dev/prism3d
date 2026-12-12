@@ -10,7 +10,7 @@ import { fromSlot } from "./form";
 /**
  * Add a spool for the spool in a printer's slot (#12, Figma 223:3426), opened from the printer
  * card's Add this spool: filled in with the color the catalog matches, the slot's RFID tag, the
- * printer's place and what is left. A slot a spool already has opens nothing new.
+ * AMS and position or external holder it is in, and what is left. A slot a spool already has opens nothing new.
  */
 export function AddFromSlot({ params }: { params: URLSearchParams }) {
   const key = params.toString();
@@ -52,8 +52,8 @@ function Matched({ slot, params, back }: { slot: PrinterSlot; params: URLSearchP
   }
   if (page && color) {
     const tag = { kind: params.get("tag_kind") ?? "", value: params.get("tag") ?? "" };
-    const form = fromSlot(color, tag, slot.place?.id ?? null, slotPercent(params));
-    const from = { form, printer: slot.place?.name ?? null, slot: slotPath(params), search: slotOnly(params) };
+    const form = fromSlot(color, tag, slot.place, slotPercent(params));
+    const from = { form, printer: slot.place?.name ?? null, slot: slotWhere(slot, params), search: slotOnly(params) };
     return <Adding key={color.id} filament={page.filament} color={color} back={back} from={from} />;
   }
   return (
@@ -67,6 +67,12 @@ function Matched({ slot, params, back }: { slot: PrinterSlot; params: URLSearchP
       ) : null}
     </>
   );
+}
+
+/** "Position 3" in an AMS place, nothing more on an external holder's place, or the slot as the printer names it. */
+function slotWhere(slot: PrinterSlot, params: URLSearchParams): string | null {
+  if (!slot.place) return slotPath(params);
+  return slot.place.position === null ? null : `Position ${slot.place.position}`;
 }
 
 /** A color chosen in the catalog for the slot, which wins over the one the slot matched. */

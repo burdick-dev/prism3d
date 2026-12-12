@@ -12,10 +12,10 @@ import { blank, type Form, request } from "./form";
 /** A spool in a printer's slot (Figma 223:3426): its form filled in, and where it is. */
 export type FromSlot = {
   form: Form;
-  /** The printer's place, when the filament service has one. */
+  /** The AMS or external holder the slot is, when the filament service has one: "H2D Workshop A". */
   printer: string | null;
-  /** "AMS 1 › Slot 3". */
-  slot: string;
+  /** "Position 3" in that AMS, or "AMS 1 › Slot 3" without a place; none on an external holder. */
+  slot: string | null;
   /** The slot's parameters, carried through the catalog when another color is chosen. */
   search: string;
 };
@@ -77,7 +77,7 @@ export function Adding({ filament, color, back, from }: AddingProps) {
 function Intro({ filament, color, from }: { filament: Filament; color: Color; from?: FromSlot }) {
   const named = `${filament.brand.name} ${filament.name} in ${color.name}`;
   if (!from) return <p>{named}, from the Open Filament Database.</p>;
-  const where = from.printer ? `${from.slot} on ${from.printer}` : from.slot;
+  const where = [from.slot, from.printer].filter(Boolean).join(" on ");
   return (
     <p>
       {named}, read from {where}. Add the price and seller, then save.
@@ -89,8 +89,8 @@ function Intro({ filament, color, from }: { filament: Filament; color: Color; fr
 const changeFor = (filament: Filament, from: FromSlot) =>
   withFrom(`/filament/catalog/${encodeURIComponent(filament.id)}`, from.search);
 
-/** Where a spool from a slot goes: "H2D Workshop › AMS 1 › Slot 3". */
-const placeOf = (from: FromSlot) => (from.printer ? `${from.printer} › ${from.slot}` : from.slot);
+/** Where a spool from a slot goes: "H2D Workshop A › Position 3", or "H2D Workshop External right". */
+const placeOf = (from: FromSlot) => [from.printer, from.slot].filter(Boolean).join(" › ");
 
 function NumberNote({ next, narrow, tagged }: { next: number; narrow: boolean; tagged: boolean }) {
   let more = ` Adding more than one numbers them from #${next} up.`;

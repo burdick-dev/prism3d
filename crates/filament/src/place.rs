@@ -1,12 +1,14 @@
 //! Places as they physically are (ADR 0019): shelves and cabinets you add, each columns side by
-//! side with rows, and dryers. Printers come from the workshop. Places do not nest. A spool on a
-//! shelf or cabinet sits at a column and a row, or at no spot until someone says which.
+//! side with rows, and dryers; and the AMS units and external holders the workshop's printers
+//! report. Places do not nest. A spool on a shelf or cabinet sits at a column and a row, and one
+//! in an AMS at a position, or at none until someone says which.
 
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
-/// The places you add. Printers are not among them: each workshop printer is a place already.
+/// The places you add. AMS units and external holders are not among them: they come from what
+/// the printers report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceKind {
@@ -77,16 +79,22 @@ pub const LONGEST_NAME: usize = 60;
 /// The most columns, and the most rows, a shelf or cabinet can have.
 pub const MOST: i32 = 99;
 
+/// A place's name, trimmed, when it is not blank and fits a place card.
+pub fn check_name(name: &str) -> Result<String, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("Give the place a name.".to_string());
+    }
+    if name.chars().count() > LONGEST_NAME {
+        return Err(format!("Keep the name to {LONGEST_NAME} characters."));
+    }
+    Ok(name)
+}
+
 impl PlaceForm {
     /// Checks the form; `kind` is the place's kind when it is being edited.
     pub fn check(self, kind: Option<PlaceKind>) -> Result<CheckedPlace, String> {
-        let name = self.name.trim().to_string();
-        if name.is_empty() {
-            return Err("Give the place a name.".to_string());
-        }
-        if name.chars().count() > LONGEST_NAME {
-            return Err(format!("Keep the name to {LONGEST_NAME} characters."));
-        }
+        let name = check_name(&self.name)?;
         let kind = kind
             .or(self.kind)
             .ok_or("Choose a shelf, a cabinet or a dryer.")?;
@@ -116,6 +124,18 @@ impl PlaceForm {
             dehumidifier,
         })
     }
+
+    /// The new name of an AMS, the one thing about it a person changes.
+    pub fn rename(self) -> Result<String, String> {
+        if self.kind.is_some()
+            || self.columns.is_some()
+            || self.rows.is_some()
+            || self.dehumidifier.is_some()
+        {
+            return Err("An AMS keeps its kind and positions. Only its name changes.".to_string());
+        }
+        check_name(&self.name)
+    }
 }
 
 /// Where a spool sits on a shelf or cabinet.
@@ -125,7 +145,7 @@ pub struct Spot {
     pub row: i32,
 }
 
-/// Where a spool is going, as a move sends it: a place, and a spot in it or none.
+/// Where a spool is going, as a move sends it: a place, and a spot or position in it or none.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Destination {
     /// The place; none takes the spool out of every place.
@@ -133,6 +153,29 @@ pub struct Destination {
     /// Left out when the place has one column.
     pub column: Option<i32>,
     pub row: Option<i32>,
+    /// A position in an AMS.
+    pub position: Option<i32>,
+}
+
+/// The position a move asks for in a place with `positions`, which only an AMS has, or none when
+/// it asks for none.
+pub fn check_position(
+    positions: Option<i32>,
+    position: Option<i32>,
+) -> Result<Option<i32>, String> {
+    let Some(position) = position else {
+        return Ok(None);
+    };
+    let Some(positions) = positions else {
+        return Err("Only an AMS has positions.".to_string());
+    };
+    if !(1..=positions).contains(&position) {
+        return Err(format!(
+            "It has {positions} position{}.",
+            if positions == 1 { "" } else { "s" }
+        ));
+    }
+    Ok(Some(position))
 }
 
 /// The spot a move asks for in a place with `grid`, or none when it asks for none. A place with

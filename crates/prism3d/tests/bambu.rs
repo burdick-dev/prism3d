@@ -371,6 +371,64 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
     assert!(!listed.to_string().contains(CODE));
 }
 
+/// Wakes the test when the session writes `printer_positions`: a trigger the test adds notifies
+/// on commit, so the test awaits the write instead of polling for it.
+async fn positions_written(db: &common::Database) -> sqlx::postgres::PgListener {
+    sqlx::raw_sql(
+        "create function notify_positions() returns trigger language plpgsql as $$ \
+         begin perform pg_notify('printer_positions', ''); return null; end $$; \
+         create trigger notify_positions after insert or update on printer_positions \
+         for each statement execute function notify_positions();",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let mut listener = sqlx::postgres::PgListener::connect_with(&db.pool)
+        .await
+        .unwrap();
+    listener.listen("printer_positions").await.unwrap();
+    listener
+}
+
+#[tokio::test]
+async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service() {
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let mut written = positions_written(&db).await;
+    let app = common::serve(&db.pool).await;
+    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), written.recv())
+        .await
+        .expect("the session never wrote its positions")
+        .unwrap();
+    let rows: Vec<(String, i32, bool, Option<String>)> = sqlx::query_as(
+        "select holder, position, loaded, material from printer_positions \
+         order by holder, position",
+    )
+    .fetch_all(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("ams:0".to_string(), 1, true, Some("PLA".to_string())),
+            ("ams:0".to_string(), 2, false, None),
+        ]
+    );
+    // The card is kept before the poll is saved, so it already shows this poll.
+    let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        printers[0]["details"]["units"][0]["id"], 0,
+        "the card names its AMS by its id, and shows it as before"
+    );
+}
+
 #[tokio::test]
 async fn pause_resume_stop_and_the_light_are_sent_and_followed() {
     let printer = Printer::printing(true);

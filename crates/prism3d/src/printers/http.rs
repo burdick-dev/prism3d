@@ -62,7 +62,7 @@ async fn history(
     if !state.sessions.is_watching(id) {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
-    let now = super::session::unix_now();
+    let now = super::history::unix_now();
     let view = state
         .sessions
         .history()

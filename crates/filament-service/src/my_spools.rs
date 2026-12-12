@@ -38,6 +38,7 @@ pub struct Row {
     pub place_path: Option<String>,
     pub spot_column: Option<i32>,
     pub spot_row: Option<i32>,
+    pub position: Option<i32>,
     /// Where it goes back to, as a person reads it, when it has a home.
     pub home_path: Option<String>,
 }
@@ -47,11 +48,14 @@ pub struct Place {
     pub id: Uuid,
     pub name: String,
     pub kind: String,
-    /// The place and the spot as a person reads them: "Cube shelf, column 3, row 1".
+    /// The place and the spot as a person reads them: "Cube shelf, column 3, row 1", or
+    /// "H2D A, position 3".
     pub path: String,
     /// The spool's column and row on a shelf or cabinet, when it has a spot.
     pub column: Option<i32>,
     pub row: Option<i32>,
+    /// The spool's position in an AMS, when it has one.
+    pub position: Option<i32>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -160,7 +164,10 @@ pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Result<Shelf, Error> {
         let entry = entry_of(catalog, row.color_id.as_deref())?;
         let spool = spool(&row, entry.as_ref());
         counts.spools += 1;
-        counts.in_printers += usize::from(row.place_kind.as_deref() == Some("printer"));
+        counts.in_printers += usize::from(matches!(
+            row.place_kind.as_deref(),
+            Some("ams" | "external")
+        ));
         counts.drying += usize::from(row.place_kind.as_deref() == Some("dryer"));
         counts.running_low += usize::from(spool.running_low);
         match entry {
@@ -214,6 +221,7 @@ fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
             path: path.clone(),
             column: row.spot_column,
             row: row.spot_row,
+            position: row.position,
         }),
         _ => None,
     };
@@ -234,9 +242,10 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
         "select s.id, s.number, s.catalog_id::text as color_id, \
          s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \
-         p.id as place_id, coalesce(pr.name, p.name) as place_name, p.kind as place_kind, \
-         spot_text(coalesce(pr.name, p.name), p.column_count, s.spot_column, s.spot_row) as place_path, \
-         s.spot_column, s.spot_row, \
+         p.id as place_id, place_name(p.name, p.label, pr.name) as place_name, \
+         p.kind as place_kind, spot_text(place_name(p.name, p.label, pr.name), p.column_count, \
+         s.spot_column, s.spot_row, s.position) as place_path, \
+         s.spot_column, s.spot_row, s.position, \
          spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path \
          from spools s left join places p on p.id = s.place_id \
          left join places h on h.id = s.home_place_id \

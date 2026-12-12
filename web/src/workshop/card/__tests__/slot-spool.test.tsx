@@ -29,14 +29,14 @@ const orange: Slot = {
   tag: { kind: "bambu_rfid", value: TAG },
 };
 
-async function open(slot: Slot) {
+async function open(slot: Slot, unitId?: number) {
   const user = userEvent.setup();
   render(
     <PrinterCard
       printer={printer({
         id: "printer-1",
         slots: [slot],
-        details: { ...noDetails, units: [{ name: "AMS 1", humidity: null, temperature: null }] },
+        details: { ...noDetails, units: [{ name: "AMS 1", humidity: null, temperature: null, id: unitId }] },
       })}
     />,
   );
@@ -84,6 +84,50 @@ describe("the spool in a slot", () => {
     const shown = await open({ ...orange, tag: undefined });
     expect(shown.getByText("No RFID tag, so this slot can't be matched to a spool yet.")).toBeTruthy();
     expect(api.sent("GET", "/api/filament/printer-slot")).toEqual([]);
+  });
+
+  test("names the slot's AMS and position once the filament service has that place", async () => {
+    const api = fakeApi({
+      "GET /api/filament/printer-slot": {
+        body: { spool: null, color: null, place: { id: "place-a", name: "H2D Workshop A", position: 3 } },
+      },
+    });
+    const shown = await open({ ...orange, tag: undefined }, 0);
+    expect(await shown.findByText("Position 3 · H2D Workshop A")).toBeTruthy();
+    const [asked] = api.sent("GET", "/api/filament/printer-slot");
+    expect(Object.fromEntries(new URLSearchParams(asked?.query))).toEqual({
+      printer: "printer-1",
+      unit_id: "0",
+      slot: "3",
+    });
+    expect(shown.getByText("No RFID tag, so this slot can't be matched to a spool yet.")).toBeTruthy();
+  });
+
+  test("names an untagged external holder by its place, asking only by its holder", async () => {
+    const api = fakeApi({
+      "GET /api/filament/printer-slot": {
+        body: { spool: null, color: null, place: { id: "left", name: "H2D Workshop External left", position: null } },
+      },
+    });
+    const user = userEvent.setup();
+    const external: Slot = {
+      ...orange,
+      tag: undefined,
+      unit: undefined,
+      external: true,
+      index: 1,
+      holder: "external:254",
+    };
+    render(<PrinterCard printer={printer({ id: "printer-1", slots: [external] })} />);
+    await user.click(screen.getByRole("button", { name: /PLA/ }));
+    const shown = within(screen.getByRole("region", { name: "Filament in External 1" }));
+
+    expect(await shown.findByText("H2D Workshop External left")).toBeTruthy();
+    const [asked] = api.sent("GET", "/api/filament/printer-slot");
+    expect(Object.fromEntries(new URLSearchParams(asked?.query))).toEqual({
+      printer: "printer-1",
+      holder: "external:254",
+    });
   });
 
   test("says so when your spools can't be read", async () => {

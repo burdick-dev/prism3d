@@ -28,7 +28,7 @@ const HELP_TEXT: &str = "Scan with a phone camera to open this place.";
 /// Everything printed on a place code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaceLabel {
-    /// `SHELF`, `CABINET`, `DRYER`, `PRINTER` or `USED UP`.
+    /// `SHELF`, `CABINET`, `DRYER`, `AMS`, `EXTERNAL HOLDER` or `USED UP`.
     pub kind: String,
     /// The place as its page names it, such as `Cube shelf`.
     pub name: String,
@@ -41,6 +41,7 @@ impl PlaceLabel {
     pub fn new(kind: &str, name: &str, link: String) -> Self {
         let kind = match kind {
             "used" => "USED UP".to_string(),
+            "external" => "EXTERNAL HOLDER".to_string(),
             other => other.to_uppercase(),
         };
         Self {

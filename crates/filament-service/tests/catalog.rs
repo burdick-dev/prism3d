@@ -1,4 +1,4 @@
-//! The catalog as the app asks for it, merged from small copies of each catalog.
+//! The catalog as the app asks for it, answered from the test catalog (ADR 0018).
 
 use std::path::PathBuf;
 
@@ -7,6 +7,10 @@ use serde_json::Value;
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name)
+}
+
+fn test_catalog() -> PathBuf {
+    test_support::catalog().to_path_buf()
 }
 
 fn settings(database_url: &str, catalog: PathBuf) -> Settings {
@@ -31,7 +35,7 @@ async fn get(address: &str, path: &str) -> (u16, Value) {
 #[tokio::test]
 async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     let postgres = test_support::migrated_by_prism3d().await;
-    let catalog = fixture("../filament/tests/fixtures/catalog");
+    let catalog = test_catalog();
     let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
         .await
         .expect("start");
@@ -40,7 +44,7 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
 
     let (status, overview) = get(&address, "/api/filament/catalog").await;
     assert_eq!(status, 200);
-    assert_eq!(overview["version"], "2026.12.10");
+    assert_eq!(overview["version"], "2026.12.12.1");
     assert_eq!(overview["filament_count"], 5);
     assert_eq!(overview["brand_count"], 4);
     assert_eq!(overview["materials"][0]["name"], "PLA");
@@ -70,7 +74,8 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     let filament = &detail["filament"];
     assert_eq!(filament["name"], "PLA Basic");
     assert_eq!(filament["drying"]["hours"], 8.0);
-    assert_eq!(filament["colors"][0]["transmission_distance"], 1.6);
+    assert_eq!(filament["colors"][3]["name"], "Red");
+    assert_eq!(filament["colors"][3]["transmission_distance"], 1.6);
     assert_eq!(filament["sizes"][0]["weight"], 1000.0);
     assert_eq!(filament["sizes"][0]["empty_spool_weight"], 250.0);
     assert_eq!(
@@ -113,7 +118,7 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
 #[tokio::test]
 async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_catalog() {
     let postgres = test_support::migrated_by_prism3d().await;
-    let catalog = fixture("../filament/tests/fixtures/catalog");
+    let catalog = test_catalog();
     let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
         .await
         .expect("start");
@@ -133,31 +138,65 @@ async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_ca
 }
 
 #[tokio::test]
+async fn a_search_too_long_to_answer_cheaply_is_refused_with_words_to_show() {
+    let postgres = test_support::migrated_by_prism3d().await;
+    let (listener, router) = filament_service::start(&settings(&postgres.url, test_catalog()))
+        .await
+        .expect("start");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+
+    let words = ["pla"; 13].join("+");
+    let (status, refused) = get(
+        &address,
+        &format!("/api/filament/catalog/filaments?q={words}"),
+    )
+    .await;
+    assert_eq!(status, 422);
+    assert_eq!(refused["error"], "Search for at most 12 words.");
+}
+
+#[tokio::test]
 async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
     // The catalog is read before the database is touched, so no database is needed here.
     let made =
         Folder(std::env::temp_dir().join(format!("filament-catalog-{}", std::process::id())));
     let folder = made.0.clone();
     std::fs::create_dir_all(&folder).expect("folder");
-    std::fs::copy(
-        fixture("../filament/tests/fixtures/catalog/ofdb.json"),
-        folder.join("ofdb.json"),
-    )
-    .expect("snapshot");
-    std::fs::write(folder.join("datasheets.json"), "not json").expect("datasheets");
+    test_support::pack_catalog(&folder, b"not a database");
+    let schema = Folder(folder.with_extension("schema"));
+    let changed = test_support::CATALOG_SCHEMA.replace(
+        "CREATE INDEX filaments_material on filaments(material);",
+        "",
+    );
+    test_support::write_catalog(&schema.0, &changed, test_support::CATALOG_ROWS);
     let unreadable = [
+        (folder.clone(), "filament catalog unreadable: "),
         (
-            folder.clone(),
-            "catalog unreadable: makers' own technical data sheets",
+            schema.0.clone(),
+            "filament catalog unreadable: the catalog's schema is not the one this Prism3D reads",
         ),
-        // A file where the folder should be.
-        (fixture("Cargo.toml"), "catalog ofdb.json unreadable"),
     ];
     for (catalog, expected) in unreadable {
         let refused = filament_service::start(&settings("not a database url", catalog)).await;
         let message = refused.expect_err("refused");
         assert!(message.starts_with(expected), "{message}");
     }
+}
+
+#[test]
+fn the_image_build_checks_the_catalog_it_bundles() {
+    let summary = filament_service::check_catalog(test_support::catalog()).expect("readable");
+    assert_eq!(
+        summary,
+        "filament catalog 2026.12.12.1: 5 filaments from 4 brands"
+    );
+    let missing = filament_service::check_catalog(&fixture("no-catalog-here"));
+    assert!(
+        missing
+            .expect_err("refused")
+            .starts_with("no filament catalog in ")
+    );
 }
 
 /// A folder the test made, removed when the test ends, whether it passes or fails.

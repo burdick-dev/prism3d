@@ -1,15 +1,16 @@
-//! The catalogs the merged catalog is built from, and which of them each value came from.
+//! The sources the catalog's values come from, and which of them each value came from (ADR 0016).
+//! The catalog names them by id; its `sources` table holds each one's credit.
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-/// A catalog that values are taken from. When more than one has a value, the one listed first
+/// A source that values are taken from. When more than one has a value, the one listed first
 /// here wins (ADR 0016).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub enum Source {
-    /// The maker's own technical data sheet, as burdick-dev/filament-datasheets publishes it. A
-    /// maker's sheet is more authoritative than any open database, so it wins every value it has.
+    /// The maker's own technical data sheet. A maker's sheet is more authoritative than any open
+    /// database, so it wins every value it has.
     #[serde(rename = "maker")]
     MakerDataSheet,
     #[serde(rename = "ofdb")]
@@ -29,20 +30,19 @@ impl Source {
         Self::FilamentColors,
     ];
 
-    /// The credit for this source: who keeps it, its license, and where to find it. The
-    /// Open Filament Database asks for a link, and FilamentColors.xyz's license requires one.
-    pub fn credit(self) -> &'static str {
+    /// The id the catalog names this source by.
+    pub fn id(self) -> &'static str {
         match self {
-            Self::MakerDataSheet => {
-                "makers' own technical data sheets, each linked from its filament (gathered by \
-                 burdick-dev, MIT, https://github.com/burdick-dev/filament-datasheets)"
-            }
-            Self::OpenFilamentDatabase => {
-                "the Open Filament Database (SimplyPrint, MIT, https://openfilamentdatabase.org)"
-            }
-            Self::OpenPrintTag => "OpenPrintTag (Prusa Research, MIT, https://openprinttag.org)",
-            Self::FilamentColors => "FilamentColors.xyz (CC BY 4.0, https://filamentcolors.xyz)",
+            Self::MakerDataSheet => "maker",
+            Self::OpenFilamentDatabase => "ofdb",
+            Self::OpenPrintTag => "openprinttag",
+            Self::FilamentColors => "filamentcolors",
         }
+    }
+
+    /// The source the catalog names `id`, or `None` for one Prism3D does not know.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|source| source.id() == id)
     }
 }
 
@@ -50,79 +50,33 @@ impl Source {
 /// listed.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
-pub struct Sources(BTreeMap<&'static str, Source>);
+pub struct Sources(BTreeMap<String, Source>);
 
 impl Sources {
     pub fn get(&self, field: &str) -> Option<Source> {
         self.0.get(field).copied()
     }
 
-    pub(super) fn set(&mut self, field: &'static str, source: Source) {
-        self.0.insert(field, source);
-    }
-
-    /// Takes `offered` into `value` when `value` has nothing yet, and records where it came from.
-    pub(super) fn fill<T>(
-        &mut self,
-        field: &'static str,
-        value: &mut Option<T>,
-        offered: Option<T>,
-        source: Source,
-    ) {
-        if value.is_none()
-            && let Some(offered) = offered
-        {
-            *value = Some(offered);
-            self.set(field, source);
-        }
-    }
-
-    /// Takes `offered` into `value` whatever `value` holds, and records where it came from. For the
-    /// catalog that wins every value it has: a maker's own data sheet.
-    pub(super) fn claim<T>(
-        &mut self,
-        field: &'static str,
-        value: &mut Option<T>,
-        offered: Option<T>,
-        source: Source,
-    ) {
-        if let Some(offered) = offered {
-            *value = Some(offered);
-            self.set(field, source);
-        }
-    }
-
-    /// Takes `offered` into `value` when `value` has nothing yet or came from a catalog that wins
-    /// less often, and records where it came from. For values gathered in no particular source
-    /// order, such as a filament's sizes across its colors.
-    pub(super) fn prefer<T>(
-        &mut self,
-        field: &'static str,
-        value: &mut Option<T>,
-        offered: Option<T>,
-        source: Source,
-    ) {
-        let better = match self.get(field) {
-            Some(known) => value.is_none() || source < known,
-            None => value.is_none(),
+    /// Reads a `sources` column: a JSON object of field names to source ids. Null is no sources.
+    pub(super) fn parse(json: Option<&str>) -> Result<Self, String> {
+        let Some(json) = json else {
+            return Ok(Self::default());
         };
-        if better && let Some(offered) = offered {
-            *value = Some(offered);
-            self.set(field, source);
-        }
+        let named: BTreeMap<String, String> =
+            serde_json::from_str(json).map_err(|error| format!("sources: {error}"))?;
+        named
+            .into_iter()
+            .map(|(field, id)| match Source::from_id(&id) {
+                Some(source) => Ok((field, source)),
+                None => Err(format!("sources: unknown source {id:?}")),
+            })
+            .collect::<Result<_, _>>()
+            .map(Self)
     }
 
-    /// Takes `offered` into an empty list, and records where it came from.
-    pub(super) fn fill_list<T>(
-        &mut self,
-        field: &'static str,
-        value: &mut Vec<T>,
-        offered: Vec<T>,
-        source: Source,
-    ) {
-        if value.is_empty() && !offered.is_empty() {
-            *value = offered;
-            self.set(field, source);
-        }
+    /// Records where a value came from, for values Prism3D sums up itself, such as a filament's
+    /// sizes across its colors.
+    pub(super) fn set(&mut self, field: &str, source: Source) {
+        self.0.insert(field.to_string(), source);
     }
 }

@@ -16,11 +16,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Check shell scripts
-        run: sh -n .agents/prepare .agents/setup
+        run: sh -n .agents/prepare .agents/setup docker/fetch-catalog.sh
       - name: Lint shell scripts
         run: |
           command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
-          shellcheck .agents/prepare .agents/setup docker/entrypoint.sh e2e/run.sh scripts/size-budget.sh
+          shellcheck .agents/prepare .agents/setup docker/entrypoint.sh docker/fetch-catalog.sh e2e/run.sh scripts/size-budget.sh
       - name: Keep source files within their size budget
         run: scripts/size-budget.sh
 

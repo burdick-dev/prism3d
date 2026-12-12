@@ -110,7 +110,7 @@ async fn add(
     let spools = form
         .check()
         .map_err(|refusal| Failure::Refused(refusal.message()))?;
-    if state.catalog.color(&spools.color_id.to_string()).is_none() {
+    if state.catalog.entry(&spools.color_id.to_string())?.is_none() {
         return Err(Failure::Refused(
             "That color is not in the catalog.".to_string(),
         ));

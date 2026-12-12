@@ -133,9 +133,8 @@ async fn spool(
 /// has it.
 async fn place_facts(pool: &PgPool, id: Uuid) -> Result<Option<(String, String)>, sqlx::Error> {
     sqlx::query_as(
-        "select p.kind, coalesce(pp.name || ' › ', '') || coalesce(pr.name, p.name) \
-         from places p left join places pp on pp.id = p.parent_id \
-         left join printers pr on pr.id = p.printer_id where p.id = $1",
+        "select p.kind, coalesce(pr.name, p.name) \
+         from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
     )
     .bind(id)
     .fetch_optional(pool)

@@ -34,6 +34,8 @@ pub struct Row {
     pub place_name: Option<String>,
     pub place_kind: Option<String>,
     pub place_path: Option<String>,
+    pub spot_column: Option<i32>,
+    pub spot_row: Option<i32>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -41,8 +43,11 @@ pub struct Place {
     pub id: Uuid,
     pub name: String,
     pub kind: String,
-    /// The name with the place it sits inside: "Shelf A › Dry box 1".
+    /// The place and the spot as a person reads them: "Cube shelf, column 3, row 1".
     pub path: String,
+    /// The spool's column and row on a shelf or cabinet, when it has a spot.
+    pub column: Option<i32>,
+    pub row: Option<i32>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -202,6 +207,8 @@ fn spool(row: &Row, catalog: &Catalog) -> Spool {
             name: name.clone(),
             kind: kind.clone(),
             path: path.clone(),
+            column: row.spot_column,
+            row: row.spot_row,
         }),
         _ => None,
     };
@@ -223,9 +230,9 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
          s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \
          p.id as place_id, coalesce(pr.name, p.name) as place_name, p.kind as place_kind, \
-         coalesce(pp.name || ' › ', '') || coalesce(pr.name, p.name) as place_path \
+         spot_text(coalesce(pr.name, p.name), p.column_count, s.spot_column, s.spot_row) as place_path, \
+         s.spot_column, s.spot_row \
          from spools s left join places p on p.id = s.place_id \
-         left join places pp on pp.id = p.parent_id \
          left join printers pr on pr.id = p.printer_id \
          where s.archived_at is null order by s.number",
     )

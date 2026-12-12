@@ -23,6 +23,9 @@ const ELSEWHERE = "";
 
 type Dryer = { id: string; name: string };
 
+/** Without the dryers and spools, only Somewhere else and the spools it opened with can be picked. */
+const UNREAD = "Your dryers and spools could not be read, so only Somewhere else is listed. Close and try again.";
+
 /** The dryers to pick from, and the spools that can join the run. */
 async function choices(): Promise<{ dryers: Dryer[]; spools: DryingSpool[] }> {
   const [places, shelf] = await Promise.all([getPlaces(), getShelf()]);
@@ -51,18 +54,22 @@ export function RecordDrying({
   onSaved: () => void;
   onClose: () => void;
 }) {
-  const { value: options } = useLoad("drying choices", choices);
+  const { value: options, error: unread } = useLoad("drying choices", choices);
   const [where, setWhere] = useState<string | null>(placeId);
   const [picked, setPicked] = useState<DryingSpool[]>(spools);
   const [picking, setPicking] = useState(false);
   const [temperature, setTemperature] = useState<string | null>(null);
   const [hours, setHours] = useState<string | null>(null);
-  const [started, setStarted] = useState(() => localInput(new Date().toISOString()));
+  // Now, kept as the instant until the person changes Started.
+  const [opened] = useState(() => new Date().toISOString());
+  const [started, setStarted] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const dryers = options?.dryers ?? [];
-  const place = where ?? dryers[0]?.id ?? ELSEWHERE;
+  // Only a listed dryer is sent, so what is saved is what Where shows.
+  const chosen = where ?? dryers[0]?.id ?? ELSEWHERE;
+  const place = dryers.some((dryer) => dryer.id === chosen) ? chosen : ELSEWHERE;
   const suggested = suggestion(picked);
   const shownTemperature = temperature ?? (suggested?.temperature == null ? "" : String(suggested.temperature));
   const shownHours = hours ?? (suggested?.hours == null ? "" : String(suggested.hours));
@@ -73,7 +80,7 @@ export function RecordDrying({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!picked.length) return setError("Pick a spool.");
-    const timing = readTiming(shownTemperature, shownHours, started);
+    const timing = readTiming(shownTemperature, shownHours, started ?? opened);
     if (!timing.ok) return setError(timing.error);
     setBusy(true);
     const saved = await recordDrying({
@@ -95,6 +102,7 @@ export function RecordDrying({
       onClose={close}
     >
       <form className="spool-form" onSubmit={submit} noValidate>
+        {unread ? <Banner>{UNREAD}</Banner> : null}
         <label>
           <span>Where</span>
           <select value={place} onChange={(event) => setWhere(event.target.value)}>
@@ -159,7 +167,7 @@ export function RecordDrying({
         <TimingFields
           temperature={shownTemperature}
           hours={shownHours}
-          started={started}
+          started={started ?? localInput(opened)}
           onTemperature={setTemperature}
           onHours={setHours}
           onStarted={setStarted}

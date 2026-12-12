@@ -83,10 +83,7 @@ export function PutOn({
               Empty spool {grams(pick.empty_grams)} · filament left {grams(spool.remaining_grams)} · on the scale{" "}
               {grams(pick.empty_grams + spool.remaining_grams)}
             </p>
-            <p className="spool-note">
-              The filament left doesn’t change. Weighing uses the new empty weight, and the change goes into the spool’s
-              history.
-            </p>
+            <p className="spool-note">The filament left doesn’t change. Weighing uses the new empty weight.</p>
           </div>
         ) : null}
         {error ? <Banner>{error}</Banner> : null}

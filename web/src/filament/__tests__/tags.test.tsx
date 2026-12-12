@@ -68,23 +68,14 @@ describe("Tags", () => {
     expect(rows().at(-1)).toBe("NFC tag04:C3:D4Remove");
   });
 
-  test("Remove takes an NFC tag off, and the history says so", async () => {
-    const removed: Spool = {
-      ...spool12,
-      tags: spool12.tags.filter((tag) => tag.kind !== "nfc"),
-      history: [
-        ...spool12.history,
-        { kind: "tag_removed", detail: { kind: "nfc", value: "04:A2:5B:7C:91:3E:80" }, at: "2026-12-11T10:00:00Z" },
-      ],
-    };
+  test("Remove takes an NFC tag off", async () => {
+    const removed: Spool = { ...spool12, tags: spool12.tags.filter((tag) => tag.kind !== "nfc") };
     const { api, user } = await open(spool12, { [`DELETE ${PATH}/tags/nfc`]: { body: removed } });
 
     await user.click(within(card()).getByRole("button", { name: "Remove NFC tag 04:A2:5B:7C:91:3E:80" }));
 
     expect(api.sent("DELETE", `${PATH}/tags/nfc`)).toHaveLength(1);
     expect(rows()).toHaveLength(2);
-    const history = screen.getByRole("region", { name: "History" });
-    expect(within(history).getByText("NFC tag removed")).toBeTruthy();
   });
 
   test("a used up spool's label still opens it, its released tag is free, and it takes no new tag", async () => {

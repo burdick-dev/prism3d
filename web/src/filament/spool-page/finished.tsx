@@ -75,9 +75,7 @@ export function FinishedWithIt({
         <div className="spool-finish-row archive">
           <div>
             <h4>Archive with {grams(spool.remaining_grams)} left</h4>
-            <p>
-              For a spool that leaves while it still has filament. It is kept with its history, like a used-up spool.
-            </p>
+            <p>For a spool that leaves while it still has filament. It is kept, like a used-up spool.</p>
           </div>
           <button type="button" className="pill secondary" disabled={busy} onClick={archive}>
             Archive
@@ -98,8 +96,8 @@ export function FinishedWithIt({
         <div>
           <h4 className="danger">Delete</h4>
           <p>
-            Only for a mistake, such as a spool added twice. Removes it and its history for good; #{spool.number} is not
-            given to another spool.
+            Only for a mistake, such as a spool added twice. Removes it for good; #{spool.number} is not given to
+            another spool.
           </p>
         </div>
         <button type="button" className="pill secondary danger" onClick={() => setConfirming(true)}>
@@ -119,7 +117,7 @@ export function FinishedWithIt({
           }}
           onConfirm={remove}
         >
-          It and its history are removed for good. If it was used, archive it instead.
+          It is removed for good. If it was used, archive it instead.
         </ConfirmDialog>
       ) : null}
     </section>

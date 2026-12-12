@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Banner } from "../../ui";
 import { useArrivalFocus } from "../data/location";
+import { type Climate, usePlaceClimate } from "../data/place-climate";
 import { type Chip, getPlaces, type PlaceCard, type Places as PlacesAnswer } from "../data/places";
 import { type Layout, layout } from "../data/printer-places";
 import { useLoad } from "../data/use-catalog";
@@ -45,6 +46,7 @@ type Open =
  */
 export function Places() {
   const { places, error, reload } = usePlaces();
+  const climate = usePlaceClimate();
   const [open, setOpen] = useState<Open>(null);
   const [ordering, setOrdering] = useState(false);
   const narrow = useNarrow();
@@ -63,6 +65,7 @@ export function Places() {
         <Columns
           answer={places}
           layout={placesLayout}
+          climate={climate}
           narrow={narrow}
           ordering={ordering}
           onOrdered={() => setOrdering(false)}
@@ -84,6 +87,7 @@ export function Places() {
 function Columns({
   answer,
   layout: { storage, printers, detached },
+  climate,
   narrow,
   ordering,
   onOrdered,
@@ -92,6 +96,7 @@ function Columns({
 }: {
   answer: PlacesAnswer;
   layout: Layout;
+  climate: ReadonlyMap<string, Climate>;
   narrow: boolean;
   ordering: boolean;
   onOrdered: () => void;
@@ -106,7 +111,7 @@ function Columns({
         {ordering ? (
           <EditOrder places={storage} onSaved={reload} onClose={onOrdered} />
         ) : (
-          <StorageCards places={storage} narrow={narrow} open={open} />
+          <StorageCards places={storage} narrow={narrow} climate={climate} open={open} />
         )}
         <NotPlacedCard spools={answer.not_placed} onReturned={reload} />
         {narrow ? null : <ReusableCard />}
@@ -115,6 +120,7 @@ function Columns({
         <PrintersColumn
           printers={printers}
           detached={detached}
+          climate={climate}
           narrow={narrow}
           onRename={(place) => open({ kind: "edit", place })}
         />
@@ -125,12 +131,23 @@ function Columns({
   );
 }
 
-function StorageCards({ places, narrow, open }: { places: PlaceCard[]; narrow: boolean; open: (open: Open) => void }) {
+function StorageCards({
+  places,
+  narrow,
+  climate,
+  open,
+}: {
+  places: PlaceCard[];
+  narrow: boolean;
+  climate: ReadonlyMap<string, Climate>;
+  open: (open: Open) => void;
+}) {
   return places.map((place) => (
     <StorageCard
       key={place.id}
       place={place}
       narrow={narrow}
+      climate={climate.get(place.id)}
       onEdit={(chosen) => open({ kind: "edit", place: chosen })}
       onDry={(dryer, spools) => open({ kind: "dry", place: dryer, spools })}
     />

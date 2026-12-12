@@ -2,6 +2,7 @@ use sqlx::PgPool;
 
 mod app;
 mod error;
+mod home_assistant;
 mod pages;
 mod printers;
 mod sign_in;

@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
-import { type Chip, returnSpool } from "../data/places";
+import { type Chip, notPlacedDetail, returnSpool } from "../data/places";
 import { Head } from "./place-card";
 import { SpoolChip } from "./place-grid";
 
-/** A spool in no place; one with a home says where that is and can go back (Figma 230:2545). */
+/**
+ * A spool in no place, with where it was taken out of; one with a home says where that is and can
+ * go back (Figma 230:2545).
+ */
 function NotPlacedSpool({ chip, onReturned }: { chip: Chip; onReturned: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -18,7 +21,7 @@ function NotPlacedSpool({ chip, onReturned }: { chip: Chip; onReturned: () => vo
   };
   return (
     <>
-      <SpoolChip chip={chip} />
+      <SpoolChip chip={chip} detail={notPlacedDetail(chip)} />
       {chip.home ? (
         <p className="place-return">
           <span>Its home is {chip.home}.</span>

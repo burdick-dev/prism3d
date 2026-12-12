@@ -1,0 +1,25 @@
+.place-climate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+}
+
+.place-climate li {
+  display: grid;
+  gap: 3px;
+  list-style: none;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--sunken);
+}
+
+.place-climate span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.place-climate strong {
+  font-variant-numeric: tabular-nums;
+}

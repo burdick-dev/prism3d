@@ -108,8 +108,8 @@ Each report records when the printer saw it. The filament service applies a repo
 
 - Decisions of 2026-12-12, in #123 step 7 and #12.
 - Bambu Studio and the printer's screen letter AMS units A, B, C and D; the default names follow them.
-- Whether each Bambu printer reports an AMS serial number is checked when the printer service's table is built. Without one, an AMS is recognized by its printer and unit number.
-- Look again when users ask for places inside places, positions in a dryer, or a climate reading per row.
+- Whether each Bambu printer reports an AMS serial number is checked when the printer service's table is built. Without one, an AMS is recognized by its printer and unit number, and that is trusted only while it stays plugged in. When such an AMS stops being reported while its printer is online, the next AMS without a serial number that a printer reports, in that port or anywhere else, is not applied until a person says on the printer card whether it is that AMS or a new one. A printer that went offline and came back is not asked.
+- Look again when users ask for places inside places, positions in a dryer, or a climate reading per row, or when real use shows how often an AMS without a serial number moves.
 
 ## Amendments
 

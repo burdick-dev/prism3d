@@ -81,6 +81,7 @@ describe("adding the spool in a printer's slot", () => {
     await user.type(field("Seller"), "Bambu Lab store");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "← Printers" }).getAttribute("href")).toBe("/");
     expect(api.sent("POST", "/api/filament/spools")[0]?.body).toEqual({
       color_id: "polyterra-black",
       count: 1,

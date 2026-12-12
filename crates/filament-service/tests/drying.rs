@@ -75,6 +75,13 @@ async fn a_run_in_a_dryer_shows_on_each_spool_and_the_dryer_without_moving_them(
         assert_eq!(numbers(run), [first, second]);
         assert!(spool["place"].is_null(), "recording drying moved #{number}");
     }
+    // Record drying suggests from the catalog's drying for each spool's filament.
+    let catalog = service
+        .get("/api/filament/catalog/filaments/bambu-pla-basic")
+        .await;
+    let suggested = &page(&service, first).await["filament"]["drying"];
+    assert_eq!(suggested["hours"], 8.0);
+    assert_eq!(*suggested, catalog["filament"]["drying"]);
     let places = service.get("/api/filament/places").await;
     let card = places["places"]
         .as_array()

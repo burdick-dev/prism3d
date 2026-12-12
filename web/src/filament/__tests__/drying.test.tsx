@@ -1,31 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { fakeApi } from "../../__tests__/fake-api";
-import { FilamentApp } from "../app";
-import type { DryingRun } from "../data/drying";
-import type { Spool } from "../data/spools";
-import { DRYER, places } from "./place-fixtures";
-import { shelf, spool12 } from "./spool-fixtures";
-
-const PATH = "/api/filament/spools/12";
-
-/** Times in the test machine's own zone, as the screen shows them. */
-const local = (text: string) => new Date(text).toISOString();
-
-const run = (id: string, more: Partial<DryingRun> = {}): DryingRun => ({
-  id,
-  place: { id: DRYER, name: "Sunlu dryer" },
-  started_at: local("2026-12-08T14:00"),
-  temperature_celsius: 55,
-  hours: 6,
-  notes: null,
-  spools: [
-    { number: 12, color: "Aqua Blue" },
-    { number: 21, color: "Prusa Orange" },
-  ],
-  ...more,
-});
+import { fireEvent, screen, within } from "@testing-library/react";
+import { dryingCard as card, inDryer, local, openSpool as open, SPOOL_PATH as PATH, run } from "./drying-fixtures";
+import { DRYER } from "./place-fixtures";
+import { spool12 } from "./spool-fixtures";
 
 const oven = run("oven", {
   place: null,
@@ -35,22 +12,6 @@ const oven = run("oven", {
   notes: "Kitchen oven, tray on the top rack",
 });
 
-const inDryer: Spool = { ...spool12, place: { id: DRYER, name: "Sunlu dryer", kind: "dryer", path: "Sunlu dryer" } };
-
-async function open(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
-  window.history.replaceState(null, "", "/filament/spools/12");
-  const api = fakeApi({
-    [`GET ${PATH}`]: { body: spool },
-    "GET /api/filament/places": { body: places },
-    "GET /api/filament/spools": { body: shelf },
-    ...routes,
-  });
-  render(<FilamentApp />);
-  await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
-  return { api, user: userEvent.setup() };
-}
-
-const card = () => screen.getByRole("region", { name: "Drying" });
 const rows = () =>
   within(card())
     .queryAllByRole("listitem")

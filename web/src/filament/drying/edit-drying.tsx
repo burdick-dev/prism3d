@@ -13,11 +13,13 @@ export function EditDrying({ run, onSaved, onClose }: { run: DryingRun; onSaved:
   const [temperature, setTemperature] = useState(
     run.temperature_celsius === null ? "" : String(run.temperature_celsius),
   );
-  const [hours, setHours] = useState(String(Math.round(run.hours * 10) / 10));
-  const [started, setStarted] = useState(localInput(run.started_at));
+  // The exact hours and start, so saving a new temperature leaves them as they were. The start stays
+  // the stored instant until it is changed: a local time can name two instants when clocks go back.
+  const [hours, setHours] = useState(String(run.hours));
+  const [started, setStarted] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const timing = readTiming(temperature, hours, started);
+  const timing = readTiming(temperature, hours, started ?? run.started_at);
   const close = () => {
     if (!busy) onClose();
   };
@@ -42,7 +44,7 @@ export function EditDrying({ run, onSaved, onClose }: { run: DryingRun; onSaved:
         <TimingFields
           temperature={temperature}
           hours={hours}
-          started={started}
+          started={started ?? localInput(run.started_at)}
           onTemperature={setTemperature}
           onHours={setHours}
           onStarted={setStarted}

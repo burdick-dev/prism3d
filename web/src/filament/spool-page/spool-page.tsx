@@ -1,22 +1,18 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
-import type { DryingRun } from "../data/drying";
-import { navigate, useArrivalFocus } from "../data/location";
-import { getSpool, type Spool } from "../data/spools";
+import { useArrivalFocus } from "../data/location";
+import type { Spool } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
-import { EditDrying } from "../drying/edit-drying";
-import { RecordDrying } from "../drying/record-drying";
 import { LabelCard, toLabel } from "../label-card";
 import { Link } from "../link";
 import { MY_SPOOLS } from "../my-spools/my-spools";
 import { Swatch } from "../swatch";
 import { Details, WhereItIs } from "./details";
-import { DryingCard } from "./drying-card";
-import { EditSpool } from "./edit-spool";
-import { Move, useMoves } from "./move";
-import { PutOn } from "./put-on";
-import { AddTag, Tags } from "./tags";
+import { DryingCard, useDryingReread } from "./drying-card";
+import { useMoves } from "./move";
+import { type Open, OpenDialog } from "./open-dialog";
+import { Tags } from "./tags";
 import { UsedUpBanner } from "./used-up-banner";
 import { SCALE_FIELD } from "./weigh";
 import { Weight } from "./weight";
@@ -26,14 +22,12 @@ import "./weigh.css";
 import "../places/one-place.css";
 import "../places/places.css";
 
-/** A dialog by name, or the drying run Edit drying is open on. */
-type Open = "edit" | "holder" | "move" | "tag" | "drying" | DryingRun | null;
-
 /** One spool, opened by the number on its label (#123 steps 5.2 and 5.3). */
 export function SpoolPage({ number }: { number: number }) {
   const { spool, missing, error, replace } = useSpool(number);
   const [open, setOpen] = useState<Open>(null);
   const moves = useMoves(number, replace);
+  const drying = useDryingReread(number, replace);
   const heading = useArrivalFocus<HTMLHeadingElement>(spool !== null || missing);
   const narrow = useNarrow();
   const back = (
@@ -99,65 +93,28 @@ export function SpoolPage({ number }: { number: number }) {
           />
           <Details spool={spool} onEdit={() => setOpen("edit")} />
           <Tags spool={spool} narrow={narrow} onAdd={() => setOpen("tag")} onChanged={replace} />
-          <DryingCard spool={spool} narrow={narrow} onRecord={() => setOpen("drying")} onEdit={setOpen} />
+          <DryingCard
+            spool={spool}
+            narrow={narrow}
+            unread={drying.unread}
+            onRecord={() => setOpen("drying")}
+            onEdit={setOpen}
+          />
           {/* The service records every change to the spool, though the page does not list them, so the preview follows their count. */}
           <LabelCard of={{ spool: spool.number }} revision={spool.history.length} />
         </div>
       </div>
-      <OpenDialog open={open} spool={spool} onChanged={replace} onMoved={moves.moved} onClose={() => setOpen(null)} />
+      <OpenDialog
+        open={open}
+        spool={spool}
+        subtitle={meta(spool, false)}
+        onChanged={replace}
+        onMoved={moves.moved}
+        onDried={drying.reread}
+        onClose={() => setOpen(null)}
+      />
     </>
   );
-}
-
-/** The dialog the page has open, if any. */
-function OpenDialog({
-  open,
-  spool,
-  onChanged,
-  onMoved,
-  onClose,
-}: {
-  open: Open;
-  spool: Spool;
-  onChanged: (spool: Spool) => void;
-  onMoved: ReturnType<typeof useMoves>["moved"];
-  onClose: () => void;
-}) {
-  // A drying run spans several spools, so its dialogs answer with no spool: read this one again.
-  const reread = async () => {
-    const again = await getSpool(spool.number);
-    if (again) onChanged(again);
-  };
-  if (open !== null && typeof open === "object") return <EditDrying run={open} onSaved={reread} onClose={onClose} />;
-  switch (open) {
-    case "edit":
-      return (
-        <EditSpool
-          spool={spool}
-          subtitle={meta(spool, false)}
-          onChanged={onChanged}
-          onDeleted={() => navigate(MY_SPOOLS)}
-          onClose={onClose}
-        />
-      );
-    case "holder":
-      return <PutOn spool={spool} onChanged={onChanged} onClose={onClose} />;
-    case "move":
-      return <Move spool={spool} onMoved={onMoved} onClose={onClose} />;
-    case "tag":
-      return <AddTag spool={spool} onChanged={onChanged} onClose={onClose} />;
-    case "drying":
-      return (
-        <RecordDrying
-          placeId={spool.place?.kind === "dryer" ? spool.place.id : null}
-          spools={[spool]}
-          onSaved={reread}
-          onClose={onClose}
-        />
-      );
-    default:
-      return null;
-  }
 }
 
 /**

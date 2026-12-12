@@ -47,14 +47,19 @@ function searchOf(view: View): string {
  * One place: My spools for the spools in it and in the boxes inside it, and its code to print
  * (Figma: Laptop 149:2243, Phone One place).
  */
-export function OnePlace({ id, search }: { id: string; search: string }) {
-  // Read again after drying is recorded; the last answer stays on screen meanwhile.
+/** One place, read again by `reload`; its last answer stays on screen meanwhile. */
+function usePlace(id: string) {
   const [version, setVersion] = useState(0);
-  const [drying, setDrying] = useState(false);
   const { value, error } = useLoad<Answer>(`place ${id} ${version}`, () => getPlace(id));
   const last = useRef<Answer | null>(null);
   if (value) last.current = value;
   const answer = value ?? (last.current?.place.id === id ? last.current : null);
+  return { answer, error, reload: () => setVersion((v) => v + 1) };
+}
+
+export function OnePlace({ id, search }: { id: string; search: string }) {
+  const { answer, error, reload } = usePlace(id);
+  const [drying, setDrying] = useState(false);
   const heading = useArrivalFocus<HTMLHeadingElement>(answer !== null);
   // After the heading's focus, so a Code link on Places lands on the code, ready to print.
   useEffect(() => {
@@ -87,6 +92,8 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
     <>
       {back}
       <OnePlaceHeader place={place} spools={all.length} heading={heading} onDry={() => setDrying(true)} />
+      {/* Reading it again failed: the last answer stays, said to be old. */}
+      {error ? <Banner>{unreadSpools}</Banner> : null}
       <dl className="spool-counts">
         <Count label="Spools" value={String(all.length)} />
         <Count label="Filaments" value={String(shelf.groups.length)} />
@@ -147,7 +154,7 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
           spools={shelf.groups.flatMap((group) =>
             group.spools.map((spool) => ({ number: spool.number, color: spool.color, filament: group.filament })),
           )}
-          onSaved={() => setVersion((v) => v + 1)}
+          onSaved={reload}
           onClose={() => setDrying(false)}
         />
       ) : null}

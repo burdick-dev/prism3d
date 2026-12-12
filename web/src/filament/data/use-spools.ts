@@ -14,11 +14,13 @@ export function useShelf() {
 
 /**
  * The newer of two answers for one spool. Every change adds to a spool's history and nothing takes
- * from it, so an answer with a shorter history was overtaken by one shown already.
+ * from it, so an answer with a shorter history was overtaken by one shown already. A drying run
+ * adds no history but is never taken away either, so with the same history, fewer runs is older.
  */
 export function newer(shown: Spool | null, answer: Spool): Spool {
-  if (shown?.number === answer.number && answer.history.length < shown.history.length) return shown;
-  return answer;
+  if (shown?.number !== answer.number) return answer;
+  const order = answer.history.length - shown.history.length || answer.drying.length - shown.drying.length;
+  return order < 0 ? shown : answer;
 }
 
 /**

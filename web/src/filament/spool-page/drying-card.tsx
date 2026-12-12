@@ -1,6 +1,28 @@
+import { useState } from "react";
+import { Banner } from "../../ui";
 import { type DryingRun, runTitle, runValue } from "../data/drying";
-import type { Spool } from "../data/spools";
+import { getSpool, type Spool } from "../data/spools";
 import "../drying/drying.css";
+
+const UNREAD = "The drying was saved, but this spool could not be read again. Reload the page to see it.";
+
+/**
+ * A drying run spans several spools, so saving one answers with no spool: `reread` reads this one
+ * again, and `unread` says when that failed, so the card does not quietly show the old runs.
+ */
+export function useDryingReread(number: number, replace: (spool: Spool) => void) {
+  const [unread, setUnread] = useState(false);
+  const reread = async () => {
+    try {
+      const again = await getSpool(number);
+      if (again) replace(again);
+      setUnread(false);
+    } catch {
+      setUnread(true);
+    }
+  };
+  return { reread, unread };
+}
 
 /**
  * The spool's drying runs, newest first (Figma Drying 143:2387, phone 144:2321). This is its drying
@@ -10,11 +32,13 @@ import "../drying/drying.css";
 export function DryingCard({
   spool,
   narrow,
+  unread,
   onRecord,
   onEdit,
 }: {
   spool: Spool;
   narrow: boolean;
+  unread: boolean;
   onRecord: () => void;
   onEdit: (run: DryingRun) => void;
 }) {
@@ -30,6 +54,7 @@ export function DryingCard({
           </button>
         )}
       </header>
+      {unread ? <Banner>{UNREAD}</Banner> : null}
       {spool.drying.length ? (
         <ul>
           {spool.drying.map((run) => (

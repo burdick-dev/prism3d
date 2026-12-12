@@ -1,7 +1,6 @@
 name: Repository
 
-# Checks a pull request before it merges. Nothing runs on main after a merge; what main builds and
-# publishes will be a separate pipeline.
+# Checks a pull request before it merges. Coverage on main is collected by main-coverage.yml.
 on:
   pull_request:
 
@@ -193,41 +192,24 @@ jobs:
       # Each report is fetched by name into its own folder. Fetched by a pattern, a single
       # artifact lands in the folder itself rather than one named after it.
       - name: Fetch the Rust coverage report
+        id: rust-report
         if: needs.rust-build.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-rust
           path: ${{ runner.temp }}/coverage/rust
       - name: Fetch the web coverage report
+        id: web-report
         if: needs.web-build.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-web
           path: ${{ runner.temp }}/coverage/web
-      - name: Publish Rust coverage
-        if: needs.rust-build.result == 'success'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - name: Publish coverage
+        uses: ./.github/actions/publish-coverage
         with:
-          files: ${{ runner.temp }}/coverage/rust/lcov.info
-          flags: rust
-          use_oidc: true
-          disable_search: true
-          fail_ci_if_error: true
-      - name: Publish web coverage
-        if: needs.web-build.result == 'success'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          files: ${{ runner.temp }}/coverage/web/lcov.info
-          flags: web
-          use_oidc: true
-          disable_search: true
-          fail_ci_if_error: true
-      - name: Let Codecov report on the pull request
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          run_command: send-notifications
-          use_oidc: true
-          fail_ci_if_error: true
+          rust-report: ${{ steps.rust-report.outputs.download-path && format('{0}/lcov.info', steps.rust-report.outputs.download-path) || '' }}
+          web-report: ${{ steps.web-report.outputs.download-path && format('{0}/lcov.info', steps.web-report.outputs.download-path) || '' }}
 
   e2e:
     needs: changes

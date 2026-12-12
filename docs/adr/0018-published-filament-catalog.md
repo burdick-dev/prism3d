@@ -8,7 +8,7 @@
 
 Prism3D merges the Open Filament Database (OFDB), OpenPrintTag, FilamentColors.xyz and makers' data sheets when the filament service starts (ADR 0016). The catalogs are baked into the image, so a catalog is only as new as the image. Makers' data sheets are already scraped and checked in a separate repository, burdick-dev/filament-datasheets. Every Prism3D repeats the same merge, and the merge rules live in Prism3D while the scraping lives elsewhere.
 
-The catalog should say more than any one source does: what each maker sells now, what is out of stock, what has been discontinued, and which revision of a product a spool is. 3D Filament Profiles lists 1,252 brands and 38,487 filaments; OFDB has 186 brands and 16,264 colors. A catalog that size needs collecting on its own schedule, from many more sources than Prism3D should know about.
+The catalog should say more than any one source does: what each maker sells, what has been discontinued, and which revision of a product a spool is. 3D Filament Profiles lists 1,252 brands and 38,487 filaments; OFDB has 186 brands and 16,264 colors. A catalog that size needs collecting on its own schedule, from many more sources than Prism3D should know about.
 
 A person must be able to record a spool of a filament the catalog lacks, but must not be able to change the catalog.
 
@@ -18,8 +18,8 @@ Where is the catalog built, how does it reach Prism3D, and how do a person's own
 
 - The catalog is one thing, built in one place, and every Prism3D reads the same one.
 - A source dropping an entry does not drop it from the catalog. A spool's catalog id never stops resolving.
-- Stock and discontinued states are only useful while current.
-- Prism3D fetches nothing while it runs, and keeps working without a network.
+- Stock and price change by the hour. They are looked up live, never stored in the catalog.
+- Prism3D never fetches the catalog while it runs, and keeps working without a network.
 - Prism3D searches the catalog only to match a spool to a known filament. It shows everything known about that filament.
 - A person's own filaments are never shown as catalog entries.
 - Every value names its source, and only openly licensed sources are used (ADR 0016).
@@ -47,7 +47,8 @@ Chosen option: "Build the catalog in its own repository, publish it to GHCR, and
 
 **What the catalog holds.**
 - Every brand, filament and color, with everything known about each: settings, density, transmission distance, sizes and spool weights, data sheets with the quotes values were read from, results by direction, photos as links, and store links.
-- **Availability** for each color: on sale, out of stock or discontinued, from the maker's own store where it has one. A color becomes discontinued when its maker stops selling it, not when a source drops it.
+- **Discontinued.** A color becomes discontinued when its maker stops selling it, from the maker's own store or site where it has one, not when a source drops it.
+- **Store links**, not stock. Each color keeps its maker's product page and the store's own id for it, so stock and price can be looked up live. Stock and price are never in the catalog.
 - **Product revisions.** A revision is the maker changing the product: a new revision of its data sheet, a "V2" product, or a reformulation that changes its values under the same name. Each revision keeps its own sheet, results and settings, and the date it appeared. A correction to our data, a new photo, or a change in stock is not a revision; it is kept in the catalog's history.
 - **Withdrawn ids.** An entry that never existed, such as a product a source invented, is withdrawn: its id stays, marked withdrawn, and is never reused.
 
@@ -58,11 +59,12 @@ Chosen option: "Build the catalog in its own repository, publish it to GHCR, and
 
 Tagging is a person's step for now; it can be automated after a merge later.
 
-Each JSONL line is a JSON-LD record. The files share one `@context`, which uses schema.org for products and availability (`InStock`, `OutOfStock`, `Discontinued`), QUDT for units, and the catalog's own published vocabulary for the rest. A reader that ignores `@context` reads plain JSON.
+Each JSONL line is a JSON-LD record. The files share one `@context`, which uses schema.org for products and `Discontinued`, QUDT for units, and the catalog's own published vocabulary for the rest. A reader that ignores `@context` reads plain JSON.
 
 **Bundled into Prism3D's image.**
 - The image build pulls `catalog.sqlite` from `ghcr.io/burdick-dev/filament-catalog`, at `:latest` unless the build names a version, checks it against its digest, and puts it in the image. The image's labels record the catalog version.
-- At startup the filament service loads `catalog.sqlite` into an in-memory SQLite database and answers every catalog question from it with SQL. It fetches nothing while it runs.
+- At startup the filament service loads `catalog.sqlite` into an in-memory SQLite database and answers every catalog question from it with SQL. It fetches no catalog while it runs.
+- Stock and price are looked up live from the maker's store, through the color's store link, when a page shows them. A lookup that fails shows them as unknown and changes nothing else. Nothing about stock is stored.
 - A newer catalog reaches a workshop with a newer image. Once images are published on merge, a catalog tag starts a Prism3D image build.
 - The catalog lives only in memory. Prism3D's database holds spools and a person's own filaments, which refer to the catalog by id.
 - A spool whose color the bundled catalog lacks, such as one added from a newer image before a rollback, keeps its reference unchanged and shows that its catalog entry is unavailable. Nothing rewrites or drops a spool's reference because the catalog in use lacks it.
@@ -78,9 +80,10 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 - Good, because the scraper, the merge and the checks live in one place, and Prism3D only reads.
 - Good, because a spool keeps resolving to what it is, whatever its sources later do.
 - Good, because the published catalog can be used by anyone, not only Prism3D.
-- Bad, because stock and discontinued states are only as current as the image. A workshop that does not update sees an older catalog.
+- Bad, because discontinued states are only as current as the image. A workshop that does not update sees an older catalog.
+- Bad, because showing stock means Prism3D calls makers' stores while it runs, and a store learns that a workshop looked.
 - Bad, because the whole catalog is in the image, perhaps 30 to 60 MB at 3D Filament Profiles' scale.
-- Bad, because `catalog.db` is a binary file in git. Its diffs are read with SQL, not on GitHub, and the repository grows with every change in the world. A day's stock changes on 6% of OFDB's colors added about 50 KB packed in the proof.
+- Bad, because `catalog.db` is a binary file in git. Its diffs are read with SQL, not on GitHub, and the repository grows with every change in the world. A day's changes to 6% of OFDB's colors added about 50 KB packed in the proof.
 - Bad, because DoltLite is in beta.
 - Bad, because telling a revision from a correction is a judgment the catalog build has to make, and it will sometimes be wrong.
 - Bad, because a bad catalog version reaches every image built from it. The checks and guard are what stand against that, and an image can be rebuilt against an earlier version.
@@ -101,13 +104,13 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 
 ### Built apart, fetched while running
 
-- Good, because stock stays current without a new image.
+- Good, because discontinued states stay current without a new image.
 - Bad, because the service fetches while running, GHCR learns which brands a workshop uses, and a restart without the registry falls back to an older copy.
 
 ### Merged in Prism3D from catalogs in the image
 
 - Good, because nothing is fetched while running.
-- Bad, because stock goes stale with the image, and every Prism3D repeats the merge.
+- Bad, because every Prism3D repeats the merge.
 - Bad, because the image grows with the catalog.
 
 ### A hosted catalog service
@@ -121,7 +124,7 @@ This decision changes three earlier ones, each by an amendment to its record: [A
 
 The shape was proven in burdick-dev/prism3d-filament-catalog #8 and #9: a collect run opened its own pull request, the guard passed, it merged itself, and a tag published `catalog-2026.12.12.1` to GHCR.
 
-Look at this again if a hosted catalog service is built, if DoltLite does not hold up, or if stock goes stale between images often enough to matter.
+Look at this again if a hosted catalog service is built, if DoltLite does not hold up, or if discontinued states go stale between images often enough to matter.
 
 ## Amendments
 

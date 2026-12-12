@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
@@ -7,9 +7,11 @@ import { type OnePlace as Answer, filamentRows, getPlace, kilograms } from "../d
 import { filtered, type Group, materialsOf, spoolFiltersFrom } from "../data/spools";
 import { useLoad } from "../data/use-catalog";
 import { unreadSpools } from "../data/use-spools";
+import { RecordDrying } from "../drying/record-drying";
 import { Link } from "../link";
 import { SpoolGroup } from "../my-spools/group";
 import { Swatch } from "../swatch";
+import { OnePlaceHeader } from "./one-place-header";
 import { placeHref } from "./place-card";
 import { PLACE_CODE, PlaceCode, toPlaceCode } from "./place-code";
 import { PLACES } from "./places";
@@ -45,8 +47,19 @@ function searchOf(view: View): string {
  * One place: My spools for the spools in it and in the boxes inside it, and its code to print
  * (Figma: Laptop 149:2243, Phone One place).
  */
+/** One place, read again by `reload`; its last answer stays on screen meanwhile. */
+function usePlace(id: string) {
+  const [version, setVersion] = useState(0);
+  const { value, error } = useLoad<Answer>(`place ${id} ${version}`, () => getPlace(id));
+  const last = useRef<Answer | null>(null);
+  if (value) last.current = value;
+  const answer = value ?? (last.current?.place.id === id ? last.current : null);
+  return { answer, error, reload: () => setVersion((v) => v + 1) };
+}
+
 export function OnePlace({ id, search }: { id: string; search: string }) {
-  const { value: answer, error } = useLoad<Answer>(`place ${id}`, () => getPlace(id));
+  const { answer, error, reload } = usePlace(id);
+  const [drying, setDrying] = useState(false);
   const heading = useArrivalFocus<HTMLHeadingElement>(answer !== null);
   // After the heading's focus, so a Code link on Places lands on the code, ready to print.
   useEffect(() => {
@@ -74,24 +87,13 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
     shelf.groups.filter((group) => !view.filament || groupKey(group) === view.filament),
     { q: view.q, material: view.material, low: false, used: false },
   );
-  const summary = [counted(all.length, "spool", "spools"), ...(place.capacity ? [`holds ${place.capacity}`] : [])];
   const materials = materialsOf(shelf.groups);
   return (
     <>
       {back}
-      <header className="filament-header spools-header one-place-header">
-        <div>
-          <h1 ref={heading} tabIndex={-1}>
-            {place.path}
-          </h1>
-          <p>{summary.join(" · ")}</p>
-        </div>
-        <div className="places-actions">
-          <button type="button" className="pill secondary" onClick={toPlaceCode}>
-            Place code
-          </button>
-        </div>
-      </header>
+      <OnePlaceHeader place={place} spools={all.length} heading={heading} onDry={() => setDrying(true)} />
+      {/* Reading it again failed: the last answer stays, said to be old. */}
+      {error ? <Banner>{unreadSpools}</Banner> : null}
       <dl className="spool-counts">
         <Count label="Spools" value={String(all.length)} />
         <Count label="Filaments" value={String(shelf.groups.length)} />
@@ -144,7 +146,18 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
       ) : groups.length ? (
         <ByFilament groups={groups} total={all.length} open={(filament) => change({ filament, every: true })} />
       ) : null}
+      {place.kind === "dryer" ? <p className="place-note">Putting a spool in a dryer does not record drying.</p> : null}
       <PlaceCode id={place.id} name={place.path} />
+      {drying ? (
+        <RecordDrying
+          placeId={place.id}
+          spools={shelf.groups.flatMap((group) =>
+            group.spools.map((spool) => ({ number: spool.number, color: spool.color, filament: group.filament })),
+          )}
+          onSaved={reload}
+          onClose={() => setDrying(false)}
+        />
+      ) : null}
     </>
   );
 }

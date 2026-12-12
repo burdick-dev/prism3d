@@ -34,6 +34,7 @@ export function chip(number: number, color: string, more: Partial<Chip> = {}): C
     row: null,
     position: null,
     home: null,
+    taken_out: null,
     ...more,
   };
 }
@@ -56,6 +57,7 @@ export function place(id: string, name: string, more: Partial<PlaceCard> = {}): 
     positions: null,
     attached: false,
     last_dried: null,
+    reported: [],
     spools: [],
     ...more,
   };
@@ -70,7 +72,7 @@ export const LEFT = "0f6c2f6e-0000-4000-8000-00000000000f";
 export const RIGHT = "0f6c2f6e-0000-4000-8000-000000000010";
 export const DETACHED = "0f6c2f6e-0000-4000-8000-000000000011";
 
-const h2d = { id: "printer-h2d", name: "H2D Workshop", model: "Bambu Lab H2D" };
+export const h2d = { id: "printer-h2d", name: "H2D Workshop", model: "Bambu Lab H2D", offline: false };
 
 /** An AMS attached to H2D Workshop. */
 function ams(id: string, name: string, more: Partial<PlaceCard> = {}): PlaceCard {

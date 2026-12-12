@@ -3,6 +3,7 @@ import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
 import { type Control, idle, type Printer, type Reach, reach } from "../data/printers";
 import type { Outcome } from "../data/requests";
+import type { PrinterPowerReading } from "../data/use-power-readings";
 import { CardCameraButton, CardCameraFeed } from "./card-camera";
 import { CardControls } from "./controls";
 import { CardFacts } from "./facts";
@@ -12,6 +13,7 @@ import { CardJob } from "./job";
 import type { Home, Jog } from "./jog";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
+import { CardPowerReadings } from "./power-readings";
 import { CardNozzles } from "./readings";
 import { LastTemperatures, Temperatures } from "./temperatures";
 
@@ -35,7 +37,15 @@ export type CardActions = {
 };
 
 /** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
-export function PrinterCard({ printer, actions }: { printer: Printer; actions?: CardActions }) {
+export function PrinterCard({
+  printer,
+  actions,
+  powerReading,
+}: {
+  printer: Printer;
+  actions?: CardActions;
+  powerReading?: PrinterPowerReading;
+}) {
   const state = reach(printer);
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
@@ -46,7 +56,7 @@ export function PrinterCard({ printer, actions }: { printer: Printer; actions?: 
       {online ? (
         <CardFacts details={details} doorRaised={doorRaised(printer)} notices={printerMessages(printer)} />
       ) : null}
-      <CardBody printer={printer} state={state} actions={actions} />
+      <CardBody printer={printer} state={state} actions={actions} powerReading={powerReading} />
       {actions ? (
         <CardControls
           printer={printer}
@@ -85,13 +95,14 @@ function CardHeader({ printer, state, actions }: Part) {
   );
 }
 
-/** The job, temperatures, toolheads, fans and filament, one under another. */
-function CardBody({ printer, state, actions }: Part) {
+/** The job, power, temperatures, toolheads, fans and filament, one under another. */
+function CardBody({ printer, state, actions, powerReading }: Part & { powerReading?: PrinterPowerReading }) {
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
   return (
     <>
       <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} />
+      <CardPowerReadings reading={powerReading} />
       {online ? (
         <Temperatures
           printer={printer}

@@ -91,8 +91,13 @@ pub(super) enum SwitchState {
 /// A switch whose registry owner and readable on/off state were verified on this connection.
 pub(super) struct VerifiedSwitch {
     socket: Socket,
+    device_id: String,
     entity_id: String,
 }
+
+pub(super) struct SwitchCommand(Socket);
+
+const SWITCH_COMMAND_ID: u32 = 4;
 
 impl VerifiedSwitch {
     pub async fn find(
@@ -115,28 +120,50 @@ impl VerifiedSwitch {
             let readings = entities.into_device_readings(states);
             Ok(readings
                 .has_known_plug_state(device_id, &entity_id)
-                .then_some(Self { socket, entity_id }))
+                .then(|| Self {
+                    socket,
+                    device_id: device_id.to_owned(),
+                    entity_id,
+                }))
         })
         .await
         .map_err(|_| Error::Unreachable)?
     }
 
-    pub async fn set(mut self, state: SwitchState) -> Result<(), Error> {
+    pub fn entity_id(&self) -> &str {
+        &self.entity_id
+    }
+
+    /// Last provider read before dispatch, on the same authenticated socket. HA does not
+    /// condition `call_service` on registry ownership; this narrows the race, not removes it.
+    pub async fn verify_owner(&mut self) -> Result<bool, Error> {
+        let registry = entity_registry(&mut self.socket, 3).await?;
+        Ok(registry.owns_entity(&self.device_id, &self.entity_id))
+    }
+
+    pub async fn dispatch(mut self, state: SwitchState) -> Result<SwitchCommand, Error> {
         let service = match state {
             SwitchState::On => "turn_on",
             SwitchState::Off => "turn_off",
         };
         let request = json!({
-            "id": 3, "type": "call_service", "domain": "switch", "service": service,
+            "id": SWITCH_COMMAND_ID, "type": "call_service", "domain": "switch", "service": service,
             "target": {"entity_id": self.entity_id}
         });
-        timeout(DEADLINE, async {
-            send(&mut self.socket, request).await?;
-            successful_reply::<Value>(&mut self.socket, 3).await?;
-            Ok(())
-        })
+        send(&mut self.socket, request).await?;
+        Ok(SwitchCommand(self.socket))
+    }
+}
+
+impl SwitchCommand {
+    pub async fn confirm(mut self) -> Result<(), Error> {
+        timeout(
+            DEADLINE,
+            successful_reply::<Value>(&mut self.0, SWITCH_COMMAND_ID),
+        )
         .await
         .map_err(|_| Error::Unreachable)?
+        .map(drop)
     }
 }
 

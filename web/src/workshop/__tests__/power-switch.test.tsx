@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";
@@ -67,16 +67,39 @@ test("an offline printer can be turned on from a live off switch", async () => {
 
 test("an accepted command does not change the displayed plug state before a reading confirms it", async () => {
   const api = workshop([printer({ status: "unavailable" })]);
+  const pending = Promise.withResolvers<ReturnType<typeof plug>>();
   api.route(readingsPath, plug("off"));
-  api.route(`POST ${switchPath}`, { status: 204 });
+  api.route(`POST ${switchPath}`, () => {
+    api.route(readingsPath, () => pending.promise);
+    return { status: 204 };
+  });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
   await user.click(await screen.findByRole("button", { name: "Turn power on" }));
   await waitFor(() => expect(api.sent("GET", "/api/home-assistant/power/readings")).toHaveLength(2));
   const power = within(screen.getByRole("region", { name: "Power readings" }));
-  expect(await power.findByText("Off")).toBeTruthy();
+  expect(power.getByText("Off")).toBeTruthy();
   expect(power.queryByText("On")).toBeNull();
   expect(api.sent("POST", switchPath)).toHaveLength(1);
+  await act(async () => pending.resolve(plug("on")));
+  expect(await power.findByText("On")).toBeTruthy();
+});
+
+test("keeps the command warning when the refresh fails and hides the unavailable switch action", async () => {
+  const api = workshop([printer({ status: "unavailable" })]);
+  const error = "Home Assistant did not confirm the command. Check the switch state before trying again.";
+  api.route(readingsPath, plug("off"));
+  api.route(`POST ${switchPath}`, () => {
+    api.route(readingsPath, { status: 503 });
+    return { status: 503, body: { error } };
+  });
+  const user = userEvent.setup();
+  render(<WorkshopScreen />);
+  await user.click(await screen.findByRole("button", { name: "Turn power on" }));
+  const power = within(screen.getByRole("region", { name: "Power readings" }));
+  await waitFor(() => expect(power.getAllByText("Unavailable")).toHaveLength(2));
+  expect(power.queryByRole("button", { name: /^Turn power / })).toBeNull();
+  expect(power.getByRole("alert").textContent).toBe(error);
 });
 
 test.each(["printing", "paused"] as const)("does not offer to cut power while %s", async (job_state) => {

@@ -3,21 +3,15 @@
 //! with a freshly generated self-signed certificate stands in for the printer's own.
 
 mod common;
+#[path = "bambu/mqtt.rs"]
+mod mqtt;
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::Mutex;
 
 use common::App;
 use common::database;
-use rumqttd::Broker;
-use rumqttd::Config;
-use rumqttd::ConnectionSettings;
-use rumqttd::Notification;
-use rumqttd::RouterConfig;
-use rumqttd::ServerSettings;
-use rumqttd::TlsConfig;
 use serde_json::Value;
 use serde_json::json;
 
@@ -130,88 +124,8 @@ impl Printer {
 
 /// Starts a TLS broker that accepts `bblp` with `CODE`, with the fake printer attached to it.
 fn broker(printer: &Printer) -> String {
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let directory = std::env::temp_dir().join(format!("prism3d-bambu-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
-    let (cert, key) = (directory.join("cert.pem"), directory.join("key.pem"));
-    std::fs::write(&cert, certificate.cert.pem()).unwrap();
-    std::fs::write(&key, certificate.signing_key.serialize_pem()).unwrap();
-    let mut broker = Broker::new(config(port, &cert, &key));
-    let (mut tx, mut rx) = broker.link("printer").unwrap();
-    std::thread::spawn(move || broker.start().unwrap());
-    tx.subscribe(format!("device/{SERIAL}/request")).unwrap();
     let printer = printer.clone();
-    std::thread::spawn(move || {
-        while let Ok(notification) = rx.recv() {
-            let Some(Notification::Forward(forward)) = notification else {
-                continue;
-            };
-            let Ok(request) = serde_json::from_slice::<Value>(&forward.publish.payload) else {
-                continue;
-            };
-            for (n, report) in printer.answer(&request).into_iter().enumerate() {
-                publish(&mut tx, n, &report);
-            }
-        }
-    });
-    format!("127.0.0.1:{port}")
-}
-
-/// Publishes the `n`th report answering one request. A printer takes a moment to gather its full
-/// report, so the update sent before it arrives on its own.
-fn publish(tx: &mut rumqttd::local::LinkTx, n: usize, report: &Value) {
-    if n > 0 {
-        std::thread::sleep(std::time::Duration::from_millis(300));
-    }
-    tx.publish(format!("device/{SERIAL}/report"), report.to_string())
-        .unwrap();
-}
-
-fn config(port: u16, cert: &std::path::Path, key: &std::path::Path) -> Config {
-    let connections = ConnectionSettings {
-        connection_timeout_ms: 60_000,
-        max_payload_size: 5 * 1024 * 1024,
-        max_inflight_count: 100,
-        auth: Some(HashMap::from([("bblp".to_string(), CODE.to_string())])),
-        external_auth: None,
-        dynamic_filters: true,
-    };
-    let server = ServerSettings {
-        name: "bambu".to_string(),
-        listen: SocketAddr::from(([127, 0, 0, 1], port)),
-        tls: Some(TlsConfig::Rustls {
-            capath: None,
-            certpath: cert.display().to_string(),
-            keypath: key.display().to_string(),
-        }),
-        next_connection_delay_ms: 1,
-        connections,
-    };
-    Config {
-        id: 0,
-        router: RouterConfig {
-            max_connections: 16,
-            max_outgoing_packet_count: 200,
-            max_segment_size: 100 * 1024 * 1024,
-            max_segment_count: 10,
-            custom_segment: None,
-            initialized_filters: None,
-            shared_subscriptions_strategy: Default::default(),
-        },
-        v4: Some(HashMap::from([("bambu".to_string(), server)])),
-        v5: None,
-        ws: None,
-        cluster: None,
-        console: None,
-        bridge: None,
-        prometheus: None,
-        metrics: None,
-    }
+    mqtt::broker(SERIAL, CODE, move |request| printer.answer(request))
 }
 
 async fn add(

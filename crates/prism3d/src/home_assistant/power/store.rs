@@ -1,12 +1,16 @@
 //! Store printer power assignments, guarded by the printer and the validated HA address.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::Binding;
 use crate::home_assistant::store::{SavedConnection, is_power_source_violation};
+
+const SAVE_WAIT: Duration = Duration::from_secs(10);
 
 pub(super) async fn list(
     pool: &PgPool,
@@ -57,6 +61,57 @@ pub(super) async fn switch_at_revision(
     .bind(revision)
     .bind(connection_url)
     .fetch_optional(pool)
+    .await
+}
+
+pub(super) async fn begin_guarded(pool: &PgPool) -> sqlx::Result<Transaction<'static, Postgres>> {
+    // Ownership must be read from a new snapshot after acquiring the advisory lock.
+    let mut tx = pool
+        .begin_with("begin isolation level read committed")
+        .await?;
+    // Cancel blocked statements on the server too: dropping a SQLx future only queues rollback.
+    sqlx::query("set local statement_timeout = '8s'")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+/// Serialize checks and writes that can add an owner, before taking any row locks. The URL is
+/// the canonical saved HA URL. Removing an owner can't make the switch shared, and changes to
+/// the binding being acted on are separately excluded by its revision and row lock.
+pub(super) async fn lock_outlet(
+    tx: &mut PgConnection,
+    connection_url: &str,
+    entity_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtextextended(
+            'prism3d:printer-power:' || jsonb_build_array($1::text, $2::text)::text, 0
+        ))",
+    )
+    .bind(connection_url)
+    .bind(entity_id)
+    .execute(tx)
+    .await
+    .map(drop)
+}
+
+pub(super) async fn has_other_owner(
+    tx: &mut PgConnection,
+    connection_url: &str,
+    entity_id: &str,
+    printer_id: Uuid,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "select exists (
+            select 1 from printer_power_bindings
+            where connection_url = $1 and plug_state = $2 and printer_id <> $3
+        )",
+    )
+    .bind(connection_url)
+    .bind(entity_id)
+    .bind(printer_id)
+    .fetch_one(tx)
     .await
 }
 
@@ -125,15 +180,25 @@ pub(super) async fn save(
     if let Some(revision) = expected_revision {
         query = query.bind(revision);
     }
-    let result = query.execute(pool).await.map_err(classify_save_error)?;
-    if result.rows_affected() == 0 {
-        return Err(if expected_revision.is_some() {
-            SaveError::BindingChanged
-        } else {
-            SaveError::DeviceConflict
-        });
-    }
-    Ok(())
+    timeout(SAVE_WAIT, async {
+        let mut tx = begin_guarded(pool).await.map_err(SaveError::Database)?;
+        if let Some(entity_id) = &binding.entities.plug_state {
+            lock_outlet(&mut tx, connection_url, entity_id)
+                .await
+                .map_err(SaveError::Database)?;
+        }
+        let result = query.execute(&mut *tx).await.map_err(classify_save_error)?;
+        if result.rows_affected() == 0 {
+            return Err(if expected_revision.is_some() {
+                SaveError::BindingChanged
+            } else {
+                SaveError::DeviceConflict
+            });
+        }
+        tx.commit().await.map_err(SaveError::Database)
+    })
+    .await
+    .map_err(|elapsed| SaveError::Database(sqlx::Error::Io(elapsed.into())))?
 }
 
 fn classify_save_error(error: sqlx::Error) -> SaveError {

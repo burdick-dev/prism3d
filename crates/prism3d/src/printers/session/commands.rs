@@ -3,12 +3,15 @@
 use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
-use tokio::time::{Instant, timeout};
+use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::{SendError, Session, Sessions};
 use crate::printers::power_off::{Proof, Refusal};
 use crate::printers::protocol::{Control, ControlError};
+
+#[cfg(test)]
+mod tests;
 
 pub(super) enum Command {
     Control {
@@ -75,9 +78,19 @@ impl Session {
                 tokio::select! {
                     biased;
                     () = reply.closed() => {}
-                    result = check => {
-                        let _ = reply.send(result.map(|()| Proof::new(self.printer.clone(), Instant::now())));
-                    }
+                    result = check => match result {
+                        Ok(()) => {
+                            let (lease, released) = oneshot::channel();
+                            if reply.send(Ok(Proof::new(self.printer.clone(), lease))).is_ok() {
+                                // The caller bounds DB checks and HA dispatch/acknowledgement.
+                                // Don't expire this wait independently while a send is in flight.
+                                let _ = released.await;
+                            }
+                        }
+                        Err(refusal) => {
+                            let _ = reply.send(Err(refusal));
+                        }
+                    },
                 }
             }
         }

@@ -4,10 +4,12 @@ mod config;
 mod control;
 mod details;
 mod job_id;
+mod power_off;
 mod readings;
 mod thumbnail;
 
 pub use control::control;
+pub(super) use power_off::check_power_off;
 pub use thumbnail::thumbnail;
 
 use serde::Deserialize;
@@ -160,28 +162,6 @@ pub async fn status(
         remaining_seconds: None,
         readings: readings::readings(http, address, token).await,
     })
-}
-
-pub(super) async fn check_power_off(
-    http: &reqwest::Client,
-    target: super::protocol::Target<'_>,
-) -> Result<(), super::power_off::Refusal> {
-    use super::power_off::{Refusal, check};
-    let status = readings::query_status(http, target.address, target.secret, true)
-        .await
-        .ok_or(Refusal::Unavailable)?;
-    if status
-        .pointer("/virtual_sdcard/is_active")
-        .and_then(serde_json::Value::as_bool)
-        == Some(true)
-    {
-        return Err(Refusal::Busy);
-    }
-    let job = status
-        .pointer("/print_stats/state")
-        .and_then(serde_json::Value::as_str);
-    let readings = readings::parse_readings(&status);
-    check(job, &readings)
 }
 
 pub(super) fn request(

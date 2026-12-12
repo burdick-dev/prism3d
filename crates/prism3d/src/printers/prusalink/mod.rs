@@ -100,6 +100,17 @@ pub(super) async fn check_power_off(
     target: Target<'_>,
 ) -> Result<(), super::power_off::Refusal> {
     use super::power_off::{Refusal, check};
+    let version = get_json(http, target, "/api/version")
+        .await
+        .map_err(|()| Refusal::Unavailable)?
+        .ok_or(Refusal::Unavailable)?;
+    // The firmware reports a model code as `printer` in /api/version. Status
+    // only reports the preferred nozzle, so require a known single-nozzle
+    // model. Don't rely on the model a user picked for the dashboard drawing.
+    match version.get("printer").and_then(Value::as_str) {
+        Some("1.4.0" | "1.4.1" | "2.1.0" | "7.1.0" | "8.1.0") => {} // MK4/S, MINI, CORE One/L
+        _ => return Err(Refusal::Unavailable),
+    }
     let raw = get_json(http, target, "/api/v1/status")
         .await
         .map_err(|()| Refusal::Unavailable)?

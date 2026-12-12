@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
-import { Banner, Button } from "../../ui";
+import { Banner } from "../../ui";
 import { AddSensor } from "./add-sensor";
 import { EditSensor } from "./edit-sensor";
 import { type SavedSensor, SavedSensors, type SensorAction } from "./saved-sensors";
@@ -14,6 +14,8 @@ export function SensorBindings({ canAdd, testing }: { canAdd: boolean; testing: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const sensorsHeading = useRef<HTMLHeadingElement>(null);
   const removing = action?.kind === "remove" ? action.sensor : null;
 
   function open(next: Action) {
@@ -44,11 +46,13 @@ export function SensorBindings({ canAdd, testing }: { canAdd: boolean; testing: 
   return (
     <section className="ha-sensors" aria-label="Sensors">
       <div className="ha-row">
-        <h3>Sensors</h3>
+        <h3 ref={sensorsHeading} tabIndex={-1}>
+          Sensors
+        </h3>
         {canAdd ? (
-          <Button type="button" disabled={testing} onClick={() => open({ kind: "add" })}>
+          <button ref={addButton} type="button" disabled={testing} onClick={() => open({ kind: "add" })}>
             Add sensor
-          </Button>
+          </button>
         ) : null}
       </div>
       {notice ? <p role="status">{notice}</p> : null}
@@ -69,6 +73,10 @@ export function SensorBindings({ canAdd, testing }: { canAdd: boolean; testing: 
         <EditSensor
           sensor={action.sensor}
           store={stores[action.sensor.type]}
+          fallbackFocus={() => {
+            const add = addButton.current;
+            return add?.isConnected && !add.disabled ? add : sensorsHeading.current;
+          }}
           onCancel={() => setAction(null)}
           onSaved={() => saved("Sensor updated.")}
           onConflict={(message) => {

@@ -9,6 +9,7 @@ import {
   powerPath,
   source,
   sourceId,
+  testPath,
   url,
 } from "./home-assistant-fixtures";
 
@@ -136,8 +137,9 @@ test("an already-bound printer is not available for replacement from Add sensor"
 async function edit(name: string) {
   const user = userEvent.setup();
   render(<Settings />);
-  await user.click(await screen.findByRole("button", { name }));
-  return { user, dialog: within(await screen.findByRole("dialog", { name: "Edit sensor" })) };
+  const opener = await screen.findByRole("button", { name });
+  await user.click(opener);
+  return { user, opener, dialog: within(await screen.findByRole("dialog", { name: "Edit sensor" })) };
 }
 
 test.each([
@@ -173,7 +175,7 @@ test.each([
       ? { body: { ...saved, revision: "428d6ca7-2463-46fb-b774-6eea8f90a423", entities: assignment } }
       : { status: 409 },
   );
-  const { user, dialog } = await edit(`Edit ${saved.device_name} for ${target.name}`);
+  const { user, opener, dialog } = await edit(`Edit ${saved.device_name} for ${target.name}`);
   const oldChoice = (await dialog.findByRole("combobox", { name: `${oldLabel} · optional` })) as HTMLSelectElement;
   expect(oldChoice.value).toBe(oldId);
   expect(dialog.getByText(saved.device_name)).toBeTruthy();
@@ -185,6 +187,7 @@ test.each([
   await user.click(dialog.getByRole("button", { name: "Save changes" }));
 
   await screen.findByText("Sensor updated.");
+  expect(document.activeElement).toBe(opener);
   expect(screen.getByText(`${target.name} · ${newLabel}`)).toBeTruthy();
   expect(api.sent("DELETE", address)).toEqual([]);
   expect(api.sent("PUT", address)[0].body).toEqual({
@@ -195,19 +198,37 @@ test.each([
   });
 });
 
-test("a stale edit refreshes the saved sensor and requires reopening it", async () => {
+test.each([
+  { connectionFailed: false, role: "button", name: "Add sensor" },
+  { connectionFailed: true, role: "heading", name: "Sensors" },
+])("a stale edit returns focus to $name while the binding refreshes", async ({ connectionFailed, role, name }) => {
   const api = setupApi();
   api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });
-  const { user, dialog } = await edit("Edit Smart plug for Prism printer");
-  const address = `${powerPath}/${printer.id}`;
+  const user = userEvent.setup();
+  render(<Settings />);
+  if (connectionFailed) {
+    api.route(`POST ${testPath}`, { status: 502 });
+    await user.click(await screen.findByRole("button", { name: "Test connection" }));
+    await screen.findByText("Test failed");
+    expect(screen.queryByRole("button", { name: "Add sensor" })).toBeNull();
+  }
+
+  const editName = "Edit Smart plug for Prism printer";
+  const opener = await screen.findByRole("button", { name: editName });
+  await user.click(opener);
+  const dialog = within(await screen.findByRole("dialog", { name: "Edit sensor" }));
   const energy = await dialog.findByRole("combobox", { name: /Cumulative energy/ });
   const current = {
     ...savedPower,
     revision: "428d6ca7-2463-46fb-b774-6eea8f90a423",
     entities: { energy: "sensor.plug_energy" },
   };
-  api.route(`GET ${powerPath}`, { body: { bindings: [current] } });
-  api.route(`PUT ${address}`, {
+  let finishRefresh = () => {};
+  const refresh = new Promise<{ body: { bindings: (typeof current)[] } }>((resolve) => {
+    finishRefresh = () => resolve({ body: { bindings: [current] } });
+  });
+  api.route(`GET ${powerPath}`, () => refresh);
+  api.route(`PUT ${powerPath}/${printer.id}`, {
     status: 409,
     body: { error: "This sensor binding changed. Open it again to review the current assignments." },
   });
@@ -216,7 +237,12 @@ test("a stale edit refreshes the saved sensor and requires reopening it", async 
   expect(await screen.findByText(/open it again to review/i)).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText("Sensor updated.")).toBeNull();
-  await user.click(await screen.findByRole("button", { name: "Edit Smart plug for Prism printer" }));
+  expect(opener.isConnected).toBe(false);
+  const sensors = within(screen.getByRole("region", { name: "Sensors" }));
+  expect(document.activeElement).toBe(sensors.getByRole(role, { name }));
+
+  finishRefresh();
+  await user.click(await sensors.findByRole("button", { name: editName }));
   const reopened = within(await screen.findByRole("dialog"));
   const updated = (await reopened.findByRole("combobox", { name: /Cumulative energy/ })) as HTMLSelectElement;
   expect(updated.value).toBe("sensor.plug_energy");

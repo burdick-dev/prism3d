@@ -1235,6 +1235,8 @@ struct FakeHomeAssistant {
     services: Arc<Mutex<Vec<Value>>>,
     reject_service: Arc<Mutex<bool>>,
     snapshot_pause: PausableReply,
+    registry_pause: PausableReply,
+    service_pause: PausableReply,
     auth_pause: PausableReply<AuthReply>,
 }
 
@@ -1308,6 +1310,8 @@ async fn start_home_assistant() -> FakeHomeAssistant {
         services: Arc::default(),
         reject_service: Arc::default(),
         snapshot_pause: PausableReply::default(),
+        registry_pause: PausableReply::default(),
+        service_pause: PausableReply::default(),
         auth_pause: PausableReply::default(),
     };
     let remote = fake.clone();
@@ -1359,6 +1363,7 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
         if kind == "call_service" {
             let success = !*fake.reject_service.lock().unwrap();
             fake.services.lock().unwrap().push(command.clone());
+            fake.service_pause.wait().await;
             let result = if success {
                 json!({"result": {"context": {"id": "fake-context", "parent_id": null, "user_id": null}}})
             } else {
@@ -1376,7 +1381,10 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
         }
         let result = match kind {
             "get_states" => fake.get_states().await,
-            "config/entity_registry/list_for_display" => fake.entities.lock().unwrap().clone(),
+            "config/entity_registry/list_for_display" => {
+                fake.registry_pause.wait().await;
+                fake.entities.lock().unwrap().clone()
+            }
             _ => fixture(kind),
         };
         if !send(&mut socket, json!({

@@ -1,0 +1,20 @@
+.power-readings {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.375rem 0.75rem;
+  margin: 0;
+}
+
+.power-readings dt {
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+.power-readings dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+  font: var(--type-body);
+  font-variant-numeric: tabular-nums;
+}

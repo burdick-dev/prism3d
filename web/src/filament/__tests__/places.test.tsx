@@ -61,11 +61,11 @@ describe("Places", () => {
     expect(within(spot("Shelf A", "No spot yet")).getByRole("link", { name: /#33 Galaxy Black/ })).toBeTruthy();
   });
 
-  test("a cabinet with one column names its rows only, and says its dehumidifier is on", async () => {
+  test("a cabinet with one column names its rows and describes the dehumidifier without claiming a live state", async () => {
     await open();
 
     const cabinet = card("Dry cabinet");
-    expect(within(cabinet).getByText("Cabinet · 2 rows · dehumidifier on · 1 spool")).toBeTruthy();
+    expect(within(cabinet).getByText("Cabinet · 2 rows · has a dehumidifier · 1 spool")).toBeTruthy();
     expect(within(spot("Dry cabinet", "Row 1")).getByText("Row 1")).toBeTruthy();
     expect(within(spot("Dry cabinet", "Row 1")).getByRole("link", { name: /#15 Charcoal/ })).toBeTruthy();
     expect(within(spot("Dry cabinet", "Row 2")).getByText("Empty")).toBeTruthy();
@@ -182,7 +182,11 @@ describe("Printers on Places", () => {
     await open();
 
     expect(
-      screen.getByText(/^Each AMS is a place of its own and keeps its spools when it is unplugged\./),
+      screen.getByText(
+        "Each AMS is a place of its own and keeps its spools when it is unplugged. A printer records only the " +
+          "moves it sees: a spool it reads by its RFID tag is placed here by itself, and a spool taken out goes to " +
+          "Not placed.",
+      ),
     ).toBeTruthy();
   });
 
@@ -224,7 +228,7 @@ describe("Adding and editing places", () => {
     await user.type(within(dialog).getByLabelText("Columns"), "2");
     await user.clear(within(dialog).getByLabelText("Rows"));
     await user.type(within(dialog).getByLabelText("Rows"), "3");
-    await user.click(within(dialog).getByRole("checkbox", { name: "It has an active dehumidifier" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "It has a dehumidifier" }));
     await user.click(within(dialog).getByRole("button", { name: "Add place" }));
 
     expect(api.sent("POST", PLACES)[0]?.body).toEqual({

@@ -47,6 +47,7 @@ function settings({ required = false, providers = [workshop] } = {}) {
     "GET /api/sign-in-policy": { body: { required } },
     "GET /api/identity-providers": { body: providers },
     "GET /api/identity-presets": { body: [google, github] },
+    "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
   });
 }
 
@@ -59,13 +60,19 @@ async function shown() {
 
 describe("the sign-in settings", () => {
   test("say when the providers cannot be read", async () => {
-    fakeApi({ "GET /api/sign-in-policy": { status: 500 } });
+    fakeApi({
+      "GET /api/sign-in-policy": { status: 500 },
+      "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
+    });
     render(<Settings />);
     expect((await screen.findByRole("alert")).textContent).toBe(unread);
   });
 
   test("send a signed-out caller to sign in", async () => {
-    const api = fakeApi({ "GET /api/sign-in-policy": { status: 401 } });
+    const api = fakeApi({
+      "GET /api/sign-in-policy": { status: 401 },
+      "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
+    });
     render(<Settings />);
     await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]));
   });

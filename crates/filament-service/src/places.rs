@@ -27,9 +27,11 @@ use crate::my_spools::entry_of;
 use crate::my_spools::rows;
 use crate::my_spools::running_low;
 use crate::my_spools::shelf;
-use crate::printer_places;
+use crate::printer_moves;
 use crate::printer_places::attached;
 use crate::printer_places::shown_holder;
+use crate::reported;
+use crate::reported::Reported;
 
 /// A spool as a place card shows it.
 #[derive(Debug, Serialize)]
@@ -48,6 +50,15 @@ pub struct Chip {
     position: Option<i32>,
     /// Where Return puts it, as a person reads it, when it has a home.
     home: Option<String>,
+    /// For a spool in no place, the place and spot its last move took it out of, and when.
+    taken_out: Option<TakenOut>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TakenOut {
+    /// As a person reads it: "H2D A, position 3".
+    from: String,
+    at: DateTime<Utc>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -66,6 +77,7 @@ struct PlaceRow {
     unit_model: Option<String>,
     position_count: Option<i32>,
     attached: bool,
+    printer_offline: Option<bool>,
 }
 
 /// The printer an AMS or external holder is part of: attached to now, or for an AMS that is not
@@ -75,6 +87,8 @@ pub struct Printer {
     id: Uuid,
     name: String,
     model: Option<String>,
+    /// Whether the printer service last found it offline.
+    offline: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,6 +113,9 @@ pub struct PlaceCard {
     attached: bool,
     /// For a dryer, when its latest drying run started.
     last_dried: Option<DateTime<Utc>>,
+    /// For an AMS or external holder, the spots whose printer reports something other than the
+    /// spool without a tag placed there.
+    reported: Vec<Reported>,
     spools: Vec<Chip>,
 }
 
@@ -118,6 +135,13 @@ fn chip(row: &Row, catalog: &Catalog) -> Result<Chip, filament::catalog::Error> 
         row: row.spot_row,
         position: row.position,
         home: row.home_path.clone(),
+        taken_out: match (&row.left_from, row.left_at) {
+            (Some(from), Some(at)) => Some(TakenOut {
+                from: from.clone(),
+                at,
+            }),
+            _ => None,
+        },
     })
 }
 
@@ -129,7 +153,8 @@ async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
          p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
          pr.model as printer_model, p.label, p.unit_model, p.position_count, ",
         attached!(),
-        " as attached from places p left join printers pr on pr.id = p.printer_id \
+        " as attached, pr.offline_since is not null as printer_offline \
+         from places p left join printers pr on pr.id = p.printer_id \
          where p.kind in ('shelf', 'cabinet', 'dryer', 'ams') or (p.kind = 'external' and ",
         shown_holder!(),
         ") order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
@@ -140,8 +165,9 @@ async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
 
 /// Places with the spools in each, and the spools in none.
 pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure> {
-    printer_places::sync(&state.pool).await?;
+    printer_moves::apply(&state.pool).await?;
     let places = place_rows(&state.pool).await?;
+    let mut reported = reported::by_place(&state.pool, &state.catalog).await?;
     let last_dried = drying::last_dried(&state.pool).await?;
     let mut by_place: HashMap<Uuid, Vec<Chip>> = HashMap::new();
     let mut not_placed = Vec::new();
@@ -157,6 +183,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
         .map(|place| PlaceCard {
             spools: by_place.remove(&place.id).unwrap_or_default(),
             last_dried: last_dried.get(&place.id).copied(),
+            reported: reported.remove(&place.id).unwrap_or_default(),
             printer: printer(&place),
             id: place.id,
             name: place.name,
@@ -179,6 +206,7 @@ fn printer(place: &PlaceRow) -> Option<Printer> {
         id: place.printer_id?,
         name: place.printer_name.clone()?,
         model: place.printer_model.clone(),
+        offline: place.printer_offline.unwrap_or(false),
     })
 }
 
@@ -194,6 +222,7 @@ struct OnePlace {
 
 /// One place: My spools for the spools in it.
 pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
+    printer_moves::apply(&state.pool).await?;
     let place: Option<OnePlace> = sqlx::query_as(
         "select p.id, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
          p.row_count, p.dehumidifier from places p left join printers pr on pr.id = p.printer_id \

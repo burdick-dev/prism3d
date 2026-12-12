@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { navigate, useArrivalFocus } from "../data/location";
+import { usePlaceClimate } from "../data/place-climate";
 import {
   groupKey,
   type PlaceView,
@@ -49,6 +50,7 @@ function usePlace(id: string) {
  */
 export function OnePlace({ id, search }: { id: string; search: string }) {
   const { answer, error, reload } = usePlace(id);
+  const climate = usePlaceClimate(id).get(id);
   const [drying, setDrying] = useState(false);
   const [editing, setEditing] = useState(false);
   const heading = useArrivalFocus<HTMLHeadingElement>(answer !== null);
@@ -81,6 +83,7 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
       <OnePlaceHeader
         place={place}
         spools={all.length}
+        climate={climate}
         heading={heading}
         onEdit={() => setEditing(true)}
         onDry={() => setDrying(true)}

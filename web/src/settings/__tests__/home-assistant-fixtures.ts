@@ -1,0 +1,25 @@
+import { fakeApi } from "../../__tests__/fake-api";
+
+export const connectionPath = "/api/settings/home-assistant";
+export const testPath = `${connectionPath}/test`;
+export const devicesPath = `${connectionPath}/devices`;
+export const powerPath = `${connectionPath}/power`;
+export const climatePath = "/api/filament/place-climate";
+export const url = "https://home-assistant.example";
+// A valid, distinct discovery source proves the binding uses it, not the saved form's URL.
+export const source = "https://home-assistant.example/ha";
+export const sourceId = "51731143-19dd-4a22-9915-5d7c5cd243cf";
+export const token = "example-token-not-a-secret";
+
+export function homeAssistantApi(saved: string | null = null) {
+  return fakeApi({
+    "GET /api/sign-in-policy": { body: { required: false } },
+    "GET /api/identity-providers": { body: [] },
+    "GET /api/identity-presets": { body: [] },
+    "GET /api/printers": { body: [] },
+    "GET /api/filament/places": { body: { places: [], not_placed: [] } },
+    [`GET ${connectionPath}`]: { body: { url: saved, token_saved: saved !== null } },
+    [`GET ${powerPath}`]: { body: { bindings: [] } },
+    [`GET ${climatePath}`]: { body: { bindings: [] } },
+  });
+}

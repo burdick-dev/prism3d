@@ -195,8 +195,13 @@ async fn readings(State(app): State<AppState>) -> ApiResult<Json<Readings>> {
     let snapshot = client::device_readings(&connection)
         .await
         .unwrap_or_default();
+    // An operator can replace or remove a binding while Home Assistant is responding.
+    let revisions = store::revisions(&app.pool, &connection.url)
+        .await
+        .map_err(internal("read current printer power binding revisions"))?;
     let readings = bindings
         .into_iter()
+        .filter(|binding| revisions.get(&binding.printer_id) == Some(&binding.revision))
         .map(|binding| PrinterReading {
             printer_id: binding.printer_id,
             roles: binding

@@ -7,6 +7,7 @@
 //! key or identity provider, and does not read the identity tables.
 
 mod catalog;
+mod drying;
 mod edit;
 mod failure;
 mod finishing;

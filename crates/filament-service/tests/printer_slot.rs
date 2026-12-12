@@ -79,7 +79,7 @@ async fn a_slot_without_a_tag_or_a_known_product_matches_nothing() {
 }
 
 #[tokio::test]
-async fn a_slot_names_its_printers_place() {
+async fn a_slot_without_a_holder_names_its_printers_external_holder() {
     let service = service().await;
     let printer = Uuid::from_u128(9);
     sqlx::query("insert into printers (id, name, model) values ($1, 'H2D Workshop', 'H2D')")
@@ -90,7 +90,8 @@ async fn a_slot_names_its_printers_place() {
     let slot = service
         .get(&format!("/api/filament/printer-slot?printer={printer}"))
         .await;
-    assert_eq!(slot["place"]["name"], "H2D Workshop");
+    assert_eq!(slot["place"]["name"], "H2D Workshop External");
+    assert_eq!(slot["place"]["position"], Value::Null);
     let places = service.get("/api/filament/places").await;
     let listed = places["places"]
         .as_array()

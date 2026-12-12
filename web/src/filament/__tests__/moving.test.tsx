@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { Spool, SpoolPlace } from "../data/spools";
-import { CABINET, DRYER, places, SHELF_A } from "./place-fixtures";
+import { AMS, CABINET, DRYER, places, RIGHT, SHELF_A } from "./place-fixtures";
 import { spool12 } from "./spool-fixtures";
 
 const PATH = "/api/filament/spools/12";
@@ -27,6 +27,7 @@ const onShelf: SpoolPlace = {
   path: "Shelf A, column 3, row 1",
   column: 3,
   row: 1,
+  position: null,
 };
 
 /** A spool in a printer whose home is Shelf A, column 3, row 1. */
@@ -45,7 +46,7 @@ describe("where a spool is", () => {
     const back: Spool = { ...homed, place: onShelf };
     const { api, user } = await openSpool(homed, { [`POST ${PATH}/return`]: { body: back } });
 
-    expect(within(where()).getByText("H2D Workshop")).toBeTruthy();
+    expect(within(where()).getByText("H2D Workshop A, position 2")).toBeTruthy();
     expect(within(where()).getByText("Back to Shelf A, column 3, row 1 when it comes out.")).toBeTruthy();
     await user.click(within(where()).getByRole("button", { name: "Return to its home" }));
 
@@ -59,7 +60,15 @@ describe("Move", () => {
   test("Move lists every place with what it is, and sends a dryer with no spot", async () => {
     const dried: Spool = {
       ...spool12,
-      place: { id: DRYER, name: "Sunlu dryer", kind: "dryer", path: "Sunlu dryer", column: null, row: null },
+      place: {
+        id: DRYER,
+        name: "Sunlu dryer",
+        kind: "dryer",
+        path: "Sunlu dryer",
+        column: null,
+        row: null,
+        position: null,
+      },
     };
     const { api, user, dialog } = await openMove(spool12, { [`PUT ${PATH}/place`]: { body: dried } });
 
@@ -71,7 +80,10 @@ describe("Move", () => {
       "Dry cabinetCabinet · 2 rows",
       "Rack CShelf · 4 columns × 6 rows",
       "Sunlu dryerDryer",
-      "H2D WorkshopBambu Lab H2D",
+      "H2D Workshop AAMS · on H2D Workshop · 4 positions",
+      "H2D Workshop External leftExternal holder",
+      "H2D Workshop External rightExternal holder",
+      "H2D Workshop BAMS · not attached · 1 position",
       "Not placed",
     ]);
     await user.click(within(dialog).getByRole("radio", { name: /Sunlu dryer/ }));
@@ -136,7 +148,9 @@ describe("Move", () => {
     });
 
     expect(
-      screen.getByText("Polymaker PolyTerra PLA · 640 g · in H2D Workshop · its home is Shelf A, column 3, row 1"),
+      screen.getByText(
+        "Polymaker PolyTerra PLA · 640 g · in H2D Workshop A, position 2 · its home is Shelf A, column 3, row 1",
+      ),
     ).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Return to its home" }));
 
@@ -160,7 +174,15 @@ describe("a spool in no place", () => {
   });
 
   test("a spool in another place with its home's name can still go back home", async () => {
-    const twin: SpoolPlace = { id: DRYER, name: "Shelf A", kind: "dryer", path: "Shelf A", column: null, row: null };
+    const twin: SpoolPlace = {
+      id: DRYER,
+      name: "Shelf A",
+      kind: "dryer",
+      path: "Shelf A",
+      column: null,
+      row: null,
+      position: null,
+    };
     await openSpool({ ...spool12, place: twin, home: { id: SHELF_A, path: "Shelf A", column: null, row: null } });
 
     expect(within(where()).getByRole("button", { name: "Return to its home" })).toBeTruthy();
@@ -203,5 +225,47 @@ describe("Move toward a spool's home", () => {
     const picker = within(dialog).getByRole("region", { name: "Spot in Shelf A" });
     expect(within(picker).getByText("Its home is Shelf A.")).toBeTruthy();
     expect(within(picker).queryAllByRole("button", { pressed: true })).toHaveLength(0);
+  });
+});
+
+describe("Move to a printer", () => {
+  test("Move to an AMS sends the position chosen, and says a printer usually places it", async () => {
+    const inAms: SpoolPlace = {
+      id: AMS,
+      name: "H2D Workshop A",
+      kind: "ams",
+      path: "H2D Workshop A, position 3",
+      column: null,
+      row: null,
+      position: 3,
+    };
+    const { api, user, dialog } = await openMove(spool12, {
+      [`PUT ${PATH}/place`]: { body: { ...spool12, place: inAms } },
+    });
+
+    await user.click(within(dialog).getByRole("radio", { name: /^H2D Workshop A/ }));
+    const picker = within(dialog).getByRole("region", { name: "Position in H2D Workshop A" });
+    expect(
+      within(picker).getByText(
+        "A spool in an AMS position is usually placed by the printer when it reads the spool's RFID tag.",
+      ),
+    ).toBeTruthy();
+    await user.click(
+      within(within(picker).getByRole("group", { name: "Position" })).getByRole("button", { name: "3" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Move" }));
+
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: AMS, position: 3 });
+    expect(await within(where()).findByText("H2D Workshop A, position 3")).toBeTruthy();
+  });
+
+  test("Move to an external holder sends no spot", async () => {
+    const { api, user, dialog } = await openMove(spool12, { [`PUT ${PATH}/place`]: { body: spool12 } });
+
+    await user.click(within(dialog).getByRole("radio", { name: /^H2D Workshop External right/ }));
+    expect(within(dialog).queryByRole("region", { name: /^(Spot|Position) in/ })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Move" }));
+
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: RIGHT });
   });
 });

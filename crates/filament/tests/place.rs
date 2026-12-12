@@ -2,6 +2,7 @@ use filament::place::Grid;
 use filament::place::PlaceForm;
 use filament::place::PlaceKind;
 use filament::place::Spot;
+use filament::place::check_position;
 use filament::place::check_spot;
 
 fn form(name: &str, kind: Option<PlaceKind>) -> PlaceForm {
@@ -127,4 +128,34 @@ fn a_spool_can_go_in_with_no_spot() {
     assert_eq!(check_spot(Some(CUBE), None, None), Ok(None));
     assert_eq!(check_spot(None, None, None), Ok(None));
     assert!(check_spot(None, None, Some(1)).is_err());
+}
+
+#[test]
+fn a_position_is_inside_the_ams_and_only_an_ams_has_one() {
+    assert_eq!(check_position(Some(4), Some(3)), Ok(Some(3)));
+    assert_eq!(check_position(Some(4), None), Ok(None));
+    assert_eq!(
+        check_position(Some(1), Some(2)),
+        Err("It has 1 position.".to_string())
+    );
+    assert!(check_position(Some(4), Some(0)).is_err());
+    assert_eq!(
+        check_position(None, Some(1)),
+        Err("Only an AMS has positions.".to_string())
+    );
+}
+
+#[test]
+fn an_ams_is_renamed_and_nothing_else() {
+    assert_eq!(
+        form("  H2D left AMS ", None).rename(),
+        Ok("H2D left AMS".to_string())
+    );
+    assert!(form(" ", None).rename().is_err());
+    let resized = PlaceForm {
+        rows: Some(2),
+        ..form("H2D A", None)
+    };
+    assert!(resized.rename().is_err());
+    assert!(form("H2D A", Some(PlaceKind::Shelf)).rename().is_err());
 }

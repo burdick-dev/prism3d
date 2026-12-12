@@ -163,7 +163,7 @@ function HeaderAction({
 function Status({ spool }: { spool: Spool }) {
   const status = spool.archived_at
     ? { tone: "used", text: spool.archive_reason ? "Archived" : "Used up" }
-    : spool.place?.kind === "printer"
+    : spool.place?.kind === "ams" || spool.place?.kind === "external"
       ? { tone: "printing", text: "In a printer" }
       : spool.place?.kind === "dryer"
         ? { tone: "drying", text: "Drying" }

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { PlaceCard, Places } from "../data/places";
-import { at, CABINET, chip, DRYER, place, places, SHELF_A } from "./place-fixtures";
+import { AMS, at, CABINET, chip, DETACHED, DRYER, place, places, SHELF_A } from "./place-fixtures";
 
 const PLACES = "/api/filament/places";
 
@@ -123,14 +123,83 @@ describe("Places", () => {
 });
 
 describe("Places' other cards", () => {
-  test("a dryer and a printer list their spools", async () => {
+  test("a dryer lists its spools", async () => {
     await open();
 
     expect(within(card("Sunlu dryer")).getByText("Dryer · 1 spool")).toBeTruthy();
     expect(within(card("Sunlu dryer")).getByText("Putting a spool in a dryer does not record drying.")).toBeTruthy();
-    expect(within(card("H2D Workshop")).getByText("Bambu Lab H2D · 1 spool")).toBeTruthy();
     expect(within(card("Not placed")).getByText("No spools")).toBeTruthy();
     expect(within(card("Reusable spools")).getByText("Bambu reusable spool")).toBeTruthy();
+  });
+});
+
+describe("Printers on Places", () => {
+  test("a printer shows each AMS position and each external holder, with its spools or Empty", async () => {
+    await open();
+
+    const printer = card("H2D Workshop");
+    expect(within(printer).getByText("Bambu Lab H2D · 3 spools")).toBeTruthy();
+    const ams = within(printer).getByRole("region", { name: "H2D Workshop A" });
+    expect(within(ams).getByText("AMS 2 Pro")).toBeTruthy();
+    expect(within(ams).getByRole("link", { name: "H2D Workshop A" }).getAttribute("href")).toBe(
+      `/filament/places/${AMS}`,
+    );
+    const position = (n: number) => within(ams).getByRole("region", { name: `H2D Workshop A, position ${n}` });
+    expect(within(position(1)).getByText("#3 Bambu Green")).toBeTruthy();
+    expect(within(position(2)).getByText("#12 Aqua Blue")).toBeTruthy();
+    expect(within(position(3)).getByText("Empty")).toBeTruthy();
+    expect(within(position(4)).getByText("Empty")).toBeTruthy();
+    const holder = (label: string) => within(printer).getByRole("region", { name: `H2D Workshop ${label}` });
+    expect(within(holder("External left")).getByText("Empty")).toBeTruthy();
+    expect(within(holder("External right")).getByText("#27 White")).toBeTruthy();
+  });
+
+  test("an AMS no printer reports keeps its spools in its own card, and can be renamed", async () => {
+    const renamed = changed(DETACHED, { name: "Spare AMS" });
+    let reads = 0;
+    const { api, user } = await open(places, {
+      [`GET ${PLACES}`]: () => ({ body: reads++ ? renamed : places }),
+      [`PATCH ${PLACES}/${DETACHED}`]: { body: { id: DETACHED } },
+    });
+
+    const unplugged = card("H2D Workshop B");
+    expect(within(unplugged).getByText("AMS HT · not attached · last on H2D Workshop")).toBeTruthy();
+    expect(within(unplugged).getByRole("region", { name: "H2D Workshop B, position 1" })).toBeTruthy();
+    await user.click(within(unplugged).getByRole("button", { name: "Rename H2D Workshop B" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename H2D Workshop B" });
+    expect(within(dialog).queryByLabelText("Rows")).toBeNull();
+    await user.clear(within(dialog).getByLabelText("Name"));
+    await user.type(within(dialog).getByLabelText("Name"), "Spare AMS");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(api.sent("PATCH", `${PLACES}/${DETACHED}`)[0]?.body).toEqual({ name: "Spare AMS" });
+    expect(await screen.findByRole("region", { name: "Spare AMS" })).toBeTruthy();
+  });
+
+  test("on a laptop the printers column ends with what a printer records", async () => {
+    await open();
+
+    expect(
+      screen.getByText(/^Each AMS is a place of its own and keeps its spools when it is unplugged\./),
+    ).toBeTruthy();
+  });
+
+  test("on a phone the printers come between Not placed and Reusable spools, without the note", async () => {
+    phone();
+    await open();
+
+    const cards = screen
+      .getAllByRole("region")
+      .map((region) => region.getAttribute("aria-label"))
+      .filter((name) => ["Not placed", "H2D Workshop", "H2D Workshop B", "Reusable spools"].includes(name ?? ""));
+    expect(cards).toEqual(["Not placed", "H2D Workshop", "H2D Workshop B", "Reusable spools"]);
+    expect(screen.queryByText(/^Each AMS is a place of its own/)).toBeNull();
+  });
+
+  test("with no printers, storage takes the page alone", async () => {
+    await open({ ...places, places: places.places.filter((entry) => entry.printer === null) });
+
+    expect(screen.queryByRole("heading", { name: "Printers" })).toBeNull();
   });
 });
 

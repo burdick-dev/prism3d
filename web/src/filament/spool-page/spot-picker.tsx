@@ -56,3 +56,28 @@ export function SpotPicker({
     </section>
   );
 }
+
+/** What Move says under an AMS's positions (Figma 237:4024). */
+const BY_THE_PRINTER =
+  "A spool in an AMS position is usually placed by the printer when it reads the spool's RFID tag.";
+
+/** The position in an AMS a move puts the spool; leaving it unchosen puts it there with no position yet. */
+export function PositionPicker({
+  name,
+  count,
+  position,
+  onPosition,
+}: {
+  name: string;
+  count: number;
+  position: number | null;
+  onPosition: (position: number | null) => void;
+}) {
+  return (
+    <section className="move-spot" aria-label={`Position in ${name}`}>
+      <h3>Position in {name}</h3>
+      <Numbers label="Position" count={count} chosen={position} onChoose={onPosition} />
+      <p>{BY_THE_PRINTER}</p>
+    </section>
+  );
+}

@@ -1,6 +1,7 @@
 //! Moving a spool between places (#123 step 5.4, ADR 0019). A shelf or cabinet is a spool's home:
-//! moving it there sets the home, with the spot it went to, and moving it into a printer or a
-//! dryer keeps the home, so Return puts it back on the same spot.
+//! moving it there sets the home, with the spot it went to, and moving it into an AMS, an external
+//! holder or a dryer keeps the home, so Return puts it back on the same spot. In an AMS it takes a
+//! position, or none until someone says which.
 
 use axum::Json;
 use axum::extract::Path;
@@ -10,6 +11,7 @@ use axum::response::Response;
 use filament::place::Destination;
 use filament::place::Grid;
 use filament::place::Spot;
+use filament::place::check_position;
 use filament::place::check_spot;
 use serde_json::json;
 use uuid::Uuid;
@@ -25,6 +27,7 @@ struct PlaceFacts {
     kind: String,
     column_count: Option<i32>,
     row_count: Option<i32>,
+    position_count: Option<i32>,
 }
 
 impl PlaceFacts {
@@ -38,25 +41,30 @@ impl PlaceFacts {
 
 /// Reads a place's kind and size, holding the row so a resize waits until this move is stored.
 async fn facts(change: &mut Change<'_>, id: Uuid) -> Result<Option<PlaceFacts>, sqlx::Error> {
-    sqlx::query_as("select kind, column_count, row_count from places where id = $1 for share")
-        .bind(id)
-        .fetch_optional(&mut **change)
-        .await
+    sqlx::query_as(
+        "select kind, column_count, row_count, position_count from places where id = $1 for share",
+    )
+    .bind(id)
+    .fetch_optional(&mut **change)
+    .await
 }
 
-/// The place and the spot as a person reads them.
+/// The place and the spot or position as a person reads them.
 async fn spot_text(
     change: &mut Change<'_>,
     place: Uuid,
     spot: Option<Spot>,
+    position: Option<i32>,
 ) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "select spot_text(coalesce(pr.name, p.name), p.column_count, $2, $3) \
-         from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
+        "select spot_text(place_name(p.name, p.label, pr.name), p.column_count, $2::int, \
+         $3::int, $4::int) from places p left join printers pr on pr.id = p.printer_id \
+         where p.id = $1",
     )
     .bind(place)
     .bind(spot.map(|spot| spot.column))
     .bind(spot.map(|spot| spot.row))
+    .bind(position)
     .fetch_optional(&mut **change)
     .await
 }
@@ -66,6 +74,7 @@ struct Where {
     place_id: Option<Uuid>,
     spot_column: Option<i32>,
     spot_row: Option<i32>,
+    position: Option<i32>,
 }
 
 impl Where {
@@ -81,22 +90,25 @@ impl Where {
 async fn move_to(change: &mut Change<'_>, number: i64, to: &Destination) -> Result<(), Failure> {
     let spool = history::current(change, number).await?;
     spool.in_use()?;
-    let from: Where =
-        sqlx::query_as("select place_id, spot_column, spot_row from spools where id = $1")
-            .bind(spool.id)
-            .fetch_one(&mut **change)
-            .await?;
-    let (place, spot) = match to.place_id {
+    let from: Where = sqlx::query_as(
+        "select place_id, spot_column, spot_row, position from spools where id = $1",
+    )
+    .bind(spool.id)
+    .fetch_one(&mut **change)
+    .await?;
+    let (place, spot, position) = match to.place_id {
         Some(id) => {
             let place = facts(change, id)
                 .await?
                 .ok_or_else(|| Failure::Refused("That place does not exist.".to_string()))?;
             let spot = check_spot(place.grid(), to.column, to.row).map_err(Failure::Refused)?;
-            (Some(place), spot)
+            let position =
+                check_position(place.position_count, to.position).map_err(Failure::Refused)?;
+            (Some(place), spot, position)
         }
-        None => (None, None),
+        None => (None, None, None),
     };
-    if from.place_id == to.place_id && from.spot() == spot {
+    if from.place_id == to.place_id && from.spot() == spot && from.position == position {
         return Ok(());
     }
     if place.as_ref().is_some_and(|place| place.kind == "used") {
@@ -106,7 +118,7 @@ async fn move_to(change: &mut Change<'_>, number: i64, to: &Destination) -> Resu
     }
     let storage = place.as_ref().is_some_and(|place| place.grid().is_some());
     sqlx::query(
-        "update spools set place_id = $2, spot_column = $3, spot_row = $4, \
+        "update spools set place_id = $2, spot_column = $3, spot_row = $4, position = $6, \
          home_place_id = case when $5 then $2 else home_place_id end, \
          home_column = case when $5 then $3 else home_column end, \
          home_row = case when $5 then $4 else home_row end \
@@ -117,14 +129,15 @@ async fn move_to(change: &mut Change<'_>, number: i64, to: &Destination) -> Resu
     .bind(spot.map(|spot| spot.column))
     .bind(spot.map(|spot| spot.row))
     .bind(storage)
+    .bind(position)
     .execute(&mut **change)
     .await?;
     let from_text = match from.place_id {
-        Some(id) => spot_text(change, id, from.spot()).await?,
+        Some(id) => spot_text(change, id, from.spot(), from.position).await?,
         None => None,
     };
     let to_text = match to.place_id {
-        Some(id) => spot_text(change, id, spot).await?,
+        Some(id) => spot_text(change, id, spot, position).await?,
         None => None,
     };
     history::record(
@@ -175,6 +188,7 @@ pub async fn put_back(
         place_id: Some(place),
         column: home.home_column,
         row: home.home_row,
+        position: None,
     };
     move_to(&mut change, number, &destination).await?;
     change.commit().await?;

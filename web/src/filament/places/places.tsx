@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { Banner } from "../../ui";
 import { useArrivalFocus } from "../data/location";
-import { type Chip, getPlaces, layout, type PlaceCard, type Places as PlacesAnswer } from "../data/places";
+import { type Chip, getPlaces, type PlaceCard, type Places as PlacesAnswer } from "../data/places";
+import { type Layout, layout } from "../data/printer-places";
 import { useLoad } from "../data/use-catalog";
 import { useNarrow } from "../data/use-narrow";
 import { unreadSpools } from "../data/use-spools";
@@ -9,13 +10,15 @@ import { RecordDrying } from "../drying/record-drying";
 import { Sections } from "../frame";
 import { EditOrder } from "./edit-order";
 import { NotPlacedCard } from "./not-placed";
-import { PrinterCard, StorageCard } from "./place-card";
+import { StorageCard } from "./place-card";
 import { PlaceDialog } from "./place-form";
+import { PrintersColumn } from "./printer-card";
 import { ReusableCard } from "./reusable-card";
 import "../spool-page/spool-changes.css";
 import "../spool-page/weigh.css";
 import "./one-place.css";
 import "./places.css";
+import "./printer-card.css";
 
 export const PLACES = "/filament/places";
 
@@ -37,55 +40,35 @@ type Open =
   | null;
 
 /**
- * Where every spool is: shelves and cabinets drawn as columns and rows, dryers and printers
- * (#123 step 5.4, ADR 0019; Figma: Laptop 230:2426, Phone 237:2559).
+ * Where every spool is: shelves and cabinets drawn as columns and rows, dryers, and printers with
+ * their AMS units and external holders (#123 step 5.4, ADR 0019; Figma: Laptop 230:2426, Phone 237:2559).
  */
 export function Places() {
   const { places, error, reload } = usePlaces();
   const [open, setOpen] = useState<Open>(null);
   const [ordering, setOrdering] = useState(false);
   const narrow = useNarrow();
-  const all = places?.places ?? [];
-  const { storage, printers } = layout(all);
+  const placesLayout = layout(places?.places ?? []);
   return (
     <>
       <PlacesHeader
         narrow={narrow}
-        ordering={storage.length > 1}
+        ordering={placesLayout.storage.length > 1}
         onOrder={() => setOrdering(true)}
         onAdd={() => setOpen({ kind: "add" })}
       />
       <Sections current="Places" />
       {error ? <Banner>{error}</Banner> : null}
       {places ? (
-        <div className={printers.length ? "places-columns" : "places-columns single"}>
-          <div className="places-column">
-            <h2 className="places-label">Storage</h2>
-            {ordering ? (
-              <EditOrder places={storage} onSaved={reload} onClose={() => setOrdering(false)} />
-            ) : (
-              storage.map((place) => (
-                <StorageCard
-                  key={place.id}
-                  place={place}
-                  narrow={narrow}
-                  onEdit={(chosen) => setOpen({ kind: "edit", place: chosen })}
-                  onDry={(dryer, spools) => setOpen({ kind: "dry", place: dryer, spools })}
-                />
-              ))
-            )}
-            <NotPlacedCard spools={places.not_placed} onReturned={reload} />
-            <ReusableCard />
-          </div>
-          {printers.length ? (
-            <div className="places-column">
-              <h2 className="places-label">Printers</h2>
-              {printers.map((place) => (
-                <PrinterCard key={place.id} place={place} />
-              ))}
-            </div>
-          ) : null}
-        </div>
+        <Columns
+          answer={places}
+          layout={placesLayout}
+          narrow={narrow}
+          ordering={ordering}
+          onOrdered={() => setOrdering(false)}
+          reload={reload}
+          open={setOpen}
+        />
       ) : null}
       {!places && !error ? (
         <p className="quiet" aria-live="polite">
@@ -95,6 +78,63 @@ export function Places() {
       {open ? <OpenDialog open={open} onSaved={reload} onClose={() => setOpen(null)} /> : null}
     </>
   );
+}
+
+/** Storage with Not placed beside the printers; on a phone, one column with Reusable spools last. */
+function Columns({
+  answer,
+  layout: { storage, printers, detached },
+  narrow,
+  ordering,
+  onOrdered,
+  reload,
+  open,
+}: {
+  answer: PlacesAnswer;
+  layout: Layout;
+  narrow: boolean;
+  ordering: boolean;
+  onOrdered: () => void;
+  reload: () => void;
+  open: (open: Open) => void;
+}) {
+  const printing = printers.length > 0 || detached.length > 0;
+  return (
+    <div className={printing ? "places-columns" : "places-columns single"}>
+      <div className="places-column">
+        <h2 className="places-label">Storage</h2>
+        {ordering ? (
+          <EditOrder places={storage} onSaved={reload} onClose={onOrdered} />
+        ) : (
+          <StorageCards places={storage} narrow={narrow} open={open} />
+        )}
+        <NotPlacedCard spools={answer.not_placed} onReturned={reload} />
+        {narrow ? null : <ReusableCard />}
+      </div>
+      {printing ? (
+        <PrintersColumn
+          printers={printers}
+          detached={detached}
+          narrow={narrow}
+          onRename={(place) => open({ kind: "edit", place })}
+        />
+      ) : null}
+      {/* On a phone the printers come between Not placed and Reusable spools (Figma 237:2559). */}
+      {narrow ? <ReusableCard /> : null}
+    </div>
+  );
+}
+
+function StorageCards({ places, narrow, open }: { places: PlaceCard[]; narrow: boolean; open: (open: Open) => void }) {
+  return places.map((place) => (
+    <StorageCard
+      key={place.id}
+      place={place}
+      narrow={narrow}
+      onEdit={(chosen) => open({ kind: "edit", place: chosen })}
+      onDry={(dryer, spools) => open({ kind: "dry", place: dryer, spools })}
+    />
+  ));
 }
 
 function OpenDialog({ open, onSaved, onClose }: { open: NonNullable<Open>; onSaved: () => void; onClose: () => void }) {
@@ -122,7 +162,7 @@ function PlacesHeader({
         <h1 ref={heading} tabIndex={-1}>
           Filament
         </h1>
-        {narrow ? null : <p>Where every spool is: shelves, cabinets, dryers and printers.</p>}
+        {narrow ? null : <p>Where every spool is: shelves, cabinets, dryers, AMS units and printers.</p>}
       </div>
       <div className="places-actions">
         {narrow || !ordering ? null : (

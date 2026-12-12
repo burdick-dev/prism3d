@@ -1,4 +1,4 @@
-//! Places through the API (#123 step 5.4): storage, dryers, the workshop's printers, moving a
+//! Places through the API (#123 step 5.4): storage, dryers, printers' external holders, moving a
 //! spool and putting it back where it lives. Columns, rows and spots are in `spots.rs`.
 
 mod support;
@@ -49,7 +49,7 @@ fn names(places: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn each_workshop_printer_is_a_place_and_follows_its_name() {
+async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it() {
     let service = service().await;
     let printer = Uuid::from_u128(7);
     sqlx::query("insert into printers (id, name, model) values ($1, 'Voron', 'Voron 2.4')")
@@ -58,19 +58,23 @@ async fn each_workshop_printer_is_a_place_and_follows_its_name() {
         .await
         .expect("printer");
 
-    // Two first reads at once still add one place for the printer.
+    // Two first reads at once still add one holder for the printer.
     let (first, second) = tokio::join!(
         service.send(Method::GET, "/api/filament/places", None),
         service.send(Method::GET, "/api/filament/places", None)
     );
     assert_eq!((first.0, second.0), (200, 200));
     let places = service.get("/api/filament/places").await;
-    assert_eq!(names(&places), ["Voron"]);
-    let voron = named(&places, "Voron");
-    assert_eq!(voron["kind"], "printer");
-    assert_eq!(voron["printer_model"], "Voron 2.4");
+    assert_eq!(names(&places), ["Voron External"]);
+    let holder = named(&places, "Voron External");
+    assert_eq!(holder["kind"], "external");
+    assert_eq!(holder["label"], "External");
+    assert_eq!(
+        holder["printer"],
+        json!({ "id": printer, "name": "Voron", "model": "Voron 2.4" })
+    );
 
-    let id = voron["id"].as_str().expect("id").to_string();
+    let id = holder["id"].as_str().expect("id").to_string();
     let number = spool_at(&service, Some(&id)).await;
     sqlx::query("update printers set name = 'Big Voron' where id = $1")
         .bind(printer)
@@ -79,13 +83,13 @@ async fn each_workshop_printer_is_a_place_and_follows_its_name() {
         .expect("rename");
     let spool = service.get(&format!("/api/filament/spools/{number}")).await;
     assert_eq!(
-        spool["place"]["path"], "Big Voron",
-        "a spool names its printer as it is named now, before Places is read"
+        spool["place"]["path"], "Big Voron External",
+        "a spool names its holder after the printer as it is named now, before Places is read"
     );
     let places = service.get("/api/filament/places").await;
     assert_eq!(
         names(&places),
-        ["Big Voron"],
+        ["Big Voron External"],
         "read again, it is not added twice"
     );
 
@@ -100,7 +104,7 @@ async fn each_workshop_printer_is_a_place_and_follows_its_name() {
     let (status, _) = service
         .send(Method::DELETE, &format!("/api/filament/places/{id}"), None)
         .await;
-    assert_eq!(status, 409, "a printer's place goes when the printer does");
+    assert_eq!(status, 409, "a holder its printer has is not deleted");
 }
 
 #[tokio::test]

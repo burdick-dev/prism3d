@@ -108,6 +108,9 @@ pub struct Readings {
     pub toolheads: Vec<Toolhead>,
     /// `None` when the printer does not report what is loaded.
     pub slots: Option<Vec<Slot>>,
+    /// Every place the printer can hold a spool, empty ones included, for the filament service.
+    /// The card does not show these. `None` when the printer does not report its holders.
+    pub positions: Option<Vec<Position>>,
     /// Whether the chamber light is on. `None` when the printer has no light it reports.
     pub light: Option<bool>,
     pub details: Details,
@@ -194,6 +197,10 @@ pub struct Nozzle {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Unit {
     pub name: String,
+    /// The printer's own id for the unit, such as Bambu's AMS id, so the filament service can name
+    /// the place it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
     /// Relative humidity inside the unit, in percent.
     pub humidity: Option<f64>,
     pub temperature: Option<f64>,
@@ -246,6 +253,10 @@ pub struct Slot {
     /// A spool fed from outside any unit, such as a Bambu external spool.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub external: bool,
+    /// The external holder it is on, keyed as `Position::holder`, so the filament service can name
+    /// the place it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
     /// How much filament is left, in percent, when the printer knows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remaining: Option<f64>,
@@ -255,6 +266,24 @@ pub struct Slot {
     /// The spool's RFID tag, when the printer read one. The filament service links spools by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<SlotTag>,
+}
+
+/// One place a printer can hold a spool, as the printer service records it for the filament
+/// service (ADR 0019): a position in an AMS unit, or an external holder, empty or not.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Position {
+    /// Stable for the printer: `ams:<unit id>`, or `external` or `external:<key>`.
+    pub holder: String,
+    /// The AMS unit's id, serial and model; `None` for an external holder.
+    pub unit_id: Option<i32>,
+    pub unit_serial: Option<String>,
+    pub unit_model: Option<String>,
+    /// An external holder's name, such as "External left"; `None` for an AMS position.
+    pub label: Option<String>,
+    /// From 1 within the AMS unit; 1 for an external holder.
+    pub position: i32,
+    /// What the printer reports in it.
+    pub slot: Slot,
 }
 
 /// An RFID tag a printer read on a spool, named as the filament service stores it: `kind` is

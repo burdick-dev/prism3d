@@ -4,15 +4,36 @@
 #[allow(dead_code)]
 mod support;
 
+use std::time::Duration;
+
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::PgPool;
 use support::Service;
 use support::service;
 use uuid::Uuid;
 
 const CLIMATE: &str = "/api/filament/place-climate";
 const SOURCE: &str = "http://home-assistant.example:8123/workshop";
+const OTHER_SOURCE: &str = "https://other-home-assistant.example";
+
+async fn set_source<'e>(executor: impl sqlx::PgExecutor<'e>, source: &str) {
+    sqlx::query(
+        "insert into home_assistant_connection (url, access_token) values ($1, 'fixture-only') \
+         on conflict (singleton) do update set url = excluded.url, access_token = excluded.access_token",
+    )
+    .bind(source)
+    .execute(executor)
+    .await
+    .expect("save the workshop's Home Assistant address");
+}
+
+async fn connected_service() -> Service {
+    let service = service().await;
+    set_source(&service.pool, SOURCE).await;
+    service
+}
 
 async fn place(service: &Service, kind: &str) -> String {
     let (status, body) = service
@@ -53,7 +74,7 @@ async fn detach(service: &Service, id: &str, binding: &Value) -> (u16, Value) {
 
 #[tokio::test]
 async fn updates_to_the_same_device_replace_both_entity_slots() {
-    let service = service().await;
+    let service = connected_service().await;
     let shelf = place(&service, "shelf").await;
     assert_eq!(
         service.send(Method::GET, CLIMATE, None).await,
@@ -105,7 +126,7 @@ async fn updates_to_the_same_device_replace_both_entity_slots() {
 
 #[tokio::test]
 async fn competing_devices_cannot_both_bind_one_place() {
-    let service = service().await;
+    let service = connected_service().await;
     let cabinet = place(&service, "cabinet").await;
     let mut other = device();
     other["device_id"] = json!("device-2");
@@ -126,9 +147,11 @@ async fn competing_devices_cannot_both_bind_one_place() {
 
     let mut other_source = device();
     other_source["device_id"] = saved.1["device_id"].clone();
-    other_source["source"] = json!("https://other-home-assistant.example");
+    other_source["source"] = json!(OTHER_SOURCE);
+    set_source(&service.pool, OTHER_SOURCE).await;
     let (status, body) = put(&service, &cabinet, other_source.clone()).await;
     assert_eq!(status, 409, "{body}");
+    assert_eq!(body["code"], Value::Null, "{body}");
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved.1] }));
 
     for _ in 0..2 {
@@ -140,12 +163,126 @@ async fn competing_devices_cannot_both_bind_one_place() {
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
     let (status, saved) = put(&service, &cabinet, other_source).await;
     assert_eq!(status, 200, "{saved}");
-    assert_eq!(saved["source"], "https://other-home-assistant.example");
+    assert_eq!(saved["source"], OTHER_SOURCE);
+}
+
+fn assert_stale_source(response: (u16, Value)) {
+    assert_eq!(
+        response,
+        (
+            409,
+            json!({
+                "error": "The Home Assistant address changed. Choose a device again.",
+                "code": "home_assistant_source_changed"
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_switch_preserves_existing_bindings_but_refuses_old_source_saves() {
+    let service = connected_service().await;
+    let shelf = place(&service, "shelf").await;
+    let cabinet = place(&service, "cabinet").await;
+    let (status, saved) = put(&service, &shelf, device()).await;
+    assert_eq!(status, 200, "{saved}");
+
+    set_source(&service.pool, OTHER_SOURCE).await;
+    assert_stale_source(put(&service, &shelf, device()).await);
+    assert_stale_source(put(&service, &cabinet, device()).await);
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
+}
+
+#[tokio::test]
+async fn an_unconfigured_workshop_cannot_bind_a_sensor() {
+    let service = service().await;
+    let shelf = place(&service, "shelf").await;
+    assert_stale_source(put(&service, &shelf, device()).await);
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
+}
+
+#[tokio::test]
+async fn a_binding_waits_for_an_in_flight_connection_switch() {
+    let service = connected_service().await;
+    let shelf = place(&service, "shelf").await;
+    let mut switch = service.pool.begin().await.expect("connection transaction");
+    let switch_pid: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *switch)
+        .await
+        .expect("connection pid");
+    set_source(&mut *switch, OTHER_SOURCE).await;
+
+    let save = put(&service, &shelf, device());
+    tokio::pin!(save);
+    tokio::select! {
+        response = &mut save => panic!("binding finished before the switch committed: {response:?}"),
+        _ = wait_until_blocked_by(&service.pool, switch_pid) => (),
+    }
+    switch.commit().await.expect("commit connection switch");
+    assert_stale_source(save.await);
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
+}
+
+#[tokio::test]
+async fn a_connection_switch_waits_for_a_binding_to_commit() {
+    let service = connected_service().await;
+    let shelf = place(&service, "shelf").await;
+    assert_eq!(put(&service, &shelf, device()).await.0, 200);
+
+    // Delay the upsert after it has checked the source.
+    let mut hold_binding = service.pool.begin().await.expect("binding transaction");
+    let blocker: i32 = sqlx::query_scalar(
+        "select pg_backend_pid() from place_climate_bindings where place_id = $1 for update",
+    )
+    .bind(Uuid::parse_str(&shelf).expect("place id"))
+    .fetch_one(&mut *hold_binding)
+    .await
+    .expect("lock existing binding");
+
+    let save = put(&service, &shelf, device());
+    tokio::pin!(save);
+    let save_pid = tokio::select! {
+        response = &mut save => panic!("save finished despite locked binding: {response:?}"),
+        pid = wait_until_blocked_by(&service.pool, blocker) => pid,
+    };
+    let switch = set_source(&service.pool, OTHER_SOURCE);
+    tokio::pin!(switch);
+    tokio::select! {
+        () = &mut switch => panic!("switch finished before the binding committed"),
+        _ = wait_until_blocked_by(&service.pool, save_pid) => (),
+    }
+
+    hold_binding.commit().await.expect("release binding lock");
+    let ((status, saved), ()) = tokio::join!(save, switch);
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
+}
+
+async fn wait_until_blocked_by(pool: &PgPool, blocker: i32) -> i32 {
+    // Wait for Postgres to observe the lock wait, not for an assumed request duration.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let blocked: Option<i32> = sqlx::query_scalar(
+                "select pid from pg_stat_activity \
+                 where wait_event_type = 'Lock' and $1 = any(pg_blocking_pids(pid))",
+            )
+            .bind(blocker)
+            .fetch_optional(pool)
+            .await
+            .expect("inspect lock wait");
+            if let Some(pid) = blocked {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("transactions should serialize")
 }
 
 #[tokio::test]
 async fn stale_climate_confirmation_cannot_remove_edited_readings() {
-    let service = service().await;
+    let service = connected_service().await;
     let shelf = place(&service, "shelf").await;
     let (status, old) = put(&service, &shelf, device()).await;
     assert_eq!(status, 200, "{old}");
@@ -161,7 +298,7 @@ async fn stale_climate_confirmation_cannot_remove_edited_readings() {
 
 #[tokio::test]
 async fn stale_climate_confirmation_cannot_remove_an_identical_relink() {
-    let service = service().await;
+    let service = connected_service().await;
     let shelf = place(&service, "shelf").await;
     let (status, old) = put(&service, &shelf, device()).await;
     assert_eq!(status, 200, "{old}");
@@ -179,7 +316,7 @@ async fn stale_climate_confirmation_cannot_remove_an_identical_relink() {
 
 #[tokio::test]
 async fn climate_detach_requires_a_valid_revision() {
-    let service = service().await;
+    let service = connected_service().await;
     let shelf = place(&service, "shelf").await;
     let (status, current) = put(&service, &shelf, device()).await;
     assert_eq!(status, 200, "{current}");
@@ -192,7 +329,7 @@ async fn climate_detach_requires_a_valid_revision() {
 
 #[tokio::test]
 async fn deleting_a_place_removes_only_its_binding() {
-    let service = service().await;
+    let service = connected_service().await;
     let shelf = place(&service, "shelf").await;
     let cabinet = place(&service, "cabinet").await;
     let first = put(&service, &shelf, device()).await;
@@ -215,7 +352,7 @@ async fn deleting_a_place_removes_only_its_binding() {
 
 #[tokio::test]
 async fn a_missing_place_a_dryer_and_used_up_cannot_bind_sensors() {
-    let service = service().await;
+    let service = connected_service().await;
     let missing = Uuid::from_u128(1);
     assert_eq!(put(&service, &missing.to_string(), device()).await.0, 404);
     let dryer = place(&service, "dryer").await;
@@ -232,7 +369,7 @@ async fn a_missing_place_a_dryer_and_used_up_cannot_bind_sensors() {
 
 #[tokio::test]
 async fn an_ams_and_an_external_holder_can_each_bind_external_climate() {
-    let service = service().await;
+    let service = connected_service().await;
     let printer = Uuid::new_v4();
     let ams = Uuid::new_v4();
     let holder = Uuid::new_v4();
@@ -268,7 +405,7 @@ async fn an_ams_and_an_external_holder_can_each_bind_external_climate() {
 
 #[tokio::test]
 async fn only_device_metadata_with_valid_sensor_ids_is_stored() {
-    let service = service().await;
+    let service = connected_service().await;
     let shelf = place(&service, "shelf").await;
     for (field, invalid) in [
         ("device_id", json!("")),

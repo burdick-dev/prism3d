@@ -2,8 +2,6 @@
 
 mod store;
 
-use std::collections::HashMap;
-
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::StatusCode;
@@ -11,13 +9,16 @@ use axum::routing::{get, put};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::devices::{Device, Entity, Kind, Reading};
+use super::devices::{Device, Kind, Reading};
 use super::http::connection_error;
 use super::{client, store as connection_store};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
 
-const SOURCE_CHANGED: &str = "The Home Assistant address changed. Choose a device again.";
+const SOURCE_CHANGED: ApiError = ApiError::CodedConflict {
+    code: "home_assistant_source_changed",
+    reason: "The Home Assistant address changed. Choose a device again.",
+};
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -106,7 +107,7 @@ async fn bind(
             "Connect Home Assistant before choosing a device.",
         ))?;
     if assignment.source != connection.url {
-        return Err(ApiError::Conflict(SOURCE_CHANGED));
+        return Err(SOURCE_CHANGED);
     }
     let device = client::discover(&connection)
         .await
@@ -132,7 +133,7 @@ async fn bind(
 fn binding_error(error: store::SaveError) -> ApiError {
     match error {
         store::SaveError::PrinterMissing => ApiError::Status(StatusCode::NOT_FOUND),
-        store::SaveError::ConnectionChanged => ApiError::Conflict(SOURCE_CHANGED),
+        store::SaveError::ConnectionChanged => SOURCE_CHANGED,
         store::SaveError::DeviceConflict => ApiError::Conflict(
             "Remove this printer's power binding before choosing another device.",
         ),
@@ -191,23 +192,16 @@ async fn readings(State(app): State<AppState>) -> ApiResult<Json<Readings>> {
         return Ok(Json(Readings { readings: vec![] }));
     }
 
-    let states: HashMap<_, Entity> = client::states(&connection)
+    let snapshot = client::device_readings(&connection)
         .await
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|state| state.into_entity(None))
-        .map(|entity| (entity.id.clone(), entity))
-        .collect();
+        .unwrap_or_default();
     let readings = bindings
         .into_iter()
         .map(|binding| PrinterReading {
             printer_id: binding.printer_id,
-            roles: binding.entities.map(|id, kind| {
-                states
-                    .get(id)
-                    .filter(|entity| entity.kind == kind)
-                    .map_or_else(Reading::unavailable, Entity::reading)
-            }),
+            roles: binding
+                .entities
+                .map(|id, kind| snapshot.reading(&binding.device_id, id, kind)),
         })
         .collect();
     Ok(Json(Readings { readings }))

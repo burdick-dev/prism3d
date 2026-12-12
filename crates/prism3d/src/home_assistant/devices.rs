@@ -119,6 +119,40 @@ pub(super) enum Kind {
     Temperature,
 }
 
+#[derive(Default)]
+pub(super) struct DeviceReadings(HashMap<String, (String, Entity)>);
+
+impl DeviceReadings {
+    pub fn reading(&self, device_id: &str, entity_id: &str, kind: Kind) -> Reading {
+        self.0
+            .get(entity_id)
+            .filter(|(current_device, entity)| current_device == device_id && entity.kind == kind)
+            .map_or_else(Reading::unavailable, |(_, entity)| entity.reading())
+    }
+}
+
+impl Entities {
+    pub fn into_device_readings(self, states: Vec<State>) -> DeviceReadings {
+        DeviceReadings(
+            self.with_states(states)
+                .map(|(device_id, entity)| (entity.id.clone(), (device_id, entity)))
+                .collect(),
+        )
+    }
+
+    fn with_states(self, states: Vec<State>) -> impl Iterator<Item = (String, Entity)> {
+        let mut states: HashMap<_, _> = states
+            .into_iter()
+            .map(|state| (state.entity_id.clone(), state))
+            .collect();
+        self.entities.into_iter().filter_map(move |entry| {
+            let device_id = entry.di?;
+            let entity = states.remove(&entry.ei)?.into_entity(entry.en)?;
+            Some((device_id, entity))
+        })
+    }
+}
+
 impl Registry {
     pub fn into_devices(self) -> Vec<Device> {
         let areas: HashMap<_, _> = self
@@ -126,19 +160,9 @@ impl Registry {
             .into_iter()
             .map(|a| (a.area_id, a.name))
             .collect();
-        let mut states: HashMap<_, _> = self
-            .states
-            .into_iter()
-            .map(|s| (s.entity_id.clone(), s))
-            .collect();
         let mut grouped: HashMap<String, Vec<Entity>> = HashMap::new();
-        for entry in self.entities.entities {
-            if let Some(device) = entry.di
-                && let Some(state) = states.remove(&entry.ei)
-                && let Some(entity) = state.into_entity(entry.en)
-            {
-                grouped.entry(device).or_default().push(entity);
-            }
+        for (device_id, entity) in self.entities.with_states(self.states) {
+            grouped.entry(device_id).or_default().push(entity);
         }
         let mut devices: Vec<_> = self
             .devices

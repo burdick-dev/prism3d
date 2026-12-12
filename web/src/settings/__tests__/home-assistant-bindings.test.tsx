@@ -135,6 +135,46 @@ test("a save conflict keeps the entity choices and does not claim a sensor was a
   ).toBe(true);
 });
 
+test.each(["power", "climate"] as const)("a stale %s source sends the picker back to fresh discovery", async (type) => {
+  const api = setupApi();
+  const isPower = type === "power";
+  const destination = isPower ? printer : place;
+  const device = isPower ? plug : monitor;
+  const target = `${isPower ? powerPath : climatePath}/${destination.id}`;
+  const replacementSource = "https://another-ha.example";
+  const replacement = { ...device, id: "replacement", name: "Replacement sensor" };
+  const error = "The Home Assistant address changed. Choose a device again.";
+  api.route(`PUT ${target}`, () => {
+    api.route(`GET ${devicesPath}`, { body: { devices: [replacement], source: replacementSource } });
+    api.route(`PUT ${target}`, {
+      body: { ...(isPower ? savedPower : savedClimate), device_id: replacement.id, device_name: replacement.name },
+    });
+    return { status: 409, body: { error, code: "home_assistant_source_changed" } };
+  });
+
+  const { user, dialog } = await begin(type);
+  async function save() {
+    await user.selectOptions(
+      dialog.getByRole("combobox", { name: isPower ? /Live power/ : /Humidity/ }),
+      device.entities[0].id,
+    );
+    await user.selectOptions(
+      await dialog.findByRole("combobox", { name: isPower ? "Link to printer" : "Link to place" }),
+      destination.id,
+    );
+    await user.click(dialog.getByRole("button", { name: "Add sensor" }));
+  }
+  await save();
+
+  expect((await dialog.findByRole("alert")).textContent).toBe(error);
+  const next = await dialog.findByRole("button", { name: /Replacement sensor/ });
+  expect(dialog.getByText(replacementSource)).toBeTruthy();
+  await user.click(next);
+  await save();
+  expect(await screen.findByText("Replacement sensor")).toBeTruthy();
+  expect(api.sent("PUT", target)[1].body).toMatchObject({ device_id: replacement.id, source: replacementSource });
+});
+
 test("a failed climate list leaves power sensors available", async () => {
   const api = setupApi();
   api.route(`GET ${climatePath}`, { status: 502 });

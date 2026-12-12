@@ -113,7 +113,7 @@ async fn rejected_replacement_does_not_overwrite_or_retarget_a_saved_token() {
         .send()
         .await
         .unwrap();
-    assert_eq!(changed.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(changed.status(), StatusCode::CONFLICT);
     let checked = http
         .post(format!("{settings}/test"))
         .json(&json!({"url": ha}))
@@ -126,20 +126,121 @@ async fn rejected_replacement_does_not_overwrite_or_retarget_a_saved_token() {
 #[tokio::test]
 async fn tokenless_save_conflicts_if_the_saved_token_rotates_during_authentication() {
     let ha = start_home_assistant().await;
-    assert_stale_save_conflicts(&ha, &ha.url, ROTATED_TOKEN).await;
+    assert_authentication_race(
+        &ha,
+        (&ha.url, ROTATED_TOKEN),
+        reqwest::Method::PUT,
+        None,
+        StatusCode::CONFLICT,
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn tokenless_save_conflicts_if_the_saved_address_changes_during_authentication() {
     let ha = start_home_assistant().await;
     let other = home_assistant().await;
-    assert_stale_save_conflicts(&ha, &other, TOKEN).await;
+    assert_authentication_race(
+        &ha,
+        (&other, TOKEN),
+        reqwest::Method::PUT,
+        None,
+        StatusCode::CONFLICT,
+    )
+    .await;
 }
 
-async fn assert_stale_save_conflicts(
+#[tokio::test]
+async fn tokenless_test_conflicts_if_the_saved_token_rotates_during_authentication() {
+    let ha = start_home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        (&ha.url, ROTATED_TOKEN),
+        reqwest::Method::POST,
+        None,
+        StatusCode::CONFLICT,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn tokenless_test_conflicts_if_the_saved_address_changes_during_authentication() {
+    let ha = start_home_assistant().await;
+    let other = home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        (&other, TOKEN),
+        reqwest::Method::POST,
+        None,
+        StatusCode::CONFLICT,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn explicit_draft_test_is_independent_of_a_saved_address_change() {
+    let ha = start_home_assistant().await;
+    let other = home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        (&other, TOKEN),
+        reqwest::Method::POST,
+        Some(TOKEN),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn tokenless_reuse_of_an_already_replaced_address_conflicts_instead_of_validating_a_draft() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let settings = format!("{}{SETTINGS}", app.url);
+    let old = home_assistant().await;
+    let replacement = home_assistant().await;
+    let http = common::client();
+    let test = format!("{settings}/test");
+    let missing_token = http
+        .post(&test)
+        .json(&json!({"url": old}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_token.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    for url in [&old, &replacement] {
+        let saved = http
+            .put(&settings)
+            .json(&json!({"url": url, "token": TOKEN}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+    }
+
+    for (method, endpoint) in [
+        (reqwest::Method::POST, &test),
+        (reqwest::Method::PUT, &settings),
+    ] {
+        let stale = http
+            .request(method, endpoint)
+            .json(&json!({"url": old}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            stale.json::<Value>().await.unwrap(),
+            json!({"error": "The saved Home Assistant connection changed. Reload settings and try again."})
+        );
+    }
+}
+
+async fn assert_authentication_race(
     ha: &FakeHomeAssistant,
-    replacement_url: &str,
-    replacement_token: &str,
+    (replacement_url, replacement_token): (&str, &str),
+    method: reqwest::Method,
+    draft_token: Option<&str>,
+    expected: StatusCode,
 ) {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;
@@ -154,11 +255,20 @@ async fn assert_stale_save_conflicts(
     assert_eq!(saved.status(), StatusCode::OK);
 
     let (requested, resume) = ha.auth_pause.arm();
-    let pending = http.put(&settings).json(&json!({"url": ha.url})).send();
+    let endpoint = if method == reqwest::Method::POST {
+        format!("{settings}/test")
+    } else {
+        settings.clone()
+    };
+    let pending = http
+        .request(method, endpoint)
+        .json(&json!({"url": ha.url, "token": draft_token}))
+        .timeout(Duration::from_secs(10))
+        .send();
     tokio::pin!(pending);
     tokio::select! {
         signal = requested => signal.unwrap(),
-        result = &mut pending => panic!("save returned {:?} before authentication", result),
+        result = &mut pending => panic!("request returned {:?} before authentication", result),
     }
 
     let replacement = http
@@ -179,7 +289,13 @@ async fn assert_stale_save_conflicts(
             .unwrap();
     assert_eq!(url, replacement_url);
     assert_eq!(token, replacement_token);
-    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(response.status(), expected);
+    if expected == StatusCode::CONFLICT {
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"error": "The saved Home Assistant connection changed. Reload settings and try again."})
+        );
+    }
 }
 
 #[tokio::test]
@@ -341,6 +457,8 @@ async fn power_binding_rejects_a_stale_source_before_discovery() {
         .await
         .unwrap();
     assert_eq!(rejected.status(), StatusCode::CONFLICT);
+    let conflict: Value = rejected.json().await.unwrap();
+    assert_eq!(conflict["code"], "home_assistant_source_changed");
     assert_eq!(other.state_reads.load(Ordering::Relaxed), 0);
     assert_eq!(workshop.bindings().await, json!({"bindings": []}));
 }
@@ -502,37 +620,86 @@ async fn power_detach_requires_a_valid_revision() {
 }
 
 #[tokio::test]
-async fn reads_all_bound_printers_in_one_state_snapshot_even_when_printers_are_offline() {
+async fn offline_printers_share_one_entity_registry_and_state_snapshot() {
     let workshop = PowerWorkshop::start().await;
     let other_printer = printer(&workshop.db.pool).await;
+    workshop.ha.add_other_outlet();
     workshop.bind_meter().await;
     let saved = workshop
         .put(
             &workshop.binding(other_printer),
-            "meter",
-            json!({"power": "sensor.watts"}),
+            "outlet",
+            json!({"plug_state": "switch.other_plug"}),
         )
         .await;
     assert_eq!(saved.status(), StatusCode::OK);
-    let reads_before_poll = workshop.ha.state_reads.load(Ordering::Relaxed);
-    *workshop.ha.states.lock().unwrap() = json!([
-        {"entity_id": "sensor.watts", "state": "123.5", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
-        {"entity_id": "switch.printer_plug", "state": "off", "attributes": {}}
-    ]);
+    workshop.ha.commands.lock().unwrap().clear();
+    workshop
+        .ha
+        .states
+        .lock()
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .retain(|entry| entry["entity_id"] != "sensor.total");
 
     let response = workshop.readings().await;
     let rows = response["readings"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     assert!(rows.contains(&json!({"printer_id": workshop.printer,
-        "plug_state": {"state": "off", "unit": null}, "power": {"state": "123.5", "unit": "W"},
+        "plug_state": {"state": "off", "unit": null}, "power": {"state": "0", "unit": "W"},
         "energy": {"state": "unavailable", "unit": null}
     })));
     assert!(rows.contains(&json!({"printer_id": other_printer,
-        "power": {"state": "123.5", "unit": "W"}
+        "plug_state": {"state": "on", "unit": null}
     })));
+    let mut commands = workshop.ha.commands.lock().unwrap().clone();
+    commands.sort_unstable();
     assert_eq!(
-        workshop.ha.state_reads.load(Ordering::Relaxed),
-        reads_before_poll + 1
+        commands,
+        ["config/entity_registry/list_for_display", "get_states"]
+    );
+}
+
+#[tokio::test]
+async fn power_readings_require_each_entity_to_still_belong_to_the_bound_device() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.bind_meter().await;
+    assert_eq!(
+        workshop.readings().await,
+        json!({"readings": [{"printer_id": workshop.printer,
+            "plug_state": {"state": "off", "unit": null},
+            "power": {"state": "0", "unit": "W"},
+            "energy": {"state": "12.5", "unit": "kWh"}
+        }]})
+    );
+
+    // The states are unchanged and still compatible, but the switch was moved, the
+    // power sensor now has no device, and the energy sensor is no longer listed.
+    *workshop.ha.entities.lock().unwrap() = json!({"entities": [
+        {"ei": "switch.printer_plug", "di": "outlet", "pl": "mqtt"},
+        {"ei": "sensor.watts", "pl": "mqtt"}
+    ]});
+    let unavailable = json!({"state": "unavailable", "unit": null});
+    assert_eq!(
+        workshop.readings().await,
+        json!({"readings": [{"printer_id": workshop.printer,
+            "plug_state": unavailable, "power": unavailable, "energy": unavailable
+        }]})
+    );
+}
+
+#[tokio::test]
+async fn a_failed_entity_registry_read_does_not_report_unverified_power_readings() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.bind_meter().await;
+    *workshop.ha.entities.lock().unwrap() = Value::Null;
+    let unavailable = json!({"state": "unavailable", "unit": null});
+    assert_eq!(
+        workshop.readings().await,
+        json!({"readings": [{"printer_id": workshop.printer,
+            "plug_state": unavailable, "power": unavailable, "energy": unavailable
+        }]})
     );
 }
 
@@ -754,8 +921,10 @@ async fn read_json(http: &Client, url: &str) -> Value {
 #[derive(Clone)]
 struct FakeHomeAssistant {
     url: String,
+    entities: Arc<Mutex<Value>>,
     states: Arc<Mutex<Value>>,
     state_reads: Arc<AtomicUsize>,
+    commands: Arc<Mutex<Vec<String>>>,
     snapshot_pause: PausableReply,
     auth_pause: PausableReply,
 }
@@ -812,8 +981,12 @@ async fn home_assistant() -> String {
 async fn start_home_assistant() -> FakeHomeAssistant {
     let mut fake = FakeHomeAssistant {
         url: String::new(),
+        entities: Arc::new(Mutex::new(fixture(
+            "config/entity_registry/list_for_display",
+        ))),
         states: Arc::new(Mutex::new(fixture("get_states"))),
         state_reads: Arc::default(),
+        commands: Arc::default(),
         snapshot_pause: PausableReply::default(),
         auth_pause: PausableReply::default(),
     };
@@ -861,10 +1034,11 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
     }
     while let Some(command) = receive(&mut socket).await {
         let kind = command["type"].as_str().unwrap_or_default();
-        let result = if kind == "get_states" {
-            fake.get_states().await
-        } else {
-            fixture(kind)
+        fake.commands.lock().unwrap().push(kind.to_owned());
+        let result = match kind {
+            "get_states" => fake.get_states().await,
+            "config/entity_registry/list_for_display" => fake.entities.lock().unwrap().clone(),
+            _ => fixture(kind),
         };
         if !send(&mut socket, json!({
             "id": command["id"], "type": "result", "success": !result.is_null(), "result": result

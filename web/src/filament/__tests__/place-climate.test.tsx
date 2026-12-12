@@ -2,7 +2,7 @@ import { expect, jest, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
-import { places, SHELF_A } from "./place-fixtures";
+import { place, places, SHELF_A } from "./place-fixtures";
 import { shelf } from "./spool-fixtures";
 
 const bindingsPath = "/api/filament/place-climate";
@@ -36,6 +36,40 @@ test("Places shows humidity once on its bound shelf without a dehumidifier", asy
   expect(card.getAllByText("41% RH")).toHaveLength(1);
   expect(card.getByText("Unavailable")).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Dry cabinet" })).queryByText("Humidity")).toBeNull();
+});
+
+test("Places renders readings on both sides of the 200-entity snapshot limit", async () => {
+  const shelves = Array.from({ length: 201 }, (_, index) => place(`shelf-${index}`, `Climate shelf ${index}`));
+  const bindings = shelves.map(({ id }, index) => ({
+    place_id: id,
+    source,
+    entities: { humidity: `sensor.humidity_${index}` },
+  }));
+  window.history.replaceState(null, "", "/filament/places");
+  fakeApi({
+    "GET /api/filament/places": { body: { places: shelves, not_placed: [] } },
+    [bindingsRoute]: { body: { bindings } },
+    [`POST ${readingsPath}`]: ({ body }) => {
+      const { entities } = body as { entities: string[] };
+      if (entities.length > 200) return { status: 422 };
+      return {
+        body: {
+          source,
+          readings: Object.fromEntries(
+            entities.map((id) => [
+              id,
+              { kind: "humidity", unit: "%", state: id === "sensor.humidity_200" ? "65" : "41" },
+            ]),
+          ),
+        },
+      };
+    },
+  });
+  render(<FilamentApp />);
+  const first = within(await screen.findByRole("region", { name: "Climate shelf 0" }));
+  const last = within(await screen.findByRole("region", { name: "Climate shelf 200" }));
+  expect(await first.findByText("41% RH")).toBeTruthy();
+  expect(await last.findByText("65% RH")).toBeTruthy();
 });
 
 test.each([

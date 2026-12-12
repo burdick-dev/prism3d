@@ -152,6 +152,8 @@ describe("Printers on Places", () => {
     const holder = (label: string) => within(printer).getByRole("region", { name: `H2D Workshop ${label}` });
     expect(within(holder("External left")).getByText("Empty")).toBeTruthy();
     expect(within(holder("External right")).getByText("#27 White")).toBeTruthy();
+    const opens = within(holder("External left")).getByRole("link", { name: "External left" });
+    expect(opens.getAttribute("href")).toMatch(/^\/filament\/places\/.+/);
   });
 
   test("an AMS no printer reports keeps its spools in its own card, and can be renamed", async () => {

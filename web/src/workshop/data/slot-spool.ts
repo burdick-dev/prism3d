@@ -45,7 +45,8 @@ export function addFromSlotHref(slot: Slot, printerId: string, unit: SlotUnit): 
 /** What the filament service is asked about a slot, or null when it has nothing to answer. */
 function askedOf(slot: Slot, printerId: string, unit: SlotUnit): string | null {
   const inAms = !slot.external && unit.id != null;
-  if (!slot.tag && !inAms) return null;
+  const onHolder = slot.external && Boolean(slot.holder);
+  if (!slot.tag && !inAms && !onHolder) return null;
   const params = new URLSearchParams({ printer: printerId });
   if (slot.tag) {
     params.set("tag_kind", slot.tag.kind);
@@ -55,7 +56,7 @@ function askedOf(slot: Slot, printerId: string, unit: SlotUnit): string | null {
     params.set("unit_id", String(unit.id));
     params.set("slot", String(slot.index));
   }
-  if (slot.external && slot.holder) params.set("holder", slot.holder);
+  if (onHolder && slot.holder) params.set("holder", slot.holder);
   return params.toString();
 }
 

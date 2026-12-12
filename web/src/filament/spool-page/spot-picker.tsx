@@ -58,8 +58,7 @@ export function SpotPicker({
 }
 
 /** What Move says under an AMS's positions (Figma 237:4024). */
-const BY_THE_PRINTER =
-  "A spool in an AMS position is usually placed by the printer when it reads the spool's RFID tag.";
+const BY_THE_PRINTER = "For now, record a spool going into or out of an AMS yourself.";
 
 /** The position in an AMS a move puts the spool; leaving it unchosen puts it there with no position yet. */
 export function PositionPicker({

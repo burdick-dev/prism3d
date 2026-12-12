@@ -37,11 +37,14 @@ export function SlotWithDetails({
   );
 }
 
-/** "Position 3 · H2D Workshop A" once the filament service names the slot's AMS, or the slot as the printer names it. */
+/**
+ * "Position 3 · H2D Workshop A" or "H2D Workshop External left" once the filament service names
+ * the slot's place, or the slot as the printer names it.
+ */
 function placeLine(slot: Slot, unit: SlotUnit, answer: SlotAnswer): string {
   const place = answer.place;
-  if (place && place.position !== null) return `Position ${place.position} · ${place.name}`;
-  return slotPlace(slot, unit.name);
+  if (!place) return slotPlace(slot, unit.name);
+  return place.position === null ? place.name : `Position ${place.position} · ${place.name}`;
 }
 
 function FilamentDetails({

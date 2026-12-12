@@ -40,6 +40,8 @@ pub struct Chip {
     /// Its column and row on a shelf or cabinet, when it has a spot.
     column: Option<i32>,
     row: Option<i32>,
+    /// Where Return puts it, as a person reads it, when it has a home.
+    home: Option<String>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -84,6 +86,7 @@ fn chip(row: &Row, catalog: &Catalog) -> Chip {
         running_low: running_low(row.remaining_grams, row.starting_grams),
         column: row.spot_column,
         row: row.spot_row,
+        home: row.home_path.clone(),
     }
 }
 

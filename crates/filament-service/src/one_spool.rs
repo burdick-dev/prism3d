@@ -50,6 +50,8 @@ struct Row {
     spot_row: Option<i32>,
     home_id: Option<Uuid>,
     home_path: Option<String>,
+    home_column: Option<i32>,
+    home_row: Option<i32>,
     reusable_id: Option<Uuid>,
     reusable_name: Option<String>,
     reusable_grams: Option<f64>,
@@ -60,6 +62,9 @@ struct Row {
 pub struct Home {
     id: Uuid,
     path: String,
+    /// The spot in it, when the home has one.
+    column: Option<i32>,
+    row: Option<i32>,
 }
 
 /// What the filament sits on now. A refill that has not gone on a spool has none.
@@ -168,7 +173,8 @@ pub async fn load(
          p.kind as place_kind, \
          spot_text(coalesce(pr.name, p.name), p.column_count, s.spot_column, s.spot_row) as place_path, \
          s.spot_column, s.spot_row, h.id as home_id, \
-         spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path, r.id as reusable_id, r.name as reusable_name, \
+         spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path, \
+         s.home_column, s.home_row, r.id as reusable_id, r.name as reusable_name, \
          r.empty_weight_grams::float8 as reusable_grams \
          from spools s left join places p on p.id = s.place_id \
          left join printers pr on pr.id = p.printer_id \
@@ -251,7 +257,12 @@ fn spool(row: Row, catalog: &Catalog, lists: Lists) -> Spool {
         _ => None,
     };
     let home = match (row.home_id, row.home_path) {
-        (Some(id), Some(path)) => Some(Home { id, path }),
+        (Some(id), Some(path)) => Some(Home {
+            id,
+            path,
+            column: row.home_column,
+            row: row.home_row,
+        }),
         _ => None,
     };
     Spool {

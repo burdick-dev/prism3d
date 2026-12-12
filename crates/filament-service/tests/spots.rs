@@ -154,9 +154,15 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
 
     let (status, _) = move_to(&service, number, json!({ "place_id": dryer })).await;
     assert_eq!(status, 200);
+    let home = &service.get(&path).await["home"];
+    assert_eq!(home["path"], "Cube shelf, column 3, row 1");
+    assert_eq!((&home["column"], &home["row"]), (&json!(3), &json!(1)));
+    let (status, _) = move_to(&service, number, json!({ "place_id": null })).await;
+    assert_eq!(status, 200);
+    let places = service.get("/api/filament/places").await;
     assert_eq!(
-        service.get(&path).await["home"]["path"],
-        "Cube shelf, column 3, row 1"
+        places["not_placed"][0]["home"], "Cube shelf, column 3, row 1",
+        "a spool taken out of every place still knows its home"
     );
     let (status, body) = service.post(&format!("{path}/return"), json!({})).await;
     assert_eq!(status, 200, "{body}");

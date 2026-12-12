@@ -8,9 +8,17 @@ const polyterra = {
   name: "PolyTerra PLA",
   material: "PLA",
   diameters: [1.75],
+  drying: { temperature: 55, hours: 6 },
 };
 
-const petg = { id: "prusa-petg", brand: "Prusament", name: "PETG", material: "PETG", diameters: [1.75] };
+const petg = {
+  id: "prusa-petg",
+  brand: "Prusament",
+  name: "PETG",
+  material: "PETG",
+  diameters: [1.75],
+  drying: { temperature: 65, hours: 4 },
+};
 
 export function listed(number: number, color: string, extra: Partial<ListedSpool> = {}): ListedSpool {
   return {
@@ -85,4 +93,5 @@ export const spool12: Spool = {
     },
     { kind: "weighed", detail: { from: 682, to: 640 }, at: "2026-12-10T10:00:00Z" },
   ],
+  drying: [],
 };

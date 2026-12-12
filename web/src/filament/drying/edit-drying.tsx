@@ -1,0 +1,63 @@
+import { type FormEvent, useState } from "react";
+import { Banner } from "../../ui";
+import { type DryingRun, editDrying, localInput, runEnd, runSpools, runTitle } from "../data/drying";
+import { SpoolDialog } from "../spool-page/dialog";
+import { readTiming, TimingFields } from "./timing";
+import "./drying.css";
+
+/**
+ * Edit drying (Figma 213:3117): how hot, how long and when a typed run was. Its spools and its
+ * dryer stay. Laptop only; a phone records drying but does not edit it.
+ */
+export function EditDrying({ run, onSaved, onClose }: { run: DryingRun; onSaved: () => void; onClose: () => void }) {
+  const [temperature, setTemperature] = useState(
+    run.temperature_celsius === null ? "" : String(run.temperature_celsius),
+  );
+  const [hours, setHours] = useState(String(Math.round(run.hours * 10) / 10));
+  const [started, setStarted] = useState(localInput(run.started_at));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const timing = readTiming(temperature, hours, started);
+  const close = () => {
+    if (!busy) onClose();
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!timing.ok) return setError(timing.error);
+    setBusy(true);
+    const saved = await editDrying(run.id, timing.value);
+    setBusy(false);
+    if (!saved.ok) return setError(saved.error);
+    onSaved();
+    onClose();
+  };
+  return (
+    <SpoolDialog
+      title="Edit drying"
+      detail={`${runTitle(run)} · ${runSpools(run)}`}
+      className="edit-drying"
+      onClose={close}
+    >
+      <form className="spool-form" onSubmit={submit} noValidate>
+        <TimingFields
+          temperature={temperature}
+          hours={hours}
+          started={started}
+          onTemperature={setTemperature}
+          onHours={setHours}
+          onStarted={setStarted}
+        />
+        {timing.ok ? <p className="spool-note">Ended {runEnd(timing.value.started_at, timing.value.hours)}.</p> : null}
+        {error ? <Banner>{error}</Banner> : null}
+        <div className="spool-actions">
+          <button type="button" className="pill secondary" disabled={busy} onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="pill primary" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </SpoolDialog>
+  );
+}

@@ -2,6 +2,7 @@
 // Places page reads them. Nothing here renders.
 
 import { read } from "./catalog";
+import { shortDay } from "./drying";
 import { counted, grams } from "./format";
 import { send } from "./spool-changes";
 import type { FilamentName, Group, Shelf, Spool, SpoolColor } from "./spools";
@@ -28,13 +29,22 @@ export type PlaceCard = {
   capacity: number | null;
   position: number;
   printer_model: string | null;
+  /** For a dryer, when its latest drying run started. */
+  last_dried: string | null;
   spools: Chip[];
 };
 
 export type Places = { places: PlaceCard[]; not_placed: Chip[] };
 
 export type OnePlace = {
-  place: { id: string; name: string; kind: PlaceCard["kind"]; path: string; capacity: number | null };
+  place: {
+    id: string;
+    name: string;
+    kind: PlaceCard["kind"];
+    path: string;
+    capacity: number | null;
+    last_dried: string | null;
+  };
   shelf: Shelf;
 };
 
@@ -79,7 +89,10 @@ export function layout(places: PlaceCard[]): Layout {
 /** Above this many spools a card shows them by material instead of one by one. */
 export const CROWDED = 12;
 
-/** "2 spools · holds 12", "Dryer · 2 spools · holds 2", "Bambu Lab H2D · 2 spools". */
+/**
+ * "2 spools · holds 12", "Dryer · 2 spools · holds 2 · last dried 8 Dec", "Bambu Lab H2D · 2
+ * spools".
+ */
 export function placeSummary(place: PlaceCard, spools: Chip[]): string {
   const parts = [counted(spools.length, "spool", "spools")];
   if (place.kind === "dryer") parts.unshift("Dryer");
@@ -87,6 +100,7 @@ export function placeSummary(place: PlaceCard, spools: Chip[]): string {
   const low = spools.filter((spool) => spool.running_low).length;
   if (spools.length > CROWDED && low > 0) parts.push(`${low} running low`);
   if (place.capacity !== null) parts.push(`holds ${place.capacity}`);
+  if (place.last_dried) parts.push(`last dried ${shortDay(place.last_dried)}`);
   return parts.join(" · ");
 }
 

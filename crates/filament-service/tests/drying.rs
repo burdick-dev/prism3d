@@ -1,0 +1,208 @@
+//! Drying runs through the API (#123 step 5.6): recorded for every spool in a dryer or somewhere
+//! else, listed on each spool's page and its dryer's card, and corrected afterwards.
+
+// Drying needs only part of the shared service helper.
+#[allow(dead_code)]
+mod support;
+
+use reqwest::Method;
+use serde_json::Value;
+use serde_json::json;
+use support::BASIC_RED;
+use support::Service;
+use support::service;
+
+async fn spool(service: &Service) -> i64 {
+    service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await
+}
+
+async fn dryer(service: &Service, kind: &str) -> String {
+    let (status, body) = service
+        .post(
+            "/api/filament/places",
+            json!({ "name": "Sunlu dryer", "kind": kind }),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+    body["id"].as_str().expect("id").to_string()
+}
+
+async fn page(service: &Service, number: i64) -> Value {
+    service.get(&format!("/api/filament/spools/{number}")).await
+}
+
+fn numbers(run: &Value) -> Vec<i64> {
+    run["spools"]
+        .as_array()
+        .expect("spools")
+        .iter()
+        .map(|spool| spool["number"].as_i64().expect("number"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_run_in_a_dryer_shows_on_each_spool_and_the_dryer_without_moving_them() {
+    let service = service().await;
+    let place = dryer(&service, "dryer").await;
+    let first = spool(&service).await;
+    let second = spool(&service).await;
+
+    let (status, body) = service
+        .post(
+            "/api/filament/drying",
+            json!({
+                "place_id": place,
+                "spools": [second, first, first],
+                "temperature_celsius": 50,
+                "hours": 8,
+                "started_at": "2026-12-08T14:00:00Z",
+                "notes": "  Lid cracked open  ",
+            }),
+        )
+        .await;
+
+    assert_eq!(status, 201, "{body}");
+    for number in [first, second] {
+        let spool = page(&service, number).await;
+        let run = &spool["drying"][0];
+        assert_eq!(run["place"]["name"], "Sunlu dryer");
+        assert_eq!(run["temperature_celsius"], 50);
+        assert_eq!(run["hours"], 8.0);
+        assert_eq!(run["started_at"], "2026-12-08T14:00:00Z");
+        assert_eq!(run["notes"], "Lid cracked open");
+        assert_eq!(numbers(run), [first, second]);
+        assert!(spool["place"].is_null(), "recording drying moved #{number}");
+    }
+    let places = service.get("/api/filament/places").await;
+    let card = places["places"]
+        .as_array()
+        .expect("places")
+        .iter()
+        .find(|card| card["id"] == place.as_str())
+        .expect("the dryer's card");
+    assert_eq!(card["last_dried"], "2026-12-08T14:00:00Z");
+    let one = service.get(&format!("/api/filament/places/{place}")).await;
+    assert_eq!(one["place"]["last_dried"], "2026-12-08T14:00:00Z");
+}
+
+#[tokio::test]
+async fn a_run_somewhere_else_names_no_place_and_runs_list_newest_first() {
+    let service = service().await;
+    let number = spool(&service).await;
+    let run = |started: &str| {
+        json!({
+            "place_id": null,
+            "spools": [number],
+            "temperature_celsius": 65,
+            "hours": 4.5,
+            "started_at": started,
+        })
+    };
+
+    let (older, _) = service
+        .post("/api/filament/drying", run("2026-12-02T09:00:00Z"))
+        .await;
+    let (newer, _) = service
+        .post("/api/filament/drying", run("2026-12-09T09:00:00Z"))
+        .await;
+
+    assert_eq!((older, newer), (201, 201));
+    let runs = page(&service, number).await["drying"].clone();
+    let started: Vec<&str> = runs
+        .as_array()
+        .expect("runs")
+        .iter()
+        .map(|run| run["started_at"].as_str().expect("started"))
+        .collect();
+    assert_eq!(started, ["2026-12-09T09:00:00Z", "2026-12-02T09:00:00Z"]);
+    assert!(runs[0]["place"].is_null());
+    assert!(runs[0]["notes"].is_null());
+    assert_eq!(runs[0]["hours"], 4.5);
+}
+
+#[tokio::test]
+async fn a_run_is_corrected_in_place_and_an_unknown_one_is_not_found() {
+    let service = service().await;
+    let number = spool(&service).await;
+    let (_, body) = service
+        .post(
+            "/api/filament/drying",
+            json!({
+                "spools": [number],
+                "temperature_celsius": 80,
+                "hours": 6,
+                "started_at": "2026-12-08T14:00:00Z",
+            }),
+        )
+        .await;
+    let id = body["id"].as_str().expect("id");
+
+    let (status, _) = service
+        .send(
+            Method::PATCH,
+            &format!("/api/filament/drying/{id}"),
+            Some(json!({ "temperature_celsius": 50, "hours": 7, "started_at": "2026-12-08T13:00:00Z" })),
+        )
+        .await;
+
+    assert_eq!(status, 204);
+    let run = &page(&service, number).await["drying"][0];
+    assert_eq!(
+        (
+            &run["temperature_celsius"],
+            &run["hours"],
+            &run["started_at"]
+        ),
+        (&json!(50), &json!(7.0), &json!("2026-12-08T13:00:00Z"))
+    );
+    let (missing, _) = service
+        .send(
+            Method::PATCH,
+            "/api/filament/drying/00000000-0000-4000-8000-000000000000",
+            Some(json!({ "temperature_celsius": 50, "hours": 7, "started_at": "2026-12-08T13:00:00Z" })),
+        )
+        .await;
+    assert_eq!(missing, 404);
+}
+
+#[tokio::test]
+async fn a_run_is_refused_for_no_spools_a_used_up_spool_a_shelf_or_impossible_values() {
+    let service = service().await;
+    let number = spool(&service).await;
+    let used = spool(&service).await;
+    let (status, body) = service
+        .post(&format!("/api/filament/spools/{used}/used-up"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let shelf = dryer(&service, "shelf").await;
+    let run = |change: Value| {
+        let mut form = json!({
+            "spools": [number],
+            "temperature_celsius": 50,
+            "hours": 8,
+            "started_at": "2026-12-08T14:00:00Z",
+        });
+        for (key, value) in change.as_object().expect("change") {
+            form[key] = value.clone();
+        }
+        form
+    };
+
+    for (change, expected) in [
+        (json!({ "spools": [] }), 422),
+        (json!({ "spools": [used] }), 422),
+        (json!({ "spools": [999_999] }), 404),
+        (json!({ "place_id": shelf }), 422),
+        (json!({ "temperature_celsius": 0 }), 422),
+        (json!({ "hours": 0 }), 422),
+        (json!({ "started_at": "2999-01-01T00:00:00Z" }), 422),
+    ] {
+        let (status, body) = service
+            .post("/api/filament/drying", run(change.clone()))
+            .await;
+        assert_eq!(status, expected, "{change} → {body}");
+    }
+    assert_eq!(page(&service, number).await["drying"], json!([]));
+}

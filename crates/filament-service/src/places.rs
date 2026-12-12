@@ -9,6 +9,8 @@ use axum::extract::Path;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
+use chrono::DateTime;
+use chrono::Utc;
 use filament::catalog::Catalog;
 use serde::Serialize;
 use serde_json::json;
@@ -17,6 +19,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::drying;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 use crate::my_spools::Row;
@@ -58,6 +61,8 @@ pub struct PlaceCard {
     position: i32,
     /// For a printer place, the printer's model as the workshop knows it.
     printer_model: Option<String>,
+    /// For a dryer, when its latest drying run started.
+    last_dried: Option<DateTime<Utc>>,
     spools: Vec<Chip>,
 }
 
@@ -112,6 +117,7 @@ async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
 pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure> {
     sync_printers(&state.pool).await?;
     let places = place_rows(&state.pool).await?;
+    let last_dried = drying::last_dried(&state.pool).await?;
     let mut by_place: HashMap<Uuid, Vec<Chip>> = HashMap::new();
     let mut not_placed = Vec::new();
     for row in rows(&state.pool).await? {
@@ -125,6 +131,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
         .into_iter()
         .map(|place| PlaceCard {
             spools: by_place.remove(&place.id).unwrap_or_default(),
+            last_dried: last_dried.get(&place.id).copied(),
             id: place.id,
             name: place.name,
             kind: place.kind,
@@ -171,6 +178,7 @@ pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<
         })
         .collect();
     let shelf = shelf(rows, &state.catalog);
+    let last_dried = drying::last_dried(&state.pool).await?.remove(&place.id);
     Ok(Json(json!({
         "place": {
             "id": place.id,
@@ -178,6 +186,7 @@ pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<
             "kind": place.kind,
             "path": place.path,
             "capacity": place.capacity,
+            "last_dried": last_dried,
         },
         "shelf": shelf,
     }))

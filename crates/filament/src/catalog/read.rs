@@ -1,0 +1,329 @@
+//! A filament and its colors as the filament page shows them, read from the catalog's rows.
+
+use std::collections::HashMap;
+
+use rusqlite::Connection;
+use rusqlite::OptionalExtension;
+use rusqlite::Row;
+
+use super::Brand;
+use super::Catalog;
+use super::Color;
+use super::Drying;
+use super::Filament;
+use super::Hardness;
+use super::Measured;
+use super::Measurement;
+use super::Range;
+use super::Size;
+use super::SizeSummary;
+use super::Source;
+use super::Sources;
+use super::Spool;
+use super::StoreLink;
+
+/// The color an id names: a color's own id, or another source's id for it from `color_aliases`,
+/// which is looked up first (ADR 0018).
+pub(super) const RESOLVE: &str =
+    "coalesce((select color_id from color_aliases where alias = ?1), ?1)";
+
+/// The order a filament's colors are listed in.
+const COLOR_ORDER: &str = "order by fold(name), id";
+
+impl Catalog {
+    pub fn filament(&self, id: &str) -> Option<Filament> {
+        read(&self.db(), id).expect("a catalog query")
+    }
+
+    /// A color, by its own id or another source's id for it, and the filament it is a color of.
+    /// `None` when the catalog lacks it, as a spool added from a newer catalog may (ADR 0018).
+    pub fn color(&self, id: &str) -> Option<(Filament, Color)> {
+        let db = self.db();
+        let found: Option<(String, String)> = db
+            .query_row(
+                &format!("select id, filament_id from colors where id = {RESOLVE}"),
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .expect("a catalog query");
+        let (color, filament) = found?;
+        let filament = read(&db, &filament).expect("a catalog query")?;
+        let color = filament
+            .colors
+            .iter()
+            .find(|known| known.id == color)?
+            .clone();
+        Some((filament, color))
+    }
+}
+
+fn read(db: &Connection, id: &str) -> rusqlite::Result<Option<Filament>> {
+    let Some(mut filament) = db
+        .query_row(
+            "select f.*, b.name as brand_name from filaments f \
+             join brands b on b.id = f.brand_id where f.id = ?1",
+            [id],
+            filament,
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    filament.datasheet = measurements(db, id)?;
+    filament.colors = colors(db, id)?;
+    filament.sizes = summary(&filament.colors);
+    Ok(Some(filament))
+}
+
+fn range(row: &Row, low: &str, high: &str) -> rusqlite::Result<Option<Range>> {
+    Ok(Range::of(row.get(low)?, row.get(high)?))
+}
+
+/// A JSON array column, such as `hexes`.
+fn list<T: serde::de::DeserializeOwned>(row: &Row, column: &str) -> rusqlite::Result<Vec<T>> {
+    let json: Option<String> = row.get(column)?;
+    Ok(json
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default())
+}
+
+/// A source column. The catalog is checked for sources Prism3D does not know when it is opened.
+fn source(row: &Row, column: &str) -> rusqlite::Result<Source> {
+    let id: Option<String> = row.get(column)?;
+    Ok(id
+        .as_deref()
+        .and_then(Source::from_id)
+        .unwrap_or(Source::OpenFilamentDatabase))
+}
+
+fn sources(row: &Row) -> rusqlite::Result<Sources> {
+    Ok(Sources::parse(
+        row.get::<_, Option<String>>("sources")?.as_deref(),
+    ))
+}
+
+fn flag(row: &Row, column: &str) -> rusqlite::Result<bool> {
+    Ok(row.get::<_, Option<i64>>(column)?.unwrap_or(0) != 0)
+}
+
+fn filament(row: &Row) -> rusqlite::Result<Filament> {
+    let shore: Option<String> = row.get("shore_scale")?;
+    let shore_value: Option<f64> = row.get("shore_value")?;
+    Ok(Filament {
+        id: row.get("id")?,
+        origin: source(row, "origin")?,
+        brand: Brand {
+            id: row.get("brand_id")?,
+            name: row.get("brand_name")?,
+        },
+        name: row.get("name")?,
+        material: row
+            .get::<_, Option<String>>("material")?
+            .unwrap_or_default(),
+        diameters: list(row, "diameters")?,
+        diameter_tolerance: row.get("diameter_tolerance")?,
+        density: row.get("density")?,
+        nozzle: range(row, "nozzle_min", "nozzle_max")?,
+        bed: range(row, "bed_min", "bed_max")?,
+        chamber: range(row, "chamber_min", "chamber_max")?,
+        drying: Drying::of(row.get("drying_temp")?, row.get("drying_hours")?),
+        fan: range(row, "fan_min", "fan_max")?,
+        max_flow: row.get("max_flow")?,
+        print_speed: range(row, "print_speed_min", "print_speed_max")?,
+        enclosure: row.get("enclosure")?,
+        min_nozzle: row.get("min_nozzle")?,
+        shore_hardness: shore
+            .and_then(|scale| scale.chars().next())
+            .zip(shore_value)
+            .map(|(scale, value)| Hardness { scale, value }),
+        data_sheet_url: row.get("data_sheet_url")?,
+        safety_sheet_url: row.get("safety_sheet_url")?,
+        datasheet: Vec::new(),
+        discontinued: flag(row, "discontinued")?,
+        sources: sources(row)?,
+        colors: Vec::new(),
+        sizes: Vec::new(),
+    })
+}
+
+fn measurements(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Measurement>> {
+    let mut statement =
+        db.prepare("select * from measurements where filament_id = ?1 order by position")?;
+    statement
+        .query_map([filament], |row| {
+            Ok(Measurement {
+                property: row.get("property")?,
+                direction: row.get("direction")?,
+                value: row.get("value")?,
+                plus_minus: row.get("plus_minus")?,
+                unit: row.get("unit")?,
+                standard: row.get("standard")?,
+                source: source(row, "source")?,
+            })
+        })?
+        .collect()
+}
+
+fn colors(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Color>> {
+    let mut sizes = sizes(db, filament)?;
+    let mut statement = db.prepare(&format!(
+        "select * from colors where filament_id = ?1 {COLOR_ORDER}"
+    ))?;
+    statement
+        .query_map([filament], |row| {
+            let id: String = row.get("id")?;
+            let lab = (row.get("lab_l")?, row.get("lab_a")?, row.get("lab_b")?);
+            Ok(Color {
+                sizes: sizes.remove(&id).unwrap_or_default(),
+                id,
+                origin: source(row, "origin")?,
+                name: row.get::<_, Option<String>>("name")?.unwrap_or_default(),
+                hex: row.get("hex")?,
+                hexes: list(row, "hexes")?,
+                transmission_distance: row.get("transmission_distance")?,
+                lab: match lab {
+                    (Some(l), Some(a), Some(b)) => Some([l, a, b]),
+                    _ => None,
+                },
+                ral: row.get("ral")?,
+                pantone: row.get("pantone")?,
+                traits: list(row, "traits")?,
+                measured: measured(row)?,
+                discontinued: flag(row, "discontinued")?,
+                sources: sources(row)?,
+            })
+        })?
+        .collect()
+}
+
+fn measured(row: &Row) -> rusqlite::Result<Option<Measured>> {
+    let Some(url) = row.get("measured_url")? else {
+        return Ok(None);
+    };
+    Ok(Some(Measured {
+        hex: row.get("measured_hex")?,
+        transmission_distance: row.get("measured_transmission_distance")?,
+        front_photo: row.get("measured_front_photo")?,
+        back_photo: row.get("measured_back_photo")?,
+        url,
+    }))
+}
+
+/// The sizes of every color of a filament, by color, each with its store links.
+fn sizes(db: &Connection, filament: &str) -> rusqlite::Result<HashMap<String, Vec<Size>>> {
+    let mut statement = db.prepare(
+        "select s.*, (select json_group_array(json_array(l.store, l.url)) from \
+           (select store, url from store_links l where l.color_id = s.color_id \
+            and l.diameter = s.diameter and l.refill = s.refill and l.weight = s.weight \
+            order by store) l) as stores \
+         from sizes s join colors c on c.id = s.color_id where c.filament_id = ?1 \
+         order by s.diameter, s.refill, s.weight",
+    )?;
+    let mut sizes: HashMap<String, Vec<Size>> = HashMap::new();
+    let rows = statement.query_map([filament], |row| {
+        let spool = match (
+            row.get("spool_outer_diameter")?,
+            row.get("spool_width")?,
+            row.get("spool_hole_diameter")?,
+        ) {
+            (Some(outer_diameter), Some(width), Some(hole_diameter)) => Some(Spool {
+                outer_diameter,
+                width,
+                hole_diameter,
+            }),
+            _ => None,
+        };
+        let stores: Vec<(String, String)> = list(row, "stores")?;
+        Ok((
+            row.get::<_, String>("color_id")?,
+            Size {
+                weight: row.get("weight")?,
+                diameter: row.get("diameter")?,
+                refill: flag(row, "refill")?,
+                empty_spool_weight: row.get("empty_spool_weight")?,
+                barcode: row.get("barcode")?,
+                sku: row.get("sku")?,
+                spool,
+                stores: stores
+                    .into_iter()
+                    .map(|(store, url)| StoreLink { store, url })
+                    .collect(),
+                sources: sources(row)?,
+            },
+        ))
+    })?;
+    for row in rows {
+        let (color, size) = row?;
+        sizes.entry(color).or_default().push(size);
+    }
+    Ok(sizes)
+}
+
+/// How the filament is sold across its colors: one entry per diameter, refill and weight, in that
+/// order, with every store that sells any color of it. A spool's weight and size are taken from
+/// the color whose source wins.
+fn summary(colors: &[Color]) -> Vec<SizeSummary> {
+    let mut summary: Vec<SizeSummary> = Vec::new();
+    for size in colors.iter().flat_map(|color| &color.sizes) {
+        let key = |known: &SizeSummary| {
+            known.diameter == size.diameter
+                && known.refill == size.refill
+                && known.weight == size.weight
+        };
+        let at = match summary.iter().position(key) {
+            Some(at) => at,
+            None => {
+                summary.push(SizeSummary {
+                    weight: size.weight,
+                    diameter: size.diameter,
+                    refill: size.refill,
+                    empty_spool_weight: None,
+                    spool: None,
+                    stores: Vec::new(),
+                    sources: Sources::default(),
+                });
+                summary.len() - 1
+            }
+        };
+        take(&mut summary[at], size);
+    }
+    summary.sort_by(|a, b| {
+        a.diameter
+            .total_cmp(&b.diameter)
+            .then(a.refill.cmp(&b.refill))
+            .then(a.weight.total_cmp(&b.weight))
+    });
+    summary
+}
+
+/// Takes a color's size into the filament's: its stores, and its spool's weight and size where
+/// they come from a source that wins over what the filament has.
+fn take(summary: &mut SizeSummary, size: &Size) {
+    let wins = |summary: &SizeSummary, field: &str| match (
+        size.sources.get(field),
+        summary.sources.get(field),
+    ) {
+        (Some(offered), Some(known)) => offered < known,
+        (Some(_), None) => true,
+        (None, _) => false,
+    };
+    if size.empty_spool_weight.is_some() && wins(summary, "empty_spool_weight") {
+        summary.empty_spool_weight = size.empty_spool_weight;
+        summary.sources.set(
+            "empty_spool_weight",
+            size.sources.get("empty_spool_weight").expect("a source"),
+        );
+    }
+    if size.spool.is_some() && wins(summary, "spool") {
+        summary.spool = size.spool;
+        summary
+            .sources
+            .set("spool", size.sources.get("spool").expect("a source"));
+    }
+    for link in &size.stores {
+        if !summary.stores.contains(&link.store) {
+            summary.stores.push(link.store.clone());
+        }
+    }
+}

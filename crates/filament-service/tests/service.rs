@@ -43,7 +43,7 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
     assert_eq!(response.status(), 200);
     assert_eq!(response.text().await.expect("body"), "ok");
 
-    // With no snapshot it still starts, and its catalog is empty.
+    // With no catalog it still starts, and its catalog is empty.
     let overview: serde_json::Value =
         reqwest::get(format!("http://{address}/api/filament/catalog"))
             .await

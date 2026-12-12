@@ -1,6 +1,6 @@
 //! The filament service (ADR 0010, ADR 0015). It owns places, spools, tags and drying entries,
-//! and answers the filament catalog from the Open Filament Database snapshot. It is the only
-//! writer of the spool tables.
+//! and answers the filament catalog bundled into the image (ADR 0018). It is the only writer of
+//! the spool tables, and never writes to the catalog.
 //!
 //! It is reached only through the proxy, which asks `prism3d` whether the caller is let in before
 //! it forwards anything under `/filament` or `/api/filament/`. This service has no sign-in, session
@@ -55,8 +55,8 @@ pub const MIGRATION_HISTORY: &str = "_filament_migrations";
 const DEFAULT_BIND: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 8080);
 
-/// The folder the catalogs are read from unless `FILAMENT_CATALOG` says otherwise. The image
-/// puts them here, each with its license (ADR 0016).
+/// The folder the catalog is read from unless `FILAMENT_CATALOG` says otherwise. The image puts
+/// `catalog.sqlite` and its `manifest.json` here, with the catalog's credits (ADR 0018).
 pub const DEFAULT_CATALOG: &str = "/usr/share/filament/catalog";
 
 /// Where the filament app's build is read from unless `FILAMENT_WEB_ROOT` says otherwise. The
@@ -153,6 +153,21 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
         .map_err(|error| format!("bind failed: {error}"))?;
     let router = router(pool, catalog, &settings.web_root, &settings.public_url);
     Ok((listener, router))
+}
+
+/// Opens the catalog in `folder` as startup does, and refuses a missing one. The image build runs
+/// it, so an image never carries a catalog the service would refuse. Answers what it holds.
+pub fn check_catalog(folder: &Path) -> Result<String, String> {
+    let catalog = Catalog::open(folder)
+        .map_err(|error| format!("filament catalog unreadable: {error}"))?
+        .ok_or_else(|| format!("no filament catalog in {}", folder.display()))?;
+    let overview = catalog.overview();
+    Ok(format!(
+        "filament catalog {}: {} filaments from {} brands",
+        overview.version.unwrap_or("without a version"),
+        overview.filament_count,
+        overview.brand_count
+    ))
 }
 
 /// Reads the settings, starts, and serves until the server stops.

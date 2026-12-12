@@ -2,7 +2,6 @@
 //! file type scans and keeps its size.
 
 use filament::catalog::Catalog;
-use filament::catalog::Inputs;
 use filament::label::Choices;
 use filament::label::Format;
 use filament::label::Label;
@@ -12,26 +11,21 @@ use filament::label::render;
 use filament::label::svg;
 use resvg::tiny_skia::Pixmap;
 
-const OFDB: &[u8] = include_bytes!("fixtures/catalog/ofdb.json");
 /// Bambu Lab PLA Basic in Red, #C12E1F, TD 1.6.
 const RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 const RED_PAGE: &str =
     "https://prism3d.example/filament/catalog/colors/0f6c2f6e-0001-4000-8000-000000000001";
 
 fn catalog() -> Catalog {
-    Catalog::from_inputs(&Inputs {
-        ofdb: OFDB,
-        openprinttag: None,
-        filamentcolors: None,
-        datasheets: None,
-    })
-    .expect("catalog")
+    Catalog::open(test_support::catalog())
+        .expect("readable")
+        .expect("a catalog")
 }
 
 fn red_label(choices: Choices) -> Label {
     let catalog = catalog();
     let (filament, color) = catalog.color(RED).expect("red");
-    Label::for_color(filament, color, choices, RED_PAGE.into())
+    Label::for_color(&filament, &color, choices, RED_PAGE.into())
 }
 
 fn slot(name: &str, value: &str) -> (String, String) {
@@ -74,6 +68,7 @@ fn a_catalog_label_prints_the_color_with_figmas_default_slots() {
 fn a_library_label_prints_the_spool_number_and_what_is_left_on_it() {
     let catalog = catalog();
     let found = catalog.color(RED);
+    let found = found.as_ref().map(|(filament, color)| (filament, color));
     let link = "https://prism3d.example/filament/s/12".to_string();
     let full = Label::for_spool(12, found, 1000.0, Choices::SPOOL, link.clone());
     assert_eq!(full.number.as_deref(), Some("#12"));
@@ -96,7 +91,7 @@ fn each_slot_shows_what_was_picked_and_a_dash_for_what_no_catalog_has() {
         label.slots,
         [
             slot("Density", "1.26 g/cm³"),
-            slot("Chamber", "—"),
+            slot("Chamber", "15–35 °C"),
             slot("Max flow", "—"),
             slot("", ""),
         ]
@@ -136,7 +131,7 @@ fn a_link_too_long_for_a_sharp_qr_code_is_refused_rather_than_printed_without_on
     let catalog = catalog();
     let (filament, color) = catalog.color(RED).expect("red");
     let long = format!("https://{}.example/filament", "prism3d".repeat(20));
-    let label = Label::for_color(filament, color, Choices::COLOR, long);
+    let label = Label::for_color(&filament, &color, Choices::COLOR, long);
     for format in [Format::Png, Format::Svg, Format::Pdf] {
         let refused = render(&label, format).expect_err("refused");
         assert!(refused.contains("too long for its QR code"), "{refused}");

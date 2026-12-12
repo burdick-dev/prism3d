@@ -33,7 +33,7 @@ test("the filament service answers a signed-in person and refuses anyone else", 
   await stranger.dispose();
 });
 
-// The image carries the whole Open Filament Database snapshot, and every answer credits it.
+// The image carries the whole published filament catalog, and every answer credits it.
 test("the catalog lists the Open Filament Database and opens a filament", async ({ page }) => {
   await signIn(page);
   const overview = await (await page.request.get("/api/filament/catalog")).json();

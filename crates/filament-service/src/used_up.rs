@@ -64,8 +64,10 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
             UsedUp {
                 id: row.id,
                 number: row.number,
-                color: found.map(|(_, color)| ColorName::from(color)),
-                filament: found.map(|(filament, _)| FilamentName::from(filament)),
+                color: found.as_ref().map(|(_, color)| ColorName::from(color)),
+                filament: found
+                    .as_ref()
+                    .map(|(filament, _)| FilamentName::from(filament)),
                 remaining_grams: row.remaining_grams,
                 starting_grams: row.starting_grams,
                 price: row.price,

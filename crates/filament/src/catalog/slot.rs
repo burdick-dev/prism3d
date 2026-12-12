@@ -2,31 +2,33 @@
 //! open filled in from it. A printer names the spool's brand, product and color as its tag
 //! records them, such as Bambu Lab, "PLA Basic" and `#FF6A13`.
 
+use rusqlite::OptionalExtension;
+
 use super::Catalog;
 use super::Color;
 use super::Filament;
 use super::matching::CLOSE;
 use super::matching::brand_key;
-use super::matching::distance;
-use super::matching::words;
+use super::matching::product_key;
 
 impl Catalog {
     /// The color of `brand`'s `product` nearest to `hex`, or `None` when the catalog has no such
     /// filament or none of its colors is close. The product's name is compared by its words, so
     /// "PLA Basic" finds "Basic PLA" too.
-    pub fn slot_color(&self, brand: &str, product: &str, hex: &str) -> Option<(&Filament, &Color)> {
-        let brand = brand_key(brand);
-        let wanted = words(&[product], "");
-        self.filaments
-            .iter()
-            .filter(|filament| brand_key(&filament.brand.name) == brand)
-            .filter(|filament| words(&[&filament.name], "") == wanted)
-            .flat_map(|filament| filament.colors.iter().map(move |color| (filament, color)))
-            .filter_map(|(filament, color)| {
-                let apart = distance(color.hex.as_deref()?, hex)?;
-                (apart < CLOSE).then_some((apart, filament, color))
-            })
-            .min_by_key(|(apart, _, _)| *apart)
-            .map(|(_, filament, color)| (filament, color))
+    pub fn slot_color(&self, brand: &str, product: &str, hex: &str) -> Option<(Filament, Color)> {
+        let nearest: Option<String> = self
+            .db()
+            .query_row(
+                "select c.id from filaments f join brands b on b.id = f.brand_id \
+                 join colors c on c.filament_id = f.id \
+                 where brand_key(b.name) = ?1 and product_key(f.name) = ?2 \
+                 and hex_distance(c.hex, ?3) < ?4 \
+                 order by hex_distance(c.hex, ?3), c.id limit 1",
+                rusqlite::params![brand_key(brand), product_key(product), hex, CLOSE],
+                |row| row.get(0),
+            )
+            .optional()
+            .expect("a catalog query");
+        self.color(&nearest?)
     }
 }

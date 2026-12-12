@@ -22,7 +22,7 @@ An in-app slicer may also produce a file. It stores that file through Prism3D. T
 
 ## Filament
 
-The catalog and the spool are different objects. The catalog is a local copy of the Open Filament Database: brand, material, color, temperatures, weights, a barcode when one exists, and a store link. The spool is the physical roll: what was paid, where it was bought, where it sits, and what remains.
+The catalog and the spool are different objects. The catalog is the published filament catalog bundled into the image (ADR 0018), built from the Open Filament Database and the sources merged into it: brand, material, color, temperatures, weights, a barcode when one exists, and a store link. The spool is the physical roll: what was paid, where it was bought, where it sits, and what remains.
 
 A spool code opens that spool in the filament app. A location code files the spool in that place. Scanning does not open another site. The phone can read a QR code, and an Android phone can read an NFC tag. An iPhone tag reader is a native client of the same API.
 

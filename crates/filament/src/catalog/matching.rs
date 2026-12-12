@@ -1,14 +1,14 @@
-//! How an entry in one catalog is recognized as a brand, filament or color in another (ADR 0016).
+//! How a spool a printer describes is recognized as a catalog filament and color (#12), by the
+//! same rules the catalog build matches its sources by (ADR 0016).
 //!
 //! Names are compared as sets of words: lower case, letters and digits only, British and American
 //! spellings alike, and without the words that say nothing about the product, such as
-//! "filament" or "1.75mm". The brand's own words are left out too, since the brand is matched
-//! first.
+//! "filament" or "1.75mm".
 
 use std::collections::BTreeSet;
 
 /// The words of a name, as they are compared.
-pub type Words = BTreeSet<String>;
+type Words = BTreeSet<String>;
 
 /// Words that appear in product names without telling one product from another.
 const NOISE: [&str; 8] = [
@@ -31,14 +31,11 @@ pub fn brand_key(name: &str) -> String {
         .collect()
 }
 
-/// The words of every part given, without `brand`'s own words.
-pub fn words(parts: &[&str], brand: &str) -> Words {
-    let brand: Words = split(brand).collect();
-    parts
-        .iter()
-        .flat_map(|part| split(part))
-        .filter(|word| !brand.contains(word))
-        .collect()
+/// A product's name as it is compared: its words, sorted and joined by spaces, so "PLA Basic"
+/// and "Basic PLA" are the same.
+pub fn product_key(name: &str) -> String {
+    let words: Words = split(name).collect();
+    words.into_iter().collect::<Vec<_>>().join(" ")
 }
 
 fn split(text: &str) -> impl Iterator<Item = String> {
@@ -79,10 +76,4 @@ fn channels(hex: &str) -> Option<[u8; 3]> {
     let hex = hex.trim_start_matches('#');
     let channel = |at: usize| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok();
     Some([channel(0)?, channel(2)?, channel(4)?])
-}
-
-/// A hex as the catalog shows it, `#RRGGBB`, from `rrggbb`, `#rrggbb` or `#rrggbbaa`.
-pub fn hex(text: &str) -> Option<String> {
-    let [r, g, b] = channels(text)?;
-    Some(format!("#{r:02X}{g:02X}{b:02X}"))
 }

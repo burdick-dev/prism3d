@@ -1,6 +1,4 @@
-//! Adding spools through the API, against a disposable Postgres and a small catalog snapshot.
-
-use std::path::PathBuf;
+//! Adding spools through the API, against a disposable Postgres and the test catalog.
 
 use filament_service::Settings;
 use serde_json::Value;
@@ -8,7 +6,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Colors in the fixture snapshot.
+/// Colors in the test catalog.
 const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 const BASIC_JADE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 const PETG_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
@@ -26,8 +24,7 @@ async fn service() -> Service {
         database_url: postgres.url.clone(),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
-        catalog: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../filament/tests/fixtures/catalog"),
+        catalog: test_support::catalog().to_path_buf(),
         web_root: "/nonexistent/web".into(),
     };
     let (listener, router) = filament_service::start(&settings).await.expect("start");

@@ -166,7 +166,7 @@ pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
                 known
                     .entry(key)
                     .or_insert_with(|| Group {
-                        filament: Some(FilamentName::from(filament)),
+                        filament: Some(FilamentName::from(&filament)),
                         spools: Vec::new(),
                     })
                     .spools
@@ -197,7 +197,7 @@ fn spool(row: &Row, catalog: &Catalog) -> Spool {
         .color_id
         .as_deref()
         .and_then(|id| catalog.color(id))
-        .map(|(_, color)| ColorName::from(color));
+        .map(|(_, color)| ColorName::from(&color));
     let place = match (
         row.place_id,
         &row.place_name,

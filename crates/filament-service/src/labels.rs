@@ -85,7 +85,7 @@ async fn color(
         state.public_url,
         urlencoding::encode(&color.id)
     );
-    let label = Label::for_color(filament, color, choices, link);
+    let label = Label::for_color(&filament, &color, choices, link);
     let name = format!("{} {} {}", filament.brand.name, filament.name, color.name);
     let draw = move || render(&label, format);
     Ok(answer(draw, format, &name, picks.download.is_some()).await)
@@ -119,6 +119,7 @@ async fn spool(
     let choices = picks.choices(Choices::SPOOL, true)?;
     // The short link Figma gives the spool, so the QR code stays small.
     let link = format!("{}/filament/s/{number}", state.public_url);
+    let found = found.as_ref().map(|(filament, color)| (filament, color));
     let label = Label::for_spool(number, found, remaining_grams, choices, link);
     Ok(answer(
         move || render(&label, format),

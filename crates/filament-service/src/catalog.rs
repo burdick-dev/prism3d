@@ -1,8 +1,7 @@
-//! The filament catalog over HTTP, answered from the catalogs baked into the image (ADR 0016),
+//! The filament catalog over HTTP, answered from the catalog bundled into the image (ADR 0018),
 //! with how many spools you own of each color. Every answer that shows catalog data carries the
-//! catalogs' credit.
+//! catalog's credit.
 
-use std::io::ErrorKind;
 use std::path::Path;
 
 use axum::Json;
@@ -15,7 +14,6 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use filament::catalog::Catalog;
-use filament::catalog::Inputs;
 use filament::catalog::Owned;
 use filament::catalog::Query;
 use serde_json::json;
@@ -24,52 +22,20 @@ use sqlx::PgPool;
 use crate::AppState;
 use crate::Failure;
 
-/// The Open Filament Database snapshot, as published (`all.json`).
-pub const OFDB: &str = "ofdb.json";
-/// The OpenPrintTag database, gathered into one file by the image build.
-pub const OPENPRINTTAG: &str = "openprinttag.json";
-/// FilamentColors.xyz swatches, gathered from its API by the image build.
-pub const FILAMENTCOLORS: &str = "filamentcolors.json";
-/// Makers' data sheets, as burdick-dev/filament-datasheets publishes them.
-pub const DATASHEETS: &str = "datasheets.json";
-
-/// Reads and merges the catalogs in `folder`. Without the Open Filament Database snapshot the
-/// catalog is empty and the service still starts; without another catalog it is left out. A
-/// catalog that cannot be read must stop startup.
+/// Reads the catalog in `folder` into memory. Without `catalog.sqlite` the catalog is empty and
+/// the service still starts, as it does in development. A catalog that cannot be read, or whose
+/// schema is not the one this service reads, must stop startup.
 pub fn load(folder: &Path) -> Result<Catalog, String> {
-    let Some(ofdb) = read(folder, OFDB)? else {
-        tracing::warn!(folder = %folder.display(), "no filament catalog snapshot; it is empty");
-        return Ok(Catalog::default());
-    };
-    let openprinttag = read(folder, OPENPRINTTAG)?;
-    let filamentcolors = read(folder, FILAMENTCOLORS)?;
-    let datasheets = read(folder, DATASHEETS)?;
-    let catalog = Catalog::from_inputs(&Inputs {
-        ofdb: &ofdb,
-        openprinttag: openprinttag.as_deref(),
-        filamentcolors: filamentcolors.as_deref(),
-        datasheets: datasheets.as_deref(),
-    })
-    .map_err(|error| format!("catalog unreadable: {error}"))?;
-    for filament in catalog.strays() {
-        tracing::warn!(
-            filament,
-            "a data sheet names a filament the catalog lacks; it is left out"
-        );
-    }
-    Ok(catalog)
-}
-
-/// A file's bytes, or `None` when it is missing.
-fn read(folder: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
-    let path = folder.join(name);
-    match std::fs::read(&path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            tracing::warn!(path = %path.display(), "catalog missing; it is left out");
-            Ok(None)
+    match Catalog::open(folder) {
+        Ok(Some(catalog)) => {
+            tracing::info!(version = catalog.version(), "filament catalog loaded");
+            Ok(catalog)
         }
-        Err(error) => Err(format!("catalog {name} unreadable: {error}")),
+        Ok(None) => {
+            tracing::warn!(folder = %folder.display(), "no filament catalog; it is empty");
+            Ok(Catalog::empty())
+        }
+        Err(error) => Err(format!("filament catalog unreadable: {error}")),
     }
 }
 

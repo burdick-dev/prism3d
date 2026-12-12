@@ -18,9 +18,11 @@ resvg = { version = "0.45", default-features = false, features = ["text"] }
 usvg = { version = "0.45", default-features = false, features = ["text"] }
 svg2pdf = { version = "0.13", default-features = false, features = ["text"] }
 ttf-parser = "0.25"
+rusqlite = { version = "0.43", features = ["bundled", "backup", "functions"] }
 
 [dev-dependencies]
 rqrr = "0.10"
+test-support = { path = "../test-support" }
 
 [lints]
 workspace = true

@@ -1,4 +1,7 @@
-//! Helpers the workspace's integration tests share. Only `[dev-dependencies]` use this crate.
+//! Helpers the workspace's integration tests share: a disposable Postgres, and the test filament
+//! catalog. Only `[dev-dependencies]` use this crate.
+
+mod catalog;
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -11,6 +14,12 @@ use testcontainers::ImageExt;
 use testcontainers::core::IntoContainerPort;
 use testcontainers::core::WaitFor;
 use testcontainers::runners::AsyncRunner;
+
+pub use catalog::ROWS as CATALOG_ROWS;
+pub use catalog::SCHEMA as CATALOG_SCHEMA;
+pub use catalog::catalog;
+pub use catalog::pack as pack_catalog;
+pub use catalog::write as write_catalog;
 
 /// An empty Postgres 17 that is removed when this value is dropped. Each caller migrates it.
 pub struct Postgres {

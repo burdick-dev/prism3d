@@ -1,8 +1,6 @@
 //! The filament service against a disposable Postgres and the fixture catalog, for the tests
 //! that change spools.
 
-use std::path::PathBuf;
-
 use filament_service::Settings;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -26,8 +24,7 @@ pub async fn service_on(postgres: test_support::Postgres) -> Service {
         database_url: postgres.url.clone(),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
-        catalog: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../filament/tests/fixtures/catalog"),
+        catalog: test_support::catalog().to_path_buf(),
         web_root: "/nonexistent/web".into(),
     };
     let (listener, router) = filament_service::start(&settings).await.expect("start");

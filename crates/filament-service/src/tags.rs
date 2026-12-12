@@ -15,7 +15,7 @@ use crate::AppState;
 use crate::Failure;
 use crate::finishing;
 use crate::history;
-use crate::spools::link_nfc_tag;
+use crate::spools::link_tag;
 
 #[derive(Debug, Deserialize)]
 pub struct NewTag {
@@ -37,7 +37,7 @@ pub async fn add(
     let mut change = state.pool.begin().await?;
     let spool = history::current(&mut change, number).await?;
     spool.in_use()?;
-    link_nfc_tag(&mut change, spool.id, value).await?;
+    link_tag(&mut change, spool.id, "nfc", value).await?;
     let detail = json!({ "kind": "nfc", "value": value });
     history::record(&mut change, spool.id, "tag_added", detail).await?;
     change.commit().await?;

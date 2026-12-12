@@ -1,4 +1,4 @@
-//! The printer service's Home Assistant connection and device catalogue. No device commands.
+//! The printer service's Home Assistant connection and device catalog. No device commands.
 
 mod client;
 mod climate_readings;

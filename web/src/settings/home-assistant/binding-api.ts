@@ -55,7 +55,7 @@ export function readPrinters(signal: AbortSignal): Promise<Result<Destination[]>
 
 export async function readPlaces(signal: AbortSignal): Promise<Result<Destination[]>> {
   const result = await requestJson<Places>("/api/filament/places", "Could not read filament places.", { signal });
-  return mapped(result, ({ places }) => places.filter((place) => !["printer", "dryer", "used"].includes(place.kind)));
+  return mapped(result, ({ places }) => places.filter((place) => place.kind === "shelf" || place.kind === "cabinet"));
 }
 
 function bindingPath(type: SensorType, id: string) {

@@ -79,11 +79,16 @@ pub(super) struct Entity {
 
 impl Entity {
     pub fn reading(&self) -> Reading {
-        if matches!(self.state.as_str(), "unknown" | "unavailable") {
+        let state = self.state.trim();
+        let valid = match self.kind {
+            Kind::PlugState => matches!(state, "on" | "off"),
+            _ => state.parse::<f64>().is_ok_and(f64::is_finite),
+        };
+        if !valid {
             return Reading::unavailable();
         }
         Reading {
-            state: self.state.clone(),
+            state: state.to_owned(),
             unit: self.unit.clone(),
         }
     }
@@ -142,9 +147,8 @@ impl Registry {
                 let mut entities = grouped.remove(&device.id)?;
                 entities.sort_unstable_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
                 Some(Device {
-                    name: device
-                        .name_by_user
-                        .or(device.name)
+                    name: nonblank(device.name_by_user)
+                        .or_else(|| nonblank(device.name))
                         .unwrap_or_else(|| entities[0].name.clone()),
                     area: device.area_id.and_then(|id| areas.get(&id).cloned()),
                     id: device.id,
@@ -173,8 +177,8 @@ impl State {
             _ => return None,
         };
         Some(Entity {
-            name: label
-                .or(self.attributes.friendly_name)
+            name: nonblank(label)
+                .or_else(|| nonblank(self.attributes.friendly_name))
                 .unwrap_or_else(|| self.entity_id.clone()),
             id: self.entity_id,
             kind,
@@ -182,4 +186,12 @@ impl State {
             unit: self.attributes.unit_of_measurement,
         })
     }
+}
+
+fn nonblank(value: Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
 }

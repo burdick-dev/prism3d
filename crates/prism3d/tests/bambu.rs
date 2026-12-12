@@ -371,18 +371,9 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
     assert!(!listed.to_string().contains(CODE));
 }
 
-/// Wakes the test when the session writes `printer_positions`: a trigger the test adds notifies
-/// on commit, so the test awaits the write instead of polling for it.
+/// Wakes the test when the session writes `printer_positions`: the writer notifies on commit, as
+/// it does for the filament service, so the test awaits the write instead of polling for it.
 async fn positions_written(db: &common::Database) -> sqlx::postgres::PgListener {
-    sqlx::raw_sql(
-        "create function notify_positions() returns trigger language plpgsql as $$ \
-         begin perform pg_notify('printer_positions', ''); return null; end $$; \
-         create trigger notify_positions after insert or update on printer_positions \
-         for each statement execute function notify_positions();",
-    )
-    .execute(&db.pool)
-    .await
-    .unwrap();
     let mut listener = sqlx::postgres::PgListener::connect_with(&db.pool)
         .await
         .unwrap();

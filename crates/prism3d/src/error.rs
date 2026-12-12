@@ -15,6 +15,11 @@ pub enum ApiError {
     Refused(&'static str),
     /// 409 with `{"error": reason}`: refused because of the current state.
     Conflict(&'static str),
+    /// A conflict the client can recover from differently based on its code.
+    CodedConflict {
+        code: &'static str,
+        reason: &'static str,
+    },
     /// 503 with `{"error": reason}`: something this request depends on did not answer.
     Unavailable(&'static str),
     /// 500. The cause was logged when this was created.
@@ -42,6 +47,11 @@ impl IntoResponse for ApiError {
             Self::Status(status) => status.into_response(),
             Self::Refused(why) => reason(StatusCode::UNPROCESSABLE_ENTITY, why),
             Self::Conflict(why) => reason(StatusCode::CONFLICT, why),
+            Self::CodedConflict { code, reason } => (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({ "code": code, "error": reason })),
+            )
+                .into_response(),
             Self::Unavailable(why) => reason(StatusCode::SERVICE_UNAVAILABLE, why),
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         }

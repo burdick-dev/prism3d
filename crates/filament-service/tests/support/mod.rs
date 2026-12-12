@@ -20,11 +20,19 @@ pub async fn service() -> Service {
 
 /// The service on a database a test prepared, such as one holding rows an older migration left.
 pub async fn service_on(postgres: test_support::Postgres) -> Service {
+    service_with(postgres, test_support::catalog().to_path_buf()).await
+}
+
+/// The service reading a catalog of the test's own, from `catalog`.
+pub async fn service_with(
+    postgres: test_support::Postgres,
+    catalog: std::path::PathBuf,
+) -> Service {
     let settings = Settings {
         database_url: postgres.url.clone(),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
-        catalog: test_support::catalog().to_path_buf(),
+        catalog,
         web_root: "/nonexistent/web".into(),
     };
     let (listener, router) = filament_service::start(&settings).await.expect("start");

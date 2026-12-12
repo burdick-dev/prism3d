@@ -3,15 +3,15 @@ import { type Cell, cells, type Grid, noSpot, spotLabel, spotWords } from "../da
 import { Link } from "../link";
 import { Swatch } from "../swatch";
 
-/** A spool on a place card (Figma Spool chip 145:2179); it opens the spool. */
-export function SpoolChip({ chip }: { chip: Chip }) {
+/** A spool on a place card (Figma Spool chip 145:2179); it opens the spool. `detail` replaces its second line. */
+export function SpoolChip({ chip, detail }: { chip: Chip; detail?: string }) {
   const text = chipText(chip);
   return (
     <Link className="place-chip" href={`/filament/spools/${chip.number}`}>
       <Swatch hex={chip.color?.hex ?? null} hexes={chip.color?.hexes} size={24} />
       <span>
         <strong>{text.title}</strong>
-        <small>{text.detail}</small>
+        <small>{detail ?? text.detail}</small>
       </span>
     </Link>
   );

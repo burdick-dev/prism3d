@@ -177,6 +177,15 @@ async fn an_ams_with_a_serial_moves_to_another_printer_with_its_spools_and_its_n
     assert_eq!(detached["spools"][0]["number"], number);
 
     ams(&service, X1C, 1, Some("19C06A510600123"), 4).await;
+    // The X1C reports the spool, without a tag, where it was.
+    sqlx::query(
+        "update printer_positions set loaded = true, material = 'PLA' \
+         where printer_id = $1 and position = 3",
+    )
+    .bind(X1C)
+    .execute(&service.pool)
+    .await
+    .expect("loaded");
     let moved = places(&service).await;
     assert_eq!(names(&moved, "ams"), ["H2D A", "X1C A"]);
     let ams = named(&moved, "H2D A");

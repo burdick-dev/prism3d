@@ -26,14 +26,14 @@ export function sizeText(grid: Grid | null): string | null {
 
 /**
  * What kind of place it is and how big, as a subtitle starts: "Shelf · 3 columns × 2 rows",
- * "Cabinet · 2 rows · dehumidifier on", "Dryer". A printer's place says nothing here.
+ * "Cabinet · 2 rows · has a dehumidifier", "Dryer". A printer's place says nothing here.
  */
 export function kindParts(place: Sized & { kind: string; dehumidifier: boolean }): string[] {
   const kinds: Record<string, string> = { shelf: "Shelf", cabinet: "Cabinet", dryer: "Dryer" };
   const kind = kinds[place.kind];
   if (!kind) return [];
   const size = sizeText(gridOf(place));
-  return [kind, ...(size ? [size] : []), ...(place.dehumidifier ? ["dehumidifier on"] : [])];
+  return [kind, ...(size ? [size] : []), ...(place.dehumidifier ? ["has a dehumidifier"] : [])];
 }
 
 /** "Col 3 · Row 1", or "Row 2" in a place with one column. */

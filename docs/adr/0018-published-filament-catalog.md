@@ -34,7 +34,7 @@ Where is the catalog built, how does it reach Prism3D, and how do a person's own
 
 Chosen option: "Build the catalog in its own repository, publish it to GHCR, and have Prism3D read it while running", because the catalog is built once, stays current without a new image, costs nothing to host, and Prism3D can still run offline.
 
-**Built in its own repository.** burdick-dev/filament-datasheets, renamed when this lands, builds the whole catalog. It starts from OFDB and adds makers' data sheets, makers' stores, OpenPrintTag and FilamentColors.xyz, by the rules ADR 0016 and its amendments set: which source wins, how colors match, ids and aliases, printed test pieces only, and the automated checks.
+**Built in its own repository.** [burdick-dev/prism3d-filament-catalog](https://github.com/burdick-dev/prism3d-filament-catalog), named burdick-dev/filament-datasheets until 2026-12-12, builds the whole catalog. It starts from OFDB and adds makers' data sheets, makers' stores, OpenPrintTag and FilamentColors.xyz, by the rules ADR 0016 and its amendments set: which source wins, how colors match, ids and aliases, printed test pieces only, and the automated checks.
 
 **A reference dataset in the repository.** What has been collected lives in `catalog.db`, a [DoltLite](https://github.com/dolthub/doltlite) file committed in the repository: SQLite with Dolt's commits, branches and diffs. Every change to it is a Dolt commit, so its history answers what was known and when. It records when each source was last checked, so a run fetches only what is stale. An entry a source stops listing is kept and marked with the day it went missing; nothing is deleted because a source dropped it. Raw sheets are not in it; they are cached by their hash.
 
@@ -113,7 +113,7 @@ Each line is a JSON-LD record. The files share one `@context`, which uses schema
 
 This decision changes three earlier ones, each by an amendment to its record: [ADR 0016 Amendment 4](0016-merged-filament-catalog.md#amendment-4) moves the merge out of Prism3D, [ADR 0007 Amendment 4](0007-schema-migrations.md#amendment-4) sets what a spool points at, and [ADR 0014 Amendment 3](0014-spoolman-compatible-api.md#amendment-3) keeps the Spoolman API from changing the catalog.
 
-The shape was proven in burdick-dev/filament-datasheets #8 and #9: a collect run opened its own pull request, the guard passed, it merged itself, and a tag published `catalog-2026.12.12.1` to GHCR.
+The shape was proven in burdick-dev/prism3d-filament-catalog #8 and #9: a collect run opened its own pull request, the guard passed, it merged itself, and a tag published `catalog-2026.12.12.1` to GHCR.
 
 Look at this again if a hosted catalog service is built, if DoltLite does not hold up, or if a workshop cannot reach the published catalog.
 

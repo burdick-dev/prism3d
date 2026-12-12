@@ -24,13 +24,23 @@ export type Chip = {
   position: number | null;
   /** Where Return puts it, as a person reads it ("Cube shelf, column 3, row 1"), when it has a home. */
   home: string | null;
+  /** For a spool in no place, where its last move took it out of ("H2D A, position 3") and when. */
+  taken_out: { from: string; at: string } | null;
 };
 
 /** The places you add; AMS units and external holders come from what printers report. */
 export type StoredKind = "shelf" | "cabinet" | "dryer";
 
 /** The printer an AMS or external holder is on, or for an AMS not attached, the one it was last on. */
-export type PlacePrinter = { id: string; name: string; model: string | null };
+export type PlacePrinter = { id: string; name: string; model: string | null; offline: boolean };
+
+/** A spot whose printer reports something other than the spool without a tag placed there. */
+export type Reported = {
+  /** The AMS position, or null on an external holder. */
+  position: number | null;
+  /** What the printer reports: "Orange PETG". */
+  filament: string;
+};
 
 export type PlaceCard = {
   id: string;
@@ -53,6 +63,8 @@ export type PlaceCard = {
   attached: boolean;
   /** For a dryer, when its latest drying run started. */
   last_dried: string | null;
+  /** For an AMS or external holder, the spots whose report differs from the spool placed there. */
+  reported: Reported[];
   spools: Chip[];
 };
 
@@ -125,6 +137,22 @@ export function chipText(chip: Chip): { title: string; detail: string } {
   const filament = chip.filament ? `${chip.filament.brand} ${chip.filament.name}` : "Not in the catalog";
   const detail = [filament, grams(chip.remaining_grams), ...(chip.running_low ? ["running low"] : [])];
   return { title: `#${chip.number} ${chip.color?.name ?? "Unknown color"}`, detail: detail.join(" · ") };
+}
+
+/** "today", "yesterday" or "on 8 Dec", in the person's own time zone. */
+export function relativeDay(iso: string, now = new Date()): string {
+  const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(new Date(iso))) / 86_400_000);
+  if (days === 0) return "today";
+  if (days === 1) return "yesterday";
+  return `on ${shortDay(iso)}`;
+}
+
+/** A Not placed chip's line: "Bambu Lab PLA Matte · 610 g · taken out of H2D A, position 3 today". */
+export function notPlacedDetail(chip: Chip, now = new Date()): string {
+  const detail = chipText(chip).detail;
+  if (!chip.taken_out) return detail;
+  return `${detail} · taken out of ${chip.taken_out.from} ${relativeDay(chip.taken_out.at, now)}`;
 }
 
 /** The most colors a material row draws before "+N". */

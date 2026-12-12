@@ -357,3 +357,36 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   await page.goto("/filament/places");
   await expect(page.getByRole("region", { name: dryer }).getByText(/· last dried \d+ \w{3}$/)).toBeVisible();
 });
+
+// A spool the AMS reads but no spool has opens Add a spool filled in from its slot; once saved,
+// the slot's tag finds it (#12).
+test("a person adds the spool in a printer's slot from its RFID tag", async ({ page }) => {
+  await signIn(page);
+  const tag = Date.now().toString(16).toUpperCase().padStart(32, "0");
+  const slot = new URLSearchParams({
+    printer: "00000000-0000-4000-8000-0000000000e2",
+    slot: "3",
+    unit: "AMS 1",
+    tag_kind: "bambu_rfid",
+    tag,
+    brand: "Bambu Lab",
+    product: "PLA Basic",
+    material: "PLA",
+    color: "#00AE42",
+    remaining: "80",
+  });
+  await page.goto(`/filament/spools/new?${slot}`);
+
+  await expect(page.getByText(/^Bambu Lab PLA Basic in .+, read from AMS 1 › Slot 3\./)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "RFID tag" })).toHaveValue(tag);
+  await expect(page.getByRole("textbox", { name: "Remaining now" })).toHaveValue("800 g");
+  await page.getByRole("textbox", { name: "Seller" }).fill("Bambu Lab");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
+  const number = Number(page.url().split("/").at(-1));
+
+  const found = await page.request.get("/api/filament/printer-slot", { params: { tag_kind: "bambu_rfid", tag } });
+  expect((await found.json()).spool).toMatchObject({ number, remaining_weight_grams: 800 });
+  await page.goto(`/filament/spools/new?${slot}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Already one of your spools" })).toBeVisible();
+});

@@ -13,6 +13,7 @@ mod ofdb;
 mod offers;
 pub mod openprinttag;
 mod query;
+mod slot;
 pub mod snapshot;
 mod source;
 

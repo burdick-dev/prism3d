@@ -128,8 +128,13 @@ async fn add(
     for _ in 0..spools.count {
         added.push(insert(&mut transaction, &spools).await?);
     }
-    if let (Some(tag), [spool]) = (&spools.nfc_tag, added.as_slice()) {
-        link_nfc_tag(&mut transaction, spool.id, tag).await?;
+    if let [spool] = added.as_slice() {
+        if let Some(tag) = &spools.nfc_tag {
+            link_tag(&mut transaction, spool.id, "nfc", tag).await?;
+        }
+        if let Some((kind, tag)) = &spools.rfid_tag {
+            link_tag(&mut transaction, spool.id, kind.as_str(), tag).await?;
+        }
     }
     transaction.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({ "spools": added }))).into_response())
@@ -149,7 +154,7 @@ async fn insert(
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
          bought_on, lot) values ($1, $2, $3, \
          (select id from places where id = $3 and kind = 'shelf'), \
-         $4, $4, $5, $6, $7, $8, $9, $10, $11) returning number",
+         $4, $12, $5, $6, $7, $8, $9, $10, $11) returning number",
     )
     .bind(id)
     .bind(spools.color_id)
@@ -162,11 +167,13 @@ async fn insert(
     .bind(spools.seller.as_deref())
     .bind(spools.bought_on)
     .bind(spools.lot.as_deref())
+    .bind(spools.remaining_weight_grams)
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;
     let detail = json!({
         "grams": spools.starting_weight_grams,
+        "remaining_grams": spools.remaining_weight_grams,
         "bought_as": spools.bought_as.as_str(),
         "price": price,
         "currency": currency,
@@ -176,23 +183,26 @@ async fn insert(
     Ok(Added { id, number })
 }
 
-/// Links the NFC tag `tag` to `spool`, or refuses it while another spool has it.
-pub async fn link_nfc_tag(
+/// Links the tag `tag` of `kind` (`nfc`, or an RFID kind such as `bambu_rfid`) to `spool`, or
+/// refuses it while another spool has it.
+pub async fn link_tag(
     transaction: &mut Transaction<'_, Postgres>,
     spool: Uuid,
+    kind: &str,
     tag: &str,
 ) -> Result<(), Failure> {
-    let linked = sqlx::query(
-        "insert into spool_tags (id, spool_id, kind, value) values ($1, $2, 'nfc', $3)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(spool)
-    .bind(tag)
-    .execute(&mut **transaction)
-    .await;
+    let linked =
+        sqlx::query("insert into spool_tags (id, spool_id, kind, value) values ($1, $2, $3, $4)")
+            .bind(Uuid::new_v4())
+            .bind(spool)
+            .bind(kind)
+            .bind(tag)
+            .execute(&mut **transaction)
+            .await;
+    let named = if kind == "nfc" { "NFC" } else { "RFID" };
     match linked {
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Err(Failure::Conflict(
-            "That NFC tag is already on another spool.".to_string(),
+            format!("That {named} tag is already on another spool."),
         )),
         other => other.map(|_| ()).map_err(Failure::from),
     }

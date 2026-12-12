@@ -7,6 +7,7 @@ use super::device::hex_color;
 use super::device::number;
 use crate::printers::status::Filament;
 use crate::printers::status::Slot;
+use crate::printers::status::SlotTag;
 use crate::printers::status::Unit;
 
 /// The units and every slot. Slots are `None` when the printer reports neither an AMS nor a
@@ -154,8 +155,20 @@ fn slot(tray: &Value) -> Slot {
             .and_then(number)
             .filter(|percent| loaded && (1.0..=100.0).contains(percent)),
         filament: (loaded && filament != Filament::default()).then_some(filament),
+        tag: loaded.then(|| tag(tray)).flatten(),
         ..Slot::default()
     }
+}
+
+/// The spool's tray UUID. Both of a Bambu spool's RFID chips carry the same one, so it names
+/// the spool whichever way round it is loaded. A spool without a tag reports zeros.
+fn tag(tray: &Value) -> Option<SlotTag> {
+    let uuid = tray.get("tray_uuid")?.as_str()?.trim();
+    let tagged = !uuid.is_empty() && uuid.chars().any(|c| c != '0');
+    tagged.then(|| SlotTag {
+        kind: "bambu_rfid".to_string(),
+        value: uuid.to_ascii_uppercase(),
+    })
 }
 
 #[cfg(test)]
@@ -220,6 +233,22 @@ mod tests {
             (1, Some("PETG"))
         );
         assert_eq!(filament(&json!({"vt_tray": {"tray_type": ""}})).1, None);
+    }
+
+    #[test]
+    fn a_tagged_spool_carries_its_tray_uuid_and_an_untagged_one_none() {
+        let print = json!({"ams": {"ams": [{"id": "0", "tray": [
+            {"id": "0", "tray_type": "PLA", "tray_uuid": "a1b2c3d4e5f60718293a4b5c6d7e8f90"},
+            {"id": "1", "tray_type": "PETG", "tray_uuid": "00000000000000000000000000000000"},
+            {"id": "2", "tray_type": "", "tray_uuid": "a1b2c3d4e5f60718293a4b5c6d7e8f91"}
+        ]}]}});
+        let slots = filament(&print).1.unwrap();
+        let tag = slots[0].tag.as_ref().unwrap();
+        assert_eq!(
+            (tag.kind.as_str(), tag.value.as_str()),
+            ("bambu_rfid", "A1B2C3D4E5F60718293A4B5C6D7E8F90")
+        );
+        assert_eq!((slots[1].tag.as_ref(), slots[2].tag.as_ref()), (None, None));
     }
 
     #[test]

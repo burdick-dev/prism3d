@@ -114,6 +114,15 @@ form.add-spool input {
   gap: 6px;
 }
 
+/* The place of a spool from a printer's slot spans both columns (Figma 223:3426). */
+.spool-field.wide {
+  grid-column: 1 / -1;
+}
+
+.spool-field input[readonly] {
+  background: var(--sunken);
+}
+
 .spool-field span {
   color: var(--muted);
   font: var(--type-label);

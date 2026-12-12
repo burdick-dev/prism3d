@@ -11,8 +11,8 @@ const shortened = (value: string, start: number, end: number) =>
 
 /**
  * The spool's tags (Figma Tags 143:2366, phone 144:2279, used up 154:2653): its QR label, which
- * every spool has, then each NFC and Bambu RFID tag. An NFC tag was typed by hand, so it can be
- * removed; a Bambu RFID tag is the AMS's to link. A released tag is free for another spool.
+ * every spool has, then each NFC and RFID tag. An NFC tag was typed by hand, so it can be
+ * removed; an RFID tag is the printer's to link. A released tag is free for another spool.
  */
 export function Tags({
   spool,
@@ -71,7 +71,7 @@ function tagDetail(tag: SpoolTag, narrow: boolean): string {
   return narrow ? shortened(tag.value, 8, 3) : tag.value;
 }
 
-/** One NFC or Bambu RFID tag; only an NFC tag still on the spool can be removed. */
+/** One NFC or RFID tag; only an NFC tag still on the spool can be removed. */
 function TagRow({
   tag,
   narrow,
@@ -86,7 +86,7 @@ function TagRow({
   return (
     <li>
       <span>
-        <strong>{tag.kind === "nfc" ? "NFC tag" : "Bambu RFID"}</strong>
+        <strong>{tag.kind === "nfc" ? "NFC tag" : "RFID tag"}</strong>
         <small title={tag.value}>{tagDetail(tag, narrow)}</small>
       </span>
       <TagEnd tag={tag} narrow={narrow} busy={busy} onRemove={onRemove} />
@@ -149,7 +149,7 @@ export function AddTag({
   return (
     <SpoolDialog
       title="Add a tag"
-      detail="An NFC tag stuck on this spool. Bambu RFID tags are linked by the AMS."
+      detail="An NFC tag stuck on this spool. RFID tags are linked by the printer when the spool is loaded."
       className="add-tag"
       onClose={close}
     >

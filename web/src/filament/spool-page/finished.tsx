@@ -59,7 +59,7 @@ export function FinishedWithIt({
         <div className="spool-finish-row">
           <div>
             <h4>Mark as used up</h4>
-            <p>Sets it to 0 g and archives it, whatever the scale says. Its NFC and Bambu RFID tags are released.</p>
+            <p>Sets it to 0 g and archives it, whatever the scale says. Its NFC and RFID tags are released.</p>
           </div>
           <button
             type="button"

@@ -31,4 +31,4 @@ Copy [the template](template.md). Status is `proposed` until the pull request th
 - [0015 Run the filament service as its own program behind one proxy](0015-filament-service-process.md)
 - [0016 Merge four open catalogs into one filament catalog](0016-merged-filament-catalog.md)
 - [0017 The filament service draws catalog and library labels](0017-filament-labels.md)
-- [0018 Build the filament catalog apart from Prism3D and publish it for Prism3D to read](0018-published-filament-catalog.md)
+- [0018 Build the filament catalog apart from Prism3D and bundle it into the image](0018-published-filament-catalog.md)

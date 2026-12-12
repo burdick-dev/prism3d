@@ -173,13 +173,11 @@ The image build reads burdick-dev/filament-datasheets at `main` and gathers its 
 
 - Date: 2026-12-11
 
-The catalog is merged and published outside Prism3D, and Prism3D reads the published catalog while running ([ADR 0018](0018-published-filament-catalog.md)).
+The catalog is merged and published outside Prism3D, and the image build bundles the published catalog ([ADR 0018](0018-published-filament-catalog.md)).
 
-The merge rules above still hold. They run in the catalog build instead of in the filament service, which keeps every Prism3D on the same catalog and lets stock and discontinued states stay current without a new image.
+The merge rules above still hold. They run in the catalog build instead of in the filament service, so every image built from a catalog version has the same catalog.
 
 These sentences are struck:
-
-~~- The image carries its data. Nothing is fetched while the service runs.~~
 
 ~~Chosen option: OFDB as the base, filled in and added to from OpenPrintTag and FilamentColors.xyz, with makers' data sheets over them, merged when the service starts.~~
 
@@ -191,4 +189,4 @@ They are replaced by:
 
 Chosen option: OFDB as the base, filled in and added to from OpenPrintTag and FilamentColors.xyz, with makers' data sheets over them, merged by the catalog build and published (ADR 0018).
 
-**Reading.** The filament service reads the published catalog as ADR 0018 sets out, and the copy in its image when the published one cannot be fetched. It merges nothing itself.
+**Reading.** The filament service loads the catalog bundled in its image, as ADR 0018 sets out. It merges nothing itself.

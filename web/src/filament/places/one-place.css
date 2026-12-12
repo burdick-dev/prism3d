@@ -1,5 +1,5 @@
-/* One place's By filament card (Figma 149:2422), the Move dialog's groups of places, and the
-   Reusable spools and Edit order cards on Places. */
+/* One place's By filament card (Figma 149:2422) and Columns and rows (237:3193, phone 237:3758),
+   the Move dialog's spot (237:4021), and the Not placed, Reusable spools and Edit order cards on Places. */
 .by-filament {
   gap: 4px;
   padding: 16px 20px 10px;
@@ -71,12 +71,108 @@
   text-decoration: none;
 }
 
-.move-spool legend {
-  margin-bottom: 4px;
+.spots-view {
+  gap: 8px;
+  padding: 16px 20px 10px;
+}
+
+.spots-columns,
+.move-spot-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.spots-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.filament .spot-cell {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-align: left;
+}
+
+.spot-cell > span:first-child {
+  text-transform: uppercase;
+}
+
+.spot-cell.empty {
+  align-self: start;
+  border: 1px dashed var(--field);
+  background: none;
+}
+
+.filament .spots-loose {
+  display: flex;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-align: left;
+}
+
+.spots-loose span {
+  text-transform: uppercase;
+}
+
+.move-spot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.move-spot h3 {
+  margin: 0;
   color: var(--muted);
   font: var(--type-label);
   letter-spacing: 0.66px;
   text-transform: uppercase;
+}
+
+.move-spot-numbers > span {
+  width: 56px;
+}
+
+.move-spot p,
+.move-spot-numbers > span {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+/* Not placed: a spool's home and Return (Figma 230:2854). */
+.place-return {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.place-return span {
+  flex: 1;
+}
+
+.filament .place-return .text-link {
+  font: var(--type-body-strong);
+  font-size: 12px;
+  text-decoration: none;
 }
 
 .reusable-card {

@@ -8,7 +8,16 @@ import { places, RACK_C } from "./place-fixtures";
 import { shelf } from "./spool-fixtures";
 
 const rack: OnePlace = {
-  place: { id: RACK_C, name: "Rack C", kind: "shelf", path: "Rack C", capacity: 150, last_dried: null },
+  place: {
+    id: RACK_C,
+    name: "Rack C",
+    kind: "shelf",
+    path: "Rack C",
+    columns: 4,
+    rows: 6,
+    dehumidifier: false,
+    last_dried: null,
+  },
   shelf,
 };
 

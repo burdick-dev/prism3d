@@ -1,0 +1,280 @@
+//! Shelves and cabinets as columns and rows, and a spool's spot on them, through the API
+//! (ADR 0019).
+
+// The spots need only part of the shared service helper.
+#[allow(dead_code)]
+mod support;
+
+use reqwest::Method;
+use serde_json::Value;
+use serde_json::json;
+use support::BASIC_RED;
+use support::Service;
+use support::service;
+
+async fn place(service: &Service, form: Value) -> String {
+    let (status, body) = service.post("/api/filament/places", form).await;
+    assert_eq!(status, 201, "{body}");
+    body["id"].as_str().expect("id").to_string()
+}
+
+async fn spool_at(service: &Service, place: &str) -> i64 {
+    service
+        .add(json!({
+            "color_id": BASIC_RED,
+            "starting_weight_grams": 1000,
+            "bought_as": "refill",
+            "place_id": place,
+        }))
+        .await
+}
+
+async fn move_to(service: &Service, number: i64, to: Value) -> (u16, Value) {
+    service
+        .send(
+            Method::PUT,
+            &format!("/api/filament/spools/{number}/place"),
+            Some(to),
+        )
+        .await
+}
+
+fn named<'a>(places: &'a Value, name: &str) -> &'a Value {
+    places["places"]
+        .as_array()
+        .expect("places")
+        .iter()
+        .find(|place| place["name"] == name)
+        .unwrap_or_else(|| panic!("no place named {name} in {places}"))
+}
+
+#[tokio::test]
+async fn a_shelf_or_cabinet_has_columns_and_rows_and_a_cabinet_its_dehumidifier() {
+    let service = service().await;
+    let cube = place(
+        &service,
+        json!({ "name": "Cube shelf", "kind": "shelf", "columns": 3, "rows": 2 }),
+    )
+    .await;
+    place(
+        &service,
+        json!({ "name": "Dry cabinet", "kind": "cabinet", "rows": 2, "dehumidifier": true }),
+    )
+    .await;
+    for (form, why) in [
+        (
+            json!({ "name": "Hot", "kind": "dryer", "rows": 2 }),
+            "a dryer with rows",
+        ),
+        (
+            json!({ "name": "Open", "kind": "shelf", "dehumidifier": true }),
+            "a shelf with a dehumidifier",
+        ),
+        (
+            json!({ "name": "Flat", "kind": "shelf", "columns": 0 }),
+            "no columns",
+        ),
+        (json!({ "name": "  ", "kind": "cabinet" }), "no name"),
+    ] {
+        let (status, body) = service.post("/api/filament/places", form).await;
+        assert_eq!(status, 422, "{why}: {body}");
+    }
+
+    let places = service.get("/api/filament/places").await;
+    let shelf = named(&places, "Cube shelf");
+    assert_eq!((&shelf["columns"], &shelf["rows"]), (&json!(3), &json!(2)));
+    let cabinet = named(&places, "Dry cabinet");
+    assert_eq!(cabinet["kind"], "cabinet");
+    assert_eq!(
+        (&cabinet["columns"], &cabinet["rows"]),
+        (&json!(1), &json!(2))
+    );
+    assert_eq!(cabinet["dehumidifier"], true);
+
+    let one = service.get(&format!("/api/filament/places/{cube}")).await;
+    assert_eq!(
+        (&one["place"]["columns"], &one["place"]["rows"]),
+        (&json!(3), &json!(2))
+    );
+}
+
+#[tokio::test]
+async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
+    let service = service().await;
+    let cube = place(
+        &service,
+        json!({ "name": "Cube shelf", "kind": "shelf", "columns": 3, "rows": 2 }),
+    )
+    .await;
+    let bookcase = place(
+        &service,
+        json!({ "name": "Bookshelf", "kind": "shelf", "rows": 3 }),
+    )
+    .await;
+    let dryer = place(&service, json!({ "name": "Sunlu", "kind": "dryer" })).await;
+    let number = spool_at(&service, &cube).await;
+    let path = format!("/api/filament/spools/{number}");
+    assert_eq!(
+        service.get(&path).await["place"]["path"],
+        "Cube shelf",
+        "a spool can sit in a place with no spot yet"
+    );
+
+    for (to, why) in [
+        (
+            json!({ "place_id": cube, "column": 4, "row": 1 }),
+            "past the last column",
+        ),
+        (
+            json!({ "place_id": cube, "row": 1 }),
+            "a row without a column",
+        ),
+        (json!({ "place_id": dryer, "row": 1 }), "a row in a dryer"),
+    ] {
+        let (status, body) = move_to(&service, number, to).await;
+        assert_eq!(status, 422, "{why}: {body}");
+    }
+
+    let (status, body) = move_to(
+        &service,
+        number,
+        json!({ "place_id": cube, "column": 3, "row": 1 }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let spool = service.get(&path).await;
+    assert_eq!(spool["place"]["path"], "Cube shelf, column 3, row 1");
+    assert_eq!(
+        (&spool["place"]["column"], &spool["place"]["row"]),
+        (&json!(3), &json!(1))
+    );
+    let places = service.get("/api/filament/places").await;
+    let chip = &named(&places, "Cube shelf")["spools"][0];
+    assert_eq!((&chip["column"], &chip["row"]), (&json!(3), &json!(1)));
+
+    let (status, _) = move_to(&service, number, json!({ "place_id": dryer })).await;
+    assert_eq!(status, 200);
+    let home = &service.get(&path).await["home"];
+    assert_eq!(home["path"], "Cube shelf, column 3, row 1");
+    assert_eq!((&home["column"], &home["row"]), (&json!(3), &json!(1)));
+    let (status, _) = move_to(&service, number, json!({ "place_id": null })).await;
+    assert_eq!(status, 200);
+    let places = service.get("/api/filament/places").await;
+    assert_eq!(
+        places["not_placed"][0]["home"], "Cube shelf, column 3, row 1",
+        "a spool taken out of every place still knows its home"
+    );
+    let (status, body) = service.post(&format!("{path}/return"), json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        service.get(&path).await["place"]["path"],
+        "Cube shelf, column 3, row 1"
+    );
+
+    let (status, _) = move_to(&service, number, json!({ "place_id": bookcase, "row": 2 })).await;
+    assert_eq!(status, 200, "a place with one column needs only the row");
+    let spool = service.get(&path).await;
+    assert_eq!(spool["place"]["path"], "Bookshelf, row 2");
+    let last = spool["history"]
+        .as_array()
+        .expect("history")
+        .last()
+        .cloned();
+    assert_eq!(
+        last.expect("moved")["detail"],
+        json!({ "from": "Cube shelf, column 3, row 1", "to": "Bookshelf, row 2" })
+    );
+}
+
+#[tokio::test]
+async fn a_shelf_is_not_made_smaller_past_a_spool_or_its_home() {
+    let service = service().await;
+    let cube = place(
+        &service,
+        json!({ "name": "Cube shelf", "kind": "shelf", "columns": 3, "rows": 2 }),
+    )
+    .await;
+    let dryer = place(&service, json!({ "name": "Sunlu", "kind": "dryer" })).await;
+    let number = spool_at(&service, &cube).await;
+    move_to(
+        &service,
+        number,
+        json!({ "place_id": cube, "column": 3, "row": 1 }),
+    )
+    .await;
+    move_to(&service, number, json!({ "place_id": dryer })).await;
+    let edit = format!("/api/filament/places/{cube}");
+
+    let (status, refused) = service
+        .send(
+            Method::PATCH,
+            &edit,
+            Some(json!({ "name": "Cube shelf", "columns": 2, "rows": 2 })),
+        )
+        .await;
+    assert_eq!(status, 409, "its home is in column 3: {refused}");
+    assert_eq!(
+        refused["error"],
+        format!(
+            "Move #{number} first. A spool sits in, or has its home in, a column or row this \
+             would remove."
+        )
+    );
+
+    let (status, body) = service
+        .send(
+            Method::PATCH,
+            &edit,
+            Some(json!({ "name": "Cube shelf", "columns": 3, "rows": 1 })),
+        )
+        .await;
+    assert_eq!(status, 200, "row 2 holds nothing: {body}");
+    let one = service.get(&edit).await;
+    assert_eq!(
+        (&one["place"]["columns"], &one["place"]["rows"]),
+        (&json!(3), &json!(1))
+    );
+}
+
+#[tokio::test]
+async fn a_used_up_spool_put_back_loses_a_spot_its_shelf_no_longer_has() {
+    let service = service().await;
+    let cube = place(
+        &service,
+        json!({ "name": "Cube shelf", "kind": "shelf", "columns": 3, "rows": 2 }),
+    )
+    .await;
+    let number = spool_at(&service, &cube).await;
+    move_to(
+        &service,
+        number,
+        json!({ "place_id": cube, "column": 3, "row": 2 }),
+    )
+    .await;
+    let path = format!("/api/filament/spools/{number}");
+    let (status, body) = service.post(&format!("{path}/used-up"), json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = service
+        .send(
+            Method::PATCH,
+            &format!("/api/filament/places/{cube}"),
+            Some(json!({ "name": "Cube shelf", "columns": 2, "rows": 2 })),
+        )
+        .await;
+    assert_eq!(
+        status, 200,
+        "a used-up spool does not hold its spot: {body}"
+    );
+
+    let (status, body) = service
+        .post(&format!("{path}/restore"), json!({ "scale_grams": 450 }))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let spool = service.get(&path).await;
+    assert_eq!(
+        spool["place"]["path"], "Cube shelf",
+        "it comes back with no spot yet"
+    );
+    assert_eq!(spool["home"]["path"], "Cube shelf");
+    assert!(spool["home"]["column"].is_null());
+}

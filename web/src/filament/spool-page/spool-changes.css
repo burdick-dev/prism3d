@@ -32,7 +32,7 @@ form.spool-weigh {
   text-transform: uppercase;
 }
 
-.spool-form input:not([type="radio"]),
+.spool-form input:not([type="radio"], [type="checkbox"]),
 .spool-form select,
 .spool-weigh input,
 .reusable-new input {

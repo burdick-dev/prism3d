@@ -30,7 +30,7 @@ export const run = (id: string, more: Partial<DryingRun> = {}): DryingRun => ({
 
 export const inDryer: Spool = {
   ...spool12,
-  place: { id: DRYER, name: "Sunlu dryer", kind: "dryer", path: "Sunlu dryer" },
+  place: { id: DRYER, name: "Sunlu dryer", kind: "dryer", path: "Sunlu dryer", column: null, row: null },
 };
 
 /** Spool #12's page, with the dryers and spools Record drying offers. */

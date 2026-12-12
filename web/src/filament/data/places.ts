@@ -6,6 +6,7 @@ import { shortDay } from "./drying";
 import { counted, grams } from "./format";
 import { send } from "./spool-changes";
 import type { FilamentName, Group, Shelf, Spool, SpoolColor } from "./spools";
+import { CROWDED, kindParts } from "./spots";
 
 /** A spool as a place card shows it. */
 export type Chip = {
@@ -16,17 +17,25 @@ export type Chip = {
   remaining_grams: number;
   starting_grams: number;
   running_low: boolean;
+  /** Its column and row on a shelf or cabinet, or null when it has no spot yet. */
+  column: number | null;
+  row: number | null;
+  /** Where Return puts it, as a person reads it ("Cube shelf, column 3, row 1"), when it has a home. */
+  home: string | null;
 };
 
-export type StoredKind = "shelf" | "dryer";
+/** The places you add; printers come from the workshop. */
+export type StoredKind = "shelf" | "cabinet" | "dryer";
 
 export type PlaceCard = {
   id: string;
   name: string;
   kind: StoredKind | "printer";
-  /** The storage a box sits inside. */
-  parent_id: string | null;
-  capacity: number | null;
+  /** For a shelf or cabinet, how many columns stand side by side and how many rows each has. */
+  columns: number | null;
+  rows: number | null;
+  /** Whether a cabinet has an active dehumidifier. */
+  dehumidifier: boolean;
   position: number;
   printer_model: string | null;
   /** For a dryer, when its latest drying run started. */
@@ -42,14 +51,23 @@ export type OnePlace = {
     name: string;
     kind: PlaceCard["kind"];
     path: string;
-    capacity: number | null;
+    columns: number | null;
+    rows: number | null;
+    dehumidifier: boolean;
     last_dried: string | null;
   };
   shelf: Shelf;
 };
 
-/** What Add a place and Edit place send. */
-export type PlaceForm = { name: string; kind?: StoredKind; parent_id: string | null; capacity: number | null };
+/** What Add a place and Edit place send. Only a shelf or cabinet has columns and rows. */
+export type PlaceForm = {
+  name: string;
+  kind?: StoredKind;
+  columns?: number;
+  rows?: number;
+  /** Only a cabinet has one. */
+  dehumidifier?: boolean;
+};
 
 export const getPlaces = () => read<Places>("/api/filament/places");
 
@@ -64,42 +82,33 @@ export const deletePlace = (id: string) => send<null>("DELETE", `/api/filament/p
 
 export const orderPlaces = (ids: string[]) => send<null>("PUT", "/api/filament/places/order", { ids });
 
-/** Moves the spool; `placeId` null takes it out of every place. */
-export const moveSpool = (number: number, placeId: string | null) =>
-  send<Spool>("PUT", `/api/filament/spools/${number}/place`, { place_id: placeId });
+/** A spot a move asks for; `column` is left out in a place with one column. */
+export type SpotChoice = { column?: number; row?: number };
+
+/** Moves the spool; `placeId` null takes it out of every place, and no spot leaves it at none. */
+export const moveSpool = (number: number, placeId: string | null, spot: SpotChoice | null = null) =>
+  send<Spool>("PUT", `/api/filament/spools/${number}/place`, { place_id: placeId, ...spot });
 
 export const returnSpool = (number: number) => send<Spool>("POST", `/api/filament/spools/${number}/return`);
 
-/** Storage in your order with the boxes inside each, dryers among them; then the printers. */
-export type Layout = {
-  storage: { place: PlaceCard; boxes: PlaceCard[] }[];
-  printers: PlaceCard[];
-};
+/** Storage in your order, dryers among it; then the printers. */
+export type Layout = { storage: PlaceCard[]; printers: PlaceCard[] };
 
-export function layout(places: PlaceCard[]): Layout {
-  const boxes = (parent: string) => places.filter((place) => place.parent_id === parent);
-  return {
-    storage: places
-      .filter((place) => place.kind !== "printer" && place.parent_id === null)
-      .map((place) => ({ place, boxes: boxes(place.id) })),
-    printers: places.filter((place) => place.kind === "printer"),
-  };
-}
-
-/** Above this many spools a card shows them by material instead of one by one. */
-export const CROWDED = 12;
+export const layout = (places: PlaceCard[]): Layout => ({
+  storage: places.filter((place) => place.kind !== "printer"),
+  printers: places.filter((place) => place.kind === "printer"),
+});
 
 /**
- * "2 spools · holds 12", "Dryer · 2 spools · holds 2 · last dried 8 Dec", "Bambu Lab H2D · 2
- * spools".
+ * "Shelf · 3 columns × 2 rows · 8 spools", "Cabinet · 2 rows · dehumidifier on · 3 spools",
+ * "Dryer · 2 spools · last dried 8 Dec", "Bambu Lab H2D · 2 spools".
  */
-export function placeSummary(place: PlaceCard, spools: Chip[]): string {
-  const parts = [counted(spools.length, "spool", "spools")];
-  if (place.kind === "dryer") parts.unshift("Dryer");
+export function placeSummary(place: PlaceCard): string {
+  const spools = place.spools;
+  const parts = [...kindParts(place), counted(spools.length, "spool", "spools")];
   if (place.kind === "printer" && place.printer_model) parts.unshift(place.printer_model);
   const low = spools.filter((spool) => spool.running_low).length;
   if (spools.length > CROWDED && low > 0) parts.push(`${low} running low`);
-  if (place.capacity !== null) parts.push(`holds ${place.capacity}`);
   if (place.last_dried) parts.push(`last dried ${shortDay(place.last_dried)}`);
   return parts.join(" · ");
 }
@@ -149,11 +158,12 @@ export function whereLines(spool: Spool): { line: string; explain: string | null
     const home = spool.home?.path ?? null;
     return {
       line: "Not placed yet",
-      explain: home ? `Back to ${home} when it comes out.` : "Move it to a shelf, a dryer or a printer.",
+      explain: home ? `Back to ${home} when it comes out.` : "Move it to a shelf, a cabinet, a dryer or a printer.",
       home,
     };
   }
-  const home = spool.home && spool.home.id !== place.id ? spool.home.path : null;
+  const there = spool.home?.id === place.id && spool.home.column === place.column && spool.home.row === place.row;
+  const home = spool.home && !there ? spool.home.path : null;
   return { line: place.path, explain: home ? `Back to ${home} when it comes out.` : null, home };
 }
 

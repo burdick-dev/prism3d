@@ -1,4 +1,4 @@
-/* Places and One place (Figma: Laptop Places 145:2185, Phone Places 140:2031, One place 149:2243). */
+/* Places and One place (Figma: Laptop Places 230:2426, Phone Places 237:2559, One place 237:3003). */
 .places-actions,
 .spool-where-actions {
   display: flex;
@@ -81,41 +81,8 @@
 }
 
 .filament .place-links .text-link,
-.filament .place-box .text-link,
 .filament .reusable-type {
   text-decoration: none;
-}
-
-.place-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.place-box header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.place-box h4 {
-  flex: 1;
-  margin: 0;
-  font: var(--type-body-strong);
-}
-
-.place-box h4 a {
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.place-box header p {
-  margin: 0;
-  color: var(--muted);
-  font: var(--type-secondary);
 }
 
 .place-chips {
@@ -175,13 +142,67 @@
   font: var(--type-secondary);
 }
 
-.place-free {
+/* A shelf or cabinet's spots, columns side by side with row 1 at the top (Figma 230:2707). */
+.place-grid {
+  display: grid;
+  gap: 10px 8px;
+}
+
+.place-spot {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.place-spot h4 {
   margin: 0;
-  padding: 10px;
+  color: var(--muted);
+}
+
+.place-spot-label {
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+.place-loose {
+  font: var(--type-secondary);
+  text-transform: uppercase;
+}
+
+.place-chips.pairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.place-empty {
+  display: flex;
+  height: 42px;
+  align-items: center;
+  margin: 0;
+  padding: 8px 10px;
   border: 1px dashed var(--field);
   border-radius: 10px;
   color: var(--muted);
   font: var(--type-body);
+}
+
+.spool-form .place-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font: var(--type-body);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.place-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
 }
 
 .place-materials {

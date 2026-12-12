@@ -8,7 +8,8 @@ import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
 import { Sections } from "../frame";
 import { EditOrder } from "./edit-order";
-import { NotPlacedCard, PrinterCard, StorageCard } from "./place-card";
+import { NotPlacedCard } from "./not-placed";
+import { PrinterCard, StorageCard } from "./place-card";
 import { PlaceDialog } from "./place-form";
 import { ReusableCard } from "./reusable-card";
 import "../spool-page/spool-changes.css";
@@ -35,7 +36,10 @@ type Open =
   | { kind: "dry"; place: PlaceCard; spools: Chip[] }
   | null;
 
-/** Where every spool is: storage, boxes, dryers and printers (#123 step 5.4, Figma 145:2185). */
+/**
+ * Where every spool is: shelves and cabinets drawn as columns and rows, dryers and printers
+ * (#123 step 5.4, ADR 0019; Figma: Laptop 230:2426, Phone 237:2559).
+ */
 export function Places() {
   const { places, error, reload } = usePlaces();
   const [open, setOpen] = useState<Open>(null);
@@ -58,23 +62,19 @@ export function Places() {
           <div className="places-column">
             <h2 className="places-label">Storage</h2>
             {ordering ? (
-              <EditOrder
-                places={storage.map((entry) => entry.place)}
-                onSaved={reload}
-                onClose={() => setOrdering(false)}
-              />
+              <EditOrder places={storage} onSaved={reload} onClose={() => setOrdering(false)} />
             ) : (
-              storage.map(({ place, boxes }) => (
+              storage.map((place) => (
                 <StorageCard
                   key={place.id}
                   place={place}
-                  boxes={boxes}
+                  narrow={narrow}
                   onEdit={(chosen) => setOpen({ kind: "edit", place: chosen })}
                   onDry={(dryer, spools) => setOpen({ kind: "dry", place: dryer, spools })}
                 />
               ))
             )}
-            <NotPlacedCard spools={places.not_placed} />
+            <NotPlacedCard spools={places.not_placed} onReturned={reload} />
             <ReusableCard />
           </div>
           {printers.length ? (
@@ -92,28 +92,16 @@ export function Places() {
           Loading…
         </p>
       ) : null}
-      {open ? <OpenDialog open={open} places={all} onSaved={reload} onClose={() => setOpen(null)} /> : null}
+      {open ? <OpenDialog open={open} onSaved={reload} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
 
-function OpenDialog({
-  open,
-  places,
-  onSaved,
-  onClose,
-}: {
-  open: NonNullable<Open>;
-  places: PlaceCard[];
-  onSaved: () => void;
-  onClose: () => void;
-}) {
+function OpenDialog({ open, onSaved, onClose }: { open: NonNullable<Open>; onSaved: () => void; onClose: () => void }) {
   if (open.kind === "dry") {
     return <RecordDrying placeId={open.place.id} spools={open.spools} onSaved={onSaved} onClose={onClose} />;
   }
-  return (
-    <PlaceDialog place={open.kind === "edit" ? open.place : null} places={places} onSaved={onSaved} onClose={onClose} />
-  );
+  return <PlaceDialog place={open.kind === "edit" ? open.place : null} onSaved={onSaved} onClose={onClose} />;
 }
 
 function PlacesHeader({
@@ -134,7 +122,7 @@ function PlacesHeader({
         <h1 ref={heading} tabIndex={-1}>
           Filament
         </h1>
-        {narrow ? null : <p>Where every spool is: shelves, boxes, dryers and printers.</p>}
+        {narrow ? null : <p>Where every spool is: shelves, cabinets, dryers and printers.</p>}
       </div>
       <div className="places-actions">
         {narrow || !ordering ? null : (

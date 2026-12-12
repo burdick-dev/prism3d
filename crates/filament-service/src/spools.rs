@@ -153,7 +153,7 @@ async fn insert(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
          bought_on, lot) values ($1, $2, $3, \
-         (select id from places where id = $3 and kind = 'shelf'), \
+         (select id from places where id = $3 and kind in ('shelf', 'cabinet')), \
          $4, $12, $5, $6, $7, $8, $9, $10, $11) returning number",
     )
     .bind(id)

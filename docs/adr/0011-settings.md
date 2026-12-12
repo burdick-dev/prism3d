@@ -59,7 +59,7 @@ Review rejects a settings process, a notify process, and a deployment value such
 ### Deployment files as the only configuration, with no settings screen
 
 - Good, because the operator would change a file and restart.
-- Bad, because PrintBuddy's settings experience would have no equivalent, and a signed-in person could not add a provider.
+- Bad, because a signed-in person could not add a provider.
 
 ## More Information
 
@@ -67,14 +67,6 @@ Review rejects a settings process, a notify process, and a deployment value such
 
 ## Amendments
 
-~~None.~~
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-### Amendment 1
-
-- Date: 2026-12-06
-
-This sentence is struck:
-
-~~Bad, because PrintBuddy's settings experience would have no equivalent, and a signed-in person could not add a provider.~~
-
-Bad, because a signed-in person could not add a provider. Whether someone runs another workshop program has no bearing on this.
+None.

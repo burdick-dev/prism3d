@@ -1,6 +1,6 @@
 //! Makers' own technical data sheets, as burdick-dev/filament-datasheets publishes them
 //! (`datasheets.json`). A maker's sheet is more authoritative than any open database, so each value
-//! a record has replaces the catalog's and names the sheet as its source (ADR 0016, Amendment 1).
+//! a record has replaces the catalog's and names the sheet as its source (ADR 0016).
 //!
 //! A record names the Open Filament Database filament it is for. A record whose filament the
 //! catalog does not have is left out and reported.

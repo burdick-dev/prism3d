@@ -34,10 +34,22 @@ Chosen option: "Prism3D's own messages and levels, with the maker's code beside 
   - **Act:** the print waits for a person.
   - **Check:** something may be wrong.
   - **Info:** nothing is wrong.
-- **Raising a level:** the printer's state can raise the most serious error's level, and nothing lowers it. A paused job makes it at least Act, and a job the printer ended on an error makes it Stop.
+- **Places:** each message has a place beside its level: the part of the card it is about, where it shows (#89).
+  - **Job:** the error panel, only while a job is running or has ended and is still on the plate. Once there is a print queue, a job message also shows before a queued job. On an idle printer with nothing queued, it is not shown.
+  - **Slot:** a caution mark on that slot in the filament section, whose details say what is wrong.
+  - **Filament unit:** a caution mark on the unit's header.
+  - **Heater:** on that temperature tile and in its panel, whether or not a job is running.
+  - **Camera:** on the camera view.
+  - **Door:** the Door chip, and the error panel once a pause raises it to Act, as the open door rule below says.
+  - **Printer:** the notices list, opened from the notices chip, which counts the printer messages raised now and is hidden when there are none.
+- **Where the card lacks the part:** a message about a slot, unit, or heater the printer did not name shows on the unit it did name, or else in the notices list. A message is also listed in notices when the card doesn't show the part it is about: a slot that is empty or not in the filament list, a unit when the card shows no slots, a heater with no tile, or a camera on a printer whose card shows none. An empty slot has no details to open, so its message would otherwise have nowhere to be read.
+- **Notices:** notices are only the printer's current messages. A job's events belong to its job record (#15), and a printer going offline or coming back is a metric, not a notice.
+- **Open door:** an open door is raised by Prism3D itself, not the maker's mapping. On a model with a door sensor, a door open while a job prints or is paused is `enclosure.door_open` at Check. Like any error, it is written to the job's events once, and a pause raises it to Act when it is the most serious error; if the printer also reports a more serious one, that one is raised and shown in the panel instead. The card also shows when the door opened, timed from the job's start if the door was already open.
+- **Raising a level:** the printer's state raises only a job or door message, and nothing lowers a level. A paused job makes the most serious of those at least Act, and a job the printer ended on an error makes it Stop. After a pause raises a job or door message, the messages are put back in order, most serious first.
+- **Attention:** while a job prints, a Stop or Act message about any part makes the printer need attention, not only one about the job.
 - **Job events:** each error is written to its job's events once, with the message, its level at that moment, and the printer's code or words.
 - **Actions:**
-  - Pause, Resume, Stop, the light, jogging and heaters live only in the card's controls, which follow the job's state rather than the error.
+  - Pause, Resume, Stop, the light, jogging and heaters live only in the card's controls, which follow the job's state. One error also limits them: while the printer reports a fault on a heater, Set temperature offers Off alone, because turning a faulty heater off is the one safe change. The service refuses any other target for that heater with `heater_fault`. Off can be sent even when the card doesn't know the heater's target, as with the bed.
   - The error panel says what happened and what to do, and offers only actions that belong to that error, such as Retry or "Filament extruded, continue", once Prism3D can send them (#110).
   - Plate cleared stays the ended job's own prompt.
 
@@ -49,7 +61,7 @@ Chosen option: "Prism3D's own messages and levels, with the maker's code beside 
 
 ### Confirmation
 
-- The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, and `said`.
+- The service sends `errors` with `message`, `level`, `place`, `title`, `detail`, `code`, `link`, `said`, `slot`, `unit`, and `heater`. `slot` names the filament slot an error is about, by its unit's place and its number, when the printer says which, such as the slot a Bambu AMS runout names. `unit` names a filament unit by its place in the card's list, and `heater` names a heater as the card's tiles do: a toolhead's label, `bed`, or `chamber`.
 - No maker's message text appears in the repository.
 - The error panel has no Pause, Resume, or Stop button.
 - Error events in `job_events` have kind `error`.
@@ -76,60 +88,4 @@ Chosen option: "Prism3D's own messages and levels, with the maker's code beside 
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-~~None.~~
-
-### Amendment 1
-
-- Date: 2026-12-10
-
-This sentence is struck:
-
-~~The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, and `said`.~~
-
-~~The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, `said`, and `slot`.~~ (struck by Amendment 2) `slot` names the filament slot an error is about, by its unit's place and its number, when the printer says which, such as the slot a Bambu AMS runout names.
-
-An open door is raised by Prism3D itself, not the maker's mapping: on a model with a door sensor, a door open while a job prints or is paused is `enclosure.door_open` at Check. Like any error, it is written to the job's events once, and a pause raises it to Act when it is the most serious error; if the printer also reports a more serious one, that one is raised and shown in the panel instead. The card also shows when the door opened, timed from the job's start if the door was already open.
-
-### Amendment 2
-
-- Date: 2026-12-10
-
-This sentence, from Amendment 1, is struck:
-
-~~The service sends `errors` with `message`, `level`, `title`, `detail`, `code`, `link`, `said`, and `slot`.~~
-
-The service sends `errors` with `message`, `level`, `place`, `title`, `detail`, `code`, `link`, `said`, `slot`, `unit`, and `heater`. `unit` names a filament unit by its place in the card's list, and `heater` names a heater as the card's tiles do: a toolhead's label, `bed`, or `chamber`.
-
-Each message has a place beside its level: the part of the card it is about, where it shows (#89).
-
-- **Job:** the error panel, only while a job is running or has ended and is still on the plate. Once there is a print queue, a job message also shows before a queued job. On an idle printer with nothing queued, it is not shown.
-- **Slot:** a caution mark on that slot in the filament section, whose details say what is wrong.
-- **Filament unit:** a caution mark on the unit's header.
-- **Heater:** on that temperature tile and in its panel, whether or not a job is running.
-- **Camera:** on the camera view.
-- **Door:** the Door chip, and the error panel once a pause raises it to Act, as Amendment 1 says.
-- **Printer:** the notices list, opened from the notices chip, which counts the printer messages raised now and is hidden when there are none.
-
-A message about a slot, unit, or heater the printer did not name shows on the unit it did name, or else in the notices list. A camera message on a printer whose card shows no camera is listed there too. The printer's state raises only a job or door message: a paused job makes the most serious of those at least Act.
-
-Notices are only the printer's current messages. A job's events belong to its job record (#15), and a printer going offline or coming back is a metric, not a notice.
-
-### Amendment 3
-
-- Date: 2026-12-10
-
-A message is also listed in notices when the card doesn't show the part it is about: a slot that is empty or not in the filament list, a unit when the card shows no slots, a heater with no tile, or a camera on a printer whose card shows none. An empty slot has no details to open, so its message would otherwise have nowhere to be read.
-
-While a job prints, a Stop or Act message about any part makes the printer need attention, not only one about the job.
-
-After a pause raises a job or door message, the messages are put back in order, most serious first.
-
-### Amendment 4
-
-- Date: 2026-12-10
-
-This sentence, from the decision, is struck:
-
-~~Pause, Resume, Stop, the light, jogging and heaters live only in the card's controls, which follow the job's state rather than the error.~~
-
-Pause, Resume, Stop, the light, jogging and heaters live only in the card's controls, which follow the job's state. One error also limits them: while the printer reports a fault on a heater, Set temperature offers Off alone, because turning a faulty heater off is the one safe change. The service refuses any other target for that heater with `heater_fault`. Off can be sent even when the card doesn't know the heater's target, as with the bed.
+None.

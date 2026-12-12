@@ -100,7 +100,7 @@ export type Fact = {
 
 /**
  * The facts row: signal and door, each only when reported, and the count of the printer's
- * messages while there are any (ADR 0012 Amendment 2). `doorRaised` marks the door.
+ * messages while there are any (ADR 0012). `doorRaised` marks the door.
  */
 export function facts(details: Details, doorRaised = false, notices = 0): Fact[] {
   const list: Fact[] = [];

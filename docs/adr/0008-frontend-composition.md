@@ -10,7 +10,7 @@ Which parts of the workshop should be web frontends, and which parts should be W
 
 ## Decision Drivers
 
-- The phone opens the filament app directly. The desk opens it from the workshop shell.
+- The phone and the desk both open the filament app at `/filament`.
 - The slicer and a browser CAD kernel are heavy computations. The printer page is not.
 - Settings is a primary screen, not a panel inside the printer page.
 - One sign-in covers every frontend.
@@ -26,7 +26,9 @@ Which parts of the workshop should be web frontends, and which parts should be W
 
 Chosen option: "A shell by route, with filament, the slicer, and CAD as module-federation remotes", because the phone can open filament directly and the shell can still include it.
 
-The shell at `/` owns the session and the workshop screen: connect a printer and watch its job. Settings is `/settings`. The filament app is its own build at `/filament`. The phone opens that address. The shell also loads it by module federation. The slicer and CAD are module-federation remotes, loaded when their routes open.
+The shell at `/` owns the session and the workshop screen: connect a printer and watch its job. Settings is `/settings`. The filament app is its own build at `/filament`, and the filament service serves it. The phone and the desk both open the filament app there, and the shell's Filament link goes there. The filament build draws the same Prism3D frame as the shell, so moving between them looks like one site. The proxy sends a browser without a session to sign-in, and sign-in returns it to the same page. The slicer and CAD are module-federation remotes, loaded when their routes open.
+
+The filament build becomes a module-federation remote when the shell first shows a filament part inside another screen, such as the spool on a printer card (#12). It exposes that part, not the whole app.
 
 A frontend calls the API of the service that owns the data. It does not hold a printer connection, a database, or its own sign-in. The workshop shell is not itself a federation remote.
 
@@ -34,7 +36,7 @@ WebAssembly is the slicer engine and the CAD kernel, each loaded in a worker. It
 
 The frontends are served on this one origin by the ingress. They are not separate sites. [ADR 0010](0010-running-services.md) records which processes back them.
 
-The UI framework is chosen against the workshop screen. This decision does not name one.
+The workshop screen is React. Bun installs dependencies, runs the scripts, and runs the tests. Vite builds the bundle, so the shell can later load the filament app, the slicer, and CAD as module-federation remotes. This names the toolchain. It does not choose the layout, type, or color.
 
 ### Consequences
 
@@ -46,6 +48,8 @@ The UI framework is chosen against the workshop screen. This decision does not n
 ### Confirmation
 
 Review rejects a workshop page compiled to WASM, an iframe composition, a second origin, a second sign-in, or a frontend that opens its own printer connection. Review also rejects making the workshop shell a federation remote. The filament app, the slicer, and CAD are the remotes.
+
+Review also rejects a second UI framework for this screen, Bun's bundler in place of Vite, a second filament page inside the shell, and a filament build that draws its own sign-in or its own frame.
 
 ## Pros and Cons of the Options
 
@@ -71,36 +75,10 @@ Review rejects a workshop page compiled to WASM, an iframe composition, a second
 
 ## More Information
 
-This amends the screen clauses of [ADR 0001](0001-runtime-baseline.md) and [ADR 0003](0003-compile-time-crates.md). The filament service owns the spool. The filament app does not. [ADR 0009](0009-sliced-file-event.md) records the slicer handoff. [ADR 0011](0011-settings.md) records the settings screen.
+This record decides the frontends that [ADR 0001](0001-runtime-baseline.md) and [ADR 0003](0003-compile-time-crates.md) point to. The filament service owns the spool. The filament app does not. [ADR 0009](0009-sliced-file-event.md) records the slicer handoff. [ADR 0011](0011-settings.md) records the settings screen.
 
 ## Amendments
 
-~~None.~~
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-### Amendment 1
-
-- Date: 2026-12-06
-
-This sentence is struck:
-
-~~The UI framework is chosen against the workshop screen. This decision does not name one.~~
-
-The workshop screen is React. Bun installs dependencies, runs the scripts, and runs the tests. Vite builds the bundle, so the shell can later load the filament app, the slicer, and CAD as module-federation remotes. The shell is still not a remote. WebAssembly is still the slicer engine and the CAD kernel, not the page.
-
-This names the toolchain. It does not choose the layout, type, or color. Review rejects a workshop page compiled to WebAssembly, a second UI framework for this screen, and Bun's bundler in place of Vite.
-
-### Amendment 2
-
-- Date: 2026-12-11
-
-These sentences are struck:
-
-~~The phone opens the filament app directly. The desk opens it from the workshop shell.~~
-
-~~The phone opens that address. The shell also loads it by module federation.~~
-
-The phone and the desk both open the filament app at `/filament`. The shell's Filament link goes there. The filament build draws the same Prism3D frame as the shell, so moving between them looks like one site. The filament service serves the build. The proxy sends a browser without a session to sign-in, and sign-in returns it to the same page.
-
-The filament build becomes a module-federation remote when the shell first shows a filament part inside another screen, such as the spool on a printer card (#12). It exposes that part, not the whole app. The shell is still not a remote.
-
-Review rejects a second filament page inside the shell, and a filament build that draws its own sign-in or its own frame.
+None.

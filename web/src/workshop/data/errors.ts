@@ -6,7 +6,7 @@ import { enclosureReadings, toolheadReadings } from "./readings";
 export type Level = "info" | "check" | "act" | "stop";
 
 /**
- * The part of the card a message is about, where it shows (ADR 0012 Amendment 2): the error
+ * The part of the card a message is about, where it shows (ADR 0012): the error
  * panel, a filament slot or unit, a heater's tile, the camera, the door chip, or the notices list.
  */
 export type Place = "job" | "slot" | "unit" | "heater" | "camera" | "door" | "printer";

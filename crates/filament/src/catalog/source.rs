@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 /// A catalog that values are taken from. When more than one has a value, the one listed first
-/// here wins (ADR 0016, Amendment 1).
+/// here wins (ADR 0016).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub enum Source {
     /// The maker's own technical data sheet, as burdick-dev/filament-datasheets publishes it. A

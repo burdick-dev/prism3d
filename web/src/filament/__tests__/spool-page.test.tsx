@@ -3,11 +3,12 @@ import { render, screen, within } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { Spool } from "../data/spools";
+import { polyterra } from "./fixtures";
 import { spool12 } from "./spool-fixtures";
 
-function open(spool: Spool | null) {
-  window.history.replaceState(null, "", "/filament/spools/12");
-  fakeApi({ "GET /api/filament/spools/12": spool ? { body: spool } : { status: 404 } });
+function open(spool: Spool | null, address = "/filament/spools/12", routes: Parameters<typeof fakeApi>[0] = {}) {
+  window.history.replaceState(null, "", address);
+  fakeApi({ "GET /api/filament/spools/12": spool ? { body: spool } : { status: 404 }, ...routes });
   render(<FilamentApp />);
 }
 
@@ -23,7 +24,12 @@ describe("one spool", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
     expect(screen.getByText("Spool #12")).toBeTruthy();
     expect(screen.getByText("In a printer")).toBeTruthy();
-    expect(screen.getByText("Polymaker PolyTerra PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5")).toBeTruthy();
+    const meta = screen.getByText("Polymaker PolyTerra PLA").closest("p");
+    expect(meta?.textContent).toBe("Polymaker PolyTerra PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5");
+    expect(screen.getByRole("link", { name: "Polymaker PolyTerra PLA" }).getAttribute("href")).toBe(
+      "/filament/catalog/colors/aqua",
+    );
+    expect(screen.getByRole("link", { name: "← My spools" })).toBeTruthy();
 
     const weight = screen.getByRole("region", { name: "Weight" });
     expect(within(weight).getByText("640 g").parentElement?.textContent).toBe("640 g left of 1,000 g · 64%");
@@ -46,6 +52,22 @@ describe("one spool", () => {
 
     // Its prints and drying are its history (Figma 143:2129); the changes made to it are not listed.
     expect(screen.queryByRole("region", { name: "History" })).toBeNull();
+  });
+
+  test("shows its filament's datasheet from the catalog", async () => {
+    open(spool12, "/filament/spools/12", {
+      "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { body: polyterra },
+    });
+
+    const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+    expect(within(datasheet).getByRole("columnheader", { name: "Mechanical" })).toBeTruthy();
+  });
+
+  test("goes back to Printers when it was added from a printer's slot", async () => {
+    open(spool12, "/filament/spools/12?from=printers");
+
+    await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
+    expect(screen.getByRole("link", { name: "← Printers" }).getAttribute("href")).toBe("/");
   });
 
   test("a used-up spool says so", async () => {

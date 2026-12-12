@@ -5,6 +5,9 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 
 export type Place = { path: string; search: string };
 
+/** Added to a spool page's address after adding the spool in a printer's slot, so its back link goes to Printers. */
+export const FROM_PRINTERS = "from=printers";
+
 const changed = new Set<() => void>();
 
 function subscribe(listener: () => void) {

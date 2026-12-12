@@ -53,7 +53,7 @@ describe("where a spool is", () => {
 
     expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: DRYER });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Drying")).toBeTruthy();
+    expect(screen.getByText("Drying", { selector: ".status-pill" })).toBeTruthy();
   });
 
   test("a spool in no place says so and can only be moved", async () => {
@@ -77,7 +77,7 @@ describe("where a spool is", () => {
 });
 
 const rack: OnePlace = {
-  place: { id: RACK_C, name: "Rack C", kind: "shelf", path: "Rack C", capacity: 150 },
+  place: { id: RACK_C, name: "Rack C", kind: "shelf", path: "Rack C", capacity: 150, last_dried: null },
   shelf,
 };
 

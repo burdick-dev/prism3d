@@ -10,6 +10,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use filament::catalog::Catalog;
 use filament::catalog::Color;
+use filament::catalog::Drying;
 use filament::catalog::Filament;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -85,6 +86,8 @@ pub struct FilamentName {
     pub name: String,
     pub material: String,
     pub diameters: Vec<f64>,
+    /// How the catalog says to dry it, for Record drying's suggestion.
+    pub drying: Option<Drying>,
 }
 
 impl From<&Filament> for FilamentName {
@@ -95,6 +98,7 @@ impl From<&Filament> for FilamentName {
             name: filament.name.clone(),
             material: filament.material.clone(),
             diameters: filament.diameters.clone(),
+            drying: filament.drying,
         }
     }
 }

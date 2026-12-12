@@ -37,7 +37,7 @@ export function Tags({
     onChanged(changed.value);
   };
   return (
-    <section className="spool-panel spool-tags" aria-labelledby="tags-title">
+    <section className="spool-panel spool-list" aria-labelledby="tags-title">
       <header>
         <h2 id="tags-title">Tags</h2>
         {/* A used up spool has let its tags go; it takes a new one once it is put back. */}

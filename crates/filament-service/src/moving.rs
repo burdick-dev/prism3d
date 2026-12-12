@@ -165,7 +165,7 @@ async fn move_to(change: &mut Change<'_>, number: i64, to: &Destination) -> Resu
     let storage = place.as_ref().is_some_and(|place| place.grid().is_some());
     sqlx::query(
         "update spools set place_id = $2, spot_column = $3, spot_row = $4, position = $6, \
-         placed_at = now(), home_place_id = case when $5 then $2 else home_place_id end, \
+         placed_at = clock_timestamp(), home_place_id = case when $5 then $2 else home_place_id end, \
          home_column = case when $5 then $3 else home_column end, \
          home_row = case when $5 then $4 else home_row end \
          where id = $1",

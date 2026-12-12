@@ -258,8 +258,8 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
          from spools s left join places p on p.id = s.place_id \
          left join places h on h.id = s.home_place_id \
          left join printers pr on pr.id = p.printer_id \
-         left join lateral (select l.detail->>'from' as left_from, l.created_at as left_at \
-             from (select e.detail, e.created_at from spool_events e \
+         left join lateral (select l.detail->>'from' as left_from, s.placed_at as left_at \
+             from (select e.detail from spool_events e \
                    where e.spool_id = s.id and e.kind = 'moved' \
                    order by e.position desc limit 1) l \
              where l.detail->>'to' is null) m on s.place_id is null \

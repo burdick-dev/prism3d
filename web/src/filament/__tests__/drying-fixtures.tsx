@@ -20,6 +20,7 @@ export const run = (id: string, more: Partial<DryingRun> = {}): DryingRun => ({
   temperature_celsius: 55,
   hours: 6,
   notes: null,
+  updated_at: "2026-12-08T20:05:00.123456Z",
   spools: [
     { number: 12, color: "Aqua Blue" },
     { number: 21, color: "Prusa Orange" },

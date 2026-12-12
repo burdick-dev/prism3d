@@ -133,7 +133,7 @@ pub async fn edit(
     let seconds = form.seconds()?;
     let changed = sqlx::query(
         "update drying_entries set temperature_celsius = $2, duration_seconds = $3, \
-         started_at = $4 where id = $1",
+         started_at = $4, updated_at = clock_timestamp() where id = $1",
     )
     .bind(id)
     .bind(form.temperature_celsius)
@@ -197,6 +197,7 @@ struct RunRow {
     temperature_celsius: Option<i32>,
     hours: f64,
     notes: Option<String>,
+    updated_at: DateTime<Utc>,
     numbers: Vec<i64>,
     colors: Vec<Option<String>>,
 }
@@ -219,6 +220,8 @@ pub struct Run {
     temperature_celsius: Option<i32>,
     hours: f64,
     notes: Option<String>,
+    /// When it was recorded or last corrected, so the page can tell an older read of it.
+    updated_at: DateTime<Utc>,
     /// Every spool in the run, this one too, by number.
     spools: Vec<RunSpool>,
 }
@@ -237,7 +240,7 @@ pub async fn runs(
 ) -> Result<Vec<Run>, sqlx::Error> {
     let rows: Vec<RunRow> = sqlx::query_as(
         "select e.id, e.place_id, p.name as place_name, e.started_at, e.temperature_celsius, \
-         e.duration_seconds::float8 / 3600 as hours, e.notes, \
+         e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
          array_agg(s.number order by s.number) as numbers, \
          array_agg(s.catalog_id::text order by s.number) as colors \
          from drying_entries e \
@@ -262,6 +265,7 @@ pub async fn runs(
             temperature_celsius: row.temperature_celsius,
             hours: row.hours,
             notes: row.notes,
+            updated_at: row.updated_at,
             spools: row
                 .numbers
                 .into_iter()

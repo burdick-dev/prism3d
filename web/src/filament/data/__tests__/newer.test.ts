@@ -22,9 +22,18 @@ describe("the newer of two answers for one spool", () => {
     expect(newer(spool12, dried)).toBe(dried);
   });
 
-  test("an equal answer, such as a corrected run, is shown", () => {
-    const corrected = { ...spool12, drying: [run("sunlu", { hours: 8 })] };
+  test("a corrected run is shown, and a slow answer read before the correction is not", () => {
+    const before = { ...spool12, drying: [run("sunlu")] };
+    const corrected = { ...spool12, drying: [run("sunlu", { hours: 8, updated_at: "2026-12-11T10:00:00Z" })] };
 
-    expect(newer({ ...spool12, drying: [run("sunlu")] }, corrected)).toBe(corrected);
+    expect(newer(before, corrected)).toBe(corrected);
+    // A weighing sent before the correction answers after it, with the run at 6 h.
+    expect(newer(corrected, before)).toBe(corrected);
+  });
+
+  test("with nothing to tell them apart, the answer is shown", () => {
+    const again = { ...spool12, drying: [run("sunlu")] };
+
+    expect(newer({ ...spool12, drying: [run("sunlu")] }, again)).toBe(again);
   });
 });

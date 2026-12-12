@@ -5,6 +5,8 @@
 #[allow(dead_code)]
 mod support;
 
+use chrono::DateTime;
+use chrono::Utc;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -145,6 +147,8 @@ async fn a_run_is_corrected_in_place_and_an_unknown_one_is_not_found() {
         )
         .await;
     let id = body["id"].as_str().expect("id");
+    let recorded = page(&service, number).await["drying"][0]["updated_at"].clone();
+    let recorded: DateTime<Utc> = serde_json::from_value(recorded).expect("updated_at");
 
     let (status, _) = service
         .send(
@@ -164,6 +168,10 @@ async fn a_run_is_corrected_in_place_and_an_unknown_one_is_not_found() {
         ),
         (&json!(50), &json!(7.0), &json!("2026-12-08T13:00:00Z"))
     );
+    // A correction adds no run and no history, so the page orders its reads by this.
+    let corrected: DateTime<Utc> =
+        serde_json::from_value(run["updated_at"].clone()).expect("updated_at");
+    assert!(corrected > recorded, "{corrected} is not after {recorded}");
     let (missing, _) = service
         .send(
             Method::PATCH,

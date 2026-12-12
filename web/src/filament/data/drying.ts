@@ -14,6 +14,8 @@ export type DryingRun = {
   temperature_celsius: number | null;
   hours: number;
   notes: string | null;
+  /** When it was recorded or last corrected. */
+  updated_at: string;
   /** Every spool in the run, by number. */
   spools: { number: number; color: string | null }[];
 };

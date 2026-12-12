@@ -148,3 +148,25 @@ This sentence of Amendment 1 is struck:
 ~~The catalog is the merged filament catalog (ADR 0016): the Open Filament Database, with what OpenPrintTag, SpoolmanDB and FilamentColors.xyz add to it. SpoolmanDB is one of its sources, not the catalog itself (#123).~~
 
 The catalog is the merged filament catalog (ADR 0016): the Open Filament Database, with what OpenPrintTag and FilamentColors.xyz add to it and makers' data sheets over them. SpoolmanDB is not one of its sources ([ADR 0016 Amendment 1](0016-merged-filament-catalog.md#amendment-1), #144).
+
+### Amendment 3
+
+- Date: 2026-12-11
+
+The catalog is published and read-only to Prism3D ([ADR 0018](0018-published-filament-catalog.md)). A vendor or filament a person adds is their own, and never part of the catalog.
+
+These sentences are struck:
+
+~~The catalog is the merged filament catalog (ADR 0016): the Open Filament Database, with what OpenPrintTag and FilamentColors.xyz add to it and makers' data sheets over them. SpoolmanDB is not one of its sources ([ADR 0016 Amendment 1](0016-merged-filament-catalog.md#amendment-1), #144).~~
+
+~~- A Spoolman **vendor** is an Open Filament Database brand, or one a person adds.~~
+
+~~- A Spoolman **filament** is a catalogue colour in one size, or one a person adds. It carries density, diameter, net weight, empty spool weight, colour and temperatures from the catalogue.~~
+
+They are replaced by:
+
+The catalog is the published filament catalog (ADR 0018), merged as ADR 0016 sets out.
+
+- A Spoolman **vendor** is a catalog brand, or one a person adds.
+- A Spoolman **filament** is a catalog color in one size, or one a person adds. A catalog one carries density, diameter, net weight, empty spool weight, color and temperatures from the catalog.
+- Creating a vendor or filament creates the person's own. Changing or deleting a catalog vendor or filament is refused; the person's own can be changed, and deleted while no spool uses it.

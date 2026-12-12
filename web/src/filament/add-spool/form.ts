@@ -1,7 +1,7 @@
 // The Add a spool form's state, and what it sends. Nothing here renders.
 
 import type { Color, Size } from "../data/catalog";
-import type { BoughtAs, NewSpools } from "../data/spools";
+import type { BoughtAs, NewSpools, RfidTag } from "../data/spools";
 
 export type Form = {
   size: number;
@@ -13,6 +13,12 @@ export type Form = {
   bought: string;
   lot: string;
   nfc: string;
+  /** Grams left now, for a spool added from a printer's slot; blank for a new one. */
+  remaining: string;
+  /** The RFID tag a printer read, for a spool added from its slot. */
+  rfid: RfidTag | null;
+  /** The printer's place, for a spool added from its slot. */
+  placeId: string | null;
 };
 
 /** The design shows prices in dollars; a currency setting comes later. */
@@ -49,7 +55,21 @@ export function blank(color: Color): Form {
     bought: today(),
     lot: "",
     nfc: "",
+    remaining: "",
+    rfid: null,
+    placeId: null,
   };
+}
+
+/**
+ * A form for the spool in a printer's slot: its tag and place, and what is left worked out from
+ * the slot's percent of the starting weight.
+ */
+export function fromSlot(color: Color, rfid: RfidTag, placeId: string | null, percent: number | null): Form {
+  const form = blank(color);
+  const starting = amount(form.starting, "g");
+  const left = percent !== null && starting !== null && !Number.isNaN(starting) ? (starting * percent) / 100 : null;
+  return { ...form, rfid, placeId, remaining: left === null ? "" : `${Math.round(left)} g` };
 }
 
 /** The form with another size chosen: its weight becomes the starting weight. */
@@ -81,10 +101,15 @@ const filled = (text: string) => text.trim() || undefined;
 
 /** What to send, or the words to show when the form cannot be sent yet. */
 export function request(form: Form, color: Color): { ok: true; body: NewSpools } | { ok: false; error: string } {
-  const count = Number(form.count);
+  // A spool from a printer's slot is one spool with one tag.
+  const count = form.rfid ? 1 : Number(form.count);
   if (!Number.isInteger(count) || count < 1) return { ok: false, error: "How many must be a whole number, 1 or more." };
   const starting = amount(form.starting, "g");
   if (starting === null || Number.isNaN(starting)) return { ok: false, error: "Enter the starting weight in grams." };
+  const remaining = amount(form.remaining, "g");
+  if (Number.isNaN(remaining) || (remaining !== null && remaining > starting)) {
+    return { ok: false, error: "Enter what is left in grams, up to the starting weight." };
+  }
   const price = amount(form.price, "$");
   if (Number.isNaN(price)) return { ok: false, error: "Enter the price as a number, such as 24.99." };
   const empty = emptySpool(form, color);
@@ -101,6 +126,9 @@ export function request(form: Form, color: Color): { ok: true; body: NewSpools }
       bought_on: filled(form.bought),
       lot: filled(form.lot),
       nfc_tag: filled(form.nfc),
+      ...(remaining !== null ? { remaining_weight_grams: remaining } : {}),
+      ...(form.rfid ? { rfid_tag: form.rfid } : {}),
+      ...(form.placeId ? { place_id: form.placeId } : {}),
     },
   };
 }

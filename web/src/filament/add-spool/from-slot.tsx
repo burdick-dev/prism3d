@@ -1,0 +1,96 @@
+import type { ReactNode } from "react";
+import { Banner } from "../../ui";
+import { useArrivalFocus } from "../data/location";
+import { getPrinterSlot, type PrinterSlot, slotPath, slotPercent } from "../data/printer-slot";
+import { useFilament, useLoad } from "../data/use-catalog";
+import { Link } from "../link";
+import { Adding } from "./adding";
+import { fromSlot } from "./form";
+
+/**
+ * Add a spool for the spool in a printer's slot (#12, Figma 223:3426), opened from the printer
+ * card's Add this spool: filled in with the color the catalog matches, the slot's RFID tag, the
+ * printer's place and what is left. A slot a spool already has opens nothing new.
+ */
+export function AddFromSlot({ params }: { params: URLSearchParams }) {
+  const key = params.toString();
+  const { value: slot, error } = useLoad<PrinterSlot>(key, () => getPrinterSlot(params));
+  const back = (
+    <Link className="back" href="/">
+      ← Printers
+    </Link>
+  );
+  const tagged = Boolean(params.get("tag_kind") && params.get("tag"));
+  if (slot?.color && !slot.spool && tagged) return <Matched slot={slot} params={params} back={back} />;
+  return (
+    <>
+      {back}
+      {error ? <Banner>{error}</Banner> : null}
+      {slot ? <Unmatched slot={slot} params={params} /> : null}
+      {!slot && !error ? (
+        <p className="quiet" aria-live="polite">
+          Loading…
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function Matched({ slot, params, back }: { slot: PrinterSlot; params: URLSearchParams; back: ReactNode }) {
+  const { page, missing, error } = useFilament(slot.color?.filament_id ?? "");
+  const color = page?.filament.colors.find((each) => each.id === slot.color?.color_id) ?? null;
+  if (missing || (page && !color)) {
+    return (
+      <>
+        {back}
+        <Unmatched slot={{ ...slot, color: null }} params={params} />
+      </>
+    );
+  }
+  if (page && color) {
+    const tag = { kind: params.get("tag_kind") ?? "", value: params.get("tag") ?? "" };
+    const form = fromSlot(color, tag, slot.place?.id ?? null, slotPercent(params));
+    const from = { form, printer: slot.place?.name ?? null, slot: slotPath(params) };
+    return <Adding key={color.id} filament={page.filament} color={color} back={back} from={from} />;
+  }
+  return (
+    <>
+      {back}
+      {error ? <Banner>{error}</Banner> : null}
+      {!error ? (
+        <p className="quiet" aria-live="polite">
+          Loading…
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** A slot that already has a spool, has no tag, or matches no catalog color. */
+function Unmatched({ slot, params }: { slot: PrinterSlot; params: URLSearchParams }) {
+  const heading = useArrivalFocus<HTMLHeadingElement>();
+  if (slot.spool) {
+    return (
+      <div className="empty">
+        <h1 ref={heading} tabIndex={-1}>
+          Already one of your spools
+        </h1>
+        <p>This slot's RFID tag is on #{slot.spool.number}.</p>
+        <Link href={`/filament/spools/${slot.spool.number}`}>Open spool #{slot.spool.number}</Link>
+      </div>
+    );
+  }
+  const described = [params.get("brand"), params.get("product")].filter(Boolean).join(" ") || "this filament";
+  const reason = params.get("tag")
+    ? `The catalog has no color of ${described} close to ${params.get("color") ?? "the slot's color"}.`
+    : "This slot has no RFID tag, so it can't be added from the printer.";
+  return (
+    <div className="empty">
+      <h1 ref={heading} tabIndex={-1}>
+        Color not found
+      </h1>
+      <p>{reason} Choose its color from the catalog to add it.</p>
+      <Link href="/filament/catalog">Go to the catalog</Link>
+    </div>
+  );
+}

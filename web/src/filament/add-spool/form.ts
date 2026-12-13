@@ -23,6 +23,8 @@ export type Form = {
   placeId: string | null;
   /** The slot's position in that AMS. */
   position: number | null;
+  /** Add another like this: the spool whose own values the new ones keep. */
+  like?: number;
 };
 
 /** The design shows prices in dollars; a currency setting comes later. */
@@ -153,7 +155,9 @@ export type Checked = { ok: true; body: NewSpools } | { ok: false; error: string
 /** What to send for spools of a catalog color, or the words to show when the form cannot be sent yet. */
 export function request(form: Form, color: Color): Checked {
   const checked = spoolRequest(form, color);
-  return checked.ok ? { ok: true, body: { color_id: color.id, ...checked.body } } : checked;
+  if (!checked.ok) return checked;
+  const like = form.like === undefined ? {} : { like: form.like };
+  return { ok: true, body: { color_id: color.id, ...like, ...checked.body } };
 }
 
 /** What to send for spools of whatever `color` is, but what they are; or the words to show. */

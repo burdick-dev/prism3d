@@ -57,9 +57,8 @@ impl Details {
         details.schema = SCHEMA;
         details.filament.id = None;
         details.color.id = None;
-        if details.filament.diameters.is_empty() {
-            details.filament.diameters = vec![size.diameter];
-        }
+        // A spool is one diameter, the one its size is, wherever it is shown.
+        details.filament.diameters = vec![size.diameter];
         details.checked()
     }
 

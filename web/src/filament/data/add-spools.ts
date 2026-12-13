@@ -20,6 +20,8 @@ export type NewSpools = {
   /** A catalog color; a custom spool sends `custom` instead. */
   color_id?: string;
   custom?: NewCustom;
+  /** Add another like this: the spool whose own values new spools of a catalog color keep. */
+  like?: number;
   count: number;
   starting_weight_grams: number;
   bought_as: BoughtAs;

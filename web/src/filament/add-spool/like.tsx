@@ -22,7 +22,12 @@ export function AddLike({ params }: { params: URLSearchParams }) {
     const page = await getFilament(spool.filament.id);
     const color = page?.filament.colors.find((each) => each.id === spool.color?.id);
     if (!page || !color) return "missing" as const;
-    return { custom: false as const, filament: page.filament, color, form: likeForm(values.value, spool) };
+    return {
+      custom: false as const,
+      filament: page.filament,
+      color,
+      form: { ...likeForm(values.value, spool), like: number },
+    };
   });
   const back = (
     <Link className="back" href={`/filament/spools/${number}`}>

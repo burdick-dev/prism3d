@@ -41,6 +41,10 @@ pub struct NewSpools {
     /// The values of a custom spool, one the catalog does not have, in place of a color.
     #[serde(default)]
     pub custom: Option<Custom>,
+    /// Add another like this: the spool whose own values the new spools of a catalog color keep.
+    /// A custom spool starts from that spool instead.
+    #[serde(default)]
+    pub like: Option<i64>,
     /// How many identical spools to add. Signed, so a count below 1 reaches `check` and is
     /// refused in words rather than by the JSON parser.
     #[serde(default = "one")]
@@ -183,6 +187,8 @@ pub struct Checked {
     /// Grams left now; the starting weight for a new spool.
     pub remaining_weight_grams: Decimal,
     pub size: Option<SizeKey>,
+    /// The spool whose own values the new spools keep.
+    pub like: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -242,7 +248,7 @@ impl NewSpools {
     pub fn check(self) -> Result<Checked, Refusal> {
         let of = match (self.color_id, self.custom) {
             (Some(color), None) => Of::Color(color),
-            (None, Some(custom)) => Of::Custom(custom),
+            (None, Some(custom)) if self.like.is_none() => Of::Custom(custom),
             _ => return Err(Refusal::Of),
         };
         let count = u32::try_from(self.count)
@@ -301,6 +307,7 @@ impl NewSpools {
             rfid_tag,
             remaining_weight_grams,
             size: self.size,
+            like: self.like,
         })
     }
 }

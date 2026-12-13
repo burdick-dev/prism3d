@@ -14,6 +14,7 @@ use axum::routing::patch;
 use axum::routing::post;
 use axum::routing::put;
 use filament::details::Details;
+use filament::details::Edits;
 use filament::place::check_position;
 use filament::spool::BoughtAs;
 use filament::spool::Checked;
@@ -124,7 +125,7 @@ async fn add(
         .map_err(|refusal| Failure::Refused(refusal.message()))?;
     let starting = f64::try_from(spools.starting_weight_grams).unwrap_or_default();
     let refill = spools.bought_as == BoughtAs::Refill;
-    let (link, copy) = match &spools.of {
+    let (link, copy, edits) = match &spools.of {
         Of::Color(color) => {
             let copy = details::copy(
                 &state.catalog,
@@ -134,9 +135,16 @@ async fn add(
                 refill,
             )?
             .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
-            (Some(*color), copy)
+            let edits = match spools.like {
+                Some(number) => details_edit::kept(&state, number, &copy).await?,
+                None => Edits::default(),
+            };
+            (Some(*color), copy, edits)
         }
-        Of::Custom(values) => (None, custom::copy(&state, values, spools.size).await?),
+        Of::Custom(values) => {
+            let copy = custom::copy(&state, values, spools.size).await?;
+            (None, copy, Edits::default())
+        }
     };
     let mut transaction = state.pool.begin().await?;
     if let Some(place) = spools.place_id {
@@ -155,7 +163,7 @@ async fn add(
     }
     let mut added = Vec::new();
     for _ in 0..spools.count {
-        added.push(insert(&mut transaction, &spools, link, &copy).await?);
+        added.push(insert(&mut transaction, &spools, link, &copy, &edits).await?);
     }
     if let [spool] = added.as_slice() {
         if let Some(tag) = &spools.nfc_tag {
@@ -170,13 +178,14 @@ async fn add(
     Ok((StatusCode::CREATED, Json(json!({ "spools": added }))).into_response())
 }
 
-/// Inserts one spool, linked to catalog color `link` or to none. Its copy is never left out, so a
-/// spool linked to no color always has values to show.
+/// Inserts one spool, linked to catalog color `link` or to none, with its own values `edits`. Its
+/// copy is never left out, so a spool linked to no color always has values to show.
 async fn insert(
     transaction: &mut Transaction<'_, Postgres>,
     spools: &Checked,
     link: Option<Uuid>,
     copy: &Details,
+    edits: &Edits,
 ) -> Result<Added, Failure> {
     let id = Uuid::new_v4();
     let (price, currency) = match &spools.price {
@@ -186,9 +195,9 @@ async fn insert(
     let number: i64 = sqlx::query_scalar(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
-         bought_on, lot, position, details) values ($1, $2, $3, \
+         bought_on, lot, position, details, details_edited) values ($1, $2, $3, \
          (select id from places where id = $3 and kind in ('shelf', 'cabinet')), \
-         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14) returning number",
+         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15) returning number",
     )
     .bind(id)
     .bind(link)
@@ -204,6 +213,7 @@ async fn insert(
     .bind(spools.remaining_weight_grams)
     .bind(spools.position)
     .bind(sqlx::types::Json(copy))
+    .bind(sqlx::types::Json(edits))
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;

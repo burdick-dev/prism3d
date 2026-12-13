@@ -1,6 +1,6 @@
 import "./detail.css";
 import { useCallback, useState } from "react";
-import { type Details, type Fact, facts } from "../data/details";
+import { type Details, facts, type NoticesFact, type PassiveFact } from "../data/details";
 import type { PrinterError } from "../data/errors";
 import { Panel } from "./panel";
 import { PlaceMessage } from "./place-message";
@@ -27,27 +27,25 @@ export function CardFacts({
         fact.kind === "notices" ? (
           <NoticesChip key={fact.kind} fact={fact} notices={notices} />
         ) : (
-          <PassiveFact key={fact.kind} fact={fact} />
+          <PassiveFactChip key={fact.kind} fact={fact} />
         ),
       )}
     </ul>
   );
 }
 
-function PassiveFact({ fact }: { fact: Fact }) {
-  const doorOpen = fact.value === "open";
-  const glyph = fact.kind === "wifi" ? "wifi" : doorOpen ? "doorOpen" : "doorClosed";
-  const text = fact.kind === "wifi" ? fact.value : fact.warn ? fact.label : doorOpen ? "Open" : "Closed";
+function PassiveFactChip({ fact }: { fact: PassiveFact }) {
+  const glyph = fact.kind === "wifi" ? "wifi" : fact.open ? "doorOpen" : "doorClosed";
   return (
     <li aria-label={fact.label} className={fact.warn ? "warn" : undefined}>
       <PrinterGlyph name={glyph} />
-      <span aria-hidden="true">{text}</span>
+      <span aria-hidden="true">{fact.text}</span>
     </li>
   );
 }
 
 /** The notices chip, which opens the printer's messages, most serious first. */
-function NoticesChip({ fact, notices }: { fact: Fact; notices: PrinterError[] }) {
+function NoticesChip({ fact, notices }: { fact: NoticesFact; notices: PrinterError[] }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
@@ -60,7 +58,7 @@ function NoticesChip({ fact, notices }: { fact: Fact; notices: PrinterError[] })
         onClick={() => setOpen(!open)}
       >
         <span className="long" aria-hidden="true">
-          {fact.value}
+          {fact.text}
         </span>
         <span className="short" aria-hidden="true">
           {fact.short}

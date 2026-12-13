@@ -85,40 +85,37 @@ export function plateAndLayer(details: Details) {
   return line ? line[0].toUpperCase() + line.slice(1) : null;
 }
 
-/**
- * One chip in the facts row: "Wi-Fi −48 dBm", "Door closed", "1 notice". A compact card shows only
- * `short`. `alert` marks notices, and `warn` a door open during a job.
- */
-export type Fact = {
-  kind: "wifi" | "door" | "notices";
-  name?: string;
-  value: string;
-  short: string;
+export type PassiveFact = {
+  text: string;
   label: string;
-  alert?: boolean;
   warn?: boolean;
-};
+} & ({ kind: "wifi" } | { kind: "door"; open: boolean });
+
+/** A compact card shows just the number of notices. */
+export type NoticesFact = { kind: "notices"; text: string; short: string; label: string };
 
 /**
  * The facts row: signal and door, each only when reported, and the count of the printer's
  * messages while there are any (ADR 0012). `doorRaised` marks the door.
  */
-export function facts(details: Details, doorRaised = false, notices = 0): Fact[] {
-  const list: Fact[] = [];
+export function facts(details: Details, doorRaised = false, notices = 0): (PassiveFact | NoticesFact)[] {
+  const list: (PassiveFact | NoticesFact)[] = [];
   if (details.wifi_dbm != null) {
-    const value = `${details.wifi_dbm.toString().replace("-", "−")} dBm`;
-    list.push({ kind: "wifi", name: "Wi-Fi", value, short: value, label: `Wi-Fi signal ${value}` });
+    const text = `${details.wifi_dbm.toString().replace("-", "−")} dBm`;
+    list.push({ kind: "wifi", text, label: `Wi-Fi signal ${text}` });
   }
-  if (details.door_open != null) {
-    const value = details.door_open ? "open" : "closed";
-    const warn = details.door_open && doorRaised;
-    list.push({ kind: "door", name: "Door", value, short: value, label: `Door ${value}`, warn });
-  }
+  if (details.door_open != null) list.push(doorFact(details.door_open, doorRaised));
   if (notices > 0) {
-    const value = notices === 1 ? "1 notice" : `${notices} notices`;
-    list.push({ kind: "notices", value, short: String(notices), label: `${value} from the printer`, alert: true });
+    const text = notices === 1 ? "1 notice" : `${notices} notices`;
+    list.push({ kind: "notices", text, short: String(notices), label: `${text} from the printer` });
   }
   return list;
+}
+
+function doorFact(open: boolean, doorRaised: boolean): PassiveFact {
+  if (!open) return { kind: "door", open, label: "Door closed", text: "Closed" };
+  const label = "Door open";
+  return { kind: "door", open, label, text: doorRaised ? label : "Open", warn: doorRaised };
 }
 
 /** `0.4`, not `0.40`; nothing when the size is unknown. */

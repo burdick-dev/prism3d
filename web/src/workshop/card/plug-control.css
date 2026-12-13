@@ -58,6 +58,7 @@
   flex: none;
 }
 
-.card-power-icon--on {
+.card-power-icon [data-variant="on"] {
   color: var(--status-finished);
+  fill: currentColor;
 }

@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 use super::errors;
 use super::status::PrinterStatus;
+use super::usage;
+use super::usage::Usage;
 
 /// An error as one job records it once: Prism3D's message, and the printer's code or words.
 type Noted = (String, Option<String>, Option<String>);
@@ -24,6 +26,10 @@ pub(super) struct Jobs {
     noted: Vec<Noted>,
     /// False until the job left open by an earlier session has been read.
     loaded: bool,
+    /// The job this session last ended, while the printer may still report it.
+    ended: Option<Uuid>,
+    /// What the open or just ended job used.
+    usage: Usage,
 }
 
 /// A job that has started and not ended.
@@ -74,6 +80,8 @@ impl Jobs {
             open: None,
             noted: Vec::new(),
             loaded: false,
+            ended: None,
+            usage: Usage::default(),
         }
     }
 
@@ -98,7 +106,32 @@ impl Jobs {
         if matches!(step, Step::Start | Step::Replace) {
             self.try_note_errors(pool, update).await;
         }
+        self.try_note_usage(pool, update).await;
         Ok(())
+    }
+
+    /// Records what the job used without holding up the job itself. A failed write is tried again
+    /// on the next poll.
+    async fn try_note_usage(&mut self, pool: &PgPool, update: &PrinterStatus) {
+        let job = self.reported(update);
+        if let Err(error) = self.usage.after_poll(pool, self.printer, job, update).await {
+            tracing::warn!(printer = %self.printer, %error, "job usage was not recorded");
+        }
+    }
+
+    /// The job `update` is about: the open one while it runs, or the one just ended while the
+    /// printer still reports how it ended.
+    fn reported(&self, update: &PrinterStatus) -> Option<usage::Job> {
+        match update.job_state.as_deref() {
+            Some("printing" | "paused") => self.open.as_ref().map(|open| usage::Job {
+                id: open.id,
+                running: true,
+            }),
+            Some("complete" | "cancelled" | "error") => {
+                self.ended.map(|id| usage::Job { id, running: false })
+            }
+            _ => None,
+        }
     }
 
     /// Records the poll's errors without holding up the job's own start, pause, or end. An error
@@ -138,6 +171,7 @@ impl Jobs {
     async fn start(&mut self, pool: &PgPool, update: &PrinterStatus) -> Result<(), sqlx::Error> {
         self.open = Some(insert_job(pool, self.printer, update).await?);
         self.noted.clear();
+        self.ended = None;
         Ok(())
     }
 
@@ -182,6 +216,7 @@ impl Jobs {
             return Ok(());
         };
         close(pool, open.id, end).await?;
+        self.ended = Some(open.id);
         self.open = None;
         self.noted.clear();
         Ok(())

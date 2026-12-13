@@ -172,6 +172,7 @@ pub(super) fn parse_readings(status: &Value) -> Readings {
             .find_map(|sensor| temperature(status, sensor)),
         toolheads,
         positions: slots.as_ref().map(|slots| positions(slots)),
+        feeds: Vec::new(),
         slots,
         light: light_on(status),
         details: details::details(status),

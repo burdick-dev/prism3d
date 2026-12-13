@@ -106,6 +106,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
             toolheads: heaters.toolheads,
             slots,
             positions: Some(positions::positions(print)),
+            feeds: Vec::new(),
             light: light(print),
             details: Details {
                 units,

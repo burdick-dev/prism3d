@@ -4,6 +4,7 @@
 import { loginPath } from "../../sign-in/flow";
 import { answer, type Drying, read, SignedOut } from "./catalog";
 import type { DryingRun } from "./drying";
+import type { SpoolPrint } from "./prints";
 
 export type PlaceKind = "shelf" | "cabinet" | "dryer" | "ams" | "external" | "used";
 
@@ -116,6 +117,8 @@ export type Spool = ListedSpool & {
   tags: SpoolTag[];
   /** The drying runs it was in, newest first. */
   drying: DryingRun[];
+  /** The prints it fed, newest first: the latest few. */
+  prints: SpoolPrint[];
   /** Oldest first. */
   history: SpoolEvent[];
 };

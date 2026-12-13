@@ -14,6 +14,7 @@ mod nozzle;
 mod plate_image;
 mod positions;
 mod report;
+mod slicer;
 mod stage;
 
 #[cfg(test)]
@@ -80,6 +81,8 @@ async fn open(target: Target<'_>) -> Result<Link, ProbeError> {
 pub struct Live {
     link: Option<Link>,
     files_port: u16,
+    /// What the slicer planned the last job read from its 3MF to use.
+    planned: Option<slicer::Planned>,
 }
 
 impl Default for Live {
@@ -87,6 +90,7 @@ impl Default for Live {
         Self {
             link: None,
             files_port: ftps::PORT,
+            planned: None,
         }
     }
 }
@@ -97,10 +101,15 @@ impl Live {
         self.files_port = port;
     }
 
-    /// The slicer's plate image for `job`, from the job's 3MF on the printer.
+    /// The slicer's plate image for `job`, from the job's 3MF on the printer. What the slicer
+    /// planned the job to use is read with it, and kept for the job's later reports.
     pub async fn plate_image(&mut self, target: Target<'_>, job: &str) -> Option<Image> {
         let report = self.link(target).await?.report(FIRST_REPORT).await?;
-        plate_image::plate_image(&report, target, self.files_port, job).await
+        let read = plate_image::plate_image(&report, target, self.files_port, job).await;
+        if read.planned.is_some() {
+            self.planned = read.planned;
+        }
+        read.image
     }
 
     async fn link(&mut self, target: Target<'_>) -> Option<&Link> {
@@ -113,7 +122,11 @@ impl Live {
     pub async fn status(&mut self, target: Target<'_>) -> Result<PrinterStatus, ()> {
         let link = self.link(target).await.ok_or(())?;
         let report = link.report(FIRST_REPORT).await.ok_or(())?;
-        Ok(report::parse(&report))
+        let mut status = report::parse(&report);
+        if let (Some(planned), Some(print)) = (&self.planned, report.get("print")) {
+            slicer::attach(&mut status, print, plate_image::plate(print), planned);
+        }
+        Ok(status)
     }
 
     pub async fn control(

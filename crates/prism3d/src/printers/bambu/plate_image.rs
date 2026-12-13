@@ -1,5 +1,6 @@
 //! The slicer's plate image for a Bambu printer's job (#7): `Metadata/plate_N.png`, read out of
-//! the job's 3MF on the printer over FTPS. Only the image is kept, never the 3MF.
+//! the job's 3MF on the printer over FTPS, with what the slicer planned the plate to use (#12),
+//! from `Metadata/slice_info.config` in the same 3MF. Only these are kept, never the 3MF.
 
 use serde_json::Value;
 
@@ -8,6 +9,8 @@ use super::device;
 use super::ftps::Files;
 use super::link::split_port;
 use super::report;
+use super::slicer;
+use super::slicer::Planned;
 use crate::printers::pictures::Image;
 use crate::printers::protocol::Target;
 
@@ -15,23 +18,44 @@ use crate::printers::protocol::Target;
 /// the storage's root for one sent over the LAN.
 const FOLDERS: [&str; 2] = ["/cache/", "/"];
 
-/// The plate image for `job`, while the printer's `report` still names that job.
-pub async fn plate_image(
-    report: &Value,
-    target: Target<'_>,
-    port: u16,
-    job: &str,
-) -> Option<Image> {
-    let print = report.get("print")?;
+/// What the job's 3MF says: the plate image, and the grams the slicer planned.
+#[derive(Default)]
+pub struct Read {
+    pub image: Option<Image>,
+    pub planned: Option<Planned>,
+}
+
+/// The plate image and planned grams for `job`, while the printer's `report` still names that job.
+pub async fn plate_image(report: &Value, target: Target<'_>, port: u16, job: &str) -> Read {
+    let Some(print) = report.get("print") else {
+        return Read::default();
+    };
     if report::parse(report).job_name.as_deref().map(str::trim) != Some(job) {
-        return None;
+        return Read::default();
     }
+    read_3mf(print, target, port, job).await.unwrap_or_default()
+}
+
+async fn read_3mf(print: &Value, target: Target<'_>, port: u16, job: &str) -> Option<Read> {
     let (host, _) = split_port(target.address);
     let mut files = Files::open(host, port, target.secret?).await?;
     let (path, size) = locate(&mut files, print).await?;
-    let name = format!("Metadata/plate_{}.png", plate(print));
-    let bytes = read(&mut files, &path, size, &name).await?;
-    Image::new(bytes.into())
+    let directory = directory(&mut files, &path, size).await?;
+    let plate = plate(print);
+    let planned = read(&mut files, &path, &directory, "Metadata/slice_info.config")
+        .await
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|xml| slicer::planned(&xml, plate))
+        .map(|grams| Planned {
+            job: job.to_string(),
+            plate,
+            grams,
+        });
+    let name = format!("Metadata/plate_{plate}.png");
+    let image = read(&mut files, &path, &directory, &name)
+        .await
+        .and_then(|bytes| Image::new(bytes.into()));
+    Some(Read { image, planned })
 }
 
 /// The first of the job's possible 3MFs that is on the printer, and its size.
@@ -69,7 +93,7 @@ fn candidates(print: &Value) -> Vec<String> {
 
 /// The plate being printed, from a G-code path such as `/data/Metadata/plate_2.gcode`, else the
 /// first.
-fn plate(print: &Value) -> u32 {
+pub(super) fn plate(print: &Value) -> u32 {
     text(print, "gcode_file")
         .and_then(device::plate)
         .filter(|plate| *plate > 0)
@@ -84,22 +108,26 @@ fn text<'a>(print: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
-/// The entry `name` in the archive at `path`: its end, its directory if that is not in the end,
-/// and the entry itself.
-async fn read(files: &mut Files, path: &str, size: u64, name: &str) -> Option<Vec<u8>> {
+/// The archive's central directory: from its end, or read on its own when the end does not hold it.
+async fn directory(files: &mut Files, path: &str, size: u64) -> Option<Vec<u8>> {
     let tail_from = size.saturating_sub(archive::TAIL);
     let tail_len = usize::try_from(size - tail_from).ok()?;
     let tail = files.read(path, tail_from, tail_len).await?;
     let (offset, len) = archive::directory(&tail)?;
     let len = usize::try_from(len).ok()?;
-    let directory = match offset.checked_sub(tail_from) {
-        Some(within) => tail
-            .get(usize::try_from(within).ok()?..)?
-            .get(..len)?
-            .to_vec(),
-        None => files.read(path, offset, len).await?,
-    };
-    let entry = archive::find(&directory, name)?;
+    match offset.checked_sub(tail_from) {
+        Some(within) => Some(
+            tail.get(usize::try_from(within).ok()?..)?
+                .get(..len)?
+                .to_vec(),
+        ),
+        None => files.read(path, offset, len).await,
+    }
+}
+
+/// The entry `name` in the archive at `path`, whose central directory is `directory`.
+async fn read(files: &mut Files, path: &str, directory: &[u8], name: &str) -> Option<Vec<u8>> {
+    let entry = archive::find(directory, name)?;
     let local = files.read(path, entry.offset, entry.span).await?;
     archive::contents(&entry, &local)
 }

@@ -1,7 +1,7 @@
 //! What opening the catalog checks before the service answers from it, so a catalog the readers
 //! cannot read is refused where the image is built, never at a request: its schema, the sources it
-//! names, the JSON in its columns, that each id names one color, and the kind of each erratum
-//! (ADR 0018).
+//! names, the JSON in its columns, that each id names one color, the kind of each erratum, and
+//! the filament types and their values (ADR 0018).
 
 use rusqlite::Connection;
 
@@ -9,6 +9,8 @@ use super::Family;
 use super::SCHEMA;
 use super::Source;
 use super::Unreadable;
+use super::filament_type::TYPE_PROPERTIES;
+use super::filament_type::TypeSource;
 
 type SchemaEntry = (String, String, Option<String>);
 
@@ -19,7 +21,8 @@ pub(super) fn all(db: &Connection) -> Result<(), Unreadable> {
     json(db)?;
     origins(db)?;
     aliases(db)?;
-    errata(db)
+    errata(db)?;
+    types(db)
 }
 
 /// Every table and index, as `(type, name, sql)`.
@@ -47,6 +50,8 @@ fn schema(db: &Connection) -> Result<(), Unreadable> {
         .chain(have.iter().filter(|entry| !want.contains(entry)))
         .map(|(_, name, _)| name.as_str())
         .collect();
+    // A table in both, with a different definition, is named once.
+    differs.sort_unstable();
     differs.dedup();
     Err(Unreadable::new(format!(
         "the catalog's schema is not the one this Prism3D reads: {} differ",
@@ -210,16 +215,53 @@ const ERRATA_KINDS: [&str; 3] = ["failed_check", "doubted", "excluded_by_rule"];
 
 /// Refuses a catalog with an erratum of a kind this Prism3D does not know.
 fn errata(db: &Connection) -> Result<(), Unreadable> {
-    let kinds: Vec<String> = ERRATA_KINDS
-        .iter()
-        .map(|kind| format!("'{kind}'"))
-        .collect();
     none(
         db,
         &format!(
             "select distinct kind from errata where kind not in ({})",
-            kinds.join(", ")
+            quoted(ERRATA_KINDS)
         ),
         "errata.kind names kinds this Prism3D does not know",
+    )
+}
+
+/// `'a', 'b'`: `names` quoted as a list for SQL's `in`. Only for names this code holds.
+fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+    let quoted: Vec<String> = names.into_iter().map(|name| format!("'{name}'")).collect();
+    quoted.join(", ")
+}
+
+/// Refuses a catalog whose filament types cannot be read as the filament page reads them: a
+/// filament, a type's value, or the type a value was taken for, naming a type the catalog lacks;
+/// a value for a property this Prism3D does not know; or a value from a source other than the
+/// catalog's table or its filaments.
+fn types(db: &Connection) -> Result<(), Unreadable> {
+    let unknown = "not in (select id from types)";
+    for (table, column) in [
+        ("filaments", "type_id"),
+        ("type_values", "type_id"),
+        ("type_values", "from_type"),
+    ] {
+        none(
+            db,
+            &format!("select distinct {column} from {table} where {column} {unknown}"),
+            &format!("{table}.{column} names types the catalog's types table lacks"),
+        )?;
+    }
+    none(
+        db,
+        &format!(
+            "select distinct property from type_values where property not in ({})",
+            quoted(TYPE_PROPERTIES)
+        ),
+        "type_values.property names properties this Prism3D does not know",
+    )?;
+    none(
+        db,
+        &format!(
+            "select distinct source from type_values where source not in ({})",
+            quoted(TypeSource::ALL.map(|(name, _)| name))
+        ),
+        "type_values.source names sources this Prism3D does not know",
     )
 }

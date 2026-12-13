@@ -3,6 +3,7 @@
 //! reads the file; [`plan`] works out what importing it would do, against the catalog and what you
 //! already have, without storing anything.
 
+pub mod commit;
 mod filament_profiles;
 pub mod plan;
 mod record;

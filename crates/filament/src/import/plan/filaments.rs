@@ -99,7 +99,7 @@ fn key(spool: &ImportedSpool) -> String {
 }
 
 /// Text as names are compared here: lower case, without spaces.
-pub(super) fn squashed(text: Option<&str>) -> String {
+pub(crate) fn squashed(text: Option<&str>) -> String {
     text.unwrap_or_default()
         .chars()
         .filter(|c| !c.is_whitespace())

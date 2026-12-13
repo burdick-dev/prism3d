@@ -104,7 +104,6 @@
 .fleet-results {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
   gap: 0.5rem 0.75rem;
 }
 
@@ -124,6 +123,7 @@
 }
 
 .fleet-controls {
+  align-items: end;
   justify-content: flex-end;
   margin-inline-start: auto;
   max-width: 100%;
@@ -174,18 +174,14 @@
 }
 
 .fleet-results {
+  /* Taller controls must not change the count's gap from the search hint. */
+  align-items: start;
   justify-content: space-between;
   margin-bottom: 0.75rem;
 }
 
 .fleet-results > h2 {
   font: var(--type-headline);
-}
-
-@media (min-width: 720px) {
-  .fleet-results:has(.fleet-controls) > h2 {
-    margin-bottom: 0.55rem;
-  }
 }
 
 .fleet-groups {

@@ -1154,3 +1154,56 @@ async fn the_plate_being_printed_is_read_from_the_jobs_3mf_over_ftps_without_the
     assert_eq!(transfers[0], (size - 65_557, true));
     assert!(transfers[1].0 > model.len() as u64 && transfers[1].1);
 }
+
+#[tokio::test]
+async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_maps_it_to() {
+    let printer = Printer::printing(true);
+    {
+        let mut report = printer.report.lock().unwrap();
+        report["print"]["gcode_file"] = json!("/data/Metadata/plate_2.gcode");
+        // Project filament 1 unused; filament 2 from AMS 0, tray 0.
+        report["print"]["mapping"] = json!([65535, 0]);
+    }
+    let address = broker(&printer);
+    let slice_info = br##"<?xml version="1.0" encoding="UTF-8"?>
+<config><plate><metadata key="index" value="2"/>
+<filament id="2" type="PLA" color="#FF8800" used_m="4.1" used_g="12.34"/>
+</plate></config>"##;
+    let three_mf = three_mf(&[("Metadata/slice_info.config", slice_info)]);
+    let (_files, port) = Files::serve(HashMap::from([(
+        "/cache/Benchy.gcode.3mf".to_string(),
+        three_mf,
+    )]))
+    .await;
+    let db = database().await;
+    let mut written = sqlx::postgres::PgListener::connect_with(&db.pool)
+        .await
+        .unwrap();
+    written.listen("job_usage").await.unwrap();
+    let options = common::Options {
+        sessions: prism3d::Sessions::with_bambu_files_port(
+            std::time::Duration::from_millis(50),
+            port,
+        ),
+        ..common::Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
+    add(&app, &address, Some(SERIAL), Some(CODE)).await;
+
+    tokio::time::timeout(std::time::Duration::from_secs(20), written.recv())
+        .await
+        .expect("the job's usage was never written")
+        .unwrap();
+    let rows: Vec<(String, bool, Option<f64>, Option<f64>)> = sqlx::query_as(
+        "select holder || ' ' || position, fed, slicer_grams, percent_at_start from job_usage \
+         join jobs on jobs.id = job_usage.job_id where jobs.name = 'Benchy'",
+    )
+    .fetch_all(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [("ams:0 1".to_string(), true, Some(12.34), None)],
+        "an untagged spool has no percent, only the slicer's grams"
+    );
+}

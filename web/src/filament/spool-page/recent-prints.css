@@ -1,0 +1,9 @@
+.spool-prints li > .print-grams {
+  white-space: nowrap;
+}
+
+/* "—" and "Not measured" read in the subtitle's style (Figma 261:2660). */
+.spool-prints li > .print-grams.unmeasured {
+  font: var(--type-secondary);
+  line-height: 20px;
+}

@@ -24,6 +24,7 @@ mod session;
 mod status;
 mod store;
 mod temperatures;
+mod usage;
 mod view;
 
 pub use camera::Cameras;

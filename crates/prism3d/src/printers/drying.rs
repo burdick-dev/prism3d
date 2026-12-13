@@ -263,6 +263,18 @@ impl Drying {
             if unit.is_some_and(|unit| unit.active.is_some()) {
                 continue;
             }
+            // Another AMS now holds the holder, such as one that cannot dry: the old unit's run
+            // ends, as `observe` ends it for a unit that reports drying.
+            let replaced = run.unit_serial.is_some()
+                && positions.iter().any(|p| {
+                    p.holder == run.holder
+                        && p.unit_serial.is_some()
+                        && p.unit_serial != run.unit_serial
+                });
+            if replaced {
+                run.end(now);
+                continue;
+            }
             // The positions the unit dries now when it is listed, else those its spools were in.
             // Only ends spots: a spool is never newly credited from where spools were before.
             let dried: Vec<i32> = match unit {

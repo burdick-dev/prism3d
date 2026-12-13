@@ -3,9 +3,11 @@ import { Banner, Button } from "../../ui";
 import type { Color, Filament } from "../data/catalog";
 import { FROM_PRINTERS, navigate, useArrivalFocus } from "../data/location";
 import { withFrom } from "../data/printer-slot";
+import { tagOfSlot } from "../data/rfid-tags";
 import { addSpools } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useNextNumber } from "../data/use-spools";
+import { LinkRfidTag } from "../spool-page/link-rfid-tag";
 import { FilamentCard, SizeCard, TagsCard, ThisSpoolCard } from "./cards";
 import { blank, type Form, request } from "./form";
 
@@ -20,19 +22,30 @@ export type FromSlot = {
   search: string;
 };
 
-type AddingProps = { filament: Filament; color: Color; back: ReactNode; from?: FromSlot };
+type AddingProps = {
+  filament: Filament;
+  color: Color;
+  back: ReactNode;
+  from?: FromSlot;
+  /** Save waits, such as until the slot's spool is known not to be one you have. */
+  held?: boolean;
+  /** Shown above Save, such as why it waits. */
+  notice?: ReactNode;
+};
 
 /** The Add a spool form for one catalog color, blank or filled in from a printer's slot. */
-export function Adding({ filament, color, back, from }: AddingProps) {
+export function Adding({ filament, color, back, from, held = false, notice }: AddingProps) {
   const narrow = useNarrow();
   const next = useNextNumber();
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const [form, setForm] = useState<Form>(() => from?.form ?? blank(color));
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (held) return;
     const checked = request(form, color);
     if (!checked.ok) return setFailure(checked.error);
     setSaving(true);
@@ -64,16 +77,30 @@ export function Adding({ filament, color, back, from }: AddingProps) {
           <FilamentCard filament={filament} color={color} change={from ? changeFor(filament, from) : undefined} />
           <SizeCard color={color} form={form} setForm={setForm} />
           <ThisSpoolCard form={form} setForm={setForm} place={from ? placeOf(from) : undefined} />
-          {narrow ? null : <TagsCard form={form} setForm={setForm} />}
+          {narrow ? null : (
+            <TagsCard form={form} setForm={setForm} onPickTag={from ? undefined : () => setPicking(true)} />
+          )}
         </div>
         <div className="add-side">
           {next !== null ? <NumberNote next={next} narrow={narrow} tagged={from !== undefined} /> : null}
+          {notice}
           {failure ? <Banner>{failure}</Banner> : null}
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" disabled={saving || held}>
             {saving ? "Saving…" : "Save"}
           </Button>
         </div>
       </div>
+      {picking ? (
+        <LinkRfidTag
+          onLink={async (slot) => {
+            // A tag is for one spool.
+            setForm((current) => ({ ...current, count: "1", rfid: tagOfSlot(slot) }));
+            setPicking(false);
+            return null;
+          }}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
     </form>
   );
 }

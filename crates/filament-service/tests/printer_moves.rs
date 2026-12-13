@@ -140,17 +140,19 @@ async fn shelf(service: &Service) -> Value {
 
 /// Adds a spool of Basic Red in `place` (at `position` in an AMS), with the RFID tag `tag`.
 async fn spool(service: &Service, place: &Value, position: Option<i32>, tag: Option<&str>) -> i64 {
-    let rfid = tag.map(|value| json!({ "kind": "bambu_rfid", "value": value }));
-    service
+    let number = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
             "place_id": place,
             "position": position,
-            "rfid_tag": rfid,
         }))
-        .await
+        .await;
+    if let Some(tag) = tag {
+        service.tag(number, tag).await;
+    }
+    number
 }
 
 async fn one(service: &Service, number: i64) -> Value {

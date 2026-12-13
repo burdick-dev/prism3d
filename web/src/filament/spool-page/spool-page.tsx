@@ -105,7 +105,13 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
             onReturn={moves.goHome}
           />
           <Details spool={spool} onEdit={() => setOpen("edit")} />
-          <Tags spool={spool} narrow={narrow} onAdd={() => setOpen("tag")} onChanged={replace} />
+          <Tags
+            spool={spool}
+            narrow={narrow}
+            onAdd={() => setOpen("tag")}
+            onLink={() => setOpen("rfid")}
+            onChanged={replace}
+          />
           <DryingCard
             spool={spool}
             narrow={narrow}

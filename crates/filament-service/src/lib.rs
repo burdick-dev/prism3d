@@ -27,6 +27,7 @@ mod printer_places;
 mod printer_slot;
 mod recent_prints;
 mod reported;
+mod rfid_tags;
 mod spools;
 mod tags;
 mod used_up;
@@ -208,6 +209,7 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
         .merge(place_climate::routes())
         .merge(spools::routes())
         .merge(printer_slot::routes())
+        .merge(rfid_tags::routes())
         .merge(web::routes(web_root))
         .with_state(state)
 }

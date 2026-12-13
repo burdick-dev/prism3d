@@ -72,3 +72,28 @@ async fn another_ams_in_the_same_holder_does_not_take_over_the_old_ones_run() {
         (Some(60), None)
     );
 }
+
+#[tokio::test]
+async fn an_ams_that_cannot_dry_taking_the_holder_ends_the_old_units_run() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut drying = Drying::default();
+    drying
+        .after_poll(pool, printer, &poll(&one_spool("1023")))
+        .await;
+    // An AMS of the first kind (type 1) takes the holder, with the same spool in position 1.
+    let mut plain = one_spool("1001");
+    let unit = &mut plain["print"]["ams"]["ams"][0];
+    unit["sn"] = json!("00600A000000001");
+    unit.as_object_mut().expect("unit").remove("dry_setting");
+    drying.after_poll(pool, printer, &poll(&plain)).await;
+    assert!(
+        runs(pool).await[0].ended_at.is_some(),
+        "the old unit's run ended"
+    );
+    assert_eq!(
+        open_spots(pool).await,
+        0,
+        "no time while the other AMS holds it"
+    );
+}

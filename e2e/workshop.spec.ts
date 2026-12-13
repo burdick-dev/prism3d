@@ -286,7 +286,7 @@ test("cards pack into the columns the window allows, and follow it when it narro
   }
 });
 
-test("the desktop printer count keeps the same gap above the cards across filters", async ({ page }) => {
+test("desktop search and controls share a row without shifting the printer count or cards", async ({ page }) => {
   const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
   const printers = ["standby", "printing", "printing"].map((job_state, index) => ({
     id: String(index),
@@ -301,22 +301,39 @@ test("the desktop printer count keeps the same gap above the cards across filter
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page);
 
-  async function gap(tile: string, total: string, control?: string) {
+  async function gaps(tile: string, total: string, controls: readonly string[] = []) {
     await page.getByRole("button", { name: tile, exact: true }).click();
+    const search = await page.getByRole("textbox", { name: "Find a printer" }).boundingBox();
     const heading = await page.getByRole("heading", { name: total, exact: true }).boundingBox();
     const card = await page.getByRole("article").first().boundingBox();
-    if (!heading || !card) throw new Error("Missing printer count or first card");
-    if (control) {
+    if (!search || !heading || !card) throw new Error("Missing search field, printer count, or first card");
+    for (const control of controls) {
       const select = await page.getByRole("combobox", { name: control }).boundingBox();
       if (!select) throw new Error(`Missing ${control}`);
-      expect(heading.y + heading.height).toBeCloseTo(select.y + select.height);
+      expect(select.x).toBeGreaterThan(search.x + search.width);
+      expect(select.y).toBeCloseTo(search.y);
     }
-    return card.y - (heading.y + heading.height);
+    return { belowSearch: heading.y - (search.y + search.height), aboveCards: card.y - (heading.y + heading.height) };
   }
 
-  const idleGap = await gap("Idle: 1", "1 printer");
-  expect(await gap("All printers: 3", "3 printers", "Group by")).toBeCloseTo(idleGap);
-  expect(await gap("Printing: 2", "2 printers", "Sort printing jobs")).toBeCloseTo(idleGap);
+  const idle = await gaps("Idle: 1", "1 printer");
+  for (const [tile, total, controls] of [
+    ["All printers: 3", "3 printers", ["Group by"]],
+    ["Printing: 2", "2 printers", ["Group by", "Sort printing jobs"]],
+  ] as const) {
+    const shown = await gaps(tile, total, controls);
+    expect(shown.belowSearch, `${tile}: search to count`).toBeCloseTo(idle.belowSearch);
+    expect(shown.aboveCards, `${tile}: count to cards`).toBeCloseTo(idle.aboveCards);
+  }
+  await page.getByRole("combobox", { name: "Group by" }).selectOption({ label: "Printer model" });
+  const grouped = await gaps("Printing: 2", "2 printers", ["Group by", "Only show", "Sort printing jobs"]);
+  expect(grouped.belowSearch).toBeCloseTo(idle.belowSearch);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const heading = await page.getByRole("heading", { name: "2 printers", exact: true }).boundingBox();
+  const group = await page.getByRole("combobox", { name: "Group by" }).boundingBox();
+  if (!heading || !group) throw new Error("Missing phone printer count or grouping control");
+  expect(heading.y + heading.height).toBeLessThan(group.y);
 });
 
 test("appearance follows the system or a saved theme across Prism3D", async ({ page }) => {

@@ -615,3 +615,34 @@ async fn a_spool_whose_catalog_material_is_unknown_is_compared_by_color_alone() 
     );
     assert_eq!(reported("#FFFFFF").await, 1, "another color still differs");
 }
+
+#[tokio::test]
+async fn a_mismatch_is_judged_by_the_spools_own_values() {
+    let (service, ams) = h2d().await;
+    let number = spool(&service, &ams, Some(1), None).await;
+    let red = Content {
+        material: Some("PLA"),
+        color: Some("#C3301F"),
+        brand: Some("Bambu Lab"),
+        product: Some("PLA Basic"),
+        ..Content::default()
+    };
+    report(&service, H2D, (None, 1), red, None).await;
+    assert_eq!(
+        place(&places(&service).await, "H2D A")["reported"],
+        json!([])
+    );
+
+    sqlx::query(
+        "update spools set details_edited = '{\"color.hex\": \"#2050E0\"}' where number = $1",
+    )
+    .bind(number)
+    .execute(&service.pool)
+    .await
+    .expect("edit");
+    assert_eq!(
+        place(&places(&service).await, "H2D A")["reported"],
+        json!([{ "position": 1, "filament": "Red PLA" }]),
+        "the color edited on the spool is not the one the printer reports"
+    );
+}

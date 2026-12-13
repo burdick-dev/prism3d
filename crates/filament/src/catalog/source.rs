@@ -57,6 +57,19 @@ impl Sources {
         self.0.get(field).copied()
     }
 
+    /// Each field and the id of the source it came from, as a spool's copy keeps them.
+    pub fn ids(&self) -> BTreeMap<String, String> {
+        self.0
+            .iter()
+            .map(|(field, source)| (field.clone(), source.id().to_string()))
+            .collect()
+    }
+
+    /// The sources named, each once.
+    pub fn used(&self) -> impl Iterator<Item = Source> + '_ {
+        self.0.values().copied()
+    }
+
     /// Reads a `sources` column: a JSON object of field names to source ids. Null is no sources.
     pub(super) fn parse(json: Option<&str>) -> Result<Self, String> {
         let Some(json) = json else {

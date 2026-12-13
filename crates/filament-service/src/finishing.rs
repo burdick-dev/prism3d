@@ -29,9 +29,7 @@ use crate::one_spool::load;
 
 /// Answers with the spool after a change.
 pub async fn answer(state: &AppState, number: i64) -> Result<Response, Failure> {
-    let spool = load(&state.pool, &state.catalog, number)
-        .await?
-        .ok_or_else(no_spool)?;
+    let spool = load(&state.pool, number).await?.ok_or_else(no_spool)?;
     Ok(Json(spool).into_response())
 }
 

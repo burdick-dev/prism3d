@@ -54,13 +54,30 @@ describe("one spool", () => {
     expect(screen.queryByRole("region", { name: "History" })).toBeNull();
   });
 
-  test("shows its filament's datasheet from the catalog", async () => {
+  test("shows the data sheet results its own copy holds, with the catalog's sheet links", async () => {
     open(spool12, "/filament/spools/12", {
       "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { body: polyterra },
     });
 
     const datasheet = await screen.findByRole("region", { name: "Datasheet" });
     expect(within(datasheet).getByRole("columnheader", { name: "Mechanical" })).toBeTruthy();
+    const tensile = within(datasheet).getByRole("row", { name: /Tensile strength/ });
+    expect(within(tensile).getByText("55 MPa")).toBeTruthy();
+    expect(within(datasheet).queryByText("52 MPa")).toBeNull();
+    expect(within(datasheet).getByRole("link", { name: "Data sheet" }).getAttribute("href")).toBe(
+      "https://example.com/polyterra.pdf",
+    );
+  });
+
+  test("shows its copied results when the catalog no longer has the filament, without sheet links", async () => {
+    open(spool12, "/filament/spools/12", {
+      "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { status: 404, body: { error: "Not found" } },
+    });
+
+    const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+    const tensile = within(datasheet).getByRole("row", { name: /Tensile strength/ });
+    expect(within(tensile).getByText("55 MPa")).toBeTruthy();
+    expect(within(datasheet).queryByRole("link", { name: "Data sheet" })).toBeNull();
   });
 
   test("goes back to Printers when it was added from a printer's slot", async () => {

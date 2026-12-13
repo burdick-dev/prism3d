@@ -16,7 +16,6 @@ use axum::response::Response;
 use chrono::DateTime;
 use chrono::TimeDelta;
 use chrono::Utc;
-use filament::catalog::Catalog;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
@@ -26,7 +25,8 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
-use crate::my_spools::entry_of;
+use crate::details::Stored;
+use crate::details::stored;
 
 /// The hottest a typed run may be. Filament dryers and ovens used for filament stay below it.
 const HOTTEST: i32 = 150;
@@ -212,14 +212,14 @@ struct RunRow {
     from_ams: bool,
     unit: Option<String>,
     numbers: Vec<i64>,
-    colors: Vec<Option<String>>,
+    details: Vec<sqlx::types::Json<Stored>>,
 }
 
 /// A spool in a run, as the run names it: "#21 Cherry Red".
 #[derive(Debug, Serialize)]
 pub struct RunSpool {
     number: i64,
-    /// `None` when the color has left the catalog.
+    /// `None` while the spool has no copy of a catalog color.
     color: Option<String>,
 }
 
@@ -251,17 +251,15 @@ pub struct RunPlace {
 }
 
 /// The runs `spool` was in, newest first.
-pub async fn runs(
-    connection: &mut PgConnection,
-    catalog: &Catalog,
-    spool: Uuid,
-) -> Result<Vec<Run>, Failure> {
-    let rows: Vec<RunRow> = sqlx::query_as(
+pub async fn runs(connection: &mut PgConnection, spool: Uuid) -> Result<Vec<Run>, Failure> {
+    let rows: Vec<RunRow> = sqlx::query_as(concat!(
         "select e.id, e.place_id, p.name as place_name, e.started_at, e.temperature_celsius, \
          e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
          e.ams_spot_id is not null as from_ams, r.unit_name as unit, \
          array_agg(s.number order by s.number) as numbers, \
-         array_agg(s.catalog_id::text order by s.number) as colors \
+         array_agg(",
+        stored!(),
+        " order by s.number) as details \
          from drying_entries e \
          join drying_entry_spools des on des.drying_entry_id = e.id \
          join spools s on s.id = des.spool_id \
@@ -270,7 +268,7 @@ pub async fn runs(
          left join ams_drying_runs r on r.id = ads.run_id \
          where e.id in (select drying_entry_id from drying_entry_spools where spool_id = $1) \
          group by e.id, p.name, r.unit_name order by e.started_at desc, e.id",
-    )
+    ))
     .bind(spool)
     .fetch_all(&mut *connection)
     .await?;
@@ -279,15 +277,12 @@ pub async fn runs(
             let spools = row
                 .numbers
                 .into_iter()
-                .zip(row.colors)
-                .map(|(number, color)| {
-                    let entry = entry_of(catalog, color.as_deref())?;
-                    Ok(RunSpool {
-                        number,
-                        color: entry.map(|entry| entry.color.name),
-                    })
+                .zip(row.details)
+                .map(|(number, details)| RunSpool {
+                    number,
+                    color: details.0.entry().map(|entry| entry.color.name),
                 })
-                .collect::<Result<_, Failure>>()?;
+                .collect();
             Ok(Run {
                 id: row.id,
                 place: row

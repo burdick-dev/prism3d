@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { polyterra } from "../../__tests__/fixtures";
-import { amount, blank, request } from "../form";
+import { amount, blank, request, withBoughtAs } from "../form";
 
 const black = polyterra.filament.colors[0];
 if (!black) throw new Error("the fixture has a color");
@@ -11,6 +11,19 @@ describe("the Add a spool form", () => {
     expect(amount("1,000", "g")).toBe(1000);
     expect(amount("$24.99", "$")).toBe(24.99);
     expect(amount("  ", "$")).toBeNull();
+  });
+
+  test("sends the size sold the way the spool was bought, or none", () => {
+    const [spool] = black.sizes;
+    if (!spool) throw new Error("the fixture has a size");
+    const color = { ...black, sizes: [spool, { ...spool, refill: true, empty_spool_weight: null }] };
+    const refill = withBoughtAs(blank(color), color, "refill");
+    expect(refill.size).toBe(1);
+    expect(request(refill, color)).toMatchObject({ ok: true, body: { size: { weight: 1000, refill: true } } });
+    const spoolOnly = { ...black, sizes: [spool] };
+    const sent = request(withBoughtAs(blank(spoolOnly), spoolOnly, "refill"), spoolOnly);
+    if (!sent.ok) throw new Error(`refused: ${sent.error}`);
+    expect("size" in sent.body).toBe(false);
   });
 
   test("refuses a number it would otherwise misread", () => {

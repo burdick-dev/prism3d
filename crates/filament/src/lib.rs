@@ -3,6 +3,7 @@
 //! Printers, HTTP, and storage do not belong in this crate.
 
 pub mod catalog;
+pub mod details;
 pub mod label;
 pub mod place;
 pub mod spool;

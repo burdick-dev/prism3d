@@ -11,7 +11,6 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use chrono::DateTime;
 use chrono::Utc;
-use filament::catalog::Catalog;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::PgPool;
@@ -19,11 +18,11 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::details::entry;
 use crate::drying;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 use crate::my_spools::Row;
-use crate::my_spools::entry_of;
 use crate::my_spools::rows;
 use crate::my_spools::running_low;
 use crate::my_spools::shelf;
@@ -119,9 +118,9 @@ pub struct PlaceCard {
     spools: Vec<Chip>,
 }
 
-fn chip(row: &Row, catalog: &Catalog) -> Result<Chip, filament::catalog::Error> {
-    let found = entry_of(catalog, row.color_id.as_deref())?;
-    Ok(Chip {
+fn chip(row: &Row) -> Chip {
+    let found = entry(&row.details);
+    Chip {
         id: row.id,
         number: row.number,
         color: found.as_ref().map(|entry| ColorName::from(&entry.color)),
@@ -142,7 +141,7 @@ fn chip(row: &Row, catalog: &Catalog) -> Result<Chip, filament::catalog::Error> 
             }),
             _ => None,
         },
-    })
+    }
 }
 
 /// Every place in your order, then by name. An external holder is left out once its printer no
@@ -172,7 +171,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
     let mut by_place: HashMap<Uuid, Vec<Chip>> = HashMap::new();
     let mut not_placed = Vec::new();
     for row in rows(&state.pool).await? {
-        let chip = chip(&row, &state.catalog)?;
+        let chip = chip(&row);
         match row.place_id {
             Some(place) => by_place.entry(place).or_default().push(chip),
             None => not_placed.push(chip),
@@ -237,7 +236,7 @@ pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<
         .into_iter()
         .filter(|row| row.place_id == Some(id))
         .collect();
-    let shelf = shelf(rows, &state.catalog)?;
+    let shelf = shelf(rows, &state.catalog);
     let last_dried = drying::last_dried(&state.pool).await?.remove(&place.id);
     Ok(Json(json!({
         "place": {

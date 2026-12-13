@@ -83,6 +83,18 @@ export const spool12: Spool = {
   }),
   color: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: 1.5 },
   filament: { ...polyterra, density: 1.32 },
+  // The spool's own copy: 55 MPa, where the catalog's PolyTerra page now says 52.
+  datasheet: [
+    {
+      property: "tensile_strength",
+      direction: "XY",
+      value: 55,
+      plus_minus: null,
+      unit: "MPa",
+      standard: "ISO 527",
+      source: "ofdb",
+    },
+  ],
   bought_as: "spool",
   holder: { kind: "own", empty_grams: 145 },
   bought_on: "2026-12-01",

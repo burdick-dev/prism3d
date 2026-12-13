@@ -18,6 +18,9 @@ pub use svg::svg;
 use crate::catalog::Color;
 use crate::catalog::Filament;
 use crate::catalog::Range;
+use crate::details::Details;
+use crate::details::FilamentDetails;
+use crate::details::SizeDetails;
 
 /// Printed where the catalog has no value.
 const NONE: &str = "—";
@@ -134,36 +137,34 @@ pub struct Label {
     pub link: String,
 }
 
-/// A catalog color, when the spool or label has one.
-pub type Found<'a> = Option<(&'a Filament, &'a Color)>;
-
 impl Label {
     /// A catalog label for `color` of `filament`, whose QR code opens `link`.
     pub fn for_color(filament: &Filament, color: &Color, choices: Choices, link: String) -> Self {
-        Self::new(Some((filament, color)), None, None, choices, link)
+        let details = Details::copy(filament, color, SizeDetails::default(), None);
+        Self::new(Some(&details), None, None, choices, link)
     }
 
-    /// A library label for spool `number`, `found` in the catalog or not, with `remaining_grams`
-    /// left on it, whose QR code opens `link`.
+    /// A library label for spool `number`, from the spool's own values, or without them when it
+    /// has none, with `remaining_grams` left on it, whose QR code opens `link`.
     pub fn for_spool(
         number: i64,
-        found: Found<'_>,
+        details: Option<&Details>,
         remaining_grams: f64,
         choices: Choices,
         link: String,
     ) -> Self {
-        Self::new(found, Some(number), Some(remaining_grams), choices, link)
+        Self::new(details, Some(number), Some(remaining_grams), choices, link)
     }
 
     fn new(
-        found: Found<'_>,
+        details: Option<&Details>,
         number: Option<i64>,
         remaining_grams: Option<f64>,
         choices: Choices,
         link: String,
     ) -> Self {
-        let filament = found.map(|(filament, _)| filament);
-        let color = found.map(|(_, color)| color);
+        let filament = details.map(|details| &details.filament);
+        let color = details.map(|details| &details.color);
         let slots = choices.slots.map(|slot| {
             let value = match slot {
                 Slot::Empty => String::new(),
@@ -174,8 +175,8 @@ impl Label {
             (slot.name().to_string(), value)
         });
         Self {
-            brand: filament
-                .map(|f| f.brand.name.to_uppercase())
+            brand: details
+                .map(|details| details.brand.to_uppercase())
                 .unwrap_or_default(),
             number: number.map(|number| format!("#{number}")),
             material: filament
@@ -190,7 +191,7 @@ impl Label {
 }
 
 /// A filament setting as the label prints it: `190–230 °C`, `55 °C · 6 h`, `21 mm³/s`.
-fn setting(filament: &Filament, slot: Slot) -> String {
+fn setting(filament: &FilamentDetails, slot: Slot) -> String {
     match slot {
         Slot::Nozzle => range(filament.nozzle.as_ref(), "°C"),
         Slot::Bed => range(filament.bed.as_ref(), "°C"),

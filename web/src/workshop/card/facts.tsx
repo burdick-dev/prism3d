@@ -1,15 +1,14 @@
 import "./detail.css";
 import { useCallback, useState } from "react";
-import { type Details, type Fact, facts } from "../data/details";
+import { type Details, facts, type NoticesFact, type PassiveFact } from "../data/details";
 import type { PrinterError } from "../data/errors";
 import { Panel } from "./panel";
 import { PlaceMessage } from "./place-message";
+import { PrinterGlyph } from "./printer-glyph";
 
 /**
- * Signal, door, and notices, as chips: "Wi-Fi −48 dBm", "Door closed", and "2 notices" in red
- * while the printer has messages about itself as a whole. Pressing notices lists them (Figma,
- * Printer messages: Notices list). A door open during a job gets the paused dot (Figma, Door opens
- * during a print). A compact card shows the values alone. Nothing when the printer reports none.
+ * Signal and door are passive facts. The door warning spells out "Door open" at every width.
+ * Notices show a count and open the printer's messages. Nothing when the printer reports none.
  */
 export function CardFacts({
   details,
@@ -28,31 +27,25 @@ export function CardFacts({
         fact.kind === "notices" ? (
           <NoticesChip key={fact.kind} fact={fact} notices={notices} />
         ) : (
-          <li key={fact.kind} aria-label={fact.label} className={fact.warn ? "warn" : undefined}>
-            <FactText fact={fact} />
-          </li>
+          <PassiveFactChip key={fact.kind} fact={fact} />
         ),
       )}
     </ul>
   );
 }
 
-function FactText({ fact }: { fact: Fact }) {
+function PassiveFactChip({ fact }: { fact: PassiveFact }) {
+  const glyph = fact.kind === "wifi" ? "wifi" : fact.open ? "doorOpen" : "doorClosed";
   return (
-    <>
-      <span className="long" aria-hidden="true">
-        {fact.name ? <span className="fact-name">{fact.name}</span> : null}
-        {fact.value}
-      </span>
-      <span className="short" aria-hidden="true">
-        {fact.short}
-      </span>
-    </>
+    <li aria-label={fact.label} className={fact.warn ? "warn" : undefined}>
+      <PrinterGlyph name={glyph} />
+      <span aria-hidden="true">{fact.text}</span>
+    </li>
   );
 }
 
 /** The notices chip, which opens the printer's messages, most serious first. */
-function NoticesChip({ fact, notices }: { fact: Fact; notices: PrinterError[] }) {
+function NoticesChip({ fact, notices }: { fact: NoticesFact; notices: PrinterError[] }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
@@ -64,7 +57,12 @@ function NoticesChip({ fact, notices }: { fact: Fact; notices: PrinterError[] })
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <FactText fact={fact} />
+        <span className="long" aria-hidden="true">
+          {fact.text}
+        </span>
+        <span className="short" aria-hidden="true">
+          {fact.short}
+        </span>
       </button>
       {open ? (
         <Panel title="Notices" onClose={close}>

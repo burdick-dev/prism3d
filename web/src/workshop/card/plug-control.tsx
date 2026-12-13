@@ -1,10 +1,26 @@
-import { useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import type { Printer } from "../data/printers";
 import { send } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
+import "./plug-control.css";
+import { PrinterSvg } from "./printer-glyph";
 
-/** The meter and plug are independent of the printer and of each other. */
+type PlugState = "on" | "off";
+type PowerStatus = { icon: "on" | "off" | "unavailable" | "pending"; text: string };
+
+const plugStatus = {
+  on: { icon: "on", text: "Power: on" },
+  off: { icon: "off", text: "Power: off" },
+  unavailable: { icon: "unavailable", text: "Plug unavailable" },
+} satisfies Record<PlugState | "unavailable", PowerStatus>;
+
+const pendingStatus = {
+  on: { icon: "pending", text: "Turning on…" },
+  off: { icon: "pending", text: "Turning off…" },
+} satisfies Record<PlugState, PowerStatus>;
+
+/** The command belongs to the card; the switch and its confirmation belong to a binding. */
 export function CardPower({
   printer,
   reading,
@@ -16,96 +32,185 @@ export function CardPower({
   refresh?: () => void;
   onNotice: (notice: string | null) => void;
 }) {
+  const { pending, changePower } = usePlugCommand(printer.id, onNotice);
   const { power, plug_state: plug, revision } = reading;
-  const state = plug?.state;
+  if (!plug) return <PowerMeter power={power} />;
+
+  const state = reportedPlugState(plug.state);
+  const draw = state === "on" ? measurePower(power) : null;
+  const target = switchTarget(state, revision, refresh);
   return (
-    <>
-      {power ? (
-        <span className="card-device-reading">
-          {power.state === "unavailable" ? "Power unavailable" : [power.state, power.unit].filter(Boolean).join(" ")}
-        </span>
-      ) : null}
-      {refresh && revision && (state === "on" || state === "off") ? (
+    <PowerReading draw={draw}>
+      {target ? (
         <SwitchAction
-          key={`${revision}:${state}`}
-          printer={printer}
-          revision={revision}
-          state={state}
-          refresh={refresh}
-          onNotice={onNotice}
+          key={target.revision}
+          name={printer.name}
+          state={target.state}
+          pending={pending}
+          onChange={(next) => changePower({ state: next, revision: target.revision }, target.refresh)}
         />
-      ) : plug ? (
-        <span className="card-device-reading">Plug {state}</span>
-      ) : null}
-    </>
+      ) : (
+        <PowerLabel {...plugStatus[state]} />
+      )}
+    </PowerReading>
   );
 }
 
-type PlugControlProps = {
-  printer: Printer;
-  revision: string;
-  state: "on" | "off";
-  refresh: () => void;
-  onNotice: (notice: string | null) => void;
+function switchTarget(state: PlugState | "unavailable", revision?: string, refresh?: () => void) {
+  if (state === "unavailable" || !revision || !refresh) return null;
+  return { state, revision, refresh };
+}
+
+function reportedPlugState(state: string): PlugState | "unavailable" {
+  return state === "on" || state === "off" ? state : "unavailable";
+}
+
+function PowerMeter({ power }: { power: PrinterPowerReading["power"] }) {
+  if (!power) return null;
+  const draw = measurePower(power);
+  const status: PowerStatus = draw
+    ? { icon: "off", text: "Power draw" }
+    : { icon: "unavailable", text: "Power unavailable" };
+  return (
+    <PowerReading draw={draw}>
+      <PowerLabel {...status} />
+    </PowerReading>
+  );
+}
+
+function PowerReading({ children, draw }: { children: ReactNode; draw: string | null }) {
+  return (
+    <div className="card-power">
+      {children}
+      {draw ? <span className="card-power-draw">{draw}</span> : null}
+    </div>
+  );
+}
+
+function measurePower(power: PrinterPowerReading["power"]): string | null {
+  const value = power?.state.trim();
+  const unit = power?.unit?.trim();
+  return value && unit && Number.isFinite(Number(value)) ? `${value} ${unit}` : null;
+}
+
+function PowerLabel({ icon, text }: PowerStatus) {
+  return (
+    <span className="card-power-label">
+      <PowerIcon variant={icon} />
+      {text}
+    </span>
+  );
+}
+
+const bolt = "M14 3 4 14h7l-1 7 10-12h-7l1-6Z";
+const powerPaths: Record<PowerStatus["icon"], string> = {
+  on: bolt,
+  off: bolt,
+  unavailable: "m10 8 4-5-1 6h7l-4 5m-2 3-4 4 1-7H4l3-4M3 3l18 18",
+  pending: "M12 3a9 9 0 1 1-9 9",
 };
 
-function SwitchAction({ printer, revision, state, refresh, onNotice }: PlugControlProps) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const next = state === "on" ? "off" : "on";
+function PowerIcon({ variant }: { variant: PowerStatus["icon"] }) {
+  return (
+    <PrinterSvg className="card-power-icon">
+      <path d={powerPaths[variant]} data-variant={variant} />
+    </PrinterSvg>
+  );
+}
 
-  async function changePower() {
-    if (busy) return;
-    setBusy(true);
+function usePlugCommand(printerId: string, onNotice: (notice: string | null) => void) {
+  const [pending, setPending] = useState<PlugState | null>(null);
+  const inFlight = useRef(false);
+
+  function changePower(command: { state: PlugState; revision: string }, refresh: () => void) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(command.state);
     onNotice(null);
-    const reply = await send(`/api/home-assistant/power/${encodeURIComponent(printer.id)}/switch`, {
+    return send(`/api/home-assistant/power/${encodeURIComponent(printerId)}/switch`, {
       method: "POST",
-      body: { state: next, revision },
+      body: command,
+    }).then((reply) => {
+      if (reply?.status !== 204) {
+        onNotice(reply?.error ?? "Could not confirm the power change. Check the plug before trying again.");
+      }
+      refresh();
+      inFlight.current = false;
+      setPending(null);
     });
-    setBusy(false);
-    setConfirming(false);
-    if (reply?.status !== 204) {
-      onNotice(reply?.error ?? "Could not confirm the power change. Check the plug before trying again.");
+  }
+
+  return { pending, changePower };
+}
+
+type SwitchActionProps = {
+  name: string;
+  state: PlugState;
+  pending: PlugState | null;
+  onChange: (next: PlugState) => Promise<void> | undefined;
+};
+
+function SwitchAction({ name, state, pending, onChange }: SwitchActionProps) {
+  const [confirmingOff, setConfirmingOff] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  const busy = pending !== null;
+  const on = state === "on";
+  const status = pending ? pendingStatus[pending] : plugStatus[state];
+
+  // A fresh off reading invalidates the prompt, but not an already submitted command.
+  if (confirmingOff && !busy && !on) setConfirmingOff(false);
+
+  useEffect(() => {
+    // Restore the switch after the dialog closes, even if its Cancel button took focus on mount.
+    if (!confirmingOff && wasConfirming.current) trigger.current?.focus();
+    wasConfirming.current = confirmingOff;
+  }, [confirmingOff]);
+
+  function requestToggle(event: MouseEvent<HTMLButtonElement>) {
+    if (busy || confirmingOff) return;
+    if (on) {
+      // Some browsers do not focus a button on click; give the dialog an opener to restore.
+      event.currentTarget.focus();
+      setConfirmingOff(true);
+    } else {
+      void onChange("on");
     }
-    refresh();
+  }
+
+  function cancelPowerOff() {
+    if (!busy) setConfirmingOff(false);
+  }
+
+  function confirmPowerOff() {
+    void onChange("off")?.then(() => setConfirmingOff(false));
   }
 
   return (
     <>
       <button
+        ref={trigger}
         type="button"
         role="switch"
-        aria-label={`Plug power for ${printer.name}`}
-        aria-checked={state === "on"}
+        aria-label={`Plug power for ${name}`}
+        aria-checked={on}
         aria-busy={busy}
-        disabled={busy}
-        className="card-switch"
-        onClick={(event) => {
-          if (next === "off") {
-            // Some browsers do not focus a button on click; give the dialog an opener to restore.
-            event.currentTarget.focus();
-            setConfirming(true);
-          } else {
-            void changePower();
-          }
-        }}
+        aria-disabled={busy}
+        className="card-power-switch"
+        onClick={requestToggle}
       >
-        <span aria-hidden="true">Power</span>
-        <i aria-hidden="true" />
+        <PowerIcon variant={status.icon} />
+        <span>{status.text}</span>
       </button>
-      {confirming ? (
+      {confirmingOff ? (
         <ConfirmDialog
-          title={`Turn off ${printer.name}?`}
+          title={`Turn off ${name}?`}
           confirm="Turn power off"
-          busyConfirm="Turning power off…"
+          busyConfirm={pendingStatus.off.text}
           notice={null}
           busy={busy}
-          onCancel={() => {
-            if (!busy) {
-              setConfirming(false);
-            }
-          }}
-          onConfirm={() => void changePower()}
+          onCancel={cancelPowerOff}
+          onConfirm={confirmPowerOff}
         >
           This cuts power at the plug without waiting for the printer to stop or cool. An active print will be
           interrupted and the printer’s cooling fans will stop.

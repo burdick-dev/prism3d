@@ -7,67 +7,74 @@
   grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
 }
 
-/* "Air duct", then the modes as one switch: the chosen one raised, each with its dot. */
+/* Air duct modes keep their labels and can wrap even on a compact card. */
 .air-duct {
   margin-top: 0.75rem;
 }
 
-.air-duct-switch {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
+.air-duct .air-duct-label {
+  margin: 0 0 0.35rem;
+  font: var(--type-label);
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
-.air-duct-label {
-  margin-right: 0.5rem;
-  font: var(--type-secondary);
-  color: var(--muted);
+.air-duct-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
 }
 
 .air-duct-switch button {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: var(--sunken);
+  gap: 0.375rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--surface);
   color: var(--muted);
   font: var(--type-secondary);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .air-duct-switch button[aria-pressed="true"] {
-  background: var(--surface);
-  border-color: var(--ink);
-  color: var(--ink);
+  /* Keep the button the same size when the selected border gets heavier. */
+  padding: calc(0.5rem - 1px) calc(0.65rem - 1px);
+  /* The thermal labels need more contrast than the sunken surface provides. */
+  background: var(--bg);
+  border: 2px solid var(--ink);
+  color: var(--mode-ink, var(--ink));
 }
 
-.air-duct-switch i {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: 50%;
+.air-duct-switch svg {
+  flex: none;
 }
 
-.air-duct-switch .cool i {
-  background: var(--thermal-cool);
+.air-duct-switch .cool {
+  --mode-ink: var(--thermal-cool);
 }
 
-.air-duct-switch .heat i {
-  background: var(--thermal-heat);
+.air-duct-switch .heat {
+  --mode-ink: var(--thermal-heat);
 }
 
-.air-duct-switch .short {
-  display: none;
+.air-duct-switch button[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.air-duct > p {
+  margin: 0.35rem 0 0;
+  font: var(--type-secondary);
+  color: var(--muted);
 }
 
 .air-duct [role="alert"] {
-  margin: 0.35rem 0 0;
-  font: var(--type-secondary);
   color: var(--danger);
 }
 
-/* S: the fans become a row of chips, "Part 80%", and the air duct one chip: the chosen mode's
-   short name, and the other modes' dots. */
+/* S: the fan tiles become a row of chips, e.g. "Part 80%". */
 @container card (width < 420px) {
   .temps.fans {
     display: flex;
@@ -99,33 +106,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .temps.fans :is(.tile, .tile-anchor > p) small,
-  .air-duct-label {
+  .temps.fans :is(.tile, .tile-anchor > p) small {
     display: none;
-  }
-
-  .air-duct-switch {
-    display: inline-flex;
-    padding: 0.2rem;
-    border-radius: 999px;
-    background: var(--sunken);
-  }
-
-  .air-duct-switch button {
-    padding: 0.3rem 0.65rem;
-  }
-
-  .air-duct-switch button[aria-pressed="false"] {
-    padding: 0.3rem 0.4rem;
-  }
-
-  .air-duct-switch button[aria-pressed="false"] .long,
-  .air-duct-switch button .long,
-  .air-duct-switch button[aria-pressed="false"] .short {
-    display: none;
-  }
-
-  .air-duct-switch button[aria-pressed="true"] .short {
-    display: inline;
   }
 }

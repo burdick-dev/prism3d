@@ -14,6 +14,8 @@ The Snapmaker speaks Moonraker: an address, and an API key only when that printe
 
 Power is shown with the printer. The spool is not filed here. The screen does not embed or query the service telemetry store. A person debugging the process uses that store separately.
 
+The [printer-card icon design](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=320-1274) uses a shared bulb in the card and camera and transport icons for Pause and Resume. Icon-only actions have a spoken name and hover/focus help; Stop and plug power keep visible labels and their confirmations. A plug shows watts only when on and the reading is available; a meter without a plug switch is read-only. Wi-Fi retains its dBm reading, and an open-door warning retains its words. Cooling and Heating stay labeled, with a blue snowflake or an orange flame when selected.
+
 Settings is its own route. The filament app is its own build on this origin. The phone opens it directly, and the shell can load it. The slicer and CAD are module-federation remotes. None of these is a separate site. WebAssembly is the slicer engine and the CAD kernel, not the page.
 
 A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second. For the history graphs, the printer service keeps sampled readings for a limited time ([ADR 0013](../adr/0013-sampled-readings.md)).

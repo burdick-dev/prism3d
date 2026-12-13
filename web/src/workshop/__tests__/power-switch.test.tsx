@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WorkshopScreen } from "../screen";
@@ -32,7 +32,8 @@ test("wattage and the plug switch share the light control's row", async () => {
   render(<WorkshopScreen />);
   const devices = within(await screen.findByRole("group", { name: "Device controls" }));
   expect(await devices.findByText("9 W")).toBeTruthy();
-  expect(devices.getByRole("switch", { name: switchName, checked: true })).toBeTruthy();
+  const power = devices.getByRole("switch", { name: switchName, checked: true });
+  expect(within(power).getByText("Power: on")).toBeTruthy();
   expect(devices.getByRole("switch", { name: "Light on U1", checked: true })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Power readings" })).toBeNull();
 });
@@ -54,7 +55,10 @@ test.each(["printing", "paused"] as const)(
     expect(confirmation.getByText(/without waiting for the printer to stop or cool/i)).toBeTruthy();
     await user.click(confirmation.getByRole("button", { name: "Turn power off" }));
 
-    expect(await screen.findByRole("switch", { name: switchName, checked: false })).toBeTruthy();
+    const power = await screen.findByRole("switch", { name: switchName, checked: false });
+    expect(document.activeElement === power).toBe(true);
+    expect(within(power).getByText("Power: off")).toBeTruthy();
+    expect(screen.queryByText("9 W")).toBeNull();
     expect(api.sent("POST", switchPath)[0].body).toEqual({ state: "off", revision });
   },
 );
@@ -67,19 +71,44 @@ test("cancelling a power cut leaves the plug on", async () => {
   await user.click(await screen.findByRole("switch", { name: switchName, checked: true }));
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(screen.getByRole("switch", { name: switchName, checked: true })).toBeTruthy();
+  expect(document.activeElement === screen.getByRole("switch", { name: switchName, checked: true })).toBe(true);
   expect(api.sent("POST", switchPath)).toHaveLength(0);
 });
 
-test("an offline printer can be turned on from a live off switch", async () => {
+test("dismisses the confirmation if a fresh reading reports the plug is already off", async () => {
+  jest.useFakeTimers();
+  try {
+    const api = workshop();
+    api.route(readingsPath, plug("on"));
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(<WorkshopScreen />);
+    await act(async () => {});
+    await user.click(screen.getByRole("switch", { name: switchName, checked: true }));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+
+    api.route(readingsPath, plug("off"));
+    await act(async () => jest.advanceTimersByTime(10_000));
+    expect(Boolean(screen.queryByRole("alertdialog"))).toBe(false);
+    expect(document.activeElement === screen.getByRole("switch", { name: switchName, checked: false })).toBe(true);
+    expect(api.sent("POST", switchPath)).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a switch linked to several printers keeps its reported state when the command is refused", async () => {
+  const error =
+    "This power switch is linked to more than one printer. It can show readings but cannot be controlled here.";
   const api = workshop([printer({ status: "unavailable" })]);
   api.route(readingsPath, plug("off"));
-  api.route(`POST ${switchPath}`, { status: 503, body: { error: "Home Assistant could not switch the plug." } });
+  api.route(`POST ${switchPath}`, { status: 409, body: { error } });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
   await user.click(await screen.findByRole("switch", { name: switchName, checked: false }));
-  expect((await screen.findByRole("alert")).textContent).toBe("Home Assistant could not switch the plug.");
-  expect(screen.getByRole("switch", { name: switchName, checked: false })).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toBe(error);
+  const power = screen.getByRole("switch", { name: switchName, checked: false });
+  expect(within(power).getByText("Power: off")).toBeTruthy();
+  expect(screen.queryByText("9 W")).toBeNull();
   expect(api.sent("POST", switchPath)[0].body).toEqual({ state: "on", revision });
 });
 
@@ -99,7 +128,105 @@ test("an accepted command does not change the displayed plug state before a read
   expect(screen.queryByRole("switch", { name: switchName, checked: true })).toBeNull();
   expect(api.sent("POST", switchPath)).toHaveLength(1);
   await act(async () => pending.resolve(plug("on")));
-  expect(await screen.findByRole("switch", { name: switchName, checked: true })).toBeTruthy();
+  const power = await screen.findByRole("switch", { name: switchName, checked: true });
+  expect(within(power).getByText("Power: on")).toBeTruthy();
+  expect(screen.getByText("9 W")).toBeTruthy();
+});
+
+test("shows Turning on without changing the switch state while the command is pending", async () => {
+  const api = workshop();
+  const command = Promise.withResolvers<{ status: number }>();
+  api.route(readingsPath, plug("off"));
+  api.route(`POST ${switchPath}`, () => command.promise);
+  const user = userEvent.setup();
+  render(<WorkshopScreen />);
+  const power = await screen.findByRole("switch", { name: switchName, checked: false });
+  await user.click(power);
+  expect(
+    within(screen.getByRole("switch", { name: switchName, checked: false, busy: true })).getByText("Turning on…"),
+  ).toBeTruthy();
+  await user.click(power);
+  expect(api.sent("POST", switchPath)).toHaveLength(1);
+  await act(async () => command.resolve({ status: 204 }));
+  expect(within(screen.getByRole("switch", { name: switchName, checked: false })).getByText("Power: off")).toBeTruthy();
+});
+
+test("a revised binding cannot submit another command while the first one is pending", async () => {
+  jest.useFakeTimers();
+  try {
+    const rebound = "0648bfe0-0dc1-49af-8038-fc580bd64d52";
+    const api = workshop();
+    const command = Promise.withResolvers<{ status: number }>();
+    api.route(readingsPath, plug("off"));
+    api.route(`POST ${switchPath}`, () => command.promise);
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(<WorkshopScreen />);
+    await act(async () => {});
+    await user.click(screen.getByRole("switch", { name: switchName, checked: false }));
+
+    api.route(readingsPath, plug("on", rebound));
+    await act(async () => jest.advanceTimersByTime(10_000));
+    const power = screen.getByRole("switch", { name: switchName, checked: true });
+    expect(within(power).getByText("Turning on…")).toBeTruthy();
+    await user.click(power);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    await act(async () => command.resolve({ status: 204 }));
+    expect(within(power).getByText("Power: on")).toBeTruthy();
+    api.route(`POST ${switchPath}`, () => {
+      api.route(readingsPath, plug("off", rebound));
+      return { status: 204 };
+    });
+    await user.click(power);
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Turn power off" }));
+    await act(async () => {});
+    expect(screen.getByRole("switch", { name: switchName, checked: false })).toBeTruthy();
+    expect(api.sent("POST", switchPath).map(({ body }) => body)).toEqual([
+      { state: "on", revision },
+      { state: "off", revision: rebound },
+    ]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("shows Turning off in the confirmation until the command completes", async () => {
+  const api = workshop();
+  const command = Promise.withResolvers<{ status: number }>();
+  api.route(readingsPath, plug("on"));
+  api.route(`POST ${switchPath}`, () => command.promise);
+  const user = userEvent.setup();
+  render(<WorkshopScreen />);
+  await user.click(await screen.findByRole("switch", { name: switchName, checked: true }));
+  const confirmation = within(screen.getByRole("alertdialog"));
+  await user.click(confirmation.getByRole("button", { name: "Turn power off" }));
+  await user.click(confirmation.getByRole("button", { name: "Cancel" }));
+  const pending = within(screen.getByRole("alertdialog"));
+  expect(pending.getByRole("button", { name: "Turning off…" })).toHaveProperty("disabled", true);
+  await act(async () => command.resolve({ status: 204 }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("switch", { name: switchName, checked: true })).toBeTruthy();
+});
+
+test("an unconfirmed power cut warns, restores focus, and waits for a new confirmation before retrying", async () => {
+  const api = workshop();
+  api.route(readingsPath, plug("on"));
+  api.route(`POST ${switchPath}`, () => {
+    throw new TypeError("network unavailable");
+  });
+  const user = userEvent.setup();
+  render(<WorkshopScreen />);
+  const power = await screen.findByRole("switch", { name: switchName, checked: true });
+  await user.click(power);
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Turn power off" }));
+
+  expect((await screen.findByRole("alert")).textContent).toMatch(/could not confirm.*check the plug/i);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(document.activeElement === power).toBe(true);
+  expect(screen.getByRole("switch", { name: switchName, checked: true, busy: false })).toBe(power);
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(api.sent("POST", switchPath)).toHaveLength(1);
 });
 
 test("keeps the command warning when the refresh fails and hides the unavailable switch action", async () => {
@@ -113,8 +240,8 @@ test("keeps the command warning when the refresh fails and hides the unavailable
   const user = userEvent.setup();
   render(<WorkshopScreen />);
   await user.click(await screen.findByRole("switch", { name: switchName, checked: false }));
-  expect(await screen.findByText("Power unavailable")).toBeTruthy();
-  expect(screen.getByText("Plug unavailable")).toBeTruthy();
+  expect(await screen.findByText("Plug unavailable")).toBeTruthy();
+  expect(screen.queryByText("Power unavailable")).toBeNull();
   expect(screen.queryByRole("switch", { name: switchName })).toBeNull();
   expect(screen.getByRole("alert").textContent).toBe(error);
 });
@@ -139,6 +266,6 @@ test("reports an unavailable switch without offering a power command", async () 
   api.route(readingsPath, plug("unavailable"));
   render(<WorkshopScreen />);
   expect(await screen.findByText("Plug unavailable")).toBeTruthy();
-  expect(screen.getByText("9 W")).toBeTruthy();
+  expect(screen.queryByText(/\d W|^[—–-]$/)).toBeNull();
   expect(screen.queryByRole("switch", { name: switchName })).toBeNull();
 });

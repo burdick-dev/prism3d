@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::ams;
 use super::device;
+use super::drying;
 use super::errors;
 use super::heaters;
 use super::motion;
@@ -14,15 +15,51 @@ use crate::printers::status::Details;
 use crate::printers::status::PrinterStatus;
 use crate::printers::status::Readings;
 
-/// Merges `update` into `report`. Objects merge key by key; anything else replaces.
+/// Merges `update` into `report`. Objects merge key by key, and so do the AMS units in `ams` by
+/// their `id` and an AMS 3H's zones in `zone_info` by their `zone_id`, since an update can carry
+/// only what changed in one of them. Anything else replaces.
 pub fn merge(report: &mut Value, update: Value) {
     match (report, update) {
         (Value::Object(into), Value::Object(from)) => {
             for (key, value) in from {
-                merge(into.entry(key).or_insert(Value::Null), value);
+                let slot = into.entry(key.clone()).or_insert(Value::Null);
+                match key.as_str() {
+                    // The update lists the units there are now.
+                    "ams" => merge_by(slot, value, "id", false),
+                    // A unit's zones stay the same; an update can name only one.
+                    "zone_info" => merge_by(slot, value, "zone_id", true),
+                    _ => merge(slot, value),
+                }
             }
         }
         (slot, value) => *slot = value,
+    }
+}
+
+/// Merges a list whose items each carry `key` item by item, keeping the items the update leaves
+/// out when `keep` says to. Anything else merges as `merge` does.
+fn merge_by(report: &mut Value, update: Value, key: &str, keep: bool) {
+    let keyed = report.is_array()
+        && update
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| item.get(key).is_some()));
+    match (report, update) {
+        (Value::Array(before), Value::Array(items)) if keyed => {
+            let mut merged: Vec<Value> = items
+                .into_iter()
+                .map(|item| {
+                    let same = before.iter().position(|old| old.get(key) == item.get(key));
+                    let mut into = same.map_or(Value::Null, |index| before.remove(index));
+                    merge(&mut into, item);
+                    into
+                })
+                .collect();
+            if keep {
+                merged.append(before);
+            }
+            *before = merged;
+        }
+        (report, update) => merge(report, update),
     }
 }
 
@@ -109,6 +146,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
             slots,
             positions: Some(positions::positions(print)),
             feeds: Vec::new(),
+            drying: drying::drying(print),
             light: light(print),
             details: Details {
                 units,
@@ -153,6 +191,38 @@ mod tests {
         assert_eq!(
             report,
             json!({"print": {"gcode_state": "RUNNING", "mc_percent": 42, "nozzle_temper": 220.0}})
+        );
+    }
+
+    #[test]
+    fn ams_units_merge_by_id_and_an_ams_3hs_zones_by_zone_id() {
+        let mut report = json!({"print": {"ams": {"ams": [
+            {"id": "0", "humidity_raw": "30", "tray": [{"id": "0"}]},
+            {"id": "32", "zone_info": [
+                {"zone_id": 0, "zone_slots": [5, 7], "info": "20"},
+                {"zone_id": 1, "zone_slots": [0, 1, 2, 3, 4, 6, 8], "info": "0"}
+            ]}
+        ]}}});
+        merge(
+            &mut report,
+            json!({"print": {"ams": {"ams": [{"id": "32", "zone_info": [{"zone_id": 0, "info": "21"}]}]}}}),
+        );
+        assert_eq!(
+            report,
+            json!({"print": {"ams": {"ams": [{"id": "32", "zone_info": [
+                {"zone_id": 0, "zone_slots": [5, 7], "info": "21"},
+                {"zone_id": 1, "zone_slots": [0, 1, 2, 3, 4, 6, 8], "info": "0"}
+            ]}]}}}),
+            "a unit the update leaves out is gone, and a zone it leaves out stays"
+        );
+        merge(
+            &mut report,
+            json!({"print": {"ams": {"ams": [{"tray": []}]}}}),
+        );
+        assert_eq!(
+            report["print"]["ams"]["ams"],
+            json!([{"tray": []}]),
+            "no ids: replaced"
         );
     }
 

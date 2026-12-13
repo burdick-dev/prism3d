@@ -1,20 +1,44 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
-import { Button } from "../../ui";
 import type { Printer } from "../data/printers";
 import { send } from "../data/requests";
+import type { PrinterPowerReading } from "../data/use-power-readings";
 
-const idleStates = new Set(["standby", "complete", "cancelled"]);
-
-export function PlugControl(props: PlugControlProps) {
-  const { printer, state } = props;
-  if (state === "on" && printer.model.protocol === "bambu") {
-    return <p className="power-actions hint">Prism3D can’t verify when Bambu manual motion has stopped.</p>;
-  }
-  if (state === "on" && (printer.status !== "connected" || !idleStates.has(printer.job_state ?? ""))) {
-    return <p className="power-actions hint">You can turn power off once the printer reports it is idle.</p>;
-  }
-  return <SwitchAction {...props} />;
+/** The meter and plug are independent of the printer and of each other. */
+export function CardPower({
+  printer,
+  reading,
+  refresh,
+  onNotice,
+}: {
+  printer: Printer;
+  reading: PrinterPowerReading;
+  refresh?: () => void;
+  onNotice: (notice: string | null) => void;
+}) {
+  const { power, plug_state: plug, revision } = reading;
+  const state = plug?.state;
+  return (
+    <>
+      {power ? (
+        <span className="card-device-reading">
+          {power.state === "unavailable" ? "Power unavailable" : [power.state, power.unit].filter(Boolean).join(" ")}
+        </span>
+      ) : null}
+      {refresh && revision && (state === "on" || state === "off") ? (
+        <SwitchAction
+          key={`${revision}:${state}`}
+          printer={printer}
+          revision={revision}
+          state={state}
+          refresh={refresh}
+          onNotice={onNotice}
+        />
+      ) : plug ? (
+        <span className="card-device-reading">Plug {state}</span>
+      ) : null}
+    </>
+  );
 }
 
 type PlugControlProps = {
@@ -47,21 +71,28 @@ function SwitchAction({ printer, revision, state, refresh, onNotice }: PlugContr
   }
 
   return (
-    <div className="power-actions">
-      <Button
+    <>
+      <button
         type="button"
-        variant="secondary"
+        role="switch"
+        aria-label={`Plug power for ${printer.name}`}
+        aria-checked={state === "on"}
+        aria-busy={busy}
         disabled={busy}
-        onClick={() => {
+        className="card-switch"
+        onClick={(event) => {
           if (next === "off") {
+            // Some browsers do not focus a button on click; give the dialog an opener to restore.
+            event.currentTarget.focus();
             setConfirming(true);
           } else {
             void changePower();
           }
         }}
       >
-        {busy && !confirming ? "Turning power on…" : `Turn power ${next}`}
-      </Button>
+        <span aria-hidden="true">Power</span>
+        <i aria-hidden="true" />
+      </button>
       {confirming ? (
         <ConfirmDialog
           title={`Turn off ${printer.name}?`}
@@ -76,9 +107,10 @@ function SwitchAction({ printer, revision, state, refresh, onNotice }: PlugContr
           }}
           onConfirm={() => void changePower()}
         >
-          This cuts power at the plug. Make sure the printer has cooled and any filament drying is finished.
+          This cuts power at the plug without waiting for the printer to stop or cool. An active print will be
+          interrupted and the printer’s cooling fans will stop.
         </ConfirmDialog>
       ) : null}
-    </div>
+    </>
   );
 }

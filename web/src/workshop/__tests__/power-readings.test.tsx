@@ -7,6 +7,7 @@ import { workshop } from "./workshop-api";
 
 const path = "/api/home-assistant/power/readings";
 const route = `GET ${path}`;
+const deviceControls = { name: "Device controls" };
 
 function cardNamed(name: string) {
   const card = screen.getAllByRole("article").find((each) => within(each).queryByRole("heading", { name }));
@@ -33,15 +34,13 @@ test("shows live power independently of printer reachability and keeps a measure
 
   const bench = cardNamed("Bench");
   expect(bench.getByText("Offline")).toBeTruthy();
-  const offlineReadings = within(bench.getByRole("region", { name: "Power readings" }));
-  expect(offlineReadings.getByText("Power now")).toBeTruthy();
+  const offlineReadings = within(bench.getByRole("group", deviceControls));
   expect(offlineReadings.getByText("9 W")).toBeTruthy();
-  expect(offlineReadings.getByText("Plug")).toBeTruthy();
-  expect(offlineReadings.getByText("On")).toBeTruthy();
-  const onlineReadings = within(cardNamed("U1").getByRole("region", { name: "Power readings" }));
+  expect(offlineReadings.getByText("Plug on")).toBeTruthy();
+  const onlineReadings = within(cardNamed("U1").getByRole("group", deviceControls));
   expect(onlineReadings.getByText("0 W")).toBeTruthy();
-  expect(onlineReadings.getByText("Off")).toBeTruthy();
-  expect(cardNamed("Unbound").queryByRole("region", { name: "Power readings" })).toBeNull();
+  expect(onlineReadings.getByText("Plug off")).toBeTruthy();
+  expect(cardNamed("Unbound").queryByRole("group", deviceControls)).toBeNull();
 });
 
 test("distinguishes an unavailable role from an unconfigured one", async () => {
@@ -60,16 +59,16 @@ test("distinguishes an unavailable role from an unconfigured one", async () => {
     },
   });
   render(<WorkshopScreen />);
-  await screen.findByText("Power now");
+  await screen.findByText("Power unavailable");
 
-  const meter = within(cardNamed("Meter").getByRole("region", { name: "Power readings" }));
-  expect(meter.getByText("Unavailable")).toBeTruthy();
-  expect(meter.queryByText("Plug")).toBeNull();
-  const plug = within(cardNamed("Plug only").getByRole("region", { name: "Power readings" }));
-  expect(plug.getByText("Plug")).toBeTruthy();
-  expect(plug.getByText("Unavailable")).toBeTruthy();
-  expect(plug.queryByText("Power now")).toBeNull();
-  expect(cardNamed("Energy only").queryByRole("region", { name: "Power readings" })).toBeNull();
+  const meter = within(cardNamed("Meter").getByRole("group", deviceControls));
+  expect(meter.getByText("Power unavailable")).toBeTruthy();
+  expect(meter.queryByText("Plug unavailable")).toBeNull();
+  expect(meter.queryByRole("switch")).toBeNull();
+  const plug = within(cardNamed("Plug only").getByRole("group", deviceControls));
+  expect(plug.getByText("Plug unavailable")).toBeTruthy();
+  expect(plug.queryByText("Power unavailable")).toBeNull();
+  expect(cardNamed("Energy only").queryByRole("group", deviceControls)).toBeNull();
 });
 
 test("refreshes one fleet snapshot separately from printer ticks", async () => {
@@ -99,7 +98,7 @@ test("refreshes one fleet snapshot separately from printer ticks", async () => {
 
     await act(async () => jest.advanceTimersByTime(8000));
     expect(screen.getByText("0.2 kW")).toBeTruthy();
-    expect(cardNamed("Bench").queryByRole("region", { name: "Power readings" })).toBeNull();
+    expect(cardNamed("Bench").queryByRole("group", deviceControls)).toBeNull();
     expect(api.sent("GET", path)).toHaveLength(2);
 
     unmount();
@@ -117,7 +116,7 @@ test("the readings poll keeps configured roles unavailable until it recovers or 
     api.route(route, { status: 503 });
     render(<WorkshopScreen />);
     await act(async () => {});
-    expect(cardNamed("U1").queryByRole("region", { name: "Power readings" })).toBeNull();
+    expect(cardNamed("U1").queryByRole("group", deviceControls)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
 
     api.route(route, { body: { readings: [{ printer_id: "1", power: { state: "9", unit: "W" } }] } });
@@ -126,14 +125,13 @@ test("the readings poll keeps configured roles unavailable until it recovers or 
 
     api.route(route, { body: { readings: [{ printer_id: "1", power: { state: "unavailable", unit: null } }] } });
     await act(async () => jest.advanceTimersByTime(10_000));
-    expect(cardNamed("U1").getByText("Unavailable")).toBeTruthy();
+    expect(cardNamed("U1").getByText("Power unavailable")).toBeTruthy();
 
     api.route(route, { status: 503 });
     await act(async () => jest.advanceTimersByTime(10_000));
-    const unavailable = within(cardNamed("U1").getByRole("region", { name: "Power readings" }));
-    expect(unavailable.getByText("Power now")).toBeTruthy();
-    expect(unavailable.getByText("Unavailable")).toBeTruthy();
-    expect(unavailable.queryByText("Plug")).toBeNull();
+    const unavailable = within(cardNamed("U1").getByRole("group", deviceControls));
+    expect(unavailable.getByText("Power unavailable")).toBeTruthy();
+    expect(unavailable.queryByText("Plug unavailable")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
 
     api.route(route, { body: { readings: [{ printer_id: "1", power: { state: "12", unit: "W" } }] } });
@@ -144,12 +142,12 @@ test("the readings poll keeps configured roles unavailable until it recovers or 
       throw new TypeError("network unavailable");
     });
     await act(async () => jest.advanceTimersByTime(10_000));
-    expect(cardNamed("U1").getByText("Unavailable")).toBeTruthy();
+    expect(cardNamed("U1").getByText("Power unavailable")).toBeTruthy();
     expect(cardNamed("U1").queryByText("12 W")).toBeNull();
 
     api.route(route, { body: { readings: [] } });
     await act(async () => jest.advanceTimersByTime(10_000));
-    expect(cardNamed("U1").queryByRole("region", { name: "Power readings" })).toBeNull();
+    expect(cardNamed("U1").queryByRole("group", deviceControls)).toBeNull();
   } finally {
     jest.useRealTimers();
   }

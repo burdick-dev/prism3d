@@ -1,8 +1,35 @@
-/* The card's actions (Figma card, bottom row): Pause or Resume, Stop outlined in red, Move, and
-   the light's switch at the right. */
+/* Job actions on the left, live device readings and toggles on the right. */
 
 .card-controls {
   align-items: center;
+  flex-wrap: wrap;
+}
+
+.card-controls:empty {
+  display: none;
+}
+
+.card-device-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  min-inline-size: 0;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+}
+
+.card-device-reading {
+  font: var(--type-secondary);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-controls > .banner {
+  flex: 0 0 100%;
+  margin: 0;
 }
 
 .card-controls > button {
@@ -15,17 +42,16 @@
   color: var(--danger);
 }
 
-.card-controls > button.light {
+.card-controls .card-switch {
   display: inline-flex;
   align-items: center;
   gap: 0.6rem;
-  margin-left: auto;
   padding: 0.25rem 0;
   background: transparent;
   color: var(--ink);
 }
 
-.card-controls > button.light i {
+.card-switch i {
   position: relative;
   width: 2.25rem;
   height: 1.25rem;
@@ -35,7 +61,7 @@
   transition: background 0.15s;
 }
 
-.card-controls > button.light i::after {
+.card-switch i::after {
   content: "";
   position: absolute;
   top: 0.15rem;
@@ -47,19 +73,19 @@
   transition: transform 0.15s;
 }
 
-.card-controls > button.light[aria-checked="true"] i {
+.card-switch[aria-checked="true"] i {
   background: var(--accent);
   box-shadow: none;
 }
 
-.card-controls > button.light[aria-checked="true"] i::after {
+.card-switch[aria-checked="true"] i::after {
   background: var(--on-accent);
   transform: translateX(1rem);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-controls > button.light i,
-  .card-controls > button.light i::after {
+  .card-switch i,
+  .card-switch i::after {
     transition: none;
   }
 }

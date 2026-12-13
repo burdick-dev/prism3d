@@ -24,33 +24,51 @@ function plug(state: string, bindingRevision: string | null = revision) {
   };
 }
 
-test("power readings are at the bottom of the printer card", async () => {
-  const api = workshop([printer({ status: "connected", job_state: "printing", nozzle_temp: 215, bed_temp: 60 })]);
+const switchName = "Plug power for U1";
+
+test("wattage and the plug switch share the light control's row", async () => {
+  const api = workshop([printer({ light_on: true })]);
   api.route(readingsPath, plug("on"));
   render(<WorkshopScreen />);
-  const power = await screen.findByRole("region", { name: "Power readings" });
-  expect(screen.getByRole("article").lastElementChild === power).toBe(true);
+  const devices = within(await screen.findByRole("group", { name: "Device controls" }));
+  expect(await devices.findByText("9 W")).toBeTruthy();
+  expect(devices.getByRole("switch", { name: switchName, checked: true })).toBeTruthy();
+  expect(devices.getByRole("switch", { name: "Light on U1", checked: true })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Power readings" })).toBeNull();
 });
 
-test("turning a printer off requires confirmation and shows the refreshed plug state", async () => {
-  const api = workshop([printer({ status: "connected", job_state: "standby" })]);
+test.each(["printing", "paused"] as const)(
+  "can cut power immediately while %s after confirmation",
+  async (job_state) => {
+    const api = workshop([printer({ status: "connected", job_state, nozzle_temp: 215 })]);
+    api.route(readingsPath, plug("on"));
+    api.route(`POST ${switchPath}`, () => {
+      api.route(readingsPath, plug("off"));
+      return { status: 204 };
+    });
+    const user = userEvent.setup();
+    render(<WorkshopScreen />);
+    await user.click(await screen.findByRole("switch", { name: switchName, checked: true }));
+    expect(api.sent("POST", switchPath)).toHaveLength(0);
+    const confirmation = within(screen.getByRole("alertdialog"));
+    expect(confirmation.getByText(/without waiting for the printer to stop or cool/i)).toBeTruthy();
+    await user.click(confirmation.getByRole("button", { name: "Turn power off" }));
+
+    expect(await screen.findByRole("switch", { name: switchName, checked: false })).toBeTruthy();
+    expect(api.sent("POST", switchPath)[0].body).toEqual({ state: "off", revision });
+  },
+);
+
+test("cancelling a power cut leaves the plug on", async () => {
+  const api = workshop();
   api.route(readingsPath, plug("on"));
-  api.route(`POST ${switchPath}`, () => {
-    api.route(readingsPath, plug("off"));
-    return { status: 204 };
-  });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
-  const power = within(await screen.findByRole("region", { name: "Power readings" }));
-
-  await user.click(await power.findByRole("button", { name: "Turn power off" }));
+  await user.click(await screen.findByRole("switch", { name: switchName, checked: true }));
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("switch", { name: switchName, checked: true })).toBeTruthy();
   expect(api.sent("POST", switchPath)).toHaveLength(0);
-  const confirmation = within(screen.getByRole("alertdialog"));
-  expect(confirmation.getByText(/cooled/i)).toBeTruthy();
-  await user.click(confirmation.getByRole("button", { name: "Turn power off" }));
-
-  expect(await power.findByText("Off")).toBeTruthy();
-  expect(api.sent("POST", switchPath)[0].body).toEqual({ state: "off", revision });
 });
 
 test("an offline printer can be turned on from a live off switch", async () => {
@@ -59,9 +77,9 @@ test("an offline printer can be turned on from a live off switch", async () => {
   api.route(`POST ${switchPath}`, { status: 503, body: { error: "Home Assistant could not switch the plug." } });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
-  await user.click(await screen.findByRole("button", { name: "Turn power on" }));
+  await user.click(await screen.findByRole("switch", { name: switchName, checked: false }));
   expect((await screen.findByRole("alert")).textContent).toBe("Home Assistant could not switch the plug.");
-  expect(screen.getByText("Off")).toBeTruthy();
+  expect(screen.getByRole("switch", { name: switchName, checked: false })).toBeTruthy();
   expect(api.sent("POST", switchPath)[0].body).toEqual({ state: "on", revision });
 });
 
@@ -75,14 +93,13 @@ test("an accepted command does not change the displayed plug state before a read
   });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
-  await user.click(await screen.findByRole("button", { name: "Turn power on" }));
+  await user.click(await screen.findByRole("switch", { name: switchName, checked: false }));
   await waitFor(() => expect(api.sent("GET", "/api/home-assistant/power/readings")).toHaveLength(2));
-  const power = within(screen.getByRole("region", { name: "Power readings" }));
-  expect(power.getByText("Off")).toBeTruthy();
-  expect(power.queryByText("On")).toBeNull();
+  expect(screen.getByRole("switch", { name: switchName, checked: false })).toBeTruthy();
+  expect(screen.queryByRole("switch", { name: switchName, checked: true })).toBeNull();
   expect(api.sent("POST", switchPath)).toHaveLength(1);
   await act(async () => pending.resolve(plug("on")));
-  expect(await power.findByText("On")).toBeTruthy();
+  expect(await screen.findByRole("switch", { name: switchName, checked: true })).toBeTruthy();
 });
 
 test("keeps the command warning when the refresh fails and hides the unavailable switch action", async () => {
@@ -95,43 +112,33 @@ test("keeps the command warning when the refresh fails and hides the unavailable
   });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
-  await user.click(await screen.findByRole("button", { name: "Turn power on" }));
-  const power = within(screen.getByRole("region", { name: "Power readings" }));
-  await waitFor(() => expect(power.getAllByText("Unavailable")).toHaveLength(2));
-  expect(power.queryByRole("button", { name: /^Turn power / })).toBeNull();
-  expect(power.getByRole("alert").textContent).toBe(error);
+  await user.click(await screen.findByRole("switch", { name: switchName, checked: false }));
+  expect(await screen.findByText("Power unavailable")).toBeTruthy();
+  expect(screen.getByText("Plug unavailable")).toBeTruthy();
+  expect(screen.queryByRole("switch", { name: switchName })).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe(error);
 });
 
-test.each(["printing", "paused"] as const)("does not offer to cut power while %s", async (job_state) => {
-  const api = workshop([printer({ status: "connected", job_state })]);
+test("a reachable plug can cut power even when its Bambu printer is offline", async () => {
+  const api = workshop([printer({ model: x1cModel, status: "unavailable" })]);
   api.route(readingsPath, plug("on"));
-  render(<WorkshopScreen />);
-  const power = within(await screen.findByRole("region", { name: "Power readings" }));
-  expect(power.getByText("On")).toBeTruthy();
-  expect(power.queryByRole("button", { name: "Turn power off" })).toBeNull();
-});
-
-test("a Bambu printer can be powered on, but not off from an idle report", async () => {
-  const api = workshop([printer({ model: x1cModel, status: "connected", job_state: "standby" })]);
-  api.route(readingsPath, plug("off"));
   api.route(`POST ${switchPath}`, () => {
-    api.route(readingsPath, plug("on"));
+    api.route(readingsPath, plug("off"));
     return { status: 204 };
   });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
-  const power = within(await screen.findByRole("region", { name: "Power readings" }));
-  await user.click(power.getByRole("button", { name: "Turn power on" }));
-  expect(await power.findByText("On")).toBeTruthy();
-  expect(power.queryByRole("button", { name: "Turn power off" })).toBeNull();
-  expect(power.getByText(/can’t verify when bambu manual motion has stopped/i)).toBeTruthy();
+  await user.click(await screen.findByRole("switch", { name: switchName, checked: true }));
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Turn power off" }));
+  expect(await screen.findByRole("switch", { name: switchName, checked: false })).toBeTruthy();
+  expect(api.sent("POST", switchPath)[0].body).toEqual({ state: "off", revision });
 });
 
 test("reports an unavailable switch without offering a power command", async () => {
   const api = workshop();
   api.route(readingsPath, plug("unavailable"));
   render(<WorkshopScreen />);
-  const power = within(await screen.findByRole("region", { name: "Power readings" }));
-  expect(power.getByText("Unavailable")).toBeTruthy();
-  expect(power.queryByRole("button", { name: /^Turn power / })).toBeNull();
+  expect(await screen.findByText("Plug unavailable")).toBeTruthy();
+  expect(screen.getByText("9 W")).toBeTruthy();
+  expect(screen.queryByRole("switch", { name: switchName })).toBeNull();
 });

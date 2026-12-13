@@ -32,6 +32,7 @@ function open(slot: PrinterSlot, search = SLOT) {
   window.history.replaceState(null, "", `/filament/spools/new?${search}`);
   const api = fakeApi({
     "GET /api/filament/printer-slot": { body: slot },
+    "GET /api/filament/spools/untagged": { body: { spools: [] } },
     "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { body: polyterra },
     "GET /api/filament/spools/next-number": { body: { number: 32 } },
     "POST /api/filament/spools": { status: 201, body: { spools: [{ id: "spool-12", number: 12 }] } },

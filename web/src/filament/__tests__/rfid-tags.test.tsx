@@ -266,6 +266,10 @@ describe("Add a spool's RFID tag", () => {
     render(<FilamentApp />);
     const user = userEvent.setup();
     const field = () => screen.getByRole("textbox", { name: "RFID tag" }) as HTMLInputElement;
+    const count = () => screen.getByRole("textbox", { name: "How many" }) as HTMLInputElement;
+    await user.clear(await screen.findByRole("textbox", { name: "How many" }));
+    await user.type(count(), "3");
+    expect(count().value).toBe("3");
     await user.click(await screen.findByRole("button", { name: "Use a tag from an AMS…" }));
     expect(field().value).toBe("None");
 
@@ -274,6 +278,10 @@ describe("Add a spool's RFID tag", () => {
 
     expect(screen.queryByRole("dialog", { name: "Link an RFID tag" })).toBeNull();
     expect(field().value).toBe("0718293A4B5C6D7E");
+    // A tag is for one spool, so How many reads 1 and stays 1.
+    expect(count().value).toBe("1");
+    await user.type(count(), "2");
+    expect(count().value).toBe("1");
     expect(screen.getByRole("heading", { level: 1, name: "Add a spool" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();

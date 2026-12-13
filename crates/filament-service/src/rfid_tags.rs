@@ -98,6 +98,12 @@ async fn link(
     }
     reported(&mut change, &tag).await?;
     link_tag(&mut change, spool.id, tag.kind.as_str(), &tag.value).await?;
+    // A report the printer made before the link does not move the spool: as with a person's move,
+    // only what a printer sees afterwards does (`printer_moves`).
+    sqlx::query("update spools set placed_at = now() where id = $1")
+        .bind(spool.id)
+        .execute(&mut *change)
+        .await?;
     let detail = json!({ "kind": tag.kind.as_str(), "value": tag.value });
     history::record(&mut change, spool.id, "tag_added", detail).await?;
     change.commit().await?;

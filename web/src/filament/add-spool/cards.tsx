@@ -99,7 +99,8 @@ export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: stri
       <h2 id="this-spool-title">This spool</h2>
       <div className="add-fields">
         {place === undefined ? (
-          <Field label="How many" inputMode="numeric" {...bind("count")} />
+          // A spool with an RFID tag is one spool.
+          <Field label="How many" inputMode="numeric" {...bind("count")} readOnly={form.rfid !== null} />
         ) : (
           <Field label="Remaining now" inputMode="decimal" {...bind("remaining")} />
         )}

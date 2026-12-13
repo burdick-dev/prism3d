@@ -19,6 +19,11 @@ use uuid::Uuid;
 const H2D: Uuid = Uuid::from_u128(1);
 const TAG: &str = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 const OTHER: &str = "0718293A4B5C6D7E8F90A1B2C3D4E5F6";
+/// A tag no spool has.
+const FRESH: &str = "F0E1D2C3B4A5968778695A4B3C2D1E0F";
+/// The live-slot refusal.
+const NOT_READ: &str =
+    "The printer does not read that RFID tag in that slot now. Load the spool there and try again.";
 const JADE_WHITE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 
 /// The tag as read in position `slot` of the H2D's AMS unit 0.
@@ -79,11 +84,7 @@ async fn a_new_spool_takes_a_tag_only_while_the_printer_reads_it_in_that_slot() 
     for tag in refused {
         let (status, answer) = service.post("/api/filament/spools", new_spool(tag)).await;
         assert_eq!(status, 409, "{answer}");
-        assert_eq!(
-            answer["error"],
-            "The printer does not read that RFID tag in that slot now. Load the spool there and \
-             try again."
-        );
+        assert_eq!(answer["error"], NOT_READ);
     }
     assert_eq!(count(&service).await, 0, "a refused tag adds no spool");
 
@@ -96,14 +97,42 @@ async fn a_new_spool_takes_a_tag_only_while_the_printer_reads_it_in_that_slot() 
 
     // An AMS unplugged keeps what it last read, but no longer reads it.
     sqlx::query("update printer_positions set attached = false, tag = $1 where position = 3")
-        .bind(OTHER)
+        .bind(FRESH)
         .execute(&service.pool)
         .await
         .expect("unplugged");
     let (status, answer) = service
-        .post("/api/filament/spools", new_spool(in_ams(OTHER, 3)))
+        .post("/api/filament/spools", new_spool(in_ams(FRESH, 3)))
         .await;
     assert_eq!(status, 409, "{answer}");
+    assert_eq!(answer["error"], NOT_READ);
+}
+
+#[tokio::test]
+async fn a_report_from_before_a_link_does_not_move_the_spool_but_a_later_one_does() {
+    let service = service().await;
+    let number = spool(&service, BASIC_RED).await;
+    // The printer reads the tag in position 3 before anyone links it; no spool has it, so the
+    // report is not applied yet.
+    service.reads(H2D, "ams:0", 3, Some(TAG)).await;
+
+    let (status, linked) = link(&service, number, in_ams(TAG, 3)).await;
+    assert_eq!(status, 200, "{linked}");
+
+    let page = service.get(&format!("/api/filament/spools/{number}")).await;
+    assert_eq!(
+        page["place"],
+        Value::Null,
+        "the report came before the link"
+    );
+
+    sqlx::query("update printer_positions set seen_at = now() where position = 3")
+        .execute(&service.pool)
+        .await
+        .expect("seen again");
+    let page = service.get(&format!("/api/filament/spools/{number}")).await;
+    assert_eq!(page["place"]["name"], "H2D A", "{page}");
+    assert_eq!(page["place"]["position"], 3);
 }
 
 #[tokio::test]

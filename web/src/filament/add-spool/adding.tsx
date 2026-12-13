@@ -3,9 +3,11 @@ import { Banner, Button } from "../../ui";
 import type { Color, Filament } from "../data/catalog";
 import { FROM_PRINTERS, navigate, useArrivalFocus } from "../data/location";
 import { withFrom } from "../data/printer-slot";
+import { tagOfSlot } from "../data/rfid-tags";
 import { addSpools } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useNextNumber } from "../data/use-spools";
+import { LinkRfidTag } from "../spool-page/link-rfid-tag";
 import { FilamentCard, SizeCard, TagsCard, ThisSpoolCard } from "./cards";
 import { blank, type Form, request } from "./form";
 
@@ -30,6 +32,7 @@ export function Adding({ filament, color, back, from }: AddingProps) {
   const [form, setForm] = useState<Form>(() => from?.form ?? blank(color));
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -64,7 +67,9 @@ export function Adding({ filament, color, back, from }: AddingProps) {
           <FilamentCard filament={filament} color={color} change={from ? changeFor(filament, from) : undefined} />
           <SizeCard color={color} form={form} setForm={setForm} />
           <ThisSpoolCard form={form} setForm={setForm} place={from ? placeOf(from) : undefined} />
-          {narrow ? null : <TagsCard form={form} setForm={setForm} />}
+          {narrow ? null : (
+            <TagsCard form={form} setForm={setForm} onPickTag={from ? undefined : () => setPicking(true)} />
+          )}
         </div>
         <div className="add-side">
           {next !== null ? <NumberNote next={next} narrow={narrow} tagged={from !== undefined} /> : null}
@@ -74,6 +79,16 @@ export function Adding({ filament, color, back, from }: AddingProps) {
           </Button>
         </div>
       </div>
+      {picking ? (
+        <LinkRfidTag
+          onLink={async (slot) => {
+            setForm((current) => ({ ...current, rfid: tagOfSlot(slot) }));
+            setPicking(false);
+            return null;
+          }}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
     </form>
   );
 }

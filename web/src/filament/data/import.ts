@@ -77,6 +77,8 @@ export type Preview = {
   refills: RefillWeight[];
   places: { locations: Location[]; printer_destination: PlaceRef | null; not_placed: number };
   already_here: { source_id: string; number: number; reason: "imported" | "tag" }[];
+  /** Spools like ones you added by hand: your numbers, and the weight they share. */
+  likely_duplicates: { source_id: string; numbers: number[]; grams: number }[];
   summary: {
     matched_filaments: number;
     matched_spools: number;
@@ -104,6 +106,8 @@ export type Draft = {
   places: Record<string, PlaceChoice>;
   /** Where spools on a printer go: one of your places, or "" for not placed. */
   onPrinter: string;
+  /** Likely duplicates unticked, by their id in the file. */
+  skip: string[];
 };
 
 export type Added = { spools: number; numbers: number[] };
@@ -124,6 +128,7 @@ export function draftOf(preview: Preview): Draft {
     refills,
     places,
     onPrinter: preview.places.printer_destination?.id ?? "",
+    skip: [],
   };
 }
 
@@ -144,6 +149,7 @@ export function importBody(source: ImportSource, file: string, preview: Preview,
     refills: refillChoices(preview, draft.refills),
     places: draft.places,
     ...(onPrinter ? { on_printer: draft.onPrinter ? { place_id: draft.onPrinter } : { not_placed: true } } : {}),
+    ...(draft.skip.length > 0 ? { skip: draft.skip } : {}),
   };
 }
 
@@ -177,10 +183,13 @@ function refillChoices(preview: Preview, names: Record<string, string>) {
   });
 }
 
-/** Spools the import adds: the file's, less those already here and, when left out, the used-up ones. */
-export function importing(preview: Preview, usedUp: boolean): number {
-  const left = preview.file.spools - preview.summary.already_here;
-  return usedUp ? left : left - preview.file.used_up;
+/**
+ * Spools the import adds: the file's, less those already here, likely duplicates unticked and,
+ * when left out, the used-up ones.
+ */
+export function importing(preview: Preview, draft: Pick<Draft, "usedUp" | "skip">): number {
+  const left = preview.file.spools - preview.summary.already_here - draft.skip.length;
+  return draft.usedUp ? left : left - preview.file.used_up;
 }
 
 /** "Bambu Lab PLA Metal · Iron Gray Metallic". */

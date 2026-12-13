@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
-import { importing, type Preview, sourceNames } from "../data/import";
+import { type Draft, importing, type Preview, sourceNames } from "../data/import";
 import { navigate, useArrivalFocus } from "../data/location";
 import { useImport } from "../data/use-import";
 import { Link } from "../link";
@@ -47,7 +47,7 @@ export function ImportSpools() {
       {step === 1 ? <FileStep flow={flow} /> : null}
       {ready && step === 2 ? <FilamentsStep preview={preview} draft={draft} change={flow.change} /> : null}
       {ready && step === 3 ? <PlacesStep preview={preview} draft={draft} change={flow.change} /> : null}
-      {ready && step === 4 ? <CheckStep preview={preview} /> : null}
+      {ready && step === 4 ? <CheckStep preview={preview} draft={draft} change={flow.change} /> : null}
       {flow.error ? <Banner>{flow.error}</Banner> : null}
       <div className="import-actions">
         {step === 1 ? (
@@ -60,7 +60,7 @@ export function ImportSpools() {
           </button>
         )}
         <button type="button" className="pill primary" disabled={!ready || flow.busy} onClick={() => void next()}>
-          {ready ? nextLabel(step, preview, draft.usedUp, flow.busy) : nextLabel(1)}
+          {ready ? nextLabel(step, preview, draft, flow.busy) : nextLabel(1)}
         </button>
       </div>
     </div>
@@ -70,12 +70,12 @@ export function ImportSpools() {
 const FIRST =
   "Bring your spools over from a Spoolman or 3D Filament Profiles export file. Nothing is saved until you press Import on the last step.";
 
-function nextLabel(step: number, preview?: Preview, usedUp = true, busy = false): string {
+function nextLabel(step: number, preview?: Preview, draft?: Draft, busy = false): string {
   if (step === 1) return "Next: filaments";
   if (step === 2) return "Next: places";
   if (step === 3) return "Next: check";
   if (busy) return "Importing…";
-  return `Import ${preview ? counted(importing(preview, usedUp), "spool", "spools") : "spools"}`;
+  return `Import ${preview && draft ? counted(importing(preview, draft), "spool", "spools") : "spools"}`;
 }
 
 function introOf(step: number, name: string, preview: Preview): string {

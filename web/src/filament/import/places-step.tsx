@@ -3,6 +3,7 @@ import { counted } from "../data/format";
 import type { Draft, Location, PlaceChoice, PlaceRef, Preview } from "../data/import";
 import { getPlaces } from "../data/places";
 import { useLoad } from "../data/use-catalog";
+import { Tick } from "./tick";
 
 type Change = (next: Partial<Draft>) => void;
 type Choose = (text: string, choice: PlaceChoice) => void;
@@ -148,20 +149,14 @@ function NewPlace({ location, spools, choice, choose }: Omit<RowProps, "storage"
           Rename
         </button>
       )}
-      <label className="import-check">
-        <input
-          type="checkbox"
-          aria-label={`Create ${location.text}`}
-          checked={create}
-          onChange={(event) =>
-            choose(
-              location.text,
-              event.target.checked ? { create: true, name: name || undefined } : { not_placed: true },
-            )
-          }
-        />
-        Create
-      </label>
+      <Tick
+        word="Create"
+        name={`Create ${location.text}`}
+        checked={create}
+        onChange={(ticked) =>
+          choose(location.text, ticked ? { create: true, name: name || undefined } : { not_placed: true })
+        }
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { Catalog } from "./catalog/catalog";
 import { ColorPage } from "./color-page/color-page";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
 import { FilamentPage } from "./filament-page/filament-page";
+import { IMPORT_SPOOLS, ImportSpools } from "./import/import";
 import { Link } from "./link";
 import { MY_SPOOLS, MySpools } from "./my-spools/my-spools";
 import { OnePlace } from "./places/one-place";
@@ -40,6 +41,7 @@ export function FilamentApp() {
 function pageAt(path: string, search: string): { key: string; view: ReactNode } {
   if (path === MY_SPOOLS) return { key: "", view: <MySpools search={search} /> };
   if (path === ADD_SPOOL) return { key: path + search, view: <AddSpool search={search} /> };
+  if (path === IMPORT_SPOOLS) return { key: path, view: <ImportSpools /> };
   if (path === CATALOG) return { key: "", view: <Catalog search={search} /> };
   if (path === PLACES) return { key: "", view: <Places /> };
   const place = placeId(path);

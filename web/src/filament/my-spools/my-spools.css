@@ -6,6 +6,11 @@
   gap: 12px;
 }
 
+.spools-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .spool-counts {
   display: flex;
   flex-wrap: wrap;

@@ -174,8 +174,8 @@
 }
 
 .fleet-results {
-  /* Taller controls must not change the count's gap from the search hint. */
-  align-items: start;
+  /* Keep the count the same distance above the cards, even when the controls are taller. */
+  align-items: end;
   justify-content: space-between;
   margin-bottom: 0.75rem;
 }
@@ -241,6 +241,7 @@
 
   .fleet-results {
     display: grid;
+    align-items: start;
   }
 
   .fleet-controls {

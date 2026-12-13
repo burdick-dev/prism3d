@@ -49,7 +49,7 @@
 .fleet-clear:focus-visible,
 .fleet-search input:focus-visible,
 .fleet-controls select:focus-visible,
-.fleet-results select:focus-visible {
+.fleet-scope button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -84,27 +84,32 @@
   font-variant-numeric: tabular-nums;
 }
 
-.fleet-search,
+.fleet-search {
+  width: min(24rem, 100%);
+  margin-bottom: 0.75rem;
+}
+
+.fleet-search-field {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.25rem;
+}
+
+.fleet-search-field .fleet-clear {
+  flex: none;
+}
+
 .fleet-controls,
 .fleet-results {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.fleet-search {
-  align-items: center;
-}
-
-.fleet-controls,
-.fleet-results {
   align-items: end;
+  gap: 0.5rem 0.75rem;
 }
 
 .fleet-search input,
-.fleet-controls select,
-.fleet-results select {
+.fleet-controls select {
   min-width: 0;
   min-height: 2.75rem;
   padding: 0.55rem 0.75rem;
@@ -115,27 +120,31 @@
 }
 
 .fleet-search input {
-  width: min(24rem, 100%);
+  flex: 1;
 }
 
-.fleet-controls label:not(.toggle),
-.fleet-results label {
+.fleet-controls {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  max-width: 100%;
+}
+
+.fleet-controls > label:not(.toggle) {
   display: grid;
   gap: 0.3rem;
-  width: min(11rem, 100%);
+  width: 9rem;
+  max-width: 100%;
   color: var(--muted);
   font: var(--type-secondary);
 }
 
-.fleet-results label {
-  width: min(14rem, 100%);
-  color: var(--ink);
-  font: var(--type-body-strong);
+.fleet-controls > label:has(.fleet-sort) {
+  width: 13rem;
 }
 
-.fleet-controls select,
-.fleet-results select {
+.fleet-controls select {
   width: 100%;
+  text-overflow: ellipsis;
   font: var(--type-body);
 }
 
@@ -151,12 +160,32 @@
   font: var(--type-body-strong);
 }
 
-.fleet-results {
-  justify-content: space-between;
+.fleet-scope {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.fleet-results h2 {
+.fleet-scope button {
+  flex: none;
+  min-height: 2.75rem;
+}
+
+.fleet-results {
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.fleet-results > h2 {
   font: var(--type-headline);
+}
+
+@media (min-width: 720px) {
+  .fleet-results:has(.fleet-controls) > h2 {
+    margin-bottom: 0.55rem;
+  }
 }
 
 .fleet-groups {
@@ -198,7 +227,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin: 1rem 0;
+    margin: 0.75rem 0;
   }
 
   .count {
@@ -214,16 +243,26 @@
     font: var(--type-body-strong);
   }
 
-  .fleet-search input {
-    flex: 1 0 min(12rem, 100%);
+  .fleet-results {
+    display: grid;
   }
 
-  .fleet-search p {
-    flex-basis: 100%;
+  .fleet-controls {
+    justify-content: flex-start;
+    margin-inline-start: 0;
   }
 
-  .fleet-controls label:not(.toggle) {
-    flex: 1 1 min(9rem, 100%);
+  .fleet-controls > label:not(.toggle) {
+    flex: 1 1 min(8rem, 100%);
+  }
+
+  .fleet-controls > label:has(.fleet-sort) {
+    flex-basis: min(12rem, 100%);
+  }
+
+  .fleet-scope {
+    flex: 1 1 100%;
+    justify-content: space-between;
   }
 }
 

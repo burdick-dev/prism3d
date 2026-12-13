@@ -383,8 +383,7 @@ async fn a_report_that_does_not_say_whether_it_dries_never_credits_a_new_spool()
         .await;
     assert_eq!(open_spots(pool).await, 2, "positions 6 and 8");
 
-    // The zone moves to positions 1 and 2 and its status says nothing (7), while another spool
-    // takes position 6. Position 6 is not dried now, and nothing in the report says B dries.
+    // The zone moves to 1 and 2, its status says nothing (7), and another spool takes 6.
     let mut moved = h3c("70", 55);
     let ams = &mut moved["print"]["ams"]["ams"][0];
     ams["zone_info"][0]["zone_slots"] = json!([0, 1]);

@@ -284,11 +284,23 @@ async fn a_print_recorded_before_the_serial_came_finds_the_place_that_took_it() 
         [("H2D A".to_string(), Some(SERIAL.to_string()), H2D)],
         "a report that leaves the serial out once is still the same AMS"
     );
+    let places = service.get("/api/filament/places").await;
+    let ams = places["places"]
+        .as_array()
+        .expect("places")
+        .iter()
+        .find(|p| p["kind"] == "ams");
+    assert_eq!(
+        ams.expect("the AMS")["attached"],
+        true,
+        "and it is still attached"
+    );
 }
 
 /// Rows an older service left: the H2D's AMS as a place without a serial and a later one with it,
 /// both with a spool in position 2, and the X1C's port with a place without a serial and two with.
-const DUPLICATES: [&str; 8] = [
+/// The H2D's AMS reports that only position 2 is loaded, a report the second place has applied.
+const DUPLICATES: [&str; 10] = [
     "insert into printers (id, name, model) values \
      ('00000000-0000-0000-0000-000000000001', 'H2D', 'H2D'), \
      ('00000000-0000-0000-0000-000000000002', 'X1C', 'X1C')",
@@ -324,6 +336,10 @@ const DUPLICATES: [&str; 8] = [
     "insert into place_climate_bindings (place_id, revision, device_id, device_name, source, \
      source_id, humidity) values ('00000000-0000-0000-0000-00000000000b', gen_random_uuid(), \
      'ams', 'AMS', 'home_assistant', gen_random_uuid(), 'sensor.ams_humidity')",
+    "insert into printer_positions (printer_id, holder, unit_id, unit_serial, unit_model, \
+     position, loaded, seen_at) select '00000000-0000-0000-0000-000000000001', 'ams:0', 0, \
+     '19C06A510600123', 'AMS 2 Pro', n, n = 2, '2026-12-12 11:00:00+00' from generate_series(1, 4) n",
+    "update spools set placed_at = '2026-12-12 09:00:00+00'",
 ];
 
 #[tokio::test]
@@ -344,6 +360,7 @@ async fn an_ams_already_split_in_two_is_merged_into_its_first_place() {
     let service = service_on(postgres).await;
     let pool = &service.pool;
     let first = Uuid::from_u128(10);
+    service.get("/api/filament/places").await;
 
     let places: Vec<(Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
         "select id, name, unit_serial, unit_model from places where kind = 'ams' order by name",
@@ -371,10 +388,10 @@ async fn an_ams_already_split_in_two_is_merged_into_its_first_place() {
     .fetch_all(pool)
     .await
     .expect("references");
-    assert_eq!(references, [Some(first); 6]);
+    assert_eq!(references, [Some(first); 5]);
     let spots: Vec<(Option<Uuid>, Option<i32>, f64)> = sqlx::query_as(
         "select place_id, position, remaining_weight_grams::float8 from spools \
-         order by position nulls last",
+         order by position nulls last, remaining_weight_grams",
     )
     .fetch_all(pool)
     .await
@@ -382,27 +399,21 @@ async fn an_ams_already_split_in_two_is_merged_into_its_first_place() {
     assert_eq!(
         spots,
         [
-            (Some(first), Some(1), 800.0),
             (Some(first), Some(2), 800.0),
             (None, None, 500.0),
+            (None, None, 800.0),
         ],
-        "a position both held keeps the later place's spool, and the other is not placed"
+        "a position both held keeps the later place's spool; the printer's report of position 1 \
+         empty is applied again"
     );
-    let applied: Vec<(Uuid, i32)> = sqlx::query_as(
-        "select place_id, position from printer_reports_applied \
-         where seen_at = '2026-12-12 11:00:00+00' order by position",
-    )
-    .fetch_all(pool)
-    .await
-    .expect("applied");
+    let applied: Vec<(Uuid, i32)> =
+        sqlx::query_as("select place_id, position from printer_reports_applied order by position")
+            .fetch_all(pool)
+            .await
+            .expect("applied");
     assert_eq!(
         applied,
-        [(first, 1), (first, 2)],
-        "each position keeps the latest report applied"
+        [(first, 1), (first, 2), (first, 3), (first, 4)],
+        "the current report is applied to the merged place"
     );
-    let count: i64 = sqlx::query_scalar("select count(*) from printer_reports_applied")
-        .fetch_one(pool)
-        .await
-        .expect("count");
-    assert_eq!(count, 2);
 }

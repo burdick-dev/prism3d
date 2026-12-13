@@ -164,13 +164,17 @@ async fn externals(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error
     Ok(())
 }
 
-/// SQL for whether the place `p` stands in a query for an AMS a printer reports attached now. Other
-/// places are never attached. A macro, so a query that uses it is still one literal.
+/// SQL for whether the place `p` stands in a query for an AMS a printer reports attached now: by
+/// serial, or, for a report without one, the one AMS place in its port, as `unit_place` finds it.
+/// Other places are never attached. A macro, so a query that uses it is still one literal.
 macro_rules! attached {
     () => {
         "exists (select 1 from printer_positions pp where pp.attached \
      and p.kind = 'ams' and pp.printer_id = p.printer_id and pp.unit_id = p.unit_id \
-     and pp.unit_serial is not distinct from p.unit_serial)"
+     and (pp.unit_serial is not distinct from p.unit_serial \
+         or (pp.unit_serial is null and not exists (select 1 from places o \
+             where o.kind = 'ams' and o.id <> p.id \
+             and o.printer_id = p.printer_id and o.unit_id = p.unit_id))))"
     };
 }
 pub(crate) use attached;

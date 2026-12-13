@@ -24,7 +24,13 @@ pub async fn copy(
     let size = size.ok_or_else(|| {
         Failure::Refused("Choose its size: its weight, diameter and how it was bought.".to_string())
     })?;
-    let base = match &custom.from {
+    let base = start(state, custom.from.as_ref()).await?;
+    base.custom(&custom.values, size).map_err(Failure::Refused)
+}
+
+/// The values a custom spool starts from: a catalog filament's, another spool's, or none.
+pub async fn start(state: &AppState, from: Option<&Start>) -> Result<Details, Failure> {
+    Ok(match from {
         None => Details {
             schema: SCHEMA,
             ..Details::default()
@@ -50,6 +56,5 @@ pub async fn copy(
                 Failure::Refused("That spool has no values to start from.".to_string())
             })?
         }
-    };
-    base.custom(&custom.values, size).map_err(Failure::Refused)
+    })
 }

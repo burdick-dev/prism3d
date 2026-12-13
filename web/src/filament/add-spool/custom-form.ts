@@ -1,10 +1,11 @@
 // Add a custom spool's values (Figma 298:2778): what they start from, the fields they are typed
 // in, and what Save sends. Nothing here renders.
 
+import type { NewCustom } from "../data/add-spools";
 import type { Filament } from "../data/catalog";
 import type { SpoolValues, Values } from "../data/spool-details";
 import type { Spool } from "../data/spools";
-import { type Field, parse, SECTIONS, textOf } from "../spool-page/details-form";
+import { type Field, parse, resultField, SECTIONS, textOf } from "../spool-page/details-form";
 import { blank, type Checked, type Form, type SizeChoice, type Sized, sizesOf, spoolRequest } from "./form";
 
 /** What a custom spool's values start from: a catalog filament, one of your spools, or nothing. */
@@ -91,9 +92,37 @@ export function likeForm(loaded: SpoolValues, spool: Spool): Form {
   return { ...formOf(loaded.values, spool), seller: spool.seller ?? "", price: spool.price ?? "" };
 }
 
+/** The data sheet values `values` have, each a field More details also unfolds. */
+export const resultsOf = (values: Values): Field[] => values.filament.datasheet.map(resultField);
+
+/** Every field Add a custom spool offers for `values`. */
+const fieldsOf = (values: Values) => [...MAIN, ...MORE, ...resultsOf(values)];
+
 /** Each field's text for `values`. */
 export function textsOf(values: Values): Record<string, string> {
-  return Object.fromEntries([...MAIN, ...MORE].map((each) => [each.key, textOf(each, values)]));
+  return Object.fromEntries(fieldsOf(values).map((each) => [each.key, textOf(each, values)]));
+}
+
+/**
+ * Each value typed differently from what it started as, but the diameter, which is the size's;
+ * with the first that cannot be read, which is left out.
+ */
+function typedValues(base: Values, typed: Record<string, string>) {
+  const values: Record<string, unknown> = {};
+  let error: string | null = null;
+  for (const each of fieldsOf(base)) {
+    const text = typed[each.key] ?? textOf(each, base);
+    if (each === DIAMETER || text === textOf(each, base)) continue;
+    const parsed = parse(each, text, base);
+    if (parsed.ok) values[each.key] = parsed.value;
+    else error ??= parsed.error;
+  }
+  return { values, error };
+}
+
+/** The custom spool the label previews: what Save would send of it, each value that can be read. */
+export function customPreview(base: Values, typed: Record<string, string>, start: Start): NewCustom {
+  return { from: fromOf(start), values: typedValues(base, typed).values };
 }
 
 const fromOf = (start: Start) =>
@@ -104,14 +133,8 @@ const fromOf = (start: Start) =>
  * each value typed differently from what it started as.
  */
 export function customRequest(form: Form, base: Values, typed: Record<string, string>, start: Start): Checked {
-  const values: Record<string, unknown> = {};
-  for (const each of [...MAIN, ...MORE]) {
-    const text = typed[each.key] ?? textOf(each, base);
-    if (each === DIAMETER || text === textOf(each, base)) continue;
-    const parsed = parse(each, text, base);
-    if (!parsed.ok) return parsed;
-    values[each.key] = parsed.value;
-  }
+  const { values, error } = typedValues(base, typed);
+  if (error) return { ok: false, error };
   const diameter = parse(DIAMETER, typed[DIAMETER.key] ?? textOf(DIAMETER, base), base);
   if (!diameter.ok) return diameter;
   const sized = sizedOf(base);

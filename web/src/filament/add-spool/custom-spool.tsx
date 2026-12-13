@@ -65,7 +65,11 @@ export function CustomSpool({ params }: { params: URLSearchParams }) {
   );
   const startFrom = (
     <>
-      <StartFrom start={start} onStart={setStart} />
+      <StartFrom
+        start={start}
+        name={start.kind === "filament" && value && value !== "missing" ? value.source : null}
+        onStart={setStart}
+      />
       {error ? <Banner>{error}</Banner> : null}
       {value === "missing" ? <Banner>That is no longer there. Choose another to start from.</Banner> : null}
     </>

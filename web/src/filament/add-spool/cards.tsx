@@ -89,7 +89,7 @@ export function SizeCard({
       </div>
       {empty !== null ? (
         <p className="hint">
-          Empty spool {weight(empty)}, from {source}.
+          Empty spool {weight(empty)}, from {source}. Change it if yours differs.
         </p>
       ) : null}
     </section>

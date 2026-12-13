@@ -48,6 +48,28 @@ describe("a spool's own values", () => {
     expect(within(dialog).queryByText(/The others follow the catalog/)).toBeNull();
   });
 
+  test("a custom spool's Edit details has no catalog to compare with (Figma 309:2992)", async () => {
+    const user = userEvent.setup();
+    const datasheet = values4.values.filament.datasheet.slice(0, 3);
+    const edited = {
+      ...values4,
+      values: { ...values4.values, filament: { ...values4.values.filament, datasheet } },
+      yours: ["brand", "filament.bed"],
+    };
+    open(custom4, { "GET /api/filament/spools/4/details": { body: edited } });
+
+    await user.click(await screen.findByRole("button", { name: "Edit details" }));
+    const dialog = await screen.findByRole("dialog", { name: "Details of #4 Dark Gray" });
+    expect(within(dialog).getByText("ELEGOO PLA Sparkle · PLA · 1.75 mm · custom spool")).toBeTruthy();
+    expect(await within(dialog).findByRole("textbox", { name: "Brand" })).toBeTruthy();
+    expect(within(dialog).queryByText(/Yours · catalog/)).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Use the catalog’s" })).toBeNull();
+    expect(
+      within(dialog).getByText("These values are this spool’s own. Print settings are changed on the spool page."),
+    ).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Show all 3 ▸" })).toBeTruthy();
+  });
+
   test("Edit details shows a value of the spool's own beside the catalog's, and puts it back", async () => {
     const user = userEvent.setup();
     const api = open(spool12, {

@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
-import { type Card, filtersFrom, searchFilaments } from "../data/catalog";
 import { useShelf } from "../data/use-spools";
 import type { Start } from "./custom-form";
+import { FilamentCombobox } from "./filament-combobox";
 
 const kinds: { kind: Start["kind"]; title: string; detail: string }[] = [
   {
@@ -17,11 +16,17 @@ const kinds: { kind: Start["kind"]; title: string; detail: string }[] = [
   { kind: "blank", title: "Blank", detail: "For a brand or filament the catalog doesn’t have." },
 ];
 
-/** How many catalog filaments a search offers. */
-const OFFERED = 6;
-
 /** Start from (Figma 298:2912): a catalog filament, one of your spools, or blank. */
-export function StartFrom({ start, onStart }: { start: Start; onStart: (start: Start) => void }) {
+export function StartFrom({
+  start,
+  name = null,
+  onStart,
+}: {
+  start: Start;
+  /** The chosen catalog filament's brand and name, once its values are loaded. */
+  name?: string | null;
+  onStart: (start: Start) => void;
+}) {
   const choose = (kind: Start["kind"]) => {
     if (kind === start.kind) return;
     onStart(kind === "filament" ? { kind, id: "" } : kind === "spool" ? { kind, number: 0 } : { kind });
@@ -45,65 +50,9 @@ export function StartFrom({ start, onStart }: { start: Start; onStart: (start: S
           </label>
         ))}
       </div>
-      {start.kind === "filament" ? <FilamentSearch chosen={start.id} onStart={onStart} /> : null}
+      {start.kind === "filament" ? <FilamentCombobox chosen={start.id} name={name} onStart={onStart} /> : null}
       {start.kind === "spool" ? <SpoolChoice chosen={start.number} onStart={onStart} /> : null}
     </section>
-  );
-}
-
-/** A search of the catalog's filaments; when it finds none, the way to start blank. */
-function FilamentSearch({ chosen, onStart }: { chosen: string; onStart: (start: Start) => void }) {
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState<Card[] | null>(null);
-  useEffect(() => {
-    if (!query.trim()) return setFound(null);
-    let live = true;
-    void searchFilaments(filtersFrom(`?${new URLSearchParams({ q: query })}`), 0).then(
-      (page) => live && setFound(page.filaments.slice(0, OFFERED)),
-      () => live && setFound([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [query]);
-  return (
-    <div className="start-search">
-      <label className="spool-field wide">
-        <span>Catalog filament</span>
-        <input
-          type="search"
-          placeholder="Search brands and filaments"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.preventDefault();
-          }}
-        />
-      </label>
-      {found?.length ? (
-        <ul className="start-results">
-          {found.map((card) => (
-            <li key={card.id}>
-              <button
-                type="button"
-                aria-pressed={card.id === chosen}
-                onClick={() => onStart({ kind: "filament", id: card.id })}
-              >
-                {card.brand} {card.name} <small>{card.material}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {found?.length === 0 ? (
-        <p className="hint">
-          No catalog filament matches.{" "}
-          <button type="button" className="text-link" onClick={() => onStart({ kind: "blank" })}>
-            Start blank
-          </button>
-        </p>
-      ) : null}
-    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 //! The `printers` table. Handlers and sessions read and write printers only through here.
-pub(super) mod power_off;
+
 use sqlx::PgExecutor;
 use sqlx::PgPool;
 use sqlx::types::Json;

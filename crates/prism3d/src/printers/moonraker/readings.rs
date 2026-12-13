@@ -24,7 +24,7 @@ pub(super) async fn readings(
     Some(parse_readings(&status))
 }
 
-pub(super) async fn list_objects(
+async fn list_objects(
     http: &reqwest::Client,
     address: &str,
     token: Option<&str>,
@@ -42,7 +42,7 @@ pub(super) async fn list_objects(
     ))
 }
 
-pub(super) async fn query_objects(
+async fn query_objects(
     http: &reqwest::Client,
     address: &str,
     token: Option<&str>,
@@ -70,7 +70,7 @@ pub(super) async fn query_objects(
 
 const CHAMBER_SENSORS: [&str; 2] = ["temperature_sensor chamber", "temperature_sensor cavity"];
 
-pub(super) fn extruder_index(name: &str) -> Option<u32> {
+fn extruder_index(name: &str) -> Option<u32> {
     let suffix = name.strip_prefix("extruder")?;
     if suffix.is_empty() {
         Some(0)

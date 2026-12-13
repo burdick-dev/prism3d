@@ -28,24 +28,12 @@ const IGNORED: [&str; 6] = [
 const FORMULA_STARTS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
 
 pub(super) fn spools(table: Table) -> Result<Vec<ImportedSpool>, Refused> {
-    let empty_json = !table.csv && table.rows.is_empty();
-    if !(table.has(&["id", "used_weight", "filament"]) || empty_json) {
-        return Err(Refused::new(
-            "This file is not a spool export from Spoolman. It needs the id, used_weight and \
-             filament columns.",
-        ));
-    }
-    let csv = table.csv;
-    table
-        .rows
-        .into_iter()
-        .map(|mut row| {
-            if csv {
-                row.map_values(unquoted);
-            }
-            spool(row)
-        })
-        .collect()
+    let needs: [&[&str]; 3] = [&["id"], &["used_weight"], &["filament"]];
+    let words = "This file is not a spool export from Spoolman. It needs the id, used_weight and \
+                 filament columns.";
+    let mut table = table.expect(&needs, words)?;
+    table.map_csv_values(unquoted);
+    table.rows.into_iter().map(spool).collect()
 }
 
 fn spool(mut row: Row) -> Result<ImportedSpool, Refused> {
@@ -109,18 +97,28 @@ fn spool(mut row: Row) -> Result<ImportedSpool, Refused> {
 /// A value left over as a label and its text. An extra field's value is JSON, such as `"abc"`
 /// for the text abc: it is decoded, and one that is null or blank is left out.
 fn extra((key, value): (String, String)) -> Option<(String, String)> {
-    let is_extra = key == "extra" || key.starts_with("extra.") || key.contains(".extra.");
-    let value = if is_extra {
-        match serde_json::from_str::<Value>(&value) {
-            Ok(Value::String(text)) => text.trim().to_string(),
-            Ok(Value::Null) => String::new(),
-            Ok(other) => other.to_string(),
-            Err(_) => value,
-        }
+    let value = if is_extra(&key) {
+        decoded(value)
     } else {
         value
     };
     (!value.is_empty()).then(|| (label(&key), value))
+}
+
+/// Whether `key` is an extra field of the spool, its filament or its maker.
+fn is_extra(key: &str) -> bool {
+    key == "extra" || key.starts_with("extra.") || key.contains(".extra.")
+}
+
+/// An extra field's JSON value as text: a string without its quotes, null as nothing, and any
+/// other value as JSON. Text that is not JSON is kept as written.
+fn decoded(value: String) -> String {
+    match serde_json::from_str::<Value>(&value) {
+        Ok(Value::String(text)) => text.trim().to_string(),
+        Ok(Value::Null) => String::new(),
+        Ok(other) => other.to_string(),
+        Err(_) => value,
+    }
 }
 
 /// The value without the `'` Spoolman put before one a spreadsheet would read as a formula.

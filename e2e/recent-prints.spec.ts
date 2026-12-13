@@ -9,7 +9,7 @@ async function addSpool(page: Page): Promise<string> {
   await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
   await page.getByRole("region", { name: "Colors" }).getByRole("link").first().click();
   await page.getByRole("link", { name: "Add a spool", exact: true }).click();
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   return new URL(page.url()).pathname;
 }

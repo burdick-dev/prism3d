@@ -61,6 +61,8 @@ test("shows the whole fleet in priority order and filters it by the same statuse
   ] as const) {
     await user.click(tile(label));
     expect(tile(label, true)).toBeTruthy();
+    const count = shown.length === 1 ? "1 printer" : `${shown.length} printers`;
+    expect(screen.getByRole("heading", { name: count })).toBeTruthy();
     expect(names()).toEqual([...shown]);
     expect(tile("All printers: 6", false)).toBeTruthy();
   }

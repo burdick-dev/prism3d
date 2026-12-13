@@ -2,8 +2,10 @@
 
 use filament::spool::BoughtAs;
 use filament::spool::NewSpools;
+use filament::spool::Of;
 use filament::spool::Price;
 use filament::spool::Refusal;
+use filament::spool::Start;
 use rust_decimal::Decimal;
 use serde_json::json;
 
@@ -210,5 +212,29 @@ fn what_is_left_is_more_than_nothing_and_no_more_than_the_starting_weight_and_a_
     assert!(
         serde_json::from_value::<NewSpools>(nowhere).is_err(),
         "a tag comes with the slot it is read in"
+    );
+}
+
+#[test]
+fn a_spool_is_a_catalog_color_or_a_custom_spool_but_not_both() {
+    let custom =
+        json!({ "from": { "filament": "bambu-pla-basic" }, "values": { "color.name": "Gray" } });
+    let checked = form(json!({ "color_id": null, "custom": custom }))
+        .check()
+        .expect("custom");
+    let Of::Custom(found) = checked.of else {
+        panic!("a custom spool");
+    };
+    assert_eq!(
+        found.from,
+        Some(Start::Filament("bambu-pla-basic".to_string()))
+    );
+    assert_eq!(found.values["color.name"], "Gray");
+    for fields in [json!({ "custom": custom }), json!({ "color_id": null })] {
+        assert_eq!(form(fields).check(), Err(Refusal::Of));
+    }
+    assert_eq!(
+        Refusal::Of.message(),
+        "Choose a color from the catalog, or add a custom spool."
     );
 }

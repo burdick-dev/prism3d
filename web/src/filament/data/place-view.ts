@@ -1,7 +1,7 @@
 // What One place shows, as its address keeps it: the search and material, which view, and the
 // filament or spot a person opened. Nothing here renders.
 
-import { filtered, type Group, spoolFiltersFrom } from "./spools";
+import { filtered, type Group, groupKey, spoolFiltersFrom } from "./spools";
 import { atSpot, type SpotKey } from "./spots";
 
 /** Columns and rows (a shelf or cabinet only), one row per filament, or every spool. */
@@ -52,7 +52,7 @@ export function placeSearch(view: PlaceView, grid: boolean): string {
   return text ? `?${text}` : "";
 }
 
-export const groupKey = (group: Group) => group.filament?.id ?? "unknown";
+export { groupKey };
 
 /** The place's filaments that match the search, the material, and the filament or spot opened. */
 export function placeGroups(groups: Group[], view: PlaceView): Group[] {

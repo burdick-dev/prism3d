@@ -1,15 +1,16 @@
-import { type FormEvent, type ReactNode, useState } from "react";
-import { Banner, Button } from "../../ui";
+import { type ReactNode, useState } from "react";
+import { Banner } from "../../ui";
+import { addSpools } from "../data/add-spools";
 import type { Color, Filament } from "../data/catalog";
 import { FROM_PRINTERS, navigate, useArrivalFocus } from "../data/location";
 import { withFrom } from "../data/printer-slot";
 import { tagOfSlot } from "../data/rfid-tags";
-import { addSpools } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useNextNumber } from "../data/use-spools";
 import { LinkRfidTag } from "../spool-page/link-rfid-tag";
 import { FilamentCard, SizeCard, TagsCard, ThisSpoolCard } from "./cards";
-import { blank, type Form, request } from "./form";
+import { amount, blank, type Form, request } from "./form";
+import { labelTab, NewLabel, SaveButtons, showLabel } from "./new-label";
 
 /** A spool in a printer's slot (Figma 223:3426): its form filled in, and where it is. */
 export type FromSlot = {
@@ -31,28 +32,31 @@ type AddingProps = {
   held?: boolean;
   /** Shown above Save, such as why it waits. */
   notice?: ReactNode;
+  /** The form filled in, such as from a spool by Add another like this. */
+  initial?: Form;
 };
 
 /** The Add a spool form for one catalog color, blank or filled in from a printer's slot. */
-export function Adding({ filament, color, back, from, held = false, notice }: AddingProps) {
+export function Adding({ filament, color, back, from, held = false, notice, initial }: AddingProps) {
   const narrow = useNarrow();
   const next = useNextNumber();
   const heading = useArrivalFocus<HTMLHeadingElement>();
-  const [form, setForm] = useState<Form>(() => from?.form ?? blank(color));
+  const [form, setForm] = useState<Form>(() => from?.form ?? initial ?? blank(color));
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [picking, setPicking] = useState(false);
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
+  async function save(print: boolean) {
     if (held) return;
     const checked = request(form, color);
     if (!checked.ok) return setFailure(checked.error);
+    const tab = labelTab(print);
     setSaving(true);
     try {
       const added = await addSpools(checked.body);
+      const [first] = added.ok ? added.numbers : [];
+      showLabel(tab, first);
       if (!added.ok) return setFailure(added.error);
-      const [first] = added.numbers;
       // A spool added from a printer's slot keeps the way back to Printers.
       const back = from ? `?${FROM_PRINTERS}` : "";
       navigate(
@@ -64,7 +68,14 @@ export function Adding({ filament, color, back, from, held = false, notice }: Ad
   }
 
   return (
-    <form className="add-spool" onSubmit={(event) => void save(event)} noValidate>
+    <form
+      className="add-spool"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save(false);
+      }}
+      noValidate
+    >
       {back}
       <header className="filament-header">
         <h1 ref={heading} tabIndex={-1}>
@@ -82,12 +93,11 @@ export function Adding({ filament, color, back, from, held = false, notice }: Ad
           )}
         </div>
         <div className="add-side">
+          <NewLabel of={{ color: color.id, like: form.like }} grams={amount(form.starting, "g")} place={form.placeId} />
           {next !== null ? <NumberNote next={next} narrow={narrow} tagged={from !== undefined} /> : null}
           {notice}
           {failure ? <Banner>{failure}</Banner> : null}
-          <Button type="submit" disabled={saving || held}>
-            {saving ? "Saving…" : "Save"}
-          </Button>
+          <SaveButtons saving={saving} held={held} onPrint={() => void save(true)} />
         </div>
       </div>
       {picking ? (

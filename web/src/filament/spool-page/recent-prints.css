@@ -1,0 +1,14 @@
+.spool-prints li > .print-grams {
+  white-space: nowrap;
+}
+
+/* "—" and "Not measured" read in the subtitle's style (Figma 261:2660). */
+.spool-prints li > .print-grams.unmeasured {
+  font: var(--type-secondary);
+  line-height: 20px;
+}
+
+/* A long name without spaces, such as a file name, breaks inside its column, clear of the grams. */
+.spool-prints strong {
+  overflow-wrap: anywhere;
+}

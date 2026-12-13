@@ -114,4 +114,5 @@ export const spool12: Spool = {
     { kind: "weighed", detail: { from: 682, to: 640 }, at: "2026-12-10T10:00:00Z" },
   ],
   drying: [],
+  prints: [],
 };

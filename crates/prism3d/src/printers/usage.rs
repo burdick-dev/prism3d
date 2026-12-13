@@ -40,14 +40,16 @@ struct Row {
 }
 
 impl Row {
+    /// The position as it is now, with the RFID tag read there whether or not it has a percent.
     fn at(position: &Position) -> Self {
+        let tag = position.slot.tag.as_ref();
         Self {
             holder: position.holder.clone(),
             position: position.position,
             unit_id: position.unit_id,
             unit_serial: position.unit_serial.clone(),
-            tag_kind: None,
-            tag: None,
+            tag_kind: tag.map(|tag| tag.kind.clone()),
+            tag: tag.map(|tag| tag.value.clone()),
             percent_at_start: None,
             percent_now: None,
             fed: false,
@@ -75,7 +77,8 @@ pub(super) struct Usage {
 }
 
 impl Usage {
-    /// Records what `update` says `job` used. A failed write is tried again on the next report.
+    /// Records what `update` says `job` used. A failed write is tried again on the next report,
+    /// and what a job used is written before another job, or none, takes its place.
     pub(super) async fn after_poll(
         &mut self,
         pool: &PgPool,
@@ -86,22 +89,32 @@ impl Usage {
         if update.state == "unavailable" {
             return Ok(());
         }
-        let Some(job) = job else {
+        if self.job != job.map(|job| job.id) {
+            self.flush(pool, printer).await?;
             *self = Self::default();
+        }
+        let Some(job) = job else {
             return Ok(());
         };
-        if self.job != Some(job.id) {
+        if self.job.is_none() {
             self.rows = rows(pool, job.id).await?;
-            self.progress = None;
             self.written = Some((self.rows.clone(), None));
             self.job = Some(job.id);
         }
         self.observe(job.running, update);
+        self.flush(pool, printer).await
+    }
+
+    /// Writes what the job used, when that changed since the last write.
+    async fn flush(&mut self, pool: &PgPool, printer: Uuid) -> Result<(), sqlx::Error> {
+        let Some(job) = self.job else {
+            return Ok(());
+        };
         let now = (self.rows.clone(), self.progress);
         if self.rows.is_empty() || self.written.as_ref() == Some(&now) {
             return Ok(());
         }
-        write(pool, printer, job.id, &self.rows, self.progress).await?;
+        write(pool, printer, job, &self.rows, self.progress).await?;
         self.written = Some(now);
         Ok(())
     }

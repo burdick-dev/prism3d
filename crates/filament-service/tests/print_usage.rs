@@ -105,7 +105,7 @@ async fn used(pool: &PgPool, job: Uuid, used: Used) {
          values ($1, $2, 'ams:0', 0, $3, $4, case when $5::text is null then null \
          else 'bambu_rfid' end, $5, $6, $7, true, $8, $9) \
          on conflict (job_id, holder, position) do update set percent_now = excluded.percent_now, \
-         slicer_grams = excluded.slicer_grams, progress = excluded.progress",
+         slicer_grams = excluded.slicer_grams, progress = excluded.progress, updated_at = now()",
     )
     .bind(job)
     .bind(H2D)
@@ -302,4 +302,167 @@ async fn a_notice_applies_usage_at_once_and_a_service_starting_late_applies_what
         .expect("the service did not apply the usage at start")
         .expect("notice");
     assert_eq!(left(&pool, number).await, 770.0);
+}
+
+/// A 1000 g spool of Basic Red with `left` grams in `place` at `position`, without a tag.
+async fn spool_with(service: &Service, place: &Value, position: Option<i32>, left: i64) -> i64 {
+    service
+        .add(json!({
+            "color_id": BASIC_RED,
+            "starting_weight_grams": 1000,
+            "remaining_weight_grams": left,
+            "bought_as": "refill",
+            "place_id": place,
+            "position": position,
+        }))
+        .await
+}
+
+fn slicer(position: i32, grams: f64) -> Used {
+    Used {
+        position,
+        tag: None,
+        percents: None,
+        slicer_grams: Some(grams),
+        progress: 0.5,
+    }
+}
+
+#[tokio::test]
+async fn a_print_keeps_its_spool_when_its_printer_is_removed_before_it_is_applied() {
+    let (service, _) = service().await;
+    let pool = &service.pool;
+    sqlx::query(
+        "insert into printer_positions (printer_id, holder, label, position, loaded, material) \
+         values ($1, 'external', 'External', 1, true, 'PLA')",
+    )
+    .bind(H2D)
+    .execute(pool)
+    .await
+    .expect("holder");
+    let places = service.get("/api/filament/places").await;
+    let holder = places["places"]
+        .as_array()
+        .expect("places")
+        .iter()
+        .find(|place| place["kind"] == "external")
+        .expect("the holder")["id"]
+        .clone();
+    let number = spool_with(&service, &holder, None, 800).await;
+    let bracket = job(pool, "Bracket").await;
+    sqlx::query(
+        "insert into job_usage (job_id, printer_id, holder, position, fed, slicer_grams) \
+         values ($1, $2, 'external', 1, true, 41.5)",
+    )
+    .bind(bracket)
+    .bind(H2D)
+    .execute(pool)
+    .await
+    .expect("usage");
+    assert_eq!(
+        prints(&service, number).await.0.len(),
+        1,
+        "listed while printing"
+    );
+    end(pool, bracket, "finished").await;
+    sqlx::query("delete from printers where id = $1")
+        .bind(H2D)
+        .execute(pool)
+        .await
+        .expect("printer removed");
+    assert_eq!(
+        prints(&service, number).await,
+        (vec![print("Bracket", "finished", json!(41.5))], 758.5)
+    );
+}
+
+#[tokio::test]
+async fn a_spot_with_no_spool_when_the_job_is_first_seen_charges_none_put_there_later() {
+    let (service, ams) = service().await;
+    let pool = &service.pool;
+    let bracket = job(pool, "Bracket").await;
+    used(pool, bracket, slicer(4, 41.5)).await;
+    let elsewhere = spool_with(&service, &ams, Some(3), 800).await;
+    // Seen with position 4 empty; a spool put there afterwards was not the one printing.
+    one(&service, elsewhere).await;
+    let later = spool_with(&service, &ams, Some(4), 800).await;
+    end(pool, bracket, "finished").await;
+    assert_eq!(prints(&service, later).await, (vec![], 800.0));
+}
+
+#[tokio::test]
+async fn a_spool_at_0_g_gets_back_only_what_was_taken_off_it() {
+    let (service, ams) = service().await;
+    let pool = &service.pool;
+    let number = spool_with(&service, &ams, Some(2), 20).await;
+    sqlx::query(
+        "insert into spool_tags (id, spool_id, kind, value) \
+         select gen_random_uuid(), id, 'bambu_rfid', $2 from spools where number = $1",
+    )
+    .bind(number)
+    .bind(TAG)
+    .execute(pool)
+    .await
+    .expect("tag");
+    let bracket = job(pool, "Bracket").await;
+    let percents = |now| Used {
+        position: 2,
+        tag: Some(TAG),
+        percents: Some((80.0, now)),
+        slicer_grams: None,
+        progress: 0.5,
+    };
+    used(pool, bracket, percents(76.0)).await;
+    assert_eq!(
+        prints(&service, number).await.1,
+        0.0,
+        "40 g used, 20 g left"
+    );
+    used(pool, bracket, percents(77.0)).await;
+    assert_eq!(
+        prints(&service, number).await,
+        (vec![print("Bracket", "printing", json!(30.0))], 0.0),
+        "30 g used still leaves nothing"
+    );
+}
+
+#[tokio::test]
+async fn slicer_grams_no_print_uses_are_not_measured_and_hold_up_nothing() {
+    let (service, ams) = service().await;
+    let pool = &service.pool;
+    let number = spool_with(&service, &ams, Some(3), 800).await;
+    let other = spool_with(&service, &ams, Some(4), 800).await;
+    let bracket = job(pool, "Bracket").await;
+    used(pool, bracket, slicer(3, 1_000_000_000.0)).await;
+    end(pool, bracket, "finished").await;
+    assert_eq!(
+        prints(&service, number).await,
+        (vec![print("Bracket", "finished", Value::Null)], 800.0)
+    );
+    assert_eq!(
+        prints(&service, other).await.1,
+        800.0,
+        "other spools still read"
+    );
+}
+
+#[tokio::test]
+async fn the_slicers_grams_read_after_the_job_ended_are_still_taken_off() {
+    let (service, ams) = service().await;
+    let pool = &service.pool;
+    let number = spool_with(&service, &ams, Some(3), 800).await;
+    let bracket = job(pool, "Bracket").await;
+    let mut late = slicer(3, 41.5);
+    late.slicer_grams = None;
+    used(pool, bracket, late).await;
+    end(pool, bracket, "finished").await;
+    assert_eq!(
+        prints(&service, number).await,
+        (vec![print("Bracket", "finished", Value::Null)], 800.0)
+    );
+    used(pool, bracket, slicer(3, 41.5)).await;
+    assert_eq!(
+        prints(&service, number).await,
+        (vec![print("Bracket", "finished", json!(41.5))], 758.5)
+    );
 }

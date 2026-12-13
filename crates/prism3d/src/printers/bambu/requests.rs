@@ -118,6 +118,10 @@ mod tests {
             "on"
         );
         assert_eq!(
+            request(&with_light, Control::LightOff).unwrap()["system"]["led_mode"],
+            "off"
+        );
+        assert_eq!(
             request(&json!({"print": {}}), Control::LightOn),
             Err(ControlError::Unsupported)
         );
@@ -219,5 +223,19 @@ mod tests {
             Err(ControlError::Motion(checks::Refusal::Cold))
         );
         assert!(request(&cold, Control::Home).is_ok());
+    }
+
+    #[test]
+    fn a_refused_move_is_the_error_its_reason_names() {
+        // Bambu's report always describes motion, so `request` never reaches Unsupported itself.
+        assert_eq!(refused(checks::Refusal::Printing), ControlError::Busy);
+        assert_eq!(
+            refused(checks::Refusal::Unsupported),
+            ControlError::Unsupported
+        );
+        assert_eq!(
+            refused(checks::Refusal::Cold),
+            ControlError::Motion(checks::Refusal::Cold)
+        );
     }
 }

@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::details::Edits;
 use crate::details::SizeKey;
 
 /// The most spools one Add a spool makes. Each gets its own number and label.
@@ -34,8 +35,12 @@ impl BoughtAs {
 /// The Add a spool form as it is sent.
 #[derive(Debug, Clone, Deserialize)]
 pub struct NewSpools {
-    /// A color from the catalog.
-    pub color_id: Uuid,
+    /// A color from the catalog, for a spool linked to it.
+    #[serde(default)]
+    pub color_id: Option<Uuid>,
+    /// The values of a custom spool, one the catalog does not have, in place of a color.
+    #[serde(default)]
+    pub custom: Option<Custom>,
     /// How many identical spools to add. Signed, so a count below 1 reaches `check` and is
     /// refused in words rather than by the JSON parser.
     #[serde(default = "one")]
@@ -68,6 +73,32 @@ pub struct NewSpools {
     /// is found from its starting weight and how it was bought.
     #[serde(default)]
     pub size: Option<SizeKey>,
+}
+
+/// What a custom spool's values start from: a catalog filament by its id, or one of your spools
+/// by its number. Without one they start blank.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Start {
+    Filament(String),
+    Spool(i64),
+}
+
+/// A custom spool as Add a custom spool sends it: where its values start from, and the values
+/// typed over them, by the keys edits use, such as `brand` or `color.hex`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Custom {
+    #[serde(default)]
+    pub from: Option<Start>,
+    #[serde(default)]
+    pub values: Edits,
+}
+
+/// What the spools are: a catalog color they stay linked to, or a custom spool.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Of {
+    Color(Uuid),
+    Custom(Custom),
 }
 
 /// An RFID tag as a printer reports it (#12), with the slot it reports it in. A tag is linked
@@ -136,7 +167,7 @@ fn one() -> i64 {
 /// A form that met the rules, with blank text left out.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Checked {
-    pub color_id: Uuid,
+    pub of: Of,
     pub count: u32,
     pub starting_weight_grams: Decimal,
     pub bought_as: BoughtAs,
@@ -163,6 +194,7 @@ pub struct Price {
 /// Why a form was refused, in words the app can show next to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
+    Of,
     Count,
     StartingWeight,
     EmptySpoolWeight,
@@ -177,6 +209,7 @@ pub enum Refusal {
 impl Refusal {
     pub fn message(&self) -> String {
         match self {
+            Self::Of => "Choose a color from the catalog, or add a custom spool.".to_string(),
             Self::Count => format!("Add between 1 and {MOST_AT_ONCE} spools at a time."),
             Self::StartingWeight => "The starting weight must be more than 0 g.".to_string(),
             Self::EmptySpoolWeight => "The empty spool weight cannot be below 0 g.".to_string(),
@@ -203,6 +236,11 @@ impl NewSpools {
     /// Checks the form at the scale it is stored at, so a weight that rounds to 0 g is refused
     /// rather than saved as 0.
     pub fn check(self) -> Result<Checked, Refusal> {
+        let of = match (self.color_id, self.custom) {
+            (Some(color), None) => Of::Color(color),
+            (None, Some(custom)) => Of::Custom(custom),
+            _ => return Err(Refusal::Of),
+        };
         let count = u32::try_from(self.count)
             .ok()
             .filter(|count| (1..=MOST_AT_ONCE).contains(count))
@@ -237,7 +275,7 @@ impl NewSpools {
             return Err(Refusal::RemainingWeight);
         }
         Ok(Checked {
-            color_id: self.color_id,
+            of,
             count,
             starting_weight_grams,
             bought_as: self.bought_as,

@@ -8,7 +8,9 @@
 
 mod ams_drying;
 mod catalog;
+mod custom;
 mod details;
+mod details_edit;
 mod drying;
 mod edit;
 mod failure;

@@ -1,0 +1,52 @@
+/* Edit details (Figma 299:2945): values grouped under headings, two to a row. */
+
+.details-form fieldset {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.details-form legend {
+  margin-bottom: 14px;
+  padding: 0;
+  font: var(--type-reading-small);
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 12px;
+}
+
+.details-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.details-yours {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.details-yours .text-link {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.details-form .details-more {
+  align-self: flex-start;
+  font: var(--type-body);
+  text-decoration: none;
+}
+
+@media (max-width: 719px) {
+  .details-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,143 @@
+//! Edit details (#123, custom spools): a spool's own values beside the copied ones they replace,
+//! and changing them. A changed value is the spool's own ("yours") and stays when the catalog
+//! changes; clearing it goes back to the copied one. Each change goes into the spool's history.
+
+use std::collections::BTreeSet;
+
+use axum::Json;
+use axum::extract::Path;
+use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use filament::details::Details;
+use filament::details::Edits;
+use filament::details::hex_color;
+use serde::Serialize;
+use serde_json::Map;
+use serde_json::Value;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::Failure;
+use crate::details::Stored;
+use crate::details::stored;
+use crate::finishing::answer;
+use crate::history::no_spool;
+use crate::history::record;
+
+/// A spool's values as Edit details shows them.
+#[derive(Debug, Serialize)]
+struct Values {
+    /// Linked to no catalog color.
+    custom: bool,
+    /// What the spool shows: the copy with its own values in place.
+    values: Details,
+    /// The copied values, which a cleared value goes back to.
+    copy: Details,
+    /// The keys of its own values.
+    yours: BTreeSet<String>,
+}
+
+fn no_copy() -> Failure {
+    Failure::Conflict(
+        "This spool has no values of its own until the catalog has its color again.".to_string(),
+    )
+}
+
+pub async fn values(
+    State(state): State<AppState>,
+    Path(number): Path<i64>,
+) -> Result<Response, Failure> {
+    let found: Option<(sqlx::types::Json<Stored>, bool)> = sqlx::query_as(concat!(
+        "select ",
+        stored!(),
+        ", s.catalog_id is null from spools s where s.number = $1"
+    ))
+    .bind(number)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (stored, custom) = found.ok_or_else(no_spool)?;
+    let Stored { copy, edited } = stored.0;
+    let copy = copy.ok_or_else(no_copy)?;
+    let (values, yours) = match copy.effective(&edited) {
+        Ok(effective) => (effective.details, effective.yours),
+        Err(error) => {
+            tracing::error!(%error, "a spool's edited values do not fit its copy");
+            (copy.clone(), BTreeSet::new())
+        }
+    };
+    Ok(Json(Values {
+        custom,
+        values,
+        copy,
+        yours,
+    })
+    .into_response())
+}
+
+/// `edits` with `changes` made: a value sets the spool's own, null clears it. A hex is written as
+/// the catalog writes it.
+fn changed(edits: &Edits, changes: &Edits) -> Result<Edits, Failure> {
+    let mut after = edits.clone();
+    for (key, value) in changes {
+        match (key.as_str(), value) {
+            (_, Value::Null) => {
+                after.remove(key);
+            }
+            ("color.hex", Value::String(hex)) => {
+                let hex = hex_color(hex).map_err(Failure::Refused)?;
+                after.insert(key.clone(), Value::String(hex));
+            }
+            _ => {
+                after.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Ok(after)
+}
+
+/// Changes the spool's own values: a map of keys, such as `filament.bed` or
+/// `datasheet.tensile_strength.XY`, to a value, or to null to go back to the copied one.
+pub async fn edit(
+    State(state): State<AppState>,
+    Path(number): Path<i64>,
+    form: Result<Json<Edits>, JsonRejection>,
+) -> Result<Response, Failure> {
+    let Json(changes) = form?;
+    let mut change = state.pool.begin().await?;
+    let found: Option<(Uuid, sqlx::types::Json<Stored>)> = sqlx::query_as(concat!(
+        "select s.id, ",
+        stored!(),
+        " from spools s where s.number = $1 for update"
+    ))
+    .bind(number)
+    .fetch_optional(&mut *change)
+    .await?;
+    let (id, stored) = found.ok_or_else(no_spool)?;
+    let Stored { copy, edited } = stored.0;
+    let copy = copy.ok_or_else(no_copy)?;
+    let after = changed(&edited, &changes)?;
+    copy.effective(&after)
+        .and_then(|effective| effective.details.checked())
+        .map_err(Failure::Refused)?;
+    let fields: Map<String, Value> = changes
+        .keys()
+        .filter(|key| edited.get(*key) != after.get(*key))
+        .map(|key| {
+            let entry = json!({ "from": edited.get(key), "to": after.get(key) });
+            (key.clone(), entry)
+        })
+        .collect();
+    if !fields.is_empty() {
+        sqlx::query("update spools set details_edited = $2 where id = $1")
+            .bind(id)
+            .bind(sqlx::types::Json(&after))
+            .execute(&mut *change)
+            .await?;
+        record(&mut change, id, "edited", json!({ "details": fields })).await?;
+    }
+    change.commit().await?;
+    answer(&state, number).await
+}

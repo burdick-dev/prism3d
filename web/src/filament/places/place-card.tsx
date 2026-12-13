@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Climate } from "../data/place-climate";
 import { byMaterial, type Chip, type PlaceCard, placeSummary } from "../data/places";
+import { colorKey } from "../data/spools";
 import { condensed, gridOf } from "../data/spots";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
@@ -47,7 +48,7 @@ function Materials({ place, note }: { place: PlaceCard; note: string }) {
             <span>{row.count}</span>
             <span className="place-swatches" aria-hidden="true">
               {row.colors.map((color) => (
-                <Swatch key={color.id} hex={color.hex} hexes={color.hexes} size={20} />
+                <Swatch key={colorKey(color)} hex={color.hex} hexes={color.hexes} size={20} />
               ))}
             </span>
             {row.more > 0 ? <small>+{row.more}</small> : null}

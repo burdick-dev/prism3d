@@ -22,6 +22,7 @@ use super::Source;
 use super::Sources;
 use super::Spool;
 use super::StoreLink;
+use super::filament_type;
 
 /// The color an id names: a color's own id, or another source's id for it from `color_aliases`,
 /// which is looked up first (ADR 0018).
@@ -66,17 +67,20 @@ impl Catalog {
 }
 
 fn read(db: &Connection, id: &str) -> rusqlite::Result<Option<Filament>> {
-    let Some(mut filament) = db
+    let Some((mut filament, type_id)) = db
         .query_row(
             "select f.*, b.name as brand_name from filaments f \
              join brands b on b.id = f.brand_id where f.id = ?1",
             [id],
-            filament,
+            |row| Ok((filament(row)?, row.get::<_, Option<String>>("type_id")?)),
         )
         .optional()?
     else {
         return Ok(None);
     };
+    if let Some(type_id) = type_id {
+        filament.filament_type = filament_type::read(db, &type_id)?;
+    }
     filament.datasheet = measurements(db, id)?;
     filament.colors = colors(db, id)?;
     filament.sizes = summary(&filament.colors);
@@ -141,6 +145,7 @@ fn filament(row: &Row) -> rusqlite::Result<Filament> {
         material: row
             .get::<_, Option<String>>("material")?
             .unwrap_or_default(),
+        filament_type: None,
         diameters: list(row, "diameters")?,
         diameter_tolerance: row.get("diameter_tolerance")?,
         density: row.get("density")?,

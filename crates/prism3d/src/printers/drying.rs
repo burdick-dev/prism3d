@@ -314,7 +314,7 @@ async fn open_runs(pool: &PgPool, printer: Uuid) -> Result<Vec<Run>, sqlx::Error
     .fetch_all(pool)
     .await?;
     let ids: Vec<Uuid> = runs.iter().map(|run| run.id).collect();
-    let spots: Vec<HeldSpot> = sqlx::query_as(
+    let mut spots: Vec<HeldSpot> = sqlx::query_as(
         "select run_id, id, position, present_from, present_until, tag_kind, tag, material, \
          color, temperature_celsius \
          from ams_drying_spots where run_id = any($1) and present_until is null \
@@ -323,10 +323,12 @@ async fn open_runs(pool: &PgPool, printer: Uuid) -> Result<Vec<Run>, sqlx::Error
     .bind(&ids)
     .fetch_all(pool)
     .await?;
-    for held in spots {
-        if let Some(run) = runs.iter_mut().find(|run| run.id == held.run_id) {
-            run.spots.push(held.spot);
-        }
+    // The query reads only these runs' spots, so each spot goes to its run.
+    for run in &mut runs {
+        let (its, others): (Vec<_>, Vec<_>) =
+            spots.into_iter().partition(|held| held.run_id == run.id);
+        run.spots = its.into_iter().map(|held| held.spot).collect();
+        spots = others;
     }
     Ok(runs)
 }

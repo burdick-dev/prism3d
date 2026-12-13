@@ -5,6 +5,7 @@
 
 use axum::Json;
 use axum::extract::Path;
+use axum::extract::Query;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -12,6 +13,7 @@ use filament::catalog::Catalog;
 use filament::catalog::Named;
 use filament::details::Details;
 use filament::details::differences;
+use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::types::Json as Stored;
@@ -179,11 +181,20 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     Ok(Json(suggestions).into_response())
 }
 
+/// The colour a person chose for a custom spool, instead of the one Prism3D would suggest.
+#[derive(Debug, Deserialize)]
+pub struct Chosen {
+    color: Option<String>,
+}
+
 /// `GET /api/filament/spools/{number}/link`: the suggestion for one custom spool, used up or not,
-/// or null when it is linked or matches no catalog color.
+/// or null when it is linked or matches no catalog color. With `color`, the rows for linking it to
+/// that catalog color the person found instead: 409 for a linked spool, 422 for a color the catalog
+/// lacks.
 pub async fn one(
     State(state): State<AppState>,
     Path(number): Path<i64>,
+    Query(chosen): Query<Chosen>,
 ) -> Result<Response, Failure> {
     let exists: Option<bool> = sqlx::query_scalar("select true from spools where number = $1")
         .bind(number)
@@ -194,7 +205,16 @@ pub async fn one(
         .bind(number)
         .fetch_optional(&state.pool)
         .await?;
-    let Some(spool) = found.and_then(Found::custom) else {
+    let spool = found.and_then(Found::custom);
+    if let Some(id) = chosen.color {
+        let spool = spool.ok_or_else(|| {
+            Failure::Conflict(format!("#{number} is already linked to the catalog."))
+        })?;
+        let found = suggestion(&state.catalog, &id, std::slice::from_ref(&spool))?
+            .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
+        return Ok(Json(found).into_response());
+    }
+    let Some(spool) = spool else {
         return Ok(Json(Value::Null).into_response());
     };
     let suggested = match matching(&state.catalog, &spool.shown)? {

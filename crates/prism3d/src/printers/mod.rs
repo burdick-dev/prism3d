@@ -10,6 +10,7 @@ mod filaments;
 mod finish_photo;
 mod history;
 mod http;
+mod inputs;
 mod job_records;
 mod jobs;
 mod models;

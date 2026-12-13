@@ -1,18 +1,16 @@
 import "./fans.css";
-import { useCallback, useId, useState } from "react";
-import type { AirDuct, Details, Fan } from "../data/details";
+import { useCallback, useState } from "react";
+import type { Details, Fan } from "../data/details";
 import { fanSeries } from "../data/history";
 import { fanChoices } from "../data/presets";
 import type { Outcome } from "../data/requests";
-import { notices } from "../data/requests";
+import { AirDuctSwitch, type SetAirDuct } from "./air-duct-switch";
 import { PanelHistory, PanelMore } from "./history";
 import { Panel, PanelValue } from "./panel";
-import { PrinterGlyph } from "./printer-glyph";
 import { CardSection } from "./section";
 import { SetTarget } from "./set-target";
 
 type SetFan = (fan: string, percent: number) => Promise<Outcome>;
-type SetAirDuct = (mode: number) => Promise<Outcome>;
 
 /**
  * The fan tiles (Figma frame 23). Pressing one opens its panel (Figma, History): the speed, its
@@ -61,7 +59,7 @@ export function CardFans({
           </div>
         ))}
       </div>
-      {duct && onSetAirDuct ? <AirDuctControl duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
+      {duct && onSetAirDuct ? <AirDuctSwitch duct={duct} idle={idle} onSet={onSetAirDuct} /> : null}
     </CardSection>
   );
 }
@@ -122,56 +120,5 @@ function FanTile({ fan, open, onPress }: { fan: Fan; open: boolean; onPress: () 
       <strong>{Math.round(fan.percent)}%</strong>
       {fan.id ? null : <small>auto</small>}
     </button>
-  );
-}
-
-const modes: Partial<Record<number, { name: string; tone: string; glyph: "snowflake" | "flame" }>> = {
-  0: { name: "Cooling", tone: "cool", glyph: "snowflake" },
-  1: { name: "Heating", tone: "heat", glyph: "flame" },
-};
-
-/** Keep both modes legible at every width and explain the print lock before interaction. */
-function AirDuctControl({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet: SetAirDuct }) {
-  const reasonId = useId();
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const reason = idle ? null : notices.airDuctIdleOnly;
-  async function choose(mode: number) {
-    if (!idle || busy || mode === duct.mode) return;
-    setNotice(null);
-    setBusy(true);
-    const outcome = await onSet(mode);
-    setBusy(false);
-    setNotice(outcome.ok ? null : outcome.notice);
-  }
-  return (
-    <div className="air-duct">
-      <p className="air-duct-label" aria-hidden="true">
-        Air duct
-      </p>
-      <div className="air-duct-switch">
-        {duct.modes.map((mode) => {
-          const option = modes[mode];
-          return (
-            <button
-              key={mode}
-              type="button"
-              className={option?.tone}
-              aria-pressed={mode === duct.mode}
-              aria-label={`Air duct: ${option?.name ?? `mode ${mode}`}`}
-              aria-disabled={!idle || undefined}
-              aria-describedby={reason ? reasonId : undefined}
-              disabled={busy}
-              onClick={() => void choose(mode)}
-            >
-              {option ? <PrinterGlyph name={option.glyph} /> : null}
-              {option?.name ?? `Mode ${mode}`}
-            </button>
-          );
-        })}
-      </div>
-      {reason ? <p id={reasonId}>{reason}</p> : null}
-      {notice && notice !== reason ? <p role="alert">{notice}</p> : null}
-    </div>
   );
 }

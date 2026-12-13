@@ -235,12 +235,22 @@ pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> 
 }
 
 fn holder(row: &Row) -> Option<Holder> {
-    match (
+    held(
         row.own_spool_grams,
         row.reusable_id,
         &row.reusable_name,
         row.reusable_grams,
-    ) {
+    )
+}
+
+/// The spool it was bought on wins over a reusable one; a reusable one needs all its parts.
+fn held(
+    own_grams: Option<f64>,
+    reusable_id: Option<Uuid>,
+    reusable_name: &Option<String>,
+    reusable_grams: Option<f64>,
+) -> Option<Holder> {
+    match (own_grams, reusable_id, reusable_name, reusable_grams) {
         (Some(empty_grams), _, _, _) => Some(Holder::Own { empty_grams }),
         (None, Some(id), Some(name), Some(empty_grams)) => Some(Holder::Reusable {
             id,
@@ -320,5 +330,27 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
         drying: lists.drying,
         prints: lists.prints,
         history: lists.history,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spool_sits_on_its_own_spool_before_a_reusable_one_and_a_refill_has_none() {
+        let reusable = Uuid::nil();
+        let name = Some("Masterspool".to_string());
+        assert!(matches!(
+            held(Some(250.0), Some(reusable), &name, Some(200.0)),
+            Some(Holder::Own { empty_grams }) if empty_grams == 250.0
+        ));
+        assert!(matches!(
+            held(None, Some(reusable), &name, Some(200.0)),
+            Some(Holder::Reusable { empty_grams, .. }) if empty_grams == 200.0
+        ));
+        assert!(held(None, Some(reusable), &None, Some(200.0)).is_none());
+        assert!(held(None, Some(reusable), &name, None).is_none());
+        assert!(held(None, None, &None, None).is_none());
     }
 }

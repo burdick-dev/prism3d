@@ -300,4 +300,10 @@ fn changes_between_copies_are_named_by_their_fields() {
     let mut discontinued = red.clone();
     discontinued.color.discontinued = true;
     assert_eq!(changed(&red, &discontinued), ["other"]);
+    discontinued.color.hex = Some("#C02E1F".into());
+    assert_eq!(
+        changed(&red, &discontinued),
+        ["color.hex", "other"],
+        "a change outside the named fields is named beside them"
+    );
 }

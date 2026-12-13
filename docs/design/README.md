@@ -6,6 +6,8 @@ These are rules for how the workshop behaves. The colors, type and logo are in [
 
 The first screen lets a signed-in person connect a printer and watch it. Prism3D tries the connection before saving the printer, so a bad address does not leave an empty card. The screen then shows that printer and the job it is running.
 
+The [Printers fleet view](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=280-103) starts at All printers, in order of Needs attention, Printing, Idle, then Offline, with names breaking ties. A status tile shows the whole-fleet count and filters to that status. Hide offline applies only to All printers. The Printing filter adds sorting by time left or estimated total duration, with unknown times last. Group by Printer model, Brand, or Location to show group headings, then use Only show to narrow to one group. Find a printer searches names across the full fleet, including offline printers; clearing it restores the previous view.
+
 The Snapmaker speaks Moonraker: an address, and an API key only when that printer has authorization turned on. The Prusa does not. It speaks PrusaLink on the local network, and Prusa Connect when the cloud account is used. Bambu keeps its own address, serial, and access code. Each protocol arrives with its own connection, and the screen gains that connect form when support for that protocol exists.
 
 Power is shown with the printer. The spool is not filed here. The screen does not embed or query the service telemetry store. A person debugging the process uses that store separately.

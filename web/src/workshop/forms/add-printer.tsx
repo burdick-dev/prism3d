@@ -3,6 +3,7 @@ import { Picker } from "../../picker";
 import { Banner, Button, Field, PageHeader } from "../../ui";
 import type { PrinterModel } from "../data/printers";
 import { notices } from "../data/requests";
+import { LocationField } from "./location-field";
 import { ModelPicker } from "./model-picker";
 import { availableTypes } from "./printer-types";
 
@@ -42,6 +43,7 @@ export function AddPrinter({
         ) : null}
         {models?.length === 0 ? <p className="hint">{notices.noModels}</p> : null}
         <Field label="Printer name" name="name" required placeholder={type?.namePlaceholder ?? "e.g. U1"} />
+        <LocationField />
         <Field
           label="Address"
           name="address"

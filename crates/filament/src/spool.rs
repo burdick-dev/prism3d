@@ -204,6 +204,7 @@ pub enum Refusal {
     PriceWithoutCurrency,
     TagForManySpools,
     RemainingWeight,
+    Size,
 }
 
 impl Refusal {
@@ -228,6 +229,9 @@ impl Refusal {
                 "What is left must be more than 0 g and no more than the starting weight."
                     .to_string()
             }
+            Self::Size => "A size needs a weight and a diameter above 0, and is a refill size \
+                           only for a refill."
+                .to_string(),
         }
     }
 }
@@ -259,6 +263,13 @@ impl NewSpools {
         let own_spool_weight_grams = self.empty_spool_weight_grams.map(grams);
         if self.bought_as == BoughtAs::Refill && own_spool_weight_grams.is_some() {
             return Err(Refusal::RefillHasNoSpool);
+        }
+        // A size the catalog lacks is kept, so it is checked here rather than against the catalog.
+        if self.size.is_some_and(|size| {
+            !(size.weight > 0.0 && size.diameter > 0.0)
+                || size.refill != (self.bought_as == BoughtAs::Refill)
+        }) {
+            return Err(Refusal::Size);
         }
         let nfc_tag = filled(self.nfc_tag);
         let rfid_tag = self.rfid_tag.and_then(RfidTag::checked);

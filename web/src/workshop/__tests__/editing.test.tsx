@@ -26,6 +26,25 @@ describe("editing and removing a printer", () => {
     expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ forget_token: true, name: "U1" });
   });
 
+  test.each([
+    ["changes", "Lab"],
+    ["clears", ""],
+  ])("saving %s the saved location", async (_action, nextLocation) => {
+    const savedPrinter = { ...printer(), location: "Workshop" };
+    const api = workshop([savedPrinter]);
+    api.route("POST /api/printers/1", { status: 204 });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(screen.getByRole("button", { name: "Edit printer" }));
+    const location = screen.getByRole<HTMLInputElement>("textbox", { name: /Location/ });
+    expect(location.value).toBe("Workshop");
+    await user.clear(location);
+    if (nextLocation) await user.type(location, nextLocation);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("heading", { name: "Printers" });
+    expect(api.sent("POST", "/api/printers/1")[0].body).toMatchObject({ location: nextLocation });
+  });
+
   test("saving a printer that was removed returns to the list and says so", async () => {
     const api = workshop();
     api.route("POST /api/printers/1", { status: 404 });

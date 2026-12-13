@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
-import { render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "bun:test";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { description } from "../../__tests__/a11y";
 import { fakeApi } from "../../__tests__/fake-api";
+import { startAppearance } from "../../appearance";
 import { lastOne, lost, needProvider, rejected, unchanged, unread } from "../providers/providers";
 import { Settings } from "../settings";
 
@@ -57,6 +58,45 @@ async function shown() {
   await screen.findByText("Workshop");
   return user;
 }
+
+describe("appearance settings", () => {
+  afterEach(() => {
+    localStorage.removeItem("prism3d.appearance");
+    delete document.documentElement.dataset.colorScheme;
+  });
+
+  test("applies a saved dark appearance before Settings is opened", () => {
+    localStorage.setItem("prism3d.appearance", "dark");
+    startAppearance();
+    expect(document.documentElement.dataset.colorScheme).toBe("dark");
+  });
+
+  test.each([null, "unknown"])("defaults to System with saved preference %s", async (saved) => {
+    if (saved !== null) localStorage.setItem("prism3d.appearance", saved);
+    settings();
+    await shown();
+    const theme = within(screen.getByRole("radiogroup", { name: "Theme" }));
+    expect(theme.getByRole("radio", { name: "Light", checked: false })).toBeTruthy();
+    expect(theme.getByRole("radio", { name: "Dark", checked: false })).toBeTruthy();
+    expect(theme.getByRole("radio", { name: "System", checked: true })).toBeTruthy();
+  });
+
+  test.each([
+    ["Light", "light"],
+    ["Dark", "dark"],
+    ["System", "system"],
+  ])("remembers %s after reopening Settings", async (label, value) => {
+    localStorage.setItem("prism3d.appearance", value === "dark" ? "light" : "dark");
+    settings();
+    const view = render(<Settings />);
+    await screen.findByText("Workshop");
+    await userEvent.setup().click(screen.getByRole("radio", { name: label, checked: false }));
+
+    view.unmount();
+    await shown();
+    expect(screen.getByRole("radio", { name: label, checked: true })).toBeTruthy();
+  });
+});
 
 describe("the sign-in settings", () => {
   test("say when the providers cannot be read", async () => {

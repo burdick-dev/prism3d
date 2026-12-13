@@ -51,6 +51,16 @@ describe("the light while a feed shows", () => {
     expect(controls()).toEqual([]);
   });
 
+  test("the camera light describes the next action on hover", async () => {
+    const { user, controls } = workshop({ light_on: true });
+    await watch(user);
+    const feed = within(screen.getByRole("region", { name: "U1 camera" }));
+    const light = feed.getByRole("button", { name: "Light", pressed: true });
+    await user.hover(light);
+    expect(feed.getByRole("tooltip").textContent).toBe("Turn light off");
+    expect(controls()).toEqual([]);
+  });
+
   test("is left alone on a printer with no light Prism3D can switch", async () => {
     const { user, controls } = workshop({ light_on: null });
     await watch(user);

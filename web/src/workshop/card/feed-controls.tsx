@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useState } from "react";
 import { availableControls, type Control, type Printer } from "../data/printers";
+import { LightAction } from "./light-action";
 
 /** The chamber light as the feed shows it; `null` when Prism3D can't switch it. */
 export type FeedLight = { on: boolean; onToggle: () => void } | null;
@@ -13,7 +14,6 @@ export function feedLight(printer: Printer, onControl?: (control: Control) => vo
 const icon = {
   zoomOut: "M5 7h4M10.5 10.5 14 14",
   zoomIn: "M5 7h4M7 5v4M10.5 10.5 14 14",
-  light: "M5.5 10.5a4 4 0 1 1 5 0V12h-5zM6 14h4",
   float:
     "M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.5 3zM8.5 8h3.5v3.5H8.5z",
   fullScreen: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
@@ -71,11 +71,7 @@ export function FeedControls({
         <Icon path={icon.zoomIn} lens />
       </button>
       {light || onFloat || screen.canFill ? <i aria-hidden="true" /> : null}
-      {light ? (
-        <button type="button" aria-label="Light" aria-pressed={light.on} onClick={light.onToggle}>
-          <Icon path={icon.light} />
-        </button>
-      ) : null}
+      {light ? <LightAction name="Light" on={light.on} onToggle={light.onToggle} camera /> : null}
       {onFloat ? (
         <button type="button" aria-label="Float the camera" onClick={onFloat}>
           <Icon path={icon.float} />

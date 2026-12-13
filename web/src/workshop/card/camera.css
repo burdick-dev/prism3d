@@ -87,7 +87,19 @@
   color: var(--on-accent);
 }
 
-.feed-controls svg,
+.feed-controls button.camera-light {
+  width: 2.75rem;
+  height: 2.75rem;
+  background: transparent;
+  color: var(--on-scrim);
+}
+
+.feed-controls button.camera-light:focus-visible {
+  outline-color: var(--on-scrim);
+  outline-offset: -2px;
+}
+
+.feed-controls > button svg,
 .floating-camera header svg {
   fill: none;
   stroke: currentColor;

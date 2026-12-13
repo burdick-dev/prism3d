@@ -158,11 +158,16 @@ describe("the air duct", () => {
     expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
   });
 
-  test("while printing, choosing another mode says it can be switched when idle, and sends nothing", async () => {
+  test("while printing, both modes explain the lock before interaction and cannot send a change", async () => {
     const user = userEvent.setup();
     const api = workshop();
-    await user.click(await screen.findByRole("button", { name: "Air duct: Heating" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(notices.airDuctIdleOnly);
+    const reason = "The air duct can be switched when the printer is idle.";
+    expect(await screen.findByText(reason)).toBeTruthy();
+    for (const name of ["Cooling", "Heating"]) {
+      const button = screen.getByRole("button", { name: `Air duct: ${name}`, description: reason });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+    }
+    await user.click(mode("Heating"));
     expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
     expect(mode("Cooling").getAttribute("aria-pressed")).toBe("true");
   });

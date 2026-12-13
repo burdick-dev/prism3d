@@ -24,6 +24,7 @@ The colors, type and logo come from the Prism3D foundations in the design file (
 | `--status-offline` | `#6b6f78` | `#8e95a1` | Offline |
 | `--thermal-heat` | `#c2410c` | `#f59a5b` | Heating, a target above the reading, recirculating air |
 | `--thermal-cool` | `#0b6fa4` | `#62b6e6` | Cooling, exhausting air |
+| `--light-on` | `#ffce57` | same | Fill of the lit chamber bulb on the card or camera |
 | `--spectrum-*` | red `#e5484d`, orange `#f76b15`, yellow `#ffc53d`, green `#30a46c`, blue `#0090ff`, violet `#8e4ec6` | same | The logo only |
 | `--scrim` / `--on-scrim` | `#23262d` / `#fffdf8` | same | Controls over a camera picture, which stay dark in either theme |
 | `--on-band-light` | `#23262d` | same | Dark text on a light filament color band |

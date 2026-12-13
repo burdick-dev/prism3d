@@ -77,13 +77,13 @@ describe("controlling a printer", () => {
     expect(screen.queryByRole("button", { name: "Plate cleared" })).toBeNull();
   });
 
-  test("the light switch turns the light on", async () => {
+  test("tapping the bulb turns the light on without opening a tooltip", async () => {
     live({ job_state: "standby" });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("switch", { name: "Light on U1" }));
-    await waitFor(() =>
-      expect(screen.getByRole("switch", { name: "Light on U1" }).getAttribute("aria-checked")).toBe("true"),
-    );
+    const light = await screen.findByRole("switch", { name: "Light on U1", checked: false });
+    await user.pointer({ keys: "[TouchA]", target: light });
+    await screen.findByRole("switch", { name: "Light on U1", checked: true });
+    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
   });
 
   test("a stop the printer refuses stays in the dialog and says why", async () => {

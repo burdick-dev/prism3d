@@ -90,6 +90,7 @@ describe("a printer card when the door opens during a print", () => {
     render(<PrinterCard printer={{ ...shown, door_opened_at: opened }} />);
     const door = screen.getByRole("listitem", { name: "Door open" });
     expect(door.className).toBe("warn");
+    expect(door.textContent).toBe("Door open");
     const line = screen.getAllByText(`Door opened ${clockAt(opened)}`);
     expect(line.map((shown) => shown.className)).toEqual(["job-detail", "visually-hidden"]);
     expect(screen.queryByRole("region", { name: "Door is open" })).toBeNull();
@@ -107,6 +108,7 @@ describe("a printer card when the door opens during a print", () => {
   test("an open door with no job is only a fact", () => {
     render(<PrinterCard printer={printer({ details: open })} />);
     const door = screen.getByRole("listitem", { name: "Door open" });
+    expect(door.textContent).toBe("Open");
     expect(door.className).toBe("");
     expect(screen.queryByText(/Door opened/)).toBeNull();
   });

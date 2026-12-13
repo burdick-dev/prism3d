@@ -1,0 +1,64 @@
+.card-power {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.card-power-switch,
+.card-power-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+}
+
+.card-power-switch {
+  min-block-size: 44px;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--field);
+  border-radius: 0.625rem;
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  font-weight: 700;
+}
+
+.card-power-switch:hover:not([aria-disabled="true"]) {
+  background: var(--surface);
+}
+
+.card-power-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.card-power-switch[aria-disabled="true"] {
+  cursor: wait;
+}
+
+.card-power-label,
+.card-power-draw {
+  color: var(--muted);
+}
+
+.card-power-label {
+  min-block-size: 44px;
+  font: var(--type-body);
+}
+
+.card-power-draw {
+  font: var(--type-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-power-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex: none;
+}
+
+.card-power-icon [data-variant="on"] {
+  color: var(--status-finished);
+  fill: currentColor;
+}

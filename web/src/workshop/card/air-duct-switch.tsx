@@ -1,26 +1,25 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { AirDuct } from "../data/details";
 import { notices, type Outcome } from "../data/requests";
+import { PrinterGlyph } from "./printer-glyph";
 
 export type SetAirDuct = (mode: number) => Promise<Outcome>;
 
-/** Each air duct mode's name, and its short name on a compact card. */
-const modes: Record<number, { name: string; short: string }> = {
-  0: { name: "Cooling", short: "Cool" },
-  1: { name: "Heating", short: "Heat" },
+type Mode = { label: string; accessible: string; tone?: string; glyph?: "snowflake" | "flame" };
+
+const modes: Partial<Record<number, Mode>> = {
+  0: { label: "Cooling", accessible: "Air duct: Cooling", tone: "cool", glyph: "snowflake" },
+  1: { label: "Heating", accessible: "Air duct: Heating", tone: "heat", glyph: "flame" },
 };
 
-/**
- * "Air duct", then a switch of its modes, each with its dot: cool or heat. Choosing one while the
- * printer is idle switches the duct; while it prints, the switch says why it cannot. A refusal
- * shows under it. A compact card shows the chosen mode's short name and the others' dots.
- */
+/** Keep both mode labels visible and explain the print lock before interaction. */
 export function AirDuctSwitch({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet: SetAirDuct }) {
+  const reasonId = useId();
+  const lockDescription = idle ? undefined : reasonId;
+  const selectMode = idle ? choose : undefined;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   async function choose(mode: number) {
-    if (mode === duct.mode) return;
-    if (!idle) return setNotice(notices.airDuctIdleOnly);
     setNotice(null);
     setBusy(true);
     const outcome = await onSet(mode);
@@ -29,27 +28,63 @@ export function AirDuctSwitch({ duct, idle, onSet }: { duct: AirDuct; idle: bool
   }
   return (
     <div className="air-duct">
+      <p className="air-duct-label" aria-hidden="true">
+        Air duct
+      </p>
       <div className="air-duct-switch">
-        <span className="air-duct-label" aria-hidden="true">
-          Air duct
-        </span>
         {duct.modes.map((mode) => (
-          <button
+          <DuctOption
             key={mode}
-            type="button"
-            className={mode === 0 ? "cool" : "heat"}
-            aria-pressed={mode === duct.mode}
-            aria-label={`Air duct: ${modes[mode]?.name ?? `mode ${mode}`}`}
-            disabled={busy}
-            onClick={() => void choose(mode)}
-          >
-            <i aria-hidden="true" />
-            <span className="long">{modes[mode]?.name ?? `Mode ${mode}`}</span>
-            <span className="short">{modes[mode]?.short ?? mode}</span>
-          </button>
+            mode={mode}
+            selected={mode === duct.mode}
+            lockDescription={lockDescription}
+            busy={busy}
+            onSelect={modeAction(mode, duct.mode, selectMode)}
+          />
         ))}
       </div>
-      {notice ? <p role="alert">{notice}</p> : null}
+      <DuctNotice lockDescription={lockDescription} notice={notice} />
     </div>
   );
+}
+
+function DuctOption({
+  mode,
+  selected,
+  lockDescription,
+  busy,
+  onSelect,
+}: {
+  mode: number;
+  selected: boolean;
+  lockDescription?: string;
+  busy: boolean;
+  onSelect?: () => void;
+}) {
+  const option = modes[mode] ?? { label: `Mode ${mode}`, accessible: `Air duct: mode ${mode}` };
+  return (
+    <button
+      type="button"
+      className={option.tone}
+      aria-pressed={selected}
+      aria-label={option.accessible}
+      aria-disabled={Boolean(lockDescription)}
+      aria-describedby={lockDescription}
+      disabled={busy}
+      onClick={onSelect}
+    >
+      {option.glyph ? <PrinterGlyph name={option.glyph} /> : null}
+      {option.label}
+    </button>
+  );
+}
+
+function modeAction(mode: number, selected: number, choose?: (mode: number) => Promise<void>) {
+  if (!choose || mode === selected) return;
+  return () => void choose(mode);
+}
+
+function DuctNotice({ lockDescription, notice }: { lockDescription?: string; notice: string | null }) {
+  if (lockDescription) return <p id={lockDescription}>{notices.airDuctIdleOnly}</p>;
+  return notice ? <p role="alert">{notice}</p> : null;
 }

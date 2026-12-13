@@ -222,7 +222,7 @@
 }
 
 /* Its job's controls stay, outlined and faded, until it is back. */
-.card.offline .card-controls > button:disabled {
+.card.offline .card-job-actions button:disabled {
   border: 1px solid var(--line);
   background: transparent;
   color: var(--ink);

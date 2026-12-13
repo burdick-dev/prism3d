@@ -1,18 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { polyterra } from "../../__tests__/fixtures";
 import { defaultLabel, isUnusual, type TypeValue } from "../filament-type";
 
-const nozzle: TypeValue = {
-  default: { min: 190, max: 220 },
-  usual: { min: 190, max: 230 },
-  from_type: { id: "pla", name: "PLA" },
-  source: "table",
-  url: "https://example.com/pla-guide",
-  count: null,
-};
+// PolyTerra's PLA nozzle default, 190–220 °C, usually 190–230 °C.
+const found = polyterra.filament.type?.values.nozzle;
+if (!found) throw new Error("the PolyTerra fixture has a PLA nozzle value");
+const nozzle: TypeValue = found;
 
 describe("a filament type's value", () => {
   test("is labelled with the type it was taken for", () => {
-    expect(defaultLabel({ ...nozzle, from_type: { id: "pla", name: "PLA" } })).toBe("default for PLA");
+    expect(defaultLabel(nozzle)).toBe("default for PLA");
+    expect(defaultLabel({ ...nozzle, from_type: { id: "petg", name: "PETG" } })).toBe("default for PETG");
   });
 
   test("marks a maker's value or range with an end outside the usual range", () => {

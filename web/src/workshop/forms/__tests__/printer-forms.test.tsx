@@ -15,7 +15,29 @@ function posted() {
   return Object.fromEntries(new FormData(form));
 }
 
+test.each(["Add", "Edit"])("%s goes from Printer name to Location to Address when tabbing", async (mode) => {
+  const user = userEvent.setup();
+  const props = { models: [u1Model], notice: null, onCancel: noop, onSubmit: noop };
+  render(mode === "Add" ? <AddPrinter {...props} /> : <EditPrinter {...props} printer={printer()} />);
+  await user.click(screen.getByRole("textbox", { name: "Printer name" }));
+  await user.tab();
+  const location = screen.getByRole("textbox", { name: /Location/ });
+  expect(document.activeElement).toBe(location);
+  expect(description(location)).toContain("Leave blank for No location.");
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Address" }));
+});
+
 describe("the add printer form", () => {
+  test("accepts at most 80 characters in Location", async () => {
+    const user = userEvent.setup();
+    render(<AddPrinter models={[u1Model]} notice={null} onCancel={noop} onSubmit={noop} />);
+    const location = screen.getByRole<HTMLInputElement>("textbox", { name: /Location/ });
+    const atLimit = "A".repeat(80);
+    await user.type(location, `${atLimit}B`);
+    expect(location.value).toBe(atLimit);
+  });
+
   test("says when the model list could not be loaded, but not while it loads", () => {
     const { rerender } = render(<AddPrinter models={null} notice={null} onCancel={noop} onSubmit={noop} />);
     expect(screen.queryByText(notices.noModels)).toBeNull();

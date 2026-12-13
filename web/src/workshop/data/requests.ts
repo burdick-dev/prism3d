@@ -1,7 +1,8 @@
 import { loginPath } from "../../sign-in/flow";
 
-/** What a refused add, edit, or remove means to a person. Pure, so it is tested without a browser. */
+export const locationMaxLength = 80;
 
+/** What a refused add, edit, or remove means to a person. Pure, so it is tested without a browser. */
 export const notices = {
   unreachable: "The printer could not be reached. Nothing was saved.",
   needsKey: "Moonraker authorization is on. Enter the API key.",
@@ -11,6 +12,7 @@ export const notices = {
     "The printer is not in Developer Mode. Turn on LAN Only mode and Developer Mode on the printer, then try again.",
   silent: "The printer answered but sent no status. Check the serial number.",
   badCamera: "Enter a camera address that starts with rtsp://, http://, or https://. Nothing was saved.",
+  badLocation: `Enter a location of ${locationMaxLength} characters or fewer. Nothing was saved.`,
   invalid: "Check the name, model, and address. Nothing was saved.",
   lost: "The connection was lost. Check the printer list before trying again.",
   unread: "The printer list could not be read.",
@@ -56,6 +58,7 @@ const refusals: Record<string, string> = {
   silent: notices.silent,
   unreachable: notices.unreachable,
   camera: notices.badCamera,
+  location: notices.badLocation,
 };
 
 export function savedOutcome(status: number, error: string | undefined): Outcome {

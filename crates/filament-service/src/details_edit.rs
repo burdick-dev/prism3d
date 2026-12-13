@@ -77,6 +77,23 @@ pub async fn values(
     .into_response())
 }
 
+/// Add another like this: spool `number`'s own values, for new spools with `copy`. They are
+/// checked against it, as Edit details checks them.
+pub async fn kept(state: &AppState, number: i64, copy: &Details) -> Result<Edits, Failure> {
+    let edits: Option<sqlx::types::Json<Edits>> =
+        sqlx::query_scalar("select details_edited from spools where number = $1")
+            .bind(number)
+            .fetch_optional(&state.pool)
+            .await?;
+    let edits = edits
+        .ok_or_else(|| Failure::Refused("That spool is not there to copy.".to_string()))?
+        .0;
+    copy.effective(&edits)
+        .and_then(|effective| effective.details.checked())
+        .map_err(Failure::Refused)?;
+    Ok(edits)
+}
+
 /// `edits` with `changes` made: a value sets the spool's own, null clears it. A hex is written as
 /// the catalog writes it.
 fn changed(edits: &Edits, changes: &Edits) -> Result<Edits, Failure> {

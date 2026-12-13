@@ -91,6 +91,13 @@ impl Details {
         let mut details: Details = serde_json::from_value(value)
             .map_err(|error| format!("A value edited on this spool does not fit: {error}"))?;
         details.filament.datasheet = datasheet;
+        // A spool is one diameter, so an edited one is the diameter it shows everywhere, not only
+        // its size's: the lists read the filament's diameters.
+        if edits.contains_key("size.diameter")
+            && let Some(diameter) = details.size.diameter
+        {
+            details.filament.diameters = vec![diameter];
+        }
         Ok(Effective {
             details,
             yours: edits.keys().cloned().collect(),

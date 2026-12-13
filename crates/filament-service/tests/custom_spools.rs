@@ -295,6 +295,63 @@ async fn edit_details_sets_and_clears_a_spools_own_values() {
 }
 
 #[tokio::test]
+async fn a_diameter_edited_shows_on_the_spool_and_in_the_lists() {
+    let service = service().await;
+    let number = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    let (status, spool) = patch(&service, number, json!({ "size.diameter": 2.85 })).await;
+    assert_eq!(status, 200);
+    assert_eq!(spool["filament"]["diameters"], json!([2.85]));
+    let page = service.get(&format!("/api/filament/spools/{number}")).await;
+    assert_eq!(page["filament"]["diameters"], json!([2.85]));
+    let shelf = service.get("/api/filament/spools").await;
+    assert_eq!(shelf["groups"][0]["filament"]["diameters"], json!([2.85]));
+    let details = service
+        .get(&format!("/api/filament/spools/{number}/details"))
+        .await;
+    assert_eq!(details["values"]["size"]["diameter"], 2.85);
+}
+
+#[tokio::test]
+async fn another_like_a_linked_spool_keeps_its_own_values() {
+    let service = service().await;
+    let first = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    let edits = json!({ "filament.bed": { "min": 50, "max": 60 }, "color.hex": "#8A3B2B" });
+    assert_eq!(patch(&service, first, edits).await.0, 200);
+    let like = json!({
+        "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool", "like": first,
+    });
+    let number = service.add(like).await;
+    let (_, copied) = stored(&service, number).await;
+    let (_, original) = stored(&service, first).await;
+    assert_eq!(copied, original);
+    let details = service
+        .get(&format!("/api/filament/spools/{number}/details"))
+        .await;
+    assert_eq!(details["yours"], json!(["color.hex", "filament.bed"]));
+    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    assert_eq!(spool["color"]["hex"], "#8A3B2B");
+
+    let missing = json!({
+        "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool", "like": 999,
+    });
+    let (status, body) = service.post("/api/filament/spools", missing).await;
+    assert_eq!(
+        (status, &body["error"]),
+        (422, &json!("That spool is not there to copy."))
+    );
+    let values = json!({ "brand": "Mine", "filament.name": "PLA", "filament.material": "PLA",
+        "color.name": "Red" });
+    let mut form = custom(json!(null), values);
+    form["like"] = json!(first);
+    let (status, _) = service.post("/api/filament/spools", form).await;
+    assert_eq!(status, 422, "a custom spool starts from the spool instead");
+}
+
+#[tokio::test]
 async fn edit_details_refuses_what_a_spool_cannot_hold() {
     let service = service().await;
     let number = service

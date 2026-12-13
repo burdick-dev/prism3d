@@ -47,7 +47,9 @@ describe("a spool's own values", () => {
     expect(((await within(dialog).findByRole("textbox", { name: "Brand" })) as HTMLInputElement).value).toBe("ELEGOO");
     expect(within(dialog).queryByText(/The others follow the catalog/)).toBeNull();
   });
+});
 
+describe("a custom spool's own values", () => {
   test("a custom spool's Edit details has no catalog to compare with (Figma 309:2992)", async () => {
     const user = userEvent.setup();
     const datasheet = values4.values.filament.datasheet.slice(0, 3);
@@ -104,7 +106,9 @@ describe("a spool's own values", () => {
       "filament.bed": null,
     });
   });
+});
 
+describe("Edit details refusals and the More menu", () => {
   test("Edit details shows the service's refusal and what cannot be read", async () => {
     const user = userEvent.setup();
     const api = open(spool12, {

@@ -19,7 +19,13 @@ function fakeTab() {
     opened.push(args);
     return tab;
   }) as typeof window.open;
-  return { tab, opened, restore: () => void (window.open = real) };
+  return {
+    tab,
+    opened,
+    restore: () => {
+      window.open = real;
+    },
+  };
 }
 
 const PRINTED = "/api/filament/labels/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=net";
@@ -140,7 +146,9 @@ describe("adding a spool", () => {
     await user.click(within(card).getByRole("link", { name: "Change" }));
     expect(await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" })).toBeTruthy();
   });
+});
 
+describe("the label a new spool gets", () => {
   test("the label it will get is previewed, and Save and print label opens it once saved", async () => {
     const user = userEvent.setup();
     const { tab, opened, restore } = fakeTab();
@@ -176,7 +184,9 @@ describe("adding a spool", () => {
       restore();
     }
   });
+});
 
+describe("a color that is not there", () => {
   test("an unknown color is not found", async () => {
     open("/filament/spools/new?filament=polymaker-polyterra-pla&color=nope");
 

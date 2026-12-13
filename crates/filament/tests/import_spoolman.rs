@@ -39,7 +39,7 @@ fn pairs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
 fn one_csv_spool() -> ImportedSpool {
     let file = format!(
         "{HEADER}\nFalse,'=1+1 is not a formula,\"\"\"Shop A\"\"\",0.6,#1a2B3c,1.24,1.75,\
-         3,PLA,,Matte Black,22.5,2024-01-01 09:00:00,60,215,240,230,1,Acme,1,1000.0,3,\
+         3,PLA,,Matte Black,22.5,2024-01-01 09:00:00,60,215,240,230,1,Acme,1,750.0,3,\
          2024-05-02 10:00:00,17,1000.0,2024-06-01 18:30:00.250000,'-Top shelf,L-42,,\
          2024-05-01 12:00:00,,04a1b2c3d4e5f6,250.5\n"
     );
@@ -111,7 +111,7 @@ fn without_an_initial_weight_what_is_left_comes_from_the_filaments_weight() {
 #[test]
 fn the_json_export_reads_like_the_csv() {
     let file = r##"[{"archived": false, "comment": "'=kept as written", "extra.bought_at": "\"Shop B\"",
-        "extra.empty": "null", "filament.color_hex": null, "filament.diameter": 1.75,
+        "extra.empty": "null", "extra.bin": "B4 (not JSON)", "filament.color_hex": null, "filament.diameter": 1.75,
         "filament.extra.drying": "{\"hours\": 6}", "filament.id": 5, "filament.material": "PETG",
         "filament.multi_color_direction": "coaxial", "filament.multi_color_hexes": "FF0000,00ff00",
         "filament.name": "Dual Silk", "filament.price": 30.0, "filament.spool_weight": null,
@@ -134,6 +134,7 @@ fn the_json_export_reads_like_the_csv() {
     assert_eq!(
         extra,
         pairs(&[
+            ("Bin", "B4 (not JSON)"),
             ("Bought at", "Shop B"),
             ("Drying", "{\"hours\":6}"),
             ("Filament multi color direction", "coaxial"),

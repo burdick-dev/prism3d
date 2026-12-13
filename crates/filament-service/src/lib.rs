@@ -8,13 +8,16 @@
 
 mod ams_drying;
 mod catalog;
+mod custom;
 mod details;
+mod details_edit;
 mod drying;
 mod edit;
 mod failure;
 mod finishing;
 mod history;
 mod holders;
+mod label_preview;
 mod labels;
 mod moving;
 pub mod my_spools;

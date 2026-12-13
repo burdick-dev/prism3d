@@ -5,7 +5,7 @@ import { read } from "./catalog";
 import { shortDay } from "./drying";
 import { counted, grams } from "./format";
 import { send } from "./spool-changes";
-import type { FilamentName, Group, Shelf, Spool, SpoolColor } from "./spools";
+import { colorKey, type FilamentName, type Group, groupKey, type Shelf, type Spool, type SpoolColor } from "./spools";
 import { CROWDED, kindParts } from "./spots";
 
 /** A spool as a place card shows it. */
@@ -167,7 +167,7 @@ export function byMaterial(spools: Chip[]): MaterialRow[] {
     const material = spool.filament?.material ?? "Other";
     const row = rows.get(material) ?? { count: 0, colors: new Map() };
     row.count += 1;
-    if (spool.color) row.colors.set(spool.color.id, spool.color);
+    if (spool.color) row.colors.set(colorKey(spool.color), spool.color);
     rows.set(material, row);
   }
   return [...rows]
@@ -219,12 +219,12 @@ export type FilamentRow = {
 export function filamentRows(groups: Group[]): FilamentRow[] {
   return groups.map((group) => {
     const colors = new Map<string, SpoolColor>();
-    for (const spool of group.spools) if (spool.color) colors.set(spool.color.id, spool.color);
+    for (const spool of group.spools) if (spool.color) colors.set(colorKey(spool.color), spool.color);
     const left = group.spools.reduce((sum, spool) => sum + spool.remaining_grams, 0);
     const filament = group.filament;
     const name = filament ? `${filament.brand} ${filament.name}` : "Not in the catalog";
     return {
-      key: filament?.id ?? "unknown",
+      key: groupKey(group),
       name,
       detail: [filament?.material, counted(group.spools.length, "spool", "spools"), kilograms(left)]
         .filter(Boolean)

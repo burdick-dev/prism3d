@@ -5,6 +5,7 @@ import type { Spool } from "../data/spools";
 import { EditDrying } from "../drying/edit-drying";
 import { RecordDrying } from "../drying/record-drying";
 import { MY_SPOOLS } from "../my-spools/my-spools";
+import { EditDetails } from "./edit-details";
 import { EditSpool } from "./edit-spool";
 import { LinkRfidTag } from "./link-rfid-tag";
 import { Move, type useMoves } from "./move";
@@ -12,7 +13,7 @@ import { PutOn } from "./put-on";
 import { AddTag } from "./tags";
 
 /** A spool page dialog by name, or the drying run Edit drying is open on. */
-export type Open = "edit" | "holder" | "move" | "tag" | "rfid" | "drying" | DryingRun | null;
+export type Open = "edit" | "details" | "holder" | "move" | "tag" | "rfid" | "drying" | DryingRun | null;
 
 /** The dialog the spool page has open, if any. `subtitle` is Edit spool's line under its title. */
 export function OpenDialog({
@@ -45,6 +46,8 @@ export function OpenDialog({
           onClose={onClose}
         />
       );
+    case "details":
+      return <EditDetails spool={spool} onChanged={onChanged} onClose={onClose} />;
     case "holder":
       return <PutOn spool={spool} onChanged={onChanged} onClose={onClose} />;
     case "move":

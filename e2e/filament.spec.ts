@@ -114,7 +114,7 @@ test("a person adds a spool from the catalog and finds it in my spools", async (
   const lot = `E2E-${Date.now()}`;
   await page.getByRole("textbox", { name: "Seller" }).fill("Bambu Lab");
   await page.getByRole("textbox", { name: "Lot" }).fill(lot);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
 
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   await expect(page.getByRole("heading", { level: 1, name: color })).toBeVisible();
@@ -142,7 +142,7 @@ async function expectPreview(page: Page, card: string) {
 test("a person prints a spool's label and a color's label, and the label's link opens the spool", async ({ page }) => {
   await signIn(page);
   const { colorPage } = await addSpoolOfFirstColor(page);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   const spool = page.url();
   const number = spool.split("/").at(-1);
@@ -166,7 +166,7 @@ test("a person prints a spool's label and a color's label, and the label's link 
 test("a person weighs a spool, uses it up, finds it under used up, and puts it back", async ({ page }) => {
   await signIn(page);
   await addSpoolOfFirstColor(page);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   const number = page.url().split("/").at(-1);
 
@@ -216,7 +216,7 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
   }
 
   await addSpoolOfFirstColor(page);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   const number = page.url().split("/").at(-1);
 
@@ -286,7 +286,7 @@ test("a person adds an NFC tag to a spool, is refused it on another, and removes
   const spools: string[] = [];
   for (const _ of [1, 2]) {
     await addSpoolOfFirstColor(page);
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
     spools.push(page.url());
   }
@@ -326,7 +326,7 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   await expect(page.getByRole("region", { name: dryer })).toBeVisible();
 
   await addSpoolOfFirstColor(page);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   const where = page.getByRole("region", { name: "Where it is" });
   await where.getByRole("button", { name: "Move" }).click();
@@ -392,13 +392,13 @@ test("a person is refused a slot's RFID tag that no printer reads now", async ({
   }
   await expect(page.getByRole("textbox", { name: "RFID tag" })).toHaveValue(tag);
   await expect(page.getByRole("textbox", { name: "Remaining now" })).toHaveValue("800 g");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText(/^The printer does not read that RFID tag in that slot now\./)).toBeVisible();
   const found = await page.request.get("/api/filament/printer-slot", { params: { tag_kind: "bambu_rfid", tag } });
   expect((await found.json()).spool).toBeNull();
 
   await addSpoolOfFirstColor(page);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   const tags = page.getByRole("region", { name: "Tags" });
   await expect(tags.getByText("None yet")).toBeVisible();
@@ -416,7 +416,7 @@ test("a person is refused a slot's RFID tag that no printer reads now", async ({
 test("Link an RFID tag stays open while a link is on its way", async ({ page }) => {
   await signIn(page);
   await addSpoolOfFirstColor(page);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   await page.route("**/api/filament/rfid-tags/unlinked", (route) =>
     route.fulfill({

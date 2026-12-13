@@ -33,11 +33,15 @@ pub fn routes() -> Router<AppState> {
         .route("/api/filament/labels/colors/{file}", get(color))
         .route("/api/filament/labels/spools/{file}", get(spool))
         .route("/api/filament/labels/places/{file}", get(place))
+        .route(
+            "/api/filament/labels/new/{file}",
+            get(crate::label_preview::preview),
+        )
 }
 
 /// The choices in a label's address. Any that is left out keeps the label's default.
 #[derive(Debug, Default, Deserialize)]
-pub struct Picks {
+pub(crate) struct Picks {
     rgb: Option<String>,
     slot1: Option<String>,
     slot2: Option<String>,
@@ -48,7 +52,7 @@ pub struct Picks {
 
 impl Picks {
     /// The choices over `defaults`. `net` is a choice only when `net_allowed`.
-    fn choices(&self, defaults: Choices, net_allowed: bool) -> Result<Choices, Failure> {
+    pub(crate) fn choices(&self, defaults: Choices, net_allowed: bool) -> Result<Choices, Failure> {
         let refuse = |what: &str| Failure::Unreadable(StatusCode::BAD_REQUEST, what.to_string());
         let rgb = match &self.rgb {
             Some(text) => Rgb::parse(text).ok_or_else(|| refuse("rgb must be hex, rgb or none"))?,
@@ -67,7 +71,7 @@ impl Picks {
 }
 
 /// `12.png` → `("12", Png)`; `None` for an unknown file type.
-fn split(file: &str) -> Option<(&str, Format)> {
+pub(crate) fn split(file: &str) -> Option<(&str, Format)> {
     let (name, extension) = file.rsplit_once('.')?;
     Some((name, Format::parse(extension)?))
 }
@@ -169,7 +173,7 @@ async fn place(
 
 /// The label `draw` makes, named after `name` when it is saved. Drawing runs on a blocking
 /// thread, so it never holds up the requests that read and write spools.
-async fn answer(
+pub(crate) async fn answer(
     draw: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
     format: Format,
     name: &str,

@@ -6,6 +6,7 @@
 //! can still be read after a later one changes what is copied.
 
 mod copy;
+mod custom;
 mod effective;
 
 use std::collections::BTreeMap;
@@ -23,6 +24,7 @@ use crate::catalog::Spool;
 
 pub use copy::SizeKey;
 pub use copy::guess_size;
+pub use custom::hex_color;
 pub use effective::Edits;
 pub use effective::Effective;
 pub use effective::changed;

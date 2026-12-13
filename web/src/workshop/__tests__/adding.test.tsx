@@ -13,12 +13,14 @@ describe("adding a printer", () => {
     await user.click(await screen.findByRole("combobox", { name: "Model" }));
     await user.click(screen.getByRole("option", { name: /Other Moonraker printer/ }));
     await user.type(screen.getByLabelText("Printer name"), "Bench");
+    await user.type(screen.getByRole("textbox", { name: /Location/ }), "Workshop");
     await user.type(screen.getByLabelText("Address"), "bench.local");
     await user.click(screen.getByRole("button", { name: "Connect" }));
     expect(await screen.findByRole("heading", { name: "Printers" })).toBeTruthy();
     expect(api.sent("POST", "/api/printers")[0].body).toEqual({
       model: "other-moonraker",
       name: "Bench",
+      location: "Workshop",
       address: "bench.local",
       token: "",
     });
@@ -32,6 +34,17 @@ describe("adding a printer", () => {
     await user.type(screen.getByLabelText("Address"), "u1.local");
     await user.click(screen.getByRole("button", { name: "Connect" }));
     expect((await screen.findByRole("alert")).textContent).toBe(notices.keyRefused);
+    expect(screen.getByRole("heading", { name: "Add printer" })).toBeTruthy();
+  });
+
+  test("keeps the form open and explains a refused location", async () => {
+    const api = workshop([]);
+    api.route("POST /api/printers", { status: 422, body: { error: "location" } });
+    const user = await openAdd();
+    await user.type(screen.getByLabelText("Printer name"), "U1");
+    await user.type(screen.getByLabelText("Address"), "u1.local");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("80 characters or fewer");
     expect(screen.getByRole("heading", { name: "Add printer" })).toBeTruthy();
   });
 
@@ -74,6 +87,7 @@ describe("adding a Prusa", () => {
     expect(api.sent("POST", "/api/printers")[0].body).toEqual({
       model: "prusa-core-one",
       name: "Core",
+      location: "",
       address: "core-one.local",
       token: "prusa-key",
     });

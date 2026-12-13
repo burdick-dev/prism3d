@@ -3,6 +3,7 @@ import "./forms.css";
 import { Banner, Button, Field, PageHeader } from "../../ui";
 import type { Printer, PrinterModel } from "../data/printers";
 import { CameraField } from "./camera-field";
+import { LocationField } from "./location-field";
 import { ModelPicker } from "./model-picker";
 import { savedKey, typeOf } from "./printer-types";
 
@@ -40,6 +41,7 @@ export function EditPrinter({
           <span className="hint">The type cannot change. Remove the printer and add it again to change it.</span>
         </div>
         <Field label="Printer name" name="name" required defaultValue={printer.name} />
+        <LocationField saved={printer.location} />
         <Field label="Address" name="address" required defaultValue={printer.address} hint={type?.address.hint} />
         {type?.serial ? (
           <Field

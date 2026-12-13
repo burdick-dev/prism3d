@@ -23,9 +23,11 @@ export function CardJob({
   printer,
   state,
   onPlateCleared,
+  printTotal,
 }: {
   printer: Printer;
   state: Reach;
+  printTotal?: string;
   /** Says the plate is clear; without it the prompt is not offered. */
   onPlateCleared?: () => Promise<Outcome>;
 }) {
@@ -49,6 +51,7 @@ export function CardJob({
       </p>
       <Headline printer={printer} state={state} preparing={preparing} />
       <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
+      {printTotal ? <p className="job-detail">{printTotal}</p> : null}
       {preparing ? <Bar /> : progress != null ? <Bar progress={progress} /> : null}
       {error ? <ErrorPanel error={{ ...error, detail: errorDetail(printer, error) }} /> : null}
       {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}

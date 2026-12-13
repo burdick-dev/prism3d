@@ -19,6 +19,7 @@ use super::temperatures;
 pub(super) struct PrinterView {
     id: Uuid,
     name: String,
+    location: Option<String>,
     address: String,
     status: Option<String>,
     job_state: Option<String>,
@@ -111,6 +112,7 @@ impl PrinterView {
         Self {
             id: printer.id,
             name: printer.name,
+            location: printer.location,
             address: printer.address,
             status: printer.status,
             job_state: printer.job_state,

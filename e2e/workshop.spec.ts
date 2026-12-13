@@ -329,6 +329,14 @@ test("desktop search and controls share a row without shifting the printer count
   const grouped = await gaps("Printing: 2", "2 printers", ["Group by", "Only show", "Sort printing jobs"]);
   expect(grouped.belowSearch).toBeCloseTo(idle.belowSearch);
 
+  // Model the space a classic scrollbar takes without depending on the runner's scrollbar style.
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.addStyleTag({ content: "main { padding-inline-end: calc(2.5rem + 16px); }" });
+  const narrowHeading = await page.getByRole("heading", { name: "2 printers", exact: true }).boundingBox();
+  const narrowGroup = await page.getByRole("combobox", { name: "Group by" }).boundingBox();
+  if (!narrowHeading || !narrowGroup) throw new Error("Missing count or grouping control at narrow desktop width");
+  expect(narrowHeading.y + narrowHeading.height).toBeLessThan(narrowGroup.y);
+
   await page.setViewportSize({ width: 390, height: 844 });
   const heading = await page.getByRole("heading", { name: "2 printers", exact: true }).boundingBox();
   const group = await page.getByRole("combobox", { name: "Group by" }).boundingBox();

@@ -68,6 +68,36 @@ fn split(text: &str) -> impl Iterator<Item = String> {
         .into_iter()
 }
 
+/// Whether two words are a near miss of each other, as a typo makes them: both at least 4 letters
+/// and one edit apart, a letter added, left out or changed, or two letters next to each other
+/// swapped ("Gary" for "Gray"). Custom spool suggestions use it; the catalog build does not.
+pub fn near_miss(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len() < 4 || b.len() < 4 || a == b {
+        return false;
+    }
+    let (long, short) = if a.len() >= b.len() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    let first = long
+        .iter()
+        .zip(short.iter())
+        .position(|(x, y)| x != y)
+        .unwrap_or(short.len());
+    match long.len() - short.len() {
+        0 => {
+            let swapped =
+                long.get(first + 1) == short.get(first) && short.get(first + 1) == long.get(first);
+            let rest = if swapped { first + 2 } else { first + 1 };
+            long.get(rest..) == short.get(rest..)
+        }
+        1 => long.get(first + 1..) == short.get(first..),
+        _ => false,
+    }
+}
+
 /// How far apart two hexes are: the sum of the three channels' differences, 0 to 765. `None`
 /// when either is not a hex.
 pub fn distance(a: &str, b: &str) -> Option<u32> {

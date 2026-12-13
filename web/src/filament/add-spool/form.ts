@@ -160,34 +160,65 @@ export function request(form: Form, color: Color): Checked {
   return { ok: true, body: { color_id: color.id, ...like, ...checked.body } };
 }
 
+/** How many spools: one for a printer's slot, else as typed. None unless a whole number, 1 or more. */
+function howMany(form: Form): number | null {
+  const count = form.rfid ? 1 : Number(form.count);
+  return Number.isInteger(count) && count >= 1 ? count : null;
+}
+
+/** Whether what is left is blank, or more than 0 and up to the starting weight. A `NaN` is not. */
+function leftFits(remaining: number | null, starting: number): boolean {
+  return remaining === null || (remaining > 0 && remaining <= starting);
+}
+
+const refuse = (error: string): Checked => ({ ok: false, error });
+
+/** The empty spool weight and what is left, for the ones the form gives. */
+function weighed(
+  empty: number | null,
+  remaining: number | null,
+): Pick<NewSpools, "empty_spool_weight_grams" | "remaining_weight_grams"> {
+  return {
+    ...(empty !== null ? { empty_spool_weight_grams: empty } : {}),
+    ...(remaining !== null ? { remaining_weight_grams: remaining } : {}),
+  };
+}
+
+/** The price, in the one currency there is, when the form gives one. */
+function priced(price: number | null): Pick<NewSpools, "price" | "currency"> {
+  return price === null ? {} : { price, currency: CURRENCY };
+}
+
+/** The RFID tag a printer read, for a spool added from its slot. */
+function tagged(form: Form): Pick<NewSpools, "rfid_tag"> {
+  return form.rfid ? { rfid_tag: form.rfid } : {};
+}
+
 /** What to send for spools of whatever `color` is, but what they are; or the words to show. */
 export function spoolRequest(form: Form, color: Sized): Checked {
-  // A spool from a printer's slot is one spool with one tag.
-  const count = form.rfid ? 1 : Number(form.count);
-  if (!Number.isInteger(count) || count < 1) return { ok: false, error: "How many must be a whole number, 1 or more." };
+  const count = howMany(form);
+  if (count === null) return refuse("How many must be a whole number, 1 or more.");
   const starting = amount(form.starting, "g");
-  if (starting === null || Number.isNaN(starting)) return { ok: false, error: "Enter the starting weight in grams." };
+  if (starting === null || Number.isNaN(starting)) return refuse("Enter the starting weight in grams.");
   const remaining = amount(form.remaining, "g");
-  if (Number.isNaN(remaining) || (remaining !== null && (remaining <= 0 || remaining > starting))) {
-    return { ok: false, error: "Enter what is left in grams, more than 0 and up to the starting weight." };
+  if (!leftFits(remaining, starting)) {
+    return refuse("Enter what is left in grams, more than 0 and up to the starting weight.");
   }
   const price = amount(form.price, "$");
-  if (Number.isNaN(price)) return { ok: false, error: "Enter the price as a number, such as 24.99." };
-  const empty = emptySpool(form, color);
+  if (Number.isNaN(price)) return refuse("Enter the price as a number, such as 24.99.");
   return {
     ok: true,
     body: {
       count,
       starting_weight_grams: starting,
       bought_as: form.boughtAs,
-      ...(empty !== null ? { empty_spool_weight_grams: empty } : {}),
-      ...(price !== null ? { price, currency: CURRENCY } : {}),
       seller: filled(form.seller),
       bought_on: filled(form.bought),
       lot: filled(form.lot),
       nfc_tag: filled(form.nfc),
-      ...(remaining !== null ? { remaining_weight_grams: remaining } : {}),
-      ...(form.rfid ? { rfid_tag: form.rfid } : {}),
+      ...weighed(emptySpool(form, color), remaining),
+      ...priced(price),
+      ...tagged(form),
       ...placed(form),
       ...sized(form, color),
     },

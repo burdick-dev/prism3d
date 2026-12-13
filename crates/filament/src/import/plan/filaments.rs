@@ -16,6 +16,7 @@ use crate::catalog::Catalog;
 use crate::catalog::ColorChoice;
 use crate::catalog::Error;
 use crate::catalog::Named;
+use crate::catalog::Ranked;
 use crate::import::ImportedSpool;
 
 /// The most close matches listed for one filament.
@@ -136,42 +137,80 @@ pub(super) fn matched(
 }
 
 fn found(catalog: &Catalog, spool: &ImportedSpool) -> Result<Match, Error> {
-    let brand = spool.brand.as_deref().unwrap_or_default();
-    let material = spool.material.as_deref().unwrap_or_default();
-    let product = spool.product.as_deref().unwrap_or_default();
-    if let Some(code) = &spool.maker_color_code
-        && let [id] = catalog.colors_with_code(brand, code)?.as_slice()
-        && let Some(color) = catalog.color_choice(id)?
-    {
-        return Ok(Match::Matched {
-            color,
-            by: By::MakerCode,
-        });
+    if let Some(found) = by_code(catalog, spool)? {
+        return Ok(found);
     }
-    let ranked = catalog.ranked_colors(Named {
-        brand,
-        material,
-        product,
+    let named = named(spool);
+    let ranked = catalog.ranked_colors(named)?;
+    match by_names(catalog, &ranked)? {
+        Some(found) => Ok(found),
+        None => custom(catalog, named),
+    }
+}
+
+/// The spool as the catalog matcher reads it, with a blank for each name it lacks.
+fn named(spool: &ImportedSpool) -> Named<'_> {
+    Named {
+        brand: spool.brand.as_deref().unwrap_or_default(),
+        material: spool.material.as_deref().unwrap_or_default(),
+        product: spool.product.as_deref().unwrap_or_default(),
         color: spool.color_name.as_deref().unwrap_or_default(),
         hex: spool.hexes.first().map(String::as_str),
-    })?;
-    if let [same] = ranked.iter().filter(|r| r.same_words).collect::<Vec<_>>()[..]
-        && let Some(color) = catalog.color_choice(&same.id)?
-    {
-        return Ok(Match::Matched {
+    }
+}
+
+/// The one color of the spool's brand sold under its maker's color code, if exactly one is.
+fn by_code(catalog: &Catalog, spool: &ImportedSpool) -> Result<Option<Match>, Error> {
+    let Some(code) = &spool.maker_color_code else {
+        return Ok(None);
+    };
+    let brand = spool.brand.as_deref().unwrap_or_default();
+    let color = match catalog.colors_with_code(brand, code)?.as_slice() {
+        [id] => catalog.color_choice(id)?,
+        _ => None,
+    };
+    Ok(color.map(|color| Match::Matched {
+        color,
+        by: By::MakerCode,
+    }))
+}
+
+/// The one color with the spool's words, else the matcher's colors to choose from, else `None`.
+fn by_names(catalog: &Catalog, ranked: &[Ranked]) -> Result<Option<Match>, Error> {
+    if let Some(color) = only_same_words(catalog, ranked)? {
+        return Ok(Some(Match::Matched {
             color,
             by: By::Names,
-        });
+        }));
     }
-    let mut colors = Vec::new();
-    for ranked in ranked.iter().take(MAX_CHOICES) {
-        colors.extend(catalog.color_choice(&ranked.id)?);
+    let colors = choices(catalog, ranked)?;
+    Ok((!colors.is_empty()).then_some(Match::Choose { colors }))
+}
+
+fn only_same_words(catalog: &Catalog, ranked: &[Ranked]) -> Result<Option<ColorChoice>, Error> {
+    let same: Vec<&Ranked> = ranked.iter().filter(|r| r.same_words).collect();
+    match same.as_slice() {
+        [one] => catalog.color_choice(&one.id),
+        _ => Ok(None),
     }
-    if !colors.is_empty() {
-        return Ok(Match::Choose { colors });
-    }
-    Ok(match catalog.matching_filament(brand, material, product)? {
-        Some(filament_id) => Match::FilamentOnly { filament_id },
-        None => Match::NotInCatalog,
-    })
+}
+
+/// The best [`MAX_CHOICES`] colors the matcher found, as the person chooses between them.
+fn choices(catalog: &Catalog, ranked: &[Ranked]) -> Result<Vec<ColorChoice>, Error> {
+    ranked
+        .iter()
+        .take(MAX_CHOICES)
+        .map(|ranked| catalog.color_choice(&ranked.id))
+        .filter_map(Result::transpose)
+        .collect()
+}
+
+/// A custom spool: starting from the catalog's filament when it has it.
+fn custom(catalog: &Catalog, named: Named<'_>) -> Result<Match, Error> {
+    let filament = catalog.matching_filament(named.brand, named.material, named.product)?;
+    Ok(
+        filament.map_or(Match::NotInCatalog, |filament_id| Match::FilamentOnly {
+            filament_id,
+        }),
+    )
 }

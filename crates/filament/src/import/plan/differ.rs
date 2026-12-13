@@ -9,6 +9,7 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 
 use super::filaments::Group;
+use super::tally;
 use crate::import::ImportedSpool;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -85,22 +86,10 @@ pub(super) fn differences(spools: &[ImportedSpool], groups: &[Group]) -> Vec<Dif
 }
 
 fn differing(field: &'static str, read: Read, spools: &[&ImportedSpool]) -> Option<Differing> {
-    let mut choices: Vec<Choice> = Vec::new();
-    for spool in spools {
-        let Some(value) = read(spool) else { continue };
-        match choices.iter_mut().find(|choice| choice.value == value) {
-            Some(choice) => {
-                choice.spools += 1;
-                choice.source_ids.push(spool.source_id.clone());
-            }
-            None => choices.push(Choice {
-                value,
-                spools: 1,
-                source_ids: vec![spool.source_id.clone()],
-                preselected: false,
-            }),
-        }
-    }
+    let values = spools
+        .iter()
+        .filter_map(|spool| read(spool).map(|value| (value, *spool)));
+    let mut choices: Vec<Choice> = tally(values).into_iter().map(Choice::of).collect();
     if choices.len() < 2 {
         return None;
     }
@@ -108,4 +97,15 @@ fn differing(field: &'static str, read: Read, spools: &[&ImportedSpool]) -> Opti
     choices.sort_by_key(|choice| std::cmp::Reverse(choice.spools));
     choices[0].preselected = true;
     Some(Differing { field, choices })
+}
+
+impl Choice {
+    fn of((value, source_ids): (Value, Vec<String>)) -> Self {
+        Self {
+            value,
+            spools: source_ids.len(),
+            source_ids,
+            preselected: false,
+        }
+    }
 }

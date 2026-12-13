@@ -10,8 +10,8 @@ use axum::response::Response;
 use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
-use filament::catalog::Catalog;
-use filament::catalog::Entry;
+use filament::details::Details;
+use filament::details::MeasurementDetails;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -19,12 +19,13 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::Failure;
 use crate::ams_drying;
+use crate::details::Stored;
+use crate::details::stored;
 use crate::drying;
 use crate::drying::Run;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 use crate::my_spools::Place;
-use crate::my_spools::entry_of;
 use crate::my_spools::running_low;
 use crate::print_usage;
 use crate::printer_moves;
@@ -35,7 +36,7 @@ use crate::recent_prints::Print;
 struct Row {
     id: Uuid,
     number: i64,
-    color_id: Option<String>,
+    details: sqlx::types::Json<Stored>,
     remaining_grams: f64,
     starting_grams: f64,
     bought_as: String,
@@ -120,9 +121,11 @@ struct Filament {
 pub struct Spool {
     id: Uuid,
     number: i64,
-    /// `None` when the color is no longer in the catalog; so is `filament`.
+    /// `None` while it has no copy of a catalog color; so is `filament`.
     color: Option<ColorName>,
     filament: Option<Filament>,
+    /// Its filament's data sheet results, from its copy, with the values edited on it.
+    datasheet: Vec<MeasurementDetails>,
     place: Option<Place>,
     /// The shelf it goes back to when it comes out of an AMS, an external holder or a dryer.
     home: Option<Home>,
@@ -158,23 +161,24 @@ pub async fn one(
     printer_moves::apply(&state.pool).await?;
     print_usage::apply(&state.pool).await?;
     ams_drying::apply(&state.pool).await?;
-    Ok(match load(&state.pool, &state.catalog, number).await? {
+    Ok(match load(&state.pool, number).await? {
         Some(spool) => Json(spool).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     })
 }
 
 /// The spool with `number`, or `None` when no spool has it.
-pub async fn load(pool: &PgPool, catalog: &Catalog, number: i64) -> Result<Option<Spool>, Failure> {
+pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> {
     // The spool and its tags, drying runs and history come from one snapshot, so a change made
     // between two reads never shows half done.
     let mut tx = pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
-    let row: Option<Row> = sqlx::query_as(
-        "select s.id, s.number, s.catalog_id::text as color_id, \
-         s.remaining_weight_grams::float8 as remaining_grams, \
+    let row: Option<Row> = sqlx::query_as(concat!(
+        "select s.id, s.number, ",
+        stored!(),
+        " as details, s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
@@ -191,7 +195,7 @@ pub async fn load(pool: &PgPool, catalog: &Catalog, number: i64) -> Result<Optio
          left join places h on h.id = s.home_place_id \
          left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
          where s.number = $1",
-    )
+    ))
     .bind(number)
     .fetch_optional(&mut *tx)
     .await?;
@@ -210,13 +214,13 @@ pub async fn load(pool: &PgPool, catalog: &Catalog, number: i64) -> Result<Optio
     .bind(row.id)
     .fetch_all(&mut *tx)
     .await?;
-    let drying = drying::runs(&mut tx, catalog, row.id).await?;
+    let drying = drying::runs(&mut tx, row.id).await?;
     let prints = recent_prints::recent(&mut tx, row.id).await?;
     tx.commit().await?;
-    let entry = entry_of(catalog, row.color_id.as_deref())?;
+    let details = row.details.0.shown();
     Ok(Some(spool(
         row,
-        entry,
+        details,
         Lists {
             tags,
             drying,
@@ -251,7 +255,11 @@ struct Lists {
     history: Vec<Event>,
 }
 
-fn spool(row: Row, entry: Option<Entry>, lists: Lists) -> Spool {
+fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
+    let entry = details.as_ref().map(Details::entry);
+    let datasheet = details
+        .map(|details| details.filament.datasheet)
+        .unwrap_or_default();
     let color = entry.as_ref().map(|entry| ColorName::from(&entry.color));
     let filament = entry.as_ref().map(|entry| Filament {
         name: FilamentName::from(&entry.filament),
@@ -284,6 +292,7 @@ fn spool(row: Row, entry: Option<Entry>, lists: Lists) -> Spool {
         number: row.number,
         color,
         filament,
+        datasheet,
         place,
         home,
         remaining_grams: row.remaining_grams,

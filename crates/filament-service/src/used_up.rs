@@ -13,15 +13,17 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::details::Stored;
+use crate::details::entry;
+use crate::details::stored;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
-use crate::my_spools::entry_of;
 
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
     id: Uuid,
     number: i64,
-    color_id: Option<String>,
+    details: sqlx::types::Json<Stored>,
     remaining_grams: f64,
     starting_grams: f64,
     price: Option<f64>,
@@ -46,20 +48,21 @@ struct UsedUp {
 }
 
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
-    let rows: Vec<Row> = sqlx::query_as(
-        "select id, number, catalog_id::text as color_id, \
-         remaining_weight_grams::float8 as remaining_grams, \
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "select s.id, s.number, ",
+        stored!(),
+        " as details, remaining_weight_grams::float8 as remaining_grams, \
          starting_weight_grams::float8 as starting_grams, price::float8 as price, currency, \
          archived_at, archive_reason as reason \
-         from spools where archived_at is not null order by archived_at desc, number desc",
-    )
+         from spools s where archived_at is not null order by archived_at desc, number desc",
+    ))
     .fetch_all(&state.pool)
     .await?;
     let spools: Vec<UsedUp> = rows
         .into_iter()
         .map(|row| {
-            let found = entry_of(&state.catalog, row.color_id.as_deref())?;
-            Ok(UsedUp {
+            let found = entry(&row.details);
+            UsedUp {
                 id: row.id,
                 number: row.number,
                 color: found.as_ref().map(|entry| ColorName::from(&entry.color)),
@@ -72,8 +75,8 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
                 currency: row.currency,
                 archived_at: row.archived_at,
                 reason: row.reason,
-            })
+            }
         })
-        .collect::<Result<_, filament::catalog::Error>>()?;
+        .collect();
     Ok(Json(json!({ "spools": spools })).into_response())
 }

@@ -110,6 +110,12 @@ export function amount(text: string, unit: "g" | "$"): number | null {
 
 const filled = (text: string) => text.trim() || undefined;
 
+/** The size chosen, so the spool's copy of the catalog is that size's; none when the color has no sizes. */
+function sized(form: Form, color: Color): Pick<NewSpools, "size"> {
+  const size = sizesOf(color)[form.size];
+  return size ? { size: { weight: size.weight, diameter: size.diameter, refill: size.refill } } : {};
+}
+
 /** The slot's place and its position in an AMS, for a spool added from a printer's slot. */
 function placed(form: Form): Pick<NewSpools, "place_id" | "position"> {
   if (!form.placeId) return {};
@@ -146,6 +152,7 @@ export function request(form: Form, color: Color): { ok: true; body: NewSpools }
       ...(remaining !== null ? { remaining_weight_grams: remaining } : {}),
       ...(form.rfid ? { rfid_tag: form.rfid } : {}),
       ...placed(form),
+      ...sized(form, color),
     },
   };
 }

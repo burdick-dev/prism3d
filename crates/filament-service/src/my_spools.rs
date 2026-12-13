@@ -1,6 +1,6 @@
 //! My spools: the spools you have, grouped by filament (#123 step 5.2). Archived spools are not
-//! listed or counted. Names, colors and materials come from the catalog; a spool whose color
-//! has left the catalog is still listed, under no filament.
+//! listed or counted. Names, colors and materials are each spool's own copy of the catalog; a
+//! spool without one, whose color no loaded catalog has had, is still listed, under no filament.
 
 use std::collections::BTreeMap;
 
@@ -14,7 +14,6 @@ use filament::catalog::Catalog;
 use filament::catalog::ColorEntry;
 use filament::catalog::Drying;
 use filament::catalog::Entry;
-use filament::catalog::Error;
 use filament::catalog::FilamentEntry;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -22,6 +21,9 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::details::Stored;
+use crate::details::entry;
+use crate::details::stored;
 use crate::printer_moves;
 
 /// A spool is running low below this share of its starting weight.
@@ -32,7 +34,8 @@ const RUNNING_LOW: f64 = 0.25;
 pub struct Row {
     pub id: Uuid,
     pub number: i64,
-    pub color_id: Option<String>,
+    /// Its copy of the catalog and the values edited on it.
+    pub details: sqlx::types::Json<Stored>,
     pub remaining_grams: f64,
     pub starting_grams: f64,
     pub place_id: Option<Uuid>,
@@ -91,7 +94,7 @@ impl From<&ColorEntry> for ColorName {
 pub struct Spool {
     pub id: Uuid,
     pub number: i64,
-    /// `None` when the color is no longer in the catalog.
+    /// `None` while it has no copy of a catalog color.
     pub color: Option<ColorName>,
     pub place: Option<Place>,
     pub remaining_grams: f64,
@@ -123,7 +126,7 @@ impl From<&FilamentEntry> for FilamentName {
     }
 }
 
-/// One filament's spools. `filament` is `None` for spools whose color has left the catalog.
+/// One filament's spools. `filament` is `None` for spools without a copy of a catalog color.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Group {
     pub filament: Option<FilamentName>,
@@ -152,23 +155,14 @@ pub fn running_low(remaining: f64, starting: f64) -> bool {
     starting > 0.0 && remaining < starting * RUNNING_LOW
 }
 
-/// The catalog entry of a spool's color: `None` when the spool has no color, or the catalog lacks
-/// it (ADR 0018). The spool keeps its reference either way.
-pub fn entry_of(catalog: &Catalog, color_id: Option<&str>) -> Result<Option<Entry>, Error> {
-    match color_id {
-        Some(id) => catalog.entry(id),
-        None => Ok(None),
-    }
-}
-
 /// Groups `rows` by filament, in the order brand then name, with each group's spools by number.
-/// Spools no longer in the catalog come last. Each row's entry is looked up once.
-pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Result<Shelf, Error> {
+/// Spools without a copy come last. The credit is the catalog's.
+pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
     let mut counts = Counts::default();
     let mut known: BTreeMap<(String, String, String), Group> = BTreeMap::new();
     let mut unknown = Vec::new();
     for row in rows {
-        let entry = entry_of(catalog, row.color_id.as_deref())?;
+        let entry = entry(&row.details);
         let spool = spool(&row, entry.as_ref());
         counts.spools += 1;
         counts.in_printers += usize::from(matches!(
@@ -206,11 +200,11 @@ pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Result<Shelf, Error> {
     for group in &mut groups {
         group.spools.sort_by_key(|spool| spool.number);
     }
-    Ok(Shelf {
+    Shelf {
         attribution: catalog.attribution().map(str::to_string),
         counts,
         groups,
-    })
+    }
 }
 
 fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
@@ -245,9 +239,10 @@ fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
 
 /// The spools you have, archived spools left out.
 pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
-    sqlx::query_as(
-        "select s.id, s.number, s.catalog_id::text as color_id, \
-         s.remaining_weight_grams::float8 as remaining_grams, \
+    sqlx::query_as(concat!(
+        "select s.id, s.number, ",
+        stored!(),
+        " as details, s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \
          p.id as place_id, place_name(p.name, p.label, pr.name) as place_name, \
          p.kind as place_kind, spot_text(place_name(p.name, p.label, pr.name), p.column_count, \
@@ -264,7 +259,7 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
                    order by e.position desc limit 1) l \
              where l.detail->>'to' is null) m on s.place_id is null \
          where s.archived_at is null order by s.number",
-    )
+    ))
     .fetch_all(pool)
     .await
 }
@@ -272,7 +267,7 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
     let rows = rows(&state.pool).await?;
-    let mut shelf = shelf(rows, &state.catalog)?;
+    let mut shelf = shelf(rows, &state.catalog);
     let used_up: i64 =
         sqlx::query_scalar("select count(*) from spools where archived_at is not null")
             .fetch_one(&state.pool)

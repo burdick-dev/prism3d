@@ -41,9 +41,9 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 - The allowlist uses the client address reported by the ingress, and trusts no other forwarding header.
 
 **How Prism3D's records appear:**
-- A Spoolman **vendor** is a catalog brand, or one a person adds.
-- A Spoolman **filament** is a catalog color in one size, or one a person adds. A catalog one carries density, diameter, net weight, empty spool weight, color and temperatures from the catalog.
-- A vendor or filament a person adds is their own, and never part of the catalog. Creating a vendor or filament creates the person's own. Changing or deleting a catalog vendor or filament is refused; the person's own can be changed, and deleted while no spool uses it.
+- A Spoolman **vendor** is a brand, as the spools' own values name it.
+- A Spoolman **filament** is a filament and color in one size, as the spools' own values describe it. It carries density, diameter, net weight, empty spool weight, color and temperatures from the spools' copies of the catalog, with the values edited on them.
+- There are no separate own vendors or filaments: a spool the catalog lacks is a custom spool, with its own copy and no catalog link (ADR 0018). How creating, changing and deleting a vendor or filament maps onto custom spools is decided when that part of the API is built. The catalog is never changed through it.
 - A Spoolman **spool** is a spool. Its `location` is the name of its place, and its archived state is a spool that is used up.
 - Spools, filaments and vendors each get a short integer number. That number is the Spoolman id, and the spool's number is the one printed on its label. A number is never reused.
 - A spool keeps its starting weight, so the used weight can be reported.

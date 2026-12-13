@@ -15,6 +15,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::Failure;
+use crate::details::Stored;
+use crate::details::stored;
 use crate::printer_moves::report_place;
 
 /// A spot whose report differs from the spool placed there.
@@ -35,8 +37,8 @@ struct Row {
     color: Option<String>,
     brand: Option<String>,
     product: Option<String>,
-    /// The catalog colors of the spools without a printer's tag placed in the spot.
-    spools: Vec<String>,
+    /// The spools without a printer's tag placed in the spot, each with its values.
+    spools: Vec<sqlx::types::Json<Stored>>,
 }
 
 /// Each AMS or external holder's spots whose report differs from every untagged spool placed
@@ -49,8 +51,10 @@ pub async fn by_place(
     // spools placed in it.
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "select p.id as place_id, p.kind, pp.position, pp.material, pp.color, pp.brand, \
-         pp.product, array(select s.catalog_id::text from spools s \
-             where s.place_id = p.id and s.archived_at is null and s.catalog_id is not null \
+         pp.product, array(select ",
+        stored!(),
+        " from spools s where s.place_id = p.id and s.archived_at is null \
+             and (s.catalog_id is not null or s.details is not null) \
              and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
              and not exists (select 1 from spool_tags t where t.spool_id = s.id \
                  and t.released_at is null and t.kind <> 'nfc') \
@@ -67,7 +71,7 @@ pub async fn by_place(
     .await?;
     let mut found: HashMap<Uuid, Vec<Reported>> = HashMap::new();
     for row in rows {
-        if row.spools.is_empty() || matches_one(catalog, &row)? {
+        if row.spools.is_empty() || matches_one(&row) {
             continue;
         }
         let Some(filament) = filament(catalog, &row)? else {
@@ -82,12 +86,12 @@ pub async fn by_place(
 }
 
 /// Whether the report could be one of the spools placed in its spot: the same material, when it
-/// reports one, and a close color, when it reports one. A spool whose color has left the catalog
-/// is not doubted.
-fn matches_one(catalog: &Catalog, row: &Row) -> Result<bool, filament::catalog::Error> {
-    for id in &row.spools {
-        let Some(entry) = catalog.entry(id)? else {
-            return Ok(true);
+/// reports one, and a close color, when it reports one, by the spools' own values. A spool
+/// without a copy of a catalog color is not doubted.
+fn matches_one(row: &Row) -> bool {
+    for spool in &row.spools {
+        let Some(entry) = spool.0.entry() else {
+            return true;
         };
         // A catalog entry with no material, or a report with none, cannot differ in material.
         let known = &entry.filament.material;
@@ -102,10 +106,10 @@ fn matches_one(catalog: &Catalog, row: &Row) -> Result<bool, filament::catalog::
                 || hexes.any(|hex| distance(reported, hex).is_none_or(|far| far < CLOSE))
         });
         if material && color {
-            return Ok(true);
+            return true;
         }
     }
-    Ok(false)
+    false
 }
 
 /// Materials are the same when one's words begin the other's, so "PETG" is "PETG-HF" and "PLA"

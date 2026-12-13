@@ -25,6 +25,8 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::details::Stored;
+use crate::details::stored;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -91,14 +93,16 @@ async fn color(
     Ok(answer(draw, format, &name, picks.download.is_some()).await)
 }
 
-/// The catalog color and the grams left of the spool with `number`, or `None` when no spool has it.
+/// The values and the grams left of the spool with `number`, or `None` when no spool has it.
 async fn spool_facts(
     pool: &PgPool,
     number: i64,
-) -> Result<Option<(Option<String>, f64)>, sqlx::Error> {
-    sqlx::query_as(
-        "select catalog_id::text, remaining_weight_grams::float8 from spools where number = $1",
-    )
+) -> Result<Option<(sqlx::types::Json<Stored>, f64)>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        "select ",
+        stored!(),
+        ", s.remaining_weight_grams::float8 from spools s where s.number = $1",
+    ))
     .bind(number)
     .fetch_optional(pool)
     .await
@@ -112,18 +116,14 @@ async fn spool(
     let missing = || Failure::NotFound("No spool has that number.".into());
     let (number, format) = split(&file).ok_or_else(missing)?;
     let number: i64 = number.parse().map_err(|_| missing())?;
-    let (color_id, remaining_grams) = spool_facts(&state.pool, number)
+    let (stored, remaining_grams) = spool_facts(&state.pool, number)
         .await?
         .ok_or_else(missing)?;
-    let found = match color_id.as_deref() {
-        Some(id) => state.catalog.color(id)?,
-        None => None,
-    };
+    let details = stored.0.shown();
     let choices = picks.choices(Choices::SPOOL, true)?;
     // The short link Figma gives the spool, so the QR code stays small.
     let link = format!("{}/filament/s/{number}", state.public_url);
-    let found = found.as_ref().map(|(filament, color)| (filament, color));
-    let label = Label::for_spool(number, found, remaining_grams, choices, link);
+    let label = Label::for_spool(number, details.as_ref(), remaining_grams, choices, link);
     Ok(answer(
         move || render(&label, format),
         format,

@@ -86,21 +86,22 @@ export function FilamentCombobox({
         </span>
       </div>
       {open ? (
-        <ul className="start-results" id={`${id}-list`} role="listbox" aria-label="Catalog filaments">
+        <div className="start-results" id={`${id}-list`} role="listbox" aria-label="Catalog filaments">
           {matches?.map((card, at) => (
-            <li
+            <div
               key={card.id}
               id={`${id}-${at}`}
               role="option"
+              tabIndex={-1}
               aria-selected={at === active}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pick(card)}
               onKeyDown={() => undefined}
             >
               {card.brand} {card.name} <small>{card.material}</small>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       ) : null}
       {matches?.length === 0 ? (
         <p className="hint">

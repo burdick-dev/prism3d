@@ -91,7 +91,9 @@ describe("adding a custom spool", () => {
       },
     });
   });
+});
 
+describe("adding a custom spool from nothing or from a spool", () => {
   test("blank, when the catalog has nothing that fits, and the service's refusal shown", async () => {
     const user = userEvent.setup();
     const api = open("/filament/spools/new?custom", {
@@ -144,6 +146,9 @@ describe("adding a custom spool", () => {
       custom: { from: { spool: 12 }, values: { "color.name": "Aqua Mist" } },
     });
   });
+});
+
+describe("Add a custom spool's label and catalog filament field", () => {
   test("the label previews what is typed, and Save and print label opens the new spool's", async () => {
     const user = userEvent.setup();
     const tab = { location: { href: "" }, close: () => undefined };

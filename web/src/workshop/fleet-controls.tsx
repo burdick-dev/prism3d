@@ -49,29 +49,29 @@ export function FleetStatusFilters({
   );
 }
 
-export function FleetControls({
-  view,
-  results,
+export function FleetSearch({
+  query,
+  searching,
   onChange,
 }: {
-  view: FleetView;
-  results: FleetResults;
+  query: string;
+  searching: boolean;
   onChange: ChangeFleet;
 }) {
   const search = useRef<HTMLInputElement>(null);
   const help = useId();
   return (
-    <>
-      <div className="fleet-search">
+    <div className="fleet-search">
+      <div className="fleet-search-field">
         <input
           ref={search}
-          value={view.query}
+          value={query}
           onChange={(event) => onChange({ query: event.currentTarget.value })}
           placeholder="Find a printer"
           aria-label="Find a printer"
           aria-describedby={help}
         />
-        {view.query !== "" ? (
+        {query !== "" ? (
           <button
             type="button"
             className="fleet-clear"
@@ -83,14 +83,54 @@ export function FleetControls({
             Clear search
           </button>
         ) : null}
-        <p id={help} className="hint">
-          {results.searching
-            ? "Searching all printers, including offline. View filters resume when you clear search."
-            : "Searches all printers, including offline."}
-        </p>
       </div>
-      {!results.searching ? <FleetGroupControls view={view} results={results} onChange={onChange} /> : null}
-    </>
+      <p id={help} className="hint">
+        {searching
+          ? "Searches the whole fleet. Clear to restore filters."
+          : "Search by name or model, including offline."}
+      </p>
+    </div>
+  );
+}
+
+export function FleetResultControls({
+  view,
+  results,
+  onChange,
+}: {
+  view: FleetView;
+  results: FleetResults;
+  onChange: ChangeFleet;
+}) {
+  if (results.searching) return null;
+  const canGroup = results.shown.length > 1;
+  const singleScope = results.shown.length === 1 ? results.only : null;
+  const printing = view.status === "printing";
+  const all = view.status === "all";
+  if (!canGroup && !singleScope && !printing && !all) return null;
+  return (
+    <div className="fleet-controls">
+      {canGroup ? <FleetGroupControls view={view} results={results} onChange={onChange} /> : null}
+      {singleScope ? (
+        <div className="fleet-scope">
+          <span className="hint">Only show: {singleScope.label}</span>
+          <button type="button" className="link" onClick={() => onChange({ only: null })}>
+            Show all groups
+          </button>
+        </div>
+      ) : null}
+      {printing ? <PrintingSort order={view.printOrder} onChange={onChange} /> : null}
+      {all ? (
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={view.hideOffline}
+            onChange={(event) => onChange({ hideOffline: event.currentTarget.checked })}
+          />
+          Hide offline
+        </label>
+      ) : null}
+    </div>
   );
 }
 
@@ -104,7 +144,7 @@ function FleetGroupControls({
   onChange: ChangeFleet;
 }) {
   return (
-    <div className="fleet-controls">
+    <>
       <Select
         label="Group by"
         value={view.groupBy}
@@ -126,9 +166,6 @@ function FleetGroupControls({
           }}
         >
           <option value="">All groups</option>
-          {results.missingOnly ? (
-            <option value={results.missingOnly.key}>{results.missingOnly.label} (no printers)</option>
-          ) : null}
           {results.choices.map(({ key, label }) => (
             <option key={key} value={key}>
               {label}
@@ -136,24 +173,15 @@ function FleetGroupControls({
           ))}
         </Select>
       ) : null}
-      {view.status === "all" ? (
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={view.hideOffline}
-            onChange={(event) => onChange({ hideOffline: event.currentTarget.checked })}
-          />
-          Hide offline
-        </label>
-      ) : null}
-    </div>
+    </>
   );
 }
 
-export function PrintingSort({ order, onChange }: { order: PrintOrder; onChange: ChangeFleet }) {
+function PrintingSort({ order, onChange }: { order: PrintOrder; onChange: ChangeFleet }) {
   return (
     <Select
       label="Sort printing jobs"
+      className="fleet-sort"
       value={order}
       onChange={(event) => onChange({ printOrder: event.currentTarget.value as PrintOrder })}
     >

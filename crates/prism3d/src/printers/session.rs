@@ -1,13 +1,14 @@
 //! One task per printer owns its connection: it polls, records what it saw, and sleeps.
 //! Controls are sent to that task, so only it ever talks to the printer.
 
+mod commands;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
 use tokio::sync::mpsc;
-use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -23,11 +24,11 @@ use super::pictures::Image;
 use super::pictures::Pictures;
 use super::plate_image::Fetched;
 use super::positions::Positions;
-use super::protocol::Control;
 use super::protocol::ControlError;
 use super::protocol::Live;
 use super::status::PrinterStatus;
 use super::store;
+use commands::Command;
 
 #[derive(Clone)]
 pub struct Sessions {
@@ -126,24 +127,6 @@ impl Sessions {
         &self.finish_photos
     }
 
-    /// Asks a printer's session to send a control, and waits for the printer's answer.
-    pub async fn send(&self, id: Uuid, control: Control) -> Result<(), SendError> {
-        let commands = {
-            let tasks = self.tasks.lock().expect("printer sessions");
-            tasks.get(&id).map(|handle| handle.commands.clone())
-        }
-        .ok_or(SendError::NotWatched)?;
-        let (reply, answer) = oneshot::channel();
-        commands
-            .send(Command { control, reply })
-            .await
-            .map_err(|_| SendError::NotWatched)?;
-        answer
-            .await
-            .map_err(|_| SendError::NotWatched)?
-            .map_err(SendError::Control)
-    }
-
     pub fn is_watching(&self, id: Uuid) -> bool {
         self.tasks
             .lock()
@@ -194,11 +177,6 @@ pub enum SendError {
 struct Handle {
     task: JoinHandle<()>,
     commands: mpsc::Sender<Command>,
-}
-
-struct Command {
-    control: Control,
-    reply: oneshot::Sender<Result<(), ControlError>>,
 }
 
 type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, Handle>>>;
@@ -312,17 +290,6 @@ impl Session {
             self.keep_picture(&self.plate_images, job, image);
         }
         None
-    }
-
-    async fn obey(&mut self, command: Command) {
-        let result = self
-            .live
-            .control(&self.http, self.printer.target(), command.control.clone())
-            .await;
-        if let Err(error) = result {
-            tracing::warn!(printer = %self.id, control = ?command.control, ?error, "control failed");
-        }
-        let _ = command.reply.send(result);
     }
 
     async fn poll(&mut self) -> PrinterStatus {

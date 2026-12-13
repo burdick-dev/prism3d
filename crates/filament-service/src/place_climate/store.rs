@@ -13,7 +13,11 @@ pub(super) async fn list(pool: &PgPool) -> Result<Vec<Binding>, sqlx::Error> {
     .await
 }
 
-pub(super) async fn save(pool: &PgPool, binding: &Binding) -> Result<(), Failure> {
+pub(super) async fn save(
+    pool: &PgPool,
+    binding: &Binding,
+    expected_revision: Option<Uuid>,
+) -> Result<(), Failure> {
     let mut change = pool.begin().await?;
     // The place must stay eligible until the write commits. Its deletion then cascades.
     let kind: Option<String> =
@@ -38,8 +42,12 @@ pub(super) async fn save(pool: &PgPool, binding: &Binding) -> Result<(), Failure
         return Err(Failure::HomeAssistantSourceChanged);
     }
 
-    // Check identity in the upsert to avoid overwriting another assignment under concurrent PUTs.
-    let result = sqlx::query(
+    // An edit may update an existing revision, but must never recreate a removed binding.
+    let statement = if expected_revision.is_some() {
+        "update place_climate_bindings \
+         set device_name = $3, humidity = $6, temperature = $7, revision = $8 \
+         where place_id = $1 and device_id = $2 and source = $4 and source_id = $5 and revision = $9"
+    } else {
         "insert into place_climate_bindings as current \
              (place_id, device_id, device_name, source, source_id, humidity, temperature, revision) \
          values ($1, $2, $3, $4, $5, $6, $7, $8) \
@@ -47,22 +55,28 @@ pub(super) async fn save(pool: &PgPool, binding: &Binding) -> Result<(), Failure
              device_name = excluded.device_name, humidity = excluded.humidity, \
              temperature = excluded.temperature, revision = excluded.revision \
          where current.device_id = excluded.device_id and current.source = excluded.source \
-             and current.source_id = excluded.source_id",
-    )
-    .bind(binding.place_id)
-    .bind(&device.device_id)
-    .bind(&device.device_name)
-    .bind(&device.source)
-    .bind(device.source_id)
-    .bind(&device.entities.humidity)
-    .bind(&device.entities.temperature)
-    .bind(binding.revision)
-    .execute(&mut *change)
-    .await?;
+             and current.source_id = excluded.source_id"
+    };
+    let mut query = sqlx::query(statement)
+        .bind(binding.place_id)
+        .bind(&device.device_id)
+        .bind(&device.device_name)
+        .bind(&device.source)
+        .bind(device.source_id)
+        .bind(&device.entities.humidity)
+        .bind(&device.entities.temperature)
+        .bind(binding.revision);
+    if let Some(revision) = expected_revision {
+        query = query.bind(revision);
+    }
+    let result = query.execute(&mut *change).await?;
     if result.rows_affected() == 0 {
-        return Err(Failure::Conflict(
-            "This place already has a different climate sensor. Unlink it first.".into(),
-        ));
+        let reason = if expected_revision.is_some() {
+            "This sensor binding changed. Open it again to review the current assignments."
+        } else {
+            "This place already has a different climate sensor. Unlink it first."
+        };
+        return Err(Failure::Conflict(reason.into()));
     }
     change.commit().await?;
     Ok(())

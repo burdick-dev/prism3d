@@ -1,0 +1,254 @@
+//! Linking custom spools to the catalog (#123), against a disposable Postgres: a custom spool that
+//! matches a catalog color is suggested, with each value that differs; linking keeps the values
+//! the person chose and the ones only the spool has, and goes into its history.
+
+mod support;
+
+use serde_json::Value;
+use serde_json::json;
+use support::BASIC_RED;
+use support::Service;
+use support::kinds;
+use support::service;
+
+/// A blank custom spool of Bambu Lab PLA Basic in Red, typed with its own hex, a bed of `bed` °C
+/// and a max flow the catalog lacks.
+fn red(bed: f64) -> Value {
+    json!({
+        "custom": {
+            "from": null,
+            "values": {
+                "brand": "Bambu Lab", "filament.name": "PLA Basic", "filament.material": "PLA",
+                "color.name": "Red", "color.hex": "#C42F22",
+                "filament.bed": { "min": bed, "max": bed }, "filament.max_flow": 21.0,
+            },
+        },
+        "starting_weight_grams": 1000,
+        "bought_as": "spool",
+        "size": { "weight": 1000, "diameter": 1.75, "refill": false },
+    })
+}
+
+fn moss() -> Value {
+    let mut form = red(60.0);
+    form["custom"]["values"] = json!({
+        "brand": "Acme", "filament.name": "Matte", "filament.material": "PLA", "color.name": "Moss",
+    });
+    form
+}
+
+fn bed(degrees: f64) -> Value {
+    json!({ "min": degrees, "max": degrees })
+}
+
+/// The rows a suggestion lists, as (key, spool's value, spools).
+fn rows(suggestion: &Value) -> Vec<(String, Value, Value)> {
+    suggestion["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|row| {
+            let key = row["key"].as_str().expect("key").to_string();
+            (key, row["spool"].clone(), row["spools"].clone())
+        })
+        .collect()
+}
+
+/// Each row of `suggestion` chosen as `keep` answers for it.
+fn choices(suggestion: &Value, keep: impl Fn(&Value) -> &'static str) -> Value {
+    let rows = suggestion["rows"].as_array().expect("rows").iter();
+    rows.map(|row| {
+        json!({ "key": row["key"], "spool": row["spool"], "catalog": row["catalog"], "keep": keep(row) })
+    })
+    .collect()
+}
+
+async fn edits_of(service: &Service, number: i64) -> (Option<String>, Value) {
+    sqlx::query_as("select catalog_id::text, details_edited from spools where number = $1")
+        .bind(number)
+        .fetch_one(&service.pool)
+        .await
+        .expect("spool")
+}
+
+#[tokio::test]
+async fn custom_spools_matching_a_catalog_color_are_suggested_with_each_value_that_differs() {
+    let service = service().await;
+    let first = service.add(red(60.0)).await;
+    let second = service.add(red(55.0)).await;
+    let other = service.add(moss()).await;
+    let linked = service
+        .add(json!({
+            "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool",
+        }))
+        .await;
+
+    let suggestions = service.get("/api/filament/spools/links").await;
+    let [suggestion] = suggestions.as_array().expect("list").as_slice() else {
+        panic!("one suggestion: {suggestions}");
+    };
+    assert_eq!(suggestion["color"]["id"], BASIC_RED);
+    assert_eq!(suggestion["color"]["name"], "Red");
+    assert_eq!(suggestion["filament"]["brand"], "Bambu Lab");
+    assert_eq!(suggestion["filament"]["name"], "PLA Basic");
+    assert_eq!(suggestion["spools"], json!([first, second]));
+    assert_eq!(
+        rows(suggestion),
+        [
+            ("filament.bed".to_string(), bed(60.0), json!([first])),
+            ("filament.bed".to_string(), bed(55.0), json!([second])),
+            (
+                "color.hex".to_string(),
+                json!("#C42F22"),
+                json!([first, second])
+            ),
+        ],
+        "the max flow only the spools have is not listed"
+    );
+    assert_eq!(
+        suggestion["rows"][0]["catalog"],
+        json!({ "min": 35.0, "max": 45.0 })
+    );
+
+    let one = service
+        .get(&format!("/api/filament/spools/{second}/link"))
+        .await;
+    assert_eq!(one["spools"], json!([second]));
+    assert_eq!(rows(&one).len(), 2);
+    let path = |number: i64| format!("/api/filament/spools/{number}/link");
+    let none = service.get(&path(linked)).await;
+    assert_eq!(none, Value::Null, "a linked spool has no suggestion");
+    assert_eq!(service.get(&path(other)).await, Value::Null);
+    let (status, _) = service
+        .send(reqwest::Method::GET, "/api/filament/spools/99/link", None)
+        .await;
+    assert_eq!(status, 404);
+}
+
+#[tokio::test]
+async fn linking_keeps_the_chosen_values_and_those_only_the_spool_has() {
+    let service = service().await;
+    let first = service.add(red(60.0)).await;
+    let second = service.add(red(55.0)).await;
+    let suggestions = service.get("/api/filament/spools/links").await;
+    let suggestion = &suggestions[0];
+    let keep = |row: &Value| {
+        if row["key"] == "filament.bed" && row["spool"] == bed(60.0) {
+            "spool"
+        } else {
+            "catalog"
+        }
+    };
+    let form = json!({
+        "color_id": BASIC_RED, "spools": [first, second], "choices": choices(suggestion, keep),
+    });
+    let (status, body) = service.post("/api/filament/spools/link", form).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["spools"][0]["custom"], false);
+    assert_eq!(body["spools"][1]["number"], second);
+
+    let (link, edits) = edits_of(&service, first).await;
+    assert_eq!(link.as_deref(), Some(BASIC_RED));
+    assert_eq!(
+        edits,
+        json!({ "filament.bed": bed(60.0), "filament.max_flow": 21.0 })
+    );
+    let (link, edits) = edits_of(&service, second).await;
+    assert_eq!(link.as_deref(), Some(BASIC_RED));
+    assert_eq!(edits, json!({ "filament.max_flow": 21.0 }));
+
+    let values = service
+        .get(&format!("/api/filament/spools/{second}/details"))
+        .await;
+    assert_eq!(values["custom"], false);
+    assert_eq!(values["values"]["color"]["hex"], "#C12E1F");
+    assert_eq!(
+        values["values"]["filament"]["bed"],
+        json!({ "min": 35.0, "max": 45.0 })
+    );
+    assert_eq!(values["values"]["size"]["empty_spool_weight"], 250.0);
+    let spool = service.get(&format!("/api/filament/spools/{first}")).await;
+    assert_eq!(kinds(&spool), ["added", "linked"]);
+    let linked = &spool["history"][1]["detail"];
+    assert_eq!(linked["catalog_id"], BASIC_RED);
+    assert_eq!(linked["kept"], json!(["filament.bed", "filament.max_flow"]));
+    assert_eq!(service.get("/api/filament/spools/links").await, json!([]));
+}
+
+#[tokio::test]
+async fn a_link_is_refused_for_a_value_not_chosen_a_linked_spool_and_an_unknown_one() {
+    let service = service().await;
+    let custom = service.add(red(60.0)).await;
+    let linked = service
+        .add(json!({
+            "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool",
+        }))
+        .await;
+    let link = |spools: Value, choices: Value| json!({ "color_id": BASIC_RED, "spools": spools, "choices": choices });
+
+    let suggestion = service
+        .get(&format!("/api/filament/spools/{custom}/link"))
+        .await;
+    let mut partly = choices(&suggestion, |_| "spool");
+    partly.as_array_mut().expect("choices").pop();
+    let (status, body) = service
+        .post("/api/filament/spools/link", link(json!([custom]), partly))
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(
+        body["error"],
+        "These spools changed since you looked. Review the values again."
+    );
+    assert_eq!(
+        edits_of(&service, custom).await.0,
+        None,
+        "nothing was linked"
+    );
+
+    let all = choices(&suggestion, |_| "spool");
+    let (status, body) = service
+        .post(
+            "/api/filament/spools/link",
+            link(json!([custom, linked]), all.clone()),
+        )
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(
+        body["error"],
+        format!("#{linked} is already linked to the catalog.")
+    );
+    assert_eq!(
+        edits_of(&service, custom).await.0,
+        None,
+        "nothing was linked"
+    );
+
+    let (status, _) = service
+        .post(
+            "/api/filament/spools/link",
+            link(json!([custom, 99]), all.clone()),
+        )
+        .await;
+    assert_eq!(status, 404);
+    let elsewhere = json!({
+        "color_id": "00000000-0000-4000-8000-000000000000", "spools": [custom], "choices": all,
+    });
+    let (status, body) = service.post("/api/filament/spools/link", elsewhere).await;
+    assert_eq!(status, 422);
+    assert_eq!(body["error"], "That color is not in the catalog.");
+    let (status, _) = service
+        .post("/api/filament/spools/link", link(json!([]), json!([])))
+        .await;
+    assert_eq!(status, 422);
+
+    let (status, _) = service
+        .post("/api/filament/spools/link", link(json!([custom]), all))
+        .await;
+    assert_eq!(status, 200);
+    let (_, edits) = edits_of(&service, custom).await;
+    assert_eq!(
+        edits,
+        json!({ "filament.bed": bed(60.0), "color.hex": "#C42F22", "filament.max_flow": 21.0 }),
+        "every value kept from the spool is its own"
+    );
+}

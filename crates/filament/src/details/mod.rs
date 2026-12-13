@@ -8,6 +8,7 @@
 mod copy;
 mod custom;
 mod effective;
+mod link;
 
 use std::collections::BTreeMap;
 
@@ -28,6 +29,9 @@ pub use custom::hex_color;
 pub use effective::Edits;
 pub use effective::Effective;
 pub use effective::changed;
+pub use link::Difference;
+pub use link::differences;
+pub use link::kept;
 
 /// The schema of the copy this code writes. A copy names the schema it was written with.
 pub const SCHEMA: u32 = 1;

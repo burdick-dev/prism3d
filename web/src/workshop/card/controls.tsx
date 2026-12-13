@@ -1,36 +1,61 @@
-import { Button } from "../../ui";
+import { useState } from "react";
+import { Banner, Button } from "../../ui";
 import { noDetails } from "../data/details";
 import { availableControls, type Control, idle, type Printer } from "../data/printers";
+import type { PrinterPowerReading } from "../data/use-power-readings";
 import "./controls.css";
 import { type Home, type Jog, JogControl } from "./jog";
+import { CardPower } from "./plug-control";
 
-/**
- * The buttons a card shows for its printer's current state, with the light's switch at the end. Stop asks first, through `onStop`.
- * Move shows while the printer is idle, on a printer Prism3D can jog. An offline printer's job
- * controls stay, disabled until it is back (Figma, Event workflows).
- */
-export function CardControls({
-  printer,
-  busy,
-  onControl,
-  onStop,
-  onJog,
-  onHome,
-}: {
-  printer: Printer;
+export type CardControlActions = {
   busy: boolean;
   onControl: (control: Control) => void;
   onStop: () => void;
   onJog?: Jog;
   onHome?: Home;
+};
+
+/** Job actions on the left, live device readings and toggles on the right. */
+export function CardControls({
+  printer,
+  actions,
+  powerReading,
+  refreshPower,
+}: {
+  printer: Printer;
+  actions?: CardControlActions;
+  powerReading?: PrinterPowerReading;
+  refreshPower?: () => void;
 }) {
   const can = availableControls(printer);
+  return (
+    <div className="actions card-controls">
+      {actions ? <JobControls printer={printer} can={can} actions={actions} /> : null}
+      <DeviceControls
+        printer={printer}
+        light={can.light ? actions : undefined}
+        powerReading={powerReading}
+        refreshPower={actions && refreshPower}
+      />
+    </div>
+  );
+}
+
+function JobControls({
+  printer,
+  can,
+  actions,
+}: {
+  printer: Printer;
+  can: ReturnType<typeof availableControls>;
+  actions: CardControlActions;
+}) {
+  const { busy, onControl, onStop, onJog, onHome } = actions;
   const motion = (printer.details ?? noDetails).motion;
   const off = busy || !can.online;
   const move = can.online && idle(printer) && motion && onJog && onHome ? { motion, onJog, onHome } : null;
-  if (!can.pause && !can.resume && !can.stop && !can.light && !move) return null;
   return (
-    <div className="actions card-controls">
+    <>
       {move ? <JogControl motion={move.motion} onJog={move.onJog} onHome={move.onHome} /> : null}
       {can.pause ? (
         <Button type="button" disabled={off} onClick={() => onControl("pause")}>
@@ -47,20 +72,47 @@ export function CardControls({
           Stop
         </Button>
       ) : null}
-      {can.light ? (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={printer.light_on === true}
-          aria-label={`Light on ${printer.name}`}
-          className="light"
-          disabled={busy}
-          onClick={() => onControl(printer.light_on ? "light_off" : "light_on")}
-        >
-          <span aria-hidden="true">Light</span>
-          <i aria-hidden="true" />
-        </button>
+    </>
+  );
+}
+
+function DeviceControls({
+  printer,
+  light,
+  powerReading,
+  refreshPower,
+}: {
+  printer: Printer;
+  light?: CardControlActions;
+  powerReading?: PrinterPowerReading;
+  refreshPower?: () => void;
+}) {
+  const [notice, setNotice] = useState<string | null>(null);
+  const showPower = powerReading?.power || powerReading?.plug_state ? powerReading : undefined;
+  return (
+    <>
+      {light || showPower ? (
+        <fieldset className="card-device-controls" aria-label="Device controls">
+          {showPower ? (
+            <CardPower printer={printer} reading={showPower} refresh={refreshPower} onNotice={setNotice} />
+          ) : null}
+          {light ? (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={printer.light_on === true}
+              aria-label={`Light on ${printer.name}`}
+              className="card-switch"
+              disabled={light.busy}
+              onClick={() => light.onControl(printer.light_on ? "light_off" : "light_on")}
+            >
+              <span aria-hidden="true">Light</span>
+              <i aria-hidden="true" />
+            </button>
+          ) : null}
+        </fieldset>
       ) : null}
-    </div>
+      {notice ? <Banner>{notice}</Banner> : null}
+    </>
   );
 }

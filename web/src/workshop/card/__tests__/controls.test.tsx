@@ -8,9 +8,7 @@ import { CardControls } from "../controls";
 function controls(state: Partial<Printer>, busy = false) {
   const onControl = mock((_: string) => {});
   const onStop = mock(() => {});
-  render(
-    <CardControls printer={printer({ name: "U1", ...state })} busy={busy} onControl={onControl} onStop={onStop} />,
-  );
+  render(<CardControls printer={printer({ name: "U1", ...state })} actions={{ busy, onControl, onStop }} />);
   return { onControl, onStop };
 }
 

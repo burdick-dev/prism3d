@@ -19,6 +19,13 @@ where first.kind = 'ams' and first.unit_serial is null
          and other.unit_serial is not null and other.printer_id = first.printer_id
          and other.unit_id = first.unit_id) = 1;
 
+-- A position both places hold a spool in keeps the second place's: it came from the printer's
+-- later reports, and a spool the printer reads in a spot leaves the one there not placed.
+update spools s set place_id = null, position = null
+from ams_place_pairs pair
+where s.place_id = pair.kept and s.archived_at is null and s.position is not null
+    and exists (select 1 from spools later where later.place_id = pair.merged
+                and later.archived_at is null and later.position = s.position);
 update spools s set place_id = pair.kept from ams_place_pairs pair where s.place_id = pair.merged;
 update spools s set home_place_id = pair.kept
 from ams_place_pairs pair where s.home_place_id = pair.merged;

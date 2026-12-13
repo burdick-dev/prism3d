@@ -129,8 +129,8 @@ async fn spot(pool: &PgPool, run: Uuid, position: i32) {
 }
 
 /// A finished job on the H2D whose slicer fed 40 g from AMS position `position`, recorded with
-/// the unit's serial.
-async fn finished_job(pool: &PgPool, position: i32) {
+/// the unit's `serial`, or without one.
+async fn finished_job(pool: &PgPool, position: i32, serial: Option<&str>) {
     let job = Uuid::new_v4();
     sqlx::query(
         "insert into jobs (id, printer_id, name, printer_name, ended_at) \
@@ -155,7 +155,7 @@ async fn finished_job(pool: &PgPool, position: i32) {
     )
     .bind(job)
     .bind(H2D)
-    .bind(SERIAL)
+    .bind(serial)
     .bind(position)
     .execute(pool)
     .await
@@ -187,7 +187,7 @@ async fn an_ams_that_reports_its_serial_later_keeps_its_place_and_what_was_recor
         .await
         .expect("run serial");
     spot(pool, run, 3).await;
-    finished_job(pool, 2).await;
+    finished_job(pool, 2, Some(SERIAL)).await;
     let tagged = spool(&service, None, None).await;
     service.tag(tagged, TAG).await;
     service.reads(H2D, "ams:0", 4, Some(TAG)).await;
@@ -256,8 +256,38 @@ async fn only_an_ams_place_without_a_serial_takes_one_and_another_serial_is_anot
     );
 }
 
+#[tokio::test]
+async fn a_print_recorded_before_the_serial_came_finds_the_place_that_took_it() {
+    let service = service().await;
+    let pool = &service.pool;
+    printer(pool, H2D, "H2D").await;
+    ams(pool, H2D, None).await;
+    let place = ams_id(&service).await;
+    let fed = spool(&service, Some(&place), Some(2)).await;
+
+    // The place takes the serial before a job the printer service recorded without it is read.
+    ams(pool, H2D, Some(SERIAL)).await;
+    units(&service).await;
+    finished_job(pool, 2, None).await;
+    let fed = one(&service, fed).await;
+    assert_eq!(
+        (
+            fed["prints"][0]["grams"].clone(),
+            fed["remaining_grams"].clone()
+        ),
+        (json!(40.0), json!(760.0))
+    );
+
+    ams(pool, H2D, None).await;
+    assert_eq!(
+        units(&service).await,
+        [("H2D A".to_string(), Some(SERIAL.to_string()), H2D)],
+        "a report that leaves the serial out once is still the same AMS"
+    );
+}
+
 /// Rows an older service left: the H2D's AMS as a place without a serial and a later one with it,
-/// each holding a spool, and the X1C's port with a place without a serial and two with one.
+/// both with a spool in position 2, and the X1C's port with a place without a serial and two with.
 const DUPLICATES: [&str; 8] = [
     "insert into printers (id, name, model) values \
      ('00000000-0000-0000-0000-000000000001', 'H2D', 'H2D'), \
@@ -279,9 +309,11 @@ const DUPLICATES: [&str; 8] = [
      catalog_id, bought_as) values \
      (gen_random_uuid(), '00000000-0000-0000-0000-00000000000a', 1, 800, 1000, \
       '0f6c2f6e-0001-4000-8000-000000000001', 'refill'), \
+     (gen_random_uuid(), '00000000-0000-0000-0000-00000000000a', 2, 500, 1000, \
+      '0f6c2f6e-0001-4000-8000-000000000001', 'refill'), \
      (gen_random_uuid(), '00000000-0000-0000-0000-00000000000b', 2, 800, 1000, \
       '0f6c2f6e-0001-4000-8000-000000000001', 'refill')",
-    "update spools set home_place_id = '00000000-0000-0000-0000-00000000000b' where position = 2",
+    "update spools set home_place_id = '00000000-0000-0000-0000-00000000000b' where position = 2 and remaining_weight_grams = 800",
     "update printers set place_id = '00000000-0000-0000-0000-00000000000b' where name = 'H2D'",
     "insert into drying_entries (id, place_id, place_kind, started_at, ams_spot_id) values \
      (gen_random_uuid(), '00000000-0000-0000-0000-00000000000b', 'ams', now(), gen_random_uuid())",
@@ -331,7 +363,7 @@ async fn an_ams_already_split_in_two_is_merged_into_its_first_place() {
         "a port that had two serials is left alone"
     );
     let references: Vec<Option<Uuid>> = sqlx::query_scalar(
-        "select place_id from spools union all select home_place_id from spools \
+        "select place_id from spools where place_id is not null union all select home_place_id from spools \
          where home_place_id is not null union all select place_id from drying_entries \
          union all select place_id from place_climate_bindings \
          union all select place_id from printers where place_id is not null",
@@ -340,6 +372,22 @@ async fn an_ams_already_split_in_two_is_merged_into_its_first_place() {
     .await
     .expect("references");
     assert_eq!(references, [Some(first); 6]);
+    let spots: Vec<(Option<Uuid>, Option<i32>, f64)> = sqlx::query_as(
+        "select place_id, position, remaining_weight_grams::float8 from spools \
+         order by position nulls last",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("spots");
+    assert_eq!(
+        spots,
+        [
+            (Some(first), Some(1), 800.0),
+            (Some(first), Some(2), 800.0),
+            (None, None, 500.0),
+        ],
+        "a position both held keeps the later place's spool, and the other is not placed"
+    );
     let applied: Vec<(Uuid, i32)> = sqlx::query_as(
         "select place_id, position from printer_reports_applied \
          where seen_at = '2026-12-12 11:00:00+00' order by position",

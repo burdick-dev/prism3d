@@ -60,7 +60,17 @@ fn spool(mut row: Row) -> Result<ImportedSpool, Refused> {
         None => net_weight
             .or(filament_weight)
             .zip(used)
-            .map(|(full, used)| (full - used).max(Decimal::ZERO)),
+            .map(|(full, used)| {
+                full.checked_sub(used)
+                    .map(|left| left.max(Decimal::ZERO))
+                    .ok_or_else(|| {
+                        Refused::new(format!(
+                            "{}: used_weight {used} cannot be taken from {full}.",
+                            row.place
+                        ))
+                    })
+            })
+            .transpose()?,
     };
     let mut spool = ImportedSpool {
         source_id,

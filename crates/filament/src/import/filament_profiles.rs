@@ -56,12 +56,8 @@ fn spool(mut row: Row) -> Result<ImportedSpool, Refused> {
         purchase_notes: row.text(&own("purchase_notes")),
         notes: row.text(&["notes"]),
         last_dried_on: row.date(&own("last_dried_date"))?,
-        nozzle_temp: row
-            .decimal(&own("preferred_nozzle_temp"))?
-            .or(row.decimal(&["spool_properties.nozzle_temp"])?),
-        bed_temp: row
-            .decimal(&own("preferred_bed_temp"))?
-            .or(row.decimal(&["spool_properties.bed_temp"])?),
+        nozzle_temp: row.decimal(&temperature("nozzle"))?,
+        bed_temp: row.decimal(&temperature("bed"))?,
         pressure_advance: row.decimal(&own("k_value"))?,
         flow_ratio: row.decimal(&own("flow_ratio"))?,
         tag_uids: tags(&mut row),
@@ -83,6 +79,18 @@ fn own(key: &str) -> [String; 3] {
         format!("spool_{key}"),
         format!("spool_properties.{key}"),
         key.to_string(),
+    ]
+}
+
+/// Where a temperature of the spool's own is: every spool key, the JSON's short one included,
+/// before the filament's.
+fn temperature(part: &str) -> [String; 4] {
+    let [spool, properties, filament] = own(&format!("preferred_{part}_temp"));
+    [
+        spool,
+        properties,
+        format!("spool_properties.{part}_temp"),
+        filament,
     ]
 }
 
@@ -125,16 +133,20 @@ fn place(location: Option<String>) -> (Option<String>, bool) {
 /// How the spool was bought, from `Plastic`, `Cardboard` or `Refill`. Another type is kept among
 /// the spool's other values.
 fn bought_as(row: &mut Row) -> Option<BoughtAs> {
-    let (_, value) = row.first(&own("spool_type")[..2])?;
-    match value.to_ascii_lowercase().as_str() {
-        "plastic" => Some(BoughtAs::Spool),
-        "cardboard" => Some(BoughtAs::Cardboard),
-        "refill" => Some(BoughtAs::Refill),
+    let keys = ["spool_spool_type", "spool_properties.spool_type"];
+    let (key, value) = row.peek(&keys)?;
+    let bought_as = match value.to_ascii_lowercase().as_str() {
+        "plastic" => BoughtAs::Spool,
+        "cardboard" => BoughtAs::Cardboard,
+        "refill" => BoughtAs::Refill,
         _ => {
-            row.keep("spool_type".to_string(), value);
-            None
+            // Kept where the file has it, among the spool's other values.
+            row.rename(&key, "spool_type");
+            return None;
         }
-    }
+    };
+    row.first(&keys);
+    Some(bought_as)
 }
 
 /// The spool's NFC tag UIDs: `other_tag_ids`, then the Bambu Lab tag, without repeats.

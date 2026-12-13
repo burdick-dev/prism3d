@@ -197,9 +197,51 @@ fn a_value_with_no_field_of_its_own_is_kept_with_a_label() {
     assert_eq!(
         spool.extra,
         [
-            ("Storage bin".to_string(), "B4".to_string()),
             ("Spool type".to_string(), "Spool with handle".to_string()),
+            ("Storage bin".to_string(), "B4".to_string()),
         ]
+    );
+}
+
+#[test]
+fn a_json_spool_keeps_its_other_values_in_file_order() {
+    let file = r#"[{"short_code": "s1", "brand": "B", "color": "C", "z_note": "first", "a_note": "second"}]"#;
+    let [spool] = spools(file).try_into().expect("one spool");
+    assert_eq!(
+        spool.extra,
+        [
+            ("Z note".to_string(), "first".to_string()),
+            ("A note".to_string(), "second".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn a_json_spools_own_temperatures_win_over_its_filaments() {
+    let file = r#"[{"short_code": "s1", "brand": "B", "color": "C",
+        "preferred_nozzle_temp": 220, "preferred_bed_temp": 60,
+        "spool_properties": {"nozzle_temp": 205, "bed_temp": 55}}]"#;
+    let [spool] = spools(file).try_into().expect("one spool");
+    assert_eq!(spool.nozzle_temp, grams(205));
+    assert_eq!(spool.bed_temp, grams(55));
+}
+
+#[test]
+fn a_spool_with_no_color_and_a_blank_tag_reads() {
+    let file = r#"[{"short_code": "s1", "brand": "B", "color": "", "other_tag_ids": ["04A1", null, "04B2"]}]"#;
+    let [spool] = spools(file).try_into().expect("one spool");
+    assert_eq!(spool.color_name, None);
+    assert_eq!(spool.maker_color_code, None);
+    assert_eq!(spool.tag_uids, ["04A1", "04B2"]);
+}
+
+#[test]
+fn a_hex_with_an_alpha_channel_loses_it_only_when_every_digit_reads() {
+    let file = |rgb: &str| format!("short_code,brand,color,rgb\ns1,B,C,{rgb}\n");
+    assert_eq!(spools(&file("#112233FF"))[0].hexes, ["#112233"]);
+    assert_eq!(
+        refusal(&file("#112233ZZ")),
+        "Row 2: rgb \"#112233ZZ\" is not a hex color."
     );
 }
 
@@ -239,4 +281,15 @@ fn a_file_that_is_not_a_my_spools_export_is_refused() {
         refusal("short_code,brand,color\n,Overture,White\n"),
         "Row 2: the spool has no short_code or id."
     );
+    assert_eq!(
+        refusal("short_code,brand,color\ns1,Overture,White,extra\n"),
+        "Row 2: it has more values than the file has columns."
+    );
+}
+
+#[test]
+fn a_csv_that_is_not_text_is_refused_naming_the_row() {
+    let file = b"short_code,brand,color\ns1,Overture,White\ns2,\xff\xfe,White\n";
+    let refused = read(Source::FilamentProfiles, file).expect_err("refused");
+    assert_eq!(refused.message(), "Row 3: the file does not read as CSV.");
 }

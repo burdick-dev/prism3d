@@ -97,7 +97,7 @@ function PrinterList({
   onAdd: () => void;
   actionsFor: (printer: Printer) => CardActions;
 }) {
-  const readings = usePowerReadings();
+  const { readings, refresh } = usePowerReadings();
   if (printers === null) return <p className="quiet">Loading printers.</p>;
   if (shown.length === 0) {
     const empty = printers.length === 0;
@@ -117,7 +117,7 @@ function PrinterList({
       </section>
     );
   }
-  return <Cards shown={shown} actionsFor={actionsFor} readings={readings} />;
+  return <Cards shown={shown} actionsFor={actionsFor} readings={readings} refreshPower={refresh} />;
 }
 
 /** The cards, packed into masonry columns; the list order is the reading order. */
@@ -125,10 +125,12 @@ function Cards({
   shown,
   actionsFor,
   readings,
+  refreshPower,
 }: {
   shown: Printer[];
   actionsFor: (printer: Printer) => CardActions;
   readings: ReadonlyMap<string, PrinterPowerReading> | null;
+  refreshPower: () => void;
 }) {
   const grid = useRef<HTMLElement>(null);
   useMasonry(grid, shown.map((printer) => printer.id).join(" "));
@@ -140,6 +142,7 @@ function Cards({
           printer={printer}
           actions={actionsFor(printer)}
           powerReading={readings?.get(printer.id)}
+          refreshPower={refreshPower}
         />
       ))}
     </section>

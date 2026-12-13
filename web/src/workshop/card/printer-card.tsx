@@ -41,10 +41,12 @@ export function PrinterCard({
   printer,
   actions,
   powerReading,
+  refreshPower,
 }: {
   printer: Printer;
   actions?: CardActions;
   powerReading?: PrinterPowerReading;
+  refreshPower?: () => void;
 }) {
   const state = reach(printer);
   const details = printer.details ?? noDetails;
@@ -56,7 +58,7 @@ export function PrinterCard({
       {online ? (
         <CardFacts details={details} doorRaised={doorRaised(printer)} notices={printerMessages(printer)} />
       ) : null}
-      <CardBody printer={printer} state={state} actions={actions} powerReading={powerReading} />
+      <CardBody printer={printer} state={state} actions={actions} />
       {actions ? (
         <CardControls
           printer={printer}
@@ -67,6 +69,7 @@ export function PrinterCard({
           onHome={actions.onHome}
         />
       ) : null}
+      <CardPowerReadings printer={printer} reading={powerReading} refresh={actions ? refreshPower : undefined} />
     </article>
   );
 }
@@ -95,14 +98,13 @@ function CardHeader({ printer, state, actions }: Part) {
   );
 }
 
-/** The job, power, temperatures, toolheads, fans and filament, one under another. */
-function CardBody({ printer, state, actions, powerReading }: Part & { powerReading?: PrinterPowerReading }) {
+/** The job, temperatures, toolheads, fans and filament, one under another. */
+function CardBody({ printer, state, actions }: Part) {
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
   return (
     <>
       <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} />
-      <CardPowerReadings reading={powerReading} />
       {online ? (
         <Temperatures
           printer={printer}

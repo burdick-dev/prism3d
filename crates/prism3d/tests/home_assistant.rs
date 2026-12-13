@@ -1,5 +1,7 @@
 //! Home Assistant settings through the workshop API, against Postgres and a fake HA endpoint.
 mod common;
+#[path = "home_assistant/power_control.rs"]
+mod power_control;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -753,6 +755,42 @@ async fn requires_detaching_before_switching_a_printer_to_another_device() {
 }
 
 #[tokio::test]
+async fn guarded_power_edit_only_updates_the_matching_binding_revision() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.ha.add_other_outlet();
+    let url = workshop.binding(workshop.printer);
+    workshop.bind_meter().await;
+    let original = workshop.bindings().await["bindings"][0].clone();
+    let revision = original["revision"].as_str().unwrap();
+    let edit_url = format!("{url}?revision={revision}");
+
+    let wrong_device = workshop
+        .put(
+            &edit_url,
+            "outlet",
+            json!({"plug_state": "switch.other_plug"}),
+        )
+        .await;
+    assert_eq!(wrong_device.status(), StatusCode::CONFLICT);
+    let save = || workshop.put(&edit_url, "meter", json!({"energy": "sensor.total"}));
+    let (first, second) = tokio::join!(save(), save());
+    let (saved, stale) = if first.status() == StatusCode::OK {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(saved.status(), StatusCode::OK);
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+    let saved: Value = saved.json().await.unwrap();
+    assert_ne!(saved["revision"], original["revision"]);
+    assert_eq!(saved["entities"], json!({"energy": "sensor.total"}));
+    assert_eq!(workshop.bindings().await, json!({"bindings": [saved]}));
+    assert_eq!(workshop.detach(&url, &saved).await, StatusCode::NO_CONTENT);
+    assert_eq!(save().await.status(), StatusCode::CONFLICT);
+    assert_eq!(workshop.bindings().await, json!({"bindings": []}));
+}
+
+#[tokio::test]
 async fn stale_power_confirmation_cannot_remove_edited_readings() {
     let workshop = PowerWorkshop::start().await;
     let url = workshop.binding(workshop.printer);
@@ -810,7 +848,7 @@ async fn offline_printers_share_one_entity_registry_and_state_snapshot() {
     let workshop = PowerWorkshop::start().await;
     let other_printer = printer(&workshop.db.pool).await;
     workshop.ha.add_other_outlet();
-    workshop.bind_meter().await;
+    let meter = workshop.bind_meter().await;
     let saved = workshop
         .put(
             &workshop.binding(other_printer),
@@ -819,6 +857,7 @@ async fn offline_printers_share_one_entity_registry_and_state_snapshot() {
         )
         .await;
     assert_eq!(saved.status(), StatusCode::OK);
+    let outlet: Value = saved.json().await.unwrap();
     workshop.ha.commands.lock().unwrap().clear();
     workshop
         .ha
@@ -833,10 +872,12 @@ async fn offline_printers_share_one_entity_registry_and_state_snapshot() {
     let rows = response["readings"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     assert!(rows.contains(&json!({"printer_id": workshop.printer,
+        "revision": meter["revision"],
         "plug_state": {"state": "off", "unit": null}, "power": {"state": "0", "unit": "W"},
         "energy": {"state": "unavailable", "unit": null}
     })));
     assert!(rows.contains(&json!({"printer_id": other_printer,
+        "revision": outlet["revision"],
         "plug_state": {"state": "on", "unit": null}
     })));
     let mut commands = workshop.ha.commands.lock().unwrap().clone();
@@ -848,11 +889,11 @@ async fn offline_printers_share_one_entity_registry_and_state_snapshot() {
 }
 
 #[tokio::test]
-async fn power_poll_omits_a_binding_revised_while_waiting_for_home_assistant() {
+async fn power_poll_reports_a_binding_revised_in_flight_as_unavailable() {
     let workshop = PowerWorkshop::start().await;
     let edited_printer = printer(&workshop.db.pool).await;
     workshop.ha.add_other_outlet();
-    workshop.bind_meter().await;
+    let meter = workshop.bind_meter().await;
     let url = workshop.binding(edited_printer);
     let save = || workshop.put(&url, "outlet", json!({"plug_state": "switch.other_plug"}));
     let original = save().await;
@@ -876,27 +917,56 @@ async fn power_poll_omits_a_binding_revised_while_waiting_for_home_assistant() {
     assert_ne!(updated["revision"], original["revision"]);
     resume.send(()).unwrap();
 
-    assert_eq!(
-        pending.await,
-        json!({"readings": [{"printer_id": workshop.printer,
-            "plug_state": {"state": "off", "unit": null},
-            "power": {"state": "0", "unit": "W"},
-            "energy": {"state": "12.5", "unit": "kWh"}
-        }]})
-    );
+    let result = pending.await;
+    let rows = result["readings"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.contains(&json!({"printer_id": workshop.printer,
+        "revision": meter["revision"],
+        "plug_state": {"state": "off", "unit": null},
+        "power": {"state": "0", "unit": "W"},
+        "energy": {"state": "12.5", "unit": "kWh"}
+    })));
+    assert!(rows.contains(&json!({
+        "printer_id": edited_printer, "revision": updated["revision"],
+        "plug_state": {"state": "unavailable", "unit": null}
+    })));
     let next = workshop.readings().await;
     assert!(next["readings"].as_array().unwrap().contains(&json!({
-        "printer_id": edited_printer, "plug_state": {"state": "on", "unit": null}
+        "printer_id": edited_printer, "revision": updated["revision"],
+        "plug_state": {"state": "on", "unit": null}
     })));
+}
+
+#[tokio::test]
+async fn power_poll_excludes_a_binding_detached_while_waiting_for_home_assistant() {
+    let workshop = PowerWorkshop::start().await;
+    let binding = workshop.bind_meter().await;
+
+    let (requested, resume) = workshop.ha.snapshot_pause.arm();
+    let pending = workshop.readings();
+    tokio::pin!(pending);
+    tokio::select! {
+        signal = requested => signal.unwrap(),
+        result = &mut pending => panic!("poll returned {result} before reading Home Assistant"),
+    }
+
+    let url = workshop.binding(workshop.printer);
+    assert_eq!(
+        workshop.detach(&url, &binding).await,
+        StatusCode::NO_CONTENT
+    );
+    resume.send(()).unwrap();
+    assert_eq!(pending.await, json!({"readings": []}));
 }
 
 #[tokio::test]
 async fn power_readings_require_each_entity_to_still_belong_to_the_bound_device() {
     let workshop = PowerWorkshop::start().await;
-    workshop.bind_meter().await;
+    let meter = workshop.bind_meter().await;
     assert_eq!(
         workshop.readings().await,
         json!({"readings": [{"printer_id": workshop.printer,
+            "revision": meter["revision"],
             "plug_state": {"state": "off", "unit": null},
             "power": {"state": "0", "unit": "W"},
             "energy": {"state": "12.5", "unit": "kWh"}
@@ -913,6 +983,7 @@ async fn power_readings_require_each_entity_to_still_belong_to_the_bound_device(
     assert_eq!(
         workshop.readings().await,
         json!({"readings": [{"printer_id": workshop.printer,
+            "revision": meter["revision"],
             "plug_state": unavailable, "power": unavailable, "energy": unavailable
         }]})
     );
@@ -921,12 +992,13 @@ async fn power_readings_require_each_entity_to_still_belong_to_the_bound_device(
 #[tokio::test]
 async fn a_failed_entity_registry_read_does_not_report_unverified_power_readings() {
     let workshop = PowerWorkshop::start().await;
-    workshop.bind_meter().await;
+    let meter = workshop.bind_meter().await;
     *workshop.ha.entities.lock().unwrap() = Value::Null;
     let unavailable = json!({"state": "unavailable", "unit": null});
     assert_eq!(
         workshop.readings().await,
         json!({"readings": [{"printer_id": workshop.printer,
+            "revision": meter["revision"],
             "plug_state": unavailable, "power": unavailable, "energy": unavailable
         }]})
     );
@@ -935,21 +1007,25 @@ async fn a_failed_entity_registry_read_does_not_report_unverified_power_readings
 #[tokio::test]
 async fn a_failed_home_assistant_read_returns_unavailable_for_each_configured_slot() {
     let workshop = PowerWorkshop::start().await;
-    workshop.bind_meter().await;
+    let meter = workshop.bind_meter().await;
     *workshop.ha.states.lock().unwrap() = Value::Null;
     let unavailable = json!({"state": "unavailable", "unit": null});
     assert_eq!(
         workshop.readings().await,
         json!({"readings": [{"printer_id": workshop.printer,
+            "revision": meter["revision"],
             "plug_state": unavailable, "power": unavailable, "energy": unavailable
         }]})
     );
+    let url = workshop.binding(workshop.printer);
+    assert_eq!(workshop.detach(&url, &meter).await, StatusCode::NO_CONTENT);
+    assert_eq!(workshop.readings().await, json!({"readings": []}));
 }
 
 #[tokio::test]
 async fn home_assistant_states_without_values_do_not_carry_units_in_the_power_readout() {
     let workshop = PowerWorkshop::start().await;
-    workshop.bind_meter().await;
+    let meter = workshop.bind_meter().await;
     *workshop.ha.states.lock().unwrap() = json!([
         {"entity_id": "sensor.watts", "state": "   ", "attributes": {"device_class": "power", "unit_of_measurement": "W"}},
         {"entity_id": "sensor.total", "state": "unknown", "attributes": {"device_class": "energy", "state_class": "total_increasing", "unit_of_measurement": "kWh"}},
@@ -958,6 +1034,7 @@ async fn home_assistant_states_without_values_do_not_carry_units_in_the_power_re
     assert_eq!(
         workshop.readings().await,
         json!({"readings": [{"printer_id": workshop.printer,
+            "revision": meter["revision"],
             "plug_state": {"state": "on", "unit": null},
             "power": {"state": "unavailable", "unit": null},
             "energy": {"state": "unavailable", "unit": null}
@@ -1104,11 +1181,12 @@ impl PowerWorkshop {
             .unwrap()
     }
 
-    async fn bind_meter(&self) {
+    async fn bind_meter(&self) -> Value {
         let saved = self.put(&self.binding(self.printer), "meter", json!({
             "plug_state": "switch.printer_plug", "power": "sensor.watts", "energy": "sensor.total"
         })).await;
         assert_eq!(saved.status(), StatusCode::OK);
+        saved.json().await.unwrap()
     }
 
     async fn bindings(&self) -> Value {
@@ -1154,7 +1232,11 @@ struct FakeHomeAssistant {
     states: Arc<Mutex<Value>>,
     state_reads: Arc<AtomicUsize>,
     commands: Arc<Mutex<Vec<String>>>,
+    services: Arc<Mutex<Vec<Value>>>,
+    reject_service: Arc<Mutex<bool>>,
     snapshot_pause: PausableReply,
+    registry_pause: PausableReply,
+    service_pause: PausableReply,
     auth_pause: PausableReply<AuthReply>,
 }
 
@@ -1225,7 +1307,11 @@ async fn start_home_assistant() -> FakeHomeAssistant {
         states: Arc::new(Mutex::new(fixture("get_states"))),
         state_reads: Arc::default(),
         commands: Arc::default(),
+        services: Arc::default(),
+        reject_service: Arc::default(),
         snapshot_pause: PausableReply::default(),
+        registry_pause: PausableReply::default(),
+        service_pause: PausableReply::default(),
         auth_pause: PausableReply::default(),
     };
     let remote = fake.clone();
@@ -1274,9 +1360,31 @@ async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
     while let Some(command) = receive(&mut socket).await {
         let kind = command["type"].as_str().unwrap_or_default();
         fake.commands.lock().unwrap().push(kind.to_owned());
+        if kind == "call_service" {
+            let success = !*fake.reject_service.lock().unwrap();
+            fake.services.lock().unwrap().push(command.clone());
+            fake.service_pause.wait().await;
+            let result = if success {
+                json!({"result": {"context": {"id": "fake-context", "parent_id": null, "user_id": null}}})
+            } else {
+                json!({"error": {"code": "unauthorized", "message": TOKEN}})
+            };
+            let mut reply = json!({"id": command["id"], "type": "result", "success": success});
+            reply
+                .as_object_mut()
+                .unwrap()
+                .extend(result.as_object().unwrap().clone());
+            if !send(&mut socket, reply).await {
+                return;
+            }
+            continue;
+        }
         let result = match kind {
             "get_states" => fake.get_states().await,
-            "config/entity_registry/list_for_display" => fake.entities.lock().unwrap().clone(),
+            "config/entity_registry/list_for_display" => {
+                fake.registry_pause.wait().await;
+                fake.entities.lock().unwrap().clone()
+            }
             _ => fixture(kind),
         };
         if !send(&mut socket, json!({

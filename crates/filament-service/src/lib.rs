@@ -8,6 +8,7 @@
 
 mod ams_drying;
 mod catalog;
+mod details;
 mod drying;
 mod edit;
 mod failure;
@@ -145,8 +146,9 @@ async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
     }
 }
 
-/// Reads the catalog, connects, migrates and binds, in that order, so a failure in any of them
-/// stops startup before the service answers anything. Then it starts applying the moves printers
+/// Reads the catalog, connects, migrates, brings spools' copies of the catalog up to date and
+/// binds, in that order, so a failure in any of them stops startup before the service answers
+/// anything. Then it starts applying the moves printers
 /// report (ADR 0019), whether or not anyone has the app open.
 pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String> {
     let catalog = catalog::load(&settings.catalog)?;
@@ -157,6 +159,8 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
     migrate(&pool)
         .await
         .map_err(|error| format!("database migration failed: {error}"))?;
+    let refreshed = details::refresh(&pool, &catalog).await?;
+    tracing::info!(refreshed, "spool details refreshed from the catalog");
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;

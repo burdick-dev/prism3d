@@ -16,7 +16,9 @@ use serde_json::json;
 
 use crate::AppState;
 use crate::Failure;
-use crate::my_spools::entry_of;
+use crate::details::Stored;
+use crate::details::entry;
+use crate::details::stored;
 use crate::printer_places;
 use crate::printer_places::attached;
 
@@ -83,7 +85,7 @@ async fn slot_place(
 #[derive(sqlx::FromRow)]
 struct Tagged {
     number: i64,
-    catalog_id: Option<uuid::Uuid>,
+    details: sqlx::types::Json<Stored>,
     remaining_weight_grams: Decimal,
 }
 
@@ -95,11 +97,13 @@ async fn slot(
 ) -> Result<Response, Failure> {
     let tagged = match (slot.tag_kind.as_deref(), slot.tag.as_deref()) {
         (Some(kind), Some(tag)) if !tag.trim().is_empty() => {
-            sqlx::query_as::<_, Tagged>(
-                "select s.number, s.catalog_id, s.remaining_weight_grams from spool_tags t \
+            sqlx::query_as::<_, Tagged>(concat!(
+                "select s.number, ",
+                stored!(),
+                " as details, s.remaining_weight_grams from spool_tags t \
                  join spools s on s.id = t.spool_id \
                  where t.kind = $1 and t.value = $2 and t.released_at is null",
-            )
+            ))
             .bind(kind)
             .bind(tag.trim().to_ascii_uppercase())
             .fetch_optional(&state.pool)
@@ -109,8 +113,7 @@ async fn slot(
     };
     let spool = match tagged {
         Some(spool) => {
-            let id = spool.catalog_id.map(|id| id.to_string());
-            let color = entry_of(&state.catalog, id.as_deref())?.map(|entry| entry.color.name);
+            let color = entry(&spool.details).map(|entry| entry.color.name);
             Some(json!({
                 "number": spool.number,
                 "color_name": color,

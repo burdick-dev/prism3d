@@ -25,11 +25,11 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::details::entry;
 use crate::finishing;
 use crate::history;
 use crate::history::Change;
 use crate::my_spools;
-use crate::my_spools::entry_of;
 use crate::printer_moves;
 use crate::printer_moves::report_place;
 use crate::printer_places;
@@ -114,9 +114,9 @@ async fn link(
 #[derive(Debug, Serialize)]
 struct Untagged {
     number: i64,
-    /// The catalog color, or `null` once it has left the catalog.
+    /// The catalog color its copy was taken from, or `null` while it has no copy.
     color_id: Option<String>,
-    /// "Orange PLA Basic", or `null` once its color has left the catalog.
+    /// "Orange PLA Basic", from its copy, or `null` while it has none.
     name: Option<String>,
     /// Where it is, as a person reads it: "Cube shelf, column 3, row 1"; `null` when not placed.
     place: Option<String>,
@@ -136,11 +136,11 @@ async fn untagged(State(state): State<AppState>) -> Result<Response, Failure> {
         if tagged.contains(&row.id) {
             continue;
         }
-        let entry = entry_of(&state.catalog, row.color_id.as_deref())?;
+        let entry = entry(&row.details);
         spools.push(Untagged {
             number: row.number,
+            color_id: entry.as_ref().map(|entry| entry.color.id.clone()),
             name: entry.map(|entry| format!("{} {}", entry.color.name, entry.filament.name)),
-            color_id: row.color_id,
             place: row.place_path,
             remaining_grams: row.remaining_grams,
         });

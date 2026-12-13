@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use rusqlite::Connection;
+use serde::Deserialize;
 use serde::Serialize;
 
 pub use color::Family;
@@ -151,7 +152,7 @@ pub struct Brand {
 }
 
 /// The lowest and highest of a setting. Either end can be missing.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Range {
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -168,7 +169,7 @@ impl Range {
 pub type Temperatures = Range;
 
 /// Shore hardness, on the A scale for soft filaments and the D scale for harder ones.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Hardness {
     /// `A` or `D`.
     pub scale: char,
@@ -199,7 +200,7 @@ pub struct Measurement {
     pub source: Source,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Drying {
     /// °C.
     pub temperature: Option<f64>,
@@ -278,7 +279,7 @@ pub struct Size {
 }
 
 /// The empty spool's size, millimeters.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Spool {
     pub outer_diameter: f64,
     pub width: f64,

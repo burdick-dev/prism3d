@@ -1,0 +1,187 @@
+//! A spool's values as it shows them: its copy, with the values edited on the spool in place of
+//! the copied ones. An edited value is the person's own ("yours") and stays when the catalog
+//! changes.
+
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::Details;
+use super::MeasurementDetails;
+
+/// The values edited on a spool, by field key, such as `color.hex` or `filament.bed`. A data
+/// sheet result is `datasheet.<property>.<direction>`, its direction `XY`, `Z` or `-`, and its
+/// value the result's `value`, `unit`, `plus_minus` and `standard`, or null to leave it out.
+pub type Edits = BTreeMap<String, Value>;
+
+/// The fields a spool can edit, other than data sheet results. Each is the path to its value in
+/// the copy, with `.` between the parts.
+const FIELDS: [&str; 29] = [
+    "brand",
+    "filament.name",
+    "filament.material",
+    "filament.diameter_tolerance",
+    "filament.density",
+    "filament.nozzle",
+    "filament.bed",
+    "filament.chamber",
+    "filament.drying",
+    "filament.fan",
+    "filament.max_flow",
+    "filament.print_speed",
+    "filament.enclosure",
+    "filament.min_nozzle",
+    "filament.shore_hardness",
+    "color.name",
+    "color.hex",
+    "color.hexes",
+    "color.transmission_distance",
+    "color.lab",
+    "color.ral",
+    "color.pantone",
+    "color.traits",
+    "size.weight",
+    "size.diameter",
+    "size.empty_spool_weight",
+    "size.barcode",
+    "size.sku",
+    "size.spool",
+];
+
+const DATASHEET: &str = "datasheet.";
+
+/// A spool's values, and which of them are its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Effective {
+    pub details: Details,
+    /// The keys of the values edited on the spool.
+    pub yours: BTreeSet<String>,
+}
+
+/// A data sheet result as an edit gives it.
+#[derive(Deserialize)]
+struct Result {
+    value: f64,
+    unit: String,
+    #[serde(default)]
+    plus_minus: Option<f64>,
+    #[serde(default)]
+    standard: Option<String>,
+}
+
+impl Details {
+    /// The copy with `edits` in place of its values. Refuses, in words, an edit of a field there
+    /// is none of, or a value that field cannot hold.
+    pub fn effective(&self, edits: &Edits) -> std::result::Result<Effective, String> {
+        let mut value = serde_json::to_value(self).map_err(|error| error.to_string())?;
+        let mut datasheet = self.filament.datasheet.clone();
+        for (key, edit) in edits {
+            match key.strip_prefix(DATASHEET) {
+                Some(result) => edit_result(&mut datasheet, result, edit)?,
+                None if FIELDS.contains(&key.as_str()) => {
+                    let pointer = format!("/{}", key.replace('.', "/"));
+                    let field = value.pointer_mut(&pointer).ok_or_else(|| unknown(key))?;
+                    *field = edit.clone();
+                }
+                None => return Err(unknown(key)),
+            }
+        }
+        let mut details: Details = serde_json::from_value(value)
+            .map_err(|error| format!("A value edited on this spool does not fit: {error}"))?;
+        details.filament.datasheet = datasheet;
+        Ok(Effective {
+            details,
+            yours: edits.keys().cloned().collect(),
+        })
+    }
+}
+
+fn unknown(key: &str) -> String {
+    format!("A spool has no value called {key}.")
+}
+
+/// Puts the result `key` names (`tensile_strength.XY`) in `datasheet`, or takes it out.
+fn edit_result(
+    datasheet: &mut Vec<MeasurementDetails>,
+    key: &str,
+    edit: &Value,
+) -> std::result::Result<(), String> {
+    let (property, direction) = key
+        .rsplit_once('.')
+        .filter(|(property, direction)| {
+            !property.is_empty() && matches!(*direction, "XY" | "Z" | "-")
+        })
+        .ok_or_else(|| unknown(&format!("{DATASHEET}{key}")))?;
+    let direction = (direction != "-").then(|| direction.to_string());
+    let at = datasheet
+        .iter()
+        .position(|known| known.property == property && known.direction == direction);
+    if edit.is_null() {
+        if let Some(at) = at {
+            datasheet.remove(at);
+        }
+        return Ok(());
+    }
+    let result: Result = serde_json::from_value(edit.clone())
+        .map_err(|error| format!("The data sheet value {key} does not fit: {error}"))?;
+    let measurement = MeasurementDetails {
+        property: property.to_string(),
+        direction,
+        value: result.value,
+        plus_minus: result.plus_minus,
+        unit: result.unit,
+        standard: result.standard,
+        source: None,
+    };
+    match at {
+        Some(at) => datasheet[at] = measurement,
+        None => datasheet.push(measurement),
+    }
+    Ok(())
+}
+
+/// The fields whose values differ between two copies, by the keys edits use, with `datasheet`
+/// for any change to the data sheet results, `sizes` for the sizes sold, `sources` for where
+/// values came from, and `other` for anything else copied. The catalog version and the credit are
+/// not compared.
+pub fn changed(before: &Details, after: &Details) -> Vec<String> {
+    let flat = |details: &Details| serde_json::to_value(details).unwrap_or(Value::Null);
+    let (old, new) = (flat(before), flat(after));
+    let mut keys: Vec<String> = FIELDS
+        .iter()
+        .filter(|key| {
+            let pointer = format!("/{}", key.replace('.', "/"));
+            old.pointer(&pointer) != new.pointer(&pointer)
+        })
+        .map(|key| (*key).to_string())
+        .collect();
+    let rest = [
+        (
+            "datasheet",
+            before.filament.datasheet != after.filament.datasheet,
+        ),
+        ("sizes", before.sizes != after.sizes),
+        (
+            "sources",
+            before.filament.sources != after.filament.sources
+                || before.color.sources != after.color.sources
+                || before.size.sources != after.size.sources,
+        ),
+    ];
+    keys.extend(
+        rest.into_iter()
+            .filter(|(_, differs)| *differs)
+            .map(|(key, _)| key.to_string()),
+    );
+    let bare = |details: &Details| Details {
+        catalog_version: None,
+        credit: None,
+        ..details.clone()
+    };
+    if keys.is_empty() && bare(before) != bare(after) {
+        keys.push("other".to_string());
+    }
+    keys
+}

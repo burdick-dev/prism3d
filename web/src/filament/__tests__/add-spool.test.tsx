@@ -72,6 +72,7 @@ describe("adding a spool", () => {
       price: 24.99,
       currency: "USD",
       seller: "Polymaker",
+      size: { weight: 1000, diameter: 1.75, refill: false },
       bought_on: today(),
       lot: "PM2411-07",
       nfc_tag: "04:A2:5B",

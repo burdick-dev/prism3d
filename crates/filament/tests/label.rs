@@ -2,6 +2,8 @@
 //! file type scans and keeps its size.
 
 use filament::catalog::Catalog;
+use filament::details::Details;
+use filament::details::SizeDetails;
 use filament::label::Choices;
 use filament::label::Format;
 use filament::label::Label;
@@ -68,8 +70,9 @@ fn a_catalog_label_prints_the_color_with_figmas_default_slots() {
 #[test]
 fn a_library_label_prints_the_spool_number_and_what_is_left_on_it() {
     let catalog = catalog();
-    let found = catalog.color(RED).expect("query");
-    let found = found.as_ref().map(|(filament, color)| (filament, color));
+    let (filament, color) = catalog.color(RED).expect("query").expect("red");
+    let copy = Details::copy(&filament, &color, SizeDetails::default(), Some("1"));
+    let found = Some(&copy);
     let link = "https://prism3d.example/filament/s/12".to_string();
     let full = Label::for_spool(12, found, 1000.0, Choices::SPOOL, link.clone());
     assert_eq!(full.number.as_deref(), Some("#12"));
@@ -78,6 +81,46 @@ fn a_library_label_prints_the_spool_number_and_what_is_left_on_it() {
     assert_eq!(used.slots[3], slot("Net", "640 g"));
     let more = Label::for_spool(12, found, 1250.0, Choices::SPOOL, link);
     assert_eq!(more.slots[3], slot("Net", "1.25 kg"));
+}
+
+#[test]
+fn a_linked_spools_label_reads_its_copy_as_the_catalog_label_reads_the_catalog() {
+    let catalog = catalog();
+    let (filament, color) = catalog.color(RED).expect("query").expect("red");
+    let copy = Details::copy(&filament, &color, SizeDetails::default(), Some("1"));
+    let choices = Choices::COLOR;
+    let spool = Label::for_spool(12, Some(&copy), 1000.0, choices, RED_PAGE.into());
+    let color_label = red_label(choices);
+    assert_eq!(
+        (
+            spool.brand,
+            spool.material,
+            spool.color,
+            spool.rgb,
+            spool.slots
+        ),
+        (
+            color_label.brand,
+            color_label.material,
+            color_label.color,
+            color_label.rgb,
+            color_label.slots
+        )
+    );
+}
+
+#[test]
+fn a_spools_label_prints_the_values_edited_on_it() {
+    let catalog = catalog();
+    let (filament, color) = catalog.color(RED).expect("query").expect("red");
+    let copy = Details::copy(&filament, &color, SizeDetails::default(), Some("1"));
+    let edits =
+        serde_json::json!({ "color.name": "Brick", "filament.bed": { "min": 50.0, "max": 60.0 } });
+    let edits = serde_json::from_value(edits).expect("edits");
+    let edited = copy.effective(&edits).expect("fits").details;
+    let label = Label::for_spool(12, Some(&edited), 1000.0, Choices::SPOOL, RED_PAGE.into());
+    assert_eq!(label.color, "Brick");
+    assert_eq!(label.slots[1], slot("Bed", "50–60 °C"));
 }
 
 #[test]

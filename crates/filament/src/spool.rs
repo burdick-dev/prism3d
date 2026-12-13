@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::details::SizeKey;
+
 /// The most spools one Add a spool makes. Each gets its own number and label.
 pub const MOST_AT_ONCE: u32 = 50;
 
@@ -62,6 +64,10 @@ pub struct NewSpools {
     /// Grams left now, when it is not new, such as a spool added from a printer's slot. A new
     /// spool has its starting weight left.
     pub remaining_weight_grams: Option<Decimal>,
+    /// The size of the color it was bought in, as Add a spool lists them. Without one, the size
+    /// is found from its starting weight and how it was bought.
+    #[serde(default)]
+    pub size: Option<SizeKey>,
 }
 
 /// An RFID tag as a printer reports it (#12), with the slot it reports it in. A tag is linked
@@ -145,6 +151,7 @@ pub struct Checked {
     pub rfid_tag: Option<CheckedTag>,
     /// Grams left now; the starting weight for a new spool.
     pub remaining_weight_grams: Decimal,
+    pub size: Option<SizeKey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,6 +251,7 @@ impl NewSpools {
             nfc_tag,
             rfid_tag,
             remaining_weight_grams,
+            size: self.size,
         })
     }
 }

@@ -17,7 +17,7 @@ Semgrep Guardian scans each file an agent writes, but with a smaller rule set th
 
 `main` requires the `scripts`, `rust`, `web`, and `lint` checks. Do not weaken any of them to land a change.
 
-A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. Any other file runs Rust. A workflow change runs both. An empty diff runs both.
+A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. A workflow or `codecov.yml` change runs both suites, as does an empty diff. Other files run Rust.
 
 Locally:
 
@@ -42,7 +42,7 @@ On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) 
 
 Codecov tracks the reports as separate `rust` and `web` flags:
 
-- `codecov/project` fails when total coverage drops more than 0.5% below the base commit.
+- `codecov/project` fails when combined Rust and web coverage is below 95%.
 - `codecov/patch` fails when less than 80% of the lines a pull request adds or changes are covered.
 - A flag whose job did not run, such as `rust` on a web-only change, carries its last result forward.
 

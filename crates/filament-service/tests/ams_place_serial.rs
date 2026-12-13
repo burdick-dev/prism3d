@@ -299,8 +299,9 @@ async fn a_print_recorded_before_the_serial_came_finds_the_place_that_took_it() 
 
 /// Rows an older service left: the H2D's AMS as a place without a serial and a later one with it,
 /// both with a spool in position 2, and the X1C's port with a place without a serial and two with.
-/// The H2D's AMS reports that only position 2 is loaded, a report the second place has applied.
-const DUPLICATES: [&str; 10] = [
+/// The H2D's AMS reports that only position 2 is loaded, a report the second place has applied;
+/// the first place's spool in position 2 was put there after it.
+const DUPLICATES: [&str; 11] = [
     "insert into printers (id, name, model) values \
      ('00000000-0000-0000-0000-000000000001', 'H2D', 'H2D'), \
      ('00000000-0000-0000-0000-000000000002', 'X1C', 'X1C')",
@@ -340,6 +341,7 @@ const DUPLICATES: [&str; 10] = [
      position, loaded, seen_at) select '00000000-0000-0000-0000-000000000001', 'ams:0', 0, \
      '19C06A510600123', 'AMS 2 Pro', n, n = 2, '2026-12-12 11:00:00+00' from generate_series(1, 4) n",
     "update spools set placed_at = '2026-12-12 09:00:00+00'",
+    "update spools set placed_at = '2026-12-12 12:00:00+00' where remaining_weight_grams = 500",
 ];
 
 #[tokio::test]
@@ -399,11 +401,11 @@ async fn an_ams_already_split_in_two_is_merged_into_its_first_place() {
     assert_eq!(
         spots,
         [
-            (Some(first), Some(2), 800.0),
-            (None, None, 500.0),
+            (Some(first), Some(2), 500.0),
+            (None, None, 800.0),
             (None, None, 800.0),
         ],
-        "a position both held keeps the later place's spool; the printer's report of position 1 \
+        "a position both held keeps the spool placed last; the printer's report of position 1 \
          empty is applied again"
     );
     let applied: Vec<(Uuid, i32)> =

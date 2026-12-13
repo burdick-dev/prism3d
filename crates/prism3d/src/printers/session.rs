@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::camera::Cameras;
+use super::drying::Drying;
 use super::errors;
 use super::finish_photo;
 use super::finish_photo::Finish;
@@ -161,6 +162,7 @@ impl Sessions {
             cameras: self.cameras.clone(),
             finish: Finish::new(self.photo_every),
             positions: Positions::default(),
+            drying: Drying::default(),
         };
         let task = tokio::spawn(session.run(inbox, Jobs::new(id)));
         tasks.insert(id, Handle { task, commands });
@@ -197,6 +199,7 @@ struct Session {
     cameras: Option<Cameras>,
     finish: Finish,
     positions: Positions,
+    drying: Drying,
 }
 
 impl Session {
@@ -233,9 +236,9 @@ impl Session {
         }
     }
 
-    /// After a poll is saved: the job moves along, what the printer holds is recorded, a finished
-    /// job's photo is kept, and the plate image is fetched. Gives back a control that arrived
-    /// mid-fetch.
+    /// After a poll is saved: the job moves along, what the printer holds and dries is recorded, a
+    /// finished job's photo is kept, and the plate image is fetched. Gives back a control that
+    /// arrived mid-fetch.
     async fn saved(
         &mut self,
         jobs: &mut Jobs,
@@ -245,6 +248,7 @@ impl Session {
     ) -> Option<Command> {
         self.track(jobs, update).await;
         self.positions.after_poll(&self.pool, self.id, update).await;
+        self.drying.after_poll(&self.pool, self.id, update).await;
         if let Some((job, image)) = finished {
             self.keep_picture(&self.finish_photos, job, image);
         }

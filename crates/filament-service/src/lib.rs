@@ -6,6 +6,7 @@
 //! it forwards anything under `/filament` or `/api/filament/`. This service has no sign-in, session
 //! key or identity provider, and does not read the identity tables.
 
+mod ams_drying;
 mod catalog;
 mod drying;
 mod edit;

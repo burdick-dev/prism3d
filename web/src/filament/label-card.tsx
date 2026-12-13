@@ -33,6 +33,9 @@ const SLOTS: [string, string][] = [
   ["empty", "Empty"],
 ];
 
+/** A library label's slots until others are chosen. */
+export const SPOOL_SLOTS = ["nozzle", "bed", "dry", "net"];
+
 /** Which label: one spool's library label or one color's catalog label. */
 export type LabelOf = { spool: number } | { color: string };
 
@@ -55,7 +58,7 @@ export function LabelCard({ of, revision = 0 }: { of: LabelOf; revision?: number
   const spool = "spool" in of;
   const [format, setFormat] = useState<Format>("png");
   const [rgb, setRgb] = useState<Rgb>("hex");
-  const [slots, setSlots] = useState(spool ? ["nozzle", "bed", "dry", "net"] : ["nozzle", "bed", "dry", "td"]);
+  const [slots, setSlots] = useState(spool ? SPOOL_SLOTS : ["nozzle", "bed", "dry", "td"]);
   const offered = spool ? SLOTS : SLOTS.filter(([slot]) => slot !== "net");
   const pick = (index: number, slot: string) => setSlots(slots.map((old, at) => (at === index ? slot : old)));
   const title = spool ? "Library label" : "Catalog label";

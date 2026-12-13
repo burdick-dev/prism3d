@@ -75,7 +75,7 @@ impl Details {
     }
 }
 
-fn filament_details(filament: &Filament) -> FilamentDetails {
+pub(super) fn filament_details(filament: &Filament) -> FilamentDetails {
     FilamentDetails {
         id: Some(filament.id.clone()),
         name: filament.name.clone(),

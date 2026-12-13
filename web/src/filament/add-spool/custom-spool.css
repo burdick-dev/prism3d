@@ -1,0 +1,124 @@
+/* Add a custom spool (Figma 298:2778): Start from's three cards, and Filament and colour. */
+
+div.add-spool {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.start-from {
+  gap: 14px;
+}
+
+.start-kinds {
+  display: flex;
+  gap: 12px;
+}
+
+.start-kind {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.start-kind:has(input:checked) {
+  padding: 15px;
+  border: 2px solid var(--ink);
+  background: var(--sunken);
+}
+
+.start-kind > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--type-body-strong);
+}
+
+form.add-spool .start-kind input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.start-kind small,
+.more-details small {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.start-search {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.start-results {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.start-results [role="option"] {
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--ink);
+  font: var(--type-body);
+  cursor: pointer;
+}
+
+.start-results [role="option"][aria-selected="true"],
+.start-results [role="option"]:hover {
+  background: var(--sunken);
+}
+
+/* The chosen filament's field, ▾ at its end (Figma 298:2778). */
+.combo {
+  position: relative;
+}
+
+.spool-field .combo-arrow {
+  position: absolute;
+  right: 12px;
+  bottom: 11px;
+  color: var(--ink);
+  font: var(--type-secondary);
+  letter-spacing: 0;
+  pointer-events: none;
+}
+
+.spool-field select {
+  height: 40px;
+  padding: 9px 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+.add-card .more-details {
+  display: flex;
+  align-self: flex-start;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+@media (max-width: 719px) {
+  .start-kinds {
+    flex-direction: column;
+  }
+}

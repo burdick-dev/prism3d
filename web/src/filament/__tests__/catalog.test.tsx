@@ -126,6 +126,9 @@ describe("when the catalog has nothing to show", () => {
     open("/filament/catalog?q=zzz", () => ({ body: page([], 0) }));
 
     expect(await screen.findByText("No filament matches. Try fewer filters.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add a custom spool" }).getAttribute("href")).toBe(
+      "/filament/spools/new?custom",
+    );
     const source = screen.getByRole("contentinfo");
     expect(
       within(source)

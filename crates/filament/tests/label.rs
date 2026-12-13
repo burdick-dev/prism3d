@@ -68,19 +68,43 @@ fn a_catalog_label_prints_the_color_with_figmas_default_slots() {
 }
 
 #[test]
-fn a_library_label_prints_the_spool_number_and_what_is_left_on_it() {
+fn a_library_label_prints_the_spool_number_and_its_home() {
     let catalog = catalog();
     let (filament, color) = catalog.color(RED).expect("query").expect("red");
     let copy = Details::copy(&filament, &color, SizeDetails::default(), Some("1"));
     let found = Some(&copy);
     let link = "https://prism3d.example/filament/s/12".to_string();
-    let full = Label::for_spool(12, found, 1000.0, Choices::SPOOL, link.clone());
-    assert_eq!(full.number.as_deref(), Some("#12"));
-    assert_eq!(full.slots[3], slot("Net", "1 kg"));
-    let used = Label::for_spool(12, found, 640.4, Choices::SPOOL, link.clone());
-    assert_eq!(used.slots[3], slot("Net", "640 g"));
-    let more = Label::for_spool(12, found, 1250.0, Choices::SPOOL, link);
-    assert_eq!(more.slots[3], slot("Net", "1.25 kg"));
+    // By default the last slot is the chamber.
+    let default = Label::for_spool(12, found, Some("Cube shelf"), Choices::SPOOL, link.clone());
+    assert_eq!(default.slots[3], slot("Chamber", "15–35 °C"));
+    let homed = Choices {
+        slots: [Slot::Nozzle, Slot::Bed, Slot::Dry, Slot::Home],
+        ..Choices::SPOOL
+    };
+    let home = Label::for_spool(12, found, Some("Cube shelf"), homed, link.clone());
+    assert_eq!(home.number.as_deref(), Some("#12"));
+    assert_eq!(home.slots[3], slot("Home", "Cube shelf"));
+    let homeless = Label::for_spool(12, found, None, homed, link);
+    assert_eq!(homeless.slots[3], slot("Home", "—"), "a spool with no home");
+    assert_eq!(
+        Choices::SPOOL.slots,
+        [Slot::Nozzle, Slot::Bed, Slot::Dry, Slot::Chamber]
+    );
+    assert_eq!(Slot::parse("home"), Some(Slot::Home));
+    assert_eq!(
+        Slot::parse("net"),
+        None,
+        "labels print only what stays true"
+    );
+    assert_eq!(Slot::parse("place"), None);
+    assert!(Slot::Home.spools_own() && !Slot::Td.spools_own());
+
+    // A catalog label has no spool, so no home.
+    let catalog_label = red_label(Choices {
+        slots: [Slot::Home, Slot::Td, Slot::Empty, Slot::Empty],
+        ..Choices::COLOR
+    });
+    assert_eq!(catalog_label.slots[0], slot("Home", "—"));
 }
 
 #[test]
@@ -89,7 +113,7 @@ fn a_linked_spools_label_reads_its_copy_as_the_catalog_label_reads_the_catalog()
     let (filament, color) = catalog.color(RED).expect("query").expect("red");
     let copy = Details::copy(&filament, &color, SizeDetails::default(), Some("1"));
     let choices = Choices::COLOR;
-    let spool = Label::for_spool(12, Some(&copy), 1000.0, choices, RED_PAGE.into());
+    let spool = Label::for_spool(12, Some(&copy), None, choices, RED_PAGE.into());
     let color_label = red_label(choices);
     assert_eq!(
         (
@@ -118,7 +142,7 @@ fn a_spools_label_prints_the_values_edited_on_it() {
         serde_json::json!({ "color.name": "Brick", "filament.bed": { "min": 50.0, "max": 60.0 } });
     let edits = serde_json::from_value(edits).expect("edits");
     let edited = copy.effective(&edits).expect("fits").details;
-    let label = Label::for_spool(12, Some(&edited), 1000.0, Choices::SPOOL, RED_PAGE.into());
+    let label = Label::for_spool(12, Some(&edited), None, Choices::SPOOL, RED_PAGE.into());
     assert_eq!(label.color, "Brick");
     assert_eq!(label.slots[1], slot("Bed", "50–60 °C"));
 }
@@ -148,18 +172,18 @@ fn each_slot_shows_what_was_picked_and_a_dash_for_what_no_catalog_has() {
 }
 
 #[test]
-fn a_spool_without_a_catalog_color_still_gets_its_number_and_net() {
+fn a_spool_without_a_catalog_color_still_gets_its_number_and_dashes() {
     let label = Label::for_spool(
         7,
         None,
-        300.0,
+        None,
         Choices::SPOOL,
         "https://p.example/filament/s/7".into(),
     );
     assert_eq!(label.color, "No catalog color");
     assert_eq!(label.rgb, None);
     assert_eq!(label.slots[0], slot("Nozzle", "—"));
-    assert_eq!(label.slots[3], slot("Net", "300 g"));
+    assert_eq!(label.slots[3], slot("Chamber", "—"));
 }
 
 #[test]
@@ -256,4 +280,76 @@ fn the_pdf_is_one_page_of_40_by_30_mm() {
     // 40 mm and 30 mm in points, 72 to the inch.
     assert!((points[2] - 113.39).abs() < 0.1, "{media}");
     assert!((points[3] - 85.04).abs() < 0.1, "{media}");
+}
+
+/// Each `<text>` the template draws: its x and what it says.
+fn texts(template: &str) -> Vec<(f64, String)> {
+    template
+        .split("<text x=\"")
+        .skip(1)
+        .map(|rest| {
+            let x = rest.split('"').next().expect("x").parse().expect("number");
+            let content = rest.split('>').nth(1).and_then(|c| c.split('<').next());
+            (x, content.expect("text").to_string())
+        })
+        .collect()
+}
+
+/// The x where the slot value `value` is drawn.
+fn value_x(template: &str, value: &str) -> f64 {
+    texts(template)
+        .into_iter()
+        .find(|(_, content)| content == value)
+        .map(|(x, _)| x)
+        .expect("value drawn")
+}
+
+#[test]
+fn every_slot_name_prints_whole_and_its_value_follows_the_widest() {
+    let with = |slots| {
+        svg(&red_label(Choices {
+            slots,
+            ..Choices::COLOR
+        }))
+        .expect("svg")
+    };
+    let chamber = with([Slot::Nozzle, Slot::Bed, Slot::Dry, Slot::Chamber]);
+    let drawn = texts(&chamber);
+    assert!(
+        drawn.iter().any(|(_, content)| content == "Chamber"),
+        "{drawn:?}"
+    );
+    assert!(
+        !drawn
+            .iter()
+            .any(|(_, content)| content.starts_with("Chamb") && content.ends_with('…'))
+    );
+
+    // Values start right after the widest name, not in a fixed column.
+    let short = with([Slot::Td, Slot::Bed, Slot::Dry, Slot::Empty]);
+    let (narrow, wide) = (value_x(&short, "35–45 °C"), value_x(&chamber, "35–45 °C"));
+    assert!(narrow < wide, "{narrow} < {wide}");
+    // Bed is the widest of TD, Bed and Dry, so their values sit just past it.
+    let bed = with([Slot::Bed, Slot::Empty, Slot::Empty, Slot::Empty]);
+    assert_eq!(value_x(&bed, "35–45 °C"), narrow);
+
+    let names = [
+        (Slot::Chamber, "Chamber"),
+        (Slot::MaxFlow, "Max flow"),
+        (Slot::Density, "Density"),
+        (Slot::Home, "Home"),
+        (Slot::Nozzle, "Nozzle"),
+        (Slot::Fan, "Fan"),
+        (Slot::Td, "TD"),
+        (Slot::Dry, "Dry"),
+    ];
+    for four in names.chunks(4) {
+        let drawn = texts(&with([four[0].0, four[1].0, four[2].0, four[3].0]));
+        for (_, name) in four {
+            assert!(
+                drawn.iter().any(|(_, content)| content == name),
+                "{name} prints whole: {drawn:?}"
+            );
+        }
+    }
 }

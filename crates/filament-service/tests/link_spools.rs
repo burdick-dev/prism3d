@@ -252,3 +252,57 @@ async fn a_link_is_refused_for_a_value_not_chosen_a_linked_spool_and_an_unknown_
         "every value kept from the spool is its own"
     );
 }
+
+#[tokio::test]
+async fn a_custom_spool_can_be_linked_to_a_color_the_person_found() {
+    let service = service().await;
+    let custom = service.add(moss()).await;
+    let path = format!("/api/filament/spools/{custom}/link");
+    assert_eq!(
+        service.get(&path).await,
+        Value::Null,
+        "Moss matches nothing"
+    );
+
+    let chosen = service.get(&format!("{path}?color={BASIC_RED}")).await;
+    assert_eq!(chosen["color"]["id"], BASIC_RED);
+    assert_eq!(chosen["spools"], json!([custom]));
+    let keys: Vec<String> = rows(&chosen).into_iter().map(|(key, _, _)| key).collect();
+    assert_eq!(
+        keys,
+        ["brand", "filament.name", "color.name"],
+        "each value both have that differs"
+    );
+
+    let keep = |row: &Value| {
+        if row["key"] == "color.name" {
+            "spool"
+        } else {
+            "catalog"
+        }
+    };
+    let form = json!({
+        "color_id": BASIC_RED, "spools": [custom], "choices": choices(&chosen, keep),
+    });
+    let (status, body) = service.post("/api/filament/spools/link", form).await;
+    assert_eq!(status, 200, "{body}");
+    let (link, edits) = edits_of(&service, custom).await;
+    assert_eq!(link.as_deref(), Some(BASIC_RED));
+    assert_eq!(edits["color.name"], "Moss");
+    assert_eq!(edits.get("brand"), None);
+
+    let (status, _) = service
+        .send(
+            reqwest::Method::GET,
+            &format!("{path}?color={BASIC_RED}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 409, "a linked spool has nothing to choose");
+    let other = service.add(moss()).await;
+    let unknown =
+        format!("/api/filament/spools/{other}/link?color=00000000-0000-4000-8000-000000000000");
+    let (status, body) = service.send(reqwest::Method::GET, &unknown, None).await;
+    assert_eq!(status, 422);
+    assert_eq!(body["error"], "That color is not in the catalog.");
+}

@@ -97,3 +97,27 @@ async fn an_ams_that_cannot_dry_taking_the_holder_ends_the_old_units_run() {
         "no time while the other AMS holds it"
     );
 }
+
+#[tokio::test]
+async fn a_run_started_before_its_ams_gave_its_serial_learns_it() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut drying = Drying::default();
+    let mut unnamed = one_spool("1023");
+    let unit = &mut unnamed["print"]["ams"]["ams"][0];
+    unit.as_object_mut().expect("unit").remove("sn");
+    drying.after_poll(pool, printer, &poll(&unnamed)).await;
+    drying
+        .after_poll(pool, printer, &poll(&one_spool("1023")))
+        .await;
+    let serials: Vec<Option<String>> =
+        sqlx::query_scalar("select unit_serial from ams_drying_runs")
+            .fetch_all(pool)
+            .await
+            .expect("runs");
+    assert_eq!(
+        serials,
+        vec![Some("19C06A510600123".to_string())],
+        "the same run, now named"
+    );
+}

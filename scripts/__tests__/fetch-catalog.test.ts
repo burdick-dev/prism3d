@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
  * reference it is asked for, so each test sees which manifest the script chose and what it wrote.
  */
 const script = resolve(import.meta.dir, "../../docker/fetch-catalog.sh");
-const artifactType = "application/vnd.burdick-dev.filament-catalog.v3";
+const artifactType = "application/vnd.burdick-dev.filament-catalog.v4";
 
 const sha256 = (data: string) => createHash("sha256").update(data).digest("hex");
 
@@ -23,7 +23,7 @@ const digests: Record<string, string> = {};
 /** A file name a reference can be stored under. */
 const key = (reference: string) => reference.replaceAll("/", "%2F");
 
-function publish(repository: string, version: string) {
+function publish(repository: string, version: string, type = artifactType) {
   const sqlite = `catalog ${version}`;
   const manifest = JSON.stringify({
     version,
@@ -40,7 +40,7 @@ function publish(repository: string, version: string) {
     writeFileSync(join(registry, "blobs", key(`${repository}@${digest}`)), data);
     return { digest, annotations: { "org.opencontainers.image.title": title } };
   });
-  const oci = JSON.stringify({ artifactType, layers });
+  const oci = JSON.stringify({ artifactType: type, layers });
   const digest = `sha256:${sha256(oci)}`;
   digests[version] = digest;
   for (const reference of [`${repository}:${version}`, `${repository}@${digest}`]) {
@@ -74,6 +74,7 @@ esac
   publish("ghcr.io/burdick-dev/filament-catalog", "2026.12.12.2");
   publish("ghcr.io/burdick-dev/filament-catalog", "2026.12.12.3");
   publish("localhost:5000/filament-catalog", "2026.12.12.2");
+  publish("ghcr.io/burdick-dev/filament-catalog", "3", "application/vnd.burdick-dev.filament-catalog.v3");
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -136,6 +137,15 @@ describe("fetch-catalog.sh", () => {
     expect(run.code).not.toBe(0);
     expect(run.stderr).toContain("names version 2026.12.12.2 in its manifest");
     for (const [name, data] of Object.entries(kept)) expect(readFileSync(join(out, name), "utf8")).toBe(data);
+  });
+
+  test("a catalog of another schema's artifact type is refused, and nothing written", () => {
+    const run = fetchCatalog(`${repository}:3@${digests["3"]}`);
+    expect(run.code).not.toBe(0);
+    expect(run.stderr).toContain(
+      `${repository}:3@${digests["3"]} is application/vnd.burdick-dev.filament-catalog.v3, not ${artifactType}; this Prism3D reads only version 4 of the catalog`,
+    );
+    expect(existsSync(run.out)).toBe(false);
   });
 
   test("a reference with neither a tag nor a digest is refused", () => {

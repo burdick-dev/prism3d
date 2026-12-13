@@ -12,6 +12,7 @@ use support::service;
 use uuid::Uuid;
 
 const TAG: &str = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
+const H2D: Uuid = Uuid::from_u128(1);
 
 fn slot_path(tag: &str) -> String {
     format!(
@@ -30,13 +31,20 @@ async fn a_slot_added_as_a_spool_is_found_by_its_rfid_tag() {
         json!({ "filament_id": "bambu-pla-basic", "color_id": BASIC_RED })
     );
 
+    service.reads(H2D, "ams:0", 3, Some(TAG)).await;
     let number = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "remaining_weight_grams": 800,
             "bought_as": "spool",
-            "rfid_tag": { "kind": "bambu_rfid", "value": TAG.to_ascii_lowercase() },
+            "rfid_tag": {
+                "kind": "bambu_rfid",
+                "value": TAG.to_ascii_lowercase(),
+                "printer": H2D,
+                "unit_id": 0,
+                "slot": 3,
+            },
         }))
         .await;
 
@@ -52,11 +60,12 @@ async fn a_slot_added_as_a_spool_is_found_by_its_rfid_tag() {
 #[tokio::test]
 async fn a_tag_already_on_a_spool_is_refused_for_another() {
     let service = service().await;
+    service.reads(H2D, "ams:0", 3, Some(TAG)).await;
     let form = json!({
         "color_id": BASIC_RED,
         "starting_weight_grams": 1000,
         "bought_as": "spool",
-        "rfid_tag": { "kind": "bambu_rfid", "value": TAG },
+        "rfid_tag": { "kind": "bambu_rfid", "value": TAG, "printer": H2D, "unit_id": 0, "slot": 3 },
     });
     service.add(form.clone()).await;
     let (status, answer) = service.post("/api/filament/spools", form).await;

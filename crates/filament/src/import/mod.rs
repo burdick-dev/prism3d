@@ -1,9 +1,10 @@
 //! Importing spools (#123, step 8): reading a file exported from another app into spools Prism3D
-//! can add. The file is a Spoolman export or a 3D Filament Profiles export, as CSV or JSON. This
-//! only reads the file. Matching each spool to the catalog and to your places, and storing it,
-//! happen later in the filament service.
+//! can add. The file is a Spoolman export or a 3D Filament Profiles export, as CSV or JSON. [`read`]
+//! reads the file; [`plan`] works out what importing it would do, against the catalog and what you
+//! already have, without storing anything.
 
 mod filament_profiles;
+pub mod plan;
 mod record;
 mod rows;
 mod spoolman;

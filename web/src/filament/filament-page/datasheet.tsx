@@ -59,7 +59,7 @@ export function groups(datasheet: Measurement[]): { mechanical: Row[]; thermal: 
  * Where the results came from: "From Polymaker's own technical data sheet" when every result is
  * the maker's own, otherwise the catalogs that copied them, in the order the results come.
  */
-export function resultsFrom(filament: Filament): string | null {
+export function resultsFrom(filament: Sheet): string | null {
   const sources = [...new Set(filament.datasheet.map((measurement) => measurement.source))];
   if (sources.length === 0) return null;
   const brand = filament.brand.name;
@@ -67,8 +67,11 @@ export function resultsFrom(filament: Filament): string | null {
   return `From ${brand}'s technical data sheet · ${sources.map(sourceName).join(" and ")}`;
 }
 
+/** What the data sheet shows of a filament. */
+export type Sheet = Pick<Filament, "brand" | "datasheet" | "data_sheet_url" | "safety_sheet_url">;
+
 /** The maker's data sheet results, with links to the data and safety sheets (Figma 175:3637). */
-export function Datasheet({ filament }: { filament: Filament }) {
+export function Datasheet({ filament }: { filament: Sheet }) {
   const { mechanical, thermal, other } = groups(filament.datasheet);
   const sheets = [
     { label: "Data sheet", url: filament.data_sheet_url },

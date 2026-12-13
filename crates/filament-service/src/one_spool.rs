@@ -37,6 +37,7 @@ struct Row {
     id: Uuid,
     number: i64,
     details: sqlx::types::Json<Stored>,
+    custom: bool,
     remaining_grams: f64,
     starting_grams: f64,
     bought_as: String,
@@ -121,6 +122,8 @@ struct Filament {
 pub struct Spool {
     id: Uuid,
     number: i64,
+    /// A custom spool: linked to no catalog color, its values its own.
+    custom: bool,
     /// `None` while it has no copy of a catalog color; so is `filament`.
     color: Option<ColorName>,
     filament: Option<Filament>,
@@ -178,7 +181,8 @@ pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> 
     let row: Option<Row> = sqlx::query_as(concat!(
         "select s.id, s.number, ",
         stored!(),
-        " as details, s.remaining_weight_grams::float8 as remaining_grams, \
+        " as details, s.catalog_id is null as custom, \
+         s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
@@ -290,6 +294,7 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
     Spool {
         id: row.id,
         number: row.number,
+        custom: row.custom,
         color,
         filament,
         datasheet,

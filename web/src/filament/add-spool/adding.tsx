@@ -1,10 +1,10 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Banner, Button } from "../../ui";
+import { addSpools } from "../data/add-spools";
 import type { Color, Filament } from "../data/catalog";
 import { FROM_PRINTERS, navigate, useArrivalFocus } from "../data/location";
 import { withFrom } from "../data/printer-slot";
 import { tagOfSlot } from "../data/rfid-tags";
-import { addSpools } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useNextNumber } from "../data/use-spools";
 import { LinkRfidTag } from "../spool-page/link-rfid-tag";
@@ -31,14 +31,16 @@ type AddingProps = {
   held?: boolean;
   /** Shown above Save, such as why it waits. */
   notice?: ReactNode;
+  /** The form filled in, such as from a spool by Add another like this. */
+  initial?: Form;
 };
 
 /** The Add a spool form for one catalog color, blank or filled in from a printer's slot. */
-export function Adding({ filament, color, back, from, held = false, notice }: AddingProps) {
+export function Adding({ filament, color, back, from, held = false, notice, initial }: AddingProps) {
   const narrow = useNarrow();
   const next = useNextNumber();
   const heading = useArrivalFocus<HTMLHeadingElement>();
-  const [form, setForm] = useState<Form>(() => from?.form ?? blank(color));
+  const [form, setForm] = useState<Form>(() => from?.form ?? initial ?? blank(color));
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [picking, setPicking] = useState(false);

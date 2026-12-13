@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
 import type { ListedSpool } from "../data/spools";
+import { colorKey } from "../data/spools";
 import { type Cell, cells, type Grid, noSpot, type SpotKey, spotKey, spotLabel, spotWords } from "../data/spots";
 import { Swatch } from "../swatch";
 
@@ -37,7 +38,9 @@ function Spot({
       </div>
     );
   }
-  const colors = new Map(cell.spools.flatMap(({ spool }) => (spool.color ? [[spool.color.id, spool.color]] : [])));
+  const colors = new Map(
+    cell.spools.flatMap(({ spool }) => (spool.color ? [[colorKey(spool.color), spool.color]] : [])),
+  );
   return (
     <button
       type="button"
@@ -48,7 +51,7 @@ function Spot({
       <span>{label}</span>
       <span className="place-swatches" aria-hidden="true">
         {[...colors.values()].slice(0, SPOT_SWATCHES).map((color) => (
-          <Swatch key={color.id} hex={color.hex} hexes={color.hexes} size={20} />
+          <Swatch key={colorKey(color)} hex={color.hex} hexes={color.hexes} size={20} />
         ))}
       </span>
       <span>{counted(cell.spools.length, "spool", "spools")}</span>

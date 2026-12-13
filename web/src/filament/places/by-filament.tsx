@@ -2,6 +2,7 @@ import { useState } from "react";
 import { counted } from "../data/format";
 import { filamentRows } from "../data/places";
 import type { Group } from "../data/spools";
+import { colorKey } from "../data/spools";
 import { Swatch } from "../swatch";
 
 /** How many filaments One place lists before Show all. */
@@ -36,7 +37,7 @@ export function ByFilament({
             <button type="button" onClick={() => open(row.key)}>
               <span className="place-swatches" aria-hidden="true">
                 {row.colors.slice(0, 5).map((color) => (
-                  <Swatch key={color.id} hex={color.hex} hexes={color.hexes} size={20} />
+                  <Swatch key={colorKey(color)} hex={color.hex} hexes={color.hexes} size={20} />
                 ))}
                 {row.colors.length > 5 ? <small>+{row.colors.length - 5}</small> : null}
               </span>

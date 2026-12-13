@@ -18,6 +18,7 @@ use filament::place::check_position;
 use filament::spool::BoughtAs;
 use filament::spool::Checked;
 use filament::spool::NewSpools;
+use filament::spool::Of;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::Postgres;
@@ -26,7 +27,9 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::custom;
 use crate::details;
+use crate::details_edit;
 use crate::drying;
 use crate::edit;
 use crate::finishing;
@@ -51,6 +54,10 @@ pub fn routes() -> Router<AppState> {
             get(one_spool::one)
                 .patch(edit::edit)
                 .delete(finishing::delete),
+        )
+        .route(
+            "/api/filament/spools/{number}/details",
+            get(details_edit::values).patch(details_edit::edit),
         )
         .route(
             "/api/filament/spools/{number}/weight",
@@ -104,9 +111,9 @@ struct Added {
     number: i64,
 }
 
-/// Adds one or more identical spools of a catalog color, each with its own copy of what the
-/// catalog has for the color in the size bought. Each gets the next number, so adding several
-/// numbers them in a row.
+/// Adds one or more identical spools, each with its own copy of its values: what the catalog has
+/// for its color in the size bought, or a custom spool's values, linked to no color. Each gets
+/// the next number, so adding several numbers them in a row.
 async fn add(
     State(state): State<AppState>,
     form: Result<Json<NewSpools>, JsonRejection>,
@@ -117,9 +124,20 @@ async fn add(
         .map_err(|refusal| Failure::Refused(refusal.message()))?;
     let starting = f64::try_from(spools.starting_weight_grams).unwrap_or_default();
     let refill = spools.bought_as == BoughtAs::Refill;
-    let id = spools.color_id.to_string();
-    let copy = details::copy(&state.catalog, &id, spools.size, starting, refill)?
-        .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
+    let (link, copy) = match &spools.of {
+        Of::Color(color) => {
+            let copy = details::copy(
+                &state.catalog,
+                &color.to_string(),
+                spools.size,
+                starting,
+                refill,
+            )?
+            .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
+            (Some(*color), copy)
+        }
+        Of::Custom(values) => (None, custom::copy(&state, values, spools.size).await?),
+    };
     let mut transaction = state.pool.begin().await?;
     if let Some(place) = spools.place_id {
         let positions: Option<Option<i32>> =
@@ -137,7 +155,7 @@ async fn add(
     }
     let mut added = Vec::new();
     for _ in 0..spools.count {
-        added.push(insert(&mut transaction, &spools, &copy).await?);
+        added.push(insert(&mut transaction, &spools, link, &copy).await?);
     }
     if let [spool] = added.as_slice() {
         if let Some(tag) = &spools.nfc_tag {
@@ -152,9 +170,12 @@ async fn add(
     Ok((StatusCode::CREATED, Json(json!({ "spools": added }))).into_response())
 }
 
+/// Inserts one spool, linked to catalog color `link` or to none. Its copy is never left out, so a
+/// spool linked to no color always has values to show.
 async fn insert(
     transaction: &mut Transaction<'_, Postgres>,
     spools: &Checked,
+    link: Option<Uuid>,
     copy: &Details,
 ) -> Result<Added, Failure> {
     let id = Uuid::new_v4();
@@ -170,7 +191,7 @@ async fn insert(
          $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14) returning number",
     )
     .bind(id)
-    .bind(spools.color_id)
+    .bind(link)
     .bind(spools.place_id)
     .bind(spools.starting_weight_grams)
     .bind(spools.bought_as.as_str())

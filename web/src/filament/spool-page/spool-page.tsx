@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
-import { colorHref } from "../data/catalog";
 import { FROM_PRINTERS, useArrivalFocus } from "../data/location";
-import type { Spool } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
-import { LabelCard, toLabel } from "../label-card";
+import { LabelCard } from "../label-card";
 import { Link } from "../link";
 import { MY_SPOOLS } from "../my-spools/my-spools";
 import { Swatch } from "../swatch";
@@ -15,9 +13,9 @@ import { useMoves } from "./move";
 import { type Open, OpenDialog } from "./open-dialog";
 import { RecentPrints } from "./recent-prints";
 import { SpoolDatasheet } from "./spool-datasheet";
+import { HeaderAction, Meta, meta, Status } from "./spool-header";
 import { Tags } from "./tags";
 import { UsedUpBanner } from "./used-up-banner";
-import { SCALE_FIELD } from "./weigh";
 import { Weight } from "./weight";
 import "./spool-page.css";
 import "./spool-changes.css";
@@ -81,12 +79,18 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
           <p className="spool-meta">
             <Meta spool={spool} narrow={narrow} />
           </p>
+          {spool.custom ? (
+            <button type="button" className="text-link spool-meta-link" onClick={() => setOpen("details")}>
+              Edit details
+            </button>
+          ) : null}
         </div>
         <HeaderAction
           spool={spool}
           moving={moves.returning}
           onPutOn={() => setOpen("holder")}
           onMove={() => setOpen("move")}
+          onOpen={setOpen}
         />
       </header>
       <UsedUpBanner spool={spool} onChanged={replace} />
@@ -94,7 +98,7 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
         <div className="spool-main">
           <Weight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
           <RecentPrints spool={spool} narrow={narrow} />
-          {spool.filament ? <SpoolDatasheet filamentId={spool.filament.id} datasheet={spool.datasheet} /> : null}
+          <SpoolDatasheet spool={spool} />
         </div>
         <div className="spool-side">
           <WhereItIs
@@ -134,98 +138,4 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
       />
     </>
   );
-}
-
-/**
- * Update weight brings the scale field into view; a refill with no holder is put on a reusable
- * spool first. A used up spool has neither.
- */
-function HeaderAction({
-  spool,
-  moving,
-  onPutOn,
-  onMove,
-}: {
-  spool: Spool;
-  moving: boolean;
-  onPutOn: () => void;
-  onMove: () => void;
-}) {
-  if (spool.archived_at) return null;
-  const weigh = () => {
-    const field = document.getElementById(SCALE_FIELD);
-    field?.scrollIntoView?.({ block: "center" });
-    field?.focus();
-  };
-  return (
-    <div className="spool-head-actions">
-      <button type="button" className="pill secondary" onClick={toLabel}>
-        Print label
-      </button>
-      <button type="button" className="pill secondary" disabled={moving} onClick={onMove}>
-        Move
-      </button>
-      {spool.holder || spool.bought_as !== "refill" ? (
-        <button type="button" className="pill primary" onClick={weigh}>
-          Update weight
-        </button>
-      ) : (
-        <button type="button" className="pill primary" onClick={onPutOn}>
-          Put on a reusable spool
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** Where the spool is, when that is worth a badge. */
-function Status({ spool }: { spool: Spool }) {
-  const status = spool.archived_at
-    ? { tone: "used", text: spool.archive_reason ? "Archived" : "Used up" }
-    : spool.place?.kind === "ams" || spool.place?.kind === "external"
-      ? { tone: "printing", text: "In a printer" }
-      : spool.place?.kind === "dryer"
-        ? { tone: "drying", text: "Drying" }
-        : spool.place
-          ? null
-          : { tone: "none", text: "Not placed" };
-  if (!status) return null;
-  return (
-    <span className="status-pill">
-      <span className={`status-dot ${status.tone}`} aria-hidden="true" />
-      {status.text}
-    </span>
-  );
-}
-
-/** "Panchroma Basic PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5"; shorter on a phone. */
-/** The header's filament and color line, whose filament opens its color in the catalog. */
-function Meta({ spool, narrow }: { spool: Spool; narrow: boolean }) {
-  const [name, ...rest] = metaParts(spool, narrow);
-  if (!spool.filament || !spool.color || name === undefined) return <>{meta(spool, narrow)}</>;
-  return (
-    <>
-      <Link href={colorHref(spool.color.id)}>{name}</Link>
-      {rest.map((part) => ` · ${part}`).join("")}
-    </>
-  );
-}
-
-function meta(spool: Spool, narrow: boolean): string {
-  return metaParts(spool, narrow).join(" · ");
-}
-
-function metaParts(spool: Spool, narrow: boolean): string[] {
-  const filament = spool.filament;
-  if (!filament) return ["Its color has left the Open Filament Database."];
-  const parts = [`${filament.brand} ${filament.name}`];
-  if (!narrow) {
-    parts.push(filament.material);
-    if (filament.diameters.length) parts.push(`${filament.diameters.join(" / ")} mm`);
-  }
-  const hex = spool.color?.hex;
-  if (hex) parts.push(`#${hex.replace(/^#/, "").toUpperCase()}`);
-  const td = spool.color?.transmission_distance;
-  if (td != null) parts.push(`TD ${td}`);
-  return parts;
 }

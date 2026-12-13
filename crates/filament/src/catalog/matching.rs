@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 /// The words of a name, as they are compared.
-type Words = BTreeSet<String>;
+pub type Words = BTreeSet<String>;
 
 /// Words that appear in product names without telling one product from another.
 const NOISE: [&str; 8] = [
@@ -36,6 +36,12 @@ pub fn brand_key(name: &str) -> String {
 pub fn product_key(name: &str) -> String {
     let words: Words = split(name).collect();
     words.into_iter().collect::<Vec<_>>().join(" ")
+}
+
+/// The words of `text` as they are compared, such as a custom spool's material, product and colour
+/// name together.
+pub fn words(text: &str) -> Words {
+    split(text).collect()
 }
 
 fn split(text: &str) -> impl Iterator<Item = String> {

@@ -22,7 +22,8 @@ describe("the Add a spool form", () => {
     expect(request(refill, color)).toMatchObject({ ok: true, body: { size: { weight: 1000, refill: true } } });
     const spoolOnly = { ...black, sizes: [spool] };
     const sent = request(withBoughtAs(blank(spoolOnly), spoolOnly, "refill"), spoolOnly);
-    expect(sent.ok && "size" in sent.body).toBe(false);
+    if (!sent.ok) throw new Error(`refused: ${sent.error}`);
+    expect("size" in sent.body).toBe(false);
   });
 
   test("refuses a number it would otherwise misread", () => {

@@ -1,0 +1,55 @@
+/* Link to the catalog (Figma 299:3038): a value, the spools' and the catalog's, a line between each. */
+
+.link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.link-head,
+.link-row {
+  display: grid;
+  grid-template-columns: 160px repeat(2, minmax(0, 200px));
+  align-items: center;
+  gap: 12px;
+}
+
+.link-head {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+.link-row {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.link-label {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.link-row label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+.link-row input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+@media (max-width: 719px) {
+  .link-head,
+  .link-row {
+    grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 1fr));
+  }
+}

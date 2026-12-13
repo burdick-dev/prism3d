@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 /// The words of a name, as they are compared.
-type Words = BTreeSet<String>;
+pub type Words = BTreeSet<String>;
 
 /// Words that appear in product names without telling one product from another.
 const NOISE: [&str; 8] = [
@@ -38,6 +38,12 @@ pub fn product_key(name: &str) -> String {
     words.into_iter().collect::<Vec<_>>().join(" ")
 }
 
+/// The words of `text` as they are compared, such as a custom spool's material, product and colour
+/// name together.
+pub fn words(text: &str) -> Words {
+    split(text).collect()
+}
+
 fn split(text: &str) -> impl Iterator<Item = String> {
     // A diameter such as "1.75mm" stays one word, so its point does not split it into "1" and
     // "75mm". Any other number keeps its parts: "11.75" is "11" and "75", never "1175".
@@ -60,6 +66,36 @@ fn split(text: &str) -> impl Iterator<Item = String> {
         .filter(|word| !NOISE.contains(&word.as_str()))
         .collect::<Vec<_>>()
         .into_iter()
+}
+
+/// Whether two words are a near miss of each other, as a typo makes them: both at least 4 letters
+/// and one edit apart, a letter added, left out or changed, or two letters next to each other
+/// swapped ("Gary" for "Gray"). Custom spool suggestions use it; the catalog build does not.
+pub fn near_miss(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len() < 4 || b.len() < 4 || a == b {
+        return false;
+    }
+    let (long, short) = if a.len() >= b.len() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    let first = long
+        .iter()
+        .zip(short.iter())
+        .position(|(x, y)| x != y)
+        .unwrap_or(short.len());
+    match long.len() - short.len() {
+        0 => {
+            let swapped =
+                long.get(first + 1) == short.get(first) && short.get(first + 1) == long.get(first);
+            let rest = if swapped { first + 2 } else { first + 1 };
+            long.get(rest..) == short.get(rest..)
+        }
+        1 => long.get(first + 1..) == short.get(first..),
+        _ => false,
+    }
 }
 
 /// How far apart two hexes are: the sum of the three channels' differences, 0 to 765. `None`

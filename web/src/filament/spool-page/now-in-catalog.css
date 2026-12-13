@@ -1,0 +1,27 @@
+/* A custom spool the catalog now has (Figma 298:3353, 299:3089). */
+
+.now-in-catalog {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  border-radius: 12px;
+  background: var(--sunken);
+}
+
+.now-in-catalog > div {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.now-in-catalog-title {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.now-in-catalog .pill {
+  flex: none;
+}

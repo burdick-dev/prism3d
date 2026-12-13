@@ -3,10 +3,21 @@ import { navigate } from "../data/location";
 import { likeHref } from "../data/spool-details";
 
 /**
- * The spool page's More menu (Figma 300:2997): Add another like this, Edit and Edit details. It
- * closes on a choice, on Escape, or on a click outside it.
+ * The spool page's More menu (Figma 300:2997): Add another like this, Edit and Edit details, and
+ * Link to the catalog for a custom spool the catalog now has. It closes on a choice, on Escape, or
+ * on a click outside it.
  */
-export function MoreMenu({ number, onEdit, onDetails }: { number: number; onEdit: () => void; onDetails: () => void }) {
+export function MoreMenu({
+  number,
+  onEdit,
+  onDetails,
+  onLink,
+}: {
+  number: number;
+  onEdit: () => void;
+  onDetails: () => void;
+  onLink?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const menu = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -29,6 +40,7 @@ export function MoreMenu({ number, onEdit, onDetails }: { number: number; onEdit
     { label: "Add another like this", action: () => navigate(likeHref(number)) },
     { label: "Edit", action: onEdit },
     { label: "Edit details", action: onDetails },
+    ...(onLink ? [{ label: "Link to the catalog", action: onLink }] : []),
   ];
   return (
     <div className="more-menu" ref={root}>

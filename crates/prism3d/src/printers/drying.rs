@@ -103,21 +103,9 @@ impl Run {
         let Some(positions) = positions else {
             return;
         };
-        let loaded = |position: i32| {
-            positions
-                .iter()
-                .find(|p| p.holder == self.holder && p.position == position)
-                .map(|p| &p.slot)
-                .filter(|slot| slot.loaded)
-        };
-        for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
-            let stays = dried.contains(&spot.position)
-                && loaded(spot.position).is_some_and(|slot| spot.holds(slot));
-            if !stays {
-                spot.present_until = Some(now);
-                self.changed = true;
-            }
-        }
+        self.close_gone(dried, positions, now);
+        let holder = self.holder.clone();
+        let loaded = |position: i32| loaded(positions, &holder, position);
         for &position in dried {
             let open = self
                 .spots
@@ -130,6 +118,19 @@ impl Run {
         }
     }
 
+    /// Ends each spot whose spool is gone, or whose position is no longer dried. Starts none.
+    fn close_gone(&mut self, dried: &[i32], positions: &[Position], now: DateTime<Utc>) {
+        for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
+            let stays = dried.contains(&spot.position)
+                && loaded(positions, &self.holder, spot.position)
+                    .is_some_and(|slot| spot.holds(slot));
+            if !stays {
+                spot.present_until = Some(now);
+                self.changed = true;
+            }
+        }
+    }
+
     fn end(&mut self, now: DateTime<Utc>) {
         self.ended_at = Some(now);
         for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
@@ -137,6 +138,15 @@ impl Run {
         }
         self.changed = true;
     }
+}
+
+/// The slot loaded in `holder`'s `position`, if a spool is there.
+fn loaded<'a>(positions: &'a [Position], holder: &str, position: i32) -> Option<&'a Slot> {
+    positions
+        .iter()
+        .find(|p| p.holder == holder && p.position == position)
+        .map(|p| &p.slot)
+        .filter(|slot| slot.loaded)
 }
 
 /// One printer's runs going on.
@@ -228,22 +238,26 @@ impl Drying {
         positions: Option<&[Position]>,
         now: DateTime<Utc>,
     ) {
-        let said = |run: &Run| {
-            units
-                .iter()
-                .any(|unit| unit.holder == run.holder && unit.active.is_some())
+        let Some(positions) = positions else {
+            return;
         };
-        for run in self.open.iter_mut() {
-            if run.ended_at.is_some() || said(run) {
+        for run in self.open.iter_mut().filter(|run| run.ended_at.is_none()) {
+            let unit = units.iter().find(|unit| unit.holder == run.holder);
+            if unit.is_some_and(|unit| unit.active.is_some()) {
                 continue;
             }
-            let dried: Vec<i32> = run
-                .spots
-                .iter()
-                .filter(|spot| spot.present_until.is_none())
-                .map(|spot| spot.position)
-                .collect();
-            run.follow(&dried, positions, now);
+            // The positions the unit dries now when it is listed, else those its spools were in.
+            // Only ends spots: a spool is never newly credited from where spools were before.
+            let dried: Vec<i32> = match unit {
+                Some(unit) => unit.positions.clone(),
+                None => run
+                    .spots
+                    .iter()
+                    .filter(|spot| spot.present_until.is_none())
+                    .map(|spot| spot.position)
+                    .collect(),
+            };
+            run.close_gone(&dried, positions, now);
         }
     }
 }

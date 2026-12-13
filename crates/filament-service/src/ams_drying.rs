@@ -122,7 +122,11 @@ async fn update(
     spot: &Spot,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "update drying_entries set temperature_celsius = $2, duration_seconds = $3, \
+        // An entry that has ended keeps its temperature and length; only its place is filled in.
+        "update drying_entries set \
+         temperature_celsius = case when duration_seconds is null then $2 \
+           else temperature_celsius end, \
+         duration_seconds = coalesce(duration_seconds, $3), \
          place_id = coalesce(place_id, $4), updated_at = clock_timestamp() where id = $1",
     )
     .bind(entry)

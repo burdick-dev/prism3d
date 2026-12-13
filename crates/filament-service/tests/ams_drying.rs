@@ -199,7 +199,8 @@ async fn a_spot_with_no_spool_of_yours_when_first_seen_credits_none_put_there_la
 }
 
 #[tokio::test]
-async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_its_spool() {
+async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_its_spool_and_values()
+ {
     let service = support::service().await;
     let pool = &service.pool;
     // The printer service wrote the run, but not yet the AMS's positions.
@@ -217,7 +218,7 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
         }))
         .await;
     let dried = run(pool, 3.0).await;
-    spot(pool, dried, 6, 3.0, Some(TAG)).await;
+    let there = spot(pool, dried, 6, 3.0, Some(TAG)).await;
     let first = drying(&service, tagged).await;
     assert_eq!(
         (first.len(), &first[0]["place"]),
@@ -225,11 +226,25 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
         "recorded on the tagged spool, with no place yet"
     );
 
+    // The spool leaves after 2 h at 55 °C, and the run goes on at 65 °C.
+    gone(pool, there, 1.0).await;
+    assert_eq!(drying(&service, tagged).await[0]["hours"], json!(2.0));
+    sqlx::query("update ams_drying_runs set temperature_celsius = 65 where id = $1")
+        .bind(dried)
+        .execute(pool)
+        .await
+        .expect("hotter");
+
     // The positions arrive: the AMS becomes a place.
     positions(pool).await;
     let later = drying(&service, tagged).await;
     assert_eq!(later.len(), 1, "still one entry");
     assert_eq!(later[0]["place"]["name"], "h3c A");
+    assert_eq!(
+        (&later[0]["temperature_celsius"], &later[0]["hours"]),
+        (&json!(55), &json!(2.0)),
+        "an ended entry keeps what it was when it ended"
+    );
     assert_eq!(later[0]["id"], first[0]["id"]);
     assert_eq!(
         later[0]["spools"][0]["number"],

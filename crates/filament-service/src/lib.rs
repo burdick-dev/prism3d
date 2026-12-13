@@ -17,6 +17,7 @@ mod failure;
 mod finishing;
 mod history;
 mod holders;
+mod label_preview;
 mod labels;
 mod moving;
 pub mod my_spools;

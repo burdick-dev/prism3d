@@ -10,6 +10,20 @@ import { spool12 } from "./spool-fixtures";
 const FILAMENT = "GET /api/filament/catalog/filaments/polymaker-polyterra-pla";
 const ADD = "/filament/spools/new?filament=polymaker-polyterra-pla&color=polyterra-black";
 
+/** The tab Save and print label opens, standing in for the browser's. */
+function fakeTab() {
+  const tab = { location: { href: "" }, closed: false, close: () => void Object.assign(tab, { closed: true }) };
+  const opened: unknown[][] = [];
+  const real = window.open;
+  window.open = ((...args: unknown[]) => {
+    opened.push(args);
+    return tab;
+  }) as typeof window.open;
+  return { tab, opened, restore: () => void (window.open = real) };
+}
+
+const PRINTED = "/api/filament/labels/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=net";
+
 function open(path: string, add: { status: number; body: unknown } = { status: 201, body: {} }) {
   window.history.replaceState(null, "", path);
   const api = fakeApi({
@@ -43,7 +57,7 @@ describe("adding a spool", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "1 kg", pressed: true })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Spool", pressed: true })).toBeTruthy();
-    expect(screen.getByText("Empty spool 145 g, from the catalog.")).toBeTruthy();
+    expect(screen.getByText("Empty spool 145 g, from the catalog. Change it if yours differs.")).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "Starting weight" }) as HTMLInputElement).value).toBe("1000 g");
     expect((screen.getByLabelText("Bought") as HTMLInputElement).value).toBe(today());
     expect(
@@ -85,7 +99,7 @@ describe("adding a spool", () => {
     const api = open(ADD, { status: 201, body: { spools: added } });
 
     await user.click(await screen.findByRole("button", { name: "Refill" }));
-    expect(screen.queryByText("Empty spool 145 g, from the catalog.")).toBeNull();
+    expect(screen.queryByText("Empty spool 145 g, from the catalog. Change it if yours differs.")).toBeNull();
     const count = screen.getByRole("textbox", { name: "How many" });
     await user.clear(count);
     await user.type(count, "3");
@@ -125,6 +139,42 @@ describe("adding a spool", () => {
     const card = await screen.findByRole("region", { name: "Filament" });
     await user.click(within(card).getByRole("link", { name: "Change" }));
     expect(await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" })).toBeTruthy();
+  });
+
+  test("the label it will get is previewed, and Save and print label opens it once saved", async () => {
+    const user = userEvent.setup();
+    const { tab, opened, restore } = fakeTab();
+    try {
+      const api = open(ADD, { status: 201, body: { spools: [{ id: "spool-12", number: 12 }] } });
+      const card = await screen.findByRole("region", { name: "Label" });
+      const preview = within(card).getByRole("img", { name: "Label preview" }) as HTMLImageElement;
+      expect(preview.getAttribute("src")).toBe("/api/filament/labels/new/spool.png?color=polyterra-black&grams=1000");
+      expect(within(card).getByText(/40 × 30 mm · Nozzle, Bed, Dry, Net/)).toBeTruthy();
+      await user.clear(screen.getByRole("textbox", { name: "Starting weight" }));
+      await user.type(screen.getByRole("textbox", { name: "Starting weight" }), "750");
+      expect(preview.getAttribute("src")).toEndWith("grams=750");
+
+      await user.click(screen.getByRole("button", { name: "Save and print label" }));
+      expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
+      expect(api.sent("POST", "/api/filament/spools")).toHaveLength(1);
+      expect(opened).toEqual([["", "_blank"]]);
+      expect(tab.location.href).toBe(PRINTED);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a refused Save and print label closes the tab it opened", async () => {
+    const user = userEvent.setup();
+    const { tab, restore } = fakeTab();
+    try {
+      open(ADD, { status: 422, body: { error: "That color is not in the catalog." } });
+      await user.click(await screen.findByRole("button", { name: "Save and print label" }));
+      expect(await screen.findByText("That color is not in the catalog.")).toBeTruthy();
+      expect(tab.closed).toBe(true);
+    } finally {
+      restore();
+    }
   });
 
   test("an unknown color is not found", async () => {

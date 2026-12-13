@@ -42,8 +42,8 @@ describe("adding a custom spool", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Add a custom spool" })).toBeTruthy();
     expect(screen.getByRole("radio", { name: /A catalog filament/ })).toHaveProperty("checked", true);
-    await user.type(screen.getByRole("searchbox", { name: "Catalog filament" }), "polyterra");
-    await user.click(await screen.findByRole("button", { name: /PolyTerra PLA/ }));
+    await user.type(screen.getByRole("combobox", { name: "Catalog filament" }), "polyterra");
+    await user.click(await screen.findByRole("option", { name: /PolyTerra PLA/ }));
 
     expect((await screen.findByRole("textbox", { name: "Brand" })) as HTMLInputElement).toHaveProperty(
       "value",
@@ -51,12 +51,25 @@ describe("adding a custom spool", () => {
     );
     expect(field("Product").value).toBe("PolyTerra PLA");
     expect(field("Diameter").value).toBe("1.75 mm");
-    expect(screen.getByText("Empty spool 145 g, from Polymaker PolyTerra PLA.")).toBeTruthy();
+    expect(
+      screen.getByText("Empty spool 145 g, from Polymaker PolyTerra PLA. Change it if yours differs."),
+    ).toBeTruthy();
     await user.type(field("Colour name"), "Dark Gray");
     await user.type(field("Hex"), "4a4a4a");
     await user.click(screen.getByRole("button", { name: /More details/ }));
     await user.clear(field("Bed"));
     await user.type(field("Bed"), "50-60");
+    expect(field("Tensile strength, X-Y").value).toBe("52 MPa");
+    expect(screen.queryByRole("textbox", { name: "Tensile strength, Z" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Vicat softening" })).toBeNull();
+    const all = polyterra.filament.datasheet.length;
+    await user.click(screen.getByRole("button", { name: `Show all ${all} ▸` }));
+    expect(field("Vicat softening").value).toBe("61 °C");
+    await user.clear(field("Tensile strength, X-Y"));
+    await user.type(field("Tensile strength, X-Y"), "48");
+    expect((screen.getByRole("combobox", { name: "Catalog filament" }) as HTMLInputElement).value).toBe(
+      "Polymaker PolyTerra PLA",
+    );
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Dark Gray" })).toBeTruthy();
@@ -69,7 +82,12 @@ describe("adding a custom spool", () => {
       size: { weight: 1000, diameter: 1.75, refill: false },
       custom: {
         from: { filament: "polymaker-polyterra-pla" },
-        values: { "color.name": "Dark Gray", "color.hex": "#4A4A4A", "filament.bed": { min: 50, max: 60 } },
+        values: {
+          "color.name": "Dark Gray",
+          "color.hex": "#4A4A4A",
+          "filament.bed": { min: 50, max: 60 },
+          "datasheet.tensile_strength.XY": { value: 48, unit: "MPa", plus_minus: null, standard: "ISO 527" },
+        },
       },
     });
   });
@@ -79,7 +97,7 @@ describe("adding a custom spool", () => {
     const api = open("/filament/spools/new?custom", {
       "POST /api/filament/spools": { status: 422, body: { error: "A spool needs a material." } },
     });
-    await user.type(await screen.findByRole("searchbox", { name: "Catalog filament" }), "zzz");
+    await user.type(await screen.findByRole("combobox", { name: "Catalog filament" }), "zzz");
     expect(await screen.findByText(/No catalog filament matches/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Start blank" }));
 
@@ -126,11 +144,54 @@ describe("adding a custom spool", () => {
       custom: { from: { spool: 12 }, values: { "color.name": "Aqua Mist" } },
     });
   });
+  test("the label previews what is typed, and Save and print label opens the new spool's", async () => {
+    const user = userEvent.setup();
+    const tab = { location: { href: "" }, close: () => undefined };
+    const real = window.open;
+    window.open = (() => tab) as unknown as typeof window.open;
+    try {
+      open("/filament/spools/new?custom");
+      await user.click(await screen.findByRole("radio", { name: /Blank/ }));
+      await user.type(await screen.findByRole("textbox", { name: "Brand" }), "Acme");
+      await user.type(field("TD"), "x");
+      const preview = screen.getByRole("img", { name: "Label preview" });
+      const query = new URLSearchParams(preview.getAttribute("src")?.split("?")[1]);
+      // A value that cannot be read yet is left out of the preview, not refused.
+      expect(JSON.parse(query.get("custom") ?? "")).toEqual({ from: null, values: { brand: "Acme" } });
+      await user.clear(field("TD"));
+      await user.type(field("Product"), "Matte");
+      await user.type(field("Material"), "PLA");
+      await user.type(field("Colour name"), "Moss");
+      await user.type(field("Starting weight"), "750");
+      await user.click(screen.getByRole("button", { name: "Save and print label" }));
+      expect(await screen.findByRole("heading", { level: 1, name: "Dark Gray" })).toBeTruthy();
+      expect(tab.location.href).toStartWith("/api/filament/labels/spools/32.png?");
+    } finally {
+      window.open = real;
+    }
+  });
+
   test("a search the catalog cannot answer offers to start blank", async () => {
     const user = userEvent.setup();
     open("/filament/spools/new?custom");
-    await user.type(await screen.findByRole("searchbox", { name: "Catalog filament" }), "boom");
+    await user.type(await screen.findByRole("combobox", { name: "Catalog filament" }), "boom");
     expect(await screen.findByRole("button", { name: "Start blank" })).toBeTruthy();
+  });
+
+  test("the catalog filament field is a combobox the keys work", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools/new?custom");
+    const combo = await screen.findByRole("combobox", { name: "Catalog filament" });
+    await user.type(combo, "poly");
+    expect(await screen.findByRole("listbox", { name: "Catalog filaments" })).toBeTruthy();
+    expect(combo.getAttribute("aria-expanded")).toBe("true");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await user.type(combo, "terra");
+    await screen.findByRole("option", { name: /PolyTerra PLA/, selected: true });
+    await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
+    expect(await screen.findByRole("textbox", { name: "Brand" })).toBeTruthy();
+    expect((combo as HTMLInputElement).value).toBe("Polymaker PolyTerra PLA");
   });
 });
 

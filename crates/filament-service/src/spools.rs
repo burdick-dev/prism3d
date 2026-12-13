@@ -266,11 +266,13 @@ fn too_large(error: sqlx::Error) -> Failure {
 
 /// The number the next spool will get, for "This spool becomes #32". Another person adding a
 /// spool first can take it.
+/// SQL for the number the next spool will get.
+pub(crate) const NEXT_NUMBER: &str = "select coalesce(pg_sequence_last_value(\
+    pg_get_serial_sequence('spools', 'number')::regclass), 0) + 1";
+
 async fn next_number(State(state): State<AppState>) -> Result<Response, Failure> {
-    let number: i64 = sqlx::query_scalar(
-        "select coalesce(pg_sequence_last_value(pg_get_serial_sequence('spools', 'number')::regclass), 0) + 1",
-    )
-    .fetch_one(&state.pool)
-    .await?;
+    let number: i64 = sqlx::query_scalar(NEXT_NUMBER)
+        .fetch_one(&state.pool)
+        .await?;
     Ok(Json(json!({ "number": number })).into_response())
 }

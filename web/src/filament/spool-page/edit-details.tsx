@@ -148,9 +148,12 @@ function Footer({
 }) {
   return (
     <>
+      {/* Figma 309:2992: a custom spool has no catalog to follow. */}
       <p className="spool-note">
-        A value you change is yours on this spool and shows as yours.
-        {custom ? "" : " The others follow the catalog when it changes."} Print settings are changed on the spool page.
+        {custom
+          ? "These values are this spool’s own."
+          : "A value you change is yours on this spool and shows as yours. The others follow the catalog when it changes."}{" "}
+        Print settings are changed on the spool page.
       </p>
       {error ? <Banner>{error}</Banner> : null}
       <div className="spool-actions">

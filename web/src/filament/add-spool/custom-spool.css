@@ -68,19 +68,32 @@ form.add-spool .start-kind input {
   list-style: none;
 }
 
-.start-results button {
-  width: 100%;
+.start-results [role="option"] {
   padding: 8px 12px;
   border-radius: 8px;
-  background: none;
   color: var(--ink);
   font: var(--type-body);
-  text-align: left;
+  cursor: pointer;
 }
 
-.start-results button[aria-pressed="true"],
-.start-results button:hover {
+.start-results [role="option"][aria-selected="true"],
+.start-results [role="option"]:hover {
   background: var(--sunken);
+}
+
+/* The chosen filament's field, ▾ at its end (Figma 298:2778). */
+.combo {
+  position: relative;
+}
+
+.spool-field .combo-arrow {
+  position: absolute;
+  right: 12px;
+  bottom: 11px;
+  color: var(--ink);
+  font: var(--type-secondary);
+  letter-spacing: 0;
+  pointer-events: none;
 }
 
 .spool-field select {

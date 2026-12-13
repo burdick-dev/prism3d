@@ -299,7 +299,9 @@ fn the_product_is_the_plastic_and_the_makers_line_of_it() {
     let file = r##"[
         {"short_code": "a", "brand": "Acme", "material": "PETG", "material_type": "PETG-CF", "color": "Black"},
         {"short_code": "b", "brand": "Acme", "material": "PLA", "color": "Black"},
-        {"short_code": "c", "brand": "Acme", "material_type": "Silk", "color": "Black"}
+        {"short_code": "c", "brand": "Acme", "material_type": "Silk", "color": "Black"},
+        {"short_code": "d", "brand": "Acme", "material": "PA", "material_type": "Sparkle", "color": "Black"},
+        {"short_code": "e", "brand": "Acme", "material": "PLA+", "material_type": "PLA+ Matte", "color": "Black"}
     ]"##;
     let products: Vec<Option<String>> = spools(file).into_iter().map(|s| s.product).collect();
     assert_eq!(
@@ -307,7 +309,9 @@ fn the_product_is_the_plastic_and_the_makers_line_of_it() {
         [
             Some("PETG-CF".into()),
             Some("PLA".into()),
-            Some("Silk".into())
+            Some("Silk".into()),
+            Some("PA Sparkle".into()),
+            Some("PLA+ Matte".into())
         ]
     );
 }

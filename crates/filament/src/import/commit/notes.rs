@@ -51,8 +51,13 @@ pub(super) fn seller(spool: &ImportedSpool) -> Option<String> {
     let link = spool.purchase_link.as_deref()?;
     let rest = link.split_once("://").map_or(link, |(_, rest)| rest);
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = host.strip_prefix("www.").unwrap_or(host);
-    filled(Some(host.to_ascii_lowercase()))
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    let host = host
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    filled(Some(host.strip_prefix("www.").unwrap_or(&host).to_string()))
 }
 
 #[cfg(test)]
@@ -79,6 +84,14 @@ mod tests {
             Some("example.com".into())
         );
         assert_eq!(bought("shop.example/abc"), Some("shop.example".into()));
+        assert_eq!(
+            bought("https://WWW.Shop.example:8443/abc"),
+            Some("shop.example".into())
+        );
+        assert_eq!(
+            bought("https://me@www.shop.example/abc"),
+            Some("shop.example".into())
+        );
         assert_eq!(bought("https:///"), None);
         assert_eq!(seller(&spool()), None);
     }

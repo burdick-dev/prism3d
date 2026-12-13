@@ -8,6 +8,7 @@ mod checks;
 mod choices;
 pub mod color;
 mod entry;
+mod filament_type;
 pub(crate) mod matching;
 mod query;
 mod read;
@@ -28,6 +29,10 @@ pub use color::Family;
 pub use entry::ColorEntry;
 pub use entry::Entry;
 pub use entry::FilamentEntry;
+pub use filament_type::FilamentType;
+pub use filament_type::TypeName;
+pub use filament_type::TypeSource;
+pub use filament_type::TypeValue;
 pub use matching::CLOSE;
 pub use matching::distance;
 pub use query::Card;
@@ -117,6 +122,10 @@ pub struct Filament {
     pub brand: Brand,
     pub name: String,
     pub material: String,
+    /// The type the catalog places it in, such as PLA-CF, with the type's defaults and usual
+    /// ranges. `None` when the catalog gives it none.
+    #[serde(rename = "type")]
+    pub filament_type: Option<FilamentType>,
     /// Millimeters, from its sizes, smallest first.
     pub diameters: Vec<f64>,
     /// Millimeters, plus or minus.

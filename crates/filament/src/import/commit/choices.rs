@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
 use serde::Deserialize;
+use serde::Deserializer;
+use serde::de::Error;
 use uuid::Uuid;
 
 use crate::import::plan::Value;
@@ -54,7 +56,7 @@ pub enum FilamentChoice {
     Color { color_id: String },
     /// A custom spool: from the catalog filament when the preview found only that, else from the
     /// file's values.
-    Custom { custom: bool },
+    Custom { custom: Yes },
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -82,12 +84,12 @@ pub enum PlaceChoice {
     Yours { place_id: Uuid },
     /// A new shelf, named `name` or as the file names it.
     Create {
-        create: bool,
+        create: Yes,
         #[serde(default)]
         name: Option<String>,
     },
     /// Not placed.
-    NotPlaced { not_placed: bool },
+    NotPlaced { not_placed: Yes },
 }
 
 /// Where spools the file puts on a printer go: one of your shelves, cabinets or dryers, or not
@@ -96,5 +98,18 @@ pub enum PlaceChoice {
 #[serde(untagged)]
 pub enum PrinterChoice {
     Yours { place_id: Uuid },
-    NotPlaced { not_placed: bool },
+    NotPlaced { not_placed: Yes },
+}
+
+/// A choice's flag, such as `"create": true`. A choice is made by sending it, so `false` is
+/// refused rather than read as the choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Yes;
+
+impl<'de> Deserialize<'de> for Yes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        bool::deserialize(deserializer)?
+            .then_some(Self)
+            .ok_or_else(|| D::Error::custom("a choice is made with true; leave it out instead"))
+    }
 }

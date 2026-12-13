@@ -11,6 +11,7 @@ use filament::catalog::Owned;
 use filament::catalog::Query;
 use filament::catalog::Source;
 use filament::catalog::StoreLink;
+use filament::catalog::TypeSource;
 
 /// Color ids in the test catalog.
 const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
@@ -348,6 +349,87 @@ fn a_filament_shows_its_settings_and_colors_with_where_each_value_came_from() {
 }
 
 #[test]
+fn a_filament_carries_its_type_with_each_default_and_usual_range_and_where_it_came_from() {
+    let catalog = catalog();
+    let basic = catalog
+        .filament("bambu-pla-basic")
+        .expect("query")
+        .expect("filament");
+    let pla = basic.filament_type.expect("a type");
+    assert_eq!((pla.id.as_str(), pla.name.as_str()), ("pla", "PLA"));
+    assert_eq!((pla.base.as_str(), pla.trait_name), ("PLA", None));
+    let properties: Vec<&str> = pla.values.keys().map(String::as_str).collect();
+    assert_eq!(properties, ["chamber", "density", "nozzle", "print_speed"]);
+
+    // From the table, with the page that states it.
+    let nozzle = &pla.values["nozzle"];
+    let default = nozzle.default.expect("a default");
+    assert_eq!((default.min, default.max), (Some(190.0), Some(220.0)));
+    let usual = nozzle.usual.expect("a usual range");
+    assert_eq!((usual.min, usual.max), (Some(190.0), Some(230.0)));
+    assert_eq!(nozzle.source, TypeSource::Table);
+    assert_eq!(
+        nozzle.url.as_deref(),
+        Some("https://example.test/guide/pla")
+    );
+    assert_eq!(nozzle.count, None);
+    assert_eq!(nozzle.from_type.name, "PLA");
+
+    // Worked out from the catalog's filaments: one value given as both ends, and how many state it.
+    let density = &pla.values["density"];
+    let default = density.default.expect("a default");
+    assert_eq!((default.min, default.max), (Some(1.24), Some(1.24)));
+    assert_eq!(density.source, TypeSource::Catalog);
+    assert_eq!(density.count, Some(518));
+
+    // The table says PLA needs no heated chamber: a value with no default and no range.
+    let chamber = &pla.values["chamber"];
+    assert_eq!((chamber.default, chamber.usual), (None, None));
+    assert_eq!(chamber.source, TypeSource::Table);
+}
+
+#[test]
+fn a_trait_type_takes_its_bases_value_where_it_has_none_of_its_own() {
+    let catalog = catalog();
+    let silk = catalog
+        .filament("bambu-pla-silk")
+        .expect("query")
+        .expect("filament");
+    let silk = silk.filament_type.expect("a type");
+    assert_eq!(silk.name, "Silk PLA");
+    assert_eq!(
+        (silk.base.as_str(), silk.trait_name.as_deref()),
+        ("PLA", Some("Silk"))
+    );
+    let nozzle = &silk.values["nozzle"];
+    assert_eq!(
+        (nozzle.from_type.id.as_str(), nozzle.from_type.name.as_str()),
+        ("silk-pla", "Silk PLA")
+    );
+    let drying = &silk.values["drying_temp"];
+    assert_eq!(
+        (drying.from_type.id.as_str(), drying.from_type.name.as_str()),
+        ("pla", "PLA")
+    );
+    assert_eq!(drying.default.and_then(|range| range.min), Some(45.0));
+}
+
+#[test]
+fn a_filament_the_catalog_gives_no_type_has_none() {
+    let catalog = catalog();
+    let polymaker = catalog
+        .filament(POLYMAKER_PLA)
+        .expect("query")
+        .expect("filament");
+    assert_eq!(polymaker.filament_type, None);
+    let (petg, _) = catalog.color(PETG_ORANGE).expect("query").expect("color");
+    let petg = petg.filament_type.expect("a type");
+    assert_eq!(petg.id, "petg");
+    let melting = &petg.values["melting_temperature"];
+    assert_eq!((melting.default, melting.usual), (None, None));
+}
+
+#[test]
 fn a_filament_sums_up_how_each_size_is_sold_across_its_colors() {
     let catalog = catalog();
     let basic = catalog
@@ -542,8 +624,8 @@ fn a_catalog_whose_schema_is_not_the_published_one_is_refused() {
         "insert into brands (id, name, origin, missing_since) values (",
     );
     let folder = written("schema", &added, &rows);
-    let refused = Catalog::open(&folder).expect_err("refused");
-    assert!(refused.to_string().contains("brands"), "{refused}");
+    let refused = Catalog::open(&folder).expect_err("refused").to_string();
+    assert!(refused.ends_with(": brands differ"), "{refused}");
 
     let no_index = test_support::CATALOG_SCHEMA
         .replace("CREATE INDEX colors_filament on colors(filament_id);", "");
@@ -676,6 +758,52 @@ fn a_catalog_with_an_erratum_of_a_kind_prism3d_does_not_know_is_refused() {
     let refused = refused.to_string();
     assert!(refused.contains("errata.kind"), "{refused}");
     assert!(refused.contains("guessed"), "{refused}");
+}
+
+#[test]
+fn a_catalog_whose_filament_types_cannot_be_read_is_refused() {
+    let broken = [
+        (
+            "NULL, 1, '{\"density\":\"ofdb\"}', NULL, 'silk-pla');",
+            "NULL, 1, '{\"density\":\"ofdb\"}', NULL, 'glitter-pla');",
+            "filaments.type_id",
+            "glitter-pla",
+        ),
+        (
+            "('petg', 'bed', 70.0",
+            "('pctg', 'bed', 70.0",
+            "type_values.type_id",
+            "pctg",
+        ),
+        (
+            "60.0, 'pla', 'table', 'https://example.test/guide/drying'",
+            "60.0, 'pla-plus', 'table', 'https://example.test/guide/drying'",
+            "type_values.from_type",
+            "pla-plus",
+        ),
+        (
+            "('petg', 'density'",
+            "('petg', 'tensile_strength'",
+            "type_values.property",
+            "tensile_strength",
+        ),
+        (
+            "'petg', 'catalog', NULL, 40",
+            "'petg', 'guess', NULL, 40",
+            "type_values.source",
+            "guess",
+        ),
+    ];
+    for (at, (from, to, column, named)) in broken.into_iter().enumerate() {
+        let folder = written(
+            &format!("types-{at}"),
+            test_support::CATALOG_SCHEMA,
+            &rows_with(from, to),
+        );
+        let refused = Catalog::open(&folder).expect_err(column).to_string();
+        assert!(refused.contains(column), "{column}: {refused}");
+        assert!(refused.contains(named), "{column}: {refused}");
+    }
 }
 
 #[test]

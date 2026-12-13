@@ -94,13 +94,24 @@ fn temperature(part: &str) -> [String; 4] {
     ]
 }
 
+/// Whether the maker's `line` names the plastic `material` as whole words: `PETG-CF` names
+/// `PETG`, and `Sparkle` does not name `PA`.
+fn names(line: &str, material: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let line = words(line);
+    words(material).iter().all(|word| line.contains(word))
+}
+
 /// The product, from the plastic (`material`, such as `PLA`) and the maker's line of it
 /// (`material_type`, such as `Basic`): `PLA Basic`. A line that already names the plastic, such
 /// as `PETG-CF` for `PETG`, is the product as it is.
 fn product(material: Option<&str>, line: Option<String>) -> Option<String> {
-    let named = |line: &str| {
-        material.is_none_or(|material| line.to_lowercase().contains(&material.to_lowercase()))
-    };
+    let named = |line: &str| material.is_none_or(|material| names(line, material));
     match line {
         Some(line) if named(&line) => Some(line),
         Some(line) => material.map(|material| format!("{material} {line}")),

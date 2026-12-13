@@ -10,6 +10,7 @@ use filament::label::Slot;
 use filament::label::render;
 use filament::label::svg;
 use resvg::tiny_skia::Pixmap;
+use resvg::tiny_skia::Transform;
 
 /// Bambu Lab PLA Basic in Red, #C12E1F, TD 1.6.
 const RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
@@ -161,8 +162,8 @@ fn the_qr_codes_squares_start_and_end_on_whole_dots() {
 
 #[test]
 fn the_svg_carries_its_text_as_outlines_so_it_prints_without_the_font() {
-    let file = String::from_utf8(render(&red_label(Choices::COLOR), Format::Svg).expect("svg"))
-        .expect("utf-8");
+    let label = red_label(Choices::COLOR);
+    let file = String::from_utf8(render(&label, Format::Svg).expect("svg")).expect("utf-8");
     assert!(file.contains("<svg"));
     assert!(!file.contains("<text"), "no text left to need Figtree");
 
@@ -171,11 +172,13 @@ fn the_svg_carries_its_text_as_outlines_so_it_prints_without_the_font() {
     let options = resvg::usvg::Options::default();
     let tree = resvg::usvg::Tree::from_data(file.as_bytes(), &options).expect("parses");
     let mut pixmap = Pixmap::new(320, 240).expect("pixmap");
-    let scale = 320.0 / tree.size().width();
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::from_scale(scale, scale),
-        &mut pixmap.as_mut(),
+    let size = tree.size();
+    let scale = Transform::from_scale(320.0 / size.width(), 240.0 / size.height());
+    resvg::render(&tree, scale, &mut pixmap.as_mut());
+    let png = render(&label, Format::Png).expect("png");
+    assert!(
+        Pixmap::decode_png(&png).expect("decodes").data() == pixmap.data(),
+        "SVG and PNG draw the same label"
     );
     let dark = |left: u32, top: u32, right: u32, bottom: u32| {
         (top..bottom)

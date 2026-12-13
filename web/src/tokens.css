@@ -1,7 +1,7 @@
 /* Design tokens from the Prism3D foundations (#89). docs/design/tokens.md lists each one and
-   what it is for. The dark values follow the reader's system setting. */
+   what it is for. The web entry points apply the light or dark scheme before rendering. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   --bg: #f6f1e7;
   --surface: #fffdf8;
@@ -62,27 +62,27 @@
 }
 
 /* The foundations' Dark mode. The spectrum, the scrim and type are the same in both. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1f242c;
-    --surface: #272d37;
-    --sunken: #313844;
-    --ink: #eceef1;
-    --muted: #a4abb7;
-    --line: #3d4552;
-    --accent: #e6e9ee;
-    --on-accent: #1f242c;
-    --danger: #f2807a;
-    --danger-bg: #3a2a2d;
-    --field: #7d8796;
+:root[data-color-scheme="dark"] {
+  color-scheme: dark;
 
-    --status-printing: #6ca8ee;
-    --status-paused: #f0b45a;
-    --status-finished: #5dc98a;
-    --status-failed: #f2807a;
-    --status-offline: #8e95a1;
+  --bg: #1f242c;
+  --surface: #272d37;
+  --sunken: #313844;
+  --ink: #eceef1;
+  --muted: #a4abb7;
+  --line: #3d4552;
+  --accent: #e6e9ee;
+  --on-accent: #1f242c;
+  --danger: #f2807a;
+  --danger-bg: #3a2a2d;
+  --field: #7d8796;
 
-    --thermal-heat: #f59a5b;
-    --thermal-cool: #62b6e6;
-  }
+  --status-printing: #6ca8ee;
+  --status-paused: #f0b45a;
+  --status-finished: #5dc98a;
+  --status-failed: #f2807a;
+  --status-offline: #8e95a1;
+
+  --thermal-heat: #f59a5b;
+  --thermal-cool: #62b6e6;
 }

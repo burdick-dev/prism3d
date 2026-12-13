@@ -1,5 +1,5 @@
 //! The `printers` table. Handlers and sessions read and write printers only through here.
-
+pub(super) mod power_off;
 use sqlx::PgExecutor;
 use sqlx::PgPool;
 use sqlx::types::Json;
@@ -55,8 +55,7 @@ pub struct Printer {
     pub job_started_at: Option<f64>,
     /// When the door opened during the current job, in Unix seconds, while it is open.
     pub door_opened_at: Option<f64>,
-    /// The camera's address. It may hold a password, so the card is sent only what `camera::view`
-    /// shows of it.
+    /// The camera address can hold a password; the card gets only `camera::view`.
     pub camera_url: Option<String>,
 }
 
@@ -128,6 +127,7 @@ pub async fn insert(
 }
 
 /// How to reach one printer. A row whose protocol this build does not know is skipped.
+#[derive(Clone)]
 pub struct Connection {
     pub id: Uuid,
     pub protocol: Protocol,

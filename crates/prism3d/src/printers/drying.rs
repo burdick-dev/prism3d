@@ -170,7 +170,8 @@ impl Drying {
         let Some(readings) = reported.filter(|_| update.state != "unavailable") else {
             return Ok(());
         };
-        if readings.drying.is_empty() {
+        let positions = readings.positions.as_deref();
+        if readings.drying.is_empty() && positions.is_none() {
             return Ok(());
         }
         if !self.read {
@@ -179,8 +180,9 @@ impl Drying {
         }
         let now = Utc::now();
         for unit in &readings.drying {
-            self.observe(unit, readings.positions.as_deref(), now);
+            self.observe(unit, positions, now);
         }
+        self.reconcile(&readings.drying, positions, now);
         for run in self.open.iter_mut().filter(|run| run.changed) {
             write(pool, printer, run).await?;
             run.changed = false;
@@ -190,8 +192,13 @@ impl Drying {
         Ok(())
     }
 
+    /// A run whose stop is still to be written is not the unit's run any more: a later report
+    /// that it dries starts another.
     fn observe(&mut self, unit: &UnitDrying, positions: Option<&[Position]>, now: DateTime<Utc>) {
-        let index = self.open.iter().position(|run| run.holder == unit.holder);
+        let index = self
+            .open
+            .iter()
+            .position(|run| run.holder == unit.holder && run.ended_at.is_none());
         match (index, unit.active) {
             (None, Some(true)) => {
                 let mut run = Run::start(unit, now);
@@ -208,6 +215,35 @@ impl Drying {
             }
             (Some(index), Some(false)) => self.open[index].end(now),
             _ => {}
+        }
+    }
+
+    /// Checks each run going on that this report says nothing about, such as one whose AMS is no
+    /// longer listed, against the positions reported: a spool no longer in its position is gone
+    /// from then. A spool back later starts again from when it is seen, so its absence never
+    /// counts. Unknown positions end nothing.
+    fn reconcile(
+        &mut self,
+        units: &[UnitDrying],
+        positions: Option<&[Position]>,
+        now: DateTime<Utc>,
+    ) {
+        let said = |run: &Run| {
+            units
+                .iter()
+                .any(|unit| unit.holder == run.holder && unit.active.is_some())
+        };
+        for run in self.open.iter_mut() {
+            if run.ended_at.is_some() || said(run) {
+                continue;
+            }
+            let dried: Vec<i32> = run
+                .spots
+                .iter()
+                .filter(|spot| spot.present_until.is_none())
+                .map(|spot| spot.position)
+                .collect();
+            run.follow(&dried, positions, now);
         }
     }
 }

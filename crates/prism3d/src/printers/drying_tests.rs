@@ -239,3 +239,136 @@ async fn a_new_set_temperature_mid_run_is_the_runs_and_a_unit_that_cannot_dry_re
         .await;
     assert_eq!(runs(pool).await.len(), 1);
 }
+
+/// The AMS 2 Pro with status `info` and a spool in position 1 only.
+fn one_spool(info: &str) -> Value {
+    pro(
+        info,
+        [("PLA", Some(TAG_A)), ("", None), ("", None), ("", None)],
+    )
+}
+
+/// The printer's report once the AMS is no longer listed.
+fn no_ams() -> Value {
+    json!({"print": {"ams": {"ams": []}}})
+}
+
+async fn open_spots(pool: &PgPool) -> usize {
+    spots(pool)
+        .await
+        .iter()
+        .filter(|spot| spot.present_until.is_none())
+        .count()
+}
+
+async fn notice(listener: &mut sqlx::postgres::PgListener) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), listener.recv())
+        .await
+        .expect("no notice came")
+        .expect("notice");
+}
+
+#[tokio::test]
+async fn an_ams_no_longer_listed_ends_its_spools_time_and_a_spool_back_counts_only_from_then() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut listener = sqlx::postgres::PgListener::connect_with(pool)
+        .await
+        .expect("listener");
+    listener.listen(CHANNEL).await.expect("listen");
+    let mut drying = Drying::default();
+    drying
+        .after_poll(pool, printer, &poll(&one_spool("1023")))
+        .await;
+    notice(&mut listener).await;
+
+    // Neither an unavailable printer nor unknown positions end anything.
+    drying
+        .after_poll(pool, printer, &PrinterStatus::unavailable())
+        .await;
+    let mut unknown = poll(&no_ams());
+    if let Some(readings) = unknown.readings.as_mut() {
+        readings.positions = None;
+    }
+    drying.after_poll(pool, printer, &unknown).await;
+    assert_eq!(open_spots(pool).await, 1);
+
+    // The AMS is unplugged mid-run: the run goes on, but its spool is no longer drying.
+    drying.after_poll(pool, printer, &poll(&no_ams())).await;
+    notice(&mut listener).await;
+    assert_eq!(open_spots(pool).await, 0);
+    assert_eq!(runs(pool).await[0].ended_at, None);
+
+    // Back and still drying: the spool counts again from now, not while it was away.
+    drying
+        .after_poll(pool, printer, &poll(&one_spool("1023")))
+        .await;
+    let present = spots(pool).await;
+    assert_eq!(present.len(), 2);
+    let away = present[0].present_until.expect("ended while away");
+    assert!(
+        present[1].present_from > away,
+        "its absence is not drying time"
+    );
+    assert_eq!(runs(pool).await.len(), 1, "the same run");
+}
+
+#[tokio::test]
+async fn a_run_restored_after_a_restart_is_checked_against_a_report_without_its_ams() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut drying = Drying::default();
+    drying
+        .after_poll(pool, printer, &poll(&one_spool("1023")))
+        .await;
+    let mut restarted = Drying::default();
+    restarted.after_poll(pool, printer, &poll(&no_ams())).await;
+    assert_eq!(open_spots(pool).await, 0);
+    assert_eq!(runs(pool).await[0].ended_at, None);
+}
+
+#[tokio::test]
+async fn a_run_whose_stop_was_not_written_is_not_reopened_by_a_later_run() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut drying = Drying::default();
+    drying
+        .after_poll(pool, printer, &poll(&one_spool("1023")))
+        .await;
+    // The database refuses to end a run for a while.
+    sqlx::query("alter table ams_drying_runs add constraint refuse_ends check (ended_at is null)")
+        .execute(pool)
+        .await
+        .expect("refuse");
+    drying
+        .after_poll(pool, printer, &poll(&one_spool("1033")))
+        .await;
+    drying
+        .after_poll(pool, printer, &poll(&one_spool("1023")))
+        .await;
+    assert_eq!(runs(pool).await.len(), 1, "nothing written yet");
+    sqlx::query("alter table ams_drying_runs drop constraint refuse_ends")
+        .execute(pool)
+        .await
+        .expect("allow");
+    drying
+        .after_poll(pool, printer, &poll(&one_spool("1023")))
+        .await;
+    let recorded = runs(pool).await;
+    assert_eq!(
+        recorded.len(),
+        2,
+        "the drying after the stop is a run of its own"
+    );
+    let stopped = recorded[0]
+        .ended_at
+        .expect("the stop was written once allowed");
+    assert!(stopped < recorded[1].started_at);
+    assert_eq!(recorded[1].ended_at, None);
+    let first = &spots(pool).await[0];
+    assert_eq!(
+        first.present_until,
+        Some(stopped),
+        "not extended past its stop"
+    );
+}

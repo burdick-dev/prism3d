@@ -35,6 +35,8 @@ struct Spot {
     tag: Option<String>,
     material: Option<String>,
     color: Option<String>,
+    /// The run's temperature when this spool's time ended.
+    temperature_celsius: Option<i32>,
 }
 
 impl Spot {
@@ -49,6 +51,7 @@ impl Spot {
             tag: tag.map(|tag| tag.value.clone()),
             material: slot.material.clone(),
             color: slot.color.clone(),
+            temperature_celsius: None,
         }
     }
 
@@ -126,6 +129,7 @@ impl Run {
                     .is_some_and(|slot| spot.holds(slot));
             if !stays {
                 spot.present_until = Some(now);
+                spot.temperature_celsius = self.temperature_celsius;
                 self.changed = true;
             }
         }
@@ -135,6 +139,7 @@ impl Run {
         self.ended_at = Some(now);
         for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
             spot.present_until = Some(now);
+            spot.temperature_celsius = self.temperature_celsius;
         }
         self.changed = true;
     }
@@ -217,11 +222,12 @@ impl Drying {
             }
             (Some(index), Some(true)) => {
                 let run = &mut self.open[index];
+                // A spool gone by this report ends at the temperature it dried at.
+                run.follow(&unit.positions, positions, now);
                 if unit.temperature.is_some() && unit.temperature != run.temperature_celsius {
                     run.temperature_celsius = unit.temperature;
                     run.changed = true;
                 }
-                run.follow(&unit.positions, positions, now);
             }
             (Some(index), Some(false)) => self.open[index].end(now),
             _ => {}
@@ -273,7 +279,8 @@ async fn open_runs(pool: &PgPool, printer: Uuid) -> Result<Vec<Run>, sqlx::Error
     .await?;
     for run in &mut runs {
         run.spots = sqlx::query_as(
-            "select id, position, present_from, present_until, tag_kind, tag, material, color \
+            "select id, position, present_from, present_until, tag_kind, tag, material, color, \
+             temperature_celsius \
              from ams_drying_spots where run_id = $1 and present_until is null",
         )
         .bind(run.id)
@@ -305,8 +312,10 @@ async fn write(pool: &PgPool, printer: Uuid, run: &Run) -> Result<(), sqlx::Erro
     for spot in &run.spots {
         sqlx::query(
             "insert into ams_drying_spots (id, run_id, position, present_from, present_until, \
-             tag_kind, tag, material, color) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-             on conflict (id) do update set present_until = excluded.present_until",
+             tag_kind, tag, material, color, temperature_celsius) \
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (id) do update set \
+             present_until = excluded.present_until, \
+             temperature_celsius = excluded.temperature_celsius",
         )
         .bind(spot.id)
         .bind(run.id)
@@ -317,6 +326,7 @@ async fn write(pool: &PgPool, printer: Uuid, run: &Run) -> Result<(), sqlx::Erro
         .bind(&spot.tag)
         .bind(&spot.material)
         .bind(&spot.color)
+        .bind(spot.temperature_celsius)
         .execute(&mut *tx)
         .await?;
     }

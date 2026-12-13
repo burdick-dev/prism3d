@@ -228,6 +228,11 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
 
     // The spool leaves after 2 h at 55 °C, and the run goes on at 65 °C.
     gone(pool, there, 1.0).await;
+    sqlx::query("update ams_drying_spots set temperature_celsius = 55 where id = $1")
+        .bind(there)
+        .execute(pool)
+        .await
+        .expect("ended at 55");
     assert_eq!(drying(&service, tagged).await[0]["hours"], json!(2.0));
     sqlx::query("update ams_drying_runs set temperature_celsius = 65 where id = $1")
         .bind(dried)
@@ -250,5 +255,32 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
         later[0]["spools"][0]["number"],
         json!(tagged),
         "the same spool"
+    );
+}
+
+#[tokio::test]
+async fn a_spool_that_left_before_the_run_got_hotter_keeps_its_temperature() {
+    let (service, ams) = service().await;
+    let pool = &service.pool;
+    let tagged = spool(&service, &ams, 6, Some(TAG)).await;
+    let dried = run(pool, 3.0).await;
+    let there = spot(pool, dried, 6, 3.0, Some(TAG)).await;
+    // The printer service ended the spool's time at 55 °C; the run then went on at 65 °C, all
+    // before this service read either.
+    gone(pool, there, 1.0).await;
+    sqlx::query("update ams_drying_spots set temperature_celsius = 55 where id = $1")
+        .bind(there)
+        .execute(pool)
+        .await
+        .expect("ended at 55");
+    sqlx::query("update ams_drying_runs set temperature_celsius = 65 where id = $1")
+        .bind(dried)
+        .execute(pool)
+        .await
+        .expect("hotter");
+    let entries = drying(&service, tagged).await;
+    assert_eq!(
+        (&entries[0]["temperature_celsius"], &entries[0]["hours"]),
+        (&json!(55), &json!(2.0))
     );
 }

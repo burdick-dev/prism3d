@@ -52,3 +52,23 @@ async fn a_spool_that_left_keeps_the_temperature_it_dried_at() {
     assert_eq!(temperatures, vec![(6, None), (8, Some(55))]);
     assert_eq!(runs(pool).await[0].temperature_celsius, Some(65));
 }
+
+#[tokio::test]
+async fn another_ams_in_the_same_holder_does_not_take_over_the_old_ones_run() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut drying = Drying::default();
+    drying
+        .after_poll(pool, printer, &poll(&h3c("21", 55)))
+        .await;
+    let mut other = h3c("21", 60);
+    other["print"]["ams"]["ams"][0]["sn"] = json!("3H0000000000002");
+    drying.after_poll(pool, printer, &poll(&other)).await;
+    let recorded = runs(pool).await;
+    assert_eq!(recorded.len(), 2, "a run of its own");
+    assert!(recorded[0].ended_at.is_some(), "the old unit's run ended");
+    assert_eq!(
+        (recorded[1].temperature_celsius, recorded[1].ended_at),
+        (Some(60), None)
+    );
+}

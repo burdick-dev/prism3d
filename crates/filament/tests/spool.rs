@@ -148,13 +148,24 @@ fn weights_and_prices_are_kept_at_the_scale_they_are_stored_at() {
 #[test]
 fn a_spool_from_a_printer_keeps_its_rfid_tag_and_what_is_left() {
     let checked = form(json!({
-        "rfid_tag": { "kind": "bambu_rfid", "value": " a1b2c3d4 " },
+        "rfid_tag": {
+            "kind": "bambu_rfid",
+            "value": " a1b2c3d4 ",
+            "printer": "00000000-0000-0000-0000-000000000001",
+            "unit_id": 0,
+            "slot": 3,
+        },
         "remaining_weight_grams": 800,
     }))
     .check()
     .expect("checked");
-    let (kind, value) = checked.rfid_tag.expect("tag");
-    assert_eq!((kind.as_str(), value.as_str()), ("bambu_rfid", "A1B2C3D4"));
+    let tag = checked.rfid_tag.expect("tag");
+    assert_eq!(
+        (tag.kind.as_str(), tag.value.as_str()),
+        ("bambu_rfid", "A1B2C3D4")
+    );
+    assert_eq!((tag.slot.unit_id, tag.slot.slot), (Some(0), Some(3)));
+    assert_eq!(tag.slot.holder, None);
     assert_eq!(checked.remaining_weight_grams, Decimal::from(800));
     let new = form(json!({})).check().expect("checked");
     assert_eq!(new.remaining_weight_grams, Decimal::from(1000));
@@ -167,13 +178,25 @@ fn what_is_left_is_more_than_nothing_and_no_more_than_the_starting_weight_and_a_
         let refused = form(json!({ "remaining_weight_grams": left })).check();
         assert_eq!(refused, Err(Refusal::RemainingWeight));
     }
-    let tagged = form(json!({ "count": 2, "rfid_tag": { "kind": "bambu_rfid", "value": "A1" } }));
+    let tagged = form(
+        json!({ "count": 2, "rfid_tag": { "kind": "bambu_rfid", "value": "A1", "printer": "00000000-0000-0000-0000-000000000001" } }),
+    );
     assert_eq!(tagged.check(), Err(Refusal::TagForManySpools));
     let unknown = json!({
         "color_id": "0f6c2f6e-0001-4000-8000-000000000001",
         "starting_weight_grams": 1000,
         "bought_as": "spool",
-        "rfid_tag": { "kind": "someone_else", "value": "A1" },
+        "rfid_tag": { "kind": "someone_else", "value": "A1", "printer": "00000000-0000-0000-0000-000000000001" },
     });
     assert!(serde_json::from_value::<NewSpools>(unknown).is_err());
+    let nowhere = json!({
+        "color_id": "0f6c2f6e-0001-4000-8000-000000000001",
+        "starting_weight_grams": 1000,
+        "bought_as": "spool",
+        "rfid_tag": { "kind": "bambu_rfid", "value": "A1" },
+    });
+    assert!(
+        serde_json::from_value::<NewSpools>(nowhere).is_err(),
+        "a tag comes with the slot it is read in"
+    );
 }

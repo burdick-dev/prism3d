@@ -1,0 +1,237 @@
+//! Linking a printer's RFID tag to a spool you already have (#123 step 7, #12; Figma 267:2640).
+//! A spool added by hand has no RFID tag, because only a printer can read one, so a slot whose
+//! tag no spool has can be linked to one of your spools without a tag instead of adding it again.
+//!
+//! Every link is checked against the live slot: the printer must report that tag in that slot
+//! now (`printer_positions`, as the printer service writes it). This service only reads that
+//! table.
+
+use axum::Json;
+use axum::Router;
+use axum::extract::Path;
+use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use axum::routing::get;
+use axum::routing::post;
+use filament::catalog::Catalog;
+use filament::catalog::Family;
+use filament::spool::CheckedTag;
+use filament::spool::RfidTag;
+use serde::Serialize;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::Failure;
+use crate::finishing;
+use crate::history;
+use crate::history::Change;
+use crate::my_spools;
+use crate::my_spools::entry_of;
+use crate::printer_moves;
+use crate::printer_moves::report_place;
+use crate::printer_places;
+use crate::spools::link_tag;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/filament/spools/untagged", get(untagged))
+        .route("/api/filament/spools/{number}/rfid-tag", post(link))
+        .route("/api/filament/rfid-tags/unlinked", get(unlinked))
+}
+
+/// Refuses `tag` unless its printer reports it in its slot now: in that position of that AMS
+/// unit, or on that external holder, attached and loaded.
+pub async fn reported(change: &mut Change<'_>, tag: &CheckedTag) -> Result<(), Failure> {
+    let slot = &tag.slot;
+    let reported: bool = sqlx::query_scalar(
+        "select exists (select 1 from printer_positions where printer_id = $1 and attached \
+         and loaded and tag_kind = $2 and upper(btrim(tag)) = $3 and case \
+             when $4::integer is not null then unit_id = $4 and position = $5 \
+             else unit_id is null and holder = coalesce($6, 'external') end)",
+    )
+    .bind(slot.printer)
+    .bind(tag.kind.as_str())
+    .bind(&tag.value)
+    .bind(slot.unit_id)
+    .bind(slot.slot)
+    .bind(slot.holder.as_deref())
+    .fetch_one(&mut **change)
+    .await?;
+    if reported {
+        return Ok(());
+    }
+    Err(Failure::Conflict(
+        "The printer does not read that RFID tag in that slot now. Load the spool there and try \
+         again."
+            .to_string(),
+    ))
+}
+
+/// Links the RFID tag a printer reads in a slot to the spool, which has none: from the slot's
+/// "Which of your spools is this?" or the spool's Link from slot.
+async fn link(
+    State(state): State<AppState>,
+    Path(number): Path<i64>,
+    form: Result<Json<RfidTag>, JsonRejection>,
+) -> Result<Response, Failure> {
+    let Json(form) = form?;
+    let tag = form
+        .checked()
+        .ok_or_else(|| Failure::Refused("Choose the slot whose tag to link.".to_string()))?;
+    let mut change = state.pool.begin().await?;
+    let spool = history::current(&mut change, number).await?;
+    spool.in_use()?;
+    let tagged: bool = sqlx::query_scalar(
+        "select exists (select 1 from spool_tags where spool_id = $1 and kind <> 'nfc' \
+         and released_at is null)",
+    )
+    .bind(spool.id)
+    .fetch_one(&mut *change)
+    .await?;
+    if tagged {
+        return Err(Failure::Conflict(
+            "This spool already has an RFID tag. Remove it first.".to_string(),
+        ));
+    }
+    reported(&mut change, &tag).await?;
+    link_tag(&mut change, spool.id, tag.kind.as_str(), &tag.value).await?;
+    let detail = json!({ "kind": tag.kind.as_str(), "value": tag.value });
+    history::record(&mut change, spool.id, "tag_added", detail).await?;
+    change.commit().await?;
+    finishing::answer(&state, number).await
+}
+
+/// A spool in use without an RFID tag, which a slot's tag could be linked to.
+#[derive(Debug, Serialize)]
+struct Untagged {
+    number: i64,
+    /// The catalog color, or `null` once it has left the catalog.
+    color_id: Option<String>,
+    /// "Orange PLA Basic", or `null` once its color has left the catalog.
+    name: Option<String>,
+    /// Where it is, as a person reads it: "Cube shelf, column 3, row 1"; `null` when not placed.
+    place: Option<String>,
+    remaining_grams: f64,
+}
+
+/// Your spools in use without an RFID tag, by number.
+async fn untagged(State(state): State<AppState>) -> Result<Response, Failure> {
+    printer_moves::apply(&state.pool).await?;
+    let tagged: Vec<Uuid> = sqlx::query_scalar(
+        "select spool_id from spool_tags where kind <> 'nfc' and released_at is null",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let mut spools = Vec::new();
+    for row in my_spools::rows(&state.pool).await? {
+        if tagged.contains(&row.id) {
+            continue;
+        }
+        let entry = entry_of(&state.catalog, row.color_id.as_deref())?;
+        spools.push(Untagged {
+            number: row.number,
+            name: entry.map(|entry| format!("{} {}", entry.color.name, entry.filament.name)),
+            color_id: row.color_id,
+            place: row.place_path,
+            remaining_grams: row.remaining_grams,
+        });
+    }
+    Ok(Json(json!({ "spools": spools })).into_response())
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct Row {
+    printer: Uuid,
+    unit_id: Option<i32>,
+    position: i32,
+    holder: String,
+    kind: String,
+    value: String,
+    place: String,
+    material: Option<String>,
+    color: Option<String>,
+    brand: Option<String>,
+    product: Option<String>,
+}
+
+/// A slot whose RFID tag none of your spools has, with what links its tag.
+#[derive(Debug, Serialize)]
+struct Unlinked {
+    printer: Uuid,
+    /// For a slot in an AMS: the printer's id for the unit and the slot's number in it.
+    unit_id: Option<i32>,
+    slot: Option<i32>,
+    /// For an external holder: the holder as the printer service keys it.
+    holder: Option<String>,
+    kind: String,
+    value: String,
+    /// The AMS or external holder: "H2D A", or "H2D External left".
+    place: String,
+    /// The position in that AMS; `null` on an external holder.
+    position: Option<i32>,
+    /// What the printer reports, as a person reads it: "Orange PLA Basic".
+    filament: Option<String>,
+    brand: Option<String>,
+}
+
+/// The slots of attached AMS units and external holders that read an RFID tag no spool has, in
+/// the order of Places.
+async fn unlinked(State(state): State<AppState>) -> Result<Response, Failure> {
+    printer_places::sync(&state.pool).await?;
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "select pp.printer_id as printer, pp.unit_id, pp.position, pp.holder, pp.tag_kind as kind, \
+         upper(btrim(pp.tag)) as value, place_name(p.name, p.label, pr.name) as place, \
+         pp.material, pp.color, pp.brand, pp.product \
+         from printer_positions pp join printers pr on pr.id = pp.printer_id ",
+        report_place!(),
+        " where pp.attached and pp.loaded and btrim(pp.tag) <> '' \
+         and not exists (select 1 from spool_tags t where t.kind = pp.tag_kind \
+             and t.value = upper(btrim(pp.tag)) and t.released_at is null) \
+         order by p.position, lower(place_name(p.name, p.label, pr.name)), pp.position",
+    ))
+    .fetch_all(&state.pool)
+    .await?;
+    let mut slots = Vec::new();
+    for row in rows {
+        let in_ams = row.unit_id.is_some();
+        slots.push(Unlinked {
+            filament: described(&state.catalog, &row)?,
+            printer: row.printer,
+            unit_id: row.unit_id,
+            slot: in_ams.then_some(row.position),
+            holder: (!in_ams).then(|| row.holder.clone()),
+            kind: row.kind,
+            value: row.value,
+            place: row.place,
+            position: in_ams.then_some(row.position),
+            brand: row.brand,
+        });
+    }
+    Ok(Json(json!({ "slots": slots })).into_response())
+}
+
+/// "Orange PLA Basic": the catalog's color and product when the brand's product matches, else the
+/// color's family and the product or material the printer reports.
+fn described(catalog: &Catalog, row: &Row) -> Result<Option<String>, filament::catalog::Error> {
+    if let (Some(brand), Some(product), Some(hex)) = (&row.brand, &row.product, &row.color)
+        && let Some(entry) = catalog.slot_color(brand, product, hex)?
+    {
+        return Ok(Some(format!(
+            "{} {}",
+            entry.color.name, entry.filament.name
+        )));
+    }
+    let family = row
+        .color
+        .as_deref()
+        .and_then(Family::of_hex)
+        .map(|family| family.name().to_string());
+    let words: Vec<String> = family
+        .into_iter()
+        .chain(row.product.clone().or_else(|| row.material.clone()))
+        .collect();
+    Ok((!words.is_empty()).then(|| words.join(" ")))
+}

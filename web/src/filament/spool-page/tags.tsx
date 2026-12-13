@@ -10,24 +10,29 @@ const shortened = (value: string, start: number, end: number) =>
   value.length > start + end + 1 ? `${value.slice(0, start)}…${value.slice(-end)}` : value;
 
 /**
- * The spool's tags (Figma Tags 143:2366, phone 144:2279, used up 154:2653): its QR label, which
- * every spool has, then each NFC and RFID tag. An NFC tag was typed by hand, so it can be
- * removed; an RFID tag is the printer's to link. A released tag is free for another spool.
+ * The spool's tags (Figma Tags 143:2366, phone 144:2279, used up 154:2653, RFID 267:2717 and
+ * 267:2738): its QR label, which every spool has, then each NFC and RFID tag, each of which can be
+ * removed. A spool in use without an RFID tag can link one from a printer's slot. A released tag
+ * is free for another spool.
  */
 export function Tags({
   spool,
   narrow,
   onAdd,
+  onLink,
   onChanged,
 }: {
   spool: Spool;
   narrow: boolean;
   onAdd: () => void;
+  /** Opens Link an RFID tag. */
+  onLink: () => void;
   onChanged: (spool: Spool) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const archived = spool.archived_at !== null;
+  const untagged = !archived && !spool.tags.some((tag) => tag.kind !== "nfc" && !tag.released_at);
   const remove = async (tag: SpoolTag) => {
     setBusy(true);
     const changed = await removeTag(spool.number, tag.id);
@@ -55,6 +60,17 @@ export function Tags({
           </span>
           <span>#{spool.number}</span>
         </li>
+        {untagged ? (
+          <li>
+            <span>
+              <strong>RFID tag</strong>
+              <small>None yet</small>
+            </span>
+            <button type="button" className="text-link" onClick={onLink}>
+              Link from slot…
+            </button>
+          </li>
+        ) : null}
         {spool.tags.map((tag) => (
           <TagRow key={tag.id} tag={tag} narrow={narrow} busy={busy} onRemove={() => remove(tag)} />
         ))}
@@ -67,11 +83,11 @@ export function Tags({
 /** "04:A2:5B:7C:91:3E:80" in full, or "Tag 6A1F…C2D0"; shorter on a phone. */
 function tagDetail(tag: SpoolTag, narrow: boolean): string {
   if (tag.released_at) return `Released on ${day(tag.released_at)}, free for another spool`;
-  if (tag.kind !== "nfc") return `${narrow ? "" : "Tag "}${shortened(tag.value, 4, 4)}`;
+  if (tag.kind !== "nfc") return `${narrow ? "" : "Tag "}${shortened(tag.value, 4, 4)} · from the AMS`;
   return narrow ? shortened(tag.value, 8, 3) : tag.value;
 }
 
-/** One NFC or RFID tag; only an NFC tag still on the spool can be removed. */
+/** One NFC or RFID tag; one still on the spool can be removed. */
 function TagRow({
   tag,
   narrow,
@@ -89,30 +105,19 @@ function TagRow({
         <strong>{tag.kind === "nfc" ? "NFC tag" : "RFID tag"}</strong>
         <small title={tag.value}>{tagDetail(tag, narrow)}</small>
       </span>
-      <TagEnd tag={tag} narrow={narrow} busy={busy} onRemove={onRemove} />
+      <TagEnd tag={tag} busy={busy} onRemove={onRemove} />
     </li>
   );
 }
 
-function TagEnd({
-  tag,
-  narrow,
-  busy,
-  onRemove,
-}: {
-  tag: SpoolTag;
-  narrow: boolean;
-  busy: boolean;
-  onRemove: () => void;
-}) {
+function TagEnd({ tag, busy, onRemove }: { tag: SpoolTag; busy: boolean; onRemove: () => void }) {
   if (tag.released_at) return <span>—</span>;
-  if (tag.kind !== "nfc") return <span>{narrow ? "AMS" : "From the AMS"}</span>;
   return (
     <button
       type="button"
       className="text-link"
       disabled={busy}
-      aria-label={`Remove NFC tag ${tag.value}`}
+      aria-label={`Remove ${tag.kind === "nfc" ? "NFC" : "RFID"} tag ${tag.value}`}
       onClick={onRemove}
     >
       Remove

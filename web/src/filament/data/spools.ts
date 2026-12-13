@@ -5,6 +5,7 @@ import { loginPath } from "../../sign-in/flow";
 import { answer, type Drying, read, SignedOut } from "./catalog";
 import type { DryingRun } from "./drying";
 import type { SpoolPrint } from "./prints";
+import type { RfidTag } from "./rfid-tags";
 
 export type PlaceKind = "shelf" | "cabinet" | "dryer" | "ams" | "external" | "used";
 
@@ -143,9 +144,6 @@ export type NewSpools = {
   /** Its position in that place, when the place is an AMS. */
   position?: number;
 };
-
-/** An RFID tag a printer read on a spool, such as a Bambu Lab tray's. */
-export type RfidTag = { kind: string; value: string };
 
 export const getShelf = () => read<Shelf>("/api/filament/spools");
 

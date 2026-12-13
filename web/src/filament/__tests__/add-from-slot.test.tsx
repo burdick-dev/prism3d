@@ -93,7 +93,7 @@ describe("adding the spool in a printer's slot", () => {
       seller: "Bambu Lab store",
       bought_on: today(),
       remaining_weight_grams: 800,
-      rfid_tag: { kind: "bambu_rfid", value: TAG },
+      rfid_tag: { kind: "bambu_rfid", value: TAG, printer: "printer-1", unit_id: 0, slot: 3 },
       place_id: "place-h2d",
       position: 3,
     });
@@ -152,7 +152,7 @@ describe("choosing another color for a printer's slot", () => {
     expect(api.sent("POST", "/api/filament/spools")[0]?.body).toMatchObject({
       color_id: "polyterra-white",
       remaining_weight_grams: 800,
-      rfid_tag: { kind: "bambu_rfid", value: TAG },
+      rfid_tag: { kind: "bambu_rfid", value: TAG, printer: "printer-1", unit_id: 0, slot: 3 },
       place_id: "place-h2d",
       position: 3,
     });

@@ -2,15 +2,18 @@ import type { ReactNode } from "react";
 import { Banner } from "../../ui";
 import { useArrivalFocus } from "../data/location";
 import { getPrinterSlot, type PrinterSlot, slotOnly, slotPath, slotPercent } from "../data/printer-slot";
+import { slotName, tagOfParams } from "../data/rfid-tags";
 import { useFilament, useLoad } from "../data/use-catalog";
 import { Link } from "../link";
 import { Adding } from "./adding";
 import { fromSlot } from "./form";
+import { AskWhichSpool } from "./which-spool";
 
 /**
  * Add a spool for the spool in a printer's slot (#12, Figma 223:3426), opened from the printer
  * card's Add this spool: filled in with the color the catalog matches, the slot's RFID tag, the
  * AMS and position or external holder it is in, and what is left. A slot a spool already has opens nothing new.
+ * When you have spools of its color without an RFID tag, it first asks which of them it is.
  */
 export function AddFromSlot({ params }: { params: URLSearchParams }) {
   const key = params.toString();
@@ -51,10 +54,16 @@ function Matched({ slot, params, back }: { slot: PrinterSlot; params: URLSearchP
     );
   }
   if (page && color) {
-    const tag = { kind: params.get("tag_kind") ?? "", value: params.get("tag") ?? "" };
+    const tag = tagOfParams(params);
     const form = fromSlot(color, tag, slot.place, slotPercent(params));
     const from = { form, printer: slot.place?.name ?? null, slot: slotWhere(slot, params), search: slotOnly(params) };
-    return <Adding key={color.id} filament={page.filament} color={color} back={back} from={from} />;
+    const where = slot.place ? slotName(slot.place.name, slot.place.position) : slotPath(params);
+    return (
+      <>
+        <Adding key={color.id} filament={page.filament} color={color} back={back} from={from} />
+        {tag ? <AskWhichSpool colorId={color.id} tag={tag} where={where} /> : null}
+      </>
+    );
   }
   return (
     <>

@@ -114,8 +114,11 @@ export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: stri
   );
 }
 
-/** The NFC tag stuck on the spool, if it has one, and the RFID tag a printer read. */
-export function TagsCard({ form, setForm }: Editing) {
+/**
+ * The NFC tag stuck on the spool, if it has one, and the RFID tag a printer read (Figma 269:2655).
+ * Without a slot, `onPickTag` opens Link an RFID tag to use a tag an AMS reads now.
+ */
+export function TagsCard({ form, setForm, onPickTag }: Editing & { onPickTag?: () => void }) {
   return (
     <section className="add-card" aria-labelledby="tags-title">
       <h2 id="tags-title">Tags</h2>
@@ -126,9 +129,16 @@ export function TagsCard({ form, setForm }: Editing) {
           value={form.nfc}
           onChange={(event) => setForm((current) => ({ ...current, nfc: event.target.value }))}
         />
-        {form.rfid ? <Field label="RFID tag" value={form.rfid.value} readOnly /> : null}
+        <Field label="RFID tag" value={form.rfid?.value ?? "None"} readOnly />
       </div>
-      <p className="hint">A USB NFC reader that types the tag ID works in this field too.</p>
+      {onPickTag ? (
+        <button type="button" className="add-tag-pick" onClick={onPickTag}>
+          Use a tag from an AMS…
+        </button>
+      ) : null}
+      <p className="hint">
+        The QR label is added for you. A USB NFC reader that types the tag ID works in this field too.
+      </p>
     </section>
   );
 }

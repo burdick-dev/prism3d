@@ -15,7 +15,7 @@ Spoolman has no sign-in, and these clients send no credentials. Its ids are inte
 - The filament service is the only writer of places and spools (ADR 0010).
 - Unchanged clients must work. Moonraker takes a server URL and adds `/api`. It reports usage only while its websocket to `/api/v1/spool` is open.
 - The web app signs in through OIDC (ADR 0004). These clients can't.
-- The catalog is the published filament catalog ([ADR 0018](0018-published-filament-catalog.md)), merged as ADR 0016 sets out. It is published and read-only to Prism3D.
+- The catalog is the published filament catalog ([ADR 0018](0018-published-filament-catalog.md), [ADR 0016](0016-merged-filament-catalog.md)). It is published and read-only to Prism3D.
 - A spool can be identified by its QR label, an NFC tag, or a Bambu RFID tray UUID (#123).
 
 ## Considered Options

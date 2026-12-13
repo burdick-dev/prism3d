@@ -35,7 +35,7 @@ Where is the catalog built, how does it reach Prism3D, and how do a person's own
 
 Chosen option: "Build the catalog in its own repository, publish it to GHCR, and bundle it into the image at build time", because the catalog is built once and costs nothing to host, and Prism3D fetches nothing while it runs.
 
-**Built in its own repository.** [burdick-dev/prism3d-filament-catalog](https://github.com/burdick-dev/prism3d-filament-catalog), named burdick-dev/filament-datasheets until 2026-12-12, builds the whole catalog. It starts from OFDB and adds makers' data sheets, makers' stores, OpenPrintTag and FilamentColors.xyz, by the rules ADR 0016 sets: which source wins, how colors match, ids and aliases, printed test pieces only, and the automated checks.
+**Built in its own repository.** [burdick-dev/prism3d-filament-catalog](https://github.com/burdick-dev/prism3d-filament-catalog), named burdick-dev/filament-datasheets until 2026-12-12, builds the whole catalog. It starts from OFDB and adds makers' data sheets, makers' stores, OpenPrintTag and FilamentColors.xyz. Its rules, such as which source wins, how colors match, ids and aliases, and its checks, are documented there (ADR 0016).
 
 **A reference dataset in the repository.** What has been collected lives in `catalog.db`, a [DoltLite](https://github.com/dolthub/doltlite) file committed in the repository: SQLite with Dolt's commits, branches and diffs. Every change to it is a Dolt commit, so its history answers what was known and when. It records when each source was last checked, so a run fetches only what is stale. An entry a source stops listing is kept and marked with the day it went missing; nothing is deleted because a source dropped it. Raw sheets are not in it; they are cached by their hash.
 

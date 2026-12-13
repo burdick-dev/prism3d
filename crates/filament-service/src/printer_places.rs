@@ -59,12 +59,16 @@ pub async fn sync(pool: &PgPool) -> Result<(), sqlx::Error> {
 /// A unit first reported without a serial number and with one later is the place its printer's
 /// unit had without one, when no place has that serial: the place takes the serial and keeps its
 /// id, name and spools, so what was recorded against it stays. Only a place without a serial is
-/// taken, so a unit with another serial in the same port is another AMS.
+/// taken, so a unit with another serial in the same port is another AMS. A report without a serial
+/// from a port with one AMS place is that place, so a unit that omits its serial once stays one.
 async fn unit_place(tx: &mut Transaction<'_, Postgres>, unit: &Unit) -> Result<(), sqlx::Error> {
     let known: Option<Uuid> = sqlx::query_scalar(
         "select id from places where kind = 'ams' and ( \
          ($1::text is not null and unit_serial = $1) \
-         or (unit_serial is null and printer_id = $2 and unit_id = $3)) \
+         or (unit_serial is null and printer_id = $2 and unit_id = $3) \
+         or ($1::text is null and printer_id = $2 and unit_id = $3 and not exists ( \
+             select 1 from places o where o.kind = 'ams' and o.id <> places.id \
+             and o.printer_id = $2 and o.unit_id = $3))) \
          order by unit_serial is null limit 1",
     )
     .bind(&unit.unit_serial)

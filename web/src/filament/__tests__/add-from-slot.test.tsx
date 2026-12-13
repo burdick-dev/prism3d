@@ -92,6 +92,7 @@ describe("adding the spool in a printer's slot", () => {
       price: 24.99,
       currency: "USD",
       seller: "Bambu Lab store",
+      size: { weight: 1000, diameter: 1.75, refill: false },
       bought_on: today(),
       remaining_weight_grams: 800,
       rfid_tag: { kind: "bambu_rfid", value: TAG, printer: "printer-1", unit_id: 0, slot: 3 },

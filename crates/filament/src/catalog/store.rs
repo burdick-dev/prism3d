@@ -2,6 +2,7 @@
 //! unpacked into memory, checked as [`super::checks`] says, and closed to writes (ADR 0018).
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io::ErrorKind;
 use std::io::Read;
@@ -19,6 +20,7 @@ use sha2::Digest;
 use sha2::Sha256;
 
 use super::Catalog;
+use super::Error;
 use super::Source;
 use super::checks;
 use super::matching;
@@ -126,6 +128,15 @@ impl Catalog {
     }
 }
 
+impl Catalog {
+    /// The credit for `sources` alone, for a spool's copy of the values they gave. `None` when the
+    /// catalog lists none of them.
+    pub fn credit(&self, sources: &BTreeSet<Source>) -> Result<Option<String>, Error> {
+        let keep = |source: Option<Source>| source.is_some_and(|source| sources.contains(&source));
+        Ok(credit(&self.db(), keep)?)
+    }
+}
+
 /// The manifest beside the catalog. A catalog without one is refused: nothing else ties it to a
 /// version.
 fn manifest(folder: &Path) -> Result<Manifest, Unreadable> {
@@ -167,13 +178,25 @@ fn functions(db: &Connection) -> rusqlite::Result<()> {
 /// The credit for every source the catalog holds data from: the Open Filament Database first, as
 /// the catalog starts from it, then the others in the order they win. `None` without sources.
 fn attribution(db: &Connection) -> rusqlite::Result<Option<String>> {
+    credit(db, |_| true)
+}
+
+/// The credit for the sources `keep` keeps, in the order [`attribution`] gives them. `None` when it
+/// keeps none.
+pub(super) fn credit(
+    db: &Connection,
+    keep: impl Fn(Option<Source>) -> bool,
+) -> rusqlite::Result<Option<String>> {
     let mut statement = db.prepare("select id, credit from sources")?;
     let mut credits: Vec<(Option<Source>, String)> = statement
         .query_map([], |row| {
             let id: String = row.get(0)?;
             Ok((Source::from_id(&id), row.get(1)?))
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|(source, _)| keep(*source))
+        .collect();
     credits.sort_by_key(|(source, _)| match source {
         Some(Source::OpenFilamentDatabase) => (0, None),
         other => (1, *other),

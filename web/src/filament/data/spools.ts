@@ -2,7 +2,7 @@
 // filters them. Nothing here renders.
 
 import { loginPath } from "../../sign-in/flow";
-import { answer, type Drying, read, SignedOut } from "./catalog";
+import { answer, type Drying, type Measurement, read, SignedOut } from "./catalog";
 import type { DryingRun } from "./drying";
 import type { SpoolPrint } from "./prints";
 import type { RfidTag } from "./rfid-tags";
@@ -100,6 +100,8 @@ export type SpoolEvent = { kind: EventKind; detail: Record<string, unknown>; at:
 
 export type Spool = ListedSpool & {
   filament: (FilamentName & { density: number | null }) | null;
+  /** Its filament's data sheet results, from the spool's own copy of the catalog. */
+  datasheet: Measurement[];
   bought_as: BoughtAs;
   holder: Holder | null;
   bought_on: string | null;
@@ -143,6 +145,7 @@ export type NewSpools = {
   place_id?: string;
   /** Its position in that place, when the place is an AMS. */
   position?: number;
+  size?: { weight: number; diameter: number; refill: boolean };
 };
 
 export const getShelf = () => read<Shelf>("/api/filament/spools");

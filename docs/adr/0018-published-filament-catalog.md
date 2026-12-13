@@ -12,7 +12,7 @@ The catalog should say more than any one source does: what each maker sells, wha
 
 A person must be able to record a spool of a filament the catalog lacks, but must not be able to change the catalog.
 
-Where is the catalog built, how does it reach Prism3D, and how do a person's own filaments stay apart from it?
+Where is the catalog built, how does it reach Prism3D, and how does a spool of a filament it lacks stay apart from it?
 
 ## Decision Drivers
 
@@ -21,7 +21,7 @@ Where is the catalog built, how does it reach Prism3D, and how do a person's own
 - Stock and price change by the hour, and differ by store and region. They are never stored in the catalog.
 - Prism3D never fetches the catalog while it runs, and keeps working without a network.
 - Prism3D searches the catalog only to match a spool to a known filament. It shows everything known about that filament.
-- A person's own filaments are never shown as catalog entries.
+- A custom spool is never shown as a catalog entry.
 - Every value names its source, and only openly licensed sources are used (ADR 0016).
 
 ## Considered Options
@@ -66,13 +66,13 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 - At startup the filament service loads `catalog.sqlite` into an in-memory SQLite database and answers every catalog question from it with SQL. It fetches no catalog while it runs.
 - Prism3D does not show stock or price yet. Showing them, from the stores a workshop chooses and for its region, is a later decision (#158); it will look them up live through the catalog's store links and store nothing about them.
 - A newer catalog reaches a workshop with a newer image. Once images are published on merge, a catalog tag starts a Prism3D image build.
-- The catalog lives only in memory. Prism3D's database holds spools and a person's own filaments, which refer to the catalog by id.
-- A spool whose color the bundled catalog lacks, such as one added from a newer image before a rollback, keeps its reference unchanged and shows that its catalog entry is unavailable. Nothing rewrites or drops a spool's reference because the catalog in use lacks it.
+- The catalog lives only in memory. Prism3D's database holds spools, each with its own copy of what the catalog had for it, and a linked spool's catalog id.
+- A spool whose color the bundled catalog lacks, such as one added from a newer image before a rollback, keeps its reference and its copy unchanged. One with no copy yet shows that its catalog entry is unavailable until a catalog that has the color is loaded. Nothing rewrites or drops a spool's reference because the catalog in use lacks it.
 - Catalog search in Prism3D finds a filament by brand, material, name and color. Searching across properties belongs to a hosted catalog service, if one is built, not to Prism3D.
 
-**A person's own filaments.** A spool of a filament the catalog lacks points at a filament the person adds. These live in the filament service's database, can be changed and deleted, and are always shown as the person's own. They are never listed in catalog search or on catalog pages. Nothing in Prism3D changes the catalog.
+**Custom spools.** A spool of a filament or color the catalog lacks is a custom spool: it has its own copy of its values, as every spool does, and no link to the catalog. There are no separate own filaments. A custom spool is never listed in catalog search or on catalog pages. When the catalog gains a color that matches it, Prism3D suggests the link, and a person confirms it. Nothing in Prism3D changes the catalog.
 
-**Spools.** A spool points at exactly one of: a catalog color with the product revision it is, or one of the person's own filaments. A new spool takes the color's current revision unless the person picks another. A spool added before revisions were recorded takes the revision current when the change lands.
+**Spools.** A spool carries a copy of everything the catalog has for its color, filament, brand and size, without store links, sheet links or photos, and every list and page reads the spool's copy. A linked spool also points at a catalog color with the product revision it is. When the filament service starts with a catalog, it brings every linked spool's copy up to date with it. A value edited on a spool is the spool's own, wins over the copy, and is never changed by a catalog update. A new spool takes the color's current revision unless the person picks another. A spool added before revisions were recorded takes the revision current when the change lands.
 
 ### Consequences
 
@@ -89,9 +89,9 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 
 ### Confirmation
 
-- The filament service's tests load a small `catalog.sqlite` into memory, and show a spool whose color it lacks as unavailable without changing the spool.
+- The filament service's tests load a small `catalog.sqlite` into memory, show a spool whose color it lacks as unavailable without changing the spool, and show a newer catalog updating a linked spool's copy but not a value edited on it.
 - The data repository's guard job and collector tests cover keeping entries and refusing broken snapshots.
-- Review rejects a write to the catalog from Prism3D, a person's filament shown as a catalog entry, and a source merged in Prism3D instead of the catalog build.
+- Review rejects a write to the catalog from Prism3D, a custom spool shown as a catalog entry, a list or page that reads a spool's values from the catalog instead of its copy, and a source merged in Prism3D instead of the catalog build.
 
 ## Pros and Cons of the Options
 
@@ -119,7 +119,7 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 
 ## More Information
 
-This decision changes three earlier ones: [ADR 0016](0016-merged-filament-catalog.md) now runs its merge in the catalog build rather than in Prism3D, [ADR 0007](0007-schema-migrations.md) has a spool point at a published catalog color or a person's own filament, and [ADR 0014](0014-spoolman-compatible-api.md) keeps the Spoolman API from changing the catalog.
+This decision changes three earlier ones: [ADR 0016](0016-merged-filament-catalog.md) now runs its merge in the catalog build rather than in Prism3D, [ADR 0007](0007-schema-migrations.md) has a spool keep a copy of its published catalog color and link to it when it has one, and [ADR 0014](0014-spoolman-compatible-api.md) keeps the Spoolman API from changing the catalog.
 
 The shape was proven in burdick-dev/prism3d-filament-catalog #8 and #9: a collect run opened its own pull request, the guard passed, it merged itself, and a tag published `catalog-2026.12.12.1` to GHCR.
 

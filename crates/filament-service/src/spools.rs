@@ -13,7 +13,9 @@ use axum::routing::get;
 use axum::routing::patch;
 use axum::routing::post;
 use axum::routing::put;
+use filament::details::Details;
 use filament::place::check_position;
+use filament::spool::BoughtAs;
 use filament::spool::Checked;
 use filament::spool::NewSpools;
 use serde::Serialize;
@@ -24,6 +26,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::details;
 use crate::drying;
 use crate::edit;
 use crate::finishing;
@@ -101,8 +104,9 @@ struct Added {
     number: i64,
 }
 
-/// Adds one or more identical spools of a catalog color. Each gets the next number, so adding
-/// several numbers them in a row.
+/// Adds one or more identical spools of a catalog color, each with its own copy of what the
+/// catalog has for the color in the size bought. Each gets the next number, so adding several
+/// numbers them in a row.
 async fn add(
     State(state): State<AppState>,
     form: Result<Json<NewSpools>, JsonRejection>,
@@ -111,11 +115,11 @@ async fn add(
     let spools = form
         .check()
         .map_err(|refusal| Failure::Refused(refusal.message()))?;
-    if state.catalog.entry(&spools.color_id.to_string())?.is_none() {
-        return Err(Failure::Refused(
-            "That color is not in the catalog.".to_string(),
-        ));
-    }
+    let starting = f64::try_from(spools.starting_weight_grams).unwrap_or_default();
+    let refill = spools.bought_as == BoughtAs::Refill;
+    let id = spools.color_id.to_string();
+    let copy = details::copy(&state.catalog, &id, spools.size, starting, refill)?
+        .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
     let mut transaction = state.pool.begin().await?;
     if let Some(place) = spools.place_id {
         let positions: Option<Option<i32>> =
@@ -133,7 +137,7 @@ async fn add(
     }
     let mut added = Vec::new();
     for _ in 0..spools.count {
-        added.push(insert(&mut transaction, &spools).await?);
+        added.push(insert(&mut transaction, &spools, &copy).await?);
     }
     if let [spool] = added.as_slice() {
         if let Some(tag) = &spools.nfc_tag {
@@ -151,6 +155,7 @@ async fn add(
 async fn insert(
     transaction: &mut Transaction<'_, Postgres>,
     spools: &Checked,
+    copy: &Details,
 ) -> Result<Added, Failure> {
     let id = Uuid::new_v4();
     let (price, currency) = match &spools.price {
@@ -160,9 +165,9 @@ async fn insert(
     let number: i64 = sqlx::query_scalar(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
-         bought_on, lot, position) values ($1, $2, $3, \
+         bought_on, lot, position, details) values ($1, $2, $3, \
          (select id from places where id = $3 and kind in ('shelf', 'cabinet')), \
-         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13) returning number",
+         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14) returning number",
     )
     .bind(id)
     .bind(spools.color_id)
@@ -177,6 +182,7 @@ async fn insert(
     .bind(spools.lot.as_deref())
     .bind(spools.remaining_weight_grams)
     .bind(spools.position)
+    .bind(sqlx::types::Json(copy))
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;

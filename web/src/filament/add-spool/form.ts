@@ -90,6 +90,21 @@ export function withSize(form: Form, color: Color, index: number): Form {
   return { ...form, size: index, starting: `${size.weight} g`, boughtAs: size.refill ? "refill" : form.boughtAs };
 }
 
+/**
+ * The form bought another way. A size sold the other way, at the same weight and diameter, is
+ * chosen with it, so the size sent always agrees with how the spool was bought.
+ */
+export function withBoughtAs(form: Form, color: Color, boughtAs: BoughtAs): Form {
+  const sizes = sizesOf(color);
+  const current = sizes[form.size];
+  const refill = boughtAs === "refill";
+  if (!current || current.refill === refill) return { ...form, boughtAs };
+  const index = sizes.findIndex(
+    (size) => size.refill === refill && size.weight === current.weight && size.diameter === current.diameter,
+  );
+  return index < 0 ? { ...form, boughtAs } : { ...form, boughtAs, size: index };
+}
+
 /** The catalog's empty spool weight for the chosen size, unless a refill has none. */
 export function emptySpool(form: Form, color: Color): number | null {
   if (form.boughtAs === "refill") return null;
@@ -109,6 +124,16 @@ export function amount(text: string, unit: "g" | "$"): number | null {
 }
 
 const filled = (text: string) => text.trim() || undefined;
+
+/**
+ * The size chosen, so the spool's copy of the catalog is that size's. None when the color has no
+ * sizes, or none sold the way the spool was bought: the service then works the size out.
+ */
+function sized(form: Form, color: Color): Pick<NewSpools, "size"> {
+  const size = sizesOf(color)[form.size];
+  if (!size || size.refill !== (form.boughtAs === "refill")) return {};
+  return { size: { weight: size.weight, diameter: size.diameter, refill: size.refill } };
+}
 
 /** The slot's place and its position in an AMS, for a spool added from a printer's slot. */
 function placed(form: Form): Pick<NewSpools, "place_id" | "position"> {
@@ -146,6 +171,7 @@ export function request(form: Form, color: Color): { ok: true; body: NewSpools }
       ...(remaining !== null ? { remaining_weight_grams: remaining } : {}),
       ...(form.rfid ? { rfid_tag: form.rfid } : {}),
       ...placed(form),
+      ...sized(form, color),
     },
   };
 }

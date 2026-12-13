@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::details::SizeKey;
+
 /// The most spools one Add a spool makes. Each gets its own number and label.
 pub const MOST_AT_ONCE: u32 = 50;
 
@@ -62,6 +64,10 @@ pub struct NewSpools {
     /// Grams left now, when it is not new, such as a spool added from a printer's slot. A new
     /// spool has its starting weight left.
     pub remaining_weight_grams: Option<Decimal>,
+    /// The size of the color it was bought in, as Add a spool lists them. Without one, the size
+    /// is found from its starting weight and how it was bought.
+    #[serde(default)]
+    pub size: Option<SizeKey>,
 }
 
 /// An RFID tag as a printer reports it (#12), with the slot it reports it in. A tag is linked
@@ -145,6 +151,7 @@ pub struct Checked {
     pub rfid_tag: Option<CheckedTag>,
     /// Grams left now; the starting weight for a new spool.
     pub remaining_weight_grams: Decimal,
+    pub size: Option<SizeKey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,6 +172,7 @@ pub enum Refusal {
     PriceWithoutCurrency,
     TagForManySpools,
     RemainingWeight,
+    Size,
 }
 
 impl Refusal {
@@ -188,6 +196,9 @@ impl Refusal {
                 "What is left must be more than 0 g and no more than the starting weight."
                     .to_string()
             }
+            Self::Size => "A size needs a weight and a diameter above 0, and is a refill size \
+                           only for a refill."
+                .to_string(),
         }
     }
 }
@@ -214,6 +225,13 @@ impl NewSpools {
         let own_spool_weight_grams = self.empty_spool_weight_grams.map(grams);
         if self.bought_as == BoughtAs::Refill && own_spool_weight_grams.is_some() {
             return Err(Refusal::RefillHasNoSpool);
+        }
+        // A size the catalog lacks is kept, so it is checked here rather than against the catalog.
+        if self.size.is_some_and(|size| {
+            !(size.weight > 0.0 && size.diameter > 0.0)
+                || size.refill != (self.bought_as == BoughtAs::Refill)
+        }) {
+            return Err(Refusal::Size);
         }
         let nfc_tag = filled(self.nfc_tag);
         let rfid_tag = self.rfid_tag.and_then(RfidTag::checked);
@@ -244,6 +262,7 @@ impl NewSpools {
             nfc_tag,
             rfid_tag,
             remaining_weight_grams,
+            size: self.size,
         })
     }
 }

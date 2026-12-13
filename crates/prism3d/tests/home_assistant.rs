@@ -227,19 +227,31 @@ async fn tokenless_test_prefers_a_conflict_when_a_rotated_token_is_rejected() {
 }
 
 #[tokio::test]
-async fn tokenless_authentication_returns_the_auth_error_when_the_saved_connection_is_unchanged() {
+async fn tokenless_test_returns_the_auth_error_when_the_saved_connection_is_unchanged() {
     let ha = start_home_assistant().await;
-    for method in [reqwest::Method::POST, reqwest::Method::PUT] {
-        assert_authentication_race(
-            &ha,
-            &[(&ha.url, TOKEN)],
-            (method, None),
-            true,
-            AuthReply::Reject,
-            StatusCode::UNPROCESSABLE_ENTITY,
-        )
-        .await;
-    }
+    assert_authentication_race(
+        &ha,
+        &[(&ha.url, TOKEN)],
+        (reqwest::Method::POST, None),
+        true,
+        AuthReply::Reject,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn tokenless_save_returns_the_auth_error_when_the_saved_connection_is_unchanged() {
+    let ha = start_home_assistant().await;
+    assert_authentication_race(
+        &ha,
+        &[(&ha.url, TOKEN)],
+        (reqwest::Method::PUT, None),
+        true,
+        AuthReply::Reject,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -1326,73 +1338,100 @@ async fn start_home_assistant() -> FakeHomeAssistant {
 }
 
 async fn ha_session(mut socket: WebSocket, fake: FakeHomeAssistant) {
-    if !send(
-        &mut socket,
-        json!({"type": "auth_required", "ha_version": "2026.12.0"}),
-    )
-    .await
-    {
-        return;
-    }
-    let Some(auth) = receive(&mut socket).await else {
-        return;
-    };
-    let reply = fake.auth_pause.wait().await;
-    if reply == AuthReply::Reject
-        || (auth != json!({"type": "auth", "access_token": TOKEN})
-            && auth != json!({"type": "auth", "access_token": ROTATED_TOKEN}))
-    {
-        send(
-            &mut socket,
-            json!({"type": "auth_invalid", "message": "Invalid access token"}),
-        )
-        .await;
-        return;
-    }
-    if !send(
-        &mut socket,
-        json!({"type": "auth_ok", "ha_version": "2026.12.0"}),
-    )
-    .await
-    {
+    if !authenticate(&mut socket, &fake).await {
         return;
     }
     while let Some(command) = receive(&mut socket).await {
         let kind = command["type"].as_str().unwrap_or_default();
         fake.commands.lock().unwrap().push(kind.to_owned());
-        if kind == "call_service" {
-            let success = !*fake.reject_service.lock().unwrap();
-            fake.services.lock().unwrap().push(command.clone());
-            fake.service_pause.wait().await;
-            let result = if success {
-                json!({"result": {"context": {"id": "fake-context", "parent_id": null, "user_id": null}}})
-            } else {
-                json!({"error": {"code": "unauthorized", "message": TOKEN}})
-            };
-            let mut reply = json!({"id": command["id"], "type": "result", "success": success});
-            reply
-                .as_object_mut()
-                .unwrap()
-                .extend(result.as_object().unwrap().clone());
-            if !send(&mut socket, reply).await {
-                return;
-            }
-            continue;
-        }
-        let result = match kind {
-            "get_states" => fake.get_states().await,
-            "config/entity_registry/list_for_display" => {
-                fake.registry_pause.wait().await;
-                fake.entities.lock().unwrap().clone()
-            }
-            _ => fixture(kind),
+        let sent = if kind == "call_service" {
+            answer_service_call(&mut socket, &fake, &command).await
+        } else {
+            answer_query(&mut socket, &fake, &command, kind).await
         };
-        if !send(&mut socket, json!({
-            "id": command["id"], "type": "result", "success": !result.is_null(), "result": result
-        })).await {
+        if !sent {
             return;
         }
     }
+}
+
+/// Runs the auth handshake; false means the session should end.
+async fn authenticate(socket: &mut WebSocket, fake: &FakeHomeAssistant) -> bool {
+    if !send(
+        socket,
+        json!({"type": "auth_required", "ha_version": "2026.12.0"}),
+    )
+    .await
+    {
+        return false;
+    }
+    let Some(auth) = receive(socket).await else {
+        return false;
+    };
+    let reply = fake.auth_pause.wait().await;
+    if reply == AuthReply::Reject || !known_token(&auth) {
+        send(
+            socket,
+            json!({"type": "auth_invalid", "message": "Invalid access token"}),
+        )
+        .await;
+        return false;
+    }
+    send(
+        socket,
+        json!({"type": "auth_ok", "ha_version": "2026.12.0"}),
+    )
+    .await
+}
+
+fn known_token(auth: &Value) -> bool {
+    [TOKEN, ROTATED_TOKEN]
+        .iter()
+        .any(|token| *auth == json!({"type": "auth", "access_token": token}))
+}
+
+async fn answer_service_call(
+    socket: &mut WebSocket,
+    fake: &FakeHomeAssistant,
+    command: &Value,
+) -> bool {
+    let success = !*fake.reject_service.lock().unwrap();
+    fake.services.lock().unwrap().push(command.clone());
+    fake.service_pause.wait().await;
+    let result = if success {
+        json!({"result": {"context": {"id": "fake-context", "parent_id": null, "user_id": null}}})
+    } else {
+        json!({"error": {"code": "unauthorized", "message": TOKEN}})
+    };
+    let mut reply = json!({"id": command["id"], "type": "result", "success": success});
+    reply
+        .as_object_mut()
+        .unwrap()
+        .extend(result.as_object().unwrap().clone());
+    send(socket, reply).await
+}
+
+async fn answer_query(
+    socket: &mut WebSocket,
+    fake: &FakeHomeAssistant,
+    command: &Value,
+    kind: &str,
+) -> bool {
+    let result = match kind {
+        "get_states" => fake.get_states().await,
+        "config/entity_registry/list_for_display" => {
+            fake.registry_pause.wait().await;
+            fake.entities.lock().unwrap().clone()
+        }
+        _ => fixture(kind),
+    };
+    send(
+        socket,
+        json!({
+            "id": command["id"], "type": "result", "success": !result.is_null(), "result": result
+        }),
+    )
+    .await
 }
 
 fn fixture(command: &str) -> Value {

@@ -22,6 +22,12 @@ use super::camera;
 use super::controls;
 use super::finish_photo;
 use super::history;
+use super::inputs;
+use super::inputs::checked_location;
+use super::inputs::edit_camera;
+use super::inputs::entered;
+use super::inputs::required_name;
+use super::inputs::sent_location;
 use super::models;
 use super::plate;
 use super::plate_image;
@@ -191,16 +197,9 @@ async fn edit(
         .protocol
         .normalize_address(&body.address)
         .map_err(|_| ApiError::Refused("address"))?;
-    let token = match (entered(body.token.as_deref()), body.forget_token) {
-        (Some(token), _) => Some(token.to_string()),
-        (None, true) => None,
-        (None, false) => existing.token.clone(),
-    };
+    let token = inputs::edited_token(body.token.as_deref(), body.forget_token, &existing.token);
     let username = existing.username.clone();
-    let serial = match entered(body.serial.as_deref()) {
-        Some(serial) => Some(serial.to_string()),
-        None => existing.serial.clone(),
-    };
+    let serial = inputs::edited_serial(body.serial.as_deref(), &existing.serial);
     let target = Target {
         address: &address,
         username: username.as_deref(),
@@ -253,17 +252,6 @@ async fn edit(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `None` keeps the saved camera; `Some(None)` forgets it.
-fn edit_camera(value: Option<&str>, forget: bool) -> ApiResult<Option<Option<url::Url>>> {
-    match (entered(value), forget) {
-        (Some(entered), _) => Ok(Some(Some(
-            camera::parse(entered).ok_or(ApiError::Refused("camera"))?,
-        ))),
-        (None, true) => Ok(Some(None)),
-        (None, false) => Ok(None),
-    }
-}
-
 /// Saves an edit. One that points the printer at what may be another machine deletes its samples
 /// with it, so the edit and the delete happen together or not at all.
 async fn save(pool: &sqlx::PgPool, id: Uuid, changes: store::Changes<'_>) -> ApiResult<bool> {
@@ -300,30 +288,6 @@ async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResul
 
 async fn printer_models() -> Json<&'static [Model]> {
     Json(models::MODELS)
-}
-
-/// A trimmed value, or `None` when it was left empty.
-fn entered(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|value| !value.is_empty())
-}
-
-fn required_name(name: &str) -> Result<&str, ApiError> {
-    entered(Some(name)).ok_or(ApiError::Refused("name"))
-}
-
-fn checked_location(value: Option<&str>) -> ApiResult<Option<&str>> {
-    let value = entered(value);
-    if value.is_some_and(|location| location.chars().count() > 80) {
-        return Err(ApiError::Refused("location"));
-    }
-    Ok(value)
-}
-
-/// When the field is present, JSON null clears it instead of leaving it unchanged.
-fn sent_location<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::deserialize(deserializer).map(Some)
 }
 
 fn refused(error: ProbeError) -> ApiError {

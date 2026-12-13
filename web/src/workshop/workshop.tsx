@@ -7,7 +7,7 @@ import { useCameraViewsHere } from "./data/camera-views";
 import { aboutCamera } from "./data/errors";
 import { type FleetView, fleetResults } from "./data/fleet";
 import { type Printer, reach } from "./data/printers";
-import { type ChangeFleet, FleetSearch, FleetStatusFilters } from "./fleet-controls";
+import { type ChangeFleet, FleetStatusFilters, FleetToolbar } from "./fleet-controls";
 import { FleetList } from "./fleet-list";
 
 export function Workshop({
@@ -38,7 +38,7 @@ export function Workshop({
         }
       />
       <FleetStatusFilters printers={fleet} selected={view.status} searching={results.searching} onChange={onChange} />
-      <FleetSearch query={view.query} searching={results.searching} onChange={onChange} />
+      <FleetToolbar hasPrinters={fleet.length > 0} results={results} view={view} onChange={onChange} />
       <FleetList
         printers={printers}
         results={results}

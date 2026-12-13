@@ -33,7 +33,7 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0013 Keep sampled readings in Postgres](0013-sampled-readings.md)
 - [0014 Serve a Spoolman-compatible API from the filament service](0014-spoolman-compatible-api.md)
 - [0015 Run the filament service as its own program behind one proxy](0015-filament-service-process.md)
-- [0016 Merge four open catalogs into one filament catalog](0016-merged-filament-catalog.md)
+- [0016 Use the filament catalog from prism3d-filament-catalog](0016-merged-filament-catalog.md)
 - [0017 The filament service draws catalog and library labels](0017-filament-labels.md)
 - [0018 Build the filament catalog apart from Prism3D and bundle it into the image](0018-published-filament-catalog.md)
 - [0019 Place spools where they physically are, and let printers record the moves they see](0019-physical-places.md)

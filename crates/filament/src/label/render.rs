@@ -131,3 +131,14 @@ fn options() -> Options<'static> {
         ..Options::default()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::png;
+
+    #[test]
+    fn unreadable_label_outlines_return_an_error_instead_of_a_png() {
+        let error = png("<svg").expect_err("invalid outlines");
+        assert!(error.starts_with("label outlines unreadable: "), "{error}");
+    }
+}

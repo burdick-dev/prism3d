@@ -30,13 +30,21 @@ pub async fn plate_image(report: &Value, target: Target<'_>, port: u16, job: &st
     let Some(print) = report.get("print") else {
         return Read::default();
     };
-    if report::parse(report).job_name.as_deref().map(str::trim) != Some(job) {
+    let status = report::parse(report);
+    if status.job_name.as_deref().map(str::trim) != Some(job) {
         return Read::default();
     }
+    let job = (job, status.job_id.as_deref());
     read_3mf(print, target, port, job).await.unwrap_or_default()
 }
 
-async fn read_3mf(print: &Value, target: Target<'_>, port: u16, job: &str) -> Option<Read> {
+/// Reads the 3MF of the job named `job.0`, whose printer's id is `job.1`.
+async fn read_3mf(
+    print: &Value,
+    target: Target<'_>,
+    port: u16,
+    job: (&str, Option<&str>),
+) -> Option<Read> {
     let (host, _) = split_port(target.address);
     let mut files = Files::open(host, port, target.secret?).await?;
     let (path, size) = locate(&mut files, print).await?;
@@ -47,7 +55,8 @@ async fn read_3mf(print: &Value, target: Target<'_>, port: u16, job: &str) -> Op
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .and_then(|xml| slicer::planned(&xml, plate))
         .map(|grams| Planned {
-            job: job.to_string(),
+            job: job.0.to_string(),
+            job_id: job.1.map(str::to_string),
             plate,
             grams,
         });

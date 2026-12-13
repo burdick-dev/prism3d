@@ -13,7 +13,7 @@ const TAG_B: &str = "0718293A4B5C6D7E8F90A1B2C3D4E5F6";
 
 /// A Bambu report of a job in `state`, with a tagged spool at `remain` percent in AMS 0 position
 /// 1, a tagged spool at 50% in position 2 the job does not use, and an untagged one in position 3.
-fn report(state: &str, percent: f64, remain: u32, tag: &str) -> Value {
+fn report(state: &str, percent: f64, remain: i32, tag: &str) -> Value {
     json!({"print": {
         "gcode_state": state, "subtask_name": "Bracket", "mc_percent": percent,
         "ams": {"ams": [{"id": "0", "sn": "19C06A510600123", "tray": [
@@ -179,4 +179,145 @@ async fn the_spots_feeding_the_job_record_the_slicers_grams_even_once_it_ended()
         .map(|row| row.position)
         .collect();
     assert_eq!(fed, [3]);
+}
+
+/// Makes every write to `job_usage` fail until `restore` is called, as a database refusing writes.
+async fn refuse_usage(pool: &PgPool) {
+    sqlx::raw_sql(
+        "create function refuse_usage() returns trigger language plpgsql as \
+         $$ begin raise exception 'usage refused'; end $$; \
+         create trigger refuse_usage before insert or update on job_usage \
+         for each row execute function refuse_usage();",
+    )
+    .execute(pool)
+    .await
+    .expect("refuse");
+}
+
+async fn restore(pool: &PgPool) {
+    sqlx::raw_sql("drop trigger refuse_usage on job_usage")
+        .execute(pool)
+        .await
+        .expect("restore");
+}
+
+async fn ended(pool: &PgPool) -> Vec<bool> {
+    sqlx::query_scalar("select ended_at is not null from jobs order by started_at")
+        .fetch_all(pool)
+        .await
+        .expect("jobs")
+}
+
+#[tokio::test]
+async fn a_job_ends_only_once_its_final_usage_is_written() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut jobs = Jobs::new(printer);
+    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
+    refuse_usage(pool).await;
+    let finished = poll(&report("FINISH", 100.0, 70, TAG_A), &[]);
+    assert!(jobs.observe(pool, &finished).await.is_err());
+    assert_eq!(ended(pool).await, [false], "not ended on the older percent");
+    restore(pool).await;
+    observe(&mut jobs, pool, report("FINISH", 100.0, 70, TAG_A)).await;
+    assert_eq!(ended(pool).await, [true]);
+    assert_eq!(usage(pool).await[0].percent_now, Some(70.0));
+}
+
+#[tokio::test]
+async fn usage_not_written_is_kept_with_its_job_until_it_is() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut jobs = Jobs::new(printer);
+    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
+    refuse_usage(pool).await;
+    observe(&mut jobs, pool, report("RUNNING", 20.0, 76, TAG_A)).await;
+    // The printer goes idle while writes fail, then the next job starts once they work again.
+    let idle = poll(&report("IDLE", 0.0, 76, TAG_A), &[]);
+    let _ = jobs.observe(pool, &idle).await;
+    restore(pool).await;
+    let mut next = report("RUNNING", 1.0, 76, TAG_A);
+    next["print"]["subtask_name"] = json!("Benchy");
+    observe(&mut jobs, pool, next).await;
+    let first: Vec<(Option<f64>, bool)> = sqlx::query_as(
+        "select u.percent_now, u.fed from job_usage u join jobs j on j.id = u.job_id \
+         where j.name = 'Bracket' and u.position = 1",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("first job");
+    assert_eq!(
+        first,
+        [(Some(76.0), true)],
+        "the first job's drop is not lost"
+    );
+}
+
+#[tokio::test]
+async fn another_jobs_end_is_not_recorded_against_the_job_it_closes() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut jobs = Jobs::new(printer);
+    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
+    // Back from a dropped connection, the printer reports another job finished on the same spool.
+    let mut other = report("FINISH", 100.0, 60, TAG_A);
+    other["print"]["subtask_name"] = json!("Benchy");
+    observe(&mut jobs, pool, other.clone()).await;
+    observe(&mut jobs, pool, other).await;
+    let rows = usage(pool).await;
+    assert_eq!(
+        (rows[0].percent_now, rows[0].fed),
+        (Some(80.0), false),
+        "Benchy's use is not Bracket's"
+    );
+}
+
+#[tokio::test]
+async fn a_spot_feeding_the_job_keeps_its_rfid_tag_without_a_percent() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut jobs = Jobs::new(printer);
+    let running = poll(&report("RUNNING", 1.0, -1, TAG_A), &[("ams:0", 1, 12.0)]);
+    jobs.observe(pool, &running).await.expect("observe");
+    let row = usage(pool).await.into_iter().find(|row| row.position == 1);
+    assert_eq!(
+        row,
+        Some(Used {
+            slicer_grams: Some(12.0),
+            progress: Some(0.01),
+            tag: Some(TAG_A.to_string()),
+            ..used(1, None, true)
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_restarted_session_records_late_slicer_grams_for_the_job_the_printer_reports_ended() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut jobs = Jobs::new(printer);
+    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
+    observe(&mut jobs, pool, report("FINISH", 100.0, 80, TAG_A)).await;
+    let mut restarted = Jobs::new(printer);
+    let mut other = report("FINISH", 100.0, 80, TAG_A);
+    other["print"]["subtask_name"] = json!("Benchy");
+    let late = |report: &Value| poll(report, &[("ams:0", 3, 41.5)]);
+    restarted.observe(pool, &late(&other)).await.expect("other");
+    let grams = async || {
+        let rows = usage(pool).await;
+        rows.into_iter()
+            .find(|row| row.position == 3)
+            .and_then(|row| row.slicer_grams)
+    };
+    assert_eq!(
+        grams().await,
+        None,
+        "another job's report is not this job's"
+    );
+    let finished = report("FINISH", 100.0, 80, TAG_A);
+    restarted
+        .observe(pool, &late(&finished))
+        .await
+        .expect("same");
+    assert_eq!(grams().await, Some(41.5));
 }

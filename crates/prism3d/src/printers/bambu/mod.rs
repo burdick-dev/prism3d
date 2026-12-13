@@ -123,8 +123,13 @@ impl Live {
         let link = self.link(target).await.ok_or(())?;
         let report = link.report(FIRST_REPORT).await.ok_or(())?;
         let mut status = report::parse(&report);
-        if let (Some(planned), Some(print)) = (&self.planned, report.get("print")) {
-            slicer::attach(&mut status, print, plate_image::plate(print), planned);
+        if let Some(print) = report.get("print") {
+            let plate = plate_image::plate(print);
+            // Another job's plan is dropped, so it is never taken for this one's.
+            self.planned = self.planned.take().filter(|p| p.fits(&status, plate));
+            if let Some(planned) = &self.planned {
+                slicer::attach(&mut status, print, plate, planned);
+            }
         }
         Ok(status)
     }

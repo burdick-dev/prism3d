@@ -18,12 +18,28 @@ use crate::printers::status::PrinterStatus;
 /// A value in `mapping` for a project filament the plate does not use.
 const UNUSED: u64 = 0xFFFF;
 
+/// The most grams one spot may be planned to feed. More is no real print, and would not fit what
+/// the filament service stores.
+const MAX_GRAMS: f64 = 100_000.0;
+
 /// The grams one job's plate planned for each project filament it uses, by the filament's id.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Planned {
     pub job: String,
+    /// The printer's own id for the job, when it gave one.
+    pub job_id: Option<String>,
     pub plate: u32,
     pub grams: Vec<(u32, f64)>,
+}
+
+impl Planned {
+    /// Whether this is the plan for the job `status` reports, on `plate`: the same name and plate,
+    /// and the same printer's id for the job, so a reprint of the same file is another job.
+    pub fn fits(&self, status: &PrinterStatus, plate: u32) -> bool {
+        status.job_name.as_deref().map(str::trim) == Some(self.job.as_str())
+            && status.job_id == self.job_id
+            && plate == self.plate
+    }
 }
 
 /// The grams the plate numbered `plate` plans for each filament, from `slice_info.config`. A 3MF
@@ -51,7 +67,7 @@ pub(super) fn planned(xml: &str, plate: u32) -> Option<Vec<(u32, f64)>> {
         .filter_map(|node| {
             let id = node.attribute("id")?.trim().parse().ok()?;
             let grams: f64 = node.attribute("used_g")?.trim().parse().ok()?;
-            (grams.is_finite() && grams > 0.0).then_some((id, grams))
+            (grams.is_finite() && grams > 0.0 && grams <= MAX_GRAMS).then_some((id, grams))
         })
         .collect();
     Some(grams)
@@ -59,8 +75,7 @@ pub(super) fn planned(xml: &str, plate: u32) -> Option<Vec<(u32, f64)>> {
 
 /// Puts on `status` the spots that feed its job, when `planned` is for that job and plate.
 pub(super) fn attach(status: &mut PrinterStatus, print: &Value, plate: u32, planned: &Planned) {
-    let job = status.job_name.as_deref().map(str::trim);
-    if job != Some(planned.job.as_str()) || plate != planned.plate {
+    if !planned.fits(status, plate) {
         return;
     }
     let Some(readings) = status.readings.as_mut() else {
@@ -92,6 +107,7 @@ fn feeds(print: &Value, positions: &[Position], planned: &[(u32, f64)]) -> Vec<F
             }),
         }
     }
+    feeds.retain(|feed| feed.grams <= MAX_GRAMS);
     feeds
 }
 

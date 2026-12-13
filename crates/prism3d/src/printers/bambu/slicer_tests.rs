@@ -112,9 +112,11 @@ fn feeds_are_attached_only_for_the_planned_job_and_plate() {
     print["mapping"] = json!([0]);
     print["subtask_name"] = json!("Bracket");
     print["gcode_state"] = json!("RUNNING");
+    print["subtask_id"] = json!("2201");
     let report = json!({ "print": print.clone() });
     let planned = Planned {
         job: "Bracket".to_string(),
+        job_id: Some("2201".to_string()),
         plate: 2,
         grams: vec![(1, 12.0)],
     };
@@ -130,4 +132,30 @@ fn feeds_are_attached_only_for_the_planned_job_and_plate() {
         ..planned.clone()
     };
     assert_eq!(feeds(2, &other), 0, "another job");
+    let reprint = Planned {
+        job_id: Some("2200".to_string()),
+        ..planned.clone()
+    };
+    assert_eq!(
+        feeds(2, &reprint),
+        0,
+        "a reprint of the same file and plate is another job"
+    );
+}
+
+#[test]
+fn grams_no_real_print_uses_are_refused_alone_or_added_up() {
+    let huge = r#"<config><plate><filament id="1" used_g="1000000000"/><filament id="2" used_g="60000"/></plate></config>"#;
+    assert_eq!(
+        planned(huge, 1),
+        Some(vec![(2, 60000.0)]),
+        "a billion grams is no print"
+    );
+    let mut print = h2d();
+    print["mapping"] = json!([0, 0, 2]);
+    assert_eq!(
+        fed(&print, &[(1, 60000.0), (2, 60000.0), (3, 5.0)]),
+        [("ams:0".to_string(), 3, 5.0)],
+        "two filaments from one spot adding up past what a spot can feed"
+    );
 }

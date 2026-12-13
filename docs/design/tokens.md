@@ -31,7 +31,7 @@ The colors, type and logo come from the Prism3D foundations in the design file (
 
 A status color always comes with its word ("Printing", "Paused"), never on its own. The spectrum is not a status palette or a chart palette.
 
-The page follows the reader's system setting (`prefers-color-scheme`); there is no theme switch, because the design has none. The dark values are the Foundations page's Dark mode. No screen is drawn in dark, so the dark views use the same layouts with the dark tokens.
+[Settings → Appearance](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=274-2) shows three labeled choices side by side: Light (sun), Dark (moon), and System (monitor). System is the default and follows the device's `prefers-color-scheme` live. Light and Dark override it immediately. The choice is saved in this browser and applies to the workshop, sign-in and filament screens on the same origin. Both palettes use the same layouts and the Foundations page's tokens.
 
 ## Type
 

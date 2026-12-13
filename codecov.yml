@@ -1,5 +1,5 @@
 # Coverage is published to Codecov and gated on two statuses:
-#   project: total coverage may not drop more than 0.5% below the base commit.
+#   project: total coverage must be at least 95%.
 #   patch:   at least 80% of the lines a pull request adds or changes must be covered.
 # Rust and web are separate flags. A pull request that skips a job, such as a docs-only change,
 # carries that flag forward from the base commit instead of reporting it as zero.
@@ -15,8 +15,8 @@ coverage:
   status:
     project:
       default:
-        target: auto
-        threshold: 0.5%
+        target: 95%
+        threshold: 0%
     patch:
       default:
         target: 80%

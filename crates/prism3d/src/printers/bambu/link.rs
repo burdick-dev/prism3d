@@ -156,6 +156,7 @@ async fn read(
 ) {
     loop {
         match events.poll().await {
+            Ok(Event::Incoming(Packet::Publish(publish))) if publish.retain => continue,
             Ok(Event::Incoming(Packet::Publish(publish))) => {
                 let Ok(update) = serde_json::from_slice::<Value>(&publish.payload) else {
                     continue;

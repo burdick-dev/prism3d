@@ -3,14 +3,14 @@
 # the one docker/filament-catalog.Dockerfile pins, and checks that the stage fetched that one, so the
 # build argument is known to reach the fetch. Run from the repository's root.
 #
-# The catalog it names is 2026.12.12.3, a version 3 catalog that this Prism3D refuses, because a
-# schema's first catalog has no other of its schema to name. So the stage must fail, refusing that
-# reference by name; had the build argument not reached the fetch, it would have fetched, or
-# refused, the pinned one instead.
+# The catalog it names is 4, a version 4 catalog that this Prism3D refuses, because a schema's first
+# catalog has no other of its schema to name. So the stage must fail, refusing that reference by
+# name; had the build argument not reached the fetch, it would have fetched, or refused, the pinned
+# one instead.
 set -eu
 
 pinned=$(sed -n 's/^FROM \([^@]*\)@.*/\1/p' docker/filament-catalog.Dockerfile)
-other=ghcr.io/burdick-dev/filament-catalog:2026.12.12.3
+other=ghcr.io/burdick-dev/filament-catalog:4
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT

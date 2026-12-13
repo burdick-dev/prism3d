@@ -61,10 +61,11 @@ async fn a_spools_label_opens_the_spool_by_its_short_link_and_saves_under_its_nu
         }
     };
     assert_eq!(
-        fetch_png("?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=net").await,
+        fetch_png("?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=chamber").await,
         png
     );
     assert_ne!(fetch_png("?slot4=empty").await, png);
+    assert_ne!(fetch_png("?slot4=home").await, png, "Home is offered");
     assert_ne!(fetch_png("?rgb=none").await, png);
 
     let saved = service
@@ -105,8 +106,20 @@ async fn a_label_refuses_choices_it_cannot_print_and_labels_that_do_not_exist() 
     let service = service().await;
     let color = format!("/api/filament/labels/colors/{BASIC_RED}");
     // Only a spool has filament left to print.
-    let net = service.fetch(&format!("{color}.png?slot4=net")).await;
-    assert_eq!(net.status(), 400);
+    let home = service.fetch(&format!("{color}.png?slot4=home")).await;
+    assert_eq!(home.status(), 400);
+    // A label prints only what stays true as the spool is used or moved: no grams left.
+    let number = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    for slot in ["net", "place"] {
+        let refused = service
+            .fetch(&format!(
+                "/api/filament/labels/spools/{number}.png?slot4={slot}"
+            ))
+            .await;
+        assert_eq!(refused.status(), 400, "{slot}");
+    }
     let rgb = service.fetch(&format!("{color}.png?rgb=purple")).await;
     assert_eq!(rgb.status(), 400);
 
@@ -165,4 +178,167 @@ async fn a_place_code_opens_the_places_page_and_saves_under_its_name() {
         .fetch("/api/filament/labels/places/rack-c.png")
         .await;
     assert_eq!(not_an_id.status(), 404);
+}
+
+/// The label previewed at `query`, as Add a spool shows it before saving.
+async fn preview(service: &support::Service, query: &str) -> Vec<u8> {
+    let answer = service
+        .fetch(&format!("/api/filament/labels/new/spool.svg?{query}"))
+        .await;
+    assert_eq!(answer.status(), 200);
+    answer.bytes().await.expect("bytes").to_vec()
+}
+
+async fn add_place(service: &support::Service, form: serde_json::Value) -> String {
+    let (status, body) = service.post("/api/filament/places", form).await;
+    assert_eq!(status, 201, "{body}");
+    body["id"].as_str().expect("id").to_string()
+}
+
+/// Spool `number`'s label with its home in the last slot.
+async fn home_label(service: &support::Service, number: i64) -> Vec<u8> {
+    let answer = service
+        .fetch(&format!(
+            "/api/filament/labels/spools/{number}.svg?slot4=home"
+        ))
+        .await;
+    assert_eq!(answer.status(), 200);
+    answer.bytes().await.expect("bytes").to_vec()
+}
+
+async fn label(service: &support::Service, number: i64) -> Vec<u8> {
+    let answer = service
+        .fetch(&format!("/api/filament/labels/spools/{number}.svg"))
+        .await;
+    assert_eq!(answer.status(), 200);
+    answer.bytes().await.expect("bytes").to_vec()
+}
+
+#[tokio::test]
+async fn the_label_previewed_before_saving_prints_the_home_the_spool_gets() {
+    let service = service().await;
+    let shelf = add_place(&service, json!({ "name": "Cube shelf", "kind": "shelf" })).await;
+    let dryer = add_place(&service, json!({ "name": "Dry box 2", "kind": "dryer" })).await;
+    // A shelf chosen on the form becomes the spool's home, which the label prints when Home is
+    // picked.
+    let shown = preview(
+        &service,
+        &format!("color={BASIC_RED}&grams=1000&place={shelf}&slot4=home"),
+    )
+    .await;
+    let number = service
+        .add(json!({
+            "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool",
+            "place_id": shelf,
+        }))
+        .await;
+    assert_eq!(shown, home_label(&service, number).await);
+    // Moved to the dryer, it is still the label of the shelf it lives on.
+    let (status, _) = service
+        .send(
+            reqwest::Method::PUT,
+            &format!("/api/filament/spools/{number}/place"),
+            Some(json!({ "place_id": dryer })),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        shown,
+        home_label(&service, number).await,
+        "a moved spool keeps its home"
+    );
+
+    // A dryer is not a home: the spool has none, and the label prints the dash, as does a place
+    // that is not there.
+    let homeless = preview(
+        &service,
+        &format!("color={BASIC_RED}&grams=1000&place={dryer}&slot4=home"),
+    )
+    .await;
+    assert_ne!(homeless, shown);
+    let gone = format!(
+        "color={BASIC_RED}&grams=1000&place={}&slot4=home",
+        uuid::Uuid::new_v4()
+    );
+    assert_eq!(preview(&service, &gone).await, homeless);
+    let dried = service
+        .add(json!({
+            "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool",
+            "place_id": dryer,
+        }))
+        .await;
+    assert_eq!(homeless, home_label(&service, dried).await);
+}
+
+#[tokio::test]
+async fn another_like_this_and_a_custom_spool_preview_the_labels_they_get() {
+    let service = service().await;
+    let number = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+
+    // Another like this keeps the spool's own values, on the label too.
+    let (status, _) = service
+        .send(
+            reqwest::Method::PATCH,
+            &format!("/api/filament/spools/{number}/details"),
+            Some(json!({ "color.name": "Brick" })),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let shown = preview(
+        &service,
+        &format!("color={BASIC_RED}&grams=1000&like={number}"),
+    )
+    .await;
+    assert_ne!(
+        shown,
+        preview(&service, &format!("color={BASIC_RED}&grams=1000")).await,
+        "the edited colour name is drawn"
+    );
+    let like = service
+        .add(json!({
+            "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool",
+            "like": number,
+        }))
+        .await;
+    assert_eq!(shown, label(&service, like).await);
+
+    let values = json!({ "brand": "Mine", "filament.name": "Silk", "filament.material": "PLA",
+        "color.name": "Dark Gray", "color.hex": "4a4a4a" });
+    let custom = json!({ "from": null, "values": values });
+    let query = format!(
+        "custom={}&grams=750",
+        urlencoding::encode(&custom.to_string())
+    );
+    let shown = preview(&service, &query).await;
+    let number = service
+        .add(json!({
+            "custom": custom, "starting_weight_grams": 750, "bought_as": "spool",
+            "size": { "weight": 750, "diameter": 1.75, "refill": false },
+        }))
+        .await;
+    assert_eq!(shown, label(&service, number).await);
+}
+
+#[tokio::test]
+async fn a_preview_draws_what_the_form_has_so_far() {
+    let service = service().await;
+    // Nothing chosen yet, or a custom spool still without a brand, is still drawn.
+    preview(&service, "").await;
+    let custom = urlencoding::encode(r#"{"from":null,"values":{"color.name":"Red"}}"#);
+    preview(&service, &format!("custom={custom}")).await;
+
+    let other = service.fetch("/api/filament/labels/new/other.svg").await;
+    assert_eq!(other.status(), 404);
+    let unreadable = service
+        .fetch("/api/filament/labels/new/spool.svg?custom=nope")
+        .await;
+    assert_eq!(unreadable.status(), 422);
+    let missing = service
+        .fetch(&format!(
+            "/api/filament/labels/new/spool.svg?color={BASIC_RED}&like=999"
+        ))
+        .await;
+    assert_eq!(missing.status(), 422);
 }

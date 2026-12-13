@@ -1,8 +1,9 @@
 // The Add a spool form's state, and what it sends. Nothing here renders.
 
+import type { NewSpools } from "../data/add-spools";
 import type { Color, Size } from "../data/catalog";
 import type { RfidTag } from "../data/rfid-tags";
-import type { BoughtAs, NewSpools } from "../data/spools";
+import type { BoughtAs } from "../data/spools";
 
 export type Form = {
   size: number;
@@ -22,6 +23,8 @@ export type Form = {
   placeId: string | null;
   /** The slot's position in that AMS. */
   position: number | null;
+  /** Add another like this: the spool whose own values the new ones keep. */
+  like?: number;
 };
 
 /** The design shows prices in dollars; a currency setting comes later. */
@@ -34,8 +37,14 @@ export function today(now = new Date()): string {
   return `${now.getFullYear()}-${month}-${date}`;
 }
 
+/** A size as Add a spool offers it. */
+export type SizeChoice = Pick<Size, "weight" | "diameter" | "refill" | "empty_spool_weight">;
+
+/** What Add a spool's sizes come from: a catalog color, or a custom spool's filament or spool. */
+export type Sized = { sizes: SizeChoice[] };
+
 /** The sizes a color is sold in, once each. */
-export function sizesOf(color: Color): Size[] {
+export function sizesOf(color: Sized): SizeChoice[] {
   const seen = new Set<string>();
   return color.sizes.filter((size) => {
     const key = `${size.weight} ${size.diameter} ${size.refill}`;
@@ -46,7 +55,7 @@ export function sizesOf(color: Color): Size[] {
 }
 
 /** A new form for `color`: one spool of its first size, bought today. */
-export function blank(color: Color): Form {
+export function blank(color: Sized): Form {
   const size = sizesOf(color)[0];
   return {
     size: 0,
@@ -84,7 +93,7 @@ export function fromSlot(
 }
 
 /** The form with another size chosen: its weight becomes the starting weight. */
-export function withSize(form: Form, color: Color, index: number): Form {
+export function withSize(form: Form, color: Sized, index: number): Form {
   const size = sizesOf(color)[index];
   if (!size) return form;
   return { ...form, size: index, starting: `${size.weight} g`, boughtAs: size.refill ? "refill" : form.boughtAs };
@@ -94,7 +103,7 @@ export function withSize(form: Form, color: Color, index: number): Form {
  * The form bought another way. A size sold the other way, at the same weight and diameter, is
  * chosen with it, so the size sent always agrees with how the spool was bought.
  */
-export function withBoughtAs(form: Form, color: Color, boughtAs: BoughtAs): Form {
+export function withBoughtAs(form: Form, color: Sized, boughtAs: BoughtAs): Form {
   const sizes = sizesOf(color);
   const current = sizes[form.size];
   const refill = boughtAs === "refill";
@@ -106,7 +115,7 @@ export function withBoughtAs(form: Form, color: Color, boughtAs: BoughtAs): Form
 }
 
 /** The catalog's empty spool weight for the chosen size, unless a refill has none. */
-export function emptySpool(form: Form, color: Color): number | null {
+export function emptySpool(form: Form, color: Sized): number | null {
   if (form.boughtAs === "refill") return null;
   return sizesOf(color)[form.size]?.empty_spool_weight ?? null;
 }
@@ -129,7 +138,7 @@ const filled = (text: string) => text.trim() || undefined;
  * The size chosen, so the spool's copy of the catalog is that size's. None when the color has no
  * sizes, or none sold the way the spool was bought: the service then works the size out.
  */
-function sized(form: Form, color: Color): Pick<NewSpools, "size"> {
+function sized(form: Form, color: Sized): Pick<NewSpools, "size"> {
   const size = sizesOf(color)[form.size];
   if (!size || size.refill !== (form.boughtAs === "refill")) return {};
   return { size: { weight: size.weight, diameter: size.diameter, refill: size.refill } };
@@ -141,8 +150,18 @@ function placed(form: Form): Pick<NewSpools, "place_id" | "position"> {
   return form.position === null ? { place_id: form.placeId } : { place_id: form.placeId, position: form.position };
 }
 
-/** What to send, or the words to show when the form cannot be sent yet. */
-export function request(form: Form, color: Color): { ok: true; body: NewSpools } | { ok: false; error: string } {
+export type Checked = { ok: true; body: NewSpools } | { ok: false; error: string };
+
+/** What to send for spools of a catalog color, or the words to show when the form cannot be sent yet. */
+export function request(form: Form, color: Color): Checked {
+  const checked = spoolRequest(form, color);
+  if (!checked.ok) return checked;
+  const like = form.like === undefined ? {} : { like: form.like };
+  return { ok: true, body: { color_id: color.id, ...like, ...checked.body } };
+}
+
+/** What to send for spools of whatever `color` is, but what they are; or the words to show. */
+export function spoolRequest(form: Form, color: Sized): Checked {
   // A spool from a printer's slot is one spool with one tag.
   const count = form.rfid ? 1 : Number(form.count);
   if (!Number.isInteger(count) || count < 1) return { ok: false, error: "How many must be a whole number, 1 or more." };
@@ -158,7 +177,6 @@ export function request(form: Form, color: Color): { ok: true; body: NewSpools }
   return {
     ok: true,
     body: {
-      color_id: color.id,
       count,
       starting_weight_grams: starting,
       bought_as: form.boughtAs,

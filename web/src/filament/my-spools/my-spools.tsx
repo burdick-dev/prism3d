@@ -5,6 +5,7 @@ import { navigate, useArrivalFocus } from "../data/location";
 import {
   type Counts,
   filtered,
+  groupKey,
   materialsOf,
   type Shelf,
   type SpoolFilters,
@@ -161,7 +162,7 @@ function Groups({ shelf, filters }: { shelf: Shelf; filters: SpoolFilters }) {
       {groups.length === 0 ? <p className="quiet">No spool matches. Try another search.</p> : null}
       <div className="spool-groups">
         {groups.map((group) => (
-          <SpoolGroup key={group.filament?.id ?? "unknown"} group={group} />
+          <SpoolGroup key={groupKey(group)} group={group} />
         ))}
       </div>
     </>

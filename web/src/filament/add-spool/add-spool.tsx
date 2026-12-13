@@ -3,7 +3,10 @@ import { useArrivalFocus } from "../data/location";
 import { useFilament } from "../data/use-catalog";
 import { Link } from "../link";
 import { Adding } from "./adding";
+import { CustomSpool } from "./custom-spool";
 import { AddFromSlot } from "./from-slot";
+import { AddLike } from "./like";
+import { NotInCatalog } from "./not-in-catalog";
 import "./add-spool.css";
 
 export const ADD_SPOOL = "/filament/spools/new";
@@ -27,6 +30,8 @@ export function addSpoolHref(filament: string, color: string, from = ""): string
 export function AddSpool({ search }: { search: string }) {
   const params = new URLSearchParams(search);
   if (params.has("printer")) return <AddFromSlot params={params} />;
+  if (params.has("custom")) return <CustomSpool params={params} />;
+  if (params.has("like")) return <AddLike params={params} />;
   return <AddFromCatalog params={params} />;
 }
 
@@ -51,6 +56,7 @@ function AddFromCatalog({ params }: { params: URLSearchParams }) {
             Color not found
           </h1>
           <p>The catalog has no such color. Choose one from a filament's page.</p>
+          <NotInCatalog />
         </div>
       ) : null}
       {!page && !lost && !error ? (

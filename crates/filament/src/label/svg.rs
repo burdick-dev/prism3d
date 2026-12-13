@@ -23,8 +23,7 @@ const QR_BOX: u32 = 92;
 /// Figtree's ascent, and its normal line height, as fractions of the font size.
 const ASCENT: f64 = 0.95;
 const LINE: f64 = 1.2;
-/// A slot's name column, and the space before its value.
-const SLOT_NAME: f64 = 52.0;
+/// The space between a slot's name and its value.
 const SLOT_GAP: f64 = 6.0;
 
 #[derive(Clone, Copy)]
@@ -146,15 +145,23 @@ fn color(out: &mut String, label: &Label, line_top: f64, inner: f64) {
     text(out, (SIDE, baseline), NAME, &name, Ink::Start);
 }
 
-/// The four slots, bottom-aligned, 2 dots apart: each name in its column, then its value.
+/// The four slots, bottom-aligned, 2 dots apart: each name in a column as wide as this label's
+/// widest name, then its value in the rest of `room`. The column takes at most half of `room`, so
+/// a value always has space; only a name wider than that is cut.
 fn slots(out: &mut String, label: &Label, room: f64) {
     let first = BOTTOM - 4.0 * SLOT.line() - 3.0 * 2.0;
-    let value_x = SIDE + SLOT_NAME + SLOT_GAP;
+    let widest = label
+        .slots
+        .iter()
+        .map(|(name, _)| measure(name, SLOT))
+        .fold(0.0, f64::max);
+    let column = widest.min(room / 2.0);
+    let value_x = SIDE + column + SLOT_GAP;
     for (row, (name, value)) in label.slots.iter().enumerate() {
         let baseline = first + row as f64 * (SLOT.line() + 2.0) + SLOT.ascent();
-        let name = fit(name, SLOT, SLOT_NAME);
+        let name = fit(name, SLOT, column);
         text(out, (SIDE, baseline), SLOT, &name, Ink::Start);
-        let value = fit(value, VALUE, room - SLOT_NAME - SLOT_GAP);
+        let value = fit(value, VALUE, room - column - SLOT_GAP);
         text(out, (value_x, baseline), VALUE, &value, Ink::Start);
     }
 }

@@ -1,11 +1,9 @@
 // Your spools as the filament service answers them (/api/filament/spools), and how My spools
 // filters them. Nothing here renders.
 
-import { loginPath } from "../../sign-in/flow";
-import { answer, type Drying, type Measurement, read, SignedOut } from "./catalog";
+import { answer, type Drying, type Measurement, read } from "./catalog";
 import type { DryingRun } from "./drying";
 import type { SpoolPrint } from "./prints";
-import type { RfidTag } from "./rfid-tags";
 
 export type PlaceKind = "shelf" | "cabinet" | "dryer" | "ams" | "external" | "used";
 
@@ -56,6 +54,16 @@ export type ListedSpool = {
 /** One filament's spools; `filament` is null for spools no longer in the catalog. */
 export type Group = { filament: FilamentName | null; spools: ListedSpool[] };
 
+/**
+ * A group's key: its catalog filament's id, or for custom spools, which have none, the brand and
+ * name they share; "unknown" for spools without values.
+ */
+export const groupKey = (group: Group) =>
+  group.filament ? group.filament.id || `custom ${group.filament.brand} ${group.filament.name}` : "unknown";
+
+/** A spool color's key: its catalog id, or a custom spool's name and hex. */
+export const colorKey = (color: SpoolColor) => color.id || `custom ${color.name} ${color.hex ?? ""}`;
+
 export type Counts = {
   spools: number;
   in_printers: number;
@@ -99,6 +107,8 @@ export type SpoolTag = {
 export type SpoolEvent = { kind: EventKind; detail: Record<string, unknown>; at: string };
 
 export type Spool = ListedSpool & {
+  /** Linked to no catalog color: a custom spool, whose values are its own. */
+  custom: boolean;
   filament: (FilamentName & { density: number | null }) | null;
   /** Its filament's data sheet results, from the spool's own copy of the catalog. */
   datasheet: Measurement[];
@@ -126,28 +136,6 @@ export type Spool = ListedSpool & {
   history: SpoolEvent[];
 };
 
-/** What the Add a spool form sends. Empty fields are left out. */
-export type NewSpools = {
-  color_id: string;
-  count: number;
-  starting_weight_grams: number;
-  bought_as: BoughtAs;
-  empty_spool_weight_grams?: number;
-  price?: number;
-  currency?: string;
-  seller?: string;
-  bought_on?: string;
-  lot?: string;
-  nfc_tag?: string;
-  /** Grams left now, when the spool is not new. */
-  remaining_weight_grams?: number;
-  rfid_tag?: RfidTag;
-  place_id?: string;
-  /** Its position in that place, when the place is an AMS. */
-  position?: number;
-  size?: { weight: number; diameter: number; refill: boolean };
-};
-
 export const getShelf = () => read<Shelf>("/api/filament/spools");
 
 export const nextNumber = async () => (await read<{ number: number }>("/api/filament/spools/next-number")).number;
@@ -159,36 +147,6 @@ export async function getSpool(number: number): Promise<Spool | null> {
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
   return (await response.json()) as Spool;
-}
-
-export type Added = { ok: true; numbers: number[] } | { ok: false; error: string };
-
-const unsaved = "The spool could not be saved. Try again.";
-
-/** Adds the spools. A refusal comes back with the service's words, ready to show. */
-export async function addSpools(form: NewSpools): Promise<Added> {
-  let response: Response;
-  try {
-    response = await fetch("/api/filament/spools", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-  } catch {
-    return { ok: false, error: unsaved };
-  }
-  if (response.status === 401) {
-    window.location.assign(loginPath(window.location.pathname + window.location.search));
-    throw new SignedOut("/api/filament/spools");
-  }
-  const body = (await response.json().catch(() => null)) as {
-    spools?: { number: number }[];
-    error?: string;
-  } | null;
-  if (response.ok) return { ok: true, numbers: (body?.spools ?? []).map((spool) => spool.number) };
-  const refused = response.status === 409 || response.status === 422;
-  return { ok: false, error: refused && body?.error ? body.error : unsaved };
 }
 
 /** My spools' search and filters, as they are kept in the page's address. */

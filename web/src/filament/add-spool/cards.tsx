@@ -5,7 +5,7 @@ import { weight } from "../data/format";
 import type { BoughtAs } from "../data/spools";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
-import { emptySpool, type Form, sizesOf, withBoughtAs, withSize } from "./form";
+import { emptySpool, type Form, type Sized, sizesOf, withBoughtAs, withSize } from "./form";
 
 type Editing = { form: Form; setForm: Dispatch<SetStateAction<Form>> };
 
@@ -43,8 +43,16 @@ const boughtAs: { value: BoughtAs; label: string }[] = [
   { value: "refill", label: "Refill" },
 ];
 
-/** The size it was sold in, and how it was bought, which never changes afterwards. */
-export function SizeCard({ color, form, setForm }: Editing & { color: Color }) {
+/**
+ * The size it was sold in, and how it was bought, which never changes afterwards. `source` names
+ * where the empty spool's weight comes from: the catalog, unless a custom spool says otherwise.
+ */
+export function SizeCard({
+  color,
+  form,
+  setForm,
+  source = "the catalog",
+}: Editing & { color: Sized; source?: string }) {
   const sizes = sizesOf(color);
   const empty = emptySpool(form, color);
   return (
@@ -79,7 +87,11 @@ export function SizeCard({ color, form, setForm }: Editing & { color: Color }) {
           </Chip>
         ))}
       </div>
-      {empty !== null ? <p className="hint">Empty spool {weight(empty)}, from the catalog.</p> : null}
+      {empty !== null ? (
+        <p className="hint">
+          Empty spool {weight(empty)}, from {source}. Change it if yours differs.
+        </p>
+      ) : null}
     </section>
   );
 }

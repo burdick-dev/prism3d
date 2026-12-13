@@ -64,7 +64,8 @@ describe("one spool", () => {
     const tensile = within(datasheet).getByRole("row", { name: /Tensile strength/ });
     expect(within(tensile).getByText("55 MPa")).toBeTruthy();
     expect(within(datasheet).queryByText("52 MPa")).toBeNull();
-    expect(within(datasheet).getByRole("link", { name: "Data sheet" }).getAttribute("href")).toBe(
+    // The results show at once; the sheet links follow once the catalog page is read.
+    expect((await within(datasheet).findByRole("link", { name: "Data sheet" })).getAttribute("href")).toBe(
       "https://example.com/polyterra.pdf",
     );
   });

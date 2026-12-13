@@ -1,4 +1,5 @@
 import { Banner, Button } from "../../ui";
+import { NotInCatalog } from "../add-spool/not-in-catalog";
 import { type Card, type Filters, filtersFrom, searchOf } from "../data/catalog";
 import { counted, thousands } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
@@ -70,7 +71,14 @@ type ResultsProps = { found: { total: number; cards: Card[] }; busy: boolean; mo
 
 /** The matching filaments, and a button for the next page while there are more. */
 function Results({ found, busy, more }: ResultsProps) {
-  if (found.total === 0) return <p className="quiet">No filament matches. Try fewer filters.</p>;
+  if (found.total === 0) {
+    return (
+      <>
+        <p className="quiet">No filament matches. Try fewer filters.</p>
+        <NotInCatalog />
+      </>
+    );
+  }
   return (
     <>
       <ul className="filament-cards">

@@ -97,6 +97,7 @@ describe("adding a spool", () => {
     expect(sent.count).toBe(3);
     expect(sent.bought_as).toBe("refill");
     expect("empty_spool_weight_grams" in sent).toBe(false);
+    expect(sent.size).toEqual({ weight: 1000, diameter: 1.75, refill: true });
   });
 
   test("a refusal is shown in the service's words, and a bad count is caught first", async () => {

@@ -149,12 +149,10 @@ fn edit_result(
 pub fn changed(before: &Details, after: &Details) -> Vec<String> {
     let flat = |details: &Details| serde_json::to_value(details).unwrap_or(Value::Null);
     let (old, new) = (flat(before), flat(after));
+    let pointer = |key: &str| format!("/{}", key.replace('.', "/"));
     let mut keys: Vec<String> = FIELDS
         .iter()
-        .filter(|key| {
-            let pointer = format!("/{}", key.replace('.', "/"));
-            old.pointer(&pointer) != new.pointer(&pointer)
-        })
+        .filter(|key| old.pointer(&pointer(key)) != new.pointer(&pointer(key)))
         .map(|key| (*key).to_string())
         .collect();
     let rest = [
@@ -175,12 +173,28 @@ pub fn changed(before: &Details, after: &Details) -> Vec<String> {
             .filter(|(_, differs)| *differs)
             .map(|(key, _)| key.to_string()),
     );
-    let bare = |details: &Details| Details {
-        catalog_version: None,
-        credit: None,
-        ..details.clone()
-    };
-    if keys.is_empty() && bare(before) != bare(after) {
+    // What is left once every named field, the version and the credit are blanked.
+    let named = FIELDS.iter().map(|key| pointer(key)).chain(
+        [
+            "/catalog_version",
+            "/credit",
+            "/filament/datasheet",
+            "/sizes",
+            "/filament/sources",
+            "/color/sources",
+            "/size/sources",
+        ]
+        .map(String::from),
+    );
+    let (mut old_rest, mut new_rest) = (old, new);
+    for path in named {
+        for rest in [&mut old_rest, &mut new_rest] {
+            if let Some(value) = rest.pointer_mut(&path) {
+                *value = Value::Null;
+            }
+        }
+    }
+    if old_rest != new_rest {
         keys.push("other".to_string());
     }
     keys

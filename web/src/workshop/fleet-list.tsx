@@ -72,9 +72,8 @@ function ResultsHeading({
   onChange: ChangeFleet;
 }) {
   const emptySearch = results.searching && results.shown.length === 0;
-  const printing = !results.searching && view.status === "printing";
   const count = printerCount(results.shown.length);
-  const suffix = results.searching ? " found" : printing ? " printing" : "";
+  const suffix = results.searching ? " found" : "";
   return (
     <div className={emptySearch ? "empty" : "fleet-results"}>
       <h2 aria-live="polite">{emptySearch ? "No matching printers" : `${count}${suffix}`}</h2>

@@ -4,12 +4,10 @@ mod config;
 mod control;
 mod details;
 mod job_id;
-mod power_off;
 mod readings;
 mod thumbnail;
 
 pub use control::control;
-pub(super) use power_off::check_power_off;
 pub use thumbnail::thumbnail;
 
 use serde::Deserialize;

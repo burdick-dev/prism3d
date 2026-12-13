@@ -1,39 +1,31 @@
 import "./card.css";
 import { noDetails } from "../data/details";
 import { doorRaised, printerMessages, ranOutSlot } from "../data/errors";
-import { type Control, idle, type Printer, type Reach, reach } from "../data/printers";
+import { idle, type Printer, type Reach, reach } from "../data/printers";
 import type { Outcome } from "../data/requests";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import { CardCameraButton, CardCameraFeed } from "./card-camera";
-import { CardControls } from "./controls";
+import { type CardControlActions, CardControls } from "./controls";
 import { CardFacts } from "./facts";
 import { CardFans } from "./fans";
 import { CardFilament } from "./filament";
 import { CardJob } from "./job";
-import type { Home, Jog } from "./jog";
 import { Machine } from "./machine";
 import { CardMenu } from "./menu";
-import { CardPowerReadings } from "./power-readings";
 import { CardNozzles } from "./readings";
 import { LastTemperatures, Temperatures } from "./temperatures";
 
-export type CardActions = {
+export type CardActions = CardControlActions & {
   onEdit: () => void;
   onRemove: () => void;
-  onControl: (control: Control) => void;
-  onStop: () => void;
   /** Sets a heater's target; the setter shows a refusal. */
   onSetTemperature?: (heater: string, target: number) => Promise<Outcome>;
   /** Sets a fan's speed; the setter shows a refusal. */
   onSetFan?: (fan: string, percent: number) => Promise<Outcome>;
   /** Switches the air duct's mode; a refusal shows under it. */
   onSetAirDuct?: (mode: number) => Promise<Outcome>;
-  /** Moves one axis, or homes; the jog panel shows a refusal. */
-  onJog?: Jog;
-  onHome?: Home;
   /** Says the plate is clear after a job ended; a refusal shows under the prompt. */
   onPlateCleared?: () => Promise<Outcome>;
-  busy: boolean;
 };
 
 /** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
@@ -59,17 +51,7 @@ export function PrinterCard({
         <CardFacts details={details} doorRaised={doorRaised(printer)} notices={printerMessages(printer)} />
       ) : null}
       <CardBody printer={printer} state={state} actions={actions} />
-      {actions ? (
-        <CardControls
-          printer={printer}
-          busy={actions.busy}
-          onControl={actions.onControl}
-          onStop={actions.onStop}
-          onJog={actions.onJog}
-          onHome={actions.onHome}
-        />
-      ) : null}
-      <CardPowerReadings printer={printer} reading={powerReading} refresh={actions ? refreshPower : undefined} />
+      <CardControls printer={printer} actions={actions} powerReading={powerReading} refreshPower={refreshPower} />
     </article>
   );
 }

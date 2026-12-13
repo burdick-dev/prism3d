@@ -134,6 +134,38 @@ async fn updates_to_the_same_device_replace_both_entity_slots() {
 }
 
 #[tokio::test]
+async fn guarded_climate_edit_only_updates_the_matching_binding_revision() {
+    let service = connected_service().await;
+    let shelf = place(&service, "shelf").await;
+    let (status, original) = put(&service, &shelf, device()).await;
+    assert_eq!(status, 200, "{original}");
+    let revision = original["revision"].as_str().unwrap();
+    let url = format!("{CLIMATE}/{shelf}?revision={revision}");
+    let mut other = device();
+    other["device_id"] = json!("different-device");
+    assert_eq!(service.send(Method::PUT, &url, Some(other)).await.0, 409);
+
+    let mut changed = device();
+    changed["entities"] = json!({"temperature": "sensor.shelf_temperature"});
+    let save = || service.send(Method::PUT, &url, Some(changed.clone()));
+    let (first, second) = tokio::join!(save(), save());
+    let (saved, stale) = if first.0 == 200 {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(saved.0, 200, "{saved:?}");
+    assert_eq!(stale.0, 409, "{stale:?}");
+    let saved = saved.1;
+    assert_ne!(saved["revision"], original["revision"]);
+    assert_eq!(saved["entities"], changed["entities"]);
+    assert_eq!(service.get(CLIMATE).await, json!({"bindings": [saved]}));
+    assert_eq!(detach(&service, &shelf, &saved).await.0, 204);
+    assert_eq!(save().await.0, 409);
+    assert_eq!(service.get(CLIMATE).await, json!({"bindings": []}));
+}
+
+#[tokio::test]
 async fn competing_devices_cannot_both_bind_one_place() {
     let service = connected_service().await;
     let cabinet = place(&service, "cabinet").await;

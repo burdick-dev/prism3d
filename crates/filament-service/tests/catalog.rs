@@ -138,6 +138,44 @@ async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_ca
 }
 
 #[tokio::test]
+async fn a_filament_page_carries_its_types_defaults_each_naming_the_type_it_was_taken_for() {
+    let postgres = test_support::migrated_by_prism3d().await;
+    let catalog = test_catalog();
+    let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
+        .await
+        .expect("start");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+
+    let (status, detail) = get(&address, "/api/filament/catalog/filaments/bambu-pla-silk").await;
+    assert_eq!(status, 200);
+    let silk = &detail["filament"]["type"];
+    assert_eq!(silk["id"], "silk-pla");
+    assert_eq!(silk["name"], "Silk PLA");
+    assert_eq!(silk["base"], "PLA");
+    assert_eq!(silk["trait"], "Silk");
+    let drying = &silk["values"]["drying_temp"];
+    assert_eq!(drying["default"]["min"], 45.0);
+    assert_eq!(drying["usual"]["max"], 60.0);
+    assert_eq!(drying["from_type"]["name"], "PLA");
+    assert_eq!(drying["source"], "table");
+    assert_eq!(drying["url"], "https://example.test/guide/drying");
+    assert_eq!(silk["values"]["nozzle"]["source"], "catalog");
+    assert_eq!(silk["values"]["nozzle"]["count"], 12);
+    // "Not needed" is an explicit null, not a missing field.
+    assert_eq!(silk["values"]["chamber"].get("default"), Some(&Value::Null));
+
+    let (status, polymaker) = get(
+        &address,
+        "/api/filament/catalog/filaments/d21a7b92-1449-50cd-a5a5-6765c1c91bc9",
+    )
+    .await;
+    assert_eq!(status, 200);
+    // A filament with no type says so, rather than leaving the field out.
+    assert_eq!(polymaker["filament"].get("type"), Some(&Value::Null));
+}
+
+#[tokio::test]
 async fn a_search_too_long_to_answer_cheaply_is_refused_with_words_to_show() {
     let postgres = test_support::migrated_by_prism3d().await;
     let (listener, router) = filament_service::start(&settings(&postgres.url, test_catalog()))

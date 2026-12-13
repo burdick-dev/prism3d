@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
  * reference it is asked for, so each test sees which manifest the script chose and what it wrote.
  */
 const script = resolve(import.meta.dir, "../../docker/fetch-catalog.sh");
-const artifactType = "application/vnd.burdick-dev.filament-catalog.v4";
+const artifactType = "application/vnd.burdick-dev.filament-catalog.v5";
 
 const sha256 = (data: string) => createHash("sha256").update(data).digest("hex");
 
@@ -74,7 +74,7 @@ esac
   publish("ghcr.io/burdick-dev/filament-catalog", "2026.12.12.2");
   publish("ghcr.io/burdick-dev/filament-catalog", "2026.12.12.3");
   publish("localhost:5000/filament-catalog", "2026.12.12.2");
-  publish("ghcr.io/burdick-dev/filament-catalog", "3", "application/vnd.burdick-dev.filament-catalog.v3");
+  publish("ghcr.io/burdick-dev/filament-catalog", "4", "application/vnd.burdick-dev.filament-catalog.v4");
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -140,10 +140,10 @@ describe("fetch-catalog.sh", () => {
   });
 
   test("a catalog of another schema's artifact type is refused, and nothing written", () => {
-    const run = fetchCatalog(`${repository}:3@${digests["3"]}`);
+    const run = fetchCatalog(`${repository}:4@${digests["4"]}`);
     expect(run.code).not.toBe(0);
     expect(run.stderr).toContain(
-      `${repository}:3@${digests["3"]} is application/vnd.burdick-dev.filament-catalog.v3, not ${artifactType}; this Prism3D reads only version 4 of the catalog`,
+      `${repository}:4@${digests["4"]} is application/vnd.burdick-dev.filament-catalog.v4, not ${artifactType}; this Prism3D reads only version 5 of the catalog`,
     );
     expect(existsSync(run.out)).toBe(false);
   });

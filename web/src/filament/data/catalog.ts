@@ -2,6 +2,7 @@
 // here renders.
 
 import { loginPath } from "../../sign-in/flow";
+import type { FilamentType } from "./filament-type";
 
 export type Family = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "black" | "white" | "gray";
 
@@ -122,6 +123,8 @@ export type Filament = {
   brand: { id: string; name: string };
   name: string;
   material: string;
+  /** The type the catalog places it in, with its defaults; `null` when it gives none. */
+  type: FilamentType | null;
   diameters: number[];
   /** Millimeters, plus or minus. */
   diameter_tolerance: number | null;

@@ -28,6 +28,7 @@ use tokio::time::Interval;
 use uuid::Uuid;
 
 use crate::moving;
+use crate::print_usage;
 use crate::printer_places;
 
 /// SQL joining the place `p` a report `pp` is in: the AMS it reports, by its serial number or else
@@ -201,16 +202,24 @@ async fn tagged(
     .await
 }
 
-/// Applies reports as the printer service writes them, until the service stops. A failed apply is
-/// logged and tried again on the next notice or tick.
+/// Applies reports, and then what jobs used (`print_usage`), as the printer service writes them,
+/// until the service stops. A failed apply is logged and tried again on the next notice or tick.
 pub async fn watch(pool: PgPool) {
     let mut listener = listen(&pool).await;
     let mut tick = tokio::time::interval(EVERY);
     loop {
         next(listener.as_mut(), &mut tick).await;
-        if let Err(error) = apply(&pool).await {
-            tracing::warn!(%error, "printer reports were not applied");
-        }
+        apply_all(&pool).await;
+    }
+}
+
+/// Applies the reports, then what jobs used, logging a failure of either.
+async fn apply_all(pool: &PgPool) {
+    if let Err(error) = apply(pool).await {
+        tracing::warn!(%error, "printer reports were not applied");
+    }
+    if let Err(error) = print_usage::apply(pool).await {
+        tracing::warn!(%error, "what printed jobs used was not applied");
     }
 }
 
@@ -219,7 +228,7 @@ pub async fn watch(pool: PgPool) {
 async fn listen(pool: &PgPool) -> Option<PgListener> {
     let listening = async {
         let mut listener = PgListener::connect_with(pool).await?;
-        listener.listen(CHANNEL).await?;
+        listener.listen_all([CHANNEL, print_usage::CHANNEL]).await?;
         Ok::<_, sqlx::Error>(listener)
     };
     listening

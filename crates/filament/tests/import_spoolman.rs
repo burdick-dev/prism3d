@@ -166,4 +166,18 @@ fn a_file_that_is_not_a_spoolman_export_is_refused() {
     assert!(refusal(r#"[{"short_code": "s1"}]"#).contains("not a spool export from Spoolman"));
     assert!(refusal("[").contains("not a list of spools exported from Spoolman"));
     assert!(spools("[]").is_empty());
+    assert_eq!(
+        refusal(r#"[{"id": " ", "used_weight": 1, "filament.id": 2}]"#),
+        "Spool 1: the spool has no id."
+    );
+}
+
+#[test]
+fn a_used_weight_too_large_to_take_away_is_refused_naming_the_row() {
+    let file = r#"[{"id": 1, "filament.id": 2, "used_weight": -1,
+        "initial_weight": "79228162514264337593543950335"}]"#;
+    assert_eq!(
+        refusal(file),
+        "Spool 1: used_weight -1 cannot be taken from 79228162514264337593543950335."
+    );
 }

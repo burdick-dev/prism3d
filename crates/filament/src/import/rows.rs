@@ -59,16 +59,16 @@ fn json(file: &[u8], source: Source) -> Result<Table, Refused> {
         ))
     };
     let value: Value = serde_json::from_slice(file).map_err(|_| not_export())?;
+    // The 3D Filament Profiles API answers `{data, as_of}`; a list may also sit under `spools`.
     let list = match value {
-        Value::Array(list) => list,
-        Value::Object(mut object) => match ["data", "spools"]
+        Value::Object(mut object) => ["data", "spools"]
             .iter()
             .find_map(|key| object.remove(*key))
-        {
-            Some(Value::Array(list)) => list,
-            _ => return Err(not_export()),
-        },
-        _ => return Err(not_export()),
+            .unwrap_or(Value::Null),
+        list => list,
+    };
+    let Value::Array(list) = list else {
+        return Err(not_export());
     };
     let mut table = Table {
         rows: Vec::new(),
@@ -81,16 +81,14 @@ fn json(file: &[u8], source: Source) -> Result<Table, Refused> {
         };
         let mut fields = Vec::new();
         flatten("", spool, &mut fields);
-        for (key, _) in &fields {
-            if !table.keys.contains(key) {
-                table.keys.push(key.clone());
-            }
-        }
+        table.keys.extend(fields.iter().map(|(key, _)| key.clone()));
         table.rows.push(Row {
             place: format!("Spool {}", index + 1),
             fields,
         });
     }
+    table.keys.sort();
+    table.keys.dedup();
     Ok(table)
 }
 
@@ -140,13 +138,19 @@ fn csv(file: &[u8]) -> Result<Table, Refused> {
     let mut rows = Vec::new();
     for (index, record) in reader.records().enumerate() {
         let record = record.map_err(unreadable)?;
+        let row = index + 2;
+        if record.len() > keys.len() {
+            return Err(Refused::new(format!(
+                "Row {row}: it has more values than the file has columns."
+            )));
+        }
         let fields = keys
             .iter()
             .cloned()
             .zip(record.iter().map(str::to_string))
             .collect();
         rows.push(Row {
-            place: format!("Row {}", index + 2),
+            place: format!("Row {row}"),
             fields,
         });
     }
@@ -217,7 +221,10 @@ impl Row {
             .filter(|hex| !hex.is_empty())
             .map(|hex| {
                 let digits = hex.trim_start_matches('#');
-                let opaque = digits.get(..6).filter(|_| digits.len() == 8);
+                // An alpha channel is dropped once all eight digits read as hex.
+                let opaque = digits
+                    .get(..6)
+                    .filter(|_| digits.len() == 8 && digits.bytes().all(|b| b.is_ascii_hexdigit()));
                 hex_color(opaque.unwrap_or(digits))
                     .map_err(|_| self.refuse(&key, &value, "a hex color"))
             })
@@ -248,9 +255,23 @@ impl Row {
         }
     }
 
-    /// Puts back a value that was taken, so it is among [`Row::rest`].
-    pub fn keep(&mut self, key: String, value: String) {
-        self.fields.push((key, value));
+    /// The trimmed value of the first of `keys` that has one, with its key, left in the row.
+    pub fn peek(&self, keys: &[&str]) -> Option<(String, String)> {
+        keys.iter().find_map(|key| {
+            self.fields
+                .iter()
+                .find(|(name, value)| name == key && !value.trim().is_empty())
+                .map(|(name, value)| (name.clone(), value.trim().to_string()))
+        })
+    }
+
+    /// Gives the value under `key` the key `new`, where it is, so [`Row::rest`] labels it so.
+    pub fn rename(&mut self, key: &str, new: &str) {
+        for (name, _) in &mut self.fields {
+            if name == key {
+                *name = new.to_string();
+            }
+        }
     }
 
     /// Every value not yet taken that is not blank, by key, in file order.

@@ -160,6 +160,9 @@ describe("Add a custom spool's label and catalog filament field", () => {
       await user.type(await screen.findByRole("textbox", { name: "Brand" }), "Acme");
       await user.type(field("TD"), "x");
       const preview = screen.getByRole("img", { name: "Label preview" });
+      expect(
+        screen.getByText("40 × 30 mm · Nozzle, Bed, Dry, Chamber. Change the layout on the spool page."),
+      ).toBeTruthy();
       const query = new URLSearchParams(preview.getAttribute("src")?.split("?")[1]);
       // A value that cannot be read yet is left out of the preview, not refused.
       expect(JSON.parse(query.get("custom") ?? "")).toEqual({ from: null, values: { brand: "Acme" } });

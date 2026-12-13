@@ -28,7 +28,7 @@ function fakeTab() {
   };
 }
 
-const PRINTED = "/api/filament/labels/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=net";
+const PRINTED = "/api/filament/labels/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=chamber";
 
 function open(path: string, add: { status: number; body: unknown } = { status: 201, body: {} }) {
   window.history.replaceState(null, "", path);
@@ -157,7 +157,9 @@ describe("the label a new spool gets", () => {
       const card = await screen.findByRole("region", { name: "Label" });
       const preview = within(card).getByRole("img", { name: "Label preview" }) as HTMLImageElement;
       expect(preview.getAttribute("src")).toBe("/api/filament/labels/new/spool.png?color=polyterra-black&grams=1000");
-      expect(within(card).getByText(/40 × 30 mm · Nozzle, Bed, Dry, Net/)).toBeTruthy();
+      expect(
+        within(card).getByText(/40 × 30 mm · Nozzle, Bed, Dry, Chamber\. Change the layout on the spool page\./),
+      ).toBeTruthy();
       await user.clear(screen.getByRole("textbox", { name: "Starting weight" }));
       await user.type(screen.getByRole("textbox", { name: "Starting weight" }), "750");
       expect(preview.getAttribute("src")).toEndWith("grams=750");

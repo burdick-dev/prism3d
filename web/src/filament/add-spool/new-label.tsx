@@ -6,8 +6,11 @@ import "../label-card.css";
 /** What the new spool's label is of: a catalog color, kept like a spool's, or a custom spool. */
 export type NewLabelOf = { color: string; like?: number } | { custom: NewCustom };
 
-/** The address of the label a spool will get, before it is added, with `grams` on it. */
-export function previewHref(of: NewLabelOf, grams: number | null): string {
+/**
+ * The address of the label a spool will get, before it is added, starting with `grams`, in the
+ * place with id `place`, which becomes its home when it is a shelf or cabinet.
+ */
+export function previewHref(of: NewLabelOf, grams: number | null, place: string | null = null): string {
   const query = new URLSearchParams();
   if ("custom" in of) query.set("custom", JSON.stringify(of.custom));
   else {
@@ -15,6 +18,7 @@ export function previewHref(of: NewLabelOf, grams: number | null): string {
     if (of.like !== undefined) query.set("like", String(of.like));
   }
   if (grams !== null && Number.isFinite(grams)) query.set("grams", String(grams));
+  if (place) query.set("place", place);
   return `/api/filament/labels/new/spool.png?${query}`;
 }
 
@@ -22,12 +26,12 @@ export function previewHref(of: NewLabelOf, grams: number | null): string {
  * Label (Figma 158:2582, 298:2778): the library label the spool will get, drawn by the filament
  * service as the spool page's Library label is, in that card's layout.
  */
-export function NewLabel({ of, grams }: { of: NewLabelOf; grams: number | null }) {
+export function NewLabel({ of, grams, place }: { of: NewLabelOf; grams: number | null; place: string | null }) {
   return (
     <section className="add-card new-label" aria-labelledby="new-label-title">
       <h2 id="new-label-title">Label</h2>
-      <img className="label-preview" src={previewHref(of, grams)} alt="Label preview" />
-      <p className="hint">40 × 30 mm · Nozzle, Bed, Dry, Net. Change the layout on the spool page.</p>
+      <img className="label-preview" src={previewHref(of, grams, place)} alt="Label preview" />
+      <p className="hint">40 × 30 mm · Nozzle, Bed, Dry, Chamber. Change the layout on the spool page.</p>
     </section>
   );
 }

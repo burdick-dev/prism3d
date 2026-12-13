@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WorkshopScreen } from "../screen";
-import { printer } from "./fixtures";
+import { printer, x1cModel } from "./fixtures";
 import { workshop } from "./workshop-api";
 
 const readingsPath = "GET /api/home-assistant/power/readings";
@@ -109,6 +109,22 @@ test.each(["printing", "paused"] as const)("does not offer to cut power while %s
   const power = within(await screen.findByRole("region", { name: "Power readings" }));
   expect(power.getByText("On")).toBeTruthy();
   expect(power.queryByRole("button", { name: "Turn power off" })).toBeNull();
+});
+
+test("a Bambu printer can be powered on, but not off from an idle report", async () => {
+  const api = workshop([printer({ model: x1cModel, status: "connected", job_state: "standby" })]);
+  api.route(readingsPath, plug("off"));
+  api.route(`POST ${switchPath}`, () => {
+    api.route(readingsPath, plug("on"));
+    return { status: 204 };
+  });
+  const user = userEvent.setup();
+  render(<WorkshopScreen />);
+  const power = within(await screen.findByRole("region", { name: "Power readings" }));
+  await user.click(power.getByRole("button", { name: "Turn power on" }));
+  expect(await power.findByText("On")).toBeTruthy();
+  expect(power.queryByRole("button", { name: "Turn power off" })).toBeNull();
+  expect(power.getByText(/can’t verify when bambu manual motion has stopped/i)).toBeTruthy();
 });
 
 test("reports an unavailable switch without offering a power command", async () => {

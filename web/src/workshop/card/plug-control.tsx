@@ -8,6 +8,9 @@ const idleStates = new Set(["standby", "complete", "cancelled"]);
 
 export function PlugControl(props: PlugControlProps) {
   const { printer, state } = props;
+  if (state === "on" && printer.model.protocol === "bambu") {
+    return <p className="power-actions hint">Prism3D can’t verify when Bambu manual motion has stopped.</p>;
+  }
   if (state === "on" && (printer.status !== "connected" || !idleStates.has(printer.job_state ?? ""))) {
     return <p className="power-actions hint">You can turn power off once the printer reports it is idle.</p>;
   }

@@ -1,5 +1,5 @@
 import "./fans.css";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { AirDuct, Details, Fan } from "../data/details";
 import { fanSeries } from "../data/history";
 import { fanChoices } from "../data/presets";
@@ -7,6 +7,7 @@ import type { Outcome } from "../data/requests";
 import { notices } from "../data/requests";
 import { PanelHistory, PanelMore } from "./history";
 import { Panel, PanelValue } from "./panel";
+import { PrinterGlyph } from "./printer-glyph";
 import { CardSection } from "./section";
 import { SetTarget } from "./set-target";
 
@@ -124,23 +125,19 @@ function FanTile({ fan, open, onPress }: { fan: Fan; open: boolean; onPress: () 
   );
 }
 
-/** Each air duct mode's name, and its short name on a compact card. */
-const modes: Record<number, { name: string; short: string }> = {
-  0: { name: "Cooling", short: "Cool" },
-  1: { name: "Heating", short: "Heat" },
+const modes: Partial<Record<number, { name: string; tone: string; glyph: "snowflake" | "flame" }>> = {
+  0: { name: "Cooling", tone: "cool", glyph: "snowflake" },
+  1: { name: "Heating", tone: "heat", glyph: "flame" },
 };
 
-/**
- * "Air duct", then a switch of its modes, each with its dot: cool or heat. Choosing one while the
- * printer is idle switches the duct; while it prints, the switch says why it cannot. A refusal
- * shows under it. A compact card shows the chosen mode's short name and the others' dots.
- */
+/** Keep both modes legible at every width and explain the print lock before interaction. */
 function AirDuctControl({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; onSet: SetAirDuct }) {
+  const reasonId = useId();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const reason = idle ? null : notices.airDuctIdleOnly;
   async function choose(mode: number) {
-    if (mode === duct.mode) return;
-    if (!idle) return setNotice(notices.airDuctIdleOnly);
+    if (!idle || busy || mode === duct.mode) return;
     setNotice(null);
     setBusy(true);
     const outcome = await onSet(mode);
@@ -149,27 +146,32 @@ function AirDuctControl({ duct, idle, onSet }: { duct: AirDuct; idle: boolean; o
   }
   return (
     <div className="air-duct">
+      <p className="air-duct-label" aria-hidden="true">
+        Air duct
+      </p>
       <div className="air-duct-switch">
-        <span className="air-duct-label" aria-hidden="true">
-          Air duct
-        </span>
-        {duct.modes.map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            className={mode === 0 ? "cool" : "heat"}
-            aria-pressed={mode === duct.mode}
-            aria-label={`Air duct: ${modes[mode]?.name ?? `mode ${mode}`}`}
-            disabled={busy}
-            onClick={() => void choose(mode)}
-          >
-            <i aria-hidden="true" />
-            <span className="long">{modes[mode]?.name ?? `Mode ${mode}`}</span>
-            <span className="short">{modes[mode]?.short ?? mode}</span>
-          </button>
-        ))}
+        {duct.modes.map((mode) => {
+          const option = modes[mode];
+          return (
+            <button
+              key={mode}
+              type="button"
+              className={option?.tone}
+              aria-pressed={mode === duct.mode}
+              aria-label={`Air duct: ${option?.name ?? `mode ${mode}`}`}
+              aria-disabled={!idle || undefined}
+              aria-describedby={reason ? reasonId : undefined}
+              disabled={busy}
+              onClick={() => void choose(mode)}
+            >
+              {option ? <PrinterGlyph name={option.glyph} /> : null}
+              {option?.name ?? `Mode ${mode}`}
+            </button>
+          );
+        })}
       </div>
-      {notice ? <p role="alert">{notice}</p> : null}
+      {reason ? <p id={reasonId}>{reason}</p> : null}
+      {notice && notice !== reason ? <p role="alert">{notice}</p> : null}
     </div>
   );
 }

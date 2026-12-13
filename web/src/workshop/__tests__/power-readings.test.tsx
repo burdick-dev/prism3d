@@ -15,7 +15,7 @@ function cardNamed(name: string) {
   return within(card);
 }
 
-test("shows live power independently of printer reachability and keeps a measured zero", async () => {
+test("shows a measured zero for an on plug even when its printer is offline", async () => {
   const api = workshop([
     printer({ id: "1", name: "Bench", status: "unavailable" }),
     printer({ id: "2", name: "U1" }),
@@ -24,23 +24,51 @@ test("shows live power independently of printer reachability and keeps a measure
   api.route(route, {
     body: {
       readings: [
-        { printer_id: "2", power: { state: "0", unit: "W" }, plug_state: { state: "off", unit: null } },
-        { printer_id: "1", power: { state: "9", unit: "W" }, plug_state: { state: "on", unit: null } },
+        { printer_id: "2", power: { state: "9", unit: "W" }, plug_state: { state: "off", unit: null } },
+        { printer_id: "1", power: { state: "0", unit: "W" }, plug_state: { state: "on", unit: null } },
       ],
     },
   });
   render(<WorkshopScreen />);
-  await screen.findByText("9 W");
+  await screen.findByText("0 W");
 
   const bench = cardNamed("Bench");
   expect(bench.getByText("Offline")).toBeTruthy();
   const offlineReadings = within(bench.getByRole("group", deviceControls));
-  expect(offlineReadings.getByText("9 W")).toBeTruthy();
-  expect(offlineReadings.getByText("Plug on")).toBeTruthy();
+  expect(offlineReadings.getByText("0 W")).toBeTruthy();
+  expect(offlineReadings.getByText("Power: on")).toBeTruthy();
+  expect(offlineReadings.queryByRole("switch")).toBeNull();
   const onlineReadings = within(cardNamed("U1").getByRole("group", deviceControls));
-  expect(onlineReadings.getByText("0 W")).toBeTruthy();
-  expect(onlineReadings.getByText("Plug off")).toBeTruthy();
+  expect(onlineReadings.getByText("Power: off")).toBeTruthy();
+  expect(onlineReadings.queryByText(/\d W|^[—–-]$/)).toBeNull();
   expect(cardNamed("Unbound").queryByRole("group", deviceControls)).toBeNull();
+});
+
+test.each([
+  { state: "unavailable", unit: null },
+  { state: "NaN", unit: "W" },
+  { state: "", unit: "W" },
+  { state: "12", unit: null },
+])("omits invalid draw for an on plug: %j", async (power) => {
+  const api = workshop();
+  api.route(route, {
+    body: { readings: [{ printer_id: "1", plug_state: { state: "on", unit: null }, power }] },
+  });
+  render(<WorkshopScreen />);
+  const devices = within(await screen.findByRole("group", deviceControls));
+  expect(devices.queryAllByText(/ W$|NaN|^W$|^12$|^[—–-]$|Power unavailable/).map((node) => node.textContent)).toEqual(
+    [],
+  );
+});
+
+test("labels a meter-only reading as power draw without offering a switch", async () => {
+  const api = workshop();
+  api.route(route, { body: { readings: [{ printer_id: "1", power: { state: "24", unit: "W" } }] } });
+  render(<WorkshopScreen />);
+  const devices = within(await screen.findByRole("group", deviceControls));
+  expect(devices.getByText("Power draw")).toBeTruthy();
+  expect(devices.getByText("24 W")).toBeTruthy();
+  expect(devices.queryByRole("switch")).toBeNull();
 });
 
 test("distinguishes an unavailable role from an unconfigured one", async () => {

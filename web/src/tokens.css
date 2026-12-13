@@ -23,6 +23,7 @@
 
   --thermal-heat: #c2410c;
   --thermal-cool: #0b6fa4;
+  --light-on: #ffce57;
 
   /* The logo's spectrum. It is not a status or a series palette. */
   --spectrum-red: #e5484d;

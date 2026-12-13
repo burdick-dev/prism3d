@@ -80,11 +80,29 @@ test("a person pauses, resumes, lights, and stops a print, then clears the plate
   await page.getByRole("button", { name: "Connect" }).click();
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Lit", exact: true }) });
 
-  await card.getByRole("button", { name: "Pause" }).click();
+  const pause = card.getByRole("button", { name: "Pause" });
+  await pause.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(pause).toBeFocused();
+  await expect(card.getByRole("tooltip", { name: "Pause print" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card.getByRole("tooltip")).toBeHidden();
+  await expect(pause).toBeFocused();
+  await page.keyboard.press("Enter");
   await card.getByRole("button", { name: "Resume" }).click();
-  await expect(card.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect(pause).toBeVisible();
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  const stop = card.getByRole("button", { name: "Stop" });
   const light = card.getByRole("switch", { name: "Light on Lit" });
+  for (const control of [pause, stop, light]) {
+    const rect = await control.boundingBox();
+    expect(rect?.width).toBeGreaterThanOrEqual(44);
+    expect(rect?.height).toBeGreaterThanOrEqual(44);
+    expect(rect && rect.x >= 0 && rect.x + rect.width <= 390).toBe(true);
+  }
+  await expect(stop).toHaveText("Stop");
   await expect(light).toHaveAttribute("aria-checked", "false");
   await light.click();
   await expect(light).toHaveAttribute("aria-checked", "true");

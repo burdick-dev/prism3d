@@ -92,6 +92,7 @@ test("power setup keeps plug state, live power, and cumulative energy in separat
   const plug = dialog.getByRole("combobox", { name: /Plug state/ });
   const power = dialog.getByRole("combobox", { name: /Live power/ });
   const energy = dialog.getByRole("combobox", { name: /Cumulative energy/ });
+  expect(dialog.getByText(/plug switch.*manual on\/off.*printer card/i)).toBeTruthy();
   await user.selectOptions(plug, "plug-state");
   await user.selectOptions(power, "live-power");
   await user.selectOptions(energy, "total-energy");

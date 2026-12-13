@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type EntityReading = { state: string; unit: string | null };
 
 export type PrinterPowerReading = {
   printer_id: string;
+  revision?: string;
   plug_state?: EntityReading | null;
   power?: EntityReading | null;
   energy?: EntityReading | null;
@@ -11,6 +12,7 @@ export type PrinterPowerReading = {
 
 type ReadingsByPrinter = Map<string, PrinterPowerReading>;
 const refreshEvery = 10_000;
+const unavailable: EntityReading = { state: "unavailable", unit: null };
 
 async function readPower(signal: AbortSignal): Promise<ReadingsByPrinter | null> {
   try {
@@ -23,28 +25,51 @@ async function readPower(signal: AbortSignal): Promise<ReadingsByPrinter | null>
   }
 }
 
+function markUnavailable(previous: ReadingsByPrinter | null): ReadingsByPrinter | null {
+  if (!previous) return null;
+  return new Map(
+    [...previous].map(([id, reading]) => [
+      id,
+      {
+        ...reading,
+        plug_state: reading.plug_state ? unavailable : reading.plug_state,
+        power: reading.power ? unavailable : reading.power,
+        energy: reading.energy ? unavailable : reading.energy,
+      },
+    ]),
+  );
+}
+
 /** Read one fleet snapshot at a time, independently of printer status and controls. */
 export function usePowerReadings() {
   const [readings, setReadings] = useState<ReadingsByPrinter | null>(null);
+  const refreshNow = useRef<(() => void) | null>(null);
+  const refresh = useCallback(() => refreshNow.current?.(), []);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let request: AbortController | undefined;
     let timer: number | undefined;
 
-    async function refresh() {
+    async function poll() {
+      window.clearTimeout(timer);
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
       const next = await readPower(controller.signal);
       if (controller.signal.aborted) return;
-      // A failed request can't tell us what is live. Don't present the old snapshot as current.
-      setReadings(next);
-      timer = window.setTimeout(() => void refresh(), refreshEvery);
+      // Only a successful snapshot is authoritative about which roles are configured.
+      setReadings((previous) => next ?? markUnavailable(previous));
+      timer = window.setTimeout(() => void poll(), refreshEvery);
     }
 
-    void refresh();
+    refreshNow.current = () => void poll();
+    void poll();
     return () => {
-      controller.abort();
+      refreshNow.current = null;
+      request?.abort();
       window.clearTimeout(timer);
     };
   }, []);
 
-  return readings;
+  return { readings, refresh };
 }

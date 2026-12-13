@@ -8,16 +8,26 @@ use super::device::number;
 use super::nozzle;
 use crate::printers::status::Toolhead;
 
-/// The H2 and H3 printers pack a heater's target and temperature into one number while it heats:
+const BED_TEMP: &str = "/bed/info/temp";
+const CHAMBER_TEMP: &str = "/ctc/info/temp";
+
+/// Newer printers pack a heater's target and temperature into one number while it heats:
 /// the target times 65536 plus the temperature. At 500 or below it is the temperature alone, and
 /// the heater is off.
-fn packed(value: f64) -> (f64, Option<f64>) {
-    if value <= 500.0 {
-        return (value, None);
+fn packed(value: &Value) -> Option<(f64, Option<f64>)> {
+    let value = number(value)?;
+    if !(0.0..=f64::from(u32::MAX)).contains(&value) {
+        return None;
     }
-    // Whole degrees, so the packed value fits in 32 bits.
-    let raw = value as u64;
-    ((raw & 0xFFFF) as f64, Some((raw >> 16) as f64))
+    if value <= 500.0 {
+        return Some((value, None));
+    }
+    // Only convert whole packed values. The range check also rejected NaN and infinities.
+    if value.fract() != 0.0 {
+        return None;
+    }
+    let raw = value as u32;
+    Some((f64::from(raw & 0xFFFF), Some(f64::from(raw >> 16))))
 }
 
 pub(super) struct Heaters {
@@ -27,6 +37,8 @@ pub(super) struct Heaters {
     pub extruding: Option<f64>,
     pub bed: Option<f64>,
     pub chamber: Option<f64>,
+    pub bed_target: Option<f64>,
+    pub chamber_target: Option<f64>,
     pub toolheads: Vec<Toolhead>,
 }
 
@@ -34,12 +46,15 @@ pub(super) struct Heaters {
 /// top of `print`, where the H2 and H3 values cannot be trusted.
 pub(super) fn heaters(print: &Value) -> Heaters {
     let device = print.get("device").unwrap_or(&Value::Null);
-    let reading = |path: &str, old: &str| {
-        device
-            .pointer(path)
-            .or_else(|| print.get(old))
-            .and_then(number)
-            .map(|value| packed(value).0)
+    let reading = |path: &str, temp: &str, target: &str| {
+        if let Some(value) = device.pointer(path) {
+            packed(value).map_or((None, None), |(temp, target)| (Some(temp), target))
+        } else {
+            (
+                print.get(temp).and_then(number),
+                print.get(target).and_then(number),
+            )
+        }
     };
     let toolheads = extruders(device).unwrap_or_else(|| {
         let temperature = print.get("nozzle_temper").and_then(number);
@@ -63,11 +78,16 @@ pub(super) fn heaters(print: &Value) -> Heaters {
             .find(|toolhead| toolhead.active)
             .and_then(|toolhead| toolhead.temperature),
     };
+    let (bed, bed_target) = reading(BED_TEMP, "bed_temper", "bed_target_temper");
+    let (chamber, chamber_target) =
+        reading(CHAMBER_TEMP, "chamber_temper", "chamber_target_temper");
     Heaters {
         nozzle,
         extruding,
-        bed: reading("/bed/info/temp", "bed_temper"),
-        chamber: reading("/ctc/info/temp", "chamber_temper"),
+        bed,
+        chamber,
+        bed_target,
+        chamber_target,
         toolheads,
     }
 }
@@ -85,7 +105,7 @@ fn extruders(device: &Value) -> Option<Vec<Toolhead>> {
         .iter()
         .filter_map(|entry| {
             let id = entry.get("id").and_then(bits).unwrap_or(0);
-            let (temperature, target) = packed(entry.get("temp").and_then(number)?);
+            let (temperature, target) = packed(entry.get("temp")?)?;
             let label = match (pair, id) {
                 (false, _) => "T1",
                 (true, 0) => "Right",
@@ -120,8 +140,35 @@ mod tests {
 
     #[test]
     fn packed_readings_give_the_temperature_and_the_target() {
-        assert_eq!(packed(22.0), (22.0, None));
-        assert_eq!(packed(f64::from(220 * 65536 + 218)), (218.0, Some(220.0)));
+        assert_eq!(packed(&json!(22.0)), Some((22.0, None)));
+        assert_eq!(
+            packed(&json!(220 * 65536 + 218)),
+            Some((218.0, Some(220.0)))
+        );
+    }
+
+    #[test]
+    fn invalid_packed_temperatures_are_not_readings() {
+        for temp in [
+            json!("NaN"),
+            json!("inf"),
+            json!("-inf"),
+            json!(-1),
+            json!(4_294_967_296_u64),
+            json!(65_536.5),
+        ] {
+            let print = json!({"device": {
+                "extruder": {"info": [{"id": 0, "temp": temp}]},
+                "bed": {"info": {"temp": temp}},
+                "ctc": {"info": {"temp": temp}}
+            }});
+            let read = heaters(&print);
+            assert_eq!(
+                (read.nozzle, read.bed, read.chamber),
+                (None, None, None),
+                "{temp}"
+            );
+        }
     }
 
     #[test]

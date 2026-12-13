@@ -1,0 +1,97 @@
+//! Loopback TLS broker with a fake printer attached to the request and report topics.
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use rumqttd::{
+    Broker, Config, ConnectionSettings, Notification, RouterConfig, ServerSettings, TlsConfig,
+};
+use serde_json::Value;
+
+pub fn broker(
+    serial: &str,
+    code: &str,
+    answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
+) -> String {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let directory = std::env::temp_dir().join(format!("prism3d-bambu-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let (cert, key) = (directory.join("cert.pem"), directory.join("key.pem"));
+    std::fs::write(&cert, certificate.cert.pem()).unwrap();
+    std::fs::write(&key, certificate.signing_key.serialize_pem()).unwrap();
+    let mut broker = Broker::new(config(port, code, &cert, &key));
+    let (mut tx, mut rx) = broker.link("printer").unwrap();
+    std::thread::spawn(move || broker.start().unwrap());
+    tx.subscribe(format!("device/{serial}/request")).unwrap();
+    let topic = format!("device/{serial}/report");
+    std::thread::spawn(move || {
+        while let Ok(notification) = rx.recv() {
+            let Some(Notification::Forward(forward)) = notification else {
+                continue;
+            };
+            let Ok(request) = serde_json::from_slice::<Value>(&forward.publish.payload) else {
+                continue;
+            };
+            for (n, report) in answer(&request).into_iter().enumerate() {
+                publish(&mut tx, &topic, n, &report);
+            }
+        }
+    });
+    format!("127.0.0.1:{port}")
+}
+
+fn publish(tx: &mut rumqttd::local::LinkTx, topic: &str, n: usize, report: &Value) {
+    // The printer takes a moment to gather its full report.
+    if n > 0 {
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    tx.publish(topic.to_owned(), report.to_string()).unwrap();
+}
+
+fn config(port: u16, code: &str, cert: &std::path::Path, key: &std::path::Path) -> Config {
+    let connections = ConnectionSettings {
+        connection_timeout_ms: 60_000,
+        max_payload_size: 5 * 1024 * 1024,
+        max_inflight_count: 100,
+        auth: Some(HashMap::from([("bblp".to_string(), code.to_string())])),
+        external_auth: None,
+        dynamic_filters: true,
+    };
+    let server = ServerSettings {
+        name: "bambu".to_string(),
+        listen: SocketAddr::from(([127, 0, 0, 1], port)),
+        tls: Some(TlsConfig::Rustls {
+            capath: None,
+            certpath: cert.display().to_string(),
+            keypath: key.display().to_string(),
+        }),
+        next_connection_delay_ms: 1,
+        connections,
+    };
+    Config {
+        id: 0,
+        router: RouterConfig {
+            max_connections: 16,
+            max_outgoing_packet_count: 200,
+            max_segment_size: 100 * 1024 * 1024,
+            max_segment_count: 10,
+            custom_segment: None,
+            initialized_filters: None,
+            shared_subscriptions_strategy: Default::default(),
+        },
+        v4: Some(HashMap::from([("bambu".to_string(), server)])),
+        v5: None,
+        ws: None,
+        cluster: None,
+        console: None,
+        bridge: None,
+        prometheus: None,
+        metrics: None,
+    }
+}

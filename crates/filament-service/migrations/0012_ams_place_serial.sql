@@ -1,0 +1,46 @@
+-- An AMS first reported without a serial number and later with one got a second place (ADR 0019):
+-- the serial matched no place, so one was added, and the first kept what was recorded against it.
+-- The service now gives the first place the serial instead. This merges each pair already here
+-- into the first place, as the service would have: it keeps its id, name and order, takes the
+-- serial, model and positions of the second, and everything that named the second names it.
+--
+-- A pair is an AMS place without a serial and the one AMS place with a serial on the same printer
+-- and unit id, added after it. A port that had more than one AMS with a serial is left alone.
+
+create temporary table ams_place_pairs on commit drop as
+select first.id as kept, second.id as merged, second.unit_serial, second.unit_model,
+       second.position_count
+from places first
+join places second on second.kind = 'ams' and second.unit_serial is not null
+    and second.printer_id = first.printer_id and second.unit_id = first.unit_id
+    and second.created_at > first.created_at
+where first.kind = 'ams' and first.unit_serial is null
+    and (select count(*) from places other where other.kind = 'ams'
+         and other.unit_serial is not null and other.printer_id = first.printer_id
+         and other.unit_id = first.unit_id) = 1;
+
+update spools s set place_id = pair.kept from ams_place_pairs pair where s.place_id = pair.merged;
+update spools s set home_place_id = pair.kept
+from ams_place_pairs pair where s.home_place_id = pair.merged;
+update drying_entries e set place_id = pair.kept
+from ams_place_pairs pair where e.place_id = pair.merged;
+update printers p set place_id = pair.kept from ams_place_pairs pair where p.place_id = pair.merged;
+
+-- Each position keeps the latest report applied in either place, so none is applied again.
+insert into printer_reports_applied (place_id, position, seen_at)
+select pair.kept, a.position, a.seen_at
+from printer_reports_applied a join ams_place_pairs pair on pair.merged = a.place_id
+on conflict (place_id, position) do update
+    set seen_at = greatest(printer_reports_applied.seen_at, excluded.seen_at);
+
+-- A climate binding moves only when the kept place has none.
+update place_climate_bindings b set place_id = pair.kept
+from ams_place_pairs pair
+where b.place_id = pair.merged
+    and not exists (select 1 from place_climate_bindings k where k.place_id = pair.kept);
+
+delete from places p using ams_place_pairs pair where p.id = pair.merged;
+
+update places p set unit_serial = pair.unit_serial, unit_model = pair.unit_model,
+    position_count = pair.position_count
+from ams_place_pairs pair where p.id = pair.kept;

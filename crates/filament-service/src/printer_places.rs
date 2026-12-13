@@ -5,7 +5,8 @@
 //! An AMS becomes a place the first time a printer reports it attached, named after that printer
 //! and its unit letter, such as "H2D A". It is recognized by its serial number when the printer
 //! reports one, else by its printer and the printer's id for it, and it follows the printer now
-//! reporting it, keeping its name and its spools. Each external holder a printer reports is a
+//! reporting it, keeping its name and its spools. One first reported without a serial number takes
+//! the serial when its printer reports it later. Each external holder a printer reports is a
 //! place named after the printer and the holder, such as "H2D External left"; a printer that
 //! reports none has one "External" holder, so a spool can be placed on it by hand.
 
@@ -54,11 +55,17 @@ pub async fn sync(pool: &PgPool) -> Result<(), sqlx::Error> {
 }
 
 /// The AMS place for `unit`, made the first time it is reported, attached to its printer now.
+///
+/// A unit first reported without a serial number and with one later is the place its printer's
+/// unit had without one, when no place has that serial: the place takes the serial and keeps its
+/// id, name and spools, so what was recorded against it stays. Only a place without a serial is
+/// taken, so a unit with another serial in the same port is another AMS.
 async fn unit_place(tx: &mut Transaction<'_, Postgres>, unit: &Unit) -> Result<(), sqlx::Error> {
     let known: Option<Uuid> = sqlx::query_scalar(
         "select id from places where kind = 'ams' and ( \
          ($1::text is not null and unit_serial = $1) \
-         or ($1::text is null and unit_serial is null and printer_id = $2 and unit_id = $3))",
+         or (unit_serial is null and printer_id = $2 and unit_id = $3)) \
+         order by unit_serial is null limit 1",
     )
     .bind(&unit.unit_serial)
     .bind(unit.printer_id)
@@ -68,13 +75,14 @@ async fn unit_place(tx: &mut Transaction<'_, Postgres>, unit: &Unit) -> Result<(
     if let Some(id) = known {
         sqlx::query(
             "update places set printer_id = $2, unit_id = $3, unit_model = $4, \
-             position_count = $5 where id = $1",
+             position_count = $5, unit_serial = coalesce(unit_serial, $6) where id = $1",
         )
         .bind(id)
         .bind(unit.printer_id)
         .bind(unit.unit_id)
         .bind(&unit.unit_model)
         .bind(unit.positions)
+        .bind(&unit.unit_serial)
         .execute(&mut **tx)
         .await?;
         return Ok(());

@@ -51,7 +51,7 @@ Chosen option: "Physical places with a spot inside them, and printers' reports r
 - A shelf or cabinet's size can be edited. Shrinking it is refused while spools sit in, or have their home in, the columns or rows it would remove, naming them.
 - A climate reading is one humidity and temperature per shelf or cabinet, not per row, from an external sensor (#8).
 - A dryer has no positions.
-- An AMS is its own place, so it can move between printers with its spools. It is named after its printer and Bambu's unit letter, such as "H2D A" or "X1C A", unique in the workshop, and keeps its name when it moves until a person renames it. It is recognized by its serial number when the printer reports one.
+- An AMS is its own place, so it can move between printers with its spools. It is named after its printer and Bambu's unit letter, such as "H2D A" or "X1C A", unique in the workshop, and keeps its name when it moves until a person renames it. It is recognized by its serial number when the printer reports one. An AMS first reported without a serial number keeps its place when the printer reports one later: the place takes the serial, unless another place already has it.
 - External holders are named as the printer reports them, such as "H2D External left" or "U1 External 2". A printer that reports none has one "External" holder, so a spool can be placed on it by hand.
 - A printer itself is never a spool's place. A spool never records a toolhead; the printer card shows which toolhead is feeding, live.
 

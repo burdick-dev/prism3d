@@ -4,7 +4,9 @@ import { noDetails } from "../data/details";
 import { availableControls, type Control, idle, type Printer } from "../data/printers";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import "./controls.css";
+import { IconAction } from "./icon-action";
 import { type Home, type Jog, JogControl } from "./jog";
+import { LightAction } from "./light-action";
 import { CardPower } from "./plug-control";
 
 export type CardControlActions = {
@@ -57,22 +59,56 @@ function JobControls({
   return (
     <>
       {move ? <JogControl motion={move.motion} onJog={move.onJog} onHome={move.onHome} /> : null}
-      {can.pause ? (
-        <Button type="button" disabled={off} onClick={() => onControl("pause")}>
-          Pause
-        </Button>
-      ) : null}
-      {can.resume ? (
-        <Button type="button" disabled={off} onClick={() => onControl("resume")}>
-          Resume
-        </Button>
-      ) : null}
-      {can.stop ? (
-        <Button type="button" variant="secondary" className="stop" disabled={off} onClick={onStop}>
-          Stop
-        </Button>
+      {can.pause || can.resume || can.stop ? (
+        <div className="card-job-actions">
+          {can.pause ? <TransportAction action="Pause" disabled={off} run={() => onControl("pause")} /> : null}
+          {can.resume ? <TransportAction action="Resume" disabled={off} run={() => onControl("resume")} /> : null}
+          {can.stop ? (
+            <Button type="button" variant="secondary" className="stop" disabled={off} onClick={onStop}>
+              <TransportIcon action="Stop" />
+              Stop
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </>
+  );
+}
+
+function TransportAction({
+  action,
+  disabled,
+  run,
+}: {
+  action: "Pause" | "Resume";
+  disabled: boolean;
+  run: () => void;
+}) {
+  return (
+    <IconAction
+      className="card-icon-button"
+      aria-label={action}
+      hint={`${action} print`}
+      disabled={disabled}
+      onClick={run}
+    >
+      <TransportIcon action={action} />
+    </IconAction>
+  );
+}
+
+const paths = {
+  Pause: "M4.5 3h2.7v12H4.5zm6.3 0h2.7v12h-2.7z",
+  Resume: "M5.5 2.6v12.8L15 9z",
+  Stop: "M3.5 3.5h11v11h-11z",
+};
+
+function TransportIcon({ action }: { action: keyof typeof paths }) {
+  const size = action === "Stop" ? 18 : 22;
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 18 18">
+      <path d={paths[action]} fill="currentColor" />
+    </svg>
   );
 }
 
@@ -97,18 +133,12 @@ function DeviceControls({
             <CardPower printer={printer} reading={showPower} refresh={refreshPower} onNotice={setNotice} />
           ) : null}
           {light ? (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={printer.light_on === true}
-              aria-label={`Light on ${printer.name}`}
-              className="card-switch"
+            <LightAction
+              on={printer.light_on === true}
+              name={`Light on ${printer.name}`}
               disabled={light.busy}
-              onClick={() => light.onControl(printer.light_on ? "light_off" : "light_on")}
-            >
-              <span aria-hidden="true">Light</span>
-              <i aria-hidden="true" />
-            </button>
+              onToggle={() => light.onControl(printer.light_on ? "light_off" : "light_on")}
+            />
           ) : null}
         </fieldset>
       ) : null}

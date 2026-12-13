@@ -65,6 +65,20 @@ describe("a printer card's detail", () => {
     expect(screen.queryByRole("button", { name: /notice/ })).toBeNull();
   });
 
+  test("shows the reported dBm without a visible Wi-Fi label or a control", () => {
+    render(<PrinterCard printer={h3c()} />);
+    const signal = screen.getByRole("listitem", { name: "Wi-Fi signal −56 dBm" });
+    expect(signal.textContent).toBe("−56 dBm");
+    expect(within(signal).queryByRole("button")).toBeNull();
+  });
+
+  test("shows the closed door as a passive state label", () => {
+    render(<PrinterCard printer={h3c()} />);
+    const door = screen.getByRole("listitem", { name: "Door closed" });
+    expect(within(door).getByText("Closed")).toBeTruthy();
+    expect(within(door).queryByRole("button")).toBeNull();
+  });
+
   test("shows the plate and layer while printing, and how long a finished job took", () => {
     const { rerender } = render(<PrinterCard printer={h3c({ job_state: "printing", job_progress: 0.5 })} />);
     expect(screen.getByText("Plate 10 · layer 212 of 212")).toBeTruthy();

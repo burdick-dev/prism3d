@@ -12,28 +12,33 @@ function controls(state: Partial<Printer>, busy = false) {
   return { onControl, onStop };
 }
 
-const names = () => screen.queryAllByRole("button").map((button) => button.textContent);
+const buttonText = () => screen.queryAllByRole("button").map((button) => button.textContent);
 
 describe("the card controls", () => {
-  test("a printing printer offers Pause and Stop", () => {
+  test("a printing printer offers an icon-only Pause and a labeled Stop", () => {
     controls({ job_state: "printing" });
-    expect(names()).toEqual(["Pause", "Stop"]);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(buttonText()).toEqual(["", "Stop"]);
   });
 
-  test("a paused printer offers Resume and Stop", () => {
+  test("a paused printer offers an icon-only Resume and a labeled Stop", () => {
     controls({ job_state: "paused" });
-    expect(names()).toEqual(["Resume", "Stop"]);
+    expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(buttonText()).toEqual(["", "Stop"]);
   });
 
   test("an idle printer with a light offers only the light", () => {
     controls({ job_state: "standby", light_on: false });
-    expect(names()).toEqual([]);
-    expect(screen.getByRole("switch", { name: "Light on U1" })).toBeTruthy();
+    expect(buttonText()).toEqual([]);
+    expect(screen.getByRole("switch", { name: "Light on U1", checked: false }).textContent).toBe("");
   });
 
   test("an offline printer keeps its job's controls, disabled until it is back, and no light", () => {
     controls({ status: "unavailable", job_state: "printing", light_on: true });
-    expect(names()).toEqual(["Pause", "Stop"]);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
     for (const button of screen.getAllByRole("button")) expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("switch")).toBeNull();
   });
@@ -61,5 +66,71 @@ describe("the card controls", () => {
     for (const control of [...screen.getAllByRole("button"), screen.getByRole("switch")]) {
       expect((control as HTMLButtonElement).disabled).toBe(true);
     }
+  });
+});
+
+describe("icon action tooltips", () => {
+  test("keyboard focus reveals the Pause tooltip and Escape dismisses it without moving focus", async () => {
+    controls({ job_state: "printing" });
+    const user = userEvent.setup();
+    const pause = screen.getByRole("button", { name: "Pause" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    await user.tab();
+    expect(document.activeElement).toBe(pause);
+    expect(screen.getByRole("tooltip").textContent).toBe("Pause print");
+    expect(pause.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(document.activeElement).toBe(pause);
+  });
+
+  test("hovering over the unlit bulb describes the action without changing its state", async () => {
+    const { onControl } = controls({ job_state: "standby", light_on: false });
+    const user = userEvent.setup();
+    const light = screen.getByRole("switch", { name: "Light on U1", checked: false });
+    await user.hover(light);
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip.textContent).toBe("Turn light on");
+    await user.hover(tooltip);
+    expect(screen.getByRole("tooltip")).toBe(tooltip);
+    await user.keyboard("{Escape}");
+    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
+    expect(onControl).not.toHaveBeenCalled();
+  });
+
+  test("mouse focus left by a click does not keep the tooltip open after a later hover", async () => {
+    controls({ job_state: "standby", light_on: false });
+    const user = userEvent.setup();
+    const light = screen.getByRole("switch", { name: "Light on U1" });
+    await user.click(light);
+    await user.unhover(light);
+    await user.hover(light);
+    expect(screen.getByRole("tooltip").textContent).toBe("Turn light on");
+    await user.unhover(light);
+    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
+  });
+
+  test("a hover after Escape does not reopen the focus tooltip when the pointer leaves", async () => {
+    controls({ job_state: "paused" });
+    const user = userEvent.setup();
+    const resume = screen.getByRole("button", { name: "Resume" });
+    await user.tab();
+    expect(screen.getByRole("tooltip").textContent).toBe("Resume print");
+    await user.keyboard("{Escape}");
+    await user.hover(resume);
+    expect(screen.getByRole("tooltip").textContent).toBe("Resume print");
+    await user.unhover(resume);
+    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
+    expect(document.activeElement).toBe(resume);
+  });
+
+  test("a touch on the bulb sends the control without opening a tooltip", async () => {
+    const { onControl } = controls({ job_state: "standby", light_on: false });
+    const user = userEvent.setup();
+    await user.pointer({ keys: "[TouchA]", target: screen.getByRole("switch", { name: "Light on U1" }) });
+    expect(onControl.mock.calls).toEqual([["light_on"]]);
+    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
   });
 });

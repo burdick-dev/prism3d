@@ -135,6 +135,29 @@ impl Run {
         }
     }
 
+    /// Whether `unit` is an AMS other than the one this run began with. Both must name a serial.
+    fn is_another_unit(&self, unit: &UnitDrying) -> bool {
+        self.unit_serial.is_some()
+            && unit.unit_serial.is_some()
+            && self.unit_serial != unit.unit_serial
+    }
+
+    /// Takes what a report that the unit still dries says: the serial it names, the spools in its
+    /// positions, and the temperature it is set to.
+    fn carry_on(&mut self, unit: &UnitDrying, positions: Option<&[Position]>, now: DateTime<Utc>) {
+        // A run started before the AMS gave its serial learns it, to find its place.
+        if self.unit_serial.is_none() && unit.unit_serial.is_some() {
+            self.unit_serial = unit.unit_serial.clone();
+            self.changed = true;
+        }
+        // A spool gone by this report ends at the temperature it dried at.
+        self.follow(&unit.positions, positions, now);
+        if unit.temperature.is_some() && unit.temperature != self.temperature_celsius {
+            self.temperature_celsius = unit.temperature;
+            self.changed = true;
+        }
+    }
+
     fn end(&mut self, now: DateTime<Utc>) {
         self.ended_at = Some(now);
         for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
@@ -210,44 +233,32 @@ impl Drying {
     /// A run whose stop is still to be written is not the unit's run any more: a later report
     /// that it dries starts another.
     fn observe(&mut self, unit: &UnitDrying, positions: Option<&[Position]>, now: DateTime<Utc>) {
-        let mut index = self
-            .open
-            .iter()
-            .position(|run| run.holder == unit.holder && run.ended_at.is_none());
-        // Another AMS in the same holder: the old unit's run ends, and this one is its own.
-        if let Some(i) = index {
-            let run = &mut self.open[i];
-            if run.unit_serial.is_some()
-                && unit.unit_serial.is_some()
-                && run.unit_serial != unit.unit_serial
-            {
-                run.end(now);
-                index = None;
-            }
-        }
+        let index = self.unit_run(unit, now);
         match (index, unit.active) {
             (None, Some(true)) => {
                 let mut run = Run::start(unit, now);
                 run.follow(&unit.positions, positions, now);
                 self.open.push(run);
             }
-            (Some(index), Some(true)) => {
-                let run = &mut self.open[index];
-                // A run started before the AMS gave its serial learns it, to find its place.
-                if run.unit_serial.is_none() && unit.unit_serial.is_some() {
-                    run.unit_serial = unit.unit_serial.clone();
-                    run.changed = true;
-                }
-                // A spool gone by this report ends at the temperature it dried at.
-                run.follow(&unit.positions, positions, now);
-                if unit.temperature.is_some() && unit.temperature != run.temperature_celsius {
-                    run.temperature_celsius = unit.temperature;
-                    run.changed = true;
-                }
-            }
+            (Some(index), Some(true)) => self.open[index].carry_on(unit, positions, now),
             (Some(index), Some(false)) => self.open[index].end(now),
             _ => {}
         }
+    }
+
+    /// The index of the unit's run going on. Another AMS in the same holder ends the old unit's
+    /// run, and the new one is its own.
+    fn unit_run(&mut self, unit: &UnitDrying, now: DateTime<Utc>) -> Option<usize> {
+        let index = self
+            .open
+            .iter()
+            .position(|run| run.holder == unit.holder && run.ended_at.is_none())?;
+        let run = &mut self.open[index];
+        if run.is_another_unit(unit) {
+            run.end(now);
+            return None;
+        }
+        Some(index)
     }
 
     /// Checks each run going on that this report says nothing about, such as one whose AMS is no

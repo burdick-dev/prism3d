@@ -1,0 +1,73 @@
+//! Importing spools (#123, step 8): reading a file exported from another app into spools Prism3D
+//! can add. The file is a Spoolman export or a 3D Filament Profiles export, as CSV or JSON. [`read`]
+//! reads the file; [`plan`] works out what importing it would do, against the catalog and what you
+//! already have, without storing anything.
+
+mod filament_profiles;
+pub mod plan;
+mod record;
+mod rows;
+mod spoolman;
+
+use std::fmt;
+
+use serde::Deserialize;
+use serde::Serialize;
+
+pub use record::ImportedSpool;
+
+/// The app a file was exported from. The person says which; the reader does not guess it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// Spoolman's `GET /api/v1/export/spools`, as CSV or JSON.
+    Spoolman,
+    /// 3D Filament Profiles' My Spools export, as CSV or JSON.
+    FilamentProfiles,
+}
+
+impl Source {
+    /// The app's name, as a person reads it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Spoolman => "Spoolman",
+            Self::FilamentProfiles => "3D Filament Profiles",
+        }
+    }
+}
+
+/// Why a file was not read, in words a person can act on, naming the row when one row is at
+/// fault.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused(String);
+
+impl Refused {
+    pub(crate) fn new(words: impl Into<String>) -> Self {
+        Self(words.into())
+    }
+
+    /// The words.
+    pub fn message(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// Every spool in `file`, an export from `source`, in the order the file lists them. A file whose
+/// first character other than a space is `[` or `{` is read as JSON, and any other as CSV.
+/// Refuses a file that is not an export from `source`, and a row with a number, date or color
+/// that does not read, in words that name the row.
+pub fn read(source: Source, file: &[u8]) -> Result<Vec<ImportedSpool>, Refused> {
+    let table = rows::Table::read(file, source)?;
+    match source {
+        Source::Spoolman => spoolman::spools(table),
+        Source::FilamentProfiles => filament_profiles::spools(table),
+    }
+}

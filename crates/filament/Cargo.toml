@@ -8,9 +8,11 @@ description = "Catalog entries and physical spools for Prism3D."
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["serde"] }
+csv = "1"
 rust_decimal = { version = "1.43.0", features = ["serde-float"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Keeps a JSON spool's keys in file order, so values with no field of their own keep it too.
+serde_json = { version = "1", features = ["preserve_order"] }
 uuid = { version = "1.29.3", features = ["serde", "v5"] }
 # Labels (ADR 0017). svg2pdf's parser lays out the text; resvg rasterizes the outlines.
 qrcode = { version = "0.14", default-features = false }

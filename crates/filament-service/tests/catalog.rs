@@ -162,14 +162,17 @@ async fn a_filament_page_carries_its_types_defaults_each_naming_the_type_it_was_
     assert_eq!(drying["url"], "https://example.test/guide/drying");
     assert_eq!(silk["values"]["nozzle"]["source"], "catalog");
     assert_eq!(silk["values"]["nozzle"]["count"], 12);
-    assert_eq!(silk["values"]["chamber"]["default"], Value::Null);
+    // "Not needed" is an explicit null, not a missing field.
+    assert_eq!(silk["values"]["chamber"].get("default"), Some(&Value::Null));
 
-    let (_, polymaker) = get(
+    let (status, polymaker) = get(
         &address,
         "/api/filament/catalog/filaments/d21a7b92-1449-50cd-a5a5-6765c1c91bc9",
     )
     .await;
-    assert_eq!(polymaker["filament"]["type"], Value::Null);
+    assert_eq!(status, 200);
+    // A filament with no type says so, rather than leaving the field out.
+    assert_eq!(polymaker["filament"].get("type"), Some(&Value::Null));
 }
 
 #[tokio::test]

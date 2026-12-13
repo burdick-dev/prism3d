@@ -17,19 +17,32 @@ type Asked = {
 };
 
 /**
- * Before adding the spool in a printer's slot (#12), asks whether it is one of your spools
- * without an RFID tag, when you have any of the slot's catalog color: a spool added by hand has
- * no RFID tag, so this links the slot's tag to it instead of adding it twice.
+ * Before adding the spool in a printer's slot (#12), whether to ask if it is one of your spools
+ * without an RFID tag: a spool added by hand has none, so the slot's tag is linked to it instead of
+ * adding it twice. It asks when you have any of the slot's catalog color (`colorId`, `null` when
+ * there is nothing to ask), and the form is `ready` once your spools are read and any choice made.
  */
-export function AskWhichSpool(asked: Asked) {
-  const { value: spools } = useLoad<UntaggedSpool[]>("untagged spools", getUntaggedSpools);
-  const [asking, setAsking] = useState(true);
-  if (!asking || !spools || !candidates(spools, asked.colorId, false).length) return null;
-  return <WhichSpool {...asked} spools={spools} onNew={() => setAsking(false)} />;
+export function useWhichSpool(colorId: string | null) {
+  const { value: spools, error } = useLoad<UntaggedSpool[]>("untagged spools", getUntaggedSpools);
+  const [answered, setAnswered] = useState(false);
+  const asking = !answered && spools !== null && colorId !== null && candidates(spools, colorId, false).length > 0;
+  return {
+    spools,
+    asking,
+    ready: spools !== null && !asking,
+    unread: error !== null,
+    answer: () => setAnswered(true),
+  };
 }
 
 /** Which of your spools is this? (Figma 267:2683, phone sheet 271:2643). */
-function WhichSpool({ colorId, tag, where, spools, onNew }: Asked & { spools: UntaggedSpool[]; onNew: () => void }) {
+export function WhichSpool({
+  colorId,
+  tag,
+  where,
+  spools,
+  onNew,
+}: Asked & { spools: UntaggedSpool[]; onNew: () => void }) {
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +100,7 @@ function WhichSpool({ colorId, tag, where, spools, onNew }: Asked & { spools: Un
         <button type="button" className="pill secondary" onClick={cancel}>
           Cancel
         </button>
-        <button type="button" className="pill primary" onClick={onNew}>
+        <button type="button" className="pill primary" disabled={busy} onClick={onNew}>
           Add as a new spool
         </button>
       </div>

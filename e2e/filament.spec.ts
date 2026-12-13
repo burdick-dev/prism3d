@@ -409,3 +409,53 @@ test("a person is refused a slot's RFID tag that no printer reads now", async ({
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
 });
+
+// While a link is on its way, Link an RFID tag stays open, even on Escape; once the service has
+// answered, Escape closes it (#12). The sandbox has no printer, so the list of slots is the one a
+// printer would give, and the service refuses the link because none reads that tag.
+test("Link an RFID tag stays open while a link is on its way", async ({ page }) => {
+  await signIn(page);
+  await addSpoolOfFirstColor(page);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
+  await page.route("**/api/filament/rfid-tags/unlinked", (route) =>
+    route.fulfill({
+      json: {
+        slots: [
+          {
+            printer: "00000000-0000-4000-8000-0000000000e2",
+            unit_id: 0,
+            slot: 3,
+            holder: null,
+            kind: "bambu_rfid",
+            value: Date.now().toString(16).toUpperCase().padStart(32, "0"),
+            place: "H2D A",
+            position: 3,
+            filament: "Orange PLA Basic",
+            brand: "Bambu Lab",
+          },
+        ],
+      },
+    }),
+  );
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/api\/filament\/spools\/\d+\/rfid-tag$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+
+  await page.getByRole("region", { name: "Tags" }).getByRole("button", { name: "Link from slot…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Link an RFID tag" });
+  await dialog.getByRole("button", { name: "Link H2D A · Position 3" }).click();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+
+  release();
+  await expect(dialog.getByText(/^The printer does not read that RFID tag in that slot now\./)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});

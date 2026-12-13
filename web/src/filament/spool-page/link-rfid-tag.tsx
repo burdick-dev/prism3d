@@ -27,13 +27,22 @@ export function LinkRfidTag({
     setBusy(false);
     setError(refused);
   };
+  // A link in progress finishes before the dialog closes, so its answer cannot close another.
+  const close = () => {
+    if (!busy) onClose();
+  };
   return (
     <SpoolDialog
       title="Link an RFID tag"
       detail="Tags the printers read now that none of your spools has. Pick the slot this spool is in."
       className="rfid-dialog"
-      onClose={onClose}
+      onClose={close}
     >
+      {!slots && !unread ? (
+        <p className="quiet" aria-live="polite">
+          Loading…
+        </p>
+      ) : null}
       {slots?.length ? (
         <ul className="rfid-choices">
           {slots.map((slot) => {
@@ -58,14 +67,16 @@ export function LinkRfidTag({
           })}
         </ul>
       ) : null}
-      <p className="rfid-note">
-        Not listed? Load the spool in an AMS so the printer can read its tag. A tag already on another spool is not
-        listed; remove it from that spool first.
-      </p>
+      {slots ? (
+        <p className="rfid-note">
+          Not listed? Load the spool in an AMS so the printer can read its tag. A tag already on another spool is not
+          listed; remove it from that spool first.
+        </p>
+      ) : null}
       {unread ? <Banner>The printers' slots could not be read. Reload the page to try again.</Banner> : null}
       {error ? <Banner>{error}</Banner> : null}
       <div className="spool-actions">
-        <button type="button" className="pill secondary" onClick={onClose}>
+        <button type="button" className="pill secondary" disabled={busy} onClick={close}>
           Cancel
         </button>
       </div>

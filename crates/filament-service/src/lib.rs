@@ -17,6 +17,8 @@ mod failure;
 mod finishing;
 mod history;
 mod holders;
+mod import_preview;
+mod import_yours;
 mod label_preview;
 mod labels;
 mod link_suggest;
@@ -214,6 +216,7 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
     Router::new()
         .route("/api/filament/health", get(health))
         .merge(catalog::routes())
+        .merge(import_preview::routes())
         .merge(labels::routes())
         .merge(place_climate::routes())
         .merge(spools::routes())

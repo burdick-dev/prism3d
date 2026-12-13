@@ -1,0 +1,194 @@
+import { useState } from "react";
+import { counted } from "../data/format";
+import type { Draft, Location, PlaceChoice, PlaceRef, Preview } from "../data/import";
+import { getPlaces } from "../data/places";
+import { useLoad } from "../data/use-catalog";
+
+type Change = (next: Partial<Draft>) => void;
+type Choose = (text: string, choice: PlaceChoice) => void;
+
+/** Your shelves, cabinets and dryers: where imported spools may go. */
+function useStorage(): PlaceRef[] {
+  const { value } = useLoad("import places", getPlaces);
+  return (value?.places ?? []).filter((place) => ["shelf", "cabinet", "dryer"].includes(place.kind));
+}
+
+/** Step 3, Places (Figma 292:3567): where each location in the file goes. */
+export function PlacesStep({ preview, draft, change }: { preview: Preview; draft: Draft; change: Change }) {
+  const storage = useStorage();
+  const { locations, not_placed: notPlaced } = preview.places;
+  const stored = locations.filter((location) => location.kind !== "on_printer");
+  const printers = locations.filter((location) => location.kind === "on_printer");
+  const toCheck = stored.filter((location) => location.kind === "close").length;
+  const choose: Choose = (text, choice) => change({ places: { ...draft.places, [text]: choice } });
+  return (
+    <section className="import-card" aria-labelledby="import-places">
+      <div className="import-card-title">
+        <h2 id="import-places">Places</h2>
+        <small>
+          {counted(stored.length, "place", "places")} · {toCheck} to check
+        </small>
+      </div>
+      <small>
+        A place that matches one of yours is used as it is. Tick Create for each new place, or pick one of yours.
+      </small>
+      {stored.map((location) => (
+        <PlaceRow
+          key={location.text}
+          location={location}
+          choice={draft.places[location.text]}
+          storage={storage}
+          choose={choose}
+        />
+      ))}
+      <hr />
+      {notPlaced > 0 ? (
+        <div className="import-place">
+          <Named title="No location" detail={counted(notPlaced, "spool", "spools")} />
+          <small>Come in not placed</small>
+        </div>
+      ) : null}
+      {printers.length > 0 ? (
+        <OnPrinters
+          printers={printers}
+          storage={withPlace(storage, preview.places.printer_destination)}
+          draft={draft}
+          change={change}
+        />
+      ) : null}
+      <small>
+        A new place left unticked, or no place chosen for spools on a printer: those spools come in not placed.
+      </small>
+    </section>
+  );
+}
+
+/** Your places, with the preset destination while they load. */
+const withPlace = (storage: PlaceRef[], place: PlaceRef | null) =>
+  !place || storage.some((each) => each.id === place.id) ? storage : [place, ...storage];
+
+function Named({ title, detail }: { title: string; detail: string }) {
+  return (
+    <div className="import-row-name">
+      <strong>{title}</strong>
+      <small>{detail}</small>
+    </div>
+  );
+}
+
+type RowProps = { location: Location; choice: PlaceChoice | undefined; storage: PlaceRef[]; choose: Choose };
+
+function PlaceRow({ location, choice, storage, choose }: RowProps) {
+  const spools = counted(location.spools, "spool", "spools");
+  if (location.kind === "yours") {
+    return (
+      <div className="import-place">
+        <Named title={location.text} detail={spools} />
+        <small>Same as your {location.place.name}</small>
+      </div>
+    );
+  }
+  if (location.kind === "close") {
+    const near = location.places.length === 1 ? location.places[0].name : `${location.places.length} of yours`;
+    return (
+      <div className="import-place">
+        <Named title={location.text} detail={`${spools} · close to ${near}`} />
+        <WhichPlace location={location} close={location.places} choice={choice} storage={storage} choose={choose} />
+      </div>
+    );
+  }
+  return <NewPlace location={location} spools={spools} choice={choice} choose={choose} />;
+}
+
+type WhichProps = RowProps & { close: PlaceRef[] };
+
+function WhichPlace({ location, close, choice, storage, choose }: WhichProps) {
+  const others = storage.filter((place) => !close.some((near) => near.id === place.id));
+  const value = choice && "place_id" in choice ? choice.place_id : choice && "create" in choice ? "new" : "";
+  function pick(picked: string) {
+    if (picked === "new") return choose(location.text, { create: true });
+    choose(location.text, picked ? { place_id: picked } : { not_placed: true });
+  }
+  return (
+    <select aria-label={`Place for ${location.text}`} value={value} onChange={(event) => pick(event.target.value)}>
+      <option value="">Which place?</option>
+      {[...close, ...others].map((place) => (
+        <option key={place.id} value={place.id}>
+          {place.name}
+        </option>
+      ))}
+      <option value="new">A new place, {location.text}</option>
+    </select>
+  );
+}
+
+function NewPlace({ location, spools, choice, choose }: Omit<RowProps, "storage"> & { spools: string }) {
+  const [renaming, setRenaming] = useState(false);
+  const create = choice !== undefined && "create" in choice;
+  const name = create ? (choice.name ?? "") : "";
+  return (
+    <div className="import-place">
+      {renaming ? (
+        <input
+          aria-label={`New name for ${location.text}`}
+          placeholder={location.text}
+          value={name}
+          onChange={(event) => choose(location.text, { create: true, name: event.target.value })}
+        />
+      ) : (
+        <Named title={name || location.text} detail={spools} />
+      )}
+      {renaming ? null : (
+        <button
+          type="button"
+          className="import-link"
+          aria-label={`Rename ${location.text}`}
+          onClick={() => setRenaming(true)}
+        >
+          Rename
+        </button>
+      )}
+      <label className="import-check">
+        <input
+          type="checkbox"
+          aria-label={`Create ${location.text}`}
+          checked={create}
+          onChange={(event) =>
+            choose(
+              location.text,
+              event.target.checked ? { create: true, name: name || undefined } : { not_placed: true },
+            )
+          }
+        />
+        Create
+      </label>
+    </div>
+  );
+}
+
+type PrinterProps = { printers: Location[]; storage: PlaceRef[]; draft: Draft; change: Change };
+
+function OnPrinters({ printers, storage, draft, change }: PrinterProps) {
+  const spools = printers.reduce((sum, location) => sum + location.spools, 0);
+  const names = printers.map((location) => location.text).join(", ");
+  return (
+    <div className="import-place">
+      <Named
+        title="On a printer in the file"
+        detail={`${counted(spools, "spool", "spools")} · ${names} · Prism3D never puts an imported spool in an AMS`}
+      />
+      <select
+        aria-label="Place for spools on a printer"
+        value={draft.onPrinter}
+        onChange={(event) => change({ onPrinter: event.target.value })}
+      >
+        {storage.map((place) => (
+          <option key={place.id} value={place.id}>
+            {place.name}
+          </option>
+        ))}
+        <option value="">Not placed</option>
+      </select>
+    </div>
+  );
+}

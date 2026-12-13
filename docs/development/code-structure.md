@@ -60,6 +60,7 @@ The filament app is a second build from the same `web/src` ([ADR 0008](../adr/00
 | `filament/filament-page/` | A filament's page: its colors, print settings and sizes. |
 | `filament/my-spools/` | My spools: your spools grouped by filament, their counts, search and filters, and the Used up view. |
 | `filament/add-spool/` | Add a spool: the form for one catalog color, and what it sends. |
+| `filament/import/` | Import spools: a Spoolman or 3D Filament Profiles export in four steps, File, Filaments, Places, and Check and import, with the choices kept between steps until Import. |
 | `filament/spool-page/` | One spool, by the number on its label: its weight, where it is, what it cost and its history; updating its weight, editing it, its holder, moving it and finishing with it. |
 | `filament/places/` | Places: storage with the boxes inside it, dryers, and each printer's AMS units and external holders with the spools in each; adding, editing, deleting and ordering places; and One place, My spools for one place. |
 

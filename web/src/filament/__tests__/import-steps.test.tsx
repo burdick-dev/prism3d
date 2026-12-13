@@ -1,0 +1,242 @@
+import { describe, expect, test } from "bun:test";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Preview } from "../data/import";
+import { DRYER, FILE, IMPORT, openImport, PETG_CABINET, PREVIEW, preview } from "./import-fixtures";
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const region = (name: string) => screen.getByRole("region", { name });
+const select = (name: string | RegExp) => screen.getByRole("combobox", { name }) as HTMLSelectElement;
+const radio = (name: string | RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
+const sentImport = (api: ReturnType<typeof openImport>) => api.sent("POST", "/api/filament/import")[0]?.body;
+
+/** Step 1 with a 3D Filament Profiles file, then Next to step 2. */
+async function toFilaments(user: User) {
+  await user.click(screen.getByRole("radio", { name: /^3D Filament Profiles/ }));
+  await user.upload(screen.getByLabelText("Choose a file"), new File([FILE], "spools.csv"));
+  await screen.findByText("3D Filament Profiles CSV · 14 spools · 9 filaments");
+  await user.click(button("Next: filaments"));
+  await screen.findByRole("region", { name: "Filaments to check" });
+}
+
+/** Step 2's choices: a close match, an odd value, and a refill type's name. */
+async function chooseFilaments(user: User) {
+  await user.selectOptions(select("Choice for Acme PLA Matte · Moss"), "Acme PLA Matte · Olive");
+  const differ = region("Values that differ");
+  expect(within(differ).getByText("2 filaments · 5 spools")).toBeTruthy();
+  expect(within(differ).getByText("2 spools · matched to the catalog")).toBeTruthy();
+  expect(within(differ).getByText("3 spools · kept as a custom spool")).toBeTruthy();
+  expect(within(differ).getAllByText("on 1 spool · code OAK3")).toHaveLength(2);
+  expect(radio(/^3\.2/).checked).toBe(true);
+  await user.click(radio(/^32/));
+  const types = region("Reusable spool types");
+  expect(within(types).getByText("4 refills")).toBeTruthy();
+  expect((within(types).getByRole("combobox", { name: "Spool type for 165 g" }) as HTMLInputElement).value).toBe(
+    "Sunlu reusable spool",
+  );
+  await user.type(within(types).getByRole("textbox", { name: "Spool type for 240 g" }), "Bambu reusable");
+}
+
+/** Step 3's choices: a close place, a new place left out, one renamed, and the printer spools' place. */
+async function choosePlaces(user: User) {
+  await user.click(button("Next: places"));
+  expect(
+    screen.getByText("4 locations in the file. 1 matches one of your places, 1 need you to pick, and 2 are new."),
+  ).toBeTruthy();
+  const places = region("Places");
+  expect(within(places).getByText("4 places · 1 to check")).toBeTruthy();
+  expect(within(places).getByText("Same as your Rack A")).toBeTruthy();
+  expect(within(places).getByText("2 spools · close to 2 of yours")).toBeTruthy();
+  expect(within(places).getByText(/^1 spool · Printer: H3C · Prism3D never puts/)).toBeTruthy();
+  expect(select("Place for spools on a printer").value).toBe("11111111-1111-4111-8111-111111111111");
+  await user.selectOptions(select("Place for Cabinet"), "PETG cabinet");
+  await user.click(screen.getByRole("checkbox", { name: "Create Attic" }));
+  await user.click(button("Rename Garage"));
+  await user.type(screen.getByRole("textbox", { name: "New name for Garage" }), "Garage shelf");
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Place for spools on a printer" }), "Dryer");
+}
+
+/** Step 4: the counts, the spools already here, and what comes over. */
+async function checkTheImport(user: User) {
+  await user.click(button("Next: check"));
+  const tiles = screen.getAllByRole("term").map((term) => `${term.textContent} ${term.nextSibling?.textContent}`);
+  expect(tiles.slice(0, 4)).toEqual(["Matched to the catalog 1", "Filaments to match 7", "Places 4", "Already here 2"]);
+  expect(
+    screen.getByText("spools.csv from 3D Filament Profiles: 14 spools. 2 are already here and are skipped."),
+  ).toBeTruthy();
+  const here = region("Already here");
+  expect(
+    within(here).getByText("These 2 spools came in on an earlier import, so they are left as they are."),
+  ).toBeTruthy();
+  await user.click(within(here).getByRole("button", { name: "Show the 2 →" }));
+  expect(within(here).getByRole("link", { name: "#3" }).getAttribute("href")).toBe("/filament/spools/3");
+  expect(within(region("What comes over")).getByText("Print settings for that spool")).toBeTruthy();
+}
+
+describe("importing spools: filaments", () => {
+  test("filaments to check are filtered by why they are asked about, five at first", async () => {
+    const user = userEvent.setup();
+    openImport();
+    await toFilaments(user);
+
+    expect(screen.getByText(/^spools\.csv · 1 of 8 filaments matched the catalog\./).textContent).toBe(
+      "spools.csv · 1 of 8 filaments matched the catalog. Choose for the other 7, confirm 2 filaments whose spools differ, and name the refills’ spool types.",
+    );
+    const check = region("Filaments to check");
+    expect(within(check).getByText("7 filaments · 12 spools")).toBeTruthy();
+    expect(within(check).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(check).getByText("3 spools · 2 close matches in the catalog")).toBeTruthy();
+    expect(within(check).getByText("2 spools · the filament is in the catalog, this color isn’t")).toBeTruthy();
+    expect(select("Choice for Acme PLA Matte · Moss").value).toBe("");
+    expect(select("Choice for Fizz PLA Silk · Dusk").value).toBe("custom");
+    await user.click(button("Show all 7 →"));
+    expect(within(check).getAllByRole("listitem")).toHaveLength(7);
+    await user.click(button("Not in the catalog"));
+    expect(
+      within(check)
+        .getAllByRole("listitem")
+        .map((row) => row.textContent?.split(" spool")[0]),
+    ).toEqual(["Woodly PLA · Oak3", "Extra PLA · One1", "Extra PLA · Two1", "Extra PLA · Three1", "Extra PLA · Four1"]);
+    await user.click(button("Choose a match"));
+    expect(within(check).getAllByRole("listitem")).toHaveLength(1);
+  });
+});
+
+describe("importing spools: Back and Import", () => {
+  test("Back keeps every choice, and Import sends them, then shows My spools", async () => {
+    const user = userEvent.setup();
+    const api = openImport();
+    await toFilaments(user);
+
+    await chooseFilaments(user);
+    await choosePlaces(user);
+    await user.click(button("Back"));
+    expect(select("Choice for Acme PLA Matte · Moss").value).toBe("acme-olive");
+    expect(radio(/^32/).checked).toBe(true);
+    await user.click(button("Back"));
+    await user.selectOptions(select("Currency"), "EUR");
+    await user.click(screen.getByRole("checkbox", { name: /used-up spools too/ }));
+    await user.click(button("Next: filaments"));
+    await user.click(button("Next: places"));
+    expect(select("Place for Cabinet").value).toBe(PETG_CABINET);
+    expect(screen.getByRole("checkbox", { name: "Create Attic" })).toHaveProperty("checked", false);
+
+    await checkTheImport(user);
+    await user.click(button("Import 10 spools"));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Filament" })).toBeTruthy();
+    expect(window.location.pathname).toBe("/filament/spools");
+    expect(sentImport(api)).toEqual({
+      source: "filament_profiles",
+      file: FILE,
+      currency: "EUR",
+      used_up: false,
+      filaments: { moss: { color_id: "acme-olive" } },
+      differences: { oak: { td: 32 } },
+      refills: [
+        { empty_grams: 240, name: "Bambu reusable" },
+        { empty_grams: 165, reusable_spool_id: "type-sunlu" },
+      ],
+      places: {
+        Garage: { create: true, name: "Garage shelf" },
+        Attic: { not_placed: true },
+        Cabinet: { place_id: PETG_CABINET },
+      },
+      on_printer: { place_id: DRYER },
+    });
+  });
+});
+
+describe("importing spools: a refusal", () => {
+  test("an import the service refuses stays on the last step with its words", async () => {
+    const user = userEvent.setup();
+    const api = openImport("/filament/import", {
+      [IMPORT]: { status: 422, body: { error: "No refill in the file weighs 240 g empty." } },
+    });
+    await toFilaments(user);
+    await user.selectOptions(select("Choice for Acme PLA Matte · Moss"), "Keep as a custom spool");
+    await user.click(button("Next: places"));
+    await user.selectOptions(select("Place for Cabinet"), "A new place, Cabinet");
+    await user.selectOptions(select("Place for spools on a printer"), "Not placed");
+    await user.click(button("Next: check"));
+    await user.click(button("Import 12 spools"));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("No refill in the file weighs 240 g empty.");
+    expect(screen.getByRole("listitem", { current: "step" }).textContent).toBe("4Check and import");
+    expect(button("Import 12 spools")).toHaveProperty("disabled", false);
+    expect(sentImport(api)).toMatchObject({
+      currency: "USD",
+      used_up: true,
+      filaments: { moss: { custom: true } },
+      differences: {},
+      refills: [{ empty_grams: 165, reusable_spool_id: "type-sunlu" }],
+      places: { Garage: { create: true }, Attic: { create: true }, Cabinet: { create: true } },
+      on_printer: { not_placed: true },
+    });
+  });
+});
+
+describe("importing spools: nothing to ask", () => {
+  test("a file whose filaments and places all match goes straight through", async () => {
+    const user = userEvent.setup();
+    const [red] = preview.filaments;
+    const [rack] = preview.places.locations;
+    const simple: Preview = {
+      ...preview,
+      file: {
+        ...preview.file,
+        spools: 2,
+        filaments: 1,
+        used_up: 0,
+        prices: { priced: 0, without_currency: 0, currency: null },
+      },
+      filaments: [red],
+      differences: [],
+      refills: [],
+      places: { locations: [rack], printer_destination: null, not_placed: 0 },
+      already_here: [{ source_id: "t1", number: 7, reason: "tag" }],
+      summary: {
+        ...preview.summary,
+        to_match_filaments: 0,
+        to_match_spools: 0,
+        places_to_check: 0,
+        places_to_create: 0,
+        already_here: 1,
+      },
+    };
+    const api = openImport("/filament/import", { [PREVIEW]: { body: simple } });
+    await user.click(screen.getByRole("radio", { name: /^3D Filament Profiles/ }));
+    await user.upload(screen.getByLabelText("Choose a file"), new File([FILE], "spools.csv"));
+    await user.click(await screen.findByRole("button", { name: "Next: filaments" }));
+
+    expect(screen.getByText("spools.csv · 1 of 1 filament matched the catalog.")).toBeTruthy();
+    expect(screen.queryByRole("region")).toBeNull();
+    await user.click(button("Next: places"));
+    expect(
+      screen.getByText("1 location in the file. 1 matches one of your places, 0 need you to pick, and 0 are new."),
+    ).toBeTruthy();
+    expect(screen.queryByText("No location")).toBeNull();
+    expect(screen.queryByText("On a printer in the file")).toBeNull();
+    await user.click(button("Next: check"));
+    expect(
+      screen.getByText("spools.csv from 3D Filament Profiles: 2 spools. 1 is already here and is skipped."),
+    ).toBeTruthy();
+    expect(screen.getByText("This spool is already in your spools, so it is left as it is.")).toBeTruthy();
+    await user.click(button("Show the 1 →"));
+    expect(within(region("Already here")).getByRole("listitem").textContent).toBe("t1 is #7, by its tag");
+    await user.click(button("Import 1 spool"));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Filament" })).toBeTruthy();
+    expect(sentImport(api)).toEqual({
+      source: "filament_profiles",
+      file: FILE,
+      used_up: true,
+      filaments: {},
+      differences: {},
+      refills: [],
+      places: {},
+    });
+  });
+});

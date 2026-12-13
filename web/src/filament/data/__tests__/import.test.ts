@@ -1,0 +1,43 @@
+import { describe, expect, test } from "bun:test";
+import { preview } from "../../__tests__/import-fixtures";
+import { draftOf, filamentName, importBody, importing, type Preview } from "../import";
+
+/** A file with every price in a currency, no refills and nothing on a printer. */
+const plain: Preview = {
+  ...preview,
+  file: { ...preview.file, prices: { priced: 2, without_currency: 0, currency: "GBP" } },
+  refills: [],
+  places: { locations: [{ text: "Loft", spools: 1, kind: "new" }], printer_destination: null, not_placed: 0 },
+};
+
+describe("what Import sends", () => {
+  test("choices left as they are send the preview's presets: new places created, nothing else", () => {
+    const draft = draftOf(plain);
+    expect(draft.currency).toBe("GBP");
+    expect(importBody("spoolman", "[]", plain, draft)).toEqual({
+      source: "spoolman",
+      file: "[]",
+      used_up: true,
+      filaments: {},
+      differences: {},
+      refills: [],
+      places: { Loft: { create: true } },
+    });
+  });
+
+  test("a refill weight left unnamed is left to the import, and spaces are trimmed", () => {
+    const draft = { ...draftOf(preview), refills: { "240": "  ", "165": " Mine " } };
+    expect(importBody("filament_profiles", "", preview, draft).refills).toEqual([{ empty_grams: 165, name: "Mine" }]);
+  });
+
+  test("spools imported leave out those already here and, when unticked, the used-up ones", () => {
+    expect(importing(preview, true)).toBe(12);
+    expect(importing(preview, false)).toBe(10);
+  });
+
+  test("a filament reads by brand, product or material, and color", () => {
+    const [red] = preview.filaments;
+    expect(filamentName({ ...red, product: null })).toBe("Acme PLA · Red");
+    expect(filamentName({ ...red, brand: null, product: null, material: null, color_name: null })).toBe("");
+  });
+});

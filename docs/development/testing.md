@@ -43,7 +43,7 @@ On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) 
 Codecov tracks the reports as separate `rust` and `web` flags:
 
 - `codecov/project` fails when combined Rust and web coverage is below 95%.
-- `codecov/patch` fails when less than 80% of the lines a pull request adds or changes are covered.
+- `codecov/patch` fails when less than 95% of the lines a pull request adds or changes are covered.
 - A flag whose job did not run, such as `rust` on a web-only change, carries its last result forward.
 
 Web coverage counts every source file under `web/src`. `bun test --coverage` reports only the files a test imports, so `scripts/web-coverage.ts` adds the rest at zero. A screen without a test lowers coverage rather than disappearing from the report. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.

@@ -92,6 +92,18 @@ fn a_form_that_breaks_a_rule_is_refused_with_the_reason() {
             json!({ "count": 2, "nfc_tag": "04:A2" }),
             Refusal::TagForManySpools,
         ),
+        (
+            json!({ "size": { "weight": -1, "diameter": 1.75, "refill": false } }),
+            Refusal::Size,
+        ),
+        (
+            json!({ "size": { "weight": 1000, "diameter": 0, "refill": false } }),
+            Refusal::Size,
+        ),
+        (
+            json!({ "size": { "weight": 1000, "diameter": 1.75, "refill": true } }),
+            Refusal::Size,
+        ),
     ];
     for (fields, refusal) in cases {
         let checked = form(fields.clone()).check();

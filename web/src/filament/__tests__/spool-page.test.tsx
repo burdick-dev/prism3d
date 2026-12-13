@@ -69,6 +69,17 @@ describe("one spool", () => {
     );
   });
 
+  test("shows its copied results when the catalog no longer has the filament, without sheet links", async () => {
+    open(spool12, "/filament/spools/12", {
+      "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { status: 404, body: { error: "Not found" } },
+    });
+
+    const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+    const tensile = within(datasheet).getByRole("row", { name: /Tensile strength/ });
+    expect(within(tensile).getByText("55 MPa")).toBeTruthy();
+    expect(within(datasheet).queryByRole("link", { name: "Data sheet" })).toBeNull();
+  });
+
   test("goes back to Printers when it was added from a printer's slot", async () => {
     open(spool12, "/filament/spools/12?from=printers");
 

@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../ui";
 import { CameraViewsContext, useCameraViews } from "./data/camera-views";
+import { initialFleetView } from "./data/fleet";
 import {
   addPrinter,
   clearPlate,
@@ -39,8 +40,7 @@ export function WorkshopScreen() {
   const [flash, setFlash] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [hideOffline, setHideOffline] = useState(false);
+  const [fleet, setFleet] = useState(initialFleetView);
   // The light follows a feed outside `run`, so a write already under way doesn't stop it.
   const cameras = useCameraViews(async (printer, which, leaving) => {
     const outcome = await controlPrinter(printer, which, leaving);
@@ -157,10 +157,8 @@ export function WorkshopScreen() {
         <CameraViewsContext.Provider value={cameras}>
           <Workshop
             printers={printers}
-            query={query}
-            hideOffline={hideOffline}
-            onQuery={setQuery}
-            onHideOffline={setHideOffline}
+            view={fleet}
+            onChange={(change) => setFleet((current) => ({ ...current, ...change }))}
             onAdd={() => show({ kind: "add" })}
             actionsFor={(printer) => ({
               busy,

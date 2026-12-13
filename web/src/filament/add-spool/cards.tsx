@@ -5,7 +5,7 @@ import { weight } from "../data/format";
 import type { BoughtAs } from "../data/spools";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
-import { emptySpool, type Form, type Sized, sizesOf, withSize } from "./form";
+import { emptySpool, type Form, type Sized, sizesOf, withBoughtAs, withSize } from "./form";
 
 type Editing = { form: Form; setForm: Dispatch<SetStateAction<Form>> };
 
@@ -81,7 +81,7 @@ export function SizeCard({
           <Chip
             key={option.value}
             on={form.boughtAs === option.value}
-            onClick={() => setForm((current) => ({ ...current, boughtAs: option.value }))}
+            onClick={() => setForm((current) => withBoughtAs(current, color, option.value))}
           >
             {option.label}
           </Chip>

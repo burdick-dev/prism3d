@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::ams_drying;
 use crate::drying;
 use crate::drying::Run;
 use crate::my_spools::ColorName;
@@ -156,6 +157,7 @@ pub async fn one(
 ) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
     print_usage::apply(&state.pool).await?;
+    ams_drying::apply(&state.pool).await?;
     Ok(match load(&state.pool, &state.catalog, number).await? {
         Some(spool) => Json(spool).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),

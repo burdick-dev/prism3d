@@ -67,7 +67,7 @@ fn climate(unit: &Value, key: &str) -> Option<f64> {
 }
 
 /// Each unit by its kind, numbered when a printer has more than one of that kind.
-fn names(units: &[Value]) -> Vec<String> {
+pub(super) fn names(units: &[Value]) -> Vec<String> {
     let kinds: Vec<&str> = units.iter().map(kind).collect();
     let mut seen: Vec<&str> = Vec::new();
     kinds
@@ -90,12 +90,25 @@ pub(super) fn unit_id(unit: &Value) -> Option<i32> {
     (0.0..=255.0).contains(&id).then_some(id as i32)
 }
 
+/// The unit's serial number, when it reports one that is not blank.
+pub(super) fn serial(unit: &Value) -> Option<String> {
+    unit.get("sn")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|serial| !serial.is_empty())
+        .map(str::to_string)
+}
+
+/// A unit's or an AMS 3H zone's `info`, a hexadecimal string.
+pub(super) fn info(unit: &Value) -> Option<u64> {
+    unit.get("info")
+        .and_then(Value::as_str)
+        .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+}
+
 /// Bits 0 to 3 of the unit's `info`, or its id when `info` is missing.
 pub(super) fn kind(unit: &Value) -> &'static str {
-    let info = unit
-        .get("info")
-        .and_then(Value::as_str)
-        .and_then(|hex| u64::from_str_radix(hex, 16).ok());
+    let info = info(unit);
     let id = unit.get("id").and_then(number).map(|id| id as u64);
     match (info.map(|info| info & 0xF), id) {
         (Some(2 | 5), _) => "AMS lite",

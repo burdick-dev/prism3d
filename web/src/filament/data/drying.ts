@@ -12,10 +12,15 @@ export type DryingRun = {
   place: { id: string; name: string } | null;
   started_at: string;
   temperature_celsius: number | null;
-  hours: number;
+  /** How long it dried; null while an AMS is still drying it. */
+  hours: number | null;
   notes: string | null;
   /** When it was recorded or last corrected. */
   updated_at: string;
+  /** Whether an AMS recorded it, rather than a person. A person cannot edit it. */
+  from_ams: boolean;
+  /** The AMS as its printer names it, such as "AMS 3H", for a run an AMS recorded. */
+  unit: string | null;
   /** Every spool in the run, by number. */
   spools: { number: number; color: string | null }[];
 };
@@ -63,14 +68,38 @@ export function localInput(iso: string): string {
 /** "6 h", "4.5 h". */
 export const hoursText = (hours: number) => `${Math.round(hours * 10) / 10} h`;
 
-/** "55 °C · 6 h", as a run's row reads on the right. */
-export function runValue(run: DryingRun): string {
-  const parts = [run.temperature_celsius === null ? null : `${run.temperature_celsius} °C`, hoursText(run.hours)];
+/** "1 h 20 m" or "45 m": how long a run has gone on at `now`. */
+export function soFar(startedAt: string, now: Date): string {
+  const minutes = Math.max(0, Math.floor((now.getTime() - new Date(startedAt).getTime()) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours} h ${minutes % 60} m` : `${minutes % 60} m`;
+}
+
+/** "55 °C · 6 h", or "55 °C · 1 h 20 m so far" while an AMS still dries it, as a run's row reads on the right. */
+export function runValue(run: DryingRun, now = new Date()): string {
+  const length = run.hours === null ? `${soFar(run.started_at, now)} so far` : hoursText(run.hours);
+  const parts = [run.temperature_celsius === null ? null : `${run.temperature_celsius} °C`, length];
   return parts.filter(Boolean).join(" · ");
 }
 
-/** "8 Dec · Sunlu dryer" or "2 Dec · Somewhere else". */
-export const runTitle = (run: DryingRun) => `${shortDay(run.started_at)} · ${run.place?.name ?? "Somewhere else"}`;
+/**
+ * "8 Dec · Sunlu dryer" or "2 Dec · Somewhere else". A run an AMS is still drying reads "Today · AMS 3H":
+ * the AMS as its printer names it (Figma 266:2636).
+ */
+export function runTitle(run: DryingRun, now = new Date()): string {
+  if (run.hours === null && run.unit) {
+    const today = new Date(run.started_at).toDateString() === now.toDateString();
+    return `${today ? "Today" : shortDay(run.started_at)} · ${run.unit}`;
+  }
+  return `${shortDay(run.started_at)} · ${run.place?.name ?? "Somewhere else"}`;
+}
+
+/** Who recorded a run, as the line under its title says (Figma 266:2636, 143:2387; phone 266:2668, 144:2321). */
+export function runSource(run: DryingRun, narrow: boolean): string {
+  if (!run.from_ams) return "Typed by a person";
+  if (run.hours === null) return "Drying now · from the AMS";
+  return narrow ? "From the AMS" : "Recorded from the AMS";
+}
 
 /** "#21 Cherry Red and #30 Aquamarine". */
 export function runSpools(run: DryingRun): string {

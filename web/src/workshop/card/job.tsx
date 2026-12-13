@@ -34,25 +34,14 @@ export function CardJob({
   const progress = progressPercent(printer);
   const error = panelError(printer, state);
   const preparing = state === "printing" ? printer.details?.preparing : null;
-  const step = printer.details?.preparing_step;
   const name = printer.job_name?.trim();
   return (
     <section className="job-block" aria-label="Job">
-      <p className="job-state">
-        <span className={`state ${state}`}>
-          <i aria-hidden="true" />
-          {preparing ? "Preparing" : reachLabel(state)}
-        </span>
-        {progress != null && !preparing ? <strong>{progress}%</strong> : null}
-        {preparing && step ? <strong>{`Step ${step[0]} of ${step[1]}`}</strong> : null}
-        {state === "offline" && printer.offline_since != null ? (
-          <span className="job-since">since {clockAt(printer.offline_since)}</span>
-        ) : null}
-      </p>
+      <StateLine printer={printer} state={state} progress={progress} preparing={preparing} />
       <Headline printer={printer} state={state} preparing={preparing} />
       <JobLine printer={printer} state={state} name={name} preparing={!!preparing} />
       {printTotal ? <p className="job-detail">{printTotal}</p> : null}
-      {preparing ? <Bar /> : progress != null ? <Bar progress={progress} /> : null}
+      <JobBar progress={progress} preparing={!!preparing} />
       {error ? <ErrorPanel error={{ ...error, detail: errorDetail(printer, error) }} /> : null}
       {isEnded(state) && onPlateCleared ? <PlatePrompt onPlateCleared={onPlateCleared} /> : null}
       <p className="visually-hidden" role="status">
@@ -60,6 +49,40 @@ export function CardJob({
       </p>
     </section>
   );
+}
+
+/** The state with its dot, then the progress, the step count while preparing, or since when it is offline. */
+function StateLine({
+  printer,
+  state,
+  progress,
+  preparing,
+}: {
+  printer: Printer;
+  state: Reach;
+  progress: number | null;
+  preparing?: string | null;
+}) {
+  const step = printer.details?.preparing_step;
+  return (
+    <p className="job-state">
+      <span className={`state ${state}`}>
+        <i aria-hidden="true" />
+        {preparing ? "Preparing" : reachLabel(state)}
+      </span>
+      {progress != null && !preparing ? <strong>{progress}%</strong> : null}
+      {preparing && step ? <strong>{`Step ${step[0]} of ${step[1]}`}</strong> : null}
+      {state === "offline" && printer.offline_since != null ? (
+        <span className="job-since">since {clockAt(printer.offline_since)}</span>
+      ) : null}
+    </p>
+  );
+}
+
+/** The bar: moving while preparing, else the progress when there is one. */
+function JobBar({ progress, preparing }: { progress: number | null; preparing: boolean }) {
+  if (preparing) return <Bar />;
+  return progress != null ? <Bar progress={progress} /> : null;
 }
 
 function Headline({ printer, state, preparing }: { printer: Printer; state: Reach; preparing?: string | null }) {

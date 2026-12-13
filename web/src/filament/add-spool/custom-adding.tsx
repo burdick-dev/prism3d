@@ -65,7 +65,11 @@ export function CustomAdding({ intro, startFrom, start, loaded }: Props) {
           <TagsCard form={form} setForm={setForm} />
         </div>
         <div className="add-side">
-          <NewLabel of={{ custom: customPreview(loaded.values, typed, start) }} grams={amount(form.starting, "g")} />
+          <NewLabel
+            of={{ custom: customPreview(loaded.values, typed, start) }}
+            grams={amount(form.starting, "g")}
+            place={form.placeId}
+          />
           {next !== null ? (
             <p className="number-note">
               This spool becomes #{next}. Adding more than one numbers them from #{next} up.

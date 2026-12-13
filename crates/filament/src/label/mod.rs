@@ -59,8 +59,9 @@ pub enum Slot {
     Chamber,
     MaxFlow,
     Density,
-    /// The filament left on the spool. Only a library label has it.
-    Net,
+    /// The name of the spool's home, the place it lives, such as `Cube shelf`; not where it is
+    /// now, so the label stays true as the spool moves. Only a library label has it.
+    Home,
     /// Nothing: the slot is left blank.
     Empty,
 }
@@ -77,10 +78,15 @@ impl Slot {
             "chamber" => Self::Chamber,
             "max_flow" => Self::MaxFlow,
             "density" => Self::Density,
-            "net" => Self::Net,
+            "home" => Self::Home,
             "empty" => Self::Empty,
             _ => return None,
         })
+    }
+
+    /// Whether only a library label can show it: the spool's home.
+    pub fn spools_own(self) -> bool {
+        self == Self::Home
     }
 
     fn name(self) -> &'static str {
@@ -93,7 +99,7 @@ impl Slot {
             Self::Chamber => "Chamber",
             Self::MaxFlow => "Max flow",
             Self::Density => "Density",
-            Self::Net => "Net",
+            Self::Home => "Home",
             Self::Empty => "",
         }
     }
@@ -107,10 +113,11 @@ pub struct Choices {
 }
 
 impl Choices {
-    /// A library label's defaults in Figma: Nozzle, Bed, Dry and Net, with the hex.
+    /// A library label's defaults, on the spool page and on Add a spool: Nozzle, Bed, Dry and
+    /// Chamber, with the hex. Home is offered, not a default.
     pub const SPOOL: Self = Self {
         rgb: Rgb::Hex,
-        slots: [Slot::Nozzle, Slot::Bed, Slot::Dry, Slot::Net],
+        slots: [Slot::Nozzle, Slot::Bed, Slot::Dry, Slot::Chamber],
     };
     /// A catalog label's defaults in Figma: Nozzle, Bed, Dry and TD, with the hex.
     pub const COLOR: Self = Self {
@@ -145,21 +152,22 @@ impl Label {
     }
 
     /// A library label for spool `number`, from the spool's own values, or without them when it
-    /// has none, with `remaining_grams` left on it, whose QR code opens `link`.
+    /// has none, whose home is the place named `home`, or none, and whose QR code opens `link`.
+    /// It prints only what stays true as the spool is used or moved.
     pub fn for_spool(
         number: i64,
         details: Option<&Details>,
-        remaining_grams: f64,
+        home: Option<&str>,
         choices: Choices,
         link: String,
     ) -> Self {
-        Self::new(details, Some(number), Some(remaining_grams), choices, link)
+        Self::new(details, Some(number), home, choices, link)
     }
 
     fn new(
         details: Option<&Details>,
         number: Option<i64>,
-        remaining_grams: Option<f64>,
+        home: Option<&str>,
         choices: Choices,
         link: String,
     ) -> Self {
@@ -168,7 +176,7 @@ impl Label {
         let slots = choices.slots.map(|slot| {
             let value = match slot {
                 Slot::Empty => String::new(),
-                Slot::Net => remaining_grams.map_or_else(|| NONE.into(), net),
+                Slot::Home => home.unwrap_or(NONE).to_string(),
                 Slot::Td => figure(color.and_then(|color| color.transmission_distance), ""),
                 _ => filament.map_or_else(|| NONE.into(), |filament| setting(filament, slot)),
             };
@@ -215,7 +223,7 @@ fn setting(filament: &FilamentDetails, slot: Slot) -> String {
         }
         Slot::MaxFlow => figure(filament.max_flow, " mm³/s"),
         Slot::Density => figure(filament.density, " g/cm³"),
-        Slot::Td | Slot::Net | Slot::Empty => NONE.into(),
+        Slot::Td | Slot::Home | Slot::Empty => NONE.into(),
     }
 }
 
@@ -234,15 +242,6 @@ fn range(range: Option<&Range>, unit: &str) -> String {
 /// A number with its unit, or a dash.
 fn figure(value: Option<f64>, unit: &str) -> String {
     value.map_or_else(|| NONE.into(), |value| format!("{value}{unit}"))
-}
-
-/// `640 g` below a kilogram, `1 kg` or `1.25 kg` from one up.
-fn net(grams: f64) -> String {
-    if grams < 1000.0 {
-        return format!("{} g", grams.round());
-    }
-    let kilograms = (grams / 10.0).round() / 100.0;
-    format!("{kilograms} kg")
 }
 
 /// The hex as `#5EBDDB` or `94, 189, 219`, or nothing.

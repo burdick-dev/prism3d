@@ -36,8 +36,8 @@ Chosen option: "The filament service draws every label", because one Rust templa
 - **Size.** The label is 40 × 30 mm, drawn on a 320 × 240 grid of 203 dpi dots. The PNG is 320 × 240 pixels. The SVG and PDF keep the 40 × 30 mm size.
 - **QR code.** It holds the full address of the color's page or the spool's page, built from `PRISM3D_PUBLIC_URL`, which the filament service now reads too. Each square is a whole number of dots.
 - **RGB.** `hex` prints the color's hex, such as `#5EBDDB`. `rgb` prints its channels, such as `94, 189, 219`. `none` prints neither.
-- **Slots.** Each slot shows one of: `nozzle`, `bed`, `dry`, `td`, `fan`, `chamber`, `max_flow`, `density`, or `empty`, which leaves the slot blank. A library label can also show `net`, the filament left on the spool. A value the catalog lacks prints as a dash.
-- **Defaults.** A library label shows Nozzle, Bed, Dry and Net. A catalog label shows Nozzle, Bed, Dry and TD. Both print the hex.
+- **Slots.** Each slot shows one of: `nozzle`, `bed`, `dry`, `td`, `fan`, `chamber`, `max_flow`, `density`, or `empty`, which leaves the slot blank. A library label can also show `home`, the name of the spool's home, the place it lives (`spools.home_place_id`), not where it is now; a spool with no home prints the dash. A value the catalog lacks prints as a dash. Labels print only values that don't change as the spool is used or moved. Each slot's name prints whole: the name column is as wide as the label's widest slot name, up to half the room beside the QR code, and the value takes the rest.
+- **Defaults.** A library label shows Nozzle, Bed, Dry and Chamber, on the spool page and on Add a spool and Add a custom spool, whose Label card previews the label the new spool will get (`GET /api/filament/labels/new/spool.{png|svg|pdf}`). A catalog label shows Nozzle, Bed, Dry and TD. Both print the hex.
 - **Text.** The service carries the Figtree font (SIL Open Font License), so every file type uses the app's typeface.
 - **Labelife.** Its image and native formats wait for a sample `.aml` file, because the format is not documented.
 

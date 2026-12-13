@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Banner } from "../../ui";
 import { FilamentCombobox } from "../add-spool/filament-combobox";
 import type { Color } from "../data/catalog";
@@ -26,6 +26,19 @@ export function LinkSearch({
   const [color, setColor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Each Next, colour change and closing starts a new attempt; a reply for an older one is dropped.
+  const attempt = useRef(0);
+  useEffect(
+    () => () => {
+      attempt.current += 1;
+    },
+    [],
+  );
+  const choose = (id: string | null) => {
+    attempt.current += 1;
+    setBusy(false);
+    setColor(id);
+  };
   const colorName = spool.color?.name ?? "Unknown color";
   const detail = [spool.filament ? `${spool.filament.brand} ${spool.filament.name}` : null, colorName, "custom spool"]
     .filter(Boolean)
@@ -33,8 +46,10 @@ export function LinkSearch({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!color) return;
+    const mine = ++attempt.current;
     setBusy(true);
     const found = await getChosenLink(spool.number, color);
+    if (mine !== attempt.current) return;
     setBusy(false);
     if (!found.ok) return setError(found.error);
     onNext(found.value);
@@ -57,10 +72,10 @@ export function LinkSearch({
           onStart={(start) => {
             if (start.kind !== "filament") return;
             setFilament({ id: start.id, name: null });
-            setColor(null);
+            choose(null);
           }}
         />
-        {filament ? <Colours filament={filament.id} chosen={color} onChoose={setColor} /> : null}
+        {filament ? <Colours filament={filament.id} chosen={color} onChoose={choose} /> : null}
         <p className="spool-note">
           Next you choose, for each value that differs, whether to keep this spool’s or the catalog’s.
         </p>

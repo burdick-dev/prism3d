@@ -286,6 +286,39 @@ test("cards pack into the columns the window allows, and follow it when it narro
   }
 });
 
+test("the desktop printer count keeps the same gap above the cards across filters", async ({ page }) => {
+  const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
+  const printers = ["standby", "printing", "printing"].map((job_state, index) => ({
+    id: String(index),
+    name: `Printer ${index + 1}`,
+    model,
+    status: "connected",
+    job_state,
+    toolheads: [],
+    light_on: null,
+  }));
+  await page.route("**/api/printers", (route) => route.fulfill({ json: printers }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page);
+
+  async function gap(tile: string, total: string, control?: string) {
+    await page.getByRole("button", { name: tile, exact: true }).click();
+    const heading = await page.getByRole("heading", { name: total, exact: true }).boundingBox();
+    const card = await page.getByRole("article").first().boundingBox();
+    if (!heading || !card) throw new Error("Missing printer count or first card");
+    if (control) {
+      const select = await page.getByRole("combobox", { name: control }).boundingBox();
+      if (!select) throw new Error(`Missing ${control}`);
+      expect(heading.y + heading.height).toBeCloseTo(select.y + select.height);
+    }
+    return card.y - (heading.y + heading.height);
+  }
+
+  const idleGap = await gap("Idle: 1", "1 printer");
+  expect(await gap("All printers: 3", "3 printers", "Group by")).toBeCloseTo(idleGap);
+  expect(await gap("Printing: 2", "2 printers", "Sort printing jobs")).toBeCloseTo(idleGap);
+});
+
 test("appearance follows the system or a saved theme across Prism3D", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: "Settings" }).click();

@@ -191,6 +191,7 @@ pub(super) fn parse_readings(status: &Value) -> Readings {
         toolheads,
         positions: slots.as_ref().map(|slots| positions(slots)),
         feeds: Vec::new(),
+        drying: Vec::new(),
         slots,
         light: light_on(status),
         details: details::details(status),

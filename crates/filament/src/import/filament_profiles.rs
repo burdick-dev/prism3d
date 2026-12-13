@@ -32,13 +32,14 @@ fn spool(mut row: Row) -> Result<ImportedSpool, Refused> {
     })?;
     let (color_name, maker_color_code) = split_color(row.text(&["color"]));
     let (location, used_up) = place(row.text(&["location"]));
+    let material = row.text(&["material"]);
     let mut spool = ImportedSpool {
         source_id,
         filament_source_id: row.text(&["filament_id"]),
         bambu_filament_id: row.text(&["bambu_filament_id"]),
         brand: row.text(&["brand"]),
-        product: row.text(&["material"]),
-        material: row.text(&["material_type"]),
+        product: product(material.as_deref(), row.text(&["material_type"])),
+        material,
         color_name,
         maker_color_code,
         hexes: row.hexes(&["rgb"])?,
@@ -91,6 +92,20 @@ fn temperature(part: &str) -> [String; 4] {
         format!("spool_properties.{part}_temp"),
         filament,
     ]
+}
+
+/// The product, from the plastic (`material`, such as `PLA`) and the maker's line of it
+/// (`material_type`, such as `Basic`): `PLA Basic`. A line that already names the plastic, such
+/// as `PETG-CF` for `PETG`, is the product as it is.
+fn product(material: Option<&str>, line: Option<String>) -> Option<String> {
+    let named = |line: &str| {
+        material.is_none_or(|material| line.to_lowercase().contains(&material.to_lowercase()))
+    };
+    match line {
+        Some(line) if named(&line) => Some(line),
+        Some(line) => material.map(|material| format!("{material} {line}")),
+        None => material.map(str::to_string),
+    }
 }
 
 /// The color's name and the maker's code for it, from `Black (41101)`.

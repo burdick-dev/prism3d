@@ -60,11 +60,11 @@ fn place(name: &str, kind: &str, spools: i64) -> YourPlace {
 fn the_file_step_counts_spools_filaments_used_up_and_prices() {
     let preview = planned(
         &[
-            "a1,Acme,Matte,PLA,Moss,,,500,,,,,,10,eur",
-            "a2,Acme,Matte,PLA,Moss,,Empty,0,,,,,,12,",
-            "a3,Acme,Matte,PLA,Sand,,,500,,,,,,,",
-            "a4,Acme,Matte,PLA,Sand,,,500,,,,,,9,USD",
-            "a5,Acme,Matte,PLA,Sand,,,500,,,,,,9,EUR",
+            "a1,Acme,PLA,Matte,Moss,,,500,,,,,,10,eur",
+            "a2,Acme,PLA,Matte,Moss,,Empty,0,,,,,,12,",
+            "a3,Acme,PLA,Matte,Sand,,,500,,,,,,,",
+            "a4,Acme,PLA,Matte,Sand,,,500,,,,,,9,USD",
+            "a5,Acme,PLA,Matte,Sand,,,500,,,,,,9,EUR",
         ],
         &Yours::default(),
     );
@@ -80,8 +80,8 @@ fn the_file_step_counts_spools_filaments_used_up_and_prices() {
 
     let tie = planned(
         &[
-            "b1,Acme,Matte,PLA,Moss,,,500,,,,,,10,GBP",
-            "b2,Acme,Matte,PLA,Moss,,,500,,,,,,10,USD",
+            "b1,Acme,PLA,Matte,Moss,,,500,,,,,,10,GBP",
+            "b2,Acme,PLA,Matte,Moss,,,500,,,,,,10,USD",
         ],
         &Yours::default(),
     );
@@ -91,7 +91,7 @@ fn the_file_step_counts_spools_filaments_used_up_and_prices() {
         "first on a tie"
     );
     let none = planned(
-        &["c1,Acme,Matte,PLA,Moss,,,500,,,,,,10,"],
+        &["c1,Acme,PLA,Matte,Moss,,,500,,,,,,10,"],
         &Yours::default(),
     );
     assert_eq!(none.file.prices.currency, None);
@@ -101,12 +101,12 @@ fn the_file_step_counts_spools_filaments_used_up_and_prices() {
 fn spools_group_by_the_files_filament_id_else_by_their_names_ignoring_case_and_spaces() {
     let preview = planned(
         &[
-            "a1,Acme,Matte,PLA,Moss,,,500,77,,,,,,",
-            "a2,ACME,Mat te,PLA,moss,,,500,77,,,,,,",
-            "a3,Acme,Matte,PLA,Moss,,,500,78,,,,,,",
-            "b1,Acme,Silk,PLA,Gold,,,500,,,,,,,",
-            "b2,acme,SILK,PLA,gold,,,500,,,,,,,",
-            "b3,Acme,Silk,PLA,Gold (123),,,500,,,,,,,",
+            "a1,Acme,PLA,Matte,Moss,,,500,77,,,,,,",
+            "a2,ACME,PLA,Mat te,moss,,,500,77,,,,,,",
+            "a3,Acme,PLA,Matte,Moss,,,500,78,,,,,,",
+            "b1,Acme,PLA,Silk,Gold,,,500,,,,,,,",
+            "b2,acme,PLA,SILK,gold,,,500,,,,,,,",
+            "b3,Acme,PLA,Silk,Gold (123),,,500,,,,,,,",
         ],
         &Yours::default(),
     );
@@ -128,11 +128,11 @@ fn spools_group_by_the_files_filament_id_else_by_their_names_ignoring_case_and_s
 fn each_filament_is_matched_by_code_by_names_offered_close_colors_or_kept_custom() {
     let preview = planned(
         &[
-            "a1,Bambu Lab,PLA Basic,PLA,Scarlet (10200),#C12E1F,,1000,,,,,,,",
-            "a2,Bambu Lab,PLA Basic,PLA,Jade White,#FFFFFF,,1000,,,,,,,",
-            "a3,Bambu Lab,PLA Basic,PLA,Mintt,#A5DAC2,,1000,,,,,,,",
-            "a4,Bambu Lab,PLA Basic,PLA,Lavender,#E0B0FF,,1000,,,,,,,",
-            "a5,Acme,Matte,PLA,Moss,#556B2F,,1000,,,,,,,",
+            "a1,Bambu Lab,PLA,Basic,Scarlet (10200),#C12E1F,,1000,,,,,,,",
+            "a2,Bambu Lab,PLA,Basic,Jade White,#FFFFFF,,1000,,,,,,,",
+            "a3,Bambu Lab,PLA,Basic,Mintt,#A5DAC2,,1000,,,,,,,",
+            "a4,Bambu Lab,PLA,Basic,Lavender,#E0B0FF,,1000,,,,,,,",
+            "a5,Acme,PLA,Matte,Moss,#556B2F,,1000,,,,,,,",
         ],
         &Yours::default(),
     );
@@ -175,12 +175,12 @@ fn each_filament_is_matched_by_code_by_names_offered_close_colors_or_kept_custom
 fn values_that_differ_list_each_value_with_its_spools_and_preselect_the_most_common() {
     let preview = planned(
         &[
-            "a1,Acme,Matte,PLA,Moss,,,500,7,,,220,,10,USD",
-            "a2,Acme,Matte,PLA,Moss,,,400,7,,,230,0.5,11,USD",
-            "a3,Acme,Matte,PLA,Moss,,,300,7,,,220.0,,12,USD",
-            "b1,Acme,Silk,PLA,Gold,#E4BD68,,500,8,,,,,,",
-            "b2,Acme,Silk,PLA,Gold,#C0A040,,500,8,,,,,,",
-            "c1,Acme,Silk,PLA,Sand,,,500,9,,,215,,,",
+            "a1,Acme,PLA,Matte,Moss,,,500,7,,,220,,10,USD",
+            "a2,Acme,PLA,Matte,Moss,,,400,7,,,230,0.5,11,USD",
+            "a3,Acme,PLA,Matte,Moss,,,300,7,,,220.0,,12,USD",
+            "b1,Acme,PLA,Silk,Gold,#E4BD68,,500,8,,,,,,",
+            "b2,Acme,PLA,Silk,Gold,#C0A040,,500,8,,,,,,",
+            "c1,Acme,PLA,Silk,Sand,,,500,9,,,215,,,",
         ],
         &Yours::default(),
     );
@@ -228,11 +228,11 @@ fn refills_are_grouped_by_empty_spool_weight_with_your_reusable_spools_of_that_w
     };
     let preview = planned(
         &[
-            "a1,Acme,Matte,PLA,Moss,,,500,,Refill,226,,,,",
-            "a2,Acme,Matte,PLA,Moss,,,500,,Refill,240,,,,",
-            "a3,Acme,Matte,PLA,Moss,,,500,,Refill,240.0,,,,",
-            "a4,Acme,Matte,PLA,Moss,,,500,,Plastic,240,,,,",
-            "a5,Acme,Matte,PLA,Moss,,,500,,Refill,,,,,",
+            "a1,Acme,PLA,Matte,Moss,,,500,,Refill,226,,,,",
+            "a2,Acme,PLA,Matte,Moss,,,500,,Refill,240,,,,",
+            "a3,Acme,PLA,Matte,Moss,,,500,,Refill,240.0,,,,",
+            "a4,Acme,PLA,Matte,Moss,,,500,,Plastic,240,,,,",
+            "a5,Acme,PLA,Matte,Moss,,,500,,Refill,,,,,",
         ],
         &yours,
     );
@@ -269,16 +269,16 @@ fn locations_are_your_places_close_ones_new_ones_or_on_a_printer() {
     };
     let preview = planned(
         &[
-            "a1,Acme,Matte,PLA,Moss,,Shelf: rack a,500,,,,,,,",
-            "a2,Acme,Matte,PLA,Moss,,Shelf: RackA,500,,,,,,,",
-            "a3,Acme,Matte,PLA,Moss,,Shelf: Cabinet Dry,500,,,,,,,",
-            "a4,Acme,Matte,PLA,Moss,,Shelf: Rakc A,500,,,,,,,",
-            "a5,Acme,Matte,PLA,Moss,,Shelf: Garage,500,,,,,,,",
-            "a6,Acme,Matte,PLA,Moss,,Shelf: h3c ams 1,500,,,,,,,",
-            "a7,Acme,Matte,PLA,Moss,,Shelf: H3C left,500,,,,,,,",
-            "a8,Acme,Matte,PLA,Moss,,Shelf: AMS lite,500,,,,,,,",
-            "a9,Acme,Matte,PLA,Moss,,Shelf,500,,,,,,,",
-            "a10,Acme,Matte,PLA,Moss,,,500,,,,,,,",
+            "a1,Acme,PLA,Matte,Moss,,Shelf: rack a,500,,,,,,,",
+            "a2,Acme,PLA,Matte,Moss,,Shelf: RackA,500,,,,,,,",
+            "a3,Acme,PLA,Matte,Moss,,Shelf: Cabinet Dry,500,,,,,,,",
+            "a4,Acme,PLA,Matte,Moss,,Shelf: Rakc A,500,,,,,,,",
+            "a5,Acme,PLA,Matte,Moss,,Shelf: Garage,500,,,,,,,",
+            "a6,Acme,PLA,Matte,Moss,,Shelf: h3c ams 1,500,,,,,,,",
+            "a7,Acme,PLA,Matte,Moss,,Shelf: H3C left,500,,,,,,,",
+            "a8,Acme,PLA,Matte,Moss,,Shelf: AMS lite,500,,,,,,,",
+            "a9,Acme,PLA,Matte,Moss,,Shelf,500,,,,,,,",
+            "a10,Acme,PLA,Matte,Moss,,,500,,,,,,,",
         ],
         &yours,
     );
@@ -329,7 +329,7 @@ fn printer_spools_have_no_destination_when_no_shelf_or_cabinet_holds_a_spool() {
         places: vec![place("Rack A", "shelf", 0), place("Dryer", "dryer", 4)],
         ..Yours::default()
     };
-    let preview = planned(&["a1,Acme,Matte,PLA,Moss,,Shelf: AMS 1,500,,,,,,,"], &yours);
+    let preview = planned(&["a1,Acme,PLA,Matte,Moss,,Shelf: AMS 1,500,,,,,,,"], &yours);
     assert_eq!(preview.places.printer_destination, None);
 }
 
@@ -355,10 +355,10 @@ fn spools_imported_before_or_tagged_already_are_skipped_and_hand_added_lookalike
         ..Yours::default()
     };
     let file = r##"[
-        {"short_code": "a1", "brand": "Bambu Lab", "material": "PLA Basic", "color": "Red", "location": "Shelf: Rack"},
-        {"short_code": "a2", "brand": "Bambu Lab", "material": "PLA Basic", "color": "Red", "other_tag_ids": "04:a1:b2:c3"},
-        {"short_code": "a3", "brand": "Bambu Lab", "material": "PLA Basic", "material_type": "PLA", "color": "Red (10200)", "remaining_grams": 640},
-        {"short_code": "a4", "brand": "Bambu Lab", "material": "PLA Basic", "material_type": "PLA", "color": "Red (10200)", "remaining_grams": 300}
+        {"short_code": "a1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red", "location": "Shelf: Rack"},
+        {"short_code": "a2", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red", "other_tag_ids": "04:a1:b2:c3"},
+        {"short_code": "a3", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)", "remaining_grams": 640},
+        {"short_code": "a4", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)", "remaining_grams": 300}
     ]"##;
     let spools = read(Source::FilamentProfiles, file.as_bytes()).expect("spools");
     let preview = preview(Source::FilamentProfiles, &spools, &catalog(), &yours).expect("preview");

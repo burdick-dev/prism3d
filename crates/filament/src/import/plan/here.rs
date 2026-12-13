@@ -1,6 +1,7 @@
 //! Spools already in Prism3D, which the import skips, and spools you may have added by hand
 //! before, which a person unticks.
 
+use rust_decimal::Decimal;
 use serde::Serialize;
 
 use super::HandAdded;
@@ -35,6 +36,9 @@ pub struct Duplicate {
     pub source_id: String,
     /// Your spools it looks like, by number.
     pub numbers: Vec<i64>,
+    /// The weight they share: the file's net weight when your first lookalike started with it,
+    /// else what is left of both.
+    pub grams: Decimal,
 }
 
 /// A tag's UID as tags are compared: its letters and digits, upper case, so `04:a1:b2` and
@@ -111,19 +115,23 @@ fn same_color<'a>(yours: &'a Yours, color_id: &str) -> Vec<&'a HandAdded> {
 
 /// `spool` as a duplicate of the spools in `same` it looks like, or `None` when it looks like none.
 fn lookalike(spool: &ImportedSpool, same: &[&HandAdded]) -> Option<Duplicate> {
-    let numbers: Vec<i64> = same
+    let shared: Vec<(i64, Decimal)> = same
         .iter()
-        .filter(|yours| looks_like(spool, yours))
-        .map(|yours| yours.number)
+        .filter_map(|yours| Some((yours.number, shared_grams(spool, yours)?)))
         .collect();
-    (!numbers.is_empty()).then(|| Duplicate {
+    let (_, grams) = shared.first()?;
+    Some(Duplicate {
         source_id: spool.source_id.clone(),
-        numbers,
+        numbers: shared.iter().map(|(number, _)| *number).collect(),
+        grams: grams.normalize(),
     })
 }
 
-/// Your spool started with the weight the file gives the spool when new, or has as much left.
-fn looks_like(spool: &ImportedSpool, yours: &HandAdded) -> bool {
-    spool.net_weight_grams == Some(yours.starting_grams)
-        || spool.remaining_grams == Some(yours.remaining_grams)
+/// The weight your spool shares with the file's: it started with the weight the file gives the
+/// spool when new, or has as much left. `None` when it looks like neither.
+fn shared_grams(spool: &ImportedSpool, yours: &HandAdded) -> Option<Decimal> {
+    if spool.net_weight_grams == Some(yours.starting_grams) {
+        return Some(yours.starting_grams);
+    }
+    (spool.remaining_grams == Some(yours.remaining_grams)).then_some(yours.remaining_grams)
 }

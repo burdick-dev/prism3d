@@ -69,6 +69,7 @@ export const preview: Preview = {
   filaments: [
     {
       ...custom("red", "Acme", "Red", 2),
+      source_ids: ["red1", "R2"],
       match: {
         kind: "matched",
         by: "names",
@@ -160,6 +161,10 @@ export const preview: Preview = {
   already_here: [
     { source_id: "old1", number: 3, reason: "imported" },
     { source_id: "old2", number: 4, reason: "imported" },
+  ],
+  likely_duplicates: [
+    { source_id: "red1", numbers: [57], grams: 1000 },
+    { source_id: "R2", numbers: [57, 58], grams: 1000 },
   ],
   summary: {
     matched_filaments: 1,

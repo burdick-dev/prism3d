@@ -388,8 +388,13 @@ fn spools_imported_before_or_tagged_already_are_skipped_and_hand_added_lookalike
         panic!("{:?}", preview.likely_duplicates)
     };
     assert_eq!(
-        (duplicate.source_id.as_str(), duplicate.numbers.as_slice()),
-        ("a3", &[3][..])
+        (
+            duplicate.source_id.as_str(),
+            duplicate.numbers.as_slice(),
+            duplicate.grams
+        ),
+        ("a3", &[3][..], grams(640)),
+        "it shares what is left with #3"
     );
     assert_eq!(
         (

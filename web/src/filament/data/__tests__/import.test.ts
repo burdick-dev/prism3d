@@ -30,9 +30,16 @@ describe("what Import sends", () => {
     expect(importBody("filament_profiles", "", preview, draft).refills).toEqual([{ empty_grams: 165, name: "Mine" }]);
   });
 
-  test("spools imported leave out those already here and, when unticked, the used-up ones", () => {
-    expect(importing(preview, true)).toBe(12);
-    expect(importing(preview, false)).toBe(10);
+  test("spools imported leave out those already here and, when unticked, the used-up ones and duplicates", () => {
+    expect(importing(preview, { usedUp: true, skip: [] })).toBe(12);
+    expect(importing(preview, { usedUp: false, skip: [] })).toBe(10);
+    expect(importing(preview, { usedUp: true, skip: ["R2"] })).toBe(11);
+  });
+
+  test("an unticked likely duplicate is skipped; none unticked sends no skip", () => {
+    const draft = draftOf(preview);
+    expect(importBody("filament_profiles", "", preview, draft)).not.toHaveProperty("skip");
+    expect(importBody("filament_profiles", "", preview, { ...draft, skip: ["R2"] }).skip).toEqual(["R2"]);
   });
 
   test("a filament reads by brand, product or material, and color", () => {

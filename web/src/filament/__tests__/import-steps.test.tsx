@@ -197,6 +197,7 @@ describe("importing spools: nothing to ask", () => {
       refills: [],
       places: { locations: [rack], printer_destination: null, not_placed: 0 },
       already_here: [{ source_id: "t1", number: 7, reason: "tag" }],
+      likely_duplicates: [],
       summary: {
         ...preview.summary,
         to_match_filaments: 0,
@@ -224,6 +225,7 @@ describe("importing spools: nothing to ask", () => {
       screen.getByText("spools.csv from 3D Filament Profiles: 2 spools. 1 is already here and is skipped."),
     ).toBeTruthy();
     expect(screen.getByText("This spool is already in your spools, so it is left as it is.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Likely duplicates" })).toBeNull();
     await user.click(button("Show the 1 →"));
     expect(within(region("Already here")).getByRole("listitem").textContent).toBe("t1 is #7, by its tag");
     await user.click(button("Import 1 spool"));
@@ -238,5 +240,36 @@ describe("importing spools: nothing to ask", () => {
       refills: [],
       places: {},
     });
+  });
+});
+
+describe("importing spools: likely duplicates", () => {
+  test("each is ticked to import; an unticked one is skipped and leaves the count", async () => {
+    const user = userEvent.setup();
+    const api = openImport();
+    await toFilaments(user);
+    await user.click(button("Next: places"));
+    await user.click(button("Next: check"));
+
+    const card = region("Likely duplicates");
+    expect(within(card).getByText("2 spools · ticked to import")).toBeTruthy();
+    expect(
+      within(card).getByText(
+        "These look like spools you added by hand: the same color and weight. Untick any that is already one of yours, and it is skipped.",
+      ),
+    ).toBeTruthy();
+    expect(within(card).getByText("Acme PLA · Red · code R2")).toBeTruthy();
+    expect(within(card).getByText("Looks like your #57: same color, 1000 g")).toBeTruthy();
+    expect(within(card).getByText("Looks like your #57, #58: same color, 1000 g")).toBeTruthy();
+    const second = within(card).getByRole("checkbox", { name: "Import Acme PLA · Red · code R2" });
+    expect(second).toHaveProperty("checked", true);
+    await user.click(second);
+    expect(within(card).getByText("1 spool · ticked to import")).toBeTruthy();
+    await user.click(within(card).getByRole("checkbox", { name: "Import Acme PLA · Red · code red1" }));
+    await user.click(within(card).getByRole("checkbox", { name: "Import Acme PLA · Red · code red1" }));
+    await user.click(button("Import 11 spools"));
+
+    await screen.findByRole("heading", { level: 1, name: "Filament" });
+    expect(sentImport(api)).toMatchObject({ skip: ["R2"] });
   });
 });

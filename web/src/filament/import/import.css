@@ -99,7 +99,8 @@
   align-items: flex-start;
 }
 
-.import-foot p {
+.import-foot p,
+.import-lead {
   font: var(--type-body);
 }
 

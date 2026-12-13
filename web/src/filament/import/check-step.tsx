@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { counted } from "../data/format";
-import type { ImportSource, Preview } from "../data/import";
+import type { Draft, ImportSource, Preview } from "../data/import";
 import { Link } from "../link";
+import { Duplicates } from "./duplicates";
 
 /** What comes over, by what the file calls it; some only from one app's files. */
 const comesOver: { from: string; to: string; only?: ImportSource }[] = [
@@ -23,7 +24,15 @@ const comesOver: { from: string; to: string; only?: ImportSource }[] = [
 ];
 
 /** Step 4, Check and import (Figma 292:3842): the counts, spools already here, and what comes over. */
-export function CheckStep({ preview }: { preview: Preview }) {
+export function CheckStep({
+  preview,
+  draft,
+  change,
+}: {
+  preview: Preview;
+  draft: Draft;
+  change: (next: Partial<Draft>) => void;
+}) {
   const { summary } = preview;
   const places = preview.places.locations.filter((location) => location.kind !== "on_printer").length;
   const tiles = [
@@ -60,6 +69,7 @@ export function CheckStep({ preview }: { preview: Preview }) {
         ))}
       </dl>
       {preview.already_here.length > 0 ? <AlreadyHere preview={preview} /> : null}
+      {preview.likely_duplicates.length > 0 ? <Duplicates preview={preview} draft={draft} change={change} /> : null}
       <section className="import-card" aria-labelledby="import-over">
         <h2 id="import-over">What comes over</h2>
         <dl className="import-over">

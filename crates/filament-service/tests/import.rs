@@ -570,3 +570,164 @@ async fn a_person_can_keep_a_match_custom_and_leave_spools_not_placed() {
         "a refill without a weight goes on none"
     );
 }
+
+/// A 3D Filament Profiles file of `rows`, each a spool's JSON object.
+fn file_of(rows: &[Value]) -> String {
+    Value::Array(rows.to_vec()).to_string()
+}
+
+/// An Acme Moss spool `id` with `values` of its own.
+fn moss(id: &str, values: Value) -> Value {
+    let mut spool = json!({ "short_code": id, "brand": "Acme", "material": "PLA",
+                            "material_type": "Matte", "color": "Moss" });
+    spool
+        .as_object_mut()
+        .expect("spool")
+        .extend(values.as_object().expect("values").clone());
+    spool
+}
+
+#[tokio::test]
+async fn a_tag_another_spool_takes_meanwhile_is_a_conflict_and_stores_nothing() {
+    let service = service().await;
+    service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    // Another request links the tag to #1 between the import's reading and its writing.
+    for statement in [
+        "create function claim() returns trigger language plpgsql as $$ begin \
+         insert into spool_tags (id, spool_id, kind, value) select gen_random_uuid(), id, 'nfc', \
+         '04:AA' from spools where number = 1 on conflict do nothing; return new; end $$",
+        "create trigger claim after insert on spools for each row execute function claim()",
+    ] {
+        sqlx::query(statement)
+            .execute(&service.pool)
+            .await
+            .expect("trigger");
+    }
+    let before = stored(&service).await;
+    let file = file_of(&[moss("t1", json!({ "other_tag_ids": "04:AA" }))]);
+
+    let (status, body) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"], "That NFC tag is already on another spool.");
+    assert_eq!(stored(&service).await, before);
+}
+
+#[tokio::test]
+async fn a_refill_keeps_the_holder_of_the_weight_the_file_gives_it() {
+    let service = service().await;
+    let file = file_of(&[
+        moss(
+            "r1",
+            json!({ "spool_spool_type": "Refill", "spool_empty_spool_weight": 240 }),
+        ),
+        moss(
+            "r2",
+            json!({ "spool_spool_type": "Refill", "spool_empty_spool_weight": 300 }),
+        ),
+    ]);
+    let shown = preview(&service, &file).await;
+    let choices = json!({
+        "differences": { key(&shown, "r1"): { "empty_spool_weight_grams": 300 } },
+        "refills": [{ "empty_grams": 240, "name": "Light" }, { "empty_grams": 300, "name": "Heavy" }],
+    });
+
+    let (status, added) = import(&service, &file, choices).await;
+    assert_eq!(status, 201, "{added}");
+    let holders: Vec<Value> = spools(&service)
+        .await
+        .iter()
+        .map(|s| s["holder"].clone())
+        .collect();
+    assert_eq!(holders, [json!("Light"), json!("Heavy")]);
+}
+
+#[tokio::test]
+async fn only_the_shelves_and_reusable_spools_a_spool_added_uses_are_added() {
+    let service = service().await;
+    let file = file_of(&[
+        moss(
+            "gone",
+            json!({ "spool_spool_type": "Refill", "spool_empty_spool_weight": 300,
+                             "location": "Shelf: Garage", "remaining_grams": 0 }),
+        ),
+        moss(
+            "kept",
+            json!({ "spool_spool_type": "Refill", "spool_empty_spool_weight": 400,
+                             "location": "Shelf: Attic" }),
+        ),
+    ]);
+    let choices = json!({
+        "used_up": false,
+        "places": { "Garage": { "create": true }, "Attic": { "create": true } },
+    });
+
+    let (status, added) = import(&service, &file, choices).await;
+    assert_eq!(status, 201, "{added}");
+    assert_eq!(
+        (&added["places_created"], &added["reusable_spools_created"]),
+        (&json!(1), &json!(1))
+    );
+    let kept = &spools(&service).await[0];
+    assert_eq!(
+        (&kept["place"], &kept["holder"]),
+        (&json!("Attic"), &json!("Reusable spool 400 g"))
+    );
+    let names: Vec<String> = sqlx::query_scalar("select name from places")
+        .fetch_all(&service.pool)
+        .await
+        .expect("places");
+    assert_eq!(names, ["Attic"]);
+}
+
+#[tokio::test]
+async fn refills_without_a_weight_go_on_any_of_your_reusable_spools() {
+    let service = service().await;
+    let (status, reusable) = service
+        .post(
+            "/api/filament/reusable-spools",
+            json!({ "name": "Bambu reusable", "empty_weight_grams": 240 }),
+        )
+        .await;
+    assert_eq!(status, 201, "{reusable}");
+    let file = file_of(&[moss("r1", json!({ "spool_spool_type": "Refill" }))]);
+    let choices =
+        json!({ "refills": [{ "empty_grams": null, "reusable_spool_id": reusable["id"] }] });
+
+    let (status, added) = import(&service, &file, choices).await;
+    assert_eq!(status, 201, "{added}");
+    assert_eq!(spools(&service).await[0]["holder"], "Bambu reusable");
+}
+
+#[tokio::test]
+async fn a_new_reusable_spool_of_a_weight_below_nothing_is_refused() {
+    let service = service().await;
+    let file = file_of(&[moss(
+        "r1",
+        json!({ "spool_spool_type": "Refill", "spool_empty_spool_weight": -1 }),
+    )]);
+    let before = stored(&service).await;
+
+    let (status, body) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 422, "{body}");
+    assert_eq!(body["error"], "The empty weight cannot be below 0 g.");
+    assert_eq!(stored(&service).await, before);
+}
+
+#[tokio::test]
+async fn one_hex_on_a_multi_color_catalog_color_is_the_spools_color() {
+    let service = service().await;
+    let file = file_of(&[
+        json!({ "short_code": "b1", "brand": "Bambu Lab", "material": "PLA",
+        "material_type": "Silk+", "color": "Blue Purple", "rgb": "#2850E0" }),
+    ]);
+    let shown = preview(&service, &file).await;
+    let blue_purple = "0f6c2f6e-0001-4000-8000-000000000004";
+    let choices = json!({ "filaments": { key(&shown, "b1"): { "color_id": blue_purple } } });
+
+    let (status, added) = import(&service, &file, choices).await;
+    assert_eq!(status, 201, "{added}");
+    let spool = &spools(&service).await[0];
+    assert_eq!(spool["details_edited"], json!({ "color.hexes": [] }));
+}

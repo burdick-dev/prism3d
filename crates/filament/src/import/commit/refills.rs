@@ -1,7 +1,10 @@
 //! Step 2's refills, chosen: the reusable spool type each refill goes on, by the empty-spool
 //! weight the file gives it. A weight left as it is goes on your first type of that weight, else
 //! on a new type named for the weight; refills without a weight go on none unless the person
-//! chooses one of yours.
+//! chooses one of yours, of any weight. Each refill keeps the holder of the weight the file
+//! gives it, even when a value that differs changes its empty weight.
+
+use std::collections::HashMap;
 
 use rust_decimal::Decimal;
 
@@ -13,39 +16,48 @@ use crate::catalog::Error;
 use crate::import::ImportedSpool;
 use crate::import::plan::Preview;
 use crate::import::plan::RefillWeight;
+use crate::import::plan::ReusableSpool;
 use crate::spool_change::NewReusableSpool;
 
-/// What each weight's refills go on, and the reusable spool types to add.
+/// What each refill goes on, by its id in the file, and the reusable spool types to add.
 #[derive(Debug, Default)]
 pub(super) struct Holders {
-    by_weight: Vec<(Option<Decimal>, Option<Holder>)>,
+    by_spool: HashMap<String, Option<Holder>>,
     pub new: Vec<(String, Decimal)>,
 }
 
 impl Holders {
     /// What the refill `spool` goes on.
     pub fn of(&self, spool: &ImportedSpool) -> Option<Holder> {
-        let weight = spool
-            .empty_spool_weight_grams
-            .map(|grams| grams.normalize());
-        self.by_weight
-            .iter()
-            .find(|(known, _)| *known == weight)
-            .and_then(|(_, holder)| *holder)
+        self.by_spool.get(&spool.source_id).copied().flatten()
     }
 }
 
 /// Refuses a choice for a weight no refill in the file has, a reusable spool type of another
 /// weight, and a new type for refills without a weight.
-pub(super) fn chosen(preview: &Preview, choices: &[RefillChoice]) -> Result<Holders, Error> {
+pub(super) fn chosen(
+    preview: &Preview,
+    choices: &[RefillChoice],
+    yours: &[ReusableSpool],
+) -> Result<Holders, Error> {
     check_weights(preview, choices)?;
     let mut holders = Holders::default();
     for refill in &preview.refills {
         let choice = choices.iter().find(|c| weight(c) == refill.empty_grams);
-        let holder = holders.holder(refill, choice)?;
-        holders.by_weight.push((refill.empty_grams, holder));
+        let holder = holders.holder(refill, choice, yours)?;
+        let refills = refill.source_ids.iter().map(|id| (id.clone(), holder));
+        holders.by_spool.extend(refills);
     }
     Ok(holders)
+}
+
+/// The types a weight's refills can go on: yours of that weight, or any of yours when the file
+/// gives no weight.
+fn candidates<'a>(refill: &'a RefillWeight, yours: &'a [ReusableSpool]) -> &'a [ReusableSpool] {
+    match refill.empty_grams {
+        Some(_) => &refill.reusable_spools,
+        None => yours,
+    }
 }
 
 fn weight(choice: &RefillChoice) -> Option<Decimal> {
@@ -75,10 +87,11 @@ impl Holders {
         &mut self,
         refill: &RefillWeight,
         choice: Option<&RefillChoice>,
+        yours: &[ReusableSpool],
     ) -> Result<Option<Holder>, Error> {
         match choice {
-            Some(choice) => self.choose(refill, &choice.holder),
-            None => Ok(self.preset(refill)),
+            Some(choice) => self.choose(refill, &choice.holder, yours),
+            None => self.preset(refill),
         }
     }
 
@@ -86,10 +99,10 @@ impl Holders {
         &mut self,
         refill: &RefillWeight,
         choice: &HolderChoice,
+        yours: &[ReusableSpool],
     ) -> Result<Option<Holder>, Error> {
         match choice {
-            HolderChoice::Yours { reusable_spool_id } => refill
-                .reusable_spools
+            HolderChoice::Yours { reusable_spool_id } => candidates(refill, yours)
                 .iter()
                 .find(|yours| yours.id == *reusable_spool_id)
                 .map(|yours| Some(Holder::Yours(yours.id)))
@@ -103,15 +116,14 @@ impl Holders {
         }
     }
 
-    fn preset(&mut self, refill: &RefillWeight) -> Option<Holder> {
+    /// Your first type of the weight, else a new one named for it, checked as any new one is.
+    fn preset(&mut self, refill: &RefillWeight) -> Result<Option<Holder>, Error> {
         match (refill.reusable_spools.first(), refill.empty_grams) {
-            (Some(yours), _) => Some(Holder::Yours(yours.id)),
-            (None, Some(weight)) => {
-                let name = format!("Reusable spool {} g", weight);
-                self.new.push((name, weight));
-                Some(Holder::New(self.new.len() - 1))
-            }
-            (None, None) => None,
+            (Some(yours), _) => Ok(Some(Holder::Yours(yours.id))),
+            (None, Some(weight)) => self
+                .add(&format!("Reusable spool {weight} g"), Some(weight))
+                .map(Some),
+            (None, None) => Ok(None),
         }
     }
 

@@ -74,13 +74,18 @@ pub(super) fn of_file(spool: &ImportedSpool) -> Edits {
         .collect()
 }
 
-/// A multi-color filament's hexes, and its first as its hex.
+/// The file's first hex as the color's hex, and its hexes when it gives several, else none.
 fn hexes(spool: &ImportedSpool) -> Vec<(String, Value)> {
     let first = spool
         .hexes
         .first()
         .map(|hex| ("color.hex".to_string(), json!(hex)));
-    let all = (spool.hexes.len() > 1).then(|| ("color.hexes".to_string(), json!(spool.hexes)));
+    // One hex also clears a multi-color catalog color's hexes, so the spool shows the file's.
+    let all = (!spool.hexes.is_empty()).then(|| {
+        let many = spool.hexes.len() > 1;
+        let hexes = spool.hexes.iter().filter(|_| many).collect::<Vec<_>>();
+        ("color.hexes".to_string(), json!(hexes))
+    });
     first.into_iter().chain(all).collect()
 }
 

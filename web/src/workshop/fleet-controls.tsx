@@ -70,17 +70,19 @@ export function FleetToolbar({
   const emptySearch = results.searching && results.shown.length === 0;
   const count = `${printerCount(results.shown.length)}${results.searching ? " found" : ""}`;
   return (
-    <div className="fleet-toolbar">
-      <FleetSearch query={view.query} searching={results.searching} onChange={onChange} />
-      {hasPrinters ? (
-        <>
-          <div className={emptySearch ? "fleet-results empty" : "fleet-results"}>
-            <h2 aria-live="polite">{emptySearch ? "No matching printers" : count}</h2>
-            {emptySearch ? <p>Try another printer name or model.</p> : null}
-          </div>
-          <FleetResultControls view={view} results={results} onChange={onChange} />
-        </>
-      ) : null}
+    <div className="fleet-overview">
+      <div className="fleet-toolbar">
+        <FleetSearch query={view.query} searching={results.searching} onChange={onChange} />
+        {hasPrinters ? (
+          <>
+            <div className={emptySearch ? "fleet-results empty" : "fleet-results"}>
+              <h2 aria-live="polite">{emptySearch ? "No matching printers" : count}</h2>
+              {emptySearch ? <p>Try another printer name or model.</p> : null}
+            </div>
+            <FleetResultControls view={view} results={results} onChange={onChange} />
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

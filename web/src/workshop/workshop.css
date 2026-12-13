@@ -78,10 +78,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.fleet-overview {
+  container: fleet / inline-size;
+  margin-bottom: 0.75rem;
+}
+
 .fleet-toolbar {
   display: grid;
   gap: 0.5rem 0.75rem;
-  margin-bottom: 0.75rem;
 }
 
 .fleet-search {
@@ -174,14 +178,11 @@
   font: var(--type-headline);
 }
 
-@media (min-width: 1100px) {
+/* Fit search and the three Printing selects in the available space, not the viewport. */
+@container fleet (min-width: 50rem) {
   .fleet-toolbar {
     grid-template-columns: minmax(16rem, 1fr) auto;
     align-items: start;
-  }
-
-  .fleet-search {
-    grid-area: 1 / 1;
   }
 
   .fleet-search > label {

@@ -4,6 +4,7 @@
 
 pub mod catalog;
 pub mod details;
+pub mod import;
 pub mod label;
 pub mod place;
 pub mod spool;

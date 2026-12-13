@@ -113,6 +113,9 @@ pub struct Readings {
     /// Every place the printer can hold a spool, empty ones included, for the filament service.
     /// The card does not show these. `None` when the printer does not report its holders.
     pub positions: Option<Vec<Position>>,
+    /// The positions the printer says feed its current job, with what the slicer planned to use
+    /// from each. Empty when it does not say.
+    pub feeds: Vec<Feed>,
     /// Whether the chamber light is on. `None` when the printer has no light it reports.
     pub light: Option<bool>,
     pub details: Details,
@@ -286,6 +289,15 @@ pub struct Position {
     pub position: i32,
     /// What the printer reports in it.
     pub slot: Slot,
+}
+
+/// A position that feeds the printer's current job, keyed as `Position` keys it, and the grams the
+/// slicer planned to use from it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Feed {
+    pub holder: String,
+    pub position: i32,
+    pub grams: f64,
 }
 
 /// An RFID tag a printer read on a spool, named as the filament service stores it: `kind` is

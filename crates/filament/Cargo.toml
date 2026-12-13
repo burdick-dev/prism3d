@@ -12,10 +12,9 @@ rust_decimal = { version = "1.43.0", features = ["serde-float"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1.29.3", features = ["serde", "v5"] }
-# Labels (ADR 0017). svg2pdf 0.13 reads usvg 0.45's trees, so resvg and usvg stay on 0.45.
+# Labels (ADR 0017). svg2pdf's parser lays out the text; resvg rasterizes the outlines.
 qrcode = { version = "0.14", default-features = false }
-resvg = { version = "0.45", default-features = false, features = ["text"] }
-usvg = { version = "0.45", default-features = false, features = ["text"] }
+resvg = { version = "0.50", default-features = false }
 svg2pdf = { version = "0.13", default-features = false, features = ["text"] }
 ttf-parser = "0.25"
 rusqlite = { version = "0.43", features = ["bundled", "functions", "serialize"] }

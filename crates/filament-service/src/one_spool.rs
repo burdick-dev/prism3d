@@ -25,7 +25,10 @@ use crate::my_spools::FilamentName;
 use crate::my_spools::Place;
 use crate::my_spools::entry_of;
 use crate::my_spools::running_low;
+use crate::print_usage;
 use crate::printer_moves;
+use crate::recent_prints;
+use crate::recent_prints::Print;
 
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
@@ -141,6 +144,8 @@ pub struct Spool {
     tags: Vec<Tag>,
     /// The drying runs it was in, newest first.
     drying: Vec<Run>,
+    /// The prints it fed, newest first.
+    prints: Vec<Print>,
     /// Oldest first.
     history: Vec<Event>,
 }
@@ -150,6 +155,7 @@ pub async fn one(
     Path(number): Path<i64>,
 ) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
+    print_usage::apply(&state.pool).await?;
     Ok(match load(&state.pool, &state.catalog, number).await? {
         Some(spool) => Json(spool).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -203,6 +209,7 @@ pub async fn load(pool: &PgPool, catalog: &Catalog, number: i64) -> Result<Optio
     .fetch_all(&mut *tx)
     .await?;
     let drying = drying::runs(&mut tx, catalog, row.id).await?;
+    let prints = recent_prints::recent(&mut tx, row.id).await?;
     tx.commit().await?;
     let entry = entry_of(catalog, row.color_id.as_deref())?;
     Ok(Some(spool(
@@ -211,6 +218,7 @@ pub async fn load(pool: &PgPool, catalog: &Catalog, number: i64) -> Result<Optio
         Lists {
             tags,
             drying,
+            prints,
             history,
         },
     )))
@@ -237,6 +245,7 @@ fn holder(row: &Row) -> Option<Holder> {
 struct Lists {
     tags: Vec<Tag>,
     drying: Vec<Run>,
+    prints: Vec<Print>,
     history: Vec<Event>,
 }
 
@@ -293,6 +302,7 @@ fn spool(row: Row, entry: Option<Entry>, lists: Lists) -> Spool {
         archive_reason: row.archive_reason,
         tags: lists.tags,
         drying: lists.drying,
+        prints: lists.prints,
         history: lists.history,
     }
 }

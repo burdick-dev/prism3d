@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
@@ -17,6 +18,7 @@ import { useShelf } from "../data/use-spools";
 import { Attribution, Sections } from "../frame";
 import { Link } from "../link";
 import { SpoolGroup } from "./group";
+import { Suggested } from "./suggested";
 import { UsedUp } from "./used-up";
 import "./my-spools.css";
 
@@ -26,7 +28,8 @@ export const MY_SPOOLS = "/filament/spools";
 export function MySpools({ search }: { search: string }) {
   const filters = spoolFiltersFrom(search);
   const narrow = useNarrow();
-  const { shelf, error } = useShelf();
+  const [revision, setRevision] = useState(0);
+  const { shelf, error } = useShelf(revision);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const change = (next: Partial<SpoolFilters>, replace = false) =>
     navigate(MY_SPOOLS + spoolSearchOf({ ...filters, ...next }), replace);
@@ -45,6 +48,7 @@ export function MySpools({ search }: { search: string }) {
       </header>
       <Sections current="My spools" />
       {error ? <Banner>{error}</Banner> : null}
+      <Suggested onLinked={() => setRevision((current) => current + 1)} />
       {shelf ? <CountRow counts={shelf.counts} /> : null}
       <div className="spool-tools">
         <input

@@ -17,14 +17,19 @@ export function HeaderAction({
   onPutOn,
   onMove,
   onOpen,
+  onLink,
 }: {
   spool: Spool;
   moving: boolean;
   onPutOn: () => void;
   onMove: () => void;
   onOpen: (open: Open) => void;
+  /** Opens Link to the catalog, for a custom spool the catalog now has. */
+  onLink?: () => void;
 }) {
-  const more = <MoreMenu number={spool.number} onEdit={() => onOpen("edit")} onDetails={() => onOpen("details")} />;
+  const more = (
+    <MoreMenu number={spool.number} onEdit={() => onOpen("edit")} onDetails={() => onOpen("details")} onLink={onLink} />
+  );
   if (spool.archived_at) return <div className="spool-head-actions">{more}</div>;
   const weigh = () => {
     const field = document.getElementById(SCALE_FIELD);

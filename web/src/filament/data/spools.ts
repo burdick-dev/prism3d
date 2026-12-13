@@ -92,7 +92,9 @@ export type EventKind =
   | "restored"
   | "moved"
   | "tag_added"
-  | "tag_removed";
+  | "tag_removed"
+  | "details_updated"
+  | "linked";
 
 /** An NFC tag typed by hand or an RFID tag a printer read. A released one is free for another spool. */
 export type SpoolTag = {

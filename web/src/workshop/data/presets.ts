@@ -73,29 +73,67 @@ function middle(low: number, high: number) {
   return Math.round((low + high) / 10) * 5;
 }
 
-/** The loaded filament and the temperature it wants on this heater, when the printer says. */
-function loaded(printer: Printer, heater: string): { slot: Slot; value: number } | null {
-  if (heater === "bed") {
-    const active = printer.toolheads.find((toolhead) => toolhead.active) ?? printer.toolheads[0];
-    const candidates = [active ? slotFeeding(printer, active.label) : undefined, ...(printer.slots ?? [])];
-    const slot = candidates.find(
-      (each) => each?.loaded && each.filament?.bed_min != null && each.filament?.bed_max != null,
-    );
-    const range = slot?.filament;
-    return slot && range?.bed_min != null && range.bed_max != null
-      ? { slot, value: middle(range.bed_min, range.bed_max) }
-      : null;
-  }
+type Loaded = { slot: Slot; value: number };
+
+/** The loaded filament the bed follows: the active toolhead's, else the first loaded one with a bed range. */
+function loadedForBed(printer: Printer): Loaded | null {
+  const active = printer.toolheads.find((toolhead) => toolhead.active) ?? printer.toolheads[0];
+  const candidates = [active ? slotFeeding(printer, active.label) : undefined, ...(printer.slots ?? [])];
+  const slot = candidates.find(
+    (each) => each?.loaded && each.filament?.bed_min != null && each.filament?.bed_max != null,
+  );
+  const range = slot?.filament;
+  if (!slot || range?.bed_min == null || range.bed_max == null) return null;
+  return { slot, value: middle(range.bed_min, range.bed_max) };
+}
+
+/** The loaded filament feeding a nozzle and the temperature it wants there. */
+function loadedForNozzle(printer: Printer, heater: string): Loaded | null {
   const slot = slotFeeding(printer, heater);
   const range = slot?.filament;
   if (!slot || range?.nozzle_min == null || range.nozzle_max == null) return null;
   return { slot, value: middle(range.nozzle_min, range.nozzle_max) };
 }
 
+/** The loaded filament and the temperature it wants on this heater, when the printer says. */
+function loaded(printer: Printer, heater: string): Loaded | null {
+  if (heater === "bed") return loadedForBed(printer);
+  return loadedForNozzle(printer, heater);
+}
+
 function heaterName(heater: string) {
   if (heater === "bed") return "the bed";
   if (heater === "chamber") return "the chamber";
   return "this nozzle";
+}
+
+/** The chip for the loaded filament's temperature, held to the heater's limit when it wants more. */
+function loadedChip(found: Loaded, limit: number): Chip {
+  const value = Math.min(found.value, limit);
+  const name = found.slot.material ?? found.slot.filament?.name ?? "Loaded";
+  return { label: `${name} · ${value}°`, value, color: found.slot.color };
+}
+
+/** The fixed chips after Off: the chamber's temperatures, or the materials but the loaded one's. */
+function presetChips(heater: string, found: Loaded | null): Chip[] {
+  if (heater === "chamber") return chamber.map((value) => ({ label: `${value}°`, value }));
+  const skip = family(found?.slot.material);
+  return materials
+    .filter((material) => material.name !== skip)
+    .map((material) => {
+      const value = heater === "bed" ? material.bed : material.nozzle;
+      return { label: `${material.name} ${value}°`, value };
+    });
+}
+
+/** The chips a heater can take: within its limit and its surroundings, the first of each value. */
+function withinReach(chips: Chip[], floor: number, limit: number): Chip[] {
+  return chips.filter(
+    (chip, place) =>
+      chip.value <= limit &&
+      (chip.value === 0 || chip.value >= floor) &&
+      chips.findIndex((each) => each.value === chip.value) === place,
+  );
 }
 
 /**
@@ -106,32 +144,15 @@ function heaterName(heater: string) {
 export function heaterChoices(printer: Printer, heater: string, target: number | null | undefined): Choices {
   const limit = heaterLimit(printer, heater);
   const found = loaded(printer, heater);
-  const chips: Chip[] = [];
   const floor = heaterFloor(printer, heater);
   const start = Math.min(limit, Math.max(0, Math.round(target ?? 0)));
-  if (found) {
-    // The filament's temperature, or the heater's limit when the filament wants more.
-    const value = Math.min(found.value, limit);
-    const name = found.slot.material ?? found.slot.filament?.name ?? "Loaded";
-    chips.push({ label: `${name} · ${value}°`, value, color: found.slot.color });
-  }
-  chips.push({ label: "Off", value: 0 });
-  if (heater === "chamber") {
-    chips.push(...chamber.map((value) => ({ label: `${value}°`, value })));
-  } else {
-    const skip = family(found?.slot.material);
-    for (const material of materials) {
-      const value = heater === "bed" ? material.bed : material.nozzle;
-      if (material.name !== skip) chips.push({ label: `${material.name} ${value}°`, value });
-    }
-  }
-  const offered = chips.filter(
-    (chip, place) =>
-      chip.value <= limit &&
-      (chip.value === 0 || chip.value >= floor) &&
-      chips.findIndex((each) => each.value === chip.value) === place,
-  );
-  return { start, chips: offered, floor, limit, note: `Up to ${limit} °C for ${heaterName(heater)}.` };
+  const chips = [
+    ...(found ? [loadedChip(found, limit)] : []),
+    { label: "Off", value: 0 },
+    ...presetChips(heater, found),
+  ];
+  const note = `Up to ${limit} °C for ${heaterName(heater)}.`;
+  return { start, chips: withinReach(chips, floor, limit), floor, limit, note };
 }
 
 /**

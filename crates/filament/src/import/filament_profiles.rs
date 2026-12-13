@@ -15,16 +15,15 @@ use crate::spool::BoughtAs;
 const IGNORED: [&str; 2] = ["spool_url", "updated_at"];
 
 pub(super) fn spools(table: Table) -> Result<Vec<ImportedSpool>, Refused> {
-    let empty_json = !table.csv && table.rows.is_empty();
-    let is_export =
-        (table.has(&["short_code"]) || table.has(&["id"])) && table.has(&["brand", "color"]);
-    if !(is_export || empty_json) {
-        return Err(Refused::new(
-            "This file is not a My Spools export from 3D Filament Profiles. It needs the \
-             short_code (or id), brand and color columns.",
-        ));
-    }
-    table.rows.into_iter().map(spool).collect()
+    let needs: [&[&str]; 3] = [&["short_code", "id"], &["brand"], &["color"]];
+    let words = "This file is not a My Spools export from 3D Filament Profiles. It needs the \
+                 short_code (or id), brand and color columns.";
+    table
+        .expect(&needs, words)?
+        .rows
+        .into_iter()
+        .map(spool)
+        .collect()
 }
 
 fn spool(mut row: Row) -> Result<ImportedSpool, Refused> {

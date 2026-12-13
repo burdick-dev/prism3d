@@ -38,6 +38,30 @@ impl Table {
         }
     }
 
+    /// This table, when it is an empty JSON list or has, for each of `needs`, one of its keys.
+    /// Otherwise `words` refuse it.
+    pub fn expect(self, needs: &[&[&str]], words: &str) -> Result<Self, Refused> {
+        let empty_json = !self.csv && self.rows.is_empty();
+        let has_all = needs
+            .iter()
+            .all(|keys| keys.iter().any(|key| self.has(&[key])));
+        (empty_json || has_all)
+            .then_some(self)
+            .ok_or_else(|| Refused::new(words))
+    }
+
+    /// Changes every value of a CSV file with `change`, and leaves a JSON file's alone.
+    pub fn map_csv_values(&mut self, change: impl Fn(&str) -> String) {
+        let rows = if self.csv {
+            &mut self.rows[..]
+        } else {
+            &mut []
+        };
+        for row in rows {
+            row.map_values(&change);
+        }
+    }
+
     /// Whether the file has every one of `keys`, or for each a key starting with it and a dot.
     pub fn has(&self, keys: &[&str]) -> bool {
         keys.iter().all(|wanted| {

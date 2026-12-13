@@ -83,12 +83,7 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
           <p className="spool-meta">
             <Meta spool={spool} narrow={narrow} />
           </p>
-          <CustomLinks
-            spool={spool}
-            suggestion={suggestion}
-            onDetails={() => setOpen("details")}
-            onLink={() => setLinking(true)}
-          />
+          <CustomLinks spool={spool} onDetails={() => setOpen("details")} onLink={() => setLinking(true)} />
         </div>
         <HeaderAction
           spool={spool}
@@ -96,10 +91,11 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
           onPutOn={() => setOpen("holder")}
           onMove={() => setOpen("move")}
           onOpen={setOpen}
-          onLink={suggestion ? () => setLinking(true) : undefined}
+          onLink={spool.custom ? () => setLinking(true) : undefined}
         />
       </header>
       <SpoolLink
+        spool={spool}
         suggestion={suggestion}
         linking={linking}
         onReview={() => setLinking(true)}

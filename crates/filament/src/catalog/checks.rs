@@ -1,6 +1,7 @@
 //! What opening the catalog checks before the service answers from it, so a catalog the readers
 //! cannot read is refused where the image is built, never at a request: its schema, the sources it
-//! names, the JSON in its columns, and that each id names one color (ADR 0018).
+//! names, the JSON in its columns, that each id names one color, and the kind of each erratum
+//! (ADR 0018).
 
 use rusqlite::Connection;
 
@@ -17,7 +18,8 @@ pub(super) fn all(db: &Connection) -> Result<(), Unreadable> {
     sources(db)?;
     json(db)?;
     origins(db)?;
-    aliases(db)
+    aliases(db)?;
+    errata(db)
 }
 
 /// Every table and index, as `(type, name, sql)`.
@@ -143,8 +145,8 @@ fn json(db: &Connection) -> Result<(), Unreadable> {
 }
 
 /// Refuses a catalog whose rows name a source its `sources` table lacks: every origin, every
-/// source of a result, store link or alias, and every source in a `sources` map. A filament's or
-/// color's origin and a result's source are required.
+/// source of a result, erratum, store link or alias, and every source in a `sources` map. A
+/// filament's or color's origin and a result's or erratum's source are required.
 fn origins(db: &Connection) -> Result<(), Unreadable> {
     let unknown = "not in (select id from sources)";
     // (table, column, whether a row must name one)
@@ -152,6 +154,7 @@ fn origins(db: &Connection) -> Result<(), Unreadable> {
         ("filaments", "origin", true),
         ("colors", "origin", true),
         ("measurements", "source", true),
+        ("errata", "source", true),
         ("brands", "origin", false),
         ("color_aliases", "source", false),
         ("store_links", "source", false),
@@ -198,5 +201,25 @@ fn aliases(db: &Connection) -> Result<(), Unreadable> {
         "select a.alias from color_aliases a \
          where not exists (select 1 from colors c where c.id = a.color_id)",
         "color_aliases names colors the catalog lacks",
+    )
+}
+
+/// Why the catalog holds a value back from a maker's sheet: it failed one of the catalog's checks,
+/// the sheet's reader doubts it, or a rule leaves it out.
+const ERRATA_KINDS: [&str; 3] = ["failed_check", "doubted", "excluded_by_rule"];
+
+/// Refuses a catalog with an erratum of a kind this Prism3D does not know.
+fn errata(db: &Connection) -> Result<(), Unreadable> {
+    let kinds: Vec<String> = ERRATA_KINDS
+        .iter()
+        .map(|kind| format!("'{kind}'"))
+        .collect();
+    none(
+        db,
+        &format!(
+            "select distinct kind from errata where kind not in ({})",
+            kinds.join(", ")
+        ),
+        "errata.kind names kinds this Prism3D does not know",
     )
 }

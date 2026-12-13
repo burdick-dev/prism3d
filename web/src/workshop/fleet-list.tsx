@@ -6,7 +6,7 @@ import { estimatedPrintTotal, type FleetResults, type FleetView, isTotalOrder, t
 import { useMasonry } from "./data/masonry";
 import type { Printer } from "./data/printers";
 import { type PrinterPowerReading, usePowerReadings } from "./data/use-power-readings";
-import { type ChangeFleet, PrintingSort } from "./fleet-controls";
+import { type ChangeFleet, FleetResultControls } from "./fleet-controls";
 
 type CardsProps = {
   actionsFor: (printer: Printer) => CardActions;
@@ -34,10 +34,11 @@ export function FleetList({
   if (printers === null) return <p className="quiet">Loading printers.</p>;
   const showPrintTotals = !results.searching && view.status === "printing" && isTotalOrder(view.printOrder);
   const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals };
+  const emptySearch = printers.length > 0 && results.searching && results.shown.length === 0;
   return (
     <>
       {printers.length ? <ResultsHeading results={results} view={view} onChange={onChange} /> : null}
-      {results.shown.length === 0 ? (
+      {emptySearch ? null : results.shown.length === 0 ? (
         <FleetEmpty hasPrinters={printers.length > 0} results={results} view={view} onAdd={onAdd} onChange={onChange} />
       ) : results.groups.length ? (
         <div className="fleet-groups">
@@ -70,19 +71,15 @@ function ResultsHeading({
   view: FleetView;
   onChange: ChangeFleet;
 }) {
+  const emptySearch = results.searching && results.shown.length === 0;
   const printing = !results.searching && view.status === "printing";
   const count = printerCount(results.shown.length);
   const suffix = results.searching ? " found" : printing ? " printing" : "";
   return (
-    <div className="fleet-results">
-      <div>
-        <h2 aria-live="polite">
-          {count}
-          {suffix}
-        </h2>
-        {printing ? <p className="hint">Printers with no time estimate appear last.</p> : null}
-      </div>
-      {printing ? <PrintingSort order={view.printOrder} onChange={onChange} /> : null}
+    <div className={emptySearch ? "empty" : "fleet-results"}>
+      <h2 aria-live="polite">{emptySearch ? "No matching printers" : `${count}${suffix}`}</h2>
+      {emptySearch ? <p>Try another printer name or model.</p> : null}
+      <FleetResultControls view={view} results={results} onChange={onChange} />
     </div>
   );
 }
@@ -121,7 +118,6 @@ function FleetEmpty({
       </section>
     );
   }
-  if (results.searching) return <EmptyMatches detail="Try another printer name." />;
   if (results.only) {
     return (
       <EmptyMatches detail={`No printers in ${results.only.label} match this view.`}>

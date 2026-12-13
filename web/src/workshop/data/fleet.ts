@@ -100,7 +100,9 @@ export function fleetResults(printers: readonly Printer[], view: FleetView) {
   const hideOffline = !searching && status === "all" && view.hideOffline;
   const scope = only ? (selected?.printers ?? []) : printers;
   const shown = scope.filter((printer) => {
-    if (searching) return printer.name.toLowerCase().includes(needle);
+    if (searching) {
+      return printer.name.toLowerCase().includes(needle) || printer.model.name.toLowerCase().includes(needle);
+    }
     const state = fleetStatus(printer);
     return status === "all" ? !(hideOffline && state === "offline") : status === state;
   });
@@ -111,8 +113,7 @@ export function fleetResults(printers: readonly Printer[], view: FleetView) {
         : statusRank[fleetStatus(a)] - statusRank[fleetStatus(b)];
     return order || compareNames(a, b);
   });
-  const missingOnly = selected ? null : only;
-  return { searching, shown, choices, only, missingOnly, groups: by === "none" ? [] : buckets(shown, by) };
+  return { searching, shown, choices, only, groups: by === "none" ? [] : buckets(shown, by) };
 }
 
 export type FleetResults = ReturnType<typeof fleetResults>;

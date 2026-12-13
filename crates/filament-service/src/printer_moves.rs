@@ -33,14 +33,17 @@ use crate::print_usage;
 use crate::printer_places;
 
 /// SQL joining the place `p` a report `pp` is in: the AMS it reports, by its serial number or else
-/// its printer and unit id, as `printer_places` adds it, or the external holder. A macro, so a
-/// query that uses it is still one literal.
+/// its printer and unit id, as `printer_places` finds it, or the external holder. A report without
+/// a serial is in the place without one in its port, or else the one AMS place in its port, which
+/// may have taken a serial since. A macro, so a query that uses it is still one literal.
 macro_rules! report_place {
     () => {
         "join places p on (p.kind = 'ams' and pp.unit_id is not null and ( \
            (pp.unit_serial is not null and p.unit_serial = pp.unit_serial) \
-           or (pp.unit_serial is null and p.unit_serial is null \
-               and p.printer_id = pp.printer_id and p.unit_id = pp.unit_id))) \
+           or (pp.unit_serial is null and p.printer_id = pp.printer_id \
+               and p.unit_id = pp.unit_id and (p.unit_serial is null or not exists ( \
+                 select 1 from places o where o.kind = 'ams' and o.id <> p.id \
+                 and o.printer_id = pp.printer_id and o.unit_id = pp.unit_id))))) \
         or (p.kind = 'external' and pp.unit_id is null \
             and p.printer_id = pp.printer_id and p.holder = pp.holder)"
     };

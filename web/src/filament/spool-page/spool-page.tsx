@@ -94,7 +94,9 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
         <div className="spool-main">
           <Weight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
           <RecentPrints spool={spool} narrow={narrow} />
-          {spool.filament ? <SpoolDatasheet filamentId={spool.filament.id} datasheet={spool.datasheet} /> : null}
+          {spool.filament ? (
+            <SpoolDatasheet filamentId={spool.filament.id} brand={spool.filament.brand} datasheet={spool.datasheet} />
+          ) : null}
         </div>
         <div className="spool-side">
           <WhereItIs

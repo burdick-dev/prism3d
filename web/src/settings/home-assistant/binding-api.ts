@@ -15,21 +15,31 @@ type LinkedEntities = Partial<Record<Role, string | null>>;
 export type Binding = {
   target: string;
   revision: string;
+  deviceId: string;
   deviceName: string;
-  entities: LinkedEntities;
+  entities: EntityChoices;
+  source?: DiscoverySource;
 };
 type CommonBinding = { revision: string; device_id: string; device_name: string; entities: LinkedEntities };
 type PowerBinding = CommonBinding & { printer_id: string };
 type ClimateBinding = CommonBinding & DiscoverySource & { place_id: string };
 
-export type Link = DiscoverySource & { target: string; deviceId: string; deviceName: string; entities: EntityChoices };
+export type Link = DiscoverySource & {
+  target: string;
+  deviceId: string;
+  deviceName: string;
+  entities: EntityChoices;
+  revision?: string;
+};
 
 function toBinding(dto: PowerBinding | ClimateBinding): Binding {
   return {
     target: "printer_id" in dto ? dto.printer_id : dto.place_id,
     revision: dto.revision,
+    deviceId: dto.device_id,
     deviceName: dto.device_name,
-    entities: dto.entities,
+    entities: Object.fromEntries(Object.entries(dto.entities).filter(([, id]) => id)),
+    source: "place_id" in dto ? { source: dto.source, source_id: dto.source_id } : undefined,
   };
 }
 
@@ -41,8 +51,14 @@ export function readPowerBindings(signal: AbortSignal) {
   return readBindings("power", signal);
 }
 
-export function readClimateBindings(signal: AbortSignal) {
-  return readBindings("climate", signal);
+export async function readClimateBindings(signal: AbortSignal) {
+  const result = await readBindings("climate", signal);
+  if (result.ok || signal.aborted || (result.status ?? 0) < 500) return result;
+
+  // The filament service can be briefly unavailable when Settings first opens.
+  // An empty binding list is a successful answer; only retry a failed service request.
+  await new Promise<void>((done) => setTimeout(done, 250));
+  return signal.aborted ? result : readBindings("climate", signal);
 }
 
 async function readBindings(type: SensorType, signal: AbortSignal) {
@@ -66,13 +82,16 @@ function bindingPath(type: SensorType, id: string) {
   return `${paths[type]}/${encodeURIComponent(id)}`;
 }
 
-export async function addBinding(type: SensorType, link: Link) {
+export async function saveBinding(type: SensorType, link: Link) {
   const assignment = { device_id: link.deviceId, source: link.source, entities: link.entities };
   const body =
     type === "power" ? assignment : { ...assignment, device_name: link.deviceName, source_id: link.source_id };
+  const path = bindingPath(type, link.target);
+  const { revision } = link;
+  const target = revision === undefined ? path : `${path}?${new URLSearchParams({ revision })}`;
   const result = await requestJson<PowerBinding | ClimateBinding>(
-    bindingPath(type, link.target),
-    "Could not add the sensor.",
+    target,
+    revision === undefined ? "Could not add the sensor." : "Could not update the sensor.",
     { method: "PUT", body },
   );
   return mapped(result, toBinding);

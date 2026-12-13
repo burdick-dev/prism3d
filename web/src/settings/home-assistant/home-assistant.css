@@ -112,6 +112,12 @@
   padding: 0.65rem 0.75rem;
 }
 
+.ha-sensor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .ha-saved-sensor button.secondary {
   border: 1px solid var(--field);
   background: var(--surface);

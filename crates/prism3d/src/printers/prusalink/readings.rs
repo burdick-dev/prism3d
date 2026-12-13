@@ -50,6 +50,8 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             nozzle,
             bed: number(Some(printer), "temp_bed"),
             chamber: None,
+            bed_target: number(Some(printer), "target_bed"),
+            chamber_target: None,
             toolheads: vec![Toolhead {
                 label: "T1".to_string(),
                 temperature: nozzle,

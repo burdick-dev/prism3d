@@ -68,9 +68,15 @@ async fn list(State(state): State<AppState>) -> Result<Json<Bindings>, Failure> 
     Ok(Json(Bindings { bindings }))
 }
 
+#[derive(Deserialize)]
+struct Edit {
+    revision: Option<Uuid>,
+}
+
 async fn save(
     State(state): State<AppState>,
     Path(place_id): Path<Uuid>,
+    Query(edit): Query<Edit>,
     form: Result<Json<Device>, JsonRejection>,
 ) -> Result<Json<Binding>, Failure> {
     let Json(device) = form?;
@@ -80,7 +86,7 @@ async fn save(
         revision: Uuid::new_v4(),
         device,
     };
-    store::save(&state.pool, &binding).await?;
+    store::save(&state.pool, &binding, edit.revision).await?;
     Ok(Json(binding))
 }
 

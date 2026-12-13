@@ -9,6 +9,7 @@ import {
   powerPath,
   source,
   sourceId,
+  testPath,
   url,
 } from "./home-assistant-fixtures";
 
@@ -16,13 +17,19 @@ const plug = {
   id: "plug",
   name: "Smart plug",
   area: null,
-  entities: [{ id: "sensor.plug_power", name: "Watts", kind: "power", state: "186", unit: "W" }],
+  entities: [
+    { id: "sensor.plug_power", name: "Watts", kind: "power", state: "186", unit: "W" },
+    { id: "sensor.plug_energy", name: "Energy", kind: "energy", state: "2", unit: "kWh" },
+  ],
 };
 const monitor = {
   id: "climate",
   name: "Climate monitor",
   area: "Workshop",
-  entities: [{ id: "sensor.humidity", name: "Humidity", kind: "humidity", state: "45", unit: "%" }],
+  entities: [
+    { id: "sensor.humidity", name: "Humidity", kind: "humidity", state: "45", unit: "%" },
+    { id: "sensor.temperature", name: "Temperature", kind: "temperature", state: "22", unit: "°C" },
+  ],
 };
 const printer = { id: "printer-1", name: "Prism printer" };
 const place = { id: "shelf-1", name: "Cube shelf", kind: "shelf" };
@@ -125,6 +132,157 @@ test("an already-bound printer is not available for replacement from Add sensor"
   const target = await dialog.findByRole("option", { name: "Prism printer (already linked)" });
   expect((target as HTMLOptionElement).disabled).toBe(true);
   expect(dialog.getByText(/remove the existing sensor/i)).toBeTruthy();
+});
+
+async function edit(name: string) {
+  const user = userEvent.setup();
+  render(<Settings />);
+  const opener = await screen.findByRole("button", { name });
+  await user.click(opener);
+  return { user, opener, dialog: within(await screen.findByRole("dialog", { name: "Edit sensor" })) };
+}
+
+test.each([
+  {
+    type: "power",
+    path: powerPath,
+    target: printer,
+    saved: savedPower,
+    oldLabel: "Live power",
+    oldId: "sensor.plug_power",
+    newLabel: "Cumulative energy",
+    newId: "sensor.plug_energy",
+    assignment: { energy: "sensor.plug_energy" },
+  },
+  {
+    type: "climate",
+    path: climatePath,
+    target: place,
+    saved: savedClimate,
+    oldLabel: "Humidity",
+    oldId: "sensor.humidity",
+    newLabel: "Temperature",
+    newId: "sensor.temperature",
+    assignment: { temperature: "sensor.temperature" },
+  },
+])("editing a $type sensor changes only the entities on its existing link", async (example) => {
+  const { path, target, saved, oldLabel, oldId, newLabel, newId, assignment } = example;
+  const api = setupApi();
+  api.route(`GET ${path}`, { body: { bindings: [saved] } });
+  const address = `${path}/${target.id}`;
+  api.route(`PUT ${address}`, ({ query }) =>
+    query === `?revision=${saved.revision}`
+      ? { body: { ...saved, revision: "428d6ca7-2463-46fb-b774-6eea8f90a423", entities: assignment } }
+      : { status: 409 },
+  );
+  const { user, opener, dialog } = await edit(`Edit ${saved.device_name} for ${target.name}`);
+  const oldChoice = (await dialog.findByRole("combobox", { name: `${oldLabel} · optional` })) as HTMLSelectElement;
+  expect(oldChoice.value).toBe(oldId);
+  expect(dialog.getByText(saved.device_name)).toBeTruthy();
+  expect(dialog.getByText(target.name)).toBeTruthy();
+  expect(dialog.queryByRole("button", { name: "Change device" })).toBeNull();
+  expect(dialog.queryByRole("combobox", { name: /Link to/ })).toBeNull();
+  await user.selectOptions(dialog.getByRole("combobox", { name: `${newLabel} · optional` }), newId);
+  await user.selectOptions(oldChoice, "");
+  await user.click(dialog.getByRole("button", { name: "Save changes" }));
+
+  await screen.findByText("Sensor updated.");
+  expect(document.activeElement).toBe(opener);
+  expect(screen.getByText(`${target.name} · ${newLabel}`)).toBeTruthy();
+  expect(api.sent("DELETE", address)).toEqual([]);
+  expect(api.sent("PUT", address)[0].body).toEqual({
+    device_id: saved.device_id,
+    source,
+    ...(example.type === "climate" ? { device_name: saved.device_name, source_id: sourceId } : {}),
+    entities: assignment,
+  });
+});
+
+test.each([
+  { connectionFailed: false, role: "button", name: "Add sensor" },
+  { connectionFailed: true, role: "heading", name: "Sensors" },
+])("a stale edit returns focus to $name while the binding refreshes", async ({ connectionFailed, role, name }) => {
+  const api = setupApi();
+  api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });
+  const user = userEvent.setup();
+  render(<Settings />);
+  if (connectionFailed) {
+    api.route(`POST ${testPath}`, { status: 502 });
+    await user.click(await screen.findByRole("button", { name: "Test connection" }));
+    await screen.findByText("Test failed");
+    expect(screen.queryByRole("button", { name: "Add sensor" })).toBeNull();
+  }
+
+  const editName = "Edit Smart plug for Prism printer";
+  const opener = await screen.findByRole("button", { name: editName });
+  await user.click(opener);
+  const dialog = within(await screen.findByRole("dialog", { name: "Edit sensor" }));
+  const energy = await dialog.findByRole("combobox", { name: /Cumulative energy/ });
+  const current = {
+    ...savedPower,
+    revision: "428d6ca7-2463-46fb-b774-6eea8f90a423",
+    entities: { energy: "sensor.plug_energy" },
+  };
+  let finishRefresh = () => {};
+  const refresh = new Promise<{ body: { bindings: (typeof current)[] } }>((resolve) => {
+    finishRefresh = () => resolve({ body: { bindings: [current] } });
+  });
+  api.route(`GET ${powerPath}`, () => refresh);
+  api.route(`PUT ${powerPath}/${printer.id}`, {
+    status: 409,
+    body: { error: "This sensor binding changed. Open it again to review the current assignments." },
+  });
+  await user.selectOptions(energy, "sensor.plug_energy");
+  await user.click(dialog.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText(/open it again to review/i)).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText("Sensor updated.")).toBeNull();
+  expect(opener.isConnected).toBe(false);
+  const sensors = within(screen.getByRole("region", { name: "Sensors" }));
+  expect(document.activeElement).toBe(sensors.getByRole(role, { name }));
+
+  finishRefresh();
+  await user.click(await sensors.findByRole("button", { name: editName }));
+  const reopened = within(await screen.findByRole("dialog"));
+  const updated = (await reopened.findByRole("combobox", { name: /Cumulative energy/ })) as HTMLSelectElement;
+  expect(updated.value).toBe("sensor.plug_energy");
+});
+
+test("editing explains when discovery no longer contains the saved device without removing it", async () => {
+  const api = setupApi();
+  api.route(`GET ${powerPath}`, { body: { bindings: [savedPower] } });
+  api.route(`GET ${devicesPath}`, { body: { devices: [monitor], source, source_id: sourceId } });
+  const { user, dialog } = await edit("Edit Smart plug for Prism printer");
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/saved device.*not available.*still linked/i);
+  expect(dialog.queryByRole("button", { name: "Save changes" })).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByText("Prism printer · Live power")).toBeTruthy();
+  expect(api.sent("DELETE", `${powerPath}/${printer.id}`)).toEqual([]);
+});
+
+test("an undiscoverable saved entity must be explicitly replaced or cleared", async () => {
+  const api = setupApi();
+  const saved = { ...savedClimate, entities: { ...savedClimate.entities, temperature: "sensor.former" } };
+  api.route(`GET ${climatePath}`, { body: { bindings: [saved] } });
+  const { user, dialog } = await edit("Edit Climate monitor for Cube shelf");
+  const temperature = (await dialog.findByRole("combobox", { name: /Temperature/ })) as HTMLSelectElement;
+  const save = dialog.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
+  expect(temperature.value).toBe("sensor.former");
+  expect(within(temperature).getByRole("option", { name: /unavailable.*sensor.former/i })).toBeTruthy();
+  expect(save.disabled).toBe(true);
+  await user.selectOptions(temperature, "");
+  expect(save.disabled).toBe(false);
+});
+
+test("a saved climate source cannot be edited against a different source with the same device ID", async () => {
+  const api = setupApi();
+  api.route(`GET ${climatePath}`, { body: { bindings: [savedClimate] } });
+  api.route(`GET ${devicesPath}`, {
+    body: { devices: [monitor], source, source_id: "428d6ca7-2463-46fb-b774-6eea8f90a423" },
+  });
+  const { dialog } = await edit("Edit Climate monitor for Cube shelf");
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/different home assistant connection/i);
+  expect(dialog.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
 test("a save conflict keeps the entity choices and does not claim a sensor was added", async () => {

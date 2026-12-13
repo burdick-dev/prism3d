@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { startAppearance } from "../appearance";
 import favicon from "../brand/favicon.svg";
 import { FilamentApp } from "./app";
 import "@fontsource-variable/figtree";
@@ -7,6 +8,7 @@ import "../tokens.css";
 import "../styles.css";
 import "./filament.css";
 
+startAppearance();
 // Set here, not in index.html, so the dev server can serve it from src/brand.
 const icon = document.getElementById("icon");
 if (icon instanceof HTMLLinkElement) icon.href = favicon;

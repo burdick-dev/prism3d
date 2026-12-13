@@ -6,9 +6,9 @@ export const unreadSpools = "Your spools could not be read. Reload the page to t
 
 const spoolsError = (error: string | null) => (error ? unreadSpools : null);
 
-/** Your spools, grouped by filament. */
-export function useShelf() {
-  const { value, error } = useLoad<Shelf>("shelf", getShelf);
+/** Your spools, grouped by filament; read again when `revision` changes. */
+export function useShelf(revision = 0) {
+  const { value, error } = useLoad<Shelf>(`shelf ${revision}`, getShelf);
   return { shelf: value, error: spoolsError(error) };
 }
 

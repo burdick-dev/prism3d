@@ -18,7 +18,7 @@ pub type Edits = BTreeMap<String, Value>;
 
 /// The fields a spool can edit, other than data sheet results. Each is the path to its value in
 /// the copy, with `.` between the parts.
-const FIELDS: [&str; 29] = [
+pub(super) const FIELDS: [&str; 29] = [
     "brand",
     "filament.name",
     "filament.material",

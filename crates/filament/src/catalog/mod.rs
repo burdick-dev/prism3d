@@ -13,6 +13,7 @@ mod read;
 mod slot;
 mod source;
 mod store;
+mod suggest;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -40,6 +41,7 @@ pub use store::CATALOG;
 pub use store::MANIFEST;
 pub use store::SCHEMA;
 pub use store::Unreadable;
+pub use suggest::Named;
 
 /// A catalog question that could not be answered.
 #[derive(Debug)]

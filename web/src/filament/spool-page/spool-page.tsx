@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
+import { useSuggestion } from "../data/linking";
 import { FROM_PRINTERS, useArrivalFocus } from "../data/location";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
@@ -14,6 +15,7 @@ import { type Open, OpenDialog } from "./open-dialog";
 import { RecentPrints } from "./recent-prints";
 import { SpoolDatasheet } from "./spool-datasheet";
 import { HeaderAction, Meta, meta, Status } from "./spool-header";
+import { CustomLinks, SpoolLink } from "./spool-link";
 import { Tags } from "./tags";
 import { UsedUpBanner } from "./used-up-banner";
 import { Weight } from "./weight";
@@ -27,6 +29,8 @@ import "../places/places.css";
 export function SpoolPage({ number, search = "" }: { number: number; search?: string }) {
   const { spool, missing, error, replace } = useSpool(number);
   const [open, setOpen] = useState<Open>(null);
+  const [linking, setLinking] = useState(false);
+  const suggestion = useSuggestion(spool);
   const moves = useMoves(number, replace);
   const drying = useDryingReread(number, replace);
   const heading = useArrivalFocus<HTMLHeadingElement>(spool !== null || missing);
@@ -79,11 +83,12 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
           <p className="spool-meta">
             <Meta spool={spool} narrow={narrow} />
           </p>
-          {spool.custom ? (
-            <button type="button" className="text-link spool-meta-link" onClick={() => setOpen("details")}>
-              Edit details
-            </button>
-          ) : null}
+          <CustomLinks
+            spool={spool}
+            suggestion={suggestion}
+            onDetails={() => setOpen("details")}
+            onLink={() => setLinking(true)}
+          />
         </div>
         <HeaderAction
           spool={spool}
@@ -91,8 +96,16 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
           onPutOn={() => setOpen("holder")}
           onMove={() => setOpen("move")}
           onOpen={setOpen}
+          onLink={suggestion ? () => setLinking(true) : undefined}
         />
       </header>
+      <SpoolLink
+        suggestion={suggestion}
+        linking={linking}
+        onReview={() => setLinking(true)}
+        onLinked={replace}
+        onClose={() => setLinking(false)}
+      />
       <UsedUpBanner spool={spool} onChanged={replace} />
       <div className="spool-columns">
         <div className="spool-main">

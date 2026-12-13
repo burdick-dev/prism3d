@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 import { Banner } from "../../ui";
 import { useSuggestion } from "../data/linking";
 import { FROM_PRINTERS, useArrivalFocus } from "../data/location";
+import type { Spool as SpoolType } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
 import { LabelCard } from "../label-card";
@@ -25,6 +26,101 @@ import "./weigh.css";
 import "../places/one-place.css";
 import "../places/places.css";
 
+/** The way back: Printers is the workshop's page, outside the filament app, so the browser opens it. */
+function BackLink({ printers }: { printers: boolean }) {
+  if (printers) {
+    return (
+      <a className="back" href="/">
+        ← Printers
+      </a>
+    );
+  }
+  return (
+    <Link className="back" href={MY_SPOOLS}>
+      ← My spools
+    </Link>
+  );
+}
+
+/** What the page shows before it has the spool: why not, or that it is loading. */
+function NotLoaded({
+  back,
+  heading,
+  number,
+  missing,
+  error,
+}: {
+  back: ReactNode;
+  heading: RefObject<HTMLHeadingElement | null>;
+  number: number;
+  missing: boolean;
+  error: string | null;
+}) {
+  return (
+    <>
+      {back}
+      {error ? <Banner>{error}</Banner> : null}
+      {missing ? (
+        <div className="empty">
+          <h1 ref={heading} tabIndex={-1}>
+            Spool not found
+          </h1>
+          <p>No spool has the number {number}.</p>
+        </div>
+      ) : null}
+      {!missing && !error ? (
+        <p className="quiet" aria-live="polite">
+          Loading…
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** The spool's swatch, number, color, details and the actions on it. */
+function SpoolTitle({
+  spool,
+  heading,
+  narrow,
+  returning,
+  setOpen,
+  setLinking,
+}: {
+  spool: SpoolType;
+  heading: RefObject<HTMLHeadingElement | null>;
+  narrow: boolean;
+  returning: boolean;
+  setOpen: (open: Open) => void;
+  setLinking: (linking: boolean) => void;
+}) {
+  return (
+    <header className="spool-title">
+      <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={narrow ? 52 : 64} />
+      <div>
+        <p className="spool-number">
+          Spool #{spool.number}
+          <Status spool={spool} />
+        </p>
+        <h1 ref={heading} tabIndex={-1}>
+          {spool.color?.name ?? "Unknown color"}
+        </h1>
+        <p className="spool-meta">
+          <Meta spool={spool} narrow={narrow} />
+        </p>
+        <CustomLinks spool={spool} onDetails={() => setOpen("details")} onLink={() => setLinking(true)} />
+      </div>
+      <HeaderAction
+        spool={spool}
+        moving={returning}
+        onPutOn={() => setOpen("holder")}
+        onMove={() => setOpen("move")}
+        onOpen={setOpen}
+        onLink={spool.custom ? () => setLinking(true) : undefined}
+      />
+    </header>
+  );
+}
+
 /** One spool, opened by the number on its label (#123 steps 5.2 and 5.3). */
 export function SpoolPage({ number, search = "" }: { number: number; search?: string }) {
   const { spool, missing, error, replace } = useSpool(number);
@@ -36,64 +132,19 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
   const heading = useArrivalFocus<HTMLHeadingElement>(spool !== null || missing);
   const narrow = useNarrow();
   const printers = search.replace(/^\?/, "").split("&").includes(FROM_PRINTERS);
-  // Printers is the workshop's page, outside the filament app, so the browser opens it.
-  const back = printers ? (
-    <a className="back" href="/">
-      ← Printers
-    </a>
-  ) : (
-    <Link className="back" href={MY_SPOOLS}>
-      ← My spools
-    </Link>
-  );
-  if (!spool) {
-    return (
-      <>
-        {back}
-        {error ? <Banner>{error}</Banner> : null}
-        {missing ? (
-          <div className="empty">
-            <h1 ref={heading} tabIndex={-1}>
-              Spool not found
-            </h1>
-            <p>No spool has the number {number}.</p>
-          </div>
-        ) : null}
-        {!missing && !error ? (
-          <p className="quiet" aria-live="polite">
-            Loading…
-          </p>
-        ) : null}
-      </>
-    );
-  }
+  const back = <BackLink printers={printers} />;
+  if (!spool) return <NotLoaded back={back} heading={heading} number={number} missing={missing} error={error} />;
   return (
     <>
       {back}
-      <header className="spool-title">
-        <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={narrow ? 52 : 64} />
-        <div>
-          <p className="spool-number">
-            Spool #{spool.number}
-            <Status spool={spool} />
-          </p>
-          <h1 ref={heading} tabIndex={-1}>
-            {spool.color?.name ?? "Unknown color"}
-          </h1>
-          <p className="spool-meta">
-            <Meta spool={spool} narrow={narrow} />
-          </p>
-          <CustomLinks spool={spool} onDetails={() => setOpen("details")} onLink={() => setLinking(true)} />
-        </div>
-        <HeaderAction
-          spool={spool}
-          moving={moves.returning}
-          onPutOn={() => setOpen("holder")}
-          onMove={() => setOpen("move")}
-          onOpen={setOpen}
-          onLink={spool.custom ? () => setLinking(true) : undefined}
-        />
-      </header>
+      <SpoolTitle
+        spool={spool}
+        heading={heading}
+        narrow={narrow}
+        returning={moves.returning}
+        setOpen={setOpen}
+        setLinking={setLinking}
+      />
       <SpoolLink
         spool={spool}
         suggestion={suggestion}

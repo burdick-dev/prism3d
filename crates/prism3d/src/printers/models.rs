@@ -10,6 +10,7 @@ use super::Protocol;
 pub struct Model {
     pub id: &'static str,
     pub name: &'static str,
+    pub brand: Option<&'static str>,
     pub description: &'static str,
     pub protocol: Protocol,
     /// Which drawing the card uses: `toolchanger`, `single`, `enclosed`, `open-frame`,
@@ -25,10 +26,14 @@ pub struct Model {
 
 pub const OTHER: &str = "other-moonraker";
 
+const PRUSA: &str = "Prusa";
+const BAMBU_LAB: &str = "Bambu Lab";
+
 pub const MODELS: &[Model] = &[
     Model {
         id: "snapmaker-u1",
         name: "Snapmaker U1",
+        brand: Some("Snapmaker"),
         description: "Enclosed four-toolhead",
         protocol: Protocol::Moonraker,
         drawing: "toolchanger",
@@ -38,6 +43,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "prusa-core-one",
         name: "Prusa CORE One",
+        brand: Some(PRUSA),
         description: "Enclosed CoreXY",
         protocol: Protocol::PrusaLink,
         drawing: "enclosed",
@@ -47,6 +53,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "prusa-core-one-l",
         name: "Prusa CORE One L",
+        brand: Some(PRUSA),
         description: "Large enclosed CoreXY",
         protocol: Protocol::PrusaLink,
         drawing: "enclosed",
@@ -56,6 +63,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "prusa-mk4s",
         name: "Prusa MK4S",
+        brand: Some(PRUSA),
         description: "Open frame",
         protocol: Protocol::PrusaLink,
         drawing: "open-frame",
@@ -65,6 +73,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "prusa-mk4",
         name: "Prusa MK4",
+        brand: Some(PRUSA),
         description: "Open frame",
         protocol: Protocol::PrusaLink,
         drawing: "open-frame",
@@ -74,6 +83,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "prusa-mini-plus",
         name: "Prusa MINI+",
+        brand: Some(PRUSA),
         description: "Compact open frame",
         protocol: Protocol::PrusaLink,
         drawing: "open-frame",
@@ -83,6 +93,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "prusa-xl",
         name: "Prusa XL",
+        brand: Some(PRUSA),
         description: "Large-format toolchanger",
         protocol: Protocol::PrusaLink,
         drawing: "open-toolchanger",
@@ -92,6 +103,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-x1c",
         name: "Bambu Lab X1 Carbon",
+        brand: Some(BAMBU_LAB),
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
@@ -101,6 +113,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-x1",
         name: "Bambu Lab X1",
+        brand: Some(BAMBU_LAB),
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
@@ -110,6 +123,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-x1e",
         name: "Bambu Lab X1E",
+        brand: Some(BAMBU_LAB),
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
@@ -119,6 +133,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-p1s",
         name: "Bambu Lab P1S",
+        brand: Some(BAMBU_LAB),
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
@@ -128,6 +143,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-p1p",
         name: "Bambu Lab P1P",
+        brand: Some(BAMBU_LAB),
         description: "Open CoreXY",
         protocol: Protocol::Bambu,
         drawing: "open-frame",
@@ -137,6 +153,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-p2s",
         name: "Bambu Lab P2S",
+        brand: Some(BAMBU_LAB),
         description: "Enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
@@ -146,6 +163,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-a1",
         name: "Bambu Lab A1",
+        brand: Some(BAMBU_LAB),
         description: "Open frame",
         protocol: Protocol::Bambu,
         drawing: "open-frame",
@@ -155,6 +173,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-a1-mini",
         name: "Bambu Lab A1 mini",
+        brand: Some(BAMBU_LAB),
         description: "Compact open frame",
         protocol: Protocol::Bambu,
         drawing: "open-frame",
@@ -164,6 +183,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-h2d",
         name: "Bambu Lab H2D",
+        brand: Some(BAMBU_LAB),
         description: "Enclosed dual nozzle",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
@@ -173,6 +193,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-h2d-pro",
         name: "Bambu Lab H2D Pro",
+        brand: Some(BAMBU_LAB),
         description: "Enclosed dual nozzle",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
@@ -182,6 +203,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-h2s",
         name: "Bambu Lab H2S",
+        brand: Some(BAMBU_LAB),
         description: "Large enclosed CoreXY",
         protocol: Protocol::Bambu,
         drawing: "enclosed",
@@ -191,6 +213,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-h2c",
         name: "Bambu Lab H2C",
+        brand: Some(BAMBU_LAB),
         description: "Enclosed toolchanger",
         protocol: Protocol::Bambu,
         drawing: "toolchanger",
@@ -200,6 +223,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "bambu-h3c",
         name: "Bambu Lab H3C",
+        brand: Some(BAMBU_LAB),
         description: "Enclosed toolchanger",
         protocol: Protocol::Bambu,
         drawing: "toolchanger",
@@ -209,6 +233,7 @@ pub const MODELS: &[Model] = &[
     Model {
         id: OTHER,
         name: "Other Moonraker printer",
+        brand: None,
         description: "Moonraker printer",
         protocol: Protocol::Moonraker,
         drawing: "single",

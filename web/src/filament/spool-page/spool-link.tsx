@@ -41,17 +41,6 @@ export function SpoolLink({
   onLinked: (spool: Spool) => void;
   onClose: () => void;
 }) {
-  const [found, setFound] = useState<Suggestion | null>(null);
-  // What this Link to the catalog started from, kept until it closes, so a suggestion that arrives
-  // late never swaps the colour being reviewed or interrupts the search.
-  const [started, setStarted] = useState<{ from: Suggestion | null } | null>(null);
-  if (linking && !started) setStarted({ from: suggestion });
-  if (!linking && started) setStarted(null);
-  const close = () => {
-    setFound(null);
-    onClose();
-  };
-  const chosen = linking ? (found ?? (started ? started.from : suggestion)) : null;
   return (
     <>
       {suggestion ? (
@@ -61,15 +50,37 @@ export function SpoolLink({
           onReview={onReview}
         />
       ) : null}
-      {linking && chosen ? (
-        <LinkDialog
-          key={chosen.color.id}
-          suggestion={chosen}
-          onLinked={([linked]) => linked && onLinked(linked)}
-          onClose={close}
-        />
-      ) : null}
-      {linking && !chosen ? <LinkSearch spool={spool} onNext={setFound} onClose={close} /> : null}
+      {linking ? <LinkFlow spool={spool} suggestion={suggestion} onLinked={onLinked} onClose={onClose} /> : null}
     </>
+  );
+}
+
+/**
+ * One Link to the catalog, mounted while it is open. It keeps the suggestion it opened with, so
+ * one that arrives late never swaps the colour being reviewed or interrupts the search, and a
+ * colour found in the search is forgotten when it closes.
+ */
+function LinkFlow({
+  spool,
+  suggestion,
+  onLinked,
+  onClose,
+}: {
+  spool: Spool;
+  suggestion: Suggestion | null;
+  onLinked: (spool: Spool) => void;
+  onClose: () => void;
+}) {
+  const [opened] = useState(suggestion);
+  const [found, setFound] = useState<Suggestion | null>(null);
+  const chosen = found ?? opened;
+  if (!chosen) return <LinkSearch spool={spool} onNext={setFound} onClose={onClose} />;
+  return (
+    <LinkDialog
+      key={chosen.color.id}
+      suggestion={chosen}
+      onLinked={([linked]) => linked && onLinked(linked)}
+      onClose={onClose}
+    />
   );
 }

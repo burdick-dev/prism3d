@@ -26,14 +26,14 @@ const catalog = {
   "GET /api/filament/catalog/filaments/elegoo-pla-sparkle": { body: sparklePage },
 };
 
-async function searchForDarkGray(user: ReturnType<typeof userEvent.setup>) {
+async function searchFor(user: ReturnType<typeof userEvent.setup>, colour: RegExp) {
   await user.click(await screen.findByRole("button", { name: "More ▾" }));
   await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
   const search = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
   await user.type(within(search).getByRole("combobox", { name: "Catalog filament" }), "sparkle");
   await user.click(await within(search).findByRole("option", { name: /ELEGOO PLA Sparkle/ }));
   const colours = await within(search).findByRole("radiogroup", { name: "Colour" });
-  await user.click(within(colours).getByRole("radio", { name: /Dark Gray/ }));
+  await user.click(within(colours).getByRole("radio", { name: colour }));
   await user.click(within(search).getByRole("button", { name: "Next" }));
   return search;
 }
@@ -46,7 +46,7 @@ describe("linking keeps to the colour the person is reviewing", () => {
       ...catalog,
       "GET /api/filament/spools/4/link": ({ query }) => (query ? { body: darkGray } : suggestion.reply),
     });
-    await searchForDarkGray(user);
+    await searchFor(user, /Dark Gray/);
     const dialog = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
     await user.click(radio(dialog, "Bed", "60 °C"));
 
@@ -55,7 +55,7 @@ describe("linking keeps to the colour the person is reviewing", () => {
     expect(screen.queryByRole("dialog", { name: "Link #4 Silver to the catalog" })).toBeNull();
     expect(radio(dialog, "Bed", "60 °C").checked).toBe(true);
     await user.click(within(dialog).getByRole("button", { name: "Link" }));
-    await waitFor(() => expect(api.sent("POST", "/api/filament/spools/link")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.sent("POST", "/api/filament/spools/link")[0]?.body).toMatchObject({ color_id: darkGray.color.id });
   });
 
@@ -66,7 +66,7 @@ describe("linking keeps to the colour the person is reviewing", () => {
       ...catalog,
       "GET /api/filament/spools/4/link": ({ query }) => (query ? chosen.reply : { body: null }),
     });
-    const search = await searchForDarkGray(user);
+    const search = await searchFor(user, /Dark Gray/);
     await user.click(within(search).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -76,5 +76,39 @@ describe("linking keeps to the colour the person is reviewing", () => {
     const again = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
     expect(within(again).getByRole("combobox", { name: "Catalog filament" })).toBeTruthy();
     expect(within(again).queryByRole("button", { name: "Link" })).toBeNull();
+  });
+
+  test("a colour changed while Next waits drops the old colour's reply", async () => {
+    const user = userEvent.setup();
+    const gray = later<{ body: Suggestion }>();
+    openSpool(custom4, {
+      ...catalog,
+      "GET /api/filament/spools/4/link": ({ query }) =>
+        query.includes(darkGray.color.id) ? gray.reply : { body: query ? silver : null },
+    });
+    const search = await searchFor(user, /Dark Gray/);
+    await user.click(within(search).getByRole("radio", { name: /Silver/ }));
+
+    gray.send({ body: darkGray });
+    await waitFor(() =>
+      expect((within(search).getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect(screen.queryByRole("button", { name: "Link" })).toBeNull();
+    await user.click(within(search).getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("dialog", { name: "Link #4 Silver to the catalog" })).toBeTruthy();
+  });
+
+  test("a search that finds nothing offers no Start blank", async () => {
+    const user = userEvent.setup();
+    openSpool(custom4, {
+      "GET /api/filament/spools/4/link": { body: null },
+      "GET /api/filament/catalog/filaments": { body: { total: 0, filaments: [], attribution: null } },
+    });
+    await user.click(await screen.findByRole("button", { name: "More ▾" }));
+    await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
+    const search = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
+    await user.type(within(search).getByRole("combobox", { name: "Catalog filament" }), "nothing");
+    expect(await within(search).findByText(/No catalog filament matches/)).toBeTruthy();
+    expect(within(search).queryByRole("button", { name: "Start blank" })).toBeNull();
   });
 });

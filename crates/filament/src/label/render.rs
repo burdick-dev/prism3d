@@ -7,10 +7,10 @@ use std::sync::OnceLock;
 
 use resvg::tiny_skia::Pixmap;
 use resvg::tiny_skia::Transform;
-use usvg::Options;
-use usvg::Tree;
-use usvg::WriteOptions;
-use usvg::fontdb::Database;
+use svg2pdf::usvg::Options;
+use svg2pdf::usvg::Tree;
+use svg2pdf::usvg::WriteOptions;
+use svg2pdf::usvg::fontdb::Database;
 
 use super::Label;
 use super::PlaceLabel;
@@ -77,8 +77,14 @@ fn file(svg: &str, format: Format) -> Result<Vec<u8>, String> {
     let tree = Tree::from_str(svg, &options())
         .map_err(|error| format!("label template unreadable: {error}"))?;
     match format {
-        Format::Svg => Ok(tree.to_string(&WriteOptions::default()).into_bytes()),
-        Format::Png => png(&tree),
+        Format::Svg | Format::Png => {
+            let outlines = tree.to_string(&WriteOptions::default());
+            if format == Format::Png {
+                png(&outlines)
+            } else {
+                Ok(outlines.into_bytes())
+            }
+        }
         // usvg reads the template's millimeters as 96 dpi pixels, so the page uses 96 too.
         Format::Pdf => svg2pdf::to_pdf(
             &tree,
@@ -90,14 +96,18 @@ fn file(svg: &str, format: Format) -> Result<Vec<u8>, String> {
 }
 
 /// One pixel per printer dot, so the QR code's squares stay whole.
-fn png(tree: &Tree) -> Result<Vec<u8>, String> {
+fn png(outlines: &str) -> Result<Vec<u8>, String> {
+    // resvg uses its own usvg version. Only the geometry crosses this boundary, not a Tree
+    // or a second set of font options.
+    let tree = resvg::usvg::Tree::from_str(outlines, &resvg::usvg::Options::default())
+        .map_err(|error| format!("label outlines unreadable: {error}"))?;
     let mut pixmap = Pixmap::new(DOTS.0, DOTS.1).ok_or("label PNG has no size")?;
     let size = tree.size();
     let scale = Transform::from_scale(
         f64::from(DOTS.0) as f32 / size.width(),
         f64::from(DOTS.1) as f32 / size.height(),
     );
-    resvg::render(tree, scale, &mut pixmap.as_mut());
+    resvg::render(&tree, scale, &mut pixmap.as_mut());
     pixmap
         .encode_png()
         .map_err(|error| format!("label PNG failed: {error}"))
@@ -119,5 +129,16 @@ fn options() -> Options<'static> {
         font_family: "Figtree".into(),
         fontdb,
         ..Options::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::png;
+
+    #[test]
+    fn unreadable_label_outlines_return_an_error_instead_of_a_png() {
+        let error = png("<svg").expect_err("invalid outlines");
+        assert!(error.starts_with("label outlines unreadable: "), "{error}");
     }
 }

@@ -13,6 +13,7 @@ import { Details, WhereItIs } from "./details";
 import { DryingCard, useDryingReread } from "./drying-card";
 import { useMoves } from "./move";
 import { type Open, OpenDialog } from "./open-dialog";
+import { RecentPrints } from "./recent-prints";
 import { SpoolDatasheet } from "./spool-datasheet";
 import { Tags } from "./tags";
 import { UsedUpBanner } from "./used-up-banner";
@@ -92,6 +93,7 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
       <div className="spool-columns">
         <div className="spool-main">
           <Weight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
+          <RecentPrints spool={spool} narrow={narrow} />
           {spool.filament ? <SpoolDatasheet filamentId={spool.filament.id} /> : null}
         </div>
         <div className="spool-side">

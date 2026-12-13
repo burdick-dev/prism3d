@@ -117,3 +117,7 @@ export function fleetResults(printers: readonly Printer[], view: FleetView) {
 }
 
 export type FleetResults = ReturnType<typeof fleetResults>;
+
+export function printerCount(count: number) {
+  return `${count} ${count === 1 ? "printer" : "printers"}`;
+}

@@ -76,31 +76,6 @@ async fn open(target: Target<'_>) -> Result<Link, ProbeError> {
         })
 }
 
-pub(super) async fn check_power_off(target: Target<'_>) -> Result<(), super::power_off::Refusal> {
-    use super::power_off::{Refusal, check};
-    let serial = target.serial.ok_or(Refusal::Unavailable)?;
-    // A normal poll may reuse a merged MQTT report from much earlier. Ask for a full report
-    // on a new link rather than treating a live socket as a fresh status report.
-    let link = open(target).await.map_err(|_| Refusal::Unavailable)?;
-    let fresh = link
-        .report(FIRST_REPORT)
-        .await
-        .filter(|_| link.is_alive())
-        .ok_or(Refusal::Unavailable)?;
-    let print = fresh.get("print").ok_or(Refusal::Unavailable)?;
-    match print.get("gcode_state").and_then(Value::as_str) {
-        Some("IDLE" | "FINISH" | "FAILED") => {}
-        Some("RUNNING" | "PAUSE" | "PREPARE" | "SLICING") => return Err(Refusal::Busy),
-        _ => return Err(Refusal::Unavailable),
-    }
-    if !heaters::complete_for_power_off(print, serial) {
-        return Err(Refusal::Unavailable);
-    }
-    let status = report::parse(&fresh);
-    let readings = status.readings.ok_or(Refusal::Unavailable)?;
-    check(status.job_state.as_deref(), &readings)
-}
-
 /// A session's connection to one printer, opened on first use and again after it drops.
 pub struct Live {
     link: Option<Link>,

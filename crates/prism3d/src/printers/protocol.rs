@@ -195,7 +195,9 @@ impl Protocol {
         match self {
             Self::Moonraker => moonraker::check_power_off(http, target).await,
             Self::PrusaLink => prusalink::check_power_off(http, target).await,
-            Self::Bambu => bambu::check_power_off(target).await,
+            // Bambu reports can remain IDLE through homing and jogging. Publishing
+            // G28, back_to_center, or xyz_ctrl does not confirm motion has finished.
+            Self::Bambu => Err(super::power_off::Refusal::MotionUnverified),
         }
     }
 }

@@ -173,6 +173,10 @@ fn request_error(error: JsonRejection) -> ApiError {
 
 fn printer_refusal(refusal: PowerOffRefusal) -> ApiError {
     match refusal {
+        PowerOffRefusal::MotionUnverified => ApiError::CodedConflict {
+            code: "printer_power_off_motion_unverified",
+            reason: "Prism3D can’t verify when Bambu manual motion has stopped. Use the printer’s own power controls.",
+        },
         PowerOffRefusal::Unavailable => PRINTER_UNAVAILABLE,
         PowerOffRefusal::Busy => ApiError::Conflict(
             "The printer is not idle. Finish or stop its current operation before turning off power.",

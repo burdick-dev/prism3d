@@ -15,6 +15,7 @@ const NOZZLE_POWER_OFF_LIMIT_C: f64 = 50.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refusal {
+    MotionUnverified,
     Unavailable,
     Busy,
     Heating,

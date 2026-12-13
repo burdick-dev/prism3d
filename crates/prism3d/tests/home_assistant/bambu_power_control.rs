@@ -4,7 +4,7 @@ use super::*;
 mod mqtt;
 
 #[tokio::test]
-async fn power_off_refuses_bambu_idle_during_unconfirmed_manual_motion() {
+async fn power_off_dispatches_for_legacy_bambu_without_waiting_for_motion_to_finish() {
     let workshop = PowerWorkshop::start().await;
     let serial = "00M000000000000";
     let code = "12345678";
@@ -68,20 +68,11 @@ async fn power_off_refuses_bambu_idle_during_unconfirmed_manual_motion() {
             published.lines().any(|line| line.starts_with(wanted)),
             "{published}"
         );
-
-        let off = switch(&workshop, json!({"state": "off", "revision": revision})).await;
-        assert_eq!(off.status(), StatusCode::CONFLICT);
-        assert_eq!(
-            off.json::<Value>().await.unwrap()["code"],
-            "printer_power_off_motion_unverified"
-        );
-        assert_no_service(&workshop);
     }
 
-    workshop.ha.states.lock().unwrap()[5]["state"] = json!("off");
-    let on = switch(&workshop, json!({"state": "on", "revision": revision})).await;
-    assert_eq!(on.status(), StatusCode::NO_CONTENT);
-    assert_service(&workshop, "turn_on");
+    let off = switch(&workshop, json!({"state": "off", "revision": revision})).await;
+    assert_eq!(off.status(), StatusCode::NO_CONTENT);
+    assert_service(&workshop, "turn_off");
 }
 
 async fn wait_for_idle_motion(workshop: &PowerWorkshop) {

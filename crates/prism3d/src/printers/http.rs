@@ -95,6 +95,7 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
 #[derive(Deserialize)]
 struct ConnectBody {
     name: String,
+    location: Option<String>,
     address: String,
     /// The printer's API key, or a Bambu printer's LAN access code.
     token: Option<String>,
@@ -110,6 +111,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         Some(id) => models::find(id).ok_or(ApiError::Refused("model"))?,
     };
     let name = required_name(&body.name)?;
+    let location = checked_location(body.location.as_deref())?;
     let address = model
         .protocol
         .normalize_address(&body.address)
@@ -125,7 +127,7 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
         .probe(&state.http, target)
         .await
         .map_err(refused)?;
-    let id = store::insert(&state.pool, name, target, model)
+    let id = store::insert(&state.pool, name, location, target, model)
         .await
         .map_err(internal("printer insert"))?;
     state.sessions.watch(
@@ -147,6 +149,8 @@ async fn connect(State(state): State<AppState>, Json(body): Json<ConnectBody>) -
 #[derive(Deserialize)]
 struct EditBody {
     name: String,
+    #[serde(default, deserialize_with = "sent_location")]
+    location: Option<Option<String>>,
     model: String,
     address: String,
     /// A Bambu printer's serial number. Left out, the saved one is kept.
@@ -177,14 +181,12 @@ async fn edit(
         .filter(|model| model.protocol == existing.protocol)
         .ok_or(ApiError::Refused("model"))?;
     let name = required_name(&body.name)?;
-    // `None` keeps the saved camera; `Some(None)` forgets it.
-    let camera = match (entered(body.camera.as_deref()), body.forget_camera) {
-        (Some(entered), _) => Some(Some(
-            camera::parse(entered).ok_or(ApiError::Refused("camera"))?,
-        )),
-        (None, true) => Some(None),
-        (None, false) => None,
-    };
+    let location = body
+        .location
+        .as_ref()
+        .map(|sent| checked_location(sent.as_deref()))
+        .transpose()?;
+    let camera = edit_camera(body.camera.as_deref(), body.forget_camera)?;
     let address = existing
         .protocol
         .normalize_address(&body.address)
@@ -219,6 +221,7 @@ async fn edit(
         .map(|camera| camera.as_ref().map(url::Url::as_str));
     let changes = store::Changes {
         name,
+        location,
         model,
         target,
         reconnect,
@@ -248,6 +251,17 @@ async fn edit(
         state.sessions.restart(http, pool, connection);
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `None` keeps the saved camera; `Some(None)` forgets it.
+fn edit_camera(value: Option<&str>, forget: bool) -> ApiResult<Option<Option<url::Url>>> {
+    match (entered(value), forget) {
+        (Some(entered), _) => Ok(Some(Some(
+            camera::parse(entered).ok_or(ApiError::Refused("camera"))?,
+        ))),
+        (None, true) => Ok(Some(None)),
+        (None, false) => Ok(None),
+    }
 }
 
 /// Saves an edit. One that points the printer at what may be another machine deletes its samples
@@ -295,6 +309,21 @@ fn entered(value: Option<&str>) -> Option<&str> {
 
 fn required_name(name: &str) -> Result<&str, ApiError> {
     entered(Some(name)).ok_or(ApiError::Refused("name"))
+}
+
+fn checked_location(value: Option<&str>) -> ApiResult<Option<&str>> {
+    let value = entered(value);
+    if value.is_some_and(|location| location.chars().count() > 80) {
+        return Err(ApiError::Refused("location"));
+    }
+    Ok(value)
+}
+
+/// When the field is present, JSON null clears it instead of leaving it unchanged.
+fn sent_location<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
 }
 
 fn refused(error: ProbeError) -> ApiError {

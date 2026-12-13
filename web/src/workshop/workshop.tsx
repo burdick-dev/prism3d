@@ -1,34 +1,30 @@
 import "./workshop.css";
-import { useRef } from "react";
-import { Button, Count, PageHeader } from "../ui";
+import { Button, PageHeader } from "../ui";
 import { feedLight } from "./card/feed-controls";
 import { FloatingCamera } from "./card/floating-camera";
-import { type CardActions, PrinterCard } from "./card/printer-card";
+import type { CardActions } from "./card/printer-card";
 import { useCameraViewsHere } from "./data/camera-views";
 import { aboutCamera } from "./data/errors";
-import { useMasonry } from "./data/masonry";
-import { fleetCounts, type Printer, reach, visiblePrinters } from "./data/printers";
-import { type PrinterPowerReading, usePowerReadings } from "./data/use-power-readings";
+import { type FleetView, fleetResults } from "./data/fleet";
+import { type Printer, reach } from "./data/printers";
+import { type ChangeFleet, FleetControls, FleetStatusFilters } from "./fleet-controls";
+import { FleetList } from "./fleet-list";
 
 export function Workshop({
   printers,
-  query,
-  hideOffline,
-  onQuery,
-  onHideOffline,
+  view,
+  onChange,
   onAdd,
   actionsFor,
 }: {
   printers: Printer[] | null;
-  query: string;
-  hideOffline: boolean;
-  onQuery: (value: string) => void;
-  onHideOffline: (value: boolean) => void;
+  view: FleetView;
+  onChange: ChangeFleet;
   onAdd: () => void;
   actionsFor: (printer: Printer) => CardActions;
 }) {
-  const counts = fleetCounts(printers ?? []);
-  const shown = visiblePrinters(printers ?? [], query, hideOffline);
+  const fleet = printers ?? [];
+  const results = fleetResults(fleet, view);
   return (
     <>
       <PageHeader
@@ -41,26 +37,17 @@ export function Workshop({
           </Button>
         }
       />
-      <section className="counts" aria-label="Fleet">
-        <Count label="Printing" tone="printing" value={counts.printing} />
-        <Count label="Needs attention" short="Attention" tone="attention" value={counts.attention} />
-        <Count label="Idle" tone="idle" value={counts.idle} />
-        <Count label="Offline" tone="offline" value={counts.offline} />
-      </section>
-      <div className="tools">
-        <input
-          value={query}
-          onChange={(event) => onQuery(event.target.value)}
-          placeholder="Find a printer"
-          aria-label="Find a printer"
-        />
-        <label className="toggle">
-          <input type="checkbox" checked={hideOffline} onChange={(event) => onHideOffline(event.target.checked)} />
-          Hide offline
-        </label>
-      </div>
-      <PrinterList printers={printers} shown={shown} onAdd={onAdd} actionsFor={actionsFor} />
-      <Floating printers={printers ?? []} actionsFor={actionsFor} />
+      <FleetStatusFilters printers={fleet} selected={view.status} searching={results.searching} onChange={onChange} />
+      <FleetControls view={view} results={results} onChange={onChange} />
+      <FleetList
+        printers={printers}
+        results={results}
+        view={view}
+        onChange={onChange}
+        onAdd={onAdd}
+        actionsFor={actionsFor}
+      />
+      <Floating printers={fleet} actionsFor={actionsFor} />
     </>
   );
 }
@@ -83,68 +70,5 @@ function Floating({ printers, actionsFor }: { printers: Printer[]; actionsFor: (
       message={printer.errors?.find(aboutCamera)}
       onDock={views.dock}
     />
-  );
-}
-
-function PrinterList({
-  printers,
-  shown,
-  onAdd,
-  actionsFor,
-}: {
-  printers: Printer[] | null;
-  shown: Printer[];
-  onAdd: () => void;
-  actionsFor: (printer: Printer) => CardActions;
-}) {
-  const { readings, refresh } = usePowerReadings();
-  if (printers === null) return <p className="quiet">Loading printers.</p>;
-  if (shown.length === 0) {
-    const empty = printers.length === 0;
-    return (
-      <section className="empty">
-        <h2>{empty ? "No printers yet" : "No matching printers"}</h2>
-        <p>
-          {empty
-            ? "Add a Moonraker printer to see its job and temperatures."
-            : "Try another name, or show the offline printers."}
-        </p>
-        {empty ? (
-          <Button type="button" onClick={onAdd}>
-            Add printer
-          </Button>
-        ) : null}
-      </section>
-    );
-  }
-  return <Cards shown={shown} actionsFor={actionsFor} readings={readings} refreshPower={refresh} />;
-}
-
-/** The cards, packed into masonry columns; the list order is the reading order. */
-function Cards({
-  shown,
-  actionsFor,
-  readings,
-  refreshPower,
-}: {
-  shown: Printer[];
-  actionsFor: (printer: Printer) => CardActions;
-  readings: ReadonlyMap<string, PrinterPowerReading> | null;
-  refreshPower: () => void;
-}) {
-  const grid = useRef<HTMLElement>(null);
-  useMasonry(grid, shown.map((printer) => printer.id).join(" "));
-  return (
-    <section ref={grid} className="cards">
-      {shown.map((printer) => (
-        <PrinterCard
-          key={printer.id}
-          printer={printer}
-          actions={actionsFor(printer)}
-          powerReading={readings?.get(printer.id)}
-          refreshPower={refreshPower}
-        />
-      ))}
-    </section>
   );
 }

@@ -9,21 +9,49 @@
   display: none;
 }
 
-/* The fleet counts: a dot, a label, and the number. On a phone they are chips. */
+/* The fleet filters are tiles on a wide screen and wrap as chips on a phone. */
 .counts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 9.5rem));
+  grid-template-columns: repeat(5, minmax(0, 9.5rem));
   gap: 0.75rem;
   margin: 1.25rem 0;
 }
 
 .count {
   display: grid;
+  grid-template-rows: 1fr auto;
   gap: 0.25rem;
   padding: 0.75rem;
   background: var(--surface);
+  color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 0.75rem;
+  text-align: start;
+}
+
+.count[aria-pressed="true"] {
+  background: var(--sunken);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.count:disabled {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.count[aria-pressed="true"] > span {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.count:focus-visible,
+.fleet-clear:focus-visible,
+.fleet-search input:focus-visible,
+.fleet-controls select:focus-visible,
+.fleet-results select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .count > span {
@@ -33,7 +61,6 @@
   min-width: 0;
   font: var(--type-secondary);
   color: var(--muted);
-  white-space: nowrap;
 }
 
 .count i {
@@ -49,12 +76,103 @@
 }
 
 .count.attention i {
-  background: var(--status-finished);
+  background: var(--status-paused);
 }
 
 .count strong {
   font: var(--type-reading);
   font-variant-numeric: tabular-nums;
+}
+
+.fleet-search,
+.fleet-controls,
+.fleet-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.fleet-search {
+  align-items: center;
+}
+
+.fleet-controls,
+.fleet-results {
+  align-items: end;
+}
+
+.fleet-search input,
+.fleet-controls select,
+.fleet-results select {
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--field);
+  border-radius: 0.65rem;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.fleet-search input {
+  width: min(24rem, 100%);
+}
+
+.fleet-controls label:not(.toggle),
+.fleet-results label {
+  display: grid;
+  gap: 0.3rem;
+  width: min(11rem, 100%);
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.fleet-results label {
+  width: min(14rem, 100%);
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.fleet-controls select,
+.fleet-results select {
+  width: 100%;
+  font: var(--type-body);
+}
+
+.fleet-controls .toggle {
+  min-height: 2.75rem;
+  font: var(--type-body);
+}
+
+.fleet-clear {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--field);
+  font: var(--type-body-strong);
+}
+
+.fleet-results {
+  justify-content: space-between;
+}
+
+.fleet-results h2 {
+  font: var(--type-headline);
+}
+
+.fleet-groups {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.fleet-groups > section > h2 {
+  font: var(--type-headline);
+  overflow-wrap: anywhere;
+  margin-bottom: 0.65rem;
+}
+
+.fleet-groups > section > h2 span {
+  color: var(--muted);
+  font: var(--type-body);
 }
 
 @media (max-width: 719px) {
@@ -87,12 +205,25 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    min-height: 2.75rem;
     padding: 0.35rem 0.75rem;
     border-radius: 999px;
   }
 
   .count strong {
     font: var(--type-body-strong);
+  }
+
+  .fleet-search input {
+    flex: 1 0 min(12rem, 100%);
+  }
+
+  .fleet-search p {
+    flex-basis: 100%;
+  }
+
+  .fleet-controls label:not(.toggle) {
+    flex: 1 1 min(9rem, 100%);
   }
 }
 

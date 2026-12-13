@@ -6,6 +6,7 @@ export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "op
 export type PrinterModel = {
   id: string;
   name: string;
+  brand?: string | null;
   description: string;
   protocol: string;
   drawing: Drawing;
@@ -66,6 +67,7 @@ export type Camera = {
 export type Printer = {
   id: string;
   name: string;
+  location?: string | null;
   address: string;
   status: string | null;
   job_state: string | null;
@@ -128,25 +130,19 @@ export function reach(printer: Printer): Reach {
   return "idle";
 }
 
-/** Printing, idle, and offline; a pause, an ended job on the plate, or a Stop or Act error needs attention. */
-export function fleetCounts(printers: Printer[]) {
-  const counts = { printing: 0, attention: 0, idle: 0, offline: 0 };
-  for (const printer of printers) {
-    const state = reach(printer);
-    if (state === "printing" && needsPerson(printer)) counts.attention += 1;
-    else if (state === "printing" || state === "idle" || state === "offline") counts[state] += 1;
-    else counts.attention += 1;
-  }
-  return counts;
+export type FleetStatus = "attention" | "printing" | "idle" | "offline";
+
+/** A pause, an ended job on the plate, or a print with a Stop or Act error needs attention. */
+export function fleetStatus(printer: Printer): FleetStatus {
+  const state = reach(printer);
+  if (state === "printing") return needsPerson(printer) ? "attention" : "printing";
+  return state === "idle" || state === "offline" ? state : "attention";
 }
 
-export function visiblePrinters(printers: Printer[], query: string, hideOffline: boolean) {
-  const needle = query.trim().toLowerCase();
-  return printers.filter((printer) => {
-    if (hideOffline && reach(printer) === "offline") return false;
-    if (!needle) return true;
-    return printer.name.toLowerCase().includes(needle);
-  });
+export function fleetCounts(printers: readonly Printer[]) {
+  const counts: Record<FleetStatus, number> = { attention: 0, printing: 0, idle: 0, offline: 0 };
+  for (const printer of printers) counts[fleetStatus(printer)] += 1;
+  return counts;
 }
 
 export function jobTitle(printer: Printer) {

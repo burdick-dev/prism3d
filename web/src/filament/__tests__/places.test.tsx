@@ -129,7 +129,8 @@ describe("Places' other cards", () => {
     expect(within(card("Sunlu dryer")).getByText("Dryer · 1 spool")).toBeTruthy();
     expect(within(card("Sunlu dryer")).getByText("Putting a spool in a dryer does not record drying.")).toBeTruthy();
     expect(within(card("Not placed")).getByText("No spools")).toBeTruthy();
-    expect(within(card("Reusable spools")).getByText("Bambu reusable spool")).toBeTruthy();
+    // The reusable spools load on their own request, after the places.
+    expect(await within(card("Reusable spools")).findByText("Bambu reusable spool")).toBeTruthy();
   });
 });
 

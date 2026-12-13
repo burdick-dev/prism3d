@@ -24,6 +24,14 @@ pub struct Named<'a> {
     pub hex: Option<&'a str>,
 }
 
+/// A catalog color a spool matches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ranked {
+    pub id: String,
+    /// Its words are the spool's: the best kind of match, and the only kind without close hexes.
+    pub same_words: bool,
+}
+
 /// A catalog color matching reads.
 struct Candidate {
     id: String,
@@ -37,27 +45,44 @@ impl Catalog {
     /// words only hold the spool's or are held by them, exactly before near misses; among equals the
     /// nearest hex wins, then the lowest id.
     pub fn matching_color(&self, spool: Named<'_>) -> Result<Option<String>, Error> {
+        Ok(self
+            .ranked_colors(spool)?
+            .into_iter()
+            .next()
+            .map(|found| found.id))
+    }
+
+    /// Every catalog color `spool` matches, best first, by the order [`Catalog::matching_color`]
+    /// picks by.
+    pub fn ranked_colors(&self, spool: Named<'_>) -> Result<Vec<Ranked>, Error> {
         let wanted = words(&format!(
             "{} {} {}",
             spool.material, spool.product, spool.color
         ));
         if wanted.is_empty() || brand_key(spool.brand).is_empty() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let candidates = self.candidates(spool.brand)?;
         let near = |hex: &Option<String>| match (spool.hex, hex) {
             (Some(a), Some(b)) => distance(a, b),
             _ => None,
         };
-        let best = candidates
-            .iter()
+        let mut ranked: Vec<(u8, u32, String)> = candidates
+            .into_iter()
             .filter_map(|candidate| {
                 let close = near(&candidate.hex);
                 let rank = rank(&wanted, &candidate.words, close.is_some_and(|d| d < CLOSE))?;
-                Some((rank, close.unwrap_or(u32::MAX), &candidate.id))
+                Some((rank, close.unwrap_or(u32::MAX), candidate.id))
             })
-            .min();
-        Ok(best.map(|(_, _, id)| id.clone()))
+            .collect();
+        ranked.sort();
+        Ok(ranked
+            .into_iter()
+            .map(|(rank, _, id)| Ranked {
+                id,
+                same_words: rank == 0,
+            })
+            .collect())
     }
 
     /// Every color of the brand `brand` names, with the words it is matched by.
@@ -107,7 +132,7 @@ fn rank(spool: &Words, color: &Words, close: bool) -> Option<u8> {
 }
 
 /// Whether every word of `a` is in `b`, or is a near miss of a word in `b`.
-fn covers(a: &Words, b: &Words) -> bool {
+pub(crate) fn covers(a: &Words, b: &Words) -> bool {
     a.iter()
         .all(|word| b.contains(word) || b.iter().any(|other| near_miss(word, other)))
 }

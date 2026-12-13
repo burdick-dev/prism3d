@@ -5,16 +5,17 @@
 //! (ADR 0016).
 
 mod checks;
+mod choices;
 pub mod color;
 mod entry;
 mod filament_type;
-mod matching;
+pub(crate) mod matching;
 mod query;
 mod read;
 mod slot;
 mod source;
 mod store;
-mod suggest;
+pub(crate) mod suggest;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -23,6 +24,7 @@ use rusqlite::Connection;
 use serde::Deserialize;
 use serde::Serialize;
 
+pub use choices::ColorChoice;
 pub use color::Family;
 pub use entry::ColorEntry;
 pub use entry::Entry;
@@ -47,6 +49,7 @@ pub use store::MANIFEST;
 pub use store::SCHEMA;
 pub use store::Unreadable;
 pub use suggest::Named;
+pub use suggest::Ranked;
 
 /// A catalog question that could not be answered.
 #[derive(Debug)]

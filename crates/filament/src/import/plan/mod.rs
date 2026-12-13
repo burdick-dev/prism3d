@@ -198,3 +198,19 @@ fn summary(
         likely_duplicates,
     }
 }
+
+/// Each value `spools` have, in the order the file first has it, with the ids of the spools that
+/// have it.
+fn tally<'a, T: PartialEq>(
+    spools: impl Iterator<Item = (T, &'a ImportedSpool)>,
+) -> Vec<(T, Vec<String>)> {
+    let mut tallied: Vec<(T, Vec<String>)> = Vec::new();
+    for (value, spool) in spools {
+        let id = spool.source_id.clone();
+        match tallied.iter_mut().find(|(known, _)| *known == value) {
+            Some((_, ids)) => ids.push(id),
+            None => tallied.push((value, vec![id])),
+        }
+    }
+    tallied
+}

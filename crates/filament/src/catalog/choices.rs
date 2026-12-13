@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::Catalog;
 use super::Error;
+use super::matching::Words;
 use super::matching::brand_key;
 use super::matching::words;
 
@@ -49,26 +50,28 @@ impl Catalog {
         product: &str,
     ) -> Result<Option<String>, Error> {
         let wanted = words(&format!("{material} {product}"));
-        if wanted.is_empty() || brand_key(brand).is_empty() {
+        if !askable(&wanted, brand) {
             return Ok(None);
         }
+        let filaments = self.brand_filaments(brand)?;
+        Ok(filaments
+            .into_iter()
+            .find(|(_, named)| *named == wanted)
+            .map(|(id, _)| id))
+    }
+
+    /// Every filament of `brand`, by id, with the words of its material and name.
+    fn brand_filaments(&self, brand: &str) -> Result<Vec<(String, Words)>, Error> {
         let db = self.db();
         let mut statement = db.prepare(
-            "select f.id, f.material, f.name from filaments f join brands b on b.id = f.brand_id \
-             where brand_key(b.name) = ?1 order by f.id",
+            "select f.id, coalesce(f.material, ''), f.name from filaments f \
+             join brands b on b.id = f.brand_id where brand_key(b.name) = ?1 order by f.id",
         )?;
         let rows = statement.query_map([brand_key(brand)], |row| {
-            let material: Option<String> = row.get(1)?;
-            let name: String = row.get(2)?;
-            Ok((row.get::<_, String>(0)?, material.unwrap_or_default(), name))
+            let (material, name): (String, String) = (row.get(1)?, row.get(2)?);
+            Ok((row.get(0)?, words(&format!("{material} {name}"))))
         })?;
-        for row in rows {
-            let (id, material, name) = row?;
-            if words(&format!("{material} {name}")) == wanted {
-                return Ok(Some(id));
-            }
-        }
-        Ok(None)
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Color `id`'s names and hex, or `None` when the catalog lacks it.
@@ -94,4 +97,9 @@ impl Catalog {
             )
             .optional()?)
     }
+}
+
+/// Whether a filament can be looked for: it has words, and its brand has letters or digits.
+fn askable(wanted: &Words, brand: &str) -> bool {
+    !wanted.is_empty() && !brand_key(brand).is_empty()
 }

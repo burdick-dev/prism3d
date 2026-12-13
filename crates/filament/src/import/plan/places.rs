@@ -101,23 +101,29 @@ pub(super) fn places(spools: &[&ImportedSpool], yours: &Yours) -> Places {
 
 fn placing(text: &str, yours: &Yours) -> Placing {
     let key = squashed(Some(text));
-    if let Some(place) = yours
-        .places
-        .iter()
-        .find(|place| storage(place) && squashed(Some(&place.name)) == key)
-    {
-        return Placing::Yours {
-            place: place.into(),
-        };
-    }
     let named = words(text);
-    if on_printer(&key, &named, yours) {
-        return Placing::OnPrinter;
-    }
+    yours_named(&key, yours)
+        .or_else(|| on_printer(&key, &named, yours).then_some(Placing::OnPrinter))
+        .unwrap_or_else(|| close_or_new(&named, yours))
+}
+
+/// Your shelf, cabinet or dryer of that name, case and spaces ignored.
+fn yours_named(key: &str, yours: &Yours) -> Option<Placing> {
+    let place = yours.places.iter().find(|place| same_storage(place, key))?;
+    Some(Placing::Yours {
+        place: place.into(),
+    })
+}
+
+fn same_storage(place: &YourPlace, key: &str) -> bool {
+    storage(place) && squashed(Some(&place.name)) == key
+}
+
+fn close_or_new(named: &Words, yours: &Yours) -> Placing {
     let close: Vec<PlaceRef> = yours
         .places
         .iter()
-        .filter(|place| storage(place) && close(&named, &words(&place.name)))
+        .filter(|place| close_storage(place, named))
         .map(PlaceRef::from)
         .collect();
     if close.is_empty() {
@@ -127,22 +133,43 @@ fn placing(text: &str, yours: &Yours) -> Placing {
     }
 }
 
+fn close_storage(place: &YourPlace, named: &Words) -> bool {
+    storage(place) && close(named, &words(&place.name))
+}
+
 fn on_printer(key: &str, named: &Words, yours: &Yours) -> bool {
-    let holder = yours.places.iter().any(|place| {
-        matches!(place.kind.as_str(), "ams" | "external") && squashed(Some(&place.name)) == key
-    });
-    let printer = yours.printers.iter().any(|name| {
-        let printer = words(name);
-        !printer.is_empty() && printer.is_subset(named)
-    });
+    let holder = yours.places.iter().any(|place| holder_named(place, key));
+    let printer = yours.printers.iter().any(|name| names_printer(named, name));
     holder || printer || named.contains("ams")
 }
 
+/// Whether `place` is an AMS or external holder of that name, case and spaces ignored.
+fn holder_named(place: &YourPlace, key: &str) -> bool {
+    matches!(place.kind.as_str(), "ams" | "external") && squashed(Some(&place.name)) == key
+}
+
+/// Whether the location's words hold every word of the printer's name.
+fn names_printer(named: &Words, printer: &str) -> bool {
+    let printer = words(printer);
+    !printer.is_empty() && printer.is_subset(named)
+}
+
 fn close(a: &Words, b: &Words) -> bool {
-    if a.is_empty() || b.is_empty() {
-        return false;
-    }
-    a.is_subset(b) || b.is_subset(a) || (a.len() == b.len() && covers(a, b) && covers(b, a))
+    both_named(a, b) && (held(a, b) || near(a, b))
+}
+
+fn both_named(a: &Words, b: &Words) -> bool {
+    !a.is_empty() && !b.is_empty()
+}
+
+/// One holds the other: the same words in any order, or some left out.
+fn held(a: &Words, b: &Words) -> bool {
+    a.is_subset(b) || b.is_subset(a)
+}
+
+/// As many words, each the other's or a near miss of it.
+fn near(a: &Words, b: &Words) -> bool {
+    a.len() == b.len() && covers(a, b) && covers(b, a)
 }
 
 /// The shelf or cabinet holding the most of your spools, the first in your order on a tie.

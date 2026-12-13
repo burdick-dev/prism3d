@@ -5,6 +5,7 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 
 use super::ReusableSpool;
+use super::tally;
 use crate::import::ImportedSpool;
 use crate::spool::BoughtAs;
 
@@ -20,31 +21,26 @@ pub struct RefillWeight {
 
 /// The most refills first, then the lighter weight, and refills without a weight last.
 pub(super) fn by_weight(spools: &[&ImportedSpool], yours: &[ReusableSpool]) -> Vec<RefillWeight> {
-    let mut weights: Vec<RefillWeight> = Vec::new();
     let refills = spools
         .iter()
-        .filter(|spool| spool.bought_as == Some(BoughtAs::Refill));
-    for spool in refills {
-        let weight = spool
-            .empty_spool_weight_grams
-            .map(|grams| grams.normalize());
-        match weights.iter_mut().find(|known| known.empty_grams == weight) {
-            Some(known) => {
-                known.refills += 1;
-                known.source_ids.push(spool.source_id.clone());
-            }
-            None => weights.push(RefillWeight {
-                empty_grams: weight,
-                refills: 1,
-                source_ids: vec![spool.source_id.clone()],
-                reusable_spools: yours
-                    .iter()
-                    .filter(|reusable| Some(reusable.empty_grams) == weight)
-                    .cloned()
-                    .collect(),
-            }),
-        }
-    }
+        .filter(|spool| spool.bought_as == Some(BoughtAs::Refill))
+        .map(|spool| {
+            (
+                spool
+                    .empty_spool_weight_grams
+                    .map(|grams| grams.normalize()),
+                *spool,
+            )
+        });
+    let mut weights: Vec<RefillWeight> = tally(refills)
+        .into_iter()
+        .map(|(empty_grams, source_ids)| RefillWeight {
+            empty_grams,
+            refills: source_ids.len(),
+            source_ids,
+            reusable_spools: same_weight(yours, empty_grams),
+        })
+        .collect();
     weights.sort_by(|a, b| {
         (a.empty_grams.is_none(), b.refills, a.empty_grams).cmp(&(
             b.empty_grams.is_none(),
@@ -53,4 +49,12 @@ pub(super) fn by_weight(spools: &[&ImportedSpool], yours: &[ReusableSpool]) -> V
         ))
     });
     weights
+}
+
+fn same_weight(yours: &[ReusableSpool], weight: Option<Decimal>) -> Vec<ReusableSpool> {
+    yours
+        .iter()
+        .filter(|reusable| Some(reusable.empty_grams) == weight)
+        .cloned()
+        .collect()
 }

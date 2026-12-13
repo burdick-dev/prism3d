@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+use super::HandAdded;
 use super::Yours;
 use super::filaments::Filament;
 use super::filaments::Group;
@@ -77,32 +78,52 @@ pub(super) fn duplicates(
     filaments: &[Filament],
     yours: &Yours,
 ) -> Vec<Duplicate> {
-    let mut found: Vec<(usize, Duplicate)> = Vec::new();
-    for (group, filament) in groups.iter().zip(filaments) {
-        let Match::Matched { color, .. } = &filament.found else {
-            continue;
-        };
-        let same_color: Vec<_> = yours
-            .hand_added
-            .iter()
-            .filter(|spool| spool.color_id == color.id)
-            .collect();
-        for at in &group.members {
-            let spool = &spools[*at];
-            let numbers: Vec<i64> = same_color
-                .iter()
-                .filter(|yours| {
-                    spool.net_weight_grams == Some(yours.starting_grams)
-                        || spool.remaining_grams == Some(yours.remaining_grams)
-                })
-                .map(|yours| yours.number)
-                .collect();
-            if !numbers.is_empty() {
-                let source_id = spool.source_id.clone();
-                found.push((*at, Duplicate { source_id, numbers }));
-            }
-        }
-    }
+    let mut found: Vec<(usize, Duplicate)> = groups
+        .iter()
+        .zip(filaments)
+        .filter_map(|(group, filament)| Some((group, same_color(yours, matched(filament)?))))
+        .flat_map(|(group, same)| {
+            let lookalikes = group.members.iter().map(move |at| (*at, &spools[*at]));
+            lookalikes
+                .filter_map(move |(at, spool)| Some((at, lookalike(spool, &same)?)))
+                .collect::<Vec<_>>()
+        })
+        .collect();
     found.sort_by_key(|(at, _)| *at);
     found.into_iter().map(|(_, duplicate)| duplicate).collect()
+}
+
+/// The catalog color a filament matched, if it did.
+fn matched(filament: &Filament) -> Option<&str> {
+    match &filament.found {
+        Match::Matched { color, .. } => Some(&color.id),
+        _ => None,
+    }
+}
+
+fn same_color<'a>(yours: &'a Yours, color_id: &str) -> Vec<&'a HandAdded> {
+    yours
+        .hand_added
+        .iter()
+        .filter(|spool| spool.color_id == color_id)
+        .collect()
+}
+
+/// `spool` as a duplicate of the spools in `same` it looks like, or `None` when it looks like none.
+fn lookalike(spool: &ImportedSpool, same: &[&HandAdded]) -> Option<Duplicate> {
+    let numbers: Vec<i64> = same
+        .iter()
+        .filter(|yours| looks_like(spool, yours))
+        .map(|yours| yours.number)
+        .collect();
+    (!numbers.is_empty()).then(|| Duplicate {
+        source_id: spool.source_id.clone(),
+        numbers,
+    })
+}
+
+/// Your spool started with the weight the file gives the spool when new, or has as much left.
+fn looks_like(spool: &ImportedSpool, yours: &HandAdded) -> bool {
+    spool.net_weight_grams == Some(yours.starting_grams)
+        || spool.remaining_grams == Some(yours.remaining_grams)
 }

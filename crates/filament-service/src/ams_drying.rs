@@ -45,7 +45,9 @@ struct Spot {
 }
 
 /// Records an entry for each spot that has none, and ends or updates each entry whose spot
-/// changed since. Answers how many entries changed.
+/// changed since. An entry recorded before its AMS was a place, such as when the printer service
+/// recorded the run but not yet the AMS's positions, gets the place once there is one; its spool
+/// stays the one found when it was recorded. Answers how many entries changed.
 pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let mut tx = pool.begin().await?;
     // One apply at a time, so a spot never gets two entries.
@@ -58,8 +60,9 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
          from ams_drying_spots s join ams_drying_runs pp on pp.id = s.run_id left ",
         report_place!(),
         " left join drying_entries e on e.ams_spot_id = s.id \
-         where e.id is null or (e.duration_seconds is null and (s.present_until is not null \
-           or e.temperature_celsius is distinct from pp.temperature_celsius)) \
+         where e.id is null or (e.place_id is null and p.id is not null) \
+           or (e.duration_seconds is null and (s.present_until is not null \
+             or e.temperature_celsius is distinct from pp.temperature_celsius)) \
          order by s.present_from, s.position",
     ))
     .fetch_all(&mut *tx)
@@ -120,11 +123,12 @@ async fn update(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "update drying_entries set temperature_celsius = $2, duration_seconds = $3, \
-         updated_at = clock_timestamp() where id = $1",
+         place_id = coalesce(place_id, $4), updated_at = clock_timestamp() where id = $1",
     )
     .bind(entry)
     .bind(spot.temperature_celsius)
     .bind(seconds(spot))
+    .bind(spot.place_id)
     .execute(&mut **tx)
     .await?;
     Ok(())

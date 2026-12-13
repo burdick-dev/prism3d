@@ -26,6 +26,11 @@ async fn workshop(pool: &PgPool) {
         .execute(pool)
         .await
         .expect("printer");
+    positions(pool).await;
+}
+
+/// The AMS 3H's nine loaded positions, seen a day ago.
+async fn positions(pool: &PgPool) {
     sqlx::query(
         "insert into printer_positions (printer_id, holder, unit_id, unit_serial, unit_model, \
          position, loaded, material, seen_at) \
@@ -191,4 +196,44 @@ async fn a_spot_with_no_spool_of_yours_when_first_seen_credits_none_put_there_la
     let later = spool(&service, &ams, 6, None).await;
     gone(pool, empty, 0.0).await;
     assert!(drying(&service, later).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_its_spool() {
+    let service = support::service().await;
+    let pool = &service.pool;
+    // The printer service wrote the run, but not yet the AMS's positions.
+    sqlx::query("insert into printers (id, name, model) values ($1, 'h3c', 'H2C')")
+        .bind(H3C)
+        .execute(pool)
+        .await
+        .expect("printer");
+    let tagged = service
+        .add(json!({
+            "color_id": BASIC_RED,
+            "starting_weight_grams": 1000,
+            "bought_as": "refill",
+            "rfid_tag": { "kind": "bambu_rfid", "value": TAG },
+        }))
+        .await;
+    let dried = run(pool, 3.0).await;
+    spot(pool, dried, 6, 3.0, Some(TAG)).await;
+    let first = drying(&service, tagged).await;
+    assert_eq!(
+        (first.len(), &first[0]["place"]),
+        (1, &Value::Null),
+        "recorded on the tagged spool, with no place yet"
+    );
+
+    // The positions arrive: the AMS becomes a place.
+    positions(pool).await;
+    let later = drying(&service, tagged).await;
+    assert_eq!(later.len(), 1, "still one entry");
+    assert_eq!(later[0]["place"]["name"], "h3c A");
+    assert_eq!(later[0]["id"], first[0]["id"]);
+    assert_eq!(
+        later[0]["spools"][0]["number"],
+        json!(tagged),
+        "the same spool"
+    );
 }

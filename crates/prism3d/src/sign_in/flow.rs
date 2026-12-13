@@ -1,11 +1,12 @@
-use jsonwebtoken::Algorithm;
-use jsonwebtoken::DecodingKey;
 use jsonwebtoken::Validation;
 use jsonwebtoken::decode;
 use jsonwebtoken::decode_header;
 use serde::Deserialize;
 
 use super::cookie::code_challenge;
+use super::jwks::Jwks;
+use super::jwks::decoding_key;
+use super::jwks::select_key;
 use super::provider::Provider;
 use super::provider::acceptable_url;
 
@@ -259,20 +260,6 @@ fn use_basic(methods: &Option<Vec<String>>) -> bool {
     )
 }
 
-fn decoding_key(alg: &Algorithm, jwk: &Jwk) -> Option<DecodingKey> {
-    match alg {
-        Algorithm::RS256 => {
-            let (n, e) = (jwk.n.as_deref()?, jwk.e.as_deref()?);
-            DecodingKey::from_rsa_components(n, e).ok()
-        }
-        Algorithm::ES256 if jwk.crv.as_deref() == Some("P-256") => {
-            let (x, y) = (jwk.x.as_deref()?, jwk.y.as_deref()?);
-            DecodingKey::from_ec_components(x, y).ok()
-        }
-        _ => None,
-    }
-}
-
 async fn discovery(http: &reqwest::Client, issuer: &str) -> Result<Discovery, SignInError> {
     let url = format!(
         "{}/.well-known/openid-configuration",
@@ -287,19 +274,6 @@ async fn discovery(http: &reqwest::Client, issuer: &str) -> Result<Discovery, Si
         .json()
         .await
         .map_err(|_| SignInError::Discovery)
-}
-
-fn select_key<'a>(jwks: &'a Jwks, kid: Option<&str>) -> Option<&'a Jwk> {
-    if let Some(kid) = kid
-        && let Some(key) = jwks.keys.iter().find(|key| key.kid.as_deref() == Some(kid))
-    {
-        return Some(key);
-    }
-    if jwks.keys.len() == 1 {
-        jwks.keys.first()
-    } else {
-        None
-    }
 }
 
 fn with_query(base: &str, pairs: &[(&str, String)]) -> String {
@@ -334,21 +308,6 @@ struct Discovery {
 struct TokenResponse {
     id_token: Option<String>,
     access_token: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Jwks {
-    keys: Vec<Jwk>,
-}
-
-#[derive(Deserialize)]
-struct Jwk {
-    kid: Option<String>,
-    n: Option<String>,
-    e: Option<String>,
-    x: Option<String>,
-    y: Option<String>,
-    crv: Option<String>,
 }
 
 #[derive(Deserialize)]

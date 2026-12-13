@@ -14,7 +14,6 @@ use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
 use crate::home_assistant::client::{SwitchState, VerifiedSwitch};
 use crate::home_assistant::store::{self as connection_store, SavedConnection};
-use crate::printers::PowerOffRefusal;
 
 const SETUP_WAIT: Duration = Duration::from_secs(8);
 const SETUP_TIMEOUT: ApiError =
@@ -23,8 +22,6 @@ const BINDING_CHANGED: ApiError = ApiError::CodedConflict {
     code: "home_assistant_power_binding_changed",
     reason: "This power binding or Home Assistant connection changed. Refresh before trying again.",
 };
-const PRINTER_UNAVAILABLE: ApiError =
-    ApiError::Conflict("Could not verify current printer status. Power was not turned off.");
 const SWITCH_UNAVAILABLE: ApiError = ApiError::Conflict(
     "The linked switch is unavailable or no longer belongs to its bound device.",
 );
@@ -59,31 +56,10 @@ pub(super) async fn switch(
     )
     .await
     .map_err(|_| SETUP_TIMEOUT)??;
-    // Ask the session before taking row locks: its poll can need to write the printer row.
-    let proof = if request.state == SwitchState::Off {
-        Some(
-            app.sessions
-                .check_power_off(printer_id)
-                .await
-                .map_err(printer_refusal)?,
-        )
-    } else {
-        None
-    };
-    let (dispatch_by, setup_timeout) = match &proof {
-        Some(proof) => (proof.valid_until(), PRINTER_UNAVAILABLE),
-        None => (Instant::now() + SETUP_WAIT, SETUP_TIMEOUT),
-    };
 
+    // Both states control the outlet directly, independent of the printer connection.
+    let dispatch_by = Instant::now() + SETUP_WAIT;
     timeout_at(dispatch_by, async {
-        if let Some(proof) = &proof
-            && !proof
-                .lock_current(&mut tx)
-                .await
-                .map_err(internal("check current printer connection"))?
-        {
-            return Err(PRINTER_UNAVAILABLE);
-        }
         if !store::lock_binding(&mut tx, printer_id, request.revision, &saved)
             .await
             .map_err(internal("check current printer power binding"))?
@@ -96,10 +72,7 @@ pub(super) async fn switch(
         Ok(())
     })
     .await
-    .map_err(|_| setup_timeout)??;
-    if proof.as_ref().is_some_and(|proof| !proof.is_fresh()) {
-        return Err(PRINTER_UNAVAILABLE);
-    }
+    .map_err(|_| SETUP_TIMEOUT)??;
 
     let sent = tokio::select! {
         biased;
@@ -107,7 +80,7 @@ pub(super) async fn switch(
         result = target.dispatch(request.state) => result.map_err(|_| COMMAND_UNCONFIRMED)?,
     };
     sent.confirm().await.map_err(|_| COMMAND_UNCONFIRMED)?;
-    // Both the session lease and the read-only DB transaction also release on cancellation.
+    // The DB transaction holds both locks through acknowledgement and releases on cancellation.
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -168,21 +141,5 @@ fn request_error(error: JsonRejection) -> ApiError {
             ApiError::Refused("Send a state of on or off and the current power binding revision.")
         }
         other => ApiError::Status(other.status()),
-    }
-}
-
-fn printer_refusal(refusal: PowerOffRefusal) -> ApiError {
-    match refusal {
-        PowerOffRefusal::MotionUnverified => ApiError::CodedConflict {
-            code: "printer_power_off_motion_unverified",
-            reason: "Prism3D can’t verify when Bambu manual motion has stopped. Use the printer’s own power controls.",
-        },
-        PowerOffRefusal::Unavailable => PRINTER_UNAVAILABLE,
-        PowerOffRefusal::Busy => ApiError::Conflict(
-            "The printer is not idle. Finish or stop its current operation before turning off power.",
-        ),
-        PowerOffRefusal::Heating => ApiError::Conflict(
-            "A printer heater is on or a nozzle is still hot. Switch the heaters off and let every nozzle cool below 50 °C.",
-        ),
     }
 }

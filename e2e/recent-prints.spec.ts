@@ -1,0 +1,72 @@
+import { expect, type Page, test } from "@playwright/test";
+import { signIn } from "./sign-in";
+
+const LONG = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(4);
+
+/** Adds a spool of the first Bambu Lab Basic PLA color, and answers its page's address. */
+async function addSpool(page: Page): Promise<string> {
+  await page.goto("/filament/catalog?q=bambu+basic&material=PLA");
+  await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
+  await page.getByRole("region", { name: "Colors" }).getByRole("link").first().click();
+  await page.getByRole("link", { name: "Add a spool", exact: true }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
+  return new URL(page.url()).pathname;
+}
+
+/**
+ * The sandbox has no Bambu printer to print with, so the spool's answer gains the prints a printer
+ * would have left (#12); the page and the service are real.
+ */
+async function withPrints(page: Page) {
+  const at = new Date().toISOString();
+  const print = (name: string, state: string, grams: number) => ({
+    job_id: name,
+    name,
+    printer: "H2D Workshop",
+    at,
+    state,
+    progress: 0.4,
+    grams,
+  });
+  await page.route(/\/api\/filament\/spools\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    const spool = await response.json();
+    spool.prints = [
+      print(LONG, "printing", 42),
+      print("Bracket", "finished", 118),
+      print("Benchy", "failed", 6),
+      print("Swatch", "stopped", 23),
+    ];
+    await route.fulfill({ response, json: spool });
+  });
+}
+
+test("on a phone, Recent prints lists the latest three without the printer, and a long name stays in its column", async ({
+  page,
+}) => {
+  await signIn(page);
+  const spool = await addSpool(page);
+  await withPrints(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(spool);
+
+  const prints = page.getByRole("region", { name: "Recent prints" });
+  const rows = prints.getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("Today · printing42 g");
+  await expect(prints).not.toContainText("H2D Workshop");
+
+  // Where the name's text ends, not its box: a word too long for its column spills out of it.
+  const textEnd = await rows
+    .first()
+    .getByText(LONG)
+    .evaluate((name) => {
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      return Math.max(...Array.from(range.getClientRects(), (rect) => rect.right));
+    });
+  const grams = await rows.first().getByText("42 g", { exact: true }).boundingBox();
+  if (!grams) throw new Error("the grams are not laid out");
+  expect(textEnd).toBeLessThanOrEqual(grams.x);
+});

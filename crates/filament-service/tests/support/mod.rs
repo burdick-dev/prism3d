@@ -10,6 +10,9 @@ pub const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 pub struct Service {
     _postgres: test_support::Postgres,
     pub pool: PgPool,
+    /// Only the print usage tests start a second service on the same database.
+    #[allow(dead_code)]
+    url: String,
     address: String,
     client: reqwest::Client,
 }
@@ -28,22 +31,39 @@ pub async fn service_with(
     postgres: test_support::Postgres,
     catalog: std::path::PathBuf,
 ) -> Service {
-    let settings = Settings {
-        database_url: postgres.url.clone(),
-        public_url: "https://prism3d.example".into(),
-        bind: "127.0.0.1:0".parse().expect("address"),
-        catalog,
-        web_root: "/nonexistent/web".into(),
-    };
+    let url = postgres.url.clone();
+    let settings = settings(&url, catalog);
     let (listener, router) = filament_service::start(&settings).await.expect("start");
     let address = listener.local_addr().expect("address").to_string();
     tokio::spawn(filament_service::serve(listener, router));
     Service {
         pool: postgres.pool.clone(),
         _postgres: postgres,
+        url,
         address,
         client: reqwest::Client::new(),
     }
+}
+
+fn settings(url: &str, catalog: std::path::PathBuf) -> Settings {
+    Settings {
+        database_url: url.to_string(),
+        public_url: "https://prism3d.example".into(),
+        bind: "127.0.0.1:0".parse().expect("address"),
+        catalog,
+        web_root: "/nonexistent/web".into(),
+    }
+}
+
+/// Starts a second service on `first`'s database, as a restarted one would, and answers its
+/// address. It stops with the test. Only the print usage tests use it.
+#[allow(dead_code)]
+pub async fn service_on_shared(first: &Service) -> String {
+    let settings = settings(&first.url, test_support::catalog().to_path_buf());
+    let (listener, router) = filament_service::start(&settings).await.expect("start");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+    address
 }
 
 impl Service {

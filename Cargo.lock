@@ -3481,6 +3481,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "retina",
+ "roxmltree 0.21.3",
  "rsa",
  "rumqttc",
  "rumqttd",

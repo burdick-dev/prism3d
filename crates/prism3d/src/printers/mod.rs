@@ -9,6 +9,7 @@ mod filaments;
 mod finish_photo;
 mod history;
 mod http;
+mod job_records;
 mod jobs;
 mod models;
 mod moonraker;
@@ -25,6 +26,7 @@ mod session;
 mod status;
 mod store;
 mod temperatures;
+mod usage;
 mod view;
 
 pub use camera::Cameras;

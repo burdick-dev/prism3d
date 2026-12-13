@@ -32,6 +32,7 @@ function open(slot: PrinterSlot, search = SLOT) {
   window.history.replaceState(null, "", `/filament/spools/new?${search}`);
   const api = fakeApi({
     "GET /api/filament/printer-slot": { body: slot },
+    "GET /api/filament/spools/untagged": { body: { spools: [] } },
     "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { body: polyterra },
     "GET /api/filament/spools/next-number": { body: { number: 32 } },
     "POST /api/filament/spools": { status: 201, body: { spools: [{ id: "spool-12", number: 12 }] } },
@@ -93,7 +94,7 @@ describe("adding the spool in a printer's slot", () => {
       seller: "Bambu Lab store",
       bought_on: today(),
       remaining_weight_grams: 800,
-      rfid_tag: { kind: "bambu_rfid", value: TAG },
+      rfid_tag: { kind: "bambu_rfid", value: TAG, printer: "printer-1", unit_id: 0, slot: 3 },
       place_id: "place-h2d",
       position: 3,
     });
@@ -152,7 +153,7 @@ describe("choosing another color for a printer's slot", () => {
     expect(api.sent("POST", "/api/filament/spools")[0]?.body).toMatchObject({
       color_id: "polyterra-white",
       remaining_weight_grams: 800,
-      rfid_tag: { kind: "bambu_rfid", value: TAG },
+      rfid_tag: { kind: "bambu_rfid", value: TAG, printer: "printer-1", unit_id: 0, slot: 3 },
       place_id: "place-h2d",
       position: 3,
     });

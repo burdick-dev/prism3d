@@ -106,9 +106,8 @@ fn seal<T: Serialize>(key: &[u8], value: &T) -> String {
     let cipher = Aes256Gcm::new_from_slice(&key[..32]).expect("session key");
     let mut nonce = [0u8; 12];
     getrandom::fill(&mut nonce).expect("operating system random");
-    let ciphertext = cipher
-        .encrypt(aes_gcm::Nonce::from_slice(&nonce), payload.as_ref())
-        .expect("encrypt");
+    let nonce = <&aes_gcm::Nonce<_>>::try_from(nonce.as_slice()).expect("12-byte nonce");
+    let ciphertext = cipher.encrypt(nonce, payload.as_ref()).expect("encrypt");
     let mut packed = nonce.to_vec();
     packed.extend(ciphertext);
     URL_SAFE_NO_PAD.encode(packed)
@@ -120,10 +119,9 @@ fn open<T: for<'a> Deserialize<'a>>(key: &[u8], value: &str) -> Option<T> {
         return None;
     }
     let (nonce, ciphertext) = packed.split_at(12);
+    let nonce = <&aes_gcm::Nonce<_>>::try_from(nonce).ok()?;
     let cipher = Aes256Gcm::new_from_slice(&key[..32]).ok()?;
-    let payload = cipher
-        .decrypt(aes_gcm::Nonce::from_slice(nonce), ciphertext)
-        .ok()?;
+    let payload = cipher.decrypt(nonce, ciphertext).ok()?;
     serde_json::from_slice(&payload).ok()
 }
 

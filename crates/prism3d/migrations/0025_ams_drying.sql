@@ -40,6 +40,9 @@ create table ams_drying_spots (
     -- What the printer reported there, so a spool without a tag swapped for another is told apart.
     material text,
     color text,
+    -- The temperature the run was set to when this spool's time ended; null while it is there.
+    -- Kept here because the run can go on at another temperature after the spool leaves.
+    temperature_celsius integer check (temperature_celsius > 0),
     check (present_until is null or present_until >= present_from),
     check ((tag_kind is null) = (tag is null))
 );

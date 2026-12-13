@@ -373,28 +373,5 @@ async fn a_run_whose_stop_was_not_written_is_not_reopened_by_a_later_run() {
     );
 }
 
-#[tokio::test]
-async fn a_report_that_does_not_say_whether_it_dries_never_credits_a_new_spool() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    let mut drying = Drying::default();
-    drying
-        .after_poll(pool, printer, &poll(&h3c("21", 55)))
-        .await;
-    assert_eq!(open_spots(pool).await, 2, "positions 6 and 8");
-
-    // The zone moves to 1 and 2, its status says nothing (7), and another spool takes 6.
-    let mut moved = h3c("70", 55);
-    let ams = &mut moved["print"]["ams"]["ams"][0];
-    ams["zone_info"][0]["zone_slots"] = json!([0, 1]);
-    ams["zone_info"][1]["zone_slots"] = json!([2, 3, 4, 5, 6, 7, 8]);
-    ams["tray"][5] = json!({"id": "5", "tray_type": "PLA", "tray_uuid": TAG_B});
-    drying.after_poll(pool, printer, &poll(&moved)).await;
-    let present = spots(pool).await;
-    assert_eq!(present.len(), 2, "no spot started for the new spool");
-    assert!(
-        present.iter().all(|spot| spot.present_until.is_some()),
-        "both spools are out of the dried positions: {present:?}"
-    );
-    assert_eq!(runs(pool).await[0].ended_at, None, "the run goes on");
-}
+#[path = "drying_tests/changes.rs"]
+mod changes;

@@ -1,0 +1,54 @@
+//! Drying runs whose report changes under them: the zone moves, or the temperature changes after
+//! a spool has left.
+
+use serde_json::json;
+
+use super::*;
+
+#[tokio::test]
+async fn a_report_that_does_not_say_whether_it_dries_never_credits_a_new_spool() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut drying = Drying::default();
+    drying
+        .after_poll(pool, printer, &poll(&h3c("21", 55)))
+        .await;
+    assert_eq!(open_spots(pool).await, 2, "positions 6 and 8");
+
+    // The zone moves to 1 and 2, its status says nothing (7), and another spool takes 6.
+    let mut moved = h3c("70", 55);
+    let ams = &mut moved["print"]["ams"]["ams"][0];
+    ams["zone_info"][0]["zone_slots"] = json!([0, 1]);
+    ams["zone_info"][1]["zone_slots"] = json!([2, 3, 4, 5, 6, 7, 8]);
+    ams["tray"][5] = json!({"id": "5", "tray_type": "PLA", "tray_uuid": TAG_B});
+    drying.after_poll(pool, printer, &poll(&moved)).await;
+    let present = spots(pool).await;
+    assert_eq!(present.len(), 2, "no spot started for the new spool");
+    assert!(
+        present.iter().all(|spot| spot.present_until.is_some()),
+        "both spools are out of the dried positions: {present:?}"
+    );
+    assert_eq!(runs(pool).await[0].ended_at, None, "the run goes on");
+}
+
+#[tokio::test]
+async fn a_spool_that_left_keeps_the_temperature_it_dried_at() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut drying = Drying::default();
+    drying
+        .after_poll(pool, printer, &poll(&h3c("21", 55)))
+        .await;
+    // The spool in position 8 is taken out in the same report that raises the run to 65 °C.
+    let mut hotter = h3c("21", 65);
+    hotter["print"]["ams"]["ams"][0]["tray"][7] = json!({"id": "7", "tray_type": ""});
+    drying.after_poll(pool, printer, &poll(&hotter)).await;
+    let temperatures: Vec<(i32, Option<i32>)> = sqlx::query_as(
+        "select position, temperature_celsius from ams_drying_spots order by position",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("spots");
+    assert_eq!(temperatures, vec![(6, None), (8, Some(55))]);
+    assert_eq!(runs(pool).await[0].temperature_celsius, Some(65));
+}

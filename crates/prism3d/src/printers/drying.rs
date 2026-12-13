@@ -233,6 +233,11 @@ impl Drying {
             }
             (Some(index), Some(true)) => {
                 let run = &mut self.open[index];
+                // A run started before the AMS gave its serial learns it, to find its place.
+                if run.unit_serial.is_none() && unit.unit_serial.is_some() {
+                    run.unit_serial = unit.unit_serial.clone();
+                    run.changed = true;
+                }
                 // A spool gone by this report ends at the temperature it dried at.
                 run.follow(&unit.positions, positions, now);
                 if unit.temperature.is_some() && unit.temperature != run.temperature_celsius {
@@ -319,7 +324,8 @@ async fn write(pool: &PgPool, printer: Uuid, run: &Run) -> Result<(), sqlx::Erro
         "insert into ams_drying_runs (id, printer_id, holder, unit_id, unit_serial, unit_name, \
          started_at, ended_at, temperature_celsius) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
          on conflict (id) do update set ended_at = excluded.ended_at, \
-         temperature_celsius = excluded.temperature_celsius, updated_at = now()",
+         temperature_celsius = excluded.temperature_celsius, \
+         unit_serial = excluded.unit_serial, updated_at = now()",
     )
     .bind(run.id)
     .bind(printer)

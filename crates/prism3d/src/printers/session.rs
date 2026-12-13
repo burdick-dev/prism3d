@@ -2,6 +2,7 @@
 //! Controls are sent to that task, so only it ever talks to the printer.
 
 mod commands;
+mod pictures;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -261,41 +262,6 @@ impl Session {
         }
     }
 
-    /// Settles the finish photos for this poll, and in a print's last stretch, starts a photo on
-    /// a task of its own. Gives back a finished job's photo, kept once the poll is saved.
-    fn settle_photos(&mut self, update: &PrinterStatus) -> Option<(String, Image)> {
-        let camera = self.cameras.as_ref().map(|cameras| (&self.pool, cameras));
-        self.finish
-            .after_poll(&self.finish_photos, self.id, update, camera)
-    }
-
-    /// Fetches the plate image for each job, and drops it once the printer has no job. A control
-    /// sent meanwhile wins: the fetch is dropped without counting as a try, the control is
-    /// returned to be obeyed, and the next poll asks again.
-    async fn fetch_plate_image(
-        &mut self,
-        update: &PrinterStatus,
-        inbox: &mut mpsc::Receiver<Command>,
-    ) -> Option<Command> {
-        let job = self.fetched.wanted(&self.plate_images, self.id, update)?;
-        let wait = self.live.plate_image_wait();
-        let fetch = self
-            .live
-            .plate_image(&self.http, self.printer.target(), &job);
-        let image = tokio::select! {
-            image = tokio::time::timeout(wait, fetch) => image.ok().flatten(),
-            Some(command) = inbox.recv() => {
-                self.fetched.interrupted();
-                return Some(command);
-            }
-        };
-        if let Some(image) = image {
-            self.fetched.done();
-            self.keep_picture(&self.plate_images, job, image);
-        }
-        None
-    }
-
     async fn poll(&mut self) -> PrinterStatus {
         let door_sensor = self.printer.door_sensor;
         self.live
@@ -323,32 +289,23 @@ impl Session {
     async fn keep(&self, update: &PrinterStatus) {
         let sample = {
             let tasks = self.tasks.lock().expect("printer sessions");
-            let current = tasks
-                .get(&self.id)
-                .is_some_and(|handle| handle.task.id() == tokio::task::id());
-            current.then(|| self.history.note(self.id, update, unix_now()))
+            self.is_current(&tasks)
+                .then(|| self.history.note(self.id, update, unix_now()))
         };
         history::keep(&self.pool, &self.printer, sample.flatten()).await;
     }
 
-    /// Keeps a picture while this is still the printer's session, as `keep` does readings.
-    fn keep_picture(&self, pictures: &Pictures, job: String, image: Image) {
-        let tasks = self.tasks.lock().expect("printer sessions");
-        let current = tasks
+    /// Whether this task is still the one registered for its printer.
+    fn is_current(&self, tasks: &HashMap<Uuid, Handle>) -> bool {
+        tasks
             .get(&self.id)
-            .is_some_and(|handle| handle.task.id() == tokio::task::id());
-        if current {
-            pictures.keep(self.id, job, image);
-        }
+            .is_some_and(|handle| handle.task.id() == tokio::task::id())
     }
 
     /// Removes this session's entry, unless a newer session for the printer already replaced it.
     fn forget(&self) {
         let mut tasks = self.tasks.lock().expect("printer sessions");
-        let current = tasks
-            .get(&self.id)
-            .is_some_and(|handle| handle.task.id() == tokio::task::id());
-        if current {
+        if self.is_current(&tasks) {
             tasks.remove(&self.id);
             self.history.forget(self.id);
             self.plate_images.forget(self.id);

@@ -63,6 +63,7 @@ describe("adding a Bambu Lab printer", () => {
     expect(api.sent("POST", "/api/printers")[0].body).toEqual({
       model: "bambu-x1c",
       name: "X1C",
+      location: "",
       address: "192.168.19.70",
       serial: "00M09A350100123",
       token: "12345678",

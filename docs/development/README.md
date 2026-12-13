@@ -10,6 +10,8 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.
 
+`GET /api/printers` includes each printer's optional `location` and the catalog's `model.brand`. `GET /api/printer-models` includes the same brand; a generic model has none. Add and edit accept `location` as text of up to 80 characters after trimming. An edit that omits it keeps the saved value; blank text or `null` clears it. Changing only the location does not reconnect the printer.
+
 ## Home Assistant
 
 In Settings, enter the address of Home Assistant as seen by the printer service and a Home Assistant long-lived access token. An HTTP connection sends the token unencrypted. Use HTTP only on a trusted LAN, and HTTPS with a trusted certificate across untrusted networks. The printer service stores the token in its private Postgres settings; the browser receives the saved address and whether a token is saved, never the saved token. Protect the database and backups as you would for identity provider credentials.

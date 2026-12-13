@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -17,10 +18,12 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 mod common;
+#[path = "moonraker/fleet.rs"]
+mod fleet;
 
 #[derive(Clone)]
 struct Moonraker {
-    ok: bool,
+    probes: Arc<AtomicUsize>,
     printing: bool,
     heaters: Arc<AtomicBool>,
     auth: Arc<AtomicBool>,
@@ -41,9 +44,7 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
         .route(
             "/server/info",
             get(|State(state): State<Moonraker>| async move {
-                if !state.ok {
-                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
-                }
+                state.probes.fetch_add(1, Ordering::Relaxed);
                 let components: &[&str] = if state.auth.load(Ordering::Relaxed) {
                     &["database", "authorization"]
                 } else {
@@ -129,6 +130,7 @@ fn query_status(printing: bool) -> serde_json::Value {
 /// A running fake Moonraker and the switches that change its answers.
 struct FakeMoonraker {
     address: String,
+    probes: Arc<AtomicUsize>,
     heaters: Arc<AtomicBool>,
     auth: Arc<AtomicBool>,
     trusted: Arc<AtomicBool>,
@@ -137,22 +139,18 @@ struct FakeMoonraker {
 /// A fake Moonraker that requires the key `printer-secret`.
 async fn fake_moonraker(printing: bool) -> FakeMoonraker {
     let state = Moonraker {
-        ok: true,
+        probes: Arc::new(AtomicUsize::new(0)),
         printing,
         heaters: Arc::new(AtomicBool::new(true)),
         auth: Arc::new(AtomicBool::new(true)),
         trusted: Arc::new(AtomicBool::new(false)),
     };
-    let (heaters, auth, trusted) = (
-        state.heaters.clone(),
-        state.auth.clone(),
-        state.trusted.clone(),
-    );
     FakeMoonraker {
+        probes: state.probes.clone(),
+        heaters: state.heaters.clone(),
+        auth: state.auth.clone(),
+        trusted: state.trusted.clone(),
         address: common::serve_fake(moonraker_router(state)).await,
-        heaters,
-        auth,
-        trusted,
     }
 }
 
@@ -344,6 +342,29 @@ async fn the_printer_models_start_with_the_snapmaker_u1() {
         .unwrap();
     assert_eq!(models[0]["id"], "snapmaker-u1");
     assert_eq!(models[0]["drawing"], "toolchanger");
+}
+
+#[tokio::test]
+async fn the_model_catalog_lists_canonical_brands_or_explicit_null() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let models: Vec<Value> = common::client()
+        .get(format!("{}/api/printer-models", app.url))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    for (id, brand) in [
+        ("snapmaker-u1", json!("Snapmaker")),
+        ("prusa-core-one", json!("Prusa")),
+        ("bambu-h2d", json!("Bambu Lab")),
+        ("other-moonraker", Value::Null),
+    ] {
+        let model = models.iter().find(|model| model["id"] == id).unwrap();
+        assert_eq!(model.get("brand"), Some(&brand), "{id}");
+    }
 }
 
 #[tokio::test]

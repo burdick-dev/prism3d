@@ -3,9 +3,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
+import type { Card, FilamentPage } from "../data/catalog";
 import type { Suggestion } from "../data/linking";
 import type { Spool } from "../data/spools";
 import { custom4 } from "./custom-fixtures";
+import { polyterra } from "./fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
 
 const filament = { id: "elegoo-pla-sparkle", brand: "ELEGOO", name: "PLA Sparkle", material: "PLA" };
@@ -28,6 +30,23 @@ const darkGray: Suggestion = {
     { key: "size.empty_spool_weight", spool: 165, catalog: 160, spools: [4] },
   ],
 };
+
+/** ELEGOO PLA Sparkle as the catalog search and its page answer, with Dark Gray among its colours. */
+const sparkleCard = { ...filament, id: "elegoo-pla-sparkle", colors: [], owned: 0 } as unknown as Card;
+const sparklePage = {
+  attribution: null,
+  owned: {},
+  filament: {
+    ...polyterra.filament,
+    id: "elegoo-pla-sparkle",
+    name: "PLA Sparkle",
+    brand: { id: "elegoo", name: "ELEGOO" },
+    colors: [
+      { ...polyterra.filament.colors[0], id: darkGray.color.id, name: "Dark Gray", hex: "#555759", hexes: [] },
+      { ...polyterra.filament.colors[0], id: "silver", name: "Silver", hex: "#B8BABD", hexes: [] },
+    ],
+  },
+} as FilamentPage;
 
 const linked = (spool: Spool): Spool => ({
   ...spool,
@@ -114,15 +133,51 @@ describe("linking a custom spool the catalog now has", () => {
       await within(dialog).findByText("These spools changed since you looked. Review the values again."),
     ).toBeTruthy();
   });
+});
 
-  test("a custom spool the catalog lacks is not offered a link", async () => {
+describe("linking a custom spool no catalog colour matched", () => {
+  test("a custom spool no colour matched finds one, and links to it with the values chosen (Figma 321:3152)", async () => {
     const user = userEvent.setup();
-    openSpool(custom4, { "GET /api/filament/spools/4/link": { body: null } });
+    const api = openSpool(custom4, {
+      "GET /api/filament/spools/4/link": ({ query }) => ({
+        body: query === `?color=${darkGray.color.id}` ? darkGray : null,
+      }),
+      "GET /api/filament/catalog/filaments": { body: { total: 1, filaments: [sparkleCard], attribution: null } },
+      "GET /api/filament/catalog/filaments/elegoo-pla-sparkle": { body: sparklePage },
+    });
     expect(await screen.findByRole("button", { name: "Edit details" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "More ▾" }));
-    expect(screen.queryByRole("menuitem", { name: "Link to the catalog" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Link to the catalog" })).toBeNull();
     expect(screen.queryByRole("region", { name: /Now in the catalog/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "More ▾" }));
+    await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
+
+    const search = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
+    expect(within(search).getByText("ELEGOO PLA Sparkle · Dark Gray · custom spool")).toBeTruthy();
+    const next = within(search).getByRole("button", { name: "Next" }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    await user.type(within(search).getByRole("combobox", { name: "Catalog filament" }), "sparkle");
+    await user.click(await within(search).findByRole("option", { name: /ELEGOO PLA Sparkle/ }));
+    const colours = await within(search).findByRole("radiogroup", { name: "Colour" });
+    const gray = within(colours).getByRole("radio", { name: /Dark Gray/ }) as HTMLInputElement;
+    expect(
+      within(colours)
+        .getAllByRole("radio")
+        .some((radio) => (radio as HTMLInputElement).checked),
+    ).toBe(false);
+    expect(next.disabled).toBe(true);
+    await user.click(gray);
+    expect(next.disabled).toBe(false);
+    await user.click(next);
+
+    const dialog = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
+    await user.click(radio(dialog, "Bed", "60 °C"));
+    await user.click(within(dialog).getByRole("button", { name: "Link" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.sent("POST", "/api/filament/spools/link")[0]?.body).toMatchObject({
+      color_id: darkGray.color.id,
+      spools: [4],
+      choices: [{ keep: "catalog" }, { keep: "spool" }, { keep: "catalog" }, { keep: "catalog" }],
+    });
+    expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull();
   });
 });
 

@@ -19,6 +19,10 @@ export const getSuggestions = () => read<Suggestion[]>("/api/filament/spools/lin
 
 export const getSuggestion = (number: number) => read<Suggestion | null>(`/api/filament/spools/${number}/link`);
 
+/** The values that differ for linking custom spool `number` to catalog colour `color`, which the person found. */
+export const getChosenLink = (number: number, color: string) =>
+  send<Suggestion>("GET", `/api/filament/spools/${number}/link?color=${encodeURIComponent(color)}`);
+
 /** Links the suggestion's spools, keeping for each row the side `keeps` names, by the row's place. */
 export function linkSpools(suggestion: Suggestion, keeps: Keep[]) {
   const choices = suggestion.rows.map((row, at) => ({

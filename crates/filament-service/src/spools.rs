@@ -36,6 +36,8 @@ use crate::edit;
 use crate::finishing;
 use crate::history;
 use crate::holders;
+use crate::link_suggest;
+use crate::linking;
 use crate::moving;
 use crate::my_spools;
 use crate::one_spool;
@@ -50,6 +52,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/filament/spools", get(my_spools::list).post(add))
         .route("/api/filament/spools/next-number", get(next_number))
         .route("/api/filament/spools/used-up", get(used_up::list))
+        .route("/api/filament/spools/links", get(link_suggest::list))
+        .route("/api/filament/spools/link", post(linking::link))
         .route(
             "/api/filament/spools/{number}",
             get(one_spool::one)
@@ -60,6 +64,7 @@ pub fn routes() -> Router<AppState> {
             "/api/filament/spools/{number}/details",
             get(details_edit::values).patch(details_edit::edit),
         )
+        .route("/api/filament/spools/{number}/link", get(link_suggest::one))
         .route(
             "/api/filament/spools/{number}/weight",
             post(finishing::weigh),

@@ -19,6 +19,8 @@ mod history;
 mod holders;
 mod label_preview;
 mod labels;
+mod link_suggest;
+mod linking;
 mod moving;
 pub mod my_spools;
 mod one_spool;

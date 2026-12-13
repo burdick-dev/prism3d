@@ -39,7 +39,7 @@ export function AirDuctSwitch({ duct, idle, onSet }: { duct: AirDuct; idle: bool
             selected={mode === duct.mode}
             lockDescription={lockDescription}
             busy={busy}
-            onSelect={selectMode}
+            onSelect={modeAction(mode, duct.mode, selectMode)}
           />
         ))}
       </div>
@@ -59,7 +59,7 @@ function DuctOption({
   selected: boolean;
   lockDescription?: string;
   busy: boolean;
-  onSelect?: (mode: number) => Promise<void>;
+  onSelect?: () => void;
 }) {
   const option = modes[mode] ?? { label: `Mode ${mode}`, accessible: `Air duct: mode ${mode}` };
   return (
@@ -71,14 +71,17 @@ function DuctOption({
       aria-disabled={Boolean(lockDescription)}
       aria-describedby={lockDescription}
       disabled={busy}
-      onClick={() => {
-        if (!selected) void onSelect?.(mode);
-      }}
+      onClick={onSelect}
     >
       {option.glyph ? <PrinterGlyph name={option.glyph} /> : null}
       {option.label}
     </button>
   );
+}
+
+function modeAction(mode: number, selected: number, choose?: (mode: number) => Promise<void>) {
+  if (!choose || mode === selected) return;
+  return () => void choose(mode);
 }
 
 function DuctNotice({ lockDescription, notice }: { lockDescription?: string; notice: string | null }) {

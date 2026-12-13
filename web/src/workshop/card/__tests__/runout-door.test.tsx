@@ -108,6 +108,7 @@ describe("a printer card when the door opens during a print", () => {
   test("an open door with no job is only a fact", () => {
     render(<PrinterCard printer={printer({ details: open })} />);
     const door = screen.getByRole("listitem", { name: "Door open" });
+    expect(door.textContent).toBe("Open");
     expect(door.className).toBe("");
     expect(screen.queryByText(/Door opened/)).toBeNull();
   });

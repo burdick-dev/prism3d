@@ -1,5 +1,6 @@
 import { expect, jest, test } from "bun:test";
 import { act, render, renderHook, screen, within } from "@testing-library/react";
+import { CardPower } from "../card/plug-control";
 import { usePowerReadings } from "../data/use-power-readings";
 import { WorkshopScreen } from "../screen";
 import { printer } from "./fixtures";
@@ -42,6 +43,24 @@ test("shows a measured zero for an on plug even when its printer is offline", as
   expect(onlineReadings.getByText("Power: off")).toBeTruthy();
   expect(onlineReadings.queryByText(/\d W|^[—–-]$/)).toBeNull();
   expect(cardNamed("Unbound").queryByRole("group", deviceControls)).toBeNull();
+});
+
+test("a plug with a binding revision is still read-only without command refresh", () => {
+  render(
+    <CardPower
+      printer={printer()}
+      reading={{
+        printer_id: "1",
+        revision: "adc27e71-032c-4aa0-8ec0-7718bb715625",
+        plug_state: { state: "on", unit: null },
+        power: { state: "0", unit: "W" },
+      }}
+      onNotice={() => {}}
+    />,
+  );
+  expect(screen.getByText("Power: on")).toBeTruthy();
+  expect(screen.getByText("0 W")).toBeTruthy();
+  expect(screen.queryAllByRole("switch")).toHaveLength(0);
 });
 
 test.each([

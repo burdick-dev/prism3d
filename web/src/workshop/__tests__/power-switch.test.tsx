@@ -151,6 +151,45 @@ test("shows Turning on without changing the switch state while the command is pe
   expect(within(screen.getByRole("switch", { name: switchName, checked: false })).getByText("Power: off")).toBeTruthy();
 });
 
+test("a revised binding cannot submit another command while the first one is pending", async () => {
+  jest.useFakeTimers();
+  try {
+    const rebound = "0648bfe0-0dc1-49af-8038-fc580bd64d52";
+    const api = workshop();
+    const command = Promise.withResolvers<{ status: number }>();
+    api.route(readingsPath, plug("off"));
+    api.route(`POST ${switchPath}`, () => command.promise);
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(<WorkshopScreen />);
+    await act(async () => {});
+    await user.click(screen.getByRole("switch", { name: switchName, checked: false }));
+
+    api.route(readingsPath, plug("on", rebound));
+    await act(async () => jest.advanceTimersByTime(10_000));
+    const power = screen.getByRole("switch", { name: switchName, checked: true });
+    expect(within(power).getByText("Turning on…")).toBeTruthy();
+    await user.click(power);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    await act(async () => command.resolve({ status: 204 }));
+    expect(within(power).getByText("Power: on")).toBeTruthy();
+    api.route(`POST ${switchPath}`, () => {
+      api.route(readingsPath, plug("off", rebound));
+      return { status: 204 };
+    });
+    await user.click(power);
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Turn power off" }));
+    await act(async () => {});
+    expect(screen.getByRole("switch", { name: switchName, checked: false })).toBeTruthy();
+    expect(api.sent("POST", switchPath).map(({ body }) => body)).toEqual([
+      { state: "on", revision },
+      { state: "off", revision: rebound },
+    ]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test("shows Turning off in the confirmation until the command completes", async () => {
   const api = workshop();
   const command = Promise.withResolvers<{ status: number }>();
@@ -161,10 +200,33 @@ test("shows Turning off in the confirmation until the command completes", async 
   await user.click(await screen.findByRole("switch", { name: switchName, checked: true }));
   const confirmation = within(screen.getByRole("alertdialog"));
   await user.click(confirmation.getByRole("button", { name: "Turn power off" }));
-  expect(confirmation.getByRole("button", { name: "Turning off…" })).toBeTruthy();
+  await user.click(confirmation.getByRole("button", { name: "Cancel" }));
+  const pending = within(screen.getByRole("alertdialog"));
+  expect(pending.getByRole("button", { name: "Turning off…" })).toHaveProperty("disabled", true);
   await act(async () => command.resolve({ status: 204 }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getByRole("switch", { name: switchName, checked: true })).toBeTruthy();
+});
+
+test("an unconfirmed power cut warns, restores focus, and waits for a new confirmation before retrying", async () => {
+  const api = workshop();
+  api.route(readingsPath, plug("on"));
+  api.route(`POST ${switchPath}`, () => {
+    throw new TypeError("network unavailable");
+  });
+  const user = userEvent.setup();
+  render(<WorkshopScreen />);
+  const power = await screen.findByRole("switch", { name: switchName, checked: true });
+  await user.click(power);
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Turn power off" }));
+
+  expect((await screen.findByRole("alert")).textContent).toMatch(/could not confirm.*check the plug/i);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(document.activeElement === power).toBe(true);
+  expect(screen.getByRole("switch", { name: switchName, checked: true, busy: false })).toBe(power);
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(api.sent("POST", switchPath)).toHaveLength(1);
 });
 
 test("keeps the command warning when the refresh fails and hides the unavailable switch action", async () => {

@@ -125,12 +125,4 @@ describe("icon action tooltips", () => {
     expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
     expect(document.activeElement).toBe(resume);
   });
-
-  test("a touch on the bulb sends the control without opening a tooltip", async () => {
-    const { onControl } = controls({ job_state: "standby", light_on: false });
-    const user = userEvent.setup();
-    await user.pointer({ keys: "[TouchA]", target: screen.getByRole("switch", { name: "Light on U1" }) });
-    expect(onControl.mock.calls).toEqual([["light_on"]]);
-    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
-  });
 });

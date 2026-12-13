@@ -296,6 +296,14 @@ impl Drying {
     }
 }
 
+/// A spot as read with the run it belongs to.
+#[derive(sqlx::FromRow)]
+struct HeldSpot {
+    run_id: Uuid,
+    #[sqlx(flatten)]
+    spot: Spot,
+}
+
 /// The printer's runs an earlier session left going on, with their spools still there.
 async fn open_runs(pool: &PgPool, printer: Uuid) -> Result<Vec<Run>, sqlx::Error> {
     let mut runs: Vec<Run> = sqlx::query_as(
@@ -305,15 +313,20 @@ async fn open_runs(pool: &PgPool, printer: Uuid) -> Result<Vec<Run>, sqlx::Error
     .bind(printer)
     .fetch_all(pool)
     .await?;
-    for run in &mut runs {
-        run.spots = sqlx::query_as(
-            "select id, position, present_from, present_until, tag_kind, tag, material, color, \
-             temperature_celsius \
-             from ams_drying_spots where run_id = $1 and present_until is null",
-        )
-        .bind(run.id)
-        .fetch_all(pool)
-        .await?;
+    let ids: Vec<Uuid> = runs.iter().map(|run| run.id).collect();
+    let spots: Vec<HeldSpot> = sqlx::query_as(
+        "select run_id, id, position, present_from, present_until, tag_kind, tag, material, \
+         color, temperature_celsius \
+         from ams_drying_spots where run_id = any($1) and present_until is null \
+         order by run_id, present_from, id",
+    )
+    .bind(&ids)
+    .fetch_all(pool)
+    .await?;
+    for held in spots {
+        if let Some(run) = runs.iter_mut().find(|run| run.id == held.run_id) {
+            run.spots.push(held.spot);
+        }
     }
     Ok(runs)
 }

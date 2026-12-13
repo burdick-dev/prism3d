@@ -3,6 +3,7 @@
 mod config;
 mod control;
 mod details;
+mod feed_channels;
 mod job_id;
 mod readings;
 mod thumbnail;

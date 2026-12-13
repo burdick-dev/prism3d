@@ -56,7 +56,7 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
         .await?;
     let spots: Vec<Spot> = sqlx::query_as(concat!(
         "select s.id as spot_id, s.position, s.present_from, s.present_until, s.tag_kind, s.tag, \
-         coalesce(s.temperature_celsius, pp.temperature_celsius) as temperature_celsius, \
+         case when s.present_until is null then pp.temperature_celsius else s.temperature_celsius end as temperature_celsius, \
          p.id as place_id, e.id as entry_id \
          from ams_drying_spots s join ams_drying_runs pp on pp.id = s.run_id left ",
         report_place!(),
@@ -64,7 +64,7 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
          where e.id is null or (e.place_id is null and p.id is not null) \
            or (e.duration_seconds is null and (s.present_until is not null \
              or e.temperature_celsius is distinct from \
-               coalesce(s.temperature_celsius, pp.temperature_celsius))) \
+               case when s.present_until is null then pp.temperature_celsius else s.temperature_celsius end)) \
          order by s.present_from, s.position",
     ))
     .fetch_all(&mut *tx)

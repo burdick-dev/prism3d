@@ -210,10 +210,21 @@ impl Drying {
     /// A run whose stop is still to be written is not the unit's run any more: a later report
     /// that it dries starts another.
     fn observe(&mut self, unit: &UnitDrying, positions: Option<&[Position]>, now: DateTime<Utc>) {
-        let index = self
+        let mut index = self
             .open
             .iter()
             .position(|run| run.holder == unit.holder && run.ended_at.is_none());
+        // Another AMS in the same holder: the old unit's run ends, and this one is its own.
+        if let Some(i) = index {
+            let run = &mut self.open[i];
+            if run.unit_serial.is_some()
+                && unit.unit_serial.is_some()
+                && run.unit_serial != unit.unit_serial
+            {
+                run.end(now);
+                index = None;
+            }
+        }
         match (index, unit.active) {
             (None, Some(true)) => {
                 let mut run = Run::start(unit, now);

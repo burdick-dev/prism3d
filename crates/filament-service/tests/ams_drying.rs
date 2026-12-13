@@ -284,3 +284,19 @@ async fn a_spool_that_left_before_the_run_got_hotter_keeps_its_temperature() {
         (&json!(55), &json!(2.0))
     );
 }
+
+#[tokio::test]
+async fn a_spool_that_left_before_the_run_had_a_temperature_never_takes_a_later_one() {
+    let (service, ams) = service().await;
+    let pool = &service.pool;
+    let tagged = spool(&service, &ams, 6, Some(TAG)).await;
+    let dried = run(pool, 3.0).await;
+    // The run's temperature was not known when the spool's time ended; it is set to 55 °C after.
+    let there = spot(pool, dried, 6, 3.0, Some(TAG)).await;
+    gone(pool, there, 1.0).await;
+    let entries = drying(&service, tagged).await;
+    assert_eq!(
+        (&entries[0]["temperature_celsius"], &entries[0]["hours"]),
+        (&Value::Null, &json!(2.0))
+    );
+}

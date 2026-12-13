@@ -60,6 +60,9 @@ async fn workshop(service: &Service) -> (String, String) {
             .await
             .expect("workshop");
     }
+    // Reading the places adds the printer's External holder now, before a test counts what is
+    // stored, rather than whenever the service's background watch gets to it.
+    service.get("/api/filament/places").await;
     (
         rack["id"].as_str().expect("id").to_string(),
         ams.to_string(),
@@ -277,6 +280,24 @@ async fn an_import_that_fails_part_way_stores_nothing() {
         before,
         "not the shelf, nor the first spool"
     );
+}
+
+#[tokio::test]
+async fn a_choice_sent_as_false_is_refused_and_stores_nothing() {
+    let service = service().await;
+    workshop(&service).await;
+    let shown = preview(&service, FILE).await;
+    let before = stored(&service).await;
+    let red = key(&shown, "n1");
+    for choices in [
+        json!({ "currency": "EUR", "places": { "Garage": { "create": false } } }),
+        json!({ "currency": "EUR", "filaments": { red: { "custom": false } } }),
+        json!({ "currency": "EUR", "on_printer": { "not_placed": false } }),
+    ] {
+        let (status, body) = import(&service, FILE, choices.clone()).await;
+        assert_eq!(status, 422, "{choices}: {body}");
+    }
+    assert_eq!(stored(&service).await, before, "no shelf, no spool");
 }
 
 #[tokio::test]

@@ -5,12 +5,16 @@ use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 
+mod connection;
 mod poll;
+
+pub use connection::Connection;
+pub use connection::connection;
+pub use connection::connections;
 
 pub(super) use poll::record;
 
 use super::errors::Raised;
-use super::protocol::Protocol;
 use super::protocol::Target;
 use super::status::Details;
 use super::status::Slot;
@@ -129,79 +133,6 @@ pub async fn insert(
     .execute(pool)
     .await?;
     Ok(id)
-}
-
-/// How to reach one printer. A row whose protocol this build does not know is skipped.
-#[derive(Clone)]
-pub struct Connection {
-    pub id: Uuid,
-    pub protocol: Protocol,
-    pub address: String,
-    pub username: Option<String>,
-    pub token: Option<String>,
-    pub serial: Option<String>,
-    /// Whether the model's door sensor means something, so an open door is raised as an error.
-    pub door_sensor: bool,
-}
-
-impl Connection {
-    pub fn target(&self) -> Target<'_> {
-        Target {
-            address: &self.address,
-            username: self.username.as_deref(),
-            secret: self.token.as_deref(),
-            serial: self.serial.as_deref(),
-        }
-    }
-}
-
-type ConnectionRow = (
-    Uuid,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-);
-
-fn to_connection(
-    (id, protocol, address, username, token, serial, model): ConnectionRow,
-) -> Option<Connection> {
-    let Some(protocol) = Protocol::parse(&protocol) else {
-        tracing::warn!(printer = %id, %protocol, "printer uses a protocol this build does not know");
-        return None;
-    };
-    let token = token.filter(|token| !token.trim().is_empty());
-    Some(Connection {
-        id,
-        protocol,
-        address,
-        username,
-        token,
-        serial,
-        door_sensor: super::models::resolve(model.as_deref()).door_sensor,
-    })
-}
-
-pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, sqlx::Error> {
-    let row: Option<ConnectionRow> = sqlx::query_as(
-        "select id, protocol, address, access_user, access_token, serial, model from printers
-         where id = $1 and address is not null",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await?;
-    Ok(row.and_then(to_connection))
-}
-
-pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> {
-    let rows: Vec<ConnectionRow> = sqlx::query_as(
-        "select id, protocol, address, access_user, access_token, serial, model from printers where address is not null",
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(rows.into_iter().filter_map(to_connection).collect())
 }
 
 /// What an edit saves.

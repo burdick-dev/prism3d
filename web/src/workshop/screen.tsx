@@ -103,27 +103,11 @@ export function WorkshopScreen() {
     });
   }
 
-  /** Sets a heater; the setter shows the outcome, and the list reloads to show the new target. */
-  async function heat(printer: Printer, heater: string, target: number) {
-    const outcome = await setTemperature(printer, heater, target);
-    if (outcome.ok || outcome.gone) void reload();
-    return outcome;
-  }
-
-  /** Sets a fan or the air duct; the card shows a refusal, and the list reloads. */
-  async function blow(printer: Printer, fan: string, percent: number) {
-    const outcome = await setFan(printer, fan, percent);
-    if (outcome.ok || outcome.gone) void reload();
-    return outcome;
-  }
-  async function duct(printer: Printer, mode: number) {
-    const outcome = await setAirDuct(printer, mode);
-    if (outcome.ok || outcome.gone) void reload();
-    return outcome;
-  }
-
-  /** Moves the toolhead or homes it; the panel shows a refusal, and the list reloads. */
-  async function move(request: () => Promise<Outcome>) {
+  /**
+   * Sends a write the card or panel shows the outcome of: a refusal stays there, and the list
+   * reloads once it took or the printer is gone.
+   */
+  async function write(request: () => Promise<Outcome>) {
     const outcome = await request();
     if (outcome.ok || outcome.gone) void reload();
     return outcome;
@@ -166,12 +150,12 @@ export function WorkshopScreen() {
               onRemove: () => confirm("remove", printer),
               onStop: () => confirm("stop", printer),
               onControl: (which) => control(printer, which),
-              onSetTemperature: (heater, target) => heat(printer, heater, target),
-              onSetFan: (fan, percent) => blow(printer, fan, percent),
-              onSetAirDuct: (mode) => duct(printer, mode),
-              onJog: (axis, distance) => move(() => jog(printer, axis, distance)),
-              onHome: () => move(() => home(printer)),
-              onPlateCleared: () => move(() => clearPlate(printer)),
+              onSetTemperature: (heater, target) => write(() => setTemperature(printer, heater, target)),
+              onSetFan: (fan, percent) => write(() => setFan(printer, fan, percent)),
+              onSetAirDuct: (mode) => write(() => setAirDuct(printer, mode)),
+              onJog: (axis, distance) => write(() => jog(printer, axis, distance)),
+              onHome: () => write(() => home(printer)),
+              onPlateCleared: () => write(() => clearPlate(printer)),
             })}
           />
         </CameraViewsContext.Provider>

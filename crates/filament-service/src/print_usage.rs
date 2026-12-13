@@ -70,8 +70,8 @@ impl Used {
 
 /// A spool, with its net weight when new and what is left of it.
 #[derive(Debug, sqlx::FromRow)]
-struct Spool {
-    id: Uuid,
+pub(crate) struct Spool {
+    pub(crate) id: Uuid,
     net: f64,
     remaining: f64,
 }
@@ -124,9 +124,9 @@ async fn apply_one(tx: &mut Transaction<'_, Postgres>, used: &Used) -> Result<u6
     let spool = match (used.known, used.spool_id) {
         (true, Some(id)) => by_id(tx, id).await?,
         (true, None) => None,
-        (false, _) => match tagged(tx, used).await? {
+        (false, _) => match tagged(tx, used.tag_kind.as_deref(), used.tag.as_deref()).await? {
             Some(spool) => Some(spool),
-            None => in_spot(tx, used).await?,
+            None => in_spot(tx, used.place_id, used.place_kind.as_deref(), used.position).await?,
         },
     };
     let Some(spool) = spool else {
@@ -221,12 +221,14 @@ async fn by_id(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Option<Sp
     .await
 }
 
-/// The spool with the RFID tag the printer read in the spot when the job started.
-async fn tagged(
+/// The spool with the RFID tag of `kind` the printer read in a spot, held until the change is
+/// stored.
+pub(crate) async fn tagged(
     tx: &mut Transaction<'_, Postgres>,
-    used: &Used,
+    kind: Option<&str>,
+    tag: Option<&str>,
 ) -> Result<Option<Spool>, sqlx::Error> {
-    let (Some(kind), Some(tag)) = (&used.tag_kind, &used.tag) else {
+    let (Some(kind), Some(tag)) = (kind, tag) else {
         return Ok(None);
     };
     sqlx::query_as(
@@ -241,15 +243,18 @@ async fn tagged(
     .await
 }
 
-/// The one spool in use this service has in the spot; none when it has none, or several.
-async fn in_spot(
+/// The one spool in use this service has at `position` of `place`, a place of `kind`; none when
+/// it has none, or several.
+pub(crate) async fn in_spot(
     tx: &mut Transaction<'_, Postgres>,
-    used: &Used,
+    place: Option<Uuid>,
+    kind: Option<&str>,
+    position: i32,
 ) -> Result<Option<Spool>, sqlx::Error> {
-    let Some(place) = used.place_id else {
+    let Some(place) = place else {
         return Ok(None);
     };
-    let position = (used.place_kind.as_deref() == Some("ams")).then_some(used.position);
+    let position = (kind == Some("ams")).then_some(position);
     let spools: Vec<Spool> = sqlx::query_as(
         "select id, starting_weight_grams::float8 as net, \
          remaining_weight_grams::float8 as remaining from spools \

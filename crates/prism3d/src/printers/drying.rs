@@ -1,0 +1,284 @@
+//! Drying runs an AMS reports (#12), written to `ams_drying_runs` and `ams_drying_spots` for the
+//! filament service, which records a drying entry on each spool dried. This is the only code that
+//! writes those tables. It names no spool and writes no spool.
+//!
+//! Only what the AMS reports counts, apart from jobs and the printer's state: a run starts at the
+//! first report that the unit dries and ends at the first that it stopped, so its length is the
+//! time between those reports. Its temperature is the one it is set to. The positions it dries are
+//! the ones the unit names. A spool in one of them is there from the report it was first seen in
+//! until the report it was gone or another spool was there instead.
+//!
+//! A run is written only when it changes, and each write notifies `ams_drying` when it commits,
+//! with the run's id. A session restarted mid-run reads back its open runs and carries them on.
+
+use sqlx::PgPool;
+use sqlx::types::chrono::DateTime;
+use sqlx::types::chrono::Utc;
+use uuid::Uuid;
+
+use super::status::Position;
+use super::status::PrinterStatus;
+use super::status::Slot;
+use super::status::UnitDrying;
+
+/// The channel notified after a run is written.
+pub const CHANNEL: &str = "ams_drying";
+
+/// What was in one dried position, and when.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+struct Spot {
+    id: Uuid,
+    position: i32,
+    present_from: DateTime<Utc>,
+    present_until: Option<DateTime<Utc>>,
+    tag_kind: Option<String>,
+    tag: Option<String>,
+    material: Option<String>,
+    color: Option<String>,
+}
+
+impl Spot {
+    fn new(position: i32, slot: &Slot, now: DateTime<Utc>) -> Self {
+        let tag = slot.tag.as_ref();
+        Self {
+            id: Uuid::new_v4(),
+            position,
+            present_from: now,
+            present_until: None,
+            tag_kind: tag.map(|tag| tag.kind.clone()),
+            tag: tag.map(|tag| tag.value.clone()),
+            material: slot.material.clone(),
+            color: slot.color.clone(),
+        }
+    }
+
+    /// Whether `slot` holds the same spool: the same RFID tag, or with no tag, the same material
+    /// and color.
+    fn holds(&self, slot: &Slot) -> bool {
+        match (&self.tag, &slot.tag) {
+            (Some(tag), Some(now)) => *tag == now.value,
+            (None, None) => self.material == slot.material && self.color == slot.color,
+            _ => false,
+        }
+    }
+}
+
+/// One run, as far as it has gone.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+struct Run {
+    id: Uuid,
+    holder: String,
+    unit_id: Option<i32>,
+    unit_serial: Option<String>,
+    unit_name: String,
+    started_at: DateTime<Utc>,
+    ended_at: Option<DateTime<Utc>>,
+    temperature_celsius: Option<i32>,
+    /// The spots still there, and those that ended since the run was last written.
+    #[sqlx(skip)]
+    spots: Vec<Spot>,
+    #[sqlx(skip)]
+    changed: bool,
+}
+
+impl Run {
+    fn start(unit: &UnitDrying, now: DateTime<Utc>) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            holder: unit.holder.clone(),
+            unit_id: unit.unit_id,
+            unit_serial: unit.unit_serial.clone(),
+            unit_name: unit.unit_name.clone(),
+            started_at: now,
+            ended_at: None,
+            temperature_celsius: unit.temperature,
+            spots: Vec::new(),
+            changed: true,
+        }
+    }
+
+    /// Ends each spot whose spool is gone or no longer dried, and starts one for each spool newly
+    /// seen in a dried position. Without positions in the report, nothing is known to change.
+    fn follow(&mut self, dried: &[i32], positions: Option<&[Position]>, now: DateTime<Utc>) {
+        let Some(positions) = positions else {
+            return;
+        };
+        let loaded = |position: i32| {
+            positions
+                .iter()
+                .find(|p| p.holder == self.holder && p.position == position)
+                .map(|p| &p.slot)
+                .filter(|slot| slot.loaded)
+        };
+        for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
+            let stays = dried.contains(&spot.position)
+                && loaded(spot.position).is_some_and(|slot| spot.holds(slot));
+            if !stays {
+                spot.present_until = Some(now);
+                self.changed = true;
+            }
+        }
+        for &position in dried {
+            let open = self
+                .spots
+                .iter()
+                .any(|s| s.position == position && s.present_until.is_none());
+            if let Some(slot) = loaded(position).filter(|_| !open) {
+                self.spots.push(Spot::new(position, slot, now));
+                self.changed = true;
+            }
+        }
+    }
+
+    fn end(&mut self, now: DateTime<Utc>) {
+        self.ended_at = Some(now);
+        for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
+            spot.present_until = Some(now);
+        }
+        self.changed = true;
+    }
+}
+
+/// One printer's runs going on.
+#[derive(Default)]
+pub(super) struct Drying {
+    /// Whether the runs an earlier session left open have been read back.
+    read: bool,
+    open: Vec<Run>,
+}
+
+impl Drying {
+    /// Records what `update` says about drying. A failed write is tried again on the next poll.
+    pub(super) async fn after_poll(
+        &mut self,
+        pool: &PgPool,
+        printer: Uuid,
+        update: &PrinterStatus,
+    ) {
+        if let Err(error) = self.record(pool, printer, update).await {
+            tracing::warn!(%printer, %error, "drying runs were not recorded");
+        }
+    }
+
+    async fn record(
+        &mut self,
+        pool: &PgPool,
+        printer: Uuid,
+        update: &PrinterStatus,
+    ) -> Result<(), sqlx::Error> {
+        let reported = update.readings.as_ref();
+        let Some(readings) = reported.filter(|_| update.state != "unavailable") else {
+            return Ok(());
+        };
+        if readings.drying.is_empty() {
+            return Ok(());
+        }
+        if !self.read {
+            self.open = open_runs(pool, printer).await?;
+            self.read = true;
+        }
+        let now = Utc::now();
+        for unit in &readings.drying {
+            self.observe(unit, readings.positions.as_deref(), now);
+        }
+        for run in self.open.iter_mut().filter(|run| run.changed) {
+            write(pool, printer, run).await?;
+            run.changed = false;
+            run.spots.retain(|spot| spot.present_until.is_none());
+        }
+        self.open.retain(|run| run.ended_at.is_none());
+        Ok(())
+    }
+
+    fn observe(&mut self, unit: &UnitDrying, positions: Option<&[Position]>, now: DateTime<Utc>) {
+        let index = self.open.iter().position(|run| run.holder == unit.holder);
+        match (index, unit.active) {
+            (None, Some(true)) => {
+                let mut run = Run::start(unit, now);
+                run.follow(&unit.positions, positions, now);
+                self.open.push(run);
+            }
+            (Some(index), Some(true)) => {
+                let run = &mut self.open[index];
+                if unit.temperature.is_some() && unit.temperature != run.temperature_celsius {
+                    run.temperature_celsius = unit.temperature;
+                    run.changed = true;
+                }
+                run.follow(&unit.positions, positions, now);
+            }
+            (Some(index), Some(false)) => self.open[index].end(now),
+            _ => {}
+        }
+    }
+}
+
+/// The printer's runs an earlier session left going on, with their spools still there.
+async fn open_runs(pool: &PgPool, printer: Uuid) -> Result<Vec<Run>, sqlx::Error> {
+    let mut runs: Vec<Run> = sqlx::query_as(
+        "select id, holder, unit_id, unit_serial, unit_name, started_at, ended_at, \
+         temperature_celsius from ams_drying_runs where printer_id = $1 and ended_at is null",
+    )
+    .bind(printer)
+    .fetch_all(pool)
+    .await?;
+    for run in &mut runs {
+        run.spots = sqlx::query_as(
+            "select id, position, present_from, present_until, tag_kind, tag, material, color \
+             from ams_drying_spots where run_id = $1 and present_until is null",
+        )
+        .bind(run.id)
+        .fetch_all(pool)
+        .await?;
+    }
+    Ok(runs)
+}
+
+async fn write(pool: &PgPool, printer: Uuid, run: &Run) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "insert into ams_drying_runs (id, printer_id, holder, unit_id, unit_serial, unit_name, \
+         started_at, ended_at, temperature_celsius) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         on conflict (id) do update set ended_at = excluded.ended_at, \
+         temperature_celsius = excluded.temperature_celsius, updated_at = now()",
+    )
+    .bind(run.id)
+    .bind(printer)
+    .bind(&run.holder)
+    .bind(run.unit_id)
+    .bind(&run.unit_serial)
+    .bind(&run.unit_name)
+    .bind(run.started_at)
+    .bind(run.ended_at)
+    .bind(run.temperature_celsius)
+    .execute(&mut *tx)
+    .await?;
+    for spot in &run.spots {
+        sqlx::query(
+            "insert into ams_drying_spots (id, run_id, position, present_from, present_until, \
+             tag_kind, tag, material, color) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+             on conflict (id) do update set present_until = excluded.present_until",
+        )
+        .bind(spot.id)
+        .bind(run.id)
+        .bind(spot.position)
+        .bind(spot.present_from)
+        .bind(spot.present_until)
+        .bind(&spot.tag_kind)
+        .bind(&spot.tag)
+        .bind(&spot.material)
+        .bind(&spot.color)
+        .execute(&mut *tx)
+        .await?;
+    }
+    // Postgres delivers a notice sent in a transaction only when it commits.
+    sqlx::query("select pg_notify($1, $2)")
+        .bind(CHANNEL)
+        .bind(run.id.to_string())
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
+}
+
+#[cfg(test)]
+#[path = "drying_tests.rs"]
+mod tests;

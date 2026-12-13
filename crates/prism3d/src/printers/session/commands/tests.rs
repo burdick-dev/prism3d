@@ -106,5 +106,6 @@ async fn fake_session() -> Session {
         cameras: None,
         finish: session::Finish::new(sessions.photo_every),
         positions: Default::default(),
+        drying: Default::default(),
     }
 }

@@ -64,11 +64,48 @@ pub struct NewSpools {
     pub remaining_weight_grams: Option<Decimal>,
 }
 
-/// An RFID tag as a printer reports it (#12).
+/// An RFID tag as a printer reports it (#12), with the slot it reports it in. A tag is linked
+/// only while the printer reads it in that slot.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RfidTag {
     pub kind: RfidKind,
     pub value: String,
+    #[serde(flatten)]
+    pub slot: TagSlot,
+}
+
+/// A slot a printer reads a tag in: a position of an AMS unit, or an external holder.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TagSlot {
+    /// The printer's id in the workshop.
+    pub printer: Uuid,
+    /// The printer's id for the AMS unit, for a slot in an AMS.
+    pub unit_id: Option<i32>,
+    /// The slot's number in its AMS unit, from 1.
+    pub slot: Option<i32>,
+    /// The external holder as the printer service keys it, for an external spool; `external`
+    /// when none is named.
+    pub holder: Option<String>,
+}
+
+/// An RFID tag that met the rules: its value trimmed and in capitals, as printers report it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedTag {
+    pub kind: RfidKind,
+    pub value: String,
+    pub slot: TagSlot,
+}
+
+impl RfidTag {
+    /// The tag, or `None` when its value is blank.
+    pub fn checked(self) -> Option<CheckedTag> {
+        let value = filled(Some(self.value))?.to_ascii_uppercase();
+        Some(CheckedTag {
+            kind: self.kind,
+            value,
+            slot: self.slot,
+        })
+    }
 }
 
 /// Each maker's RFID tags are their own kind. Only Bambu Lab's are read so far.
@@ -105,7 +142,7 @@ pub struct Checked {
     pub bought_on: Option<NaiveDate>,
     pub lot: Option<String>,
     pub nfc_tag: Option<String>,
-    pub rfid_tag: Option<(RfidKind, String)>,
+    pub rfid_tag: Option<CheckedTag>,
     /// Grams left now; the starting weight for a new spool.
     pub remaining_weight_grams: Decimal,
 }
@@ -179,9 +216,7 @@ impl NewSpools {
             return Err(Refusal::RefillHasNoSpool);
         }
         let nfc_tag = filled(self.nfc_tag);
-        let rfid_tag = self
-            .rfid_tag
-            .and_then(|tag| Some((tag.kind, filled(Some(tag.value))?.to_ascii_uppercase())));
+        let rfid_tag = self.rfid_tag.and_then(RfidTag::checked);
         if (nfc_tag.is_some() || rfid_tag.is_some()) && count > 1 {
             return Err(Refusal::TagForManySpools);
         }

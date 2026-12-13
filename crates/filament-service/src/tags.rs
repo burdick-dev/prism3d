@@ -1,6 +1,7 @@
 //! A spool's NFC tags, typed by hand on its page (#123 step 5.5.6; Figma Tags 143:2366 and Add a
-//! tag). Bambu RFID tags are linked by the AMS (step 7), so only NFC tags are added or removed
-//! here. Each change goes into the spool's history and answers with the spool.
+//! tag), and removing any of its tags (step 7; Figma 267:2717). An RFID tag is linked from a
+//! printer's slot (`rfid_tags`). Each change goes into the spool's history and answers with the
+//! spool.
 
 use axum::Json;
 use axum::extract::Path;
@@ -44,24 +45,24 @@ pub async fn add(
     finishing::answer(&state, number).await
 }
 
-/// Takes an NFC tag off the spool, such as a mistyped ID or a tag peeled off, so another spool
-/// can have it.
+/// Takes an NFC or RFID tag off the spool, such as a mistyped ID, a tag peeled off or an RFID tag
+/// linked to the wrong spool, so another spool can have it. Its history keeps that it had it.
 pub async fn remove(
     State(state): State<AppState>,
     Path((number, id)): Path<(i64, Uuid)>,
 ) -> Result<Response, Failure> {
     let mut change = state.pool.begin().await?;
     let spool = history::current(&mut change, number).await?;
-    let value: Option<String> = sqlx::query_scalar(
-        "delete from spool_tags where id = $1 and spool_id = $2 and kind = 'nfc' returning value",
+    let removed: Option<(String, String)> = sqlx::query_as(
+        "delete from spool_tags where id = $1 and spool_id = $2 returning kind, value",
     )
     .bind(id)
     .bind(spool.id)
     .fetch_optional(&mut *change)
     .await?;
-    let value =
-        value.ok_or_else(|| Failure::NotFound("This spool has no such NFC tag.".to_string()))?;
-    let detail = json!({ "kind": "nfc", "value": value });
+    let (kind, value) =
+        removed.ok_or_else(|| Failure::NotFound("This spool has no such tag.".to_string()))?;
+    let detail = json!({ "kind": kind, "value": value });
     history::record(&mut change, spool.id, "tag_removed", detail).await?;
     change.commit().await?;
     finishing::answer(&state, number).await

@@ -34,6 +34,7 @@ use crate::my_spools;
 use crate::one_spool;
 use crate::place_edit;
 use crate::places;
+use crate::rfid_tags;
 use crate::tags;
 use crate::used_up;
 
@@ -138,8 +139,9 @@ async fn add(
         if let Some(tag) = &spools.nfc_tag {
             link_tag(&mut transaction, spool.id, "nfc", tag).await?;
         }
-        if let Some((kind, tag)) = &spools.rfid_tag {
-            link_tag(&mut transaction, spool.id, kind.as_str(), tag).await?;
+        if let Some(tag) = &spools.rfid_tag {
+            rfid_tags::reported(&mut transaction, tag).await?;
+            link_tag(&mut transaction, spool.id, tag.kind.as_str(), &tag.value).await?;
         }
     }
     transaction.commit().await?;

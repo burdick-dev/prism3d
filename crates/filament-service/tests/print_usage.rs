@@ -61,7 +61,7 @@ async fn ams(service: &Service) -> Value {
 
 /// A 1000 g spool of Basic Red with 800 g left in AMS position `position`, with the RFID tag `tag`.
 async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>) -> i64 {
-    service
+    let number = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
@@ -69,9 +69,12 @@ async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>)
             "bought_as": "refill",
             "place_id": ams,
             "position": position,
-            "rfid_tag": tag.map(|value| json!({ "kind": "bambu_rfid", "value": value })),
         }))
-        .await
+        .await;
+    if let Some(tag) = tag {
+        service.tag(number, tag).await;
+    }
+    number
 }
 
 /// Starts a job on the H2D, as the printer service opens one.
@@ -395,15 +398,7 @@ async fn a_spool_at_0_g_gets_back_only_what_was_taken_off_it() {
     let (service, ams) = service().await;
     let pool = &service.pool;
     let number = spool_with(&service, &ams, Some(2), 20).await;
-    sqlx::query(
-        "insert into spool_tags (id, spool_id, kind, value) \
-         select gen_random_uuid(), id, 'bambu_rfid', $2 from spools where number = $1",
-    )
-    .bind(number)
-    .bind(TAG)
-    .execute(pool)
-    .await
-    .expect("tag");
+    service.tag(number, TAG).await;
     let bracket = job(pool, "Bracket").await;
     let percents = |now| Used {
         position: 2,

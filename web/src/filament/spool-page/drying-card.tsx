@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Banner } from "../../ui";
-import { type DryingRun, runTitle, runValue } from "../data/drying";
+import { type DryingRun, runSource, runTitle, runValue } from "../data/drying";
 import { getSpool, type Spool } from "../data/spools";
 import "../drying/drying.css";
 
@@ -29,9 +29,10 @@ export function useDryingReread(number: number, replace: (spool: Spool) => void)
 }
 
 /**
- * The spool's drying runs, newest first (Figma Drying 143:2387, phone 144:2321). This is its drying
- * history; the changes made to the spool are not listed anywhere. A used-up spool takes no new run.
- * Edit is laptop only (decision of 2026-12-11).
+ * The spool's drying runs, newest first (Figma Drying 143:2387, phone 144:2321; a run an AMS is
+ * still drying 266:2636, phone 266:2668). This is its drying history; the changes made to the spool
+ * are not listed anywhere. A used-up spool takes no new run. Edit is laptop only (decision of
+ * 2026-12-11), and only for a run a person typed: what an AMS recorded cannot be edited.
  */
 export function DryingCard({
   spool,
@@ -65,12 +66,12 @@ export function DryingCard({
             <li key={run.id}>
               <span>
                 <strong>{runTitle(run)}</strong>
-                <small>Typed by a person</small>
+                <small>{runSource(run, narrow)}</small>
                 {run.notes ? <small>{run.notes}</small> : null}
               </span>
               <span className="drying-value">{runValue(run)}</span>
               {/* Not while the runs shown may be old: an edit would send their old values back. */}
-              {narrow || unread ? null : (
+              {narrow || unread || run.from_ams ? null : (
                 <button
                   type="button"
                   className="text-link"

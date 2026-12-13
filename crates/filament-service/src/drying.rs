@@ -2,7 +2,7 @@
 //! 213:3117, Drying card 143:2387). A run says when, how hot and how long, which spools were in it,
 //! and the dryer it was in, or none for somewhere else such as an oven. Recording a run moves no
 //! spool, and it is not a change to the spool: the spool's page lists it on its Drying card only.
-//! Runs an AMS records wait for step 7.
+//! Runs an AMS records (`ams_drying`) are listed with them, and cannot be edited.
 
 use std::collections::HashMap;
 
@@ -134,7 +134,7 @@ pub async fn edit(
     let seconds = form.seconds()?;
     let changed = sqlx::query(
         "update drying_entries set temperature_celsius = $2, duration_seconds = $3, \
-         started_at = $4, updated_at = clock_timestamp() where id = $1",
+         started_at = $4, updated_at = clock_timestamp() where id = $1 and ams_spot_id is null",
     )
     .bind(id)
     .bind(form.temperature_celsius)
@@ -143,7 +143,17 @@ pub async fn edit(
     .execute(&state.pool)
     .await?;
     if changed.rows_affected() == 0 {
-        return Err(Failure::NotFound("No drying run has that id.".to_string()));
+        let from_ams: Option<bool> =
+            sqlx::query_scalar("select ams_spot_id is not null from drying_entries where id = $1")
+                .bind(id)
+                .fetch_optional(&state.pool)
+                .await?;
+        return Err(match from_ams {
+            Some(_) => {
+                Failure::Refused("The AMS recorded this run, so it can't be edited.".to_string())
+            }
+            None => Failure::NotFound("No drying run has that id.".to_string()),
+        });
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -196,9 +206,11 @@ struct RunRow {
     place_name: Option<String>,
     started_at: DateTime<Utc>,
     temperature_celsius: Option<i32>,
-    hours: f64,
+    hours: Option<f64>,
     notes: Option<String>,
     updated_at: DateTime<Utc>,
+    from_ams: bool,
+    unit: Option<String>,
     numbers: Vec<i64>,
     colors: Vec<Option<String>>,
 }
@@ -219,10 +231,15 @@ pub struct Run {
     place: Option<RunPlace>,
     started_at: DateTime<Utc>,
     temperature_celsius: Option<i32>,
-    hours: f64,
+    /// How long it dried; `None` while an AMS is still drying it.
+    hours: Option<f64>,
     notes: Option<String>,
     /// When it was recorded or last corrected, so the page can tell an older read of it.
     updated_at: DateTime<Utc>,
+    /// Whether an AMS recorded it, rather than a person.
+    from_ams: bool,
+    /// The AMS as its printer names it, such as "AMS 3H", for a run an AMS recorded.
+    unit: Option<String>,
     /// Every spool in the run, this one too, by number.
     spools: Vec<RunSpool>,
 }
@@ -242,14 +259,17 @@ pub async fn runs(
     let rows: Vec<RunRow> = sqlx::query_as(
         "select e.id, e.place_id, p.name as place_name, e.started_at, e.temperature_celsius, \
          e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
+         e.ams_spot_id is not null as from_ams, r.unit_name as unit, \
          array_agg(s.number order by s.number) as numbers, \
          array_agg(s.catalog_id::text order by s.number) as colors \
          from drying_entries e \
          join drying_entry_spools des on des.drying_entry_id = e.id \
          join spools s on s.id = des.spool_id \
          left join places p on p.id = e.place_id \
+         left join ams_drying_spots ads on ads.id = e.ams_spot_id \
+         left join ams_drying_runs r on r.id = ads.run_id \
          where e.id in (select drying_entry_id from drying_entry_spools where spool_id = $1) \
-         group by e.id, p.name order by e.started_at desc, e.id",
+         group by e.id, p.name, r.unit_name order by e.started_at desc, e.id",
     )
     .bind(spool)
     .fetch_all(&mut *connection)
@@ -279,6 +299,8 @@ pub async fn runs(
                 hours: row.hours,
                 notes: row.notes,
                 updated_at: row.updated_at,
+                from_ams: row.from_ams,
+                unit: row.unit,
                 spools,
             })
         })

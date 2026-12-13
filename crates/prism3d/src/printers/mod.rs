@@ -3,6 +3,7 @@
 mod bambu;
 mod camera;
 mod controls;
+mod drying;
 mod errors;
 mod fans;
 mod filaments;

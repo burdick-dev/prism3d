@@ -116,6 +116,9 @@ pub struct Readings {
     /// The positions the printer says feed its current job, with what the slicer planned to use
     /// from each. Empty when it does not say.
     pub feeds: Vec<Feed>,
+    /// Each filament unit that can dry and what it reports about drying, for the drying runs
+    /// recorded for the filament service. Empty when the printer has none.
+    pub drying: Vec<UnitDrying>,
     /// Whether the chamber light is on. `None` when the printer has no light it reports.
     pub light: Option<bool>,
     pub details: Details,
@@ -298,6 +301,23 @@ pub struct Feed {
     pub holder: String,
     pub position: i32,
     pub grams: f64,
+}
+
+/// What a filament unit that can dry, such as an AMS 2 Pro, reports about drying.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnitDrying {
+    /// Keyed as `Position::holder`: `ams:<unit id>`.
+    pub holder: String,
+    pub unit_id: Option<i32>,
+    pub unit_serial: Option<String>,
+    /// As the printer names the unit, such as "AMS 3H".
+    pub unit_name: String,
+    /// True while it dries, false once it has stopped, and `None` when the report does not say.
+    pub active: Option<bool>,
+    /// The temperature it is set to dry at, in °C, when it says.
+    pub temperature: Option<i32>,
+    /// The positions a run dries, from 1, as `Position::position` numbers them.
+    pub positions: Vec<i32>,
 }
 
 /// An RFID tag a printer read on a spool, named as the filament service stores it: `kind` is

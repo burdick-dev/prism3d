@@ -1,66 +1,65 @@
+import { useState } from "react";
 import { colorText, type Suggestion } from "../data/linking";
 import type { Spool } from "../data/spools";
 import { LinkDialog } from "./link-dialog";
+import { LinkSearch } from "./link-search";
 import { NowInCatalog } from "./now-in-catalog";
 
-/** A custom spool's Edit details, and Link to the catalog once the catalog has it (Figma 298:2970). */
-export function CustomLinks({
-  spool,
-  suggestion,
-  onDetails,
-  onLink,
-}: {
-  spool: Spool;
-  suggestion: Suggestion | null;
-  onDetails: () => void;
-  onLink: () => void;
-}) {
+/** A custom spool's Edit details and Link to the catalog (Figma 298:2970). */
+export function CustomLinks({ spool, onDetails, onLink }: { spool: Spool; onDetails: () => void; onLink: () => void }) {
   if (!spool.custom) return null;
   return (
     <p className="spool-meta-link">
       <button type="button" className="text-link" onClick={onDetails}>
         Edit details
       </button>
-      {suggestion ? (
-        <>
-          {" · "}
-          <button type="button" className="text-link" onClick={onLink}>
-            Link to the catalog
-          </button>
-        </>
-      ) : null}
+      {" · "}
+      <button type="button" className="text-link" onClick={onLink}>
+        Link to the catalog
+      </button>
     </p>
   );
 }
 
 /**
- * A custom spool the catalog now has (Figma 298:3353): what the catalog calls it, and Link to the
- * catalog while `linking`.
+ * Linking a custom spool: Now in the catalog (Figma 298:3353) when the catalog has a colour it
+ * matches, and while `linking`, Link to the catalog (299:3038) for that colour. Without one, the
+ * search (321:3152) finds a colour first.
  */
 export function SpoolLink({
+  spool,
   suggestion,
   linking,
   onReview,
   onLinked,
   onClose,
 }: {
+  spool: Spool;
   suggestion: Suggestion | null;
   linking: boolean;
   onReview: () => void;
   onLinked: (spool: Spool) => void;
   onClose: () => void;
 }) {
-  if (!suggestion) return null;
+  const [found, setFound] = useState<Suggestion | null>(null);
+  const close = () => {
+    setFound(null);
+    onClose();
+  };
+  const chosen = suggestion ?? found;
   return (
     <>
-      <NowInCatalog
-        title={`Now in the catalog: ${colorText(suggestion)}`}
-        detail="Linking shows each value that differs, so you choose which to keep."
-        onReview={onReview}
-      />
-      {linking ? (
-        <LinkDialog suggestion={suggestion} onLinked={([linked]) => linked && onLinked(linked)} onClose={onClose} />
+      {suggestion ? (
+        <NowInCatalog
+          title={`Now in the catalog: ${colorText(suggestion)}`}
+          detail="Linking shows each value that differs, so you choose which to keep."
+          onReview={onReview}
+        />
       ) : null}
+      {linking && chosen ? (
+        <LinkDialog suggestion={chosen} onLinked={([linked]) => linked && onLinked(linked)} onClose={close} />
+      ) : null}
+      {linking && !chosen ? <LinkSearch spool={spool} onNext={setFound} onClose={close} /> : null}
     </>
   );
 }

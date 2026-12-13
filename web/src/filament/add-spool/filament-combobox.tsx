@@ -1,6 +1,8 @@
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { type Card, filtersFrom, searchFilaments } from "../data/catalog";
 import type { Start } from "./custom-form";
+import "./add-spool.css";
+import "./custom-spool.css";
 
 /** How many catalog filaments a search offers. */
 const OFFERED = 6;
@@ -30,11 +32,14 @@ export function FilamentCombobox({
   chosen,
   name,
   onStart,
+  offerBlank = true,
 }: {
   chosen: string;
   /** The chosen filament's brand and name, once known. */
   name: string | null;
   onStart: (start: Start) => void;
+  /** Whether a search that finds nothing offers Start blank, as Add a custom spool does. */
+  offerBlank?: boolean;
 }) {
   const id = useId();
   const [query, setQuery] = useState<string | null>(null);
@@ -105,10 +110,15 @@ export function FilamentCombobox({
       ) : null}
       {matches?.length === 0 ? (
         <p className="hint">
-          No catalog filament matches.{" "}
-          <button type="button" className="text-link" onClick={() => onStart({ kind: "blank" })}>
-            Start blank
-          </button>
+          No catalog filament matches.
+          {offerBlank ? (
+            <>
+              {" "}
+              <button type="button" className="text-link" onClick={() => onStart({ kind: "blank" })}>
+                Start blank
+              </button>
+            </>
+          ) : null}
         </p>
       ) : null}
     </div>

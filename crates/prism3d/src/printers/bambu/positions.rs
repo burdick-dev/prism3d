@@ -73,12 +73,7 @@ fn unit_positions(unit: &Value) -> Vec<Position> {
     let Some(id) = ams::unit_id(unit) else {
         return Vec::new();
     };
-    let serial = unit
-        .get("sn")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|serial| !serial.is_empty())
-        .map(str::to_string);
+    let serial = ams::serial(unit);
     let trays = unit.get("tray").and_then(Value::as_array);
     trays
         .into_iter()

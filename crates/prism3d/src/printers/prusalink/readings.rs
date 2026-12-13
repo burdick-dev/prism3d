@@ -62,6 +62,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             slots: None,
             positions: None,
             feeds: Vec::new(),
+            drying: Vec::new(),
             light: None,
             details: Details::default(),
         }),

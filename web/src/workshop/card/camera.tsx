@@ -1,5 +1,5 @@
 import "./camera.css";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { cameraFailure, type FeedState, playStream } from "../data/camera-stream";
 import type { Camera } from "../data/printers";
 import { FeedControls, type FeedLight } from "./feed-controls";
@@ -74,6 +74,79 @@ function notShown(camera: Camera) {
   return "Prism3D can't show this camera's video format yet.";
 }
 
+/** Turns the wheel over the feed into zoom, which the page would otherwise scroll by. */
+function useWheelZoom(feed: RefObject<HTMLDivElement | null>, wheel: (event: WheelEvent) => void) {
+  useEffect(() => {
+    const node = feed.current;
+    if (!node) return;
+    const turned = (event: WheelEvent) => {
+      event.preventDefault();
+      wheel(event);
+    };
+    node.addEventListener("wheel", turned, { passive: false });
+    return () => node.removeEventListener("wheel", turned);
+  }, [feed, wheel]);
+}
+
+/** Plays an RTSP camera's stream in the video, and stops it when the feed leaves. */
+function useStream(
+  printerId: string,
+  camera: Camera,
+  video: RefObject<HTMLVideoElement | null>,
+  setState: (state: FeedState) => void,
+) {
+  useEffect(() => {
+    if (camera.kind !== "rtsp" || !video.current) return;
+    return playStream(printerId, video.current, setState);
+  }, [printerId, camera.kind, video, setState]);
+}
+
+// Taking an image out of the page does not stop its request; clearing its source does, so
+// Prism3D sees the viewer leave.
+function useImageRelease(image: RefObject<HTMLImageElement | null>) {
+  useEffect(() => {
+    const shown = image.current;
+    return () => shown?.removeAttribute("src");
+  }, [image]);
+}
+
+/** What the feed says over a state, or nothing while it is live. */
+function messageFor(state: FeedState, camera: Camera) {
+  return {
+    connecting: "Connecting to the camera…",
+    live: null,
+    unreachable: "The camera could not be reached.",
+    unsupported: notShown(camera),
+    unplayable: "This browser can't play the camera's video.",
+    page: "That address is a web page, not a camera stream. Edit the printer and enter the camera's stream address.",
+    liveview: "The printer turned the camera away. Turn on LAN Mode Liveview in the printer's network settings.",
+  }[state];
+}
+
+/** The status over the feed, with Try again when trying again could help. */
+function FeedStatus({
+  state,
+  message,
+  failed,
+  onRetry,
+}: {
+  state: FeedState;
+  message: string;
+  failed: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="camera-status" role={failed ? "alert" : "status"}>
+      <p>{message}</p>
+      {state === "unreachable" || state === "unplayable" || state === "liveview" ? (
+        <button type="button" onClick={onRetry}>
+          Try again
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function CameraFeed({
   printerId,
   camera,
@@ -89,58 +162,20 @@ function CameraFeed({
 }) {
   const feed = useRef<HTMLDivElement>(null);
   const zoom = useZoom();
-  const { wheel } = zoom;
-
-  useEffect(() => {
-    const node = feed.current;
-    if (!node) return;
-    const turned = (event: WheelEvent) => {
-      event.preventDefault();
-      wheel(event);
-    };
-    node.addEventListener("wheel", turned, { passive: false });
-    return () => node.removeEventListener("wheel", turned);
-  }, [wheel]);
+  useWheelZoom(feed, zoom.wheel);
   const [state, setState] = useState<FeedState>(camera.kind === "unsupported" ? "unsupported" : "connecting");
   const video = useRef<HTMLVideoElement>(null);
   const image = useRef<HTMLImageElement>(null);
+  useStream(printerId, camera, video, setState);
+  useImageRelease(image);
 
-  useEffect(() => {
-    if (camera.kind !== "rtsp" || !video.current) return;
-    return playStream(printerId, video.current, setState);
-  }, [printerId, camera.kind]);
-
-  // Taking an image out of the page does not stop its request; clearing its source does, so
-  // Prism3D sees the viewer leave.
-  useEffect(() => {
-    const shown = image.current;
-    return () => shown?.removeAttribute("src");
-  }, []);
-
-  const message = {
-    connecting: "Connecting to the camera…",
-    live: null,
-    unreachable: "The camera could not be reached.",
-    unsupported: notShown(camera),
-    unplayable: "This browser can't play the camera's video.",
-    page: "That address is a web page, not a camera stream. Edit the printer and enter the camera's stream address.",
-    liveview: "The printer turned the camera away. Turn on LAN Mode Liveview in the printer's network settings.",
-  }[state];
+  const message = messageFor(state, camera);
   const failed = state !== "connecting" && state !== "live";
 
   return (
     <div ref={feed} className="camera-feed" aria-busy={state === "connecting"}>
       {/* The status sits behind the picture, so the first frame covers it in any browser. */}
-      {message ? (
-        <div className="camera-status" role={failed ? "alert" : "status"}>
-          <p>{message}</p>
-          {state === "unreachable" || state === "unplayable" || state === "liveview" ? (
-            <button type="button" onClick={onRetry}>
-              Try again
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {message ? <FeedStatus state={state} message={message} failed={failed} onRetry={onRetry} /> : null}
       {camera.kind === "rtsp" && !failed ? (
         <video
           ref={video}

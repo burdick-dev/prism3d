@@ -158,6 +158,29 @@ test("uses catalog model and brand, and puts unassigned locations last", async (
   expect(names(within(screen.getByRole("region", { name: "No location" })))).toEqual(["Alpha", "Voron"]);
 });
 
+test("hides Group by when a status shows at most one printer", async () => {
+  const user = await openFleet(fleet.filter((printer) => printer.name !== "Core"));
+  await user.click(tile("Idle: 1"));
+  expect(names()).toEqual(["Bench"]);
+  expect(Boolean(screen.queryByRole("combobox", { name: "Group by" }))).toBe(false);
+  await user.click(tile("Needs attention: 0"));
+  expect(Boolean(screen.queryByRole("combobox", { name: "Group by" }))).toBe(false);
+  await user.click(tile("All printers: 5"));
+  expect(screen.getByRole("combobox", { name: "Group by" })).toBeTruthy();
+});
+
+test("can clear Only show when a group narrows the view to one printer", async () => {
+  const user = await openFleet();
+  await user.selectOptions(screen.getByRole("combobox", { name: "Group by" }), "Brand");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Only show" }), "Prusa");
+  expect(names()).toEqual(["Core"]);
+  expect(Boolean(screen.queryByRole("combobox", { name: "Group by" }))).toBe(false);
+  expect(screen.getByText("Only show: Prusa")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Show all groups" }));
+  expect(names()).toHaveLength(6);
+  expect(screen.getByRole("combobox", { name: "Group by" })).toBeTruthy();
+});
+
 test("combines group and status filters, and lets a person clear an empty group restriction", async () => {
   const user = await openFleet();
   await user.selectOptions(screen.getByRole("combobox", { name: "Group by" }), "Brand");
@@ -186,7 +209,8 @@ test("does not silently widen a group filter when its last printer is removed", 
   await user.click(screen.getByRole("button", { name: "Remove printer" }));
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove printer" }));
   expect(await screen.findByRole("heading", { name: "No matching printers" })).toBeTruthy();
-  expect(screen.getByRole("option", { name: "Lab (no printers)", selected: true })).toBeTruthy();
+  expect(Boolean(screen.queryByRole("combobox", { name: "Group by" }))).toBe(false);
+  expect(screen.getByText("No printers in Lab match this view.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Show all locations" }));
   expect(names()).toEqual(["Spare"]);
 });
@@ -207,4 +231,23 @@ test("searches across groups and offline printers and restores status, group and
   await user.click(screen.getByRole("button", { name: "Clear search" }));
   expect(tile("Printing: 3", true)).toBeTruthy();
   expect(names(within(screen.getByRole("region", { name: "Lab" })))).toEqual(["East", "West"]);
+});
+
+test("matches catalog model names even for offline printers with a different custom name", async () => {
+  const user = await openFleet();
+  await user.click(tile("Printing: 3"));
+  const search = screen.getByRole("textbox", { name: "Find a printer" });
+  await user.type(search, "  MoOnRaKeR ");
+  expect(names()).toEqual(["Voron"]);
+  await user.clear(search);
+  await user.type(search, "x1 CARBON");
+  expect(names()).toEqual(["Alpha", "East", "West"]);
+});
+
+test("shows a single empty message for a search with no name or model match", async () => {
+  const user = await openFleet();
+  await user.type(screen.getByRole("textbox", { name: "Find a printer" }), "zz");
+  expect(screen.getByRole("heading", { name: "No matching printers" })).toBeTruthy();
+  expect(Boolean(screen.queryByRole("heading", { name: "0 printers found" }))).toBe(false);
+  expect(screen.getByText("Try another printer name or model.")).toBeTruthy();
 });

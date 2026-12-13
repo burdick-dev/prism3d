@@ -31,11 +31,13 @@ export type CardActions = CardControlActions & {
 /** Without `actions` the card only shows the printer; with them it offers its menu and controls. */
 export function PrinterCard({
   printer,
+  printTotal,
   actions,
   powerReading,
   refreshPower,
 }: {
   printer: Printer;
+  printTotal?: string;
   actions?: CardActions;
   powerReading?: PrinterPowerReading;
   refreshPower?: () => void;
@@ -50,7 +52,7 @@ export function PrinterCard({
       {online ? (
         <CardFacts details={details} doorRaised={doorRaised(printer)} notices={printerMessages(printer)} />
       ) : null}
-      <CardBody printer={printer} state={state} actions={actions} />
+      <CardBody printer={printer} state={state} actions={actions} printTotal={printTotal} />
       <CardControls printer={printer} actions={actions} powerReading={powerReading} refreshPower={refreshPower} />
     </article>
   );
@@ -81,12 +83,12 @@ function CardHeader({ printer, state, actions }: Part) {
 }
 
 /** The job, temperatures, toolheads, fans and filament, one under another. */
-function CardBody({ printer, state, actions }: Part) {
+function CardBody({ printer, state, actions, printTotal }: Part & { printTotal?: string }) {
   const details = printer.details ?? noDetails;
   const online = state !== "offline";
   return (
     <>
-      <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} />
+      <CardJob printer={printer} state={state} onPlateCleared={actions?.onPlateCleared} printTotal={printTotal} />
       {online ? (
         <Temperatures
           printer={printer}

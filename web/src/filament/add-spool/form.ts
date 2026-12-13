@@ -1,7 +1,8 @@
 // The Add a spool form's state, and what it sends. Nothing here renders.
 
 import type { Color, Size } from "../data/catalog";
-import type { BoughtAs, NewSpools, RfidTag } from "../data/spools";
+import type { RfidTag } from "../data/rfid-tags";
+import type { BoughtAs, NewSpools } from "../data/spools";
 
 export type Form = {
   size: number;
@@ -70,7 +71,7 @@ export function blank(color: Color): Form {
  */
 export function fromSlot(
   color: Color,
-  rfid: RfidTag,
+  rfid: RfidTag | null,
   place: { id: string; position: number | null } | null,
   percent: number | null,
 ): Form {

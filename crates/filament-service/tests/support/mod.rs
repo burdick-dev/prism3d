@@ -102,6 +102,57 @@ impl Service {
         self.send(reqwest::Method::POST, path, Some(body)).await
     }
 
+    /// Links the RFID tag `tag` to spool `number` as a fixture, for the tests of what a printer
+    /// reports about a spool already tagged. Linking through the API needs the printer to read
+    /// the tag in a slot at that moment (`rfid_tags` tests).
+    #[allow(dead_code)]
+    pub async fn tag(&self, number: i64, tag: &str) {
+        sqlx::query(
+            "insert into spool_tags (id, spool_id, kind, value) \
+             select gen_random_uuid(), id, 'bambu_rfid', $2 from spools where number = $1",
+        )
+        .bind(number)
+        .bind(tag)
+        .execute(&self.pool)
+        .await
+        .expect("tag");
+    }
+
+    /// The printer `printer` ("H2D") reading `tag` now in `position` of `holder` (`ams:0`, its
+    /// AMS unit 0, or an external holder such as `external:255`), loaded with Bambu Lab PLA Basic
+    /// in Basic Red's color, as the printer service writes it. `None` is loaded without a tag.
+    #[allow(dead_code)]
+    pub async fn reads(&self, printer: uuid::Uuid, holder: &str, position: i32, tag: Option<&str>) {
+        sqlx::query(
+            "insert into printers (id, name, model) values ($1, 'H2D', 'H2D') \
+             on conflict (id) do nothing",
+        )
+        .bind(printer)
+        .execute(&self.pool)
+        .await
+        .expect("printer");
+        let unit = holder
+            .strip_prefix("ams:")
+            .map(|id| id.parse::<i32>().expect("unit"));
+        sqlx::query(
+            "insert into printer_positions (printer_id, holder, unit_id, unit_model, label, \
+             position, loaded, material, color, brand, product, tag_kind, tag) \
+             values ($1, $2, $3, case when $3 is null then null else 'AMS 2 Pro' end, \
+             case when $3 is null then 'External right' end, $4, true, 'PLA', '#C42F22', \
+             'Bambu Lab', 'PLA Basic', case when $5::text is null then null else 'bambu_rfid' end, \
+             $5) on conflict (printer_id, holder, position) do update set attached = true, \
+             loaded = true, tag_kind = excluded.tag_kind, tag = excluded.tag, seen_at = now()",
+        )
+        .bind(printer)
+        .bind(holder)
+        .bind(unit)
+        .bind(position)
+        .bind(tag)
+        .execute(&self.pool)
+        .await
+        .expect("position");
+    }
+
     /// Adds one spool and answers its number.
     pub async fn add(&self, form: Value) -> i64 {
         let (status, body) = self.post("/api/filament/spools", form).await;

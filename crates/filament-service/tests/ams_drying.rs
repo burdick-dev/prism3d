@@ -60,16 +60,19 @@ async fn service() -> (Service, Value) {
 
 /// A spool of Basic Red in AMS position `position`, with the RFID tag `tag`.
 async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>) -> i64 {
-    service
+    let number = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
             "place_id": ams,
             "position": position,
-            "rfid_tag": tag.map(|value| json!({ "kind": "bambu_rfid", "value": value })),
         }))
-        .await
+        .await;
+    if let Some(tag) = tag {
+        service.tag(number, tag).await;
+    }
+    number
 }
 
 /// A run the AMS started `hours_ago` at 55 °C, as the printer service records it.
@@ -214,9 +217,9 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
-            "rfid_tag": { "kind": "bambu_rfid", "value": TAG },
         }))
         .await;
+    service.tag(tagged, TAG).await;
     let dried = run(pool, 3.0).await;
     let there = spot(pool, dried, 6, 3.0, Some(TAG)).await;
     let first = drying(&service, tagged).await;

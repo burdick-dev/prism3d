@@ -37,7 +37,7 @@ describe("Tags", () => {
 
     expect(rows()).toEqual([
       "QR labelOpens this spool#12",
-      "RFID tagTag 6A1F…C2D0From the AMS",
+      "RFID tagTag 6A1F…C2D0 · from the AMSRemove",
       "NFC tag04:A2:5B:7C:91:3E:80Remove",
     ]);
   });

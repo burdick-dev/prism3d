@@ -1,0 +1,79 @@
+/* Which of your spools is this? and Link an RFID tag (Figma 267:2683, 267:2762; phone sheets
+   271:2643, 271:2702): a row per choice, its title over its detail and its action at the end, with
+   a line between rows. */
+.rfid-choices {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rfid-choices li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.rfid-choices li:first-child {
+  padding-top: 0;
+}
+
+.rfid-choices li:last-child {
+  padding-bottom: 0;
+}
+
+.rfid-choices li + li {
+  border-top: 1px solid var(--line);
+}
+
+.rfid-choices li > span,
+.filament .rfid-more {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rfid-choices strong {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.rfid-choices small {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filament .rfid-choices .text-link {
+  color: var(--muted);
+  font: var(--type-body);
+  text-decoration: none;
+}
+
+.filament .rfid-more {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.rfid-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+@media (max-width: 719px) {
+  .rfid-dialog .spool-actions > * {
+    flex: 1;
+    justify-content: center;
+  }
+}

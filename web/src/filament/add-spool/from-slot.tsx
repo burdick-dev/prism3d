@@ -1,16 +1,20 @@
 import type { ReactNode } from "react";
 import { Banner } from "../../ui";
+import type { Color, Filament } from "../data/catalog";
 import { useArrivalFocus } from "../data/location";
 import { getPrinterSlot, type PrinterSlot, slotOnly, slotPath, slotPercent } from "../data/printer-slot";
+import { slotName, tagOfParams } from "../data/rfid-tags";
 import { useFilament, useLoad } from "../data/use-catalog";
 import { Link } from "../link";
 import { Adding } from "./adding";
 import { fromSlot } from "./form";
+import { useWhichSpool, WhichSpool } from "./which-spool";
 
 /**
  * Add a spool for the spool in a printer's slot (#12, Figma 223:3426), opened from the printer
  * card's Add this spool: filled in with the color the catalog matches, the slot's RFID tag, the
  * AMS and position or external holder it is in, and what is left. A slot a spool already has opens nothing new.
+ * When you have spools of its color without an RFID tag, it first asks which of them it is.
  */
 export function AddFromSlot({ params }: { params: URLSearchParams }) {
   const key = params.toString();
@@ -51,10 +55,7 @@ function Matched({ slot, params, back }: { slot: PrinterSlot; params: URLSearchP
     );
   }
   if (page && color) {
-    const tag = { kind: params.get("tag_kind") ?? "", value: params.get("tag") ?? "" };
-    const form = fromSlot(color, tag, slot.place, slotPercent(params));
-    const from = { form, printer: slot.place?.name ?? null, slot: slotWhere(slot, params), search: slotOnly(params) };
-    return <Adding key={color.id} filament={page.filament} color={color} back={back} from={from} />;
+    return <SlotForm key={color.id} slot={slot} params={params} back={back} filament={page.filament} color={color} />;
   }
   return (
     <>
@@ -68,6 +69,47 @@ function Matched({ slot, params, back }: { slot: PrinterSlot; params: URLSearchP
     </>
   );
 }
+
+/**
+ * The form for the slot's spool. Save waits until your spools without an RFID tag are read and,
+ * when some are of the slot's color, you have said it is none of them.
+ */
+function SlotForm({
+  slot,
+  params,
+  back,
+  filament,
+  color,
+}: {
+  slot: PrinterSlot;
+  params: URLSearchParams;
+  back: ReactNode;
+  filament: Filament;
+  color: Color;
+}) {
+  const tag = tagOfParams(params);
+  const which = useWhichSpool(tag ? color.id : null);
+  const form = fromSlot(color, tag, slot.place, slotPercent(params));
+  const from = { form, printer: slot.place?.name ?? null, slot: slotWhere(slot, params), search: slotOnly(params) };
+  const where = slot.place ? slotName(slot.place.name, slot.place.position) : slotPath(params);
+  return (
+    <>
+      <Adding
+        filament={filament}
+        color={color}
+        back={back}
+        from={from}
+        held={Boolean(tag) && !which.ready}
+        notice={tag && which.unread ? <Banner>{UNREAD_UNTAGGED}</Banner> : null}
+      />
+      {tag && which.asking && which.spools ? (
+        <WhichSpool colorId={color.id} tag={tag} where={where} spools={which.spools} onNew={which.answer} />
+      ) : null}
+    </>
+  );
+}
+
+const UNREAD_UNTAGGED = "Your spools without an RFID tag could not be read. Reload the page to try again.";
 
 /** "Position 3" in an AMS place, nothing more on an external holder's place, or the slot as the printer names it. */
 function slotWhere(slot: PrinterSlot, params: URLSearchParams): string | null {

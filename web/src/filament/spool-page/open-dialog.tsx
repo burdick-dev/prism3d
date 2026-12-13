@@ -1,16 +1,18 @@
 import type { DryingRun } from "../data/drying";
 import { navigate } from "../data/location";
+import { linkRfidTag, tagOfSlot } from "../data/rfid-tags";
 import type { Spool } from "../data/spools";
 import { EditDrying } from "../drying/edit-drying";
 import { RecordDrying } from "../drying/record-drying";
 import { MY_SPOOLS } from "../my-spools/my-spools";
 import { EditSpool } from "./edit-spool";
+import { LinkRfidTag } from "./link-rfid-tag";
 import { Move, type useMoves } from "./move";
 import { PutOn } from "./put-on";
 import { AddTag } from "./tags";
 
 /** A spool page dialog by name, or the drying run Edit drying is open on. */
-export type Open = "edit" | "holder" | "move" | "tag" | "drying" | DryingRun | null;
+export type Open = "edit" | "holder" | "move" | "tag" | "rfid" | "drying" | DryingRun | null;
 
 /** The dialog the spool page has open, if any. `subtitle` is Edit spool's line under its title. */
 export function OpenDialog({
@@ -49,6 +51,19 @@ export function OpenDialog({
       return <Move spool={spool} onMoved={onMoved} onClose={onClose} />;
     case "tag":
       return <AddTag spool={spool} onChanged={onChanged} onClose={onClose} />;
+    case "rfid":
+      return (
+        <LinkRfidTag
+          onLink={async (slot) => {
+            const linked = await linkRfidTag(spool.number, tagOfSlot(slot));
+            if (!linked.ok) return linked.error;
+            onChanged(linked.value);
+            onClose();
+            return null;
+          }}
+          onClose={onClose}
+        />
+      );
     case "drying":
       return (
         <RecordDrying

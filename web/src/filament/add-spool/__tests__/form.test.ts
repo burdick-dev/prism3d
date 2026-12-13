@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { polyterra } from "../../__tests__/fixtures";
+import type { RfidTag } from "../../data/rfid-tags";
 import { amount, blank, request, withBoughtAs } from "../form";
 
 const black = polyterra.filament.colors[0];
@@ -36,5 +37,47 @@ describe("the Add a spool form", () => {
       ok: false,
       error: "Enter the price as a number, such as 24.99.",
     });
+  });
+
+  test("refuses a count that is not a whole number, 1 or more", () => {
+    for (const count of ["0", "1.5", "many", ""]) {
+      expect(request({ ...blank(black), count }, black)).toEqual({
+        ok: false,
+        error: "How many must be a whole number, 1 or more.",
+      });
+    }
+    expect(request({ ...blank(black), count: "3" }, black)).toMatchObject({ ok: true, body: { count: 3 } });
+  });
+
+  test("sends one spool for a printer's slot, whatever the count says", () => {
+    const rfid: RfidTag = { kind: "bambu", value: "04A1B2C3", printer: "h3c" };
+    expect(request({ ...blank(black), count: "5", rfid }, black)).toMatchObject({
+      ok: true,
+      body: { count: 1, rfid_tag: rfid },
+    });
+  });
+
+  test("keeps what is left to more than 0 and up to the starting weight", () => {
+    const refused = {
+      ok: false as const,
+      error: "Enter what is left in grams, more than 0 and up to the starting weight.",
+    };
+    for (const remaining of ["0", "1001 g", "lots"]) {
+      expect(request({ ...blank(black), starting: "1000 g", remaining }, black)).toEqual(refused);
+    }
+    expect(request({ ...blank(black), starting: "1000 g", remaining: "250 g" }, black)).toMatchObject({
+      ok: true,
+      body: { remaining_weight_grams: 250 },
+    });
+  });
+
+  test("sends a price with its currency, and leaves out what the form leaves blank", () => {
+    const priced = request({ ...blank(black), price: "$24.99" }, black);
+    expect(priced).toMatchObject({ ok: true, body: { price: 24.99, currency: "USD" } });
+    const plain = request(blank(black), black);
+    if (!plain.ok) throw new Error(`refused: ${plain.error}`);
+    for (const key of ["price", "currency", "remaining_weight_grams", "rfid_tag", "place_id"]) {
+      expect(key in plain.body).toBe(false);
+    }
   });
 });

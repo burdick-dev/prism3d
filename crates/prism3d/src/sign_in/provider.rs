@@ -43,28 +43,33 @@ impl NewProvider {
             return Err("response mode must be query or form_post");
         }
         match self.protocol.as_str() {
-            "oidc" => {
-                let Some(issuer) = self.issuer_url.as_deref() else {
-                    return Err("an OIDC provider needs an issuer URL");
-                };
-                if !acceptable_url(issuer) {
-                    return Err("issuer URL must be https, or http on localhost");
-                }
-            }
-            "oauth2" => {
-                let urls = [&self.authorize_url, &self.token_url, &self.user_url];
-                if urls.iter().any(|url| url.is_none()) {
-                    return Err("an OAuth provider needs authorize, token, and user URLs");
-                }
-                if !urls
-                    .iter()
-                    .flat_map(|url| url.as_deref())
-                    .all(acceptable_url)
-                {
-                    return Err("provider URLs must be https, or http on localhost");
-                }
-            }
-            _ => return Err("protocol must be oidc or oauth2"),
+            "oidc" => self.validate_oidc(),
+            "oauth2" => self.validate_oauth2(),
+            _ => Err("protocol must be oidc or oauth2"),
+        }
+    }
+
+    fn validate_oidc(&self) -> Result<(), &'static str> {
+        let Some(issuer) = self.issuer_url.as_deref() else {
+            return Err("an OIDC provider needs an issuer URL");
+        };
+        if !acceptable_url(issuer) {
+            return Err("issuer URL must be https, or http on localhost");
+        }
+        Ok(())
+    }
+
+    fn validate_oauth2(&self) -> Result<(), &'static str> {
+        let urls = [&self.authorize_url, &self.token_url, &self.user_url];
+        if urls.iter().any(|url| url.is_none()) {
+            return Err("an OAuth provider needs authorize, token, and user URLs");
+        }
+        if !urls
+            .iter()
+            .flat_map(|url| url.as_deref())
+            .all(acceptable_url)
+        {
+            return Err("provider URLs must be https, or http on localhost");
         }
         Ok(())
     }
@@ -72,29 +77,37 @@ impl NewProvider {
 
 /// An https URL, or http only when the host is loopback. No userinfo, fragment, or backslash.
 pub fn acceptable_url(value: &str) -> bool {
-    let (https, rest) = if let Some(rest) = value.strip_prefix("https://") {
-        (true, rest)
-    } else if let Some(rest) = value.strip_prefix("http://") {
-        (false, rest)
-    } else {
+    let Some((https, rest)) = split_scheme(value) else {
         return false;
     };
     if rest.is_empty() || rest.contains(['#', ' ', '\\', '@']) {
         return false;
     }
-    let host = if let Some(rest) = rest.strip_prefix('[') {
-        let Some(end) = rest.find(']') else {
-            return false;
-        };
-        &rest[..end]
-    } else {
-        rest.split([':', '/', '?']).next().unwrap_or("")
-    };
-    if host.is_empty() {
-        return false;
+    match host_of(rest) {
+        Some(host) if !host.is_empty() => https || is_loopback(host),
+        _ => false,
     }
-    let loopback = host == "localhost" || host == "127.0.0.1" || host == "::1";
-    https || loopback
+}
+
+/// Whether the URL is https, and what follows its scheme; `None` for any other scheme.
+fn split_scheme(value: &str) -> Option<(bool, &str)> {
+    if let Some(rest) = value.strip_prefix("https://") {
+        return Some((true, rest));
+    }
+    value.strip_prefix("http://").map(|rest| (false, rest))
+}
+
+/// The host at the start of what follows the scheme: an IPv6 address in brackets, else up to the
+/// port, path or query. `None` for a bracket that is never closed.
+fn host_of(rest: &str) -> Option<&str> {
+    if let Some(rest) = rest.strip_prefix('[') {
+        return rest.find(']').map(|end| &rest[..end]);
+    }
+    rest.split([':', '/', '?']).next()
+}
+
+fn is_loopback(host: &str) -> bool {
+    host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 /// A credential-free origin. Http is allowed only for loopback.
@@ -254,24 +267,5 @@ pub async fn save_provider(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::acceptable_url;
-    use super::public_origin;
-
-    #[test]
-    fn urls_are_https_or_loopback() {
-        assert!(acceptable_url("https://accounts.google.com"));
-        assert!(acceptable_url("http://127.0.0.1:8080/token"));
-        assert!(!acceptable_url("http://issuer.example/token"));
-        assert!(!acceptable_url("https://#invalid"));
-        assert_eq!(
-            public_origin("https://workshop.example/"),
-            Some("https://workshop.example".to_string())
-        );
-        assert!(public_origin("http://workshop.example").is_none());
-        assert!(public_origin("https://workshop.example/app").is_none());
-        assert!(public_origin("http://127.0.0.1:8080").is_some());
-        assert!(public_origin("https://workshop.example:bad").is_none());
-        assert!(public_origin("https://workshop.example:99999").is_none());
-    }
-}
+#[path = "provider_tests.rs"]
+mod tests;

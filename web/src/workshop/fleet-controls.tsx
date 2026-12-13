@@ -1,6 +1,13 @@
 import { useId, useRef } from "react";
 import { Select } from "../ui";
-import type { FleetResults, FleetView, GroupBy, PrintOrder, StatusFilter } from "./data/fleet";
+import {
+  type FleetResults,
+  type FleetView,
+  type GroupBy,
+  type PrintOrder,
+  printerCount,
+  type StatusFilter,
+} from "./data/fleet";
 import { fleetCounts, type Printer } from "./data/printers";
 
 export type ChangeFleet = (change: Partial<FleetView>) => void;
@@ -49,21 +56,47 @@ export function FleetStatusFilters({
   );
 }
 
-export function FleetSearch({
-  query,
-  searching,
+export function FleetToolbar({
+  hasPrinters,
+  results,
+  view,
   onChange,
 }: {
-  query: string;
-  searching: boolean;
+  hasPrinters: boolean;
+  results: FleetResults;
+  view: FleetView;
   onChange: ChangeFleet;
 }) {
+  const emptySearch = results.searching && results.shown.length === 0;
+  const count = `${printerCount(results.shown.length)}${results.searching ? " found" : ""}`;
+  return (
+    <div className="fleet-overview">
+      <div className="fleet-toolbar">
+        <FleetSearch query={view.query} searching={results.searching} onChange={onChange} />
+        {hasPrinters ? (
+          <>
+            <div className={emptySearch ? "fleet-results empty" : "fleet-results"}>
+              <h2 aria-live="polite">{emptySearch ? "No matching printers" : count}</h2>
+              {emptySearch ? <p>Try another printer name or model.</p> : null}
+            </div>
+            <FleetResultControls view={view} results={results} onChange={onChange} />
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function FleetSearch({ query, searching, onChange }: { query: string; searching: boolean; onChange: ChangeFleet }) {
   const search = useRef<HTMLInputElement>(null);
+  const field = useId();
   const help = useId();
   return (
     <div className="fleet-search">
+      <label htmlFor={field}>Find a printer</label>
       <div className="fleet-search-field">
         <input
+          id={field}
           ref={search}
           value={query}
           onChange={(event) => onChange({ query: event.currentTarget.value })}
@@ -93,7 +126,7 @@ export function FleetSearch({
   );
 }
 
-export function FleetResultControls({
+function FleetResultControls({
   view,
   results,
   onChange,

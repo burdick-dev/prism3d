@@ -2,11 +2,18 @@ import { type ReactNode, useRef } from "react";
 import { Button } from "../ui";
 import { type CardActions, PrinterCard } from "./card/printer-card";
 import { duration } from "./data/card-text";
-import { estimatedPrintTotal, type FleetResults, type FleetView, isTotalOrder, type StatusFilter } from "./data/fleet";
+import {
+  estimatedPrintTotal,
+  type FleetResults,
+  type FleetView,
+  isTotalOrder,
+  printerCount,
+  type StatusFilter,
+} from "./data/fleet";
 import { useMasonry } from "./data/masonry";
 import type { Printer } from "./data/printers";
 import { type PrinterPowerReading, usePowerReadings } from "./data/use-power-readings";
-import { type ChangeFleet, FleetResultControls } from "./fleet-controls";
+import type { ChangeFleet } from "./fleet-controls";
 
 type CardsProps = {
   actionsFor: (printer: Printer) => CardActions;
@@ -37,7 +44,6 @@ export function FleetList({
   const emptySearch = printers.length > 0 && results.searching && results.shown.length === 0;
   return (
     <>
-      {printers.length ? <ResultsHeading results={results} view={view} onChange={onChange} /> : null}
       {emptySearch ? null : results.shown.length === 0 ? (
         <FleetEmpty hasPrinters={printers.length > 0} results={results} view={view} onAdd={onAdd} onChange={onChange} />
       ) : results.groups.length ? (
@@ -55,31 +61,6 @@ export function FleetList({
         <Cards shown={results.shown} {...cards} />
       )}
     </>
-  );
-}
-
-function printerCount(count: number) {
-  return `${count} ${count === 1 ? "printer" : "printers"}`;
-}
-
-function ResultsHeading({
-  results,
-  view,
-  onChange,
-}: {
-  results: FleetResults;
-  view: FleetView;
-  onChange: ChangeFleet;
-}) {
-  const emptySearch = results.searching && results.shown.length === 0;
-  const count = printerCount(results.shown.length);
-  const suffix = results.searching ? " found" : "";
-  return (
-    <div className={emptySearch ? "empty" : "fleet-results"}>
-      <h2 aria-live="polite">{emptySearch ? "No matching printers" : `${count}${suffix}`}</h2>
-      {emptySearch ? <p>Try another printer name or model.</p> : null}
-      <FleetResultControls view={view} results={results} onChange={onChange} />
-    </div>
   );
 }
 

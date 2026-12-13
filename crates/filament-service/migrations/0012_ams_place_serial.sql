@@ -33,12 +33,11 @@ update drying_entries e set place_id = pair.kept
 from ams_place_pairs pair where e.place_id = pair.merged;
 update printers p set place_id = pair.kept from ams_place_pairs pair where p.place_id = pair.merged;
 
--- Each position keeps the latest report applied in either place, so none is applied again.
-insert into printer_reports_applied (place_id, position, seen_at)
-select pair.kept, a.position, a.seen_at
-from printer_reports_applied a join ams_place_pairs pair on pair.merged = a.place_id
-on conflict (place_id, position) do update
-    set seen_at = greatest(printer_reports_applied.seen_at, excluded.seen_at);
+-- Neither place's applied reports carry over: the printer's current report of each position is
+-- applied to the merged place once more, so it holds what the AMS reports now. A move a person
+-- made after the printer saw a position still wins, as for any report.
+delete from printer_reports_applied a using ams_place_pairs pair
+where a.place_id in (pair.kept, pair.merged);
 
 -- A climate binding moves only when the kept place has none.
 update place_climate_bindings b set place_id = pair.kept

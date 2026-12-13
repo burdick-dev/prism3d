@@ -17,7 +17,8 @@ fn catalog() -> Catalog {
         "{}\n\
          insert into filaments values ('elegoo-pla-sparkle', '35548d60-534c-589c-b1fc-77fbde19daf2', \
          'PLA Sparkle', 'PLA', 'ofdb', '[1.75]', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
-         NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, '{{}}', NULL);\n\
+         NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, '{{}}', NULL, \
+         'pla');\n\
          insert into colors values ('{DARK_GRAY}', 'elegoo-pla-sparkle', 'Dark Gray', '#555759', \
          NULL, 'ofdb', '[]', '[\"gray\"]', NULL, NULL, NULL, NULL, NULL, NULL, '[]', NULL, NULL, \
          NULL, NULL, NULL, 0, '{{\"hex\":\"ofdb\"}}');\n\

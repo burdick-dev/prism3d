@@ -275,3 +275,21 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     shelf.counts.used_up = usize::try_from(used_up).unwrap_or_default();
     Ok(Json(shelf).into_response())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spool_is_running_low_below_a_quarter_of_what_it_started_with() {
+        assert!(running_low(249.0, 1000.0));
+        assert!(!running_low(250.0, 1000.0), "a quarter is not yet low");
+        assert!(!running_low(1000.0, 1000.0));
+        assert!(running_low(0.0, 1000.0));
+    }
+
+    #[test]
+    fn a_spool_that_started_with_nothing_is_never_running_low() {
+        assert!(!running_low(0.0, 0.0));
+    }
+}

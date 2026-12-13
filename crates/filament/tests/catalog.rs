@@ -651,6 +651,11 @@ fn a_catalog_whose_rows_name_a_source_it_does_not_list_is_refused() {
             "'ISO 306', 'someone'",
             "measurements.source",
         ),
+        (
+            "('prusa-petg', 2, 'maker'",
+            "('prusa-petg', 2, 'someone'",
+            "errata.source",
+        ),
     ];
     for (at, (from, to, column)) in broken.into_iter().enumerate() {
         let folder = written(
@@ -661,6 +666,16 @@ fn a_catalog_whose_rows_name_a_source_it_does_not_list_is_refused() {
         let refused = Catalog::open(&folder).expect_err(column);
         assert!(refused.to_string().contains(column), "{column}: {refused}");
     }
+}
+
+#[test]
+fn a_catalog_with_an_erratum_of_a_kind_prism3d_does_not_know_is_refused() {
+    let rows = rows_with("'doubted');", "'guessed');");
+    let folder = written("errata-kind", test_support::CATALOG_SCHEMA, &rows);
+    let refused = Catalog::open(&folder).expect_err("refused");
+    let refused = refused.to_string();
+    assert!(refused.contains("errata.kind"), "{refused}");
+    assert!(refused.contains("guessed"), "{refused}");
 }
 
 #[test]

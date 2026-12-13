@@ -1,38 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Banner } from "../../ui";
-import { Chip } from "../catalog/filters";
 import { navigate, useArrivalFocus } from "../data/location";
 import { usePlaceClimate } from "../data/place-climate";
-import {
-  groupKey,
-  type PlaceView,
-  placeGroups,
-  placeSearch,
-  placeViewFrom,
-  type Show,
-  shownOf,
-} from "../data/place-view";
+import { placeSearch, placeViewFrom, shownOf } from "../data/place-view";
 import { type OnePlace as Answer, getPlace, kilograms } from "../data/places";
-import { type Group, materialsOf } from "../data/spools";
-import { type Grid, gridOf } from "../data/spots";
+import { gridOf } from "../data/spots";
 import { useLoad } from "../data/use-catalog";
-import { useNarrow } from "../data/use-narrow";
 import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
 import { Link } from "../link";
-import { SpoolGroup } from "../my-spools/group";
-import { ByFilament } from "./by-filament";
 import { OnePlaceHeader } from "./one-place-header";
+import { type Change, Count, Results, ShowChips, Tools } from "./one-place-parts";
 import { placeHref } from "./place-card";
 import { PLACE_CODE, PlaceCode, toPlaceCode } from "./place-code";
 import { PlaceDialog } from "./place-form";
 import { PLACES } from "./places";
-import { SpotsView } from "./spots-view";
 import "../my-spools/my-spools.css";
 import "./one-place.css";
 import "./places.css";
-
-type Change = (next: Partial<PlaceView>, replace?: boolean) => void;
 
 /** One place, read again by `reload`; its last answer stays on screen meanwhile. */
 function usePlace(id: string) {
@@ -124,106 +109,5 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
         />
       ) : null}
     </>
-  );
-}
-
-/** Find a spool in the place, and its materials. */
-function Tools({ name, view, groups, change }: { name: string; view: PlaceView; groups: Group[]; change: Change }) {
-  const materials = materialsOf(groups);
-  return (
-    <div className="spool-tools">
-      <input
-        className="filament-search"
-        type="search"
-        aria-label={`Find a spool in ${name}`}
-        placeholder={`Find a spool in ${name}`}
-        value={view.q}
-        onChange={(event) => change({ q: event.target.value }, true)}
-      />
-      {materials.length > 1 ? (
-        // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
-        <div className="spool-materials" role="group" aria-label="Material">
-          <Chip on={!view.material} onClick={() => change({ material: null })}>
-            All materials
-          </Chip>
-          {materials.map((material) => (
-            <Chip key={material} on={view.material === material} onClick={() => change({ material })}>
-              {material}
-            </Chip>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/** The views: Columns and rows for a shelf or cabinet, one row per filament, and every spool. */
-function ShowChips({ show, grid, change }: { show: Show; grid: boolean; change: Change }) {
-  const choose = (next: Show) => change({ show: next, filament: null, spot: null });
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
-    <div className="spool-view" role="group" aria-label="Show">
-      <span>Show</span>
-      {grid ? (
-        <Chip on={show === "spots"} onClick={() => choose("spots")}>
-          Columns and rows
-        </Chip>
-      ) : null}
-      <Chip on={show === "filaments"} onClick={() => choose("filaments")}>
-        One row per filament
-      </Chip>
-      <Chip on={show === "every"} onClick={() => choose("every")}>
-        Every spool
-      </Chip>
-    </div>
-  );
-}
-
-/** The spools that match, in the view chosen. */
-function Results({
-  name,
-  grid,
-  view,
-  groups,
-  total,
-  change,
-}: {
-  name: string;
-  grid: Grid | null;
-  view: PlaceView;
-  groups: Group[];
-  total: number;
-  change: Change;
-}) {
-  const narrow = useNarrow();
-  const show = shownOf(view, grid !== null);
-  const matching = placeGroups(groups, view);
-  if (show === "spots" && grid) {
-    const spools = matching.flatMap((group) => group.spools);
-    const open = (spot: string) => change({ show: "every", spot });
-    return <SpotsView name={name} grid={grid} spools={spools} narrow={narrow} open={open} />;
-  }
-  if (matching.length === 0) return <p className="quiet">No spool matches. Try another search.</p>;
-  if (show === "every") {
-    return (
-      <div className="spool-groups">
-        {matching.map((group) => (
-          <SpoolGroup key={groupKey(group)} group={group} />
-        ))}
-      </div>
-    );
-  }
-  return <ByFilament groups={matching} total={total} open={(filament) => change({ filament, show: "every" })} />;
-}
-
-function Count({ label, value, tone }: { label: string; value: string; tone?: string }) {
-  return (
-    <div>
-      <dt>
-        {tone ? <span className={`status-dot ${tone}`} aria-hidden="true" /> : null}
-        {label}
-      </dt>
-      <dd>{value}</dd>
-    </div>
   );
 }

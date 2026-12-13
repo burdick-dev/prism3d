@@ -11,7 +11,7 @@
 # <repository>@sha256:… or both, <repository>:<tag>@sha256:…. With a digest, the manifest is fetched
 # by its digest, and a tag must be the version the catalog's manifest names. The image build runs it
 # with oras.
-# It refuses any artifact but version 3 of the catalog, and any file whose sha256 is not the one
+# It refuses any artifact but version 4 of the catalog, and any file whose sha256 is not the one
 # the registry and the catalog's own manifest give it. The files are written to a new folder beside
 # <out-dir>, which then takes <out-dir>'s place, so a catalog and its manifest are never mixed
 # from two versions.
@@ -24,7 +24,7 @@ if [ -z "$reference" ]; then
   echo "$pin has no FROM line, and FILAMENT_CATALOG_REFERENCE is not set" >&2
   exit 1
 fi
-artifact_type=application/vnd.burdick-dev.filament-catalog.v3
+artifact_type=application/vnd.burdick-dev.filament-catalog.v4
 
 repository=${reference%%@*}
 digest=
@@ -54,7 +54,7 @@ trap 'rm -rf "$work"' EXIT
 oras manifest fetch --output "$work/oci.json" "$by"
 found=$(jq -r '.artifactType // .config.mediaType' "$work/oci.json")
 if [ "$found" != "$artifact_type" ]; then
-  echo "$reference is $found, not $artifact_type; this Prism3D reads only version 3 of the catalog" >&2
+  echo "$reference is $found, not $artifact_type; this Prism3D reads only version 4 of the catalog" >&2
   exit 1
 fi
 

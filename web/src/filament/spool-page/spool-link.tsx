@@ -42,11 +42,16 @@ export function SpoolLink({
   onClose: () => void;
 }) {
   const [found, setFound] = useState<Suggestion | null>(null);
+  // What this Link to the catalog started from, kept until it closes, so a suggestion that arrives
+  // late never swaps the colour being reviewed or interrupts the search.
+  const [started, setStarted] = useState<{ from: Suggestion | null } | null>(null);
+  if (linking && !started) setStarted({ from: suggestion });
+  if (!linking && started) setStarted(null);
   const close = () => {
     setFound(null);
     onClose();
   };
-  const chosen = suggestion ?? found;
+  const chosen = linking ? (found ?? (started ? started.from : suggestion)) : null;
   return (
     <>
       {suggestion ? (
@@ -57,7 +62,12 @@ export function SpoolLink({
         />
       ) : null}
       {linking && chosen ? (
-        <LinkDialog suggestion={chosen} onLinked={([linked]) => linked && onLinked(linked)} onClose={close} />
+        <LinkDialog
+          key={chosen.color.id}
+          suggestion={chosen}
+          onLinked={([linked]) => linked && onLinked(linked)}
+          onClose={close}
+        />
       ) : null}
       {linking && !chosen ? <LinkSearch spool={spool} onNext={setFound} onClose={close} /> : null}
     </>

@@ -29,16 +29,19 @@ describe("labels", () => {
       "Slot 1: nozzle",
       "Slot 2: bed",
       "Slot 3: dry",
-      "Slot 4: net",
+      "Slot 4: chamber",
     ]);
     const preview = within(card).getByRole("img", { name: "Library label preview" });
     expect(preview.getAttribute("src")).toBe(
-      `${LABELS}/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=net&v=2`,
+      `${LABELS}/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=chamber&v=2`,
     );
 
     await user.selectOptions(within(card).getByRole("combobox", { name: "File type" }), "PDF");
     await user.selectOptions(within(card).getByRole("combobox", { name: "RGB" }), "No RGB");
-    await user.selectOptions(within(card).getByRole("combobox", { name: "Slot 4" }), "Max flow");
+    const slot4 = within(card).getByRole("combobox", { name: "Slot 4" });
+    expect(within(slot4).getByRole("option", { name: "Home" })).toBeTruthy();
+    expect(within(slot4).queryByRole("option", { name: "Net" })).toBeNull();
+    await user.selectOptions(slot4, "Max flow");
 
     expect(href(card, "View")).toBe(`${LABELS}/spools/12.pdf?rgb=none&slot1=nozzle&slot2=bed&slot3=dry&slot4=max_flow`);
     expect(within(card).getByRole("link", { name: "View" }).getAttribute("target")).toBe("_blank");
@@ -79,12 +82,14 @@ describe("labels", () => {
 
     await waitFor(() =>
       expect(within(card).getByRole("img", { name: "Library label preview" }).getAttribute("src")).toBe(
-        `${LABELS}/spools/12.png?rgb=hex&slot1=td&slot2=bed&slot3=dry&slot4=net&v=3`,
+        `${LABELS}/spools/12.png?rgb=hex&slot1=td&slot2=bed&slot3=dry&slot4=chamber&v=3`,
       ),
     );
   });
+});
 
-  test("a color's catalog label prints its catalog values and offers no net weight", async () => {
+describe("catalog labels and QR links", () => {
+  test("a color's catalog label prints its catalog values and offers no home", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/filament/catalog/colors/polyterra-black");
     fakeApi({
@@ -96,6 +101,7 @@ describe("labels", () => {
     const card = await screen.findByRole("region", { name: "Catalog label" });
     expect(choices(card).slice(2)).toEqual(["Slot 1: nozzle", "Slot 2: bed", "Slot 3: dry", "Slot 4: td"]);
     const slot = within(card).getByRole("combobox", { name: "Slot 4" });
+    expect(within(slot).queryByRole("option", { name: "Home" })).toBeNull();
     expect(within(slot).queryByRole("option", { name: "Net" })).toBeNull();
     expect(href(card, "View")).toBe(
       `${LABELS}/colors/polyterra-black.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=td`,

@@ -19,7 +19,10 @@ const RGBS: [Rgb, string][] = [
   ["none", "No RGB"],
 ];
 
-/** What a slot can show (ADR 0017). Net is a spool's own, so only a library label offers it. */
+/**
+ * What a slot can show (ADR 0017): only values that stay true as the spool is used or moved. Home
+ * is a spool's own, so only a library label offers it.
+ */
 const SLOTS: [string, string][] = [
   ["nozzle", "Nozzle"],
   ["bed", "Bed"],
@@ -29,12 +32,12 @@ const SLOTS: [string, string][] = [
   ["chamber", "Chamber"],
   ["max_flow", "Max flow"],
   ["density", "Density"],
-  ["net", "Net"],
+  ["home", "Home"],
   ["empty", "Empty"],
 ];
 
 /** A library label's slots until others are chosen. */
-export const SPOOL_SLOTS = ["nozzle", "bed", "dry", "net"];
+export const SPOOL_SLOTS = ["nozzle", "bed", "dry", "chamber"];
 
 /** Which label: one spool's library label or one color's catalog label. */
 export type LabelOf = { spool: number } | { color: string };
@@ -59,7 +62,7 @@ export function LabelCard({ of, revision = 0 }: { of: LabelOf; revision?: number
   const [format, setFormat] = useState<Format>("png");
   const [rgb, setRgb] = useState<Rgb>("hex");
   const [slots, setSlots] = useState(spool ? SPOOL_SLOTS : ["nozzle", "bed", "dry", "td"]);
-  const offered = spool ? SLOTS : SLOTS.filter(([slot]) => slot !== "net");
+  const offered = spool ? SLOTS : SLOTS.filter(([slot]) => slot !== "home");
   const pick = (index: number, slot: string) => setSlots(slots.map((old, at) => (at === index ? slot : old)));
   const title = spool ? "Library label" : "Catalog label";
   return (

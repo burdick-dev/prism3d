@@ -51,8 +51,8 @@ pub(crate) struct Picks {
 }
 
 impl Picks {
-    /// The choices over `defaults`. `net` is a choice only when `net_allowed`.
-    pub(crate) fn choices(&self, defaults: Choices, net_allowed: bool) -> Result<Choices, Failure> {
+    /// The choices over `defaults`. `home` is a choice only on a `library` label.
+    pub(crate) fn choices(&self, defaults: Choices, library: bool) -> Result<Choices, Failure> {
         let refuse = |what: &str| Failure::Unreadable(StatusCode::BAD_REQUEST, what.to_string());
         let rgb = match &self.rgb {
             Some(text) => Rgb::parse(text).ok_or_else(|| refuse("rgb must be hex, rgb or none"))?,
@@ -63,7 +63,7 @@ impl Picks {
         for (slot, pick) in slots.iter_mut().zip(picked) {
             let Some(text) = pick else { continue };
             *slot = Slot::parse(text)
-                .filter(|slot| net_allowed || *slot != Slot::Net)
+                .filter(|slot| library || !slot.spools_own())
                 .ok_or_else(|| refuse(&format!("{text} is not a slot this label can show")))?;
         }
         Ok(Choices { rgb, slots })
@@ -97,15 +97,18 @@ async fn color(
     Ok(answer(draw, format, &name, picks.download.is_some()).await)
 }
 
-/// The values and the grams left of the spool with `number`, or `None` when no spool has it.
+/// The values of the spool with `number` and the name of its home, the place it lives, as the
+/// Places page names it; `None` when no spool has the number.
 async fn spool_facts(
     pool: &PgPool,
     number: i64,
-) -> Result<Option<(sqlx::types::Json<Stored>, f64)>, sqlx::Error> {
+) -> Result<Option<(sqlx::types::Json<Stored>, Option<String>)>, sqlx::Error> {
     sqlx::query_as(concat!(
         "select ",
         stored!(),
-        ", s.remaining_weight_grams::float8 from spools s where s.number = $1",
+        ", place_name(p.name, p.label, pr.name) \
+         from spools s left join places p on p.id = s.home_place_id \
+         left join printers pr on pr.id = p.printer_id where s.number = $1",
     ))
     .bind(number)
     .fetch_optional(pool)
@@ -120,14 +123,14 @@ async fn spool(
     let missing = || Failure::NotFound("No spool has that number.".into());
     let (number, format) = split(&file).ok_or_else(missing)?;
     let number: i64 = number.parse().map_err(|_| missing())?;
-    let (stored, remaining_grams) = spool_facts(&state.pool, number)
+    let (stored, home) = spool_facts(&state.pool, number)
         .await?
         .ok_or_else(missing)?;
     let details = stored.0.shown();
     let choices = picks.choices(Choices::SPOOL, true)?;
     // The short link Figma gives the spool, so the QR code stays small.
     let link = format!("{}/filament/s/{number}", state.public_url);
-    let label = Label::for_spool(number, details.as_ref(), remaining_grams, choices, link);
+    let label = Label::for_spool(number, details.as_ref(), home.as_deref(), choices, link);
     Ok(answer(
         move || render(&label, format),
         format,
@@ -135,6 +138,15 @@ async fn spool(
         picks.download.is_some(),
     )
     .await)
+}
+
+/// The name of the place with `id`, as the Places page names it, when a spool added to it makes
+/// it its home: a shelf or cabinet, as adding a spool decides. `None` for any other place.
+pub(crate) async fn home_name(pool: &PgPool, id: Uuid) -> Result<Option<String>, sqlx::Error> {
+    Ok(place_facts(pool, id)
+        .await?
+        .filter(|(kind, _)| crate::spools::HOME_KINDS.contains(&kind.as_str()))
+        .map(|(_, name)| name))
 }
 
 /// The kind and the name, as its page heads it, of the place with `id`, or `None` when no place

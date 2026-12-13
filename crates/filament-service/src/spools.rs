@@ -196,7 +196,7 @@ async fn insert(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
          bought_on, lot, position, details, details_edited) values ($1, $2, $3, \
-         (select id from places where id = $3 and kind in ('shelf', 'cabinet')), \
+         (select id from places where id = $3 and kind = any($16)), \
          $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15) returning number",
     )
     .bind(id)
@@ -214,6 +214,7 @@ async fn insert(
     .bind(spools.position)
     .bind(sqlx::types::Json(copy))
     .bind(sqlx::types::Json(edits))
+    .bind(&HOME_KINDS[..])
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;
@@ -266,6 +267,9 @@ fn too_large(error: sqlx::Error) -> Failure {
 
 /// The number the next spool will get, for "This spool becomes #32". Another person adding a
 /// spool first can take it.
+/// The kinds of place a spool added to one makes its home, the place it lives and goes back to.
+pub(crate) const HOME_KINDS: [&str; 2] = ["shelf", "cabinet"];
+
 /// SQL for the number the next spool will get.
 pub(crate) const NEXT_NUMBER: &str = "select coalesce(pg_sequence_last_value(\
     pg_get_serial_sequence('spools', 'number')::regclass), 0) + 1";

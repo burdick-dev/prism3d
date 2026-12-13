@@ -14,6 +14,7 @@ use filament::label::Label;
 use filament::label::render;
 use filament::spool::Custom;
 use serde::Deserialize;
+use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
@@ -24,13 +25,15 @@ use crate::labels::answer;
 use crate::labels::split;
 
 /// What the label is of, as Add a spool's query names it: a catalog `color`, with the edits of
-/// the spool `like` names, or a `custom` spool as JSON; and the `grams` it starts with.
+/// the spool `like` names, or a `custom` spool as JSON; the `grams` it starts with; and the id of
+/// the `place` it goes in, which is its home when it is a shelf or cabinet.
 #[derive(Debug, Default, Deserialize)]
 pub struct Of {
     color: Option<String>,
     like: Option<i64>,
     custom: Option<String>,
     grams: Option<f64>,
+    place: Option<String>,
 }
 
 /// `GET /api/filament/labels/new/spool.{png|svg|pdf}`.
@@ -49,9 +52,14 @@ pub async fn preview(
     let number: i64 = sqlx::query_scalar(crate::spools::NEXT_NUMBER)
         .fetch_one(&state.pool)
         .await?;
+    // No home yet, or a place that is not there, prints the dash.
+    let home = match of.place.as_deref().map(Uuid::parse_str) {
+        Some(Ok(id)) => crate::labels::home_name(&state.pool, id).await?,
+        _ => None,
+    };
     let choices = picks.choices(Choices::SPOOL, true)?;
     let link = format!("{}/filament/s/{number}", state.public_url);
-    let label = Label::for_spool(number, values.as_ref(), grams, choices, link);
+    let label = Label::for_spool(number, values.as_ref(), home.as_deref(), choices, link);
     Ok(answer(move || render(&label, format), format, name, false).await)
 }
 

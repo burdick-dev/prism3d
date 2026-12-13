@@ -129,9 +129,26 @@ impl DeviceReadings {
             .filter(|(current_device, entity)| current_device == device_id && entity.kind == kind)
             .map_or_else(Reading::unavailable, |(_, entity)| entity.reading())
     }
+
+    pub fn has_known_plug_state(&self, device_id: &str, entity_id: &str) -> bool {
+        matches!(
+            self.reading(device_id, entity_id, Kind::PlugState)
+                .state
+                .as_str(),
+            "on" | "off"
+        )
+    }
 }
 
 impl Entities {
+    pub fn owns_entity(&self, device_id: &str, entity_id: &str) -> bool {
+        let mut matches = self.entities.iter().filter(|entry| entry.ei == entity_id);
+        matches
+            .next()
+            .is_some_and(|entry| entry.di.as_deref() == Some(device_id))
+            && matches.next().is_none()
+    }
+
     pub fn into_device_readings(self, states: Vec<State>) -> DeviceReadings {
         DeviceReadings(
             self.with_states(states)

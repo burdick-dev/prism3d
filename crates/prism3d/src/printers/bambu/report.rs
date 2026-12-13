@@ -103,6 +103,8 @@ pub fn parse(report: &Value) -> PrinterStatus {
             nozzle: heaters.nozzle,
             bed: heaters.bed,
             chamber: heaters.chamber,
+            bed_target: heaters.bed_target,
+            chamber_target: heaters.chamber_target,
             toolheads: heaters.toolheads,
             slots,
             positions: Some(positions::positions(print)),

@@ -18,6 +18,17 @@ pub(super) async fn readings(
     address: &str,
     token: Option<&str>,
 ) -> Option<Readings> {
+    let listed = list_objects(http, address, token).await?;
+    let objects: Vec<&str> = listed.iter().filter_map(Value::as_str).collect();
+    let status = query_objects(http, address, token, &wanted_objects(&objects)).await?;
+    Some(parse_readings(&status))
+}
+
+pub(super) async fn list_objects(
+    http: &reqwest::Client,
+    address: &str,
+    token: Option<&str>,
+) -> Option<Vec<Value>> {
     let listed = request(http, &format!("{address}/printer/objects/list"), token)
         .send()
         .await
@@ -25,14 +36,18 @@ pub(super) async fn readings(
     if !listed.status().is_success() {
         return None;
     }
-    let listed: Value = listed.json().await.ok()?;
-    let objects: Vec<&str> = listed
-        .pointer("/result/objects")?
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    let wanted = wanted_objects(&objects);
+    let mut body: Value = listed.json().await.ok()?;
+    Some(std::mem::take(
+        body.pointer_mut("/result/objects")?.as_array_mut()?,
+    ))
+}
+
+pub(super) async fn query_objects(
+    http: &reqwest::Client,
+    address: &str,
+    token: Option<&str>,
+    wanted: &[&str],
+) -> Option<Value> {
     let query = wanted
         .iter()
         .map(|name| urlencoding::encode(name).into_owned())
@@ -49,13 +64,13 @@ pub(super) async fn readings(
     if !response.status().is_success() {
         return None;
     }
-    let body: Value = response.json().await.ok()?;
-    Some(parse_readings(body.pointer("/result/status")?))
+    let mut body: Value = response.json().await.ok()?;
+    Some(body.pointer_mut("/result/status")?.take())
 }
 
 const CHAMBER_SENSORS: [&str; 2] = ["temperature_sensor chamber", "temperature_sensor cavity"];
 
-fn extruder_index(name: &str) -> Option<u32> {
+pub(super) fn extruder_index(name: &str) -> Option<u32> {
     let suffix = name.strip_prefix("extruder")?;
     if suffix.is_empty() {
         Some(0)
@@ -113,6 +128,7 @@ pub(super) fn wanted_objects<'a>(objects: &[&'a str]) -> Vec<&'a str> {
         "toolhead",
         "print_task_config",
         "print_stats",
+        "virtual_sdcard",
         "fan",
     ] {
         if objects.contains(&name) {
@@ -170,6 +186,8 @@ pub(super) fn parse_readings(status: &Value) -> Readings {
         chamber: CHAMBER_SENSORS
             .iter()
             .find_map(|sensor| temperature(status, sensor)),
+        bed_target: status.pointer("/heater_bed/target").and_then(Value::as_f64),
+        chamber_target: None,
         toolheads,
         positions: slots.as_ref().map(|slots| positions(slots)),
         slots,

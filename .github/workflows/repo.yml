@@ -79,7 +79,7 @@ jobs:
               web/*)
                 web=true
                 ;;
-              .github/workflows/*)
+              .github/workflows/*|codecov.yml)
                 rust=true
                 web=true
                 ;;

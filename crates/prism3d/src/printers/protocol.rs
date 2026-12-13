@@ -186,6 +186,20 @@ impl Protocol {
             Protocol::Bambu => Live::Bambu(bambu::Live::default()),
         }
     }
+
+    pub(super) async fn check_power_off(
+        self,
+        http: &reqwest::Client,
+        target: Target<'_>,
+    ) -> Result<(), super::power_off::Refusal> {
+        match self {
+            Self::Moonraker => moonraker::check_power_off(http, target).await,
+            Self::PrusaLink => prusalink::check_power_off(http, target).await,
+            // Bambu reports can remain IDLE through homing and jogging. Publishing
+            // G28, back_to_center, or xyz_ctrl does not confirm motion has finished.
+            Self::Bambu => Err(super::power_off::Refusal::MotionUnverified),
+        }
+    }
 }
 
 /// What a session polls and sends controls through.

@@ -1,11 +1,12 @@
-//! Assign read-only Home Assistant power entities to printers and show their current readings.
+//! Bind Home Assistant power entities to printers, read them, and manually switch a bound plug.
 
+mod control;
 mod store;
 
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -28,6 +29,10 @@ pub(super) fn routes() -> Router<AppState> {
             put(bind).delete(detach),
         )
         .route("/api/home-assistant/power/readings", get(readings))
+        .route(
+            "/api/home-assistant/power/{printer_id}/switch",
+            post(control::switch),
+        )
 }
 
 #[derive(sqlx::FromRow, Serialize)]
@@ -95,9 +100,15 @@ struct Assignment {
     entities: Slots<String>,
 }
 
+#[derive(Deserialize)]
+struct Edit {
+    revision: Option<Uuid>,
+}
+
 async fn bind(
     State(app): State<AppState>,
     Path(printer_id): Path<Uuid>,
+    Query(edit): Query<Edit>,
     Json(assignment): Json<Assignment>,
 ) -> ApiResult<Json<Binding>> {
     let connection = connection_store::load(&app.pool)
@@ -125,7 +136,7 @@ async fn bind(
         device_name: device.name,
         entities: assignment.entities,
     };
-    store::save(&app.pool, &connection.url, &binding)
+    store::save(&app.pool, &connection.url, &binding, edit.revision)
         .await
         .map_err(binding_error)?;
     Ok(Json(binding))
@@ -137,6 +148,9 @@ fn binding_error(error: store::SaveError) -> ApiError {
         store::SaveError::ConnectionChanged => SOURCE_CHANGED,
         store::SaveError::DeviceConflict => ApiError::Conflict(
             "Remove this printer's power binding before choosing another device.",
+        ),
+        store::SaveError::BindingChanged => ApiError::Conflict(
+            "This sensor binding changed. Open it again to review the current assignments.",
         ),
         store::SaveError::Database(error) => {
             ApiError::internal("save printer power binding", error)
@@ -173,42 +187,51 @@ struct Readings {
 #[derive(Serialize)]
 struct PrinterReading {
     printer_id: Uuid,
+    revision: Uuid,
     #[serde(flatten)]
     roles: Slots<Reading>,
 }
 
 async fn readings(State(app): State<AppState>) -> ApiResult<Json<Readings>> {
-    let Some(saved) = connection_store::load(&app.pool)
+    let mut sampled = None;
+    if let Some(saved) = connection_store::load(&app.pool)
         .await
         .map_err(internal("read Home Assistant connection"))?
-    else {
-        return Ok(Json(Readings { readings: vec![] }));
-    };
-    let connection = saved.credentials;
-    // The address can change between DB reads. Only use bindings for the exact
-    // saved connection we will contact, regardless of another Settings update.
-    let bindings = store::list(&app.pool, Some(&connection.url))
-        .await
-        .map_err(internal("list printer power bindings"))?;
-    if bindings.is_empty() {
-        return Ok(Json(Readings { readings: vec![] }));
+    {
+        // The address can change between DB reads. Sample only for bindings at this source.
+        let revisions = store::revisions(&app.pool, &saved.credentials.url)
+            .await
+            .map_err(internal("read printer power binding revisions"))?;
+        if !revisions.is_empty()
+            && let Ok(snapshot) = client::device_readings(&saved.credentials).await
+        {
+            sampled = Some((revisions, snapshot));
+        }
     }
 
-    let snapshot = client::device_readings(&connection)
+    // Current bindings are authoritative about configured roles. An edit during
+    // the poll invalidates the sample, not the fact that a role is configured.
+    let bindings = store::list(&app.pool, None)
         .await
-        .unwrap_or_default();
-    // An operator can replace or remove a binding while Home Assistant is responding.
-    let revisions = store::revisions(&app.pool, &connection.url)
-        .await
-        .map_err(internal("read current printer power binding revisions"))?;
+        .map_err(internal("list current printer power bindings"))?;
     let readings = bindings
         .into_iter()
-        .filter(|binding| revisions.get(&binding.printer_id) == Some(&binding.revision))
-        .map(|binding| PrinterReading {
-            printer_id: binding.printer_id,
-            roles: binding
-                .entities
-                .map(|id, kind| snapshot.reading(&binding.device_id, id, kind)),
+        .map(|binding| {
+            let snapshot = sampled
+                .as_ref()
+                .filter(|(revisions, _)| {
+                    revisions.get(&binding.printer_id) == Some(&binding.revision)
+                })
+                .map(|(_, snapshot)| snapshot);
+            PrinterReading {
+                printer_id: binding.printer_id,
+                revision: binding.revision,
+                roles: binding.entities.map(|id, kind| {
+                    snapshot.map_or_else(Reading::unavailable, |snapshot| {
+                        snapshot.reading(&binding.device_id, id, kind)
+                    })
+                }),
+            }
         })
         .collect();
     Ok(Json(Readings { readings }))

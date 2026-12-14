@@ -35,6 +35,22 @@ export function useLoad<T>(key: string, load: () => Promise<T>): { value: T | nu
   return state.key === key ? state : { value: null, error: null };
 }
 
+/** The last answer each kept list had, for as long as the page is open. */
+const kept = new Map<string, unknown>();
+
+/** Forgets every kept answer; for tests, which each start from an empty page. */
+export const forgetKept = () => kept.clear();
+
+/**
+ * `useLoad`, but while a read is on its way the list shows the answer it last had, so coming back
+ * to it draws at once and the newer answer replaces it when it comes.
+ */
+export function useKept<T>(slot: string, key: string, load: () => Promise<T>) {
+  const loaded = useLoad<T>(key, load);
+  if (loaded.value !== null) kept.set(slot, loaded.value);
+  return { value: loaded.value ?? (kept.get(slot) as T | undefined) ?? null, error: loaded.error };
+}
+
 /** The catalog's counts and the materials and brands to filter by. */
 export const useOverview = () => useLoad<Overview>("overview", getOverview);
 

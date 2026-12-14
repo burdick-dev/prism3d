@@ -1,9 +1,30 @@
+import { useRef } from "react";
+import { useMasonry } from "../../masonry";
 import { counted, grams } from "../data/format";
-import type { Group, ListedSpool } from "../data/spools";
+import { type Group, groupKey, type ListedSpool } from "../data/spools";
 import { Link } from "../link";
 import { ListedCode } from "../listed-code";
 import { Meter } from "../meter";
 import { Swatch } from "../swatch";
+import "./spool-groups.css";
+
+/**
+ * Filaments' spools as masonry cards: each card goes under the shortest column, so a long card
+ * leaves no gap beside it. The cards stay in list order in the page.
+ */
+export function SpoolGroups({ groups }: { groups: Group[] }) {
+  const grid = useRef<HTMLDivElement>(null);
+  useMasonry(grid, groups.map((group) => `${groupKey(group)}:${group.spools.length}`).join(" "));
+  return (
+    <div className="spool-shelf">
+      <div ref={grid} className="spool-groups">
+        {groups.map((group) => (
+          <SpoolGroup key={groupKey(group)} group={group} />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /** One filament's spools on My spools. */
 export function SpoolGroup({ group }: { group: Group }) {

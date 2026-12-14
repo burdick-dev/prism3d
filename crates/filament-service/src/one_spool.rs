@@ -1,6 +1,8 @@
 //! One spool, by the number on its label (#123 step 5.2), with what it sits on and its history
 //! (step 5.3). Archived spools are still found, so a label on a used-up spool still opens it.
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::State;
@@ -13,6 +15,7 @@ use chrono::Utc;
 use filament::details::Details;
 use filament::details::MeasurementDetails;
 use serde::Serialize;
+use sqlx::PgConnection;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -172,13 +175,62 @@ pub async fn one(
 
 /// The spool with `number`, or `None` when no spool has it.
 pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> {
-    // The spool and its tags, drying runs and history come from one snapshot, so a change made
-    // between two reads never shows half done.
+    Ok(load_many(pool, &[number]).await?.pop())
+}
+
+/// The existing spools with these numbers, once each in number order, from one snapshot.
+pub async fn load_many(pool: &PgPool, numbers: &[i64]) -> Result<Vec<Spool>, Failure> {
     let mut tx = pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
-    let row: Option<Row> = sqlx::query_as(concat!(
+    let rows = read_rows(&mut tx, numbers).await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<_> = rows.iter().map(|row| row.id).collect();
+    let mut history = by_spool(
+        sqlx::query_as(
+            "select spool_id, kind, detail, created_at as at from spool_events \
+             where spool_id = any($1) order by spool_id, position",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await?,
+    );
+    let mut tags = by_spool(
+        sqlx::query_as(
+            "select spool_id, id, kind, value, created_at as added_at, released_at from spool_tags \
+             where spool_id = any($1) order by spool_id, created_at, id",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await?,
+    );
+    let mut drying = drying::runs(&mut tx, &ids).await?;
+    let mut prints = recent_prints::recent(&mut tx, &ids).await?;
+    tx.commit().await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let id = row.id;
+            let details = row.details.0.shown();
+            let lists = Lists {
+                tags: tags.remove(&id).unwrap_or_default(),
+                drying: drying.remove(&id).unwrap_or_default(),
+                prints: prints.remove(&id).unwrap_or_default(),
+                history: history.remove(&id).unwrap_or_default(),
+            };
+            spool(row, details, lists)
+        })
+        .collect())
+}
+
+async fn read_rows(
+    connection: &mut PgConnection,
+    numbers: &[i64],
+) -> Result<Vec<Row>, sqlx::Error> {
+    sqlx::query_as(concat!(
         "select s.id, s.number, ",
         stored!(),
         " as details, s.catalog_id is null as custom, \
@@ -198,40 +250,26 @@ pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> 
          left join printers pr on pr.id = p.printer_id \
          left join places h on h.id = s.home_place_id \
          left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
-         where s.number = $1",
+         where s.number = any($1) order by s.number",
     ))
-    .bind(number)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(row) = row else { return Ok(None) };
-    let history = sqlx::query_as(
-        "select kind, detail, created_at as at from spool_events \
-         where spool_id = $1 order by position",
-    )
-    .bind(row.id)
-    .fetch_all(&mut *tx)
-    .await?;
-    let tags = sqlx::query_as(
-        "select id, kind, value, created_at as added_at, released_at from spool_tags \
-         where spool_id = $1 order by created_at, id",
-    )
-    .bind(row.id)
-    .fetch_all(&mut *tx)
-    .await?;
-    let drying = drying::runs(&mut tx, row.id).await?;
-    let prints = recent_prints::recent(&mut tx, row.id).await?;
-    tx.commit().await?;
-    let details = row.details.0.shown();
-    Ok(Some(spool(
-        row,
-        details,
-        Lists {
-            tags,
-            drying,
-            prints,
-            history,
-        },
-    )))
+    .bind(numbers)
+    .fetch_all(connection)
+    .await
+}
+
+#[derive(sqlx::FromRow)]
+struct Related<T> {
+    spool_id: Uuid,
+    #[sqlx(flatten)]
+    row: T,
+}
+
+fn by_spool<T>(rows: Vec<Related<T>>) -> HashMap<Uuid, Vec<T>> {
+    let mut grouped: HashMap<_, Vec<_>> = HashMap::new();
+    for Related { spool_id, row } in rows {
+        grouped.entry(spool_id).or_default().push(row);
+    }
+    grouped
 }
 
 fn holder(row: &Row) -> Option<Holder> {

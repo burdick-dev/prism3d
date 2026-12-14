@@ -4,6 +4,8 @@
 
 mod support;
 
+use std::time::Duration;
+
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
@@ -612,6 +614,35 @@ async fn a_tag_another_spool_takes_meanwhile_is_a_conflict_and_stores_nothing() 
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["error"], "That NFC tag is already on another spool.");
     assert_eq!(stored(&service).await, before);
+}
+
+#[tokio::test]
+async fn an_import_while_another_runs_is_refused_and_stores_nothing() {
+    let service = service().await;
+    let before = stored(&service).await;
+    // Another import holds the lock every import takes until it finishes.
+    let mut running = service.pool.begin().await.expect("begin");
+    sqlx::query("select pg_advisory_xact_lock(x'494d504f5254'::bigint)")
+        .execute(&mut *running)
+        .await
+        .expect("lock");
+    let file = file_of(&[moss("m1", json!({}))]);
+
+    // Bounded, so an import that waits for the lock fails rather than hanging.
+    let waited = Duration::from_secs(30);
+    let (status, body) = tokio::time::timeout(waited, import(&service, &file, json!({})))
+        .await
+        .expect("answered without waiting for the other import");
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(
+        body["error"],
+        "Another import is running. Try again when it finishes."
+    );
+    assert_eq!(stored(&service).await, before);
+
+    running.rollback().await.expect("finish");
+    let (status, body) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 201, "{body}");
 }
 
 #[tokio::test]

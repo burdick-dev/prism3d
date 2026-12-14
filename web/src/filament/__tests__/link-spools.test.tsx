@@ -71,8 +71,8 @@ describe("linking a custom spool the catalog now has", () => {
   });
 });
 
-describe("linking a custom spool no catalog colour matched", () => {
-  test("a custom spool no colour matched finds one, and links to it with the values chosen (Figma 321:3152)", async () => {
+describe("linking a custom spool no catalog color matched", () => {
+  test("a custom spool no color matched finds one, and links to it with the values chosen (Figma 321:3152)", async () => {
     const user = userEvent.setup();
     const api = openSpool(custom4, {
       "GET /api/filament/spools/4/link": ({ query }) => ({
@@ -92,10 +92,10 @@ describe("linking a custom spool no catalog colour matched", () => {
     expect(next.disabled).toBe(true);
     await user.type(within(search).getByRole("combobox", { name: "Catalog filament" }), "sparkle");
     await user.click(await within(search).findByRole("option", { name: /ELEGOO PLA Sparkle/ }));
-    const colours = await within(search).findByRole("radiogroup", { name: "Colour" });
-    const gray = within(colours).getByRole("radio", { name: /Dark Gray/ }) as HTMLInputElement;
+    const colors = await within(search).findByRole("radiogroup", { name: "Color" });
+    const gray = within(colors).getByRole("radio", { name: /Dark Gray/ }) as HTMLInputElement;
     expect(
-      within(colours)
+      within(colors)
         .getAllByRole("radio")
         .some((radio) => (radio as HTMLInputElement).checked),
     ).toBe(false);

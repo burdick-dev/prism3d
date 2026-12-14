@@ -59,7 +59,7 @@ export function CustomSpool({ params }: { params: URLSearchParams }) {
         <h1 ref={heading} tabIndex={-1}>
           Add a custom spool
         </h1>
-        <p>A spool the catalog doesn’t have. Start from a catalog filament and set its colour, or start blank.</p>
+        <p>A spool the catalog doesn’t have. Start from a catalog filament and set its color, or start blank.</p>
       </header>
     </>
   );

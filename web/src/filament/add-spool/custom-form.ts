@@ -15,7 +15,7 @@ const field = (key: string) => SECTIONS.flatMap((section) => section.fields).fin
 
 const DIAMETER = field("size.diameter");
 
-/** The fields Filament and colour shows. */
+/** The fields Filament and color shows. */
 export const MAIN: Field[] = [
   "brand",
   "filament.name",

@@ -6,7 +6,7 @@ const kinds: { kind: Start["kind"]; title: string; detail: string }[] = [
   {
     kind: "filament",
     title: "A catalog filament",
-    detail: "Copies everything the catalog has for it. You set the colour it lacks.",
+    detail: "Copies everything the catalog has for it. You set the color it lacks.",
   },
   {
     kind: "spool",

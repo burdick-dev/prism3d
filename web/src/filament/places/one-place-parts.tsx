@@ -1,5 +1,5 @@
 import { Chip } from "../catalog/filters";
-import { groupKey, type PlaceView, placeGroups, type Show, shownOf } from "../data/place-view";
+import { groupKey, openedOf, type PlaceView, placeGroups, type Show, shownOf } from "../data/place-view";
 import { materialsOf } from "../data/spool-filters";
 import type { Group } from "../data/spools";
 import type { Grid } from "../data/spots";
@@ -68,6 +68,36 @@ export function ShowChips({ show, grid, change }: { show: Show; grid: boolean; c
       <Chip on={show === "every"} onClick={() => choose("every")}>
         Every spool
       </Chip>
+    </div>
+  );
+}
+
+/** The filament or spot the list is narrowed to, so it is plain why only those spools show. */
+export function Opened({
+  view,
+  groups,
+  grid,
+  change,
+}: {
+  view: PlaceView;
+  groups: Group[];
+  grid: Grid | null;
+  change: Change;
+}) {
+  const opened = openedOf(view, groups, grid);
+  if (!opened) return null;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
+    <div className="spool-view" role="group" aria-label="Only">
+      <span>Only</span>
+      <button
+        type="button"
+        className="chip on"
+        aria-label={`${opened.name}, show all again`}
+        onClick={() => change(opened.back)}
+      >
+        {opened.name} <span aria-hidden="true">×</span>
+      </button>
     </div>
   );
 }

@@ -44,7 +44,7 @@ describe("Drying from Places", () => {
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER, spools: [21] });
     expect(
       await within(screen.getByRole("region", { name: "Sunlu dryer" })).findByText(
-        "Dryer · 1 spool · last dried 8 Dec",
+        "Dryer · 1 spool · last dried Dec 8",
       ),
     ).toBeTruthy();
   });
@@ -101,7 +101,7 @@ describe("Drying from One place", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
 
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER, spools: [12, 13, 21] });
-    expect(await screen.findByText("Dryer · 3 spools · last dried 8 Dec")).toBeTruthy();
+    expect(await screen.findByText("Dryer · 3 spools · last dried Dec 8")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "Sunlu dryer" })).toBeTruthy();
   });
 

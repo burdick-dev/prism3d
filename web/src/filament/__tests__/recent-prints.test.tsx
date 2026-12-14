@@ -44,8 +44,8 @@ describe("Recent prints on a spool's page", () => {
     expect(await listed()).toEqual([
       "Cable chain bracket v3 — plate 2H2D Workshop · today · printing42 g so far",
       "Cable chain bracket v3 — plate 1H2D Workshop · today118 g",
-      "BenchyH2D Workshop · 10 Dec · failed at 40%6 g",
-      "Filament swatch ×6H2D Workshop · 9 Dec · stopped at 62%23 g",
+      "BenchyH2D Workshop · Dec 10 · failed at 40%6 g",
+      "Filament swatch ×6H2D Workshop · Dec 9 · stopped at 62%23 g",
     ]);
   });
 
@@ -62,7 +62,7 @@ describe("Recent prints on a spool's page", () => {
     expect(await listed()).toEqual([
       "Cable chain bracket v3 — plate 2H2D Workshop · today · printing · counted when it finishes—",
       "Cable chain bracket v3 — plate 1H2D Workshop · today118 g",
-      "BenchyH2D Workshop · 10 Dec · failed at 40%Not measured",
+      "BenchyH2D Workshop · Dec 10 · failed at 40%Not measured",
     ]);
   });
 

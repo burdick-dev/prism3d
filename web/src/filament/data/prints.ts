@@ -21,7 +21,7 @@ export type SpoolPrint = {
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-/** "today", or "10 Dec", in the person's own time zone. */
+/** "today", or "Dec 10", in the person's own time zone. */
 function when(iso: string, now: Date): string {
   return sameDay(new Date(iso), now) ? "today" : shortDay(iso);
 }

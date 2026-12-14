@@ -1,0 +1,11 @@
+# Use a separate loopback port so seeding the benchmark cannot touch the default workshop.
+services:
+  proxy:
+    ports: !override
+      - "127.0.0.1:18080:8080"
+  prism3d:
+    environment:
+      PRISM3D_PUBLIC_URL: http://127.0.0.1:18080
+  filament:
+    environment:
+      PRISM3D_PUBLIC_URL: http://127.0.0.1:18080

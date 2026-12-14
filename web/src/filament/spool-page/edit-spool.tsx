@@ -105,19 +105,19 @@ export function EditSpool({
     >
       <form className="spool-form" onSubmit={submit} noValidate>
         <p className="spool-bought-as">
-          Bought as <span className="chip on">{boughtAs[spool.bought_as]}</span>
+          Purchased as <span className="chip on">{boughtAs[spool.bought_as]}</span>
         </p>
         <div className="spool-form-row">
           {field("starting", "Starting weight")}
           {ownSpool ? field("empty", "Empty spool") : null}
         </div>
         <div className="spool-form-row">
-          {field("seller", "Seller")}
-          {field("orderNumber", "Order number")}
+          {field("seller", "Purchased from")}
+          {field("orderNumber", "Purchase order number")}
         </div>
         <div className="spool-form-row">
           {field("price", "Price")}
-          {field("bought", "Bought", "date")}
+          {field("bought", "Purchased on", "date")}
         </div>
         {field("lot", "Lot")}
         {field("notes", "Notes")}

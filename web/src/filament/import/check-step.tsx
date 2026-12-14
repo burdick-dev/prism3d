@@ -9,7 +9,7 @@ import { Duplicates } from "./duplicates";
 const comesOver: { from: string; to: string; only?: ImportSource }[] = [
   {
     from: "Spool type",
-    to: "Bought as: Plastic and Cardboard come in as a spool, Refill as a refill",
+    to: "Purchased as: Plastic and Cardboard come in as a spool, Refill as a refill",
     only: "filament_profiles",
   },
   { from: "Empty spool weight", to: "The holder’s empty weight" },

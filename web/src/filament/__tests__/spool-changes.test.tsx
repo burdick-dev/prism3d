@@ -76,12 +76,12 @@ describe("editing and finishing with a spool", () => {
       within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
     );
     const dialog = screen.getByRole("dialog", { name: "Edit purchase · Aqua Blue" });
-    expect(within(dialog).getByText("Bought as").textContent).toBe("Bought as Spool");
+    expect(within(dialog).getByText("Purchased as").textContent).toBe("Purchased as Spool");
     expect(within(dialog).queryByRole("button", { name: "Refill" })).toBeNull();
-    const seller = within(dialog).getByLabelText("Seller");
+    const seller = within(dialog).getByLabelText("Purchased from");
     await user.clear(seller);
     await user.type(seller, "Bambu Lab store");
-    const order = within(dialog).getByRole("textbox", { name: "Order number" }) as HTMLInputElement;
+    const order = within(dialog).getByRole("textbox", { name: "Purchase order number" }) as HTMLInputElement;
     expect(order.value).toBe("112-4471");
     await user.clear(order);
     await user.type(order, " W-998 ");

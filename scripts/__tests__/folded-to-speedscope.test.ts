@@ -9,7 +9,7 @@ function convert(input: string) {
 
 test("Speedscope keeps the same frames, root-to-leaf stacks, and sample counts", () => {
   const result = convert(
-    "[unknown];filament::check (/path with spaces/crates/filament/src/lib.rs:10) 3\n" +
+    "[unknown];filament::check (/path with spaces/crates/filament/src/lib.rs:10) 3\n\n" +
       "[unknown];filament::check (/path with spaces/crates/filament/src/lib.rs:10);sqlite3_open 7\n",
   );
   expect(result.exitCode).toBe(0);

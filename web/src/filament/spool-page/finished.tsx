@@ -6,6 +6,7 @@ import { grams } from "../data/format";
 import { type ArchiveReason, archiveSpool, type Changed, deleteSpool, useUpSpool } from "../data/spool-changes";
 import { nameOf } from "../data/spool-names";
 import type { Spool } from "../data/spools";
+import "./finished.css";
 
 const reasons: [ArchiveReason, string][] = [
   ["given_away", "Given away"],
@@ -15,7 +16,8 @@ const reasons: [ArchiveReason, string][] = [
 
 /**
  * Finished with it, in Edit spool (Figma 159:2652): mark as used up, archive with filament left
- * for a reason, or delete a mistake after asking.
+ * for a reason, or delete a mistake after asking. Folded under Save until opened, so a change of
+ * purchase does not walk past them.
  */
 export function FinishedWithIt({
   spool,
@@ -54,8 +56,13 @@ export function FinishedWithIt({
   };
   const inUse = spool.archived_at === null;
   return (
-    <section className="spool-finished" aria-labelledby="finished-title">
-      <h3 id="finished-title">Finished with it</h3>
+    <details className="spool-finished">
+      <summary>
+        Finished with it
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M4 6l4 4 4-4" />
+        </svg>
+      </summary>
       {inUse ? (
         <div className="spool-finish-row">
           <div>
@@ -118,6 +125,6 @@ export function FinishedWithIt({
           It is removed for good. If it was used, archive it instead.
         </ConfirmDialog>
       ) : null}
-    </section>
+    </details>
   );
 }

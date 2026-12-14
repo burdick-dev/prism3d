@@ -25,15 +25,20 @@ const chosen = (tile: Tile, filters: SpoolFilters) =>
 /** Whether the list shows every spool with filament left, as the Spools tile and chip do. */
 export const showsEverySpool = (filters: SpoolFilters) => chosen(tiles[0], filters);
 
+/** Whether a search, material or brand narrows the list, which the tiles' counts take no account of. */
+const narrowed = (filters: SpoolFilters) =>
+  filters.q.trim() !== "" || filters.material !== null || filters.brand !== null;
+
 /**
  * The counts of every spool you have, each a filter of the list below that clears the search,
- * material and brand first; choosing the chosen one again shows every spool.
+ * material and brand first; choosing the chosen one again shows every spool. While a search,
+ * material or brand narrows the list, no tile is chosen, since none counts what is shown.
  */
 export function CountTiles({ counts, filters, change }: { counts: Counts; filters: SpoolFilters; change: Change }) {
   return (
     <div className="spool-counts">
       {tiles.map((tile) => {
-        const on = chosen(tile, filters);
+        const on = !narrowed(filters) && chosen(tile, filters);
         return (
           <button
             key={tile.key}

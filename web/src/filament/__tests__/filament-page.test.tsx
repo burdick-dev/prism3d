@@ -260,7 +260,10 @@ describe("values held back from a filament's sheets", () => {
     // The tile keeps the value the catalog took; the held-back one is only a note.
     const bed = within(settings).getByRole("link", { name: "1" });
     expect(bed.getAttribute("href")).toBe("#erratum-1");
-    expect(bed.closest("dd")?.textContent).toContain("25–60 °C");
+    const marked = within(settings)
+      .getAllByRole("definition")
+      .find((value) => within(value).queryByRole("link", { name: "1" }));
+    expect(marked?.textContent).toStartWith("25–60 °C1");
     expect(document.getElementById(bed.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
       "Held back: Bed 160 °CIt failed one of the catalog's checks: 160 is outside 0 to 150.",
     );
@@ -345,7 +348,8 @@ describe("the notes of values held back from a filament's sheets", () => {
 
     const datasheet = await screen.findByRole("region", { name: "Datasheet" });
     expect(within(datasheet).queryByText("Held back from the sheet")).toBeNull();
-    expect(document.querySelector(".erratum")).toBeNull();
+    expect(screen.queryByRole("link", { name: /^\d+$/ })).toBeNull();
+    expect(screen.queryByRole("tooltip", { hidden: true })).toBeNull();
   });
 });
 

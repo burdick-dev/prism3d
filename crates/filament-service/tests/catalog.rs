@@ -240,6 +240,17 @@ fn the_image_build_checks_the_catalog_it_bundles() {
             .expect_err("refused")
             .starts_with("no filament catalog in ")
     );
+    // An erratum the page could not read, which a running service would skip, fails the build.
+    let errata = Folder(
+        std::env::temp_dir().join(format!("filament-catalog-errata-{}", std::process::id())),
+    );
+    let rows = test_support::CATALOG_ROWS.replacen("'bed', NULL, 160.0,", "'bed', NULL, 'hot',", 1);
+    test_support::write_catalog(&errata.0, test_support::CATALOG_SCHEMA, &rows);
+    let refused = filament_service::check_catalog(&errata.0).expect_err("refused");
+    assert!(
+        refused.starts_with("filament catalog unreadable: errata.value"),
+        "{refused}"
+    );
 }
 
 /// A folder the test made, removed when the test ends, whether it passes or fails.

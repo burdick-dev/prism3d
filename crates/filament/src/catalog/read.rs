@@ -194,28 +194,33 @@ fn measurements(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Measure
         .collect()
 }
 
+/// The filament's errata, in the catalog's order. An erratum the page could not read is skipped,
+/// never a failure: the image build's check refuses one, and a catalog put in place another way
+/// loses only that footnote.
 fn errata(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Erratum>> {
     let mut statement =
         db.prepare("select * from errata where filament_id = ?1 order by position")?;
-    statement
-        .query_map([filament], |row| {
-            let kind: String = row.get("kind")?;
-            Ok(Erratum {
-                source: source(row, "source")?,
-                url: row.get("url")?,
-                property: row.get("property")?,
-                direction: row.get("direction")?,
-                value: row.get("value")?,
-                plus_minus: row.get("plus_minus")?,
-                unit: row.get("unit")?,
-                quote: row.get("quote")?,
-                reason: row.get("reason")?,
-                kind: ErratumKind::of(&kind).ok_or_else(|| {
-                    malformed(row, "kind", format!("kind: unknown kind {kind:?}"))
-                })?,
-            })
-        })?
-        .collect()
+    let rows = statement.query_map([filament], erratum)?;
+    Ok(rows.filter_map(Result::ok).flatten().collect())
+}
+
+/// One erratum; `None` for one of a kind this Prism3D does not know.
+fn erratum(row: &Row) -> rusqlite::Result<Option<Erratum>> {
+    let Some(kind) = ErratumKind::of(&row.get::<_, String>("kind")?) else {
+        return Ok(None);
+    };
+    Ok(Some(Erratum {
+        source: source(row, "source")?,
+        url: row.get("url")?,
+        property: row.get("property")?,
+        direction: row.get("direction")?,
+        value: row.get("value")?,
+        plus_minus: row.get("plus_minus")?,
+        unit: row.get("unit")?,
+        quote: row.get("quote")?,
+        reason: row.get("reason")?,
+        kind,
+    }))
 }
 
 fn colors(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Color>> {

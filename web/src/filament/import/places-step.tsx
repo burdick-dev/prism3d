@@ -1,65 +1,71 @@
 import { type ReactNode, useState } from "react";
+import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { type Draft, type Location, type PlaceChoice, type PlaceRef, type Preview, put } from "../data/import";
 import { getPlaces } from "../data/places";
 import { useLoad } from "../data/use-catalog";
+import { unreadSpools } from "../data/use-spools";
 
 type Change = (next: Partial<Draft>) => void;
 type Choose = (text: string, choice: PlaceChoice) => void;
 
-/** Your shelves, cabinets and dryers: where imported spools may go. */
-function useStorage(): PlaceRef[] {
-  const { value } = useLoad("import places", getPlaces);
-  return (value?.places ?? []).filter((place) => ["shelf", "cabinet", "dryer"].includes(place.kind));
+/** Your shelves, cabinets and dryers: where imported spools may go; Places' words when unread. */
+function useStorage(): { storage: PlaceRef[]; error: string | null } {
+  const { value, error } = useLoad("import places", getPlaces);
+  const storage = (value?.places ?? []).filter((place) => ["shelf", "cabinet", "dryer"].includes(place.kind));
+  return { storage, error: error ? unreadSpools : null };
 }
 
 /** Step 3, Places (Figma 292:3567): where each location in the file goes. */
 export function PlacesStep({ preview, draft, change }: { preview: Preview; draft: Draft; change: Change }) {
-  const storage = useStorage();
+  const { storage, error } = useStorage();
   const { locations, not_placed: notPlaced } = preview.places;
   const stored = locations.filter((location) => location.kind !== "on_printer");
   const printers = locations.filter((location) => location.kind === "on_printer");
   const toCheck = stored.filter((location) => location.kind === "close").length;
   const choose: Choose = (text, choice) => change({ places: put(draft.places, text, choice) });
   return (
-    <section className="import-card" aria-labelledby="import-places">
-      <div className="import-card-title">
-        <h2 id="import-places">Places</h2>
-        <small>
-          {counted(stored.length, "place", "places")} · {toCheck} to check
-        </small>
-      </div>
-      <small>
-        A place that matches one of yours is used as it is. For each new place, create it or pick one of yours.
-      </small>
-      {stored.map((location) => (
-        <PlaceRow
-          key={location.text}
-          location={location}
-          choice={draft.places[location.text]}
-          storage={storage}
-          choose={choose}
-        />
-      ))}
-      <hr />
-      {notPlaced > 0 ? (
-        <div className="import-place">
-          <Named title="No location" detail={counted(notPlaced, "spool", "spools")} />
-          <small>Come in not placed</small>
+    <>
+      {error ? <Banner>{error}</Banner> : null}
+      <section className="import-card" aria-labelledby="import-places">
+        <div className="import-card-title">
+          <h2 id="import-places">Places</h2>
+          <small>
+            {counted(stored.length, "place", "places")} · {toCheck} to check
+          </small>
         </div>
-      ) : null}
-      {printers.length > 0 ? (
-        <OnPrinters
-          printers={printers}
-          storage={withPlace(storage, preview.places.printer_destination)}
-          draft={draft}
-          change={change}
-        />
-      ) : null}
-      <small>
-        A new place set to Not placed, or no place chosen for spools on a printer: those spools come in not placed.
-      </small>
-    </section>
+        <small>
+          A place that matches one of yours is used as it is. For each new place, create it or pick one of yours.
+        </small>
+        {stored.map((location) => (
+          <PlaceRow
+            key={location.text}
+            location={location}
+            choice={draft.places[location.text]}
+            storage={storage}
+            choose={choose}
+          />
+        ))}
+        <hr />
+        {notPlaced > 0 ? (
+          <div className="import-place">
+            <Named title="No location" detail={counted(notPlaced, "spool", "spools")} />
+            <small>Come in not placed</small>
+          </div>
+        ) : null}
+        {printers.length > 0 ? (
+          <OnPrinters
+            printers={printers}
+            storage={withPlace(storage, preview.places.printer_destination)}
+            draft={draft}
+            change={change}
+          />
+        ) : null}
+        <small>
+          A new place set to Not placed, or no place chosen for spools on a printer: those spools come in not placed.
+        </small>
+      </section>
+    </>
   );
 }
 
@@ -159,7 +165,7 @@ function NewName({ location, spools, name, renaming, choose }: NameProps) {
       aria-label={`New name for ${location.text}`}
       placeholder={location.text}
       value={name}
-      onChange={(event) => choose(location.text, { create: true, name: event.target.value })}
+      onChange={(event) => choose(location.text, { create: true, name: event.target.value || undefined })}
     />
   );
 }

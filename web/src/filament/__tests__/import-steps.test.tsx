@@ -371,6 +371,33 @@ describe("importing spools: reusable spool types", () => {
 });
 
 describe("importing spools: a new place", () => {
+  test("a rename cleared again leaves the file's name", async () => {
+    const user = userEvent.setup();
+    const api = openImport();
+    await toFilaments(user);
+    await user.click(button("Next: places"));
+    await user.click(button("Rename Garage"));
+    const name = screen.getByRole("textbox", { name: "New name for Garage" });
+    await user.type(name, "Shed");
+    await user.clear(name);
+    await user.click(button("Next: check"));
+    await user.click(button(/^Import \d+ spools$/));
+
+    await screen.findByRole("heading", { level: 1, name: "Filament" });
+    expect((sentImport(api) as { places: Record<string, unknown> }).places.Garage).toEqual({ create: true });
+  });
+
+  test("places that cannot be read say so, as Places does", async () => {
+    const user = userEvent.setup();
+    openImport("/filament/import", { "GET /api/filament/places": { status: 500 } });
+    await toFilaments(user);
+    await user.click(button("Next: places"));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Your spools could not be read. Reload the page to try again.",
+    );
+  });
+
   test("a new location can go to one of your places instead, and is then not renamed", async () => {
     const user = userEvent.setup();
     const api = openImport();

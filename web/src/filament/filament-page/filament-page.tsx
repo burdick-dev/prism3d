@@ -1,5 +1,6 @@
 import { Banner } from "../../ui";
 import { addSpoolHref } from "../add-spool/add-spool";
+import { heldBack, notesByTile } from "../data/errata";
 import { summary } from "../data/format";
 import { useArrivalFocus } from "../data/location";
 import { fromOf } from "../data/printer-slot";
@@ -54,6 +55,8 @@ export function FilamentPage({ id, search = "" }: { id: string; search?: string 
   }
   const filament = page.filament;
   const first = filament.colors[0];
+  const held = heldBack(filament.errata);
+  const notes = notesByTile(held);
   return (
     <>
       {back}
@@ -78,12 +81,24 @@ export function FilamentPage({ id, search = "" }: { id: string; search?: string 
       <div className="filament-columns">
         <Colors colors={filament.colors} owned={page.owned} from={from} />
         <div className="filament-side">
-          <Tiles id="settings-title" title="Print settings" tiles={printTiles(filament)} sources={filament.sources} />
-          <Tiles id="material-title" title="Material" tiles={materialTiles(filament)} sources={filament.sources} />
+          <Tiles
+            id="settings-title"
+            title="Print settings"
+            tiles={printTiles(filament)}
+            sources={filament.sources}
+            notes={notes}
+          />
+          <Tiles
+            id="material-title"
+            title="Material"
+            tiles={materialTiles(filament)}
+            sources={filament.sources}
+            notes={notes}
+          />
           <Sizes filament={filament} />
         </div>
       </div>
-      <Datasheet filament={filament} />
+      <Datasheet filament={filament} held={held} />
       <YourSpools title="Your spools" filament={filament.id} />
       <Attribution text={page.attribution} />
     </>

@@ -3,14 +3,8 @@ import { likeHref } from "../data/spool-details";
 import { Menu } from "../menu";
 
 /**
-<<<<<<< HEAD
- * The spool page's More menu (Figma 300:2997): Add another like this, Edit purchase and Edit filament, and
- * Link to the catalog for a custom spool the catalog now has. It closes on a choice, on Escape, or
- * on a click outside it.
-=======
- * The spool page's More menu (Figma 300:2997): Add another like this, Edit and Edit details, and
- * Link to the catalog for a custom spool the catalog now has.
->>>>>>> origin/main
+ * The spool page's More menu (Figma 300:2997): Add another like this, Edit purchase and Edit
+ * filament, and Link to the catalog for a custom spool the catalog now has.
  */
 export function MoreMenu({
   number,

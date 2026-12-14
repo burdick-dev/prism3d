@@ -19,6 +19,7 @@ use crate::history::record;
 use crate::import_yours::source_name;
 use crate::spools::HOME_KINDS;
 use crate::spools::added;
+use crate::spools::link_tag;
 use crate::spools::too_large;
 
 /// What an import added.
@@ -138,7 +139,7 @@ async fn add_spool(
         record(change, id, "used_up", detail).await?;
     }
     for tag in &spool.tags {
-        link_nfc(change, id, tag).await?;
+        link_tag(change, id, "nfc", tag).await?;
     }
     imported(change, source, &spool.source_id, id).await?;
     Ok(number)
@@ -182,16 +183,6 @@ async fn insert(
     .fetch_one(&mut **change)
     .await
     .map_err(too_large)
-}
-
-async fn link_nfc(change: &mut Change<'_>, spool: Uuid, tag: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("insert into spool_tags (id, spool_id, kind, value) values ($1, $2, 'nfc', $3)")
-        .bind(Uuid::new_v4())
-        .bind(spool)
-        .bind(tag)
-        .execute(&mut **change)
-        .await?;
-    Ok(())
 }
 
 /// Records the app and the spool's id there. A file that lists one id twice is refused.

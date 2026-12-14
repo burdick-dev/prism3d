@@ -14,6 +14,25 @@ describe("the way back to a list", () => {
     expect(catalogAddress()).toBe("/filament/catalog?q=matte");
   });
 
+  test("a search that cannot be kept forgets the one before, so the list opens unfiltered", () => {
+    rememberSearch(MY_SPOOLS, "?brand=Bambu+Lab");
+    const real = sessionStorage;
+    const full = {
+      getItem: (key: string) => real.getItem(key),
+      removeItem: (key: string) => real.removeItem(key),
+      setItem: () => {
+        throw new DOMException("full", "QuotaExceededError");
+      },
+    };
+    Object.defineProperty(window, "sessionStorage", { configurable: true, value: full });
+    try {
+      rememberSearch(MY_SPOOLS, "?brand=Sunlu");
+      expect(mySpoolsAddress()).toBe("/filament/spools");
+    } finally {
+      Object.defineProperty(window, "sessionStorage", { configurable: true, value: real });
+    }
+  });
+
   test("opens My spools unfiltered when the browser refuses storage", () => {
     rememberSearch(MY_SPOOLS, "?q=jade");
     const own = Object.getOwnPropertyDescriptor(window, "sessionStorage");

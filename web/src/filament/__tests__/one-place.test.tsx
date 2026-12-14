@@ -113,6 +113,9 @@ describe("One place", () => {
     expect(window.location.search).toBe("?view=every&spot=none");
     expect(screen.getByRole("link", { name: "Black" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Aqua Blue" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "No spot yet, show all again" }));
+    expect(window.location.search).toBe("?view=spots");
   });
 
   test("on a phone it shows one column at a time", async () => {

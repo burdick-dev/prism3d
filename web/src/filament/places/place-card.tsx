@@ -37,18 +37,25 @@ export function Head({
 const TOO_MANY = "Too many to list here. Open the place to search and filter its spools.";
 const TOO_BIG = "Too big to show here. Open the place to see its columns and rows, or to search and filter its spools.";
 
+/** What a row without a filament is called. */
+const OTHER = "Other";
+
+/** A material row's place view: that material, or the spools with no filament, which have none. */
+const materialSearch = (material: string | null) =>
+  material ? `?material=${encodeURIComponent(material)}` : "?view=every&filament=unknown";
+
 /** A place too big or too wide to draw, by material with its colors (Figma 149:2590, 230:2481). */
 function Materials({ place, note }: { place: PlaceCard; note: string }) {
   return (
     <>
       <ul className="place-materials">
         {byMaterial(place.spools).map((row) => (
-          <li key={row.material}>
+          <li key={row.material ?? ""}>
             <Link
-              href={`${placeHref(place.id)}?material=${encodeURIComponent(row.material)}`}
-              aria-label={`${row.material} in ${place.name}: ${row.count}`}
+              href={placeHref(place.id) + materialSearch(row.material)}
+              aria-label={`${row.material ?? OTHER} in ${place.name}: ${row.count}`}
             >
-              <strong>{row.material}</strong>
+              <strong>{row.material ?? OTHER}</strong>
               <span>{row.count}</span>
               <span className="place-swatches" aria-hidden="true">
                 {row.colors.map((color) => (

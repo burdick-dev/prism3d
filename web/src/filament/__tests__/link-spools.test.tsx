@@ -19,8 +19,8 @@ describe("linking a custom spool the catalog now has", () => {
     await user.click(screen.getByRole("button", { name: "More ▾" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Add another like this",
-      "Edit",
-      "Edit details",
+      "Edit purchase",
+      "Edit filament",
       "Link to the catalog",
     ]);
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));

@@ -118,7 +118,7 @@ test("a person adds a spool from the catalog and finds it in my spools", async (
 
   await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
   await expect(page.getByRole("heading", { level: 1, name: color })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Details" }).getByText(lot)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Purchase details" }).getByText(lot)).toBeVisible();
   const number = page.url().split("/").at(-1);
 
   await page.getByRole("link", { name: "← My spools" }).click();
@@ -177,7 +177,7 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   const left = page.locator(".spool-reading strong");
   await expect(left).toHaveText("640 g");
 
-  await page.getByRole("region", { name: "Details" }).getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("region", { name: "Purchase details" }).getByRole("button", { name: "Edit" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Mark as used up" }).click();
   await expect(page.getByText(/^Used up on /)).toBeVisible();
 
@@ -345,7 +345,7 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   await expect(record).toBeHidden();
   await expect(drying.getByText(new RegExp(`· ${dryer}$`))).toBeVisible();
   await expect(drying.getByText("55 °C · 6 h")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Details" }).getByText("Last dried")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Purchase details" }).getByText("Last dried")).toBeVisible();
 
   await drying.getByRole("button", { name: /^Edit drying of / }).click();
   const edit = page.getByRole("dialog", { name: "Edit drying" });

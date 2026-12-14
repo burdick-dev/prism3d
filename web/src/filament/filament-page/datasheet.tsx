@@ -82,7 +82,10 @@ export function groups(
     rows.set(property, row);
   }
   const all = [...rows.values()];
-  const directed = (row: Row) => row.xy !== undefined || row.z !== undefined || !!row.notes.xy || !!row.notes.z;
+  // A row is directed by its results; held-back directions decide only for a row without a
+  // result of its own, so an undirected result keeps its place and its value.
+  const directed = (row: Row) =>
+    row.xy !== undefined || row.z !== undefined || (row.value === undefined && !!(row.notes.xy || row.notes.z));
   const thermal = (row: Row) => (row.value?.unit ?? row.unit) === "°C";
   return {
     mechanical: all.filter(directed),
@@ -185,7 +188,10 @@ function Group({ title, rows }: { title: string; rows: Row[] }) {
         {rows.map((row) => (
           <tr key={row.property}>
             <RowName row={row} />
-            <td>{reading(row.value)}</td>
+            <td>
+              {reading(row.value)}
+              <Marks notes={[...(row.notes.xy ?? []), ...(row.notes.z ?? [])]} name={propertyName} />
+            </td>
           </tr>
         ))}
       </tbody>

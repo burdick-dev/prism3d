@@ -81,4 +81,21 @@ describe("values held back from a sheet", () => {
     ]);
     expect(thermal.map((row) => row.property)).toEqual(["melting_temperature"]);
   });
+
+  test("an undirected result keeps its row and value when a directed value is held back from it", () => {
+    const result = {
+      property: "tensile_modulus",
+      direction: null,
+      value: 2000,
+      plus_minus: null,
+      unit: "MPa",
+      standard: null,
+      source: "maker" as const,
+    };
+    const { mechanical, other } = groups([result], heldBack([modulus]).notes);
+    expect(mechanical).toEqual([]);
+    expect(other.map((row) => [row.property, row.value?.value, row.notes.z?.map((note) => note.number)])).toEqual([
+      ["tensile_modulus", 2000, [1]],
+    ]);
+  });
 });

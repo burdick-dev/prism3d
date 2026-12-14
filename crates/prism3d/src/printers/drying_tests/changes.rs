@@ -1,9 +1,62 @@
-//! Drying runs whose report changes under them: the zone moves, or the temperature changes after
-//! a spool has left.
+//! Saving drying runs with no spools, a failed write, or a change to what the printer reports.
 
 use serde_json::json;
 
 use super::*;
+
+#[tokio::test]
+async fn an_empty_drying_run_is_still_recorded_and_announced() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut listener = sqlx::postgres::PgListener::connect_with(pool)
+        .await
+        .expect("listener");
+    listener.listen(CHANNEL).await.expect("listen");
+    let mut drying = Drying::default();
+    drying
+        .after_poll(pool, printer, &poll(&pro("1023", [("", None); 4])))
+        .await;
+    notice(&mut listener).await;
+    assert_eq!(runs(pool).await.len(), 1);
+    assert!(spots(pool).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_spot_leaves_no_partial_run_and_the_next_poll_retries_it() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut listener = sqlx::postgres::PgListener::connect_with(pool)
+        .await
+        .expect("listener");
+    listener.listen(CHANNEL).await.expect("listen");
+    sqlx::query("alter table ams_drying_spots add constraint refuse_eight check (position <> 8)")
+        .execute(pool)
+        .await
+        .expect("refuse");
+
+    let mut drying = Drying::default();
+    let report = poll(&h3c("21", 55));
+    assert!(drying.record(pool, printer, &report).await.is_err());
+    assert!(runs(pool).await.is_empty());
+    assert!(spots(pool).await.is_empty());
+
+    sqlx::query("alter table ams_drying_spots drop constraint refuse_eight")
+        .execute(pool)
+        .await
+        .expect("allow");
+    drying.record(pool, printer, &report).await.expect("retry");
+    let notice = tokio::time::timeout(std::time::Duration::from_secs(10), listener.recv())
+        .await
+        .expect("no notice came")
+        .expect("notice");
+    let recorded: Vec<Uuid> = sqlx::query_scalar("select id from ams_drying_runs")
+        .fetch_all(pool)
+        .await
+        .expect("runs");
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(notice.payload(), recorded[0].to_string());
+    assert_eq!(open_spots(pool).await, 2, "both spots were written");
+}
 
 #[tokio::test]
 async fn a_report_that_does_not_say_whether_it_dries_never_credits_a_new_spool() {

@@ -147,6 +147,7 @@ async fn editing_records_what_changed_and_never_changes_how_it_was_bought() {
         "starting_weight_grams": 1000,
         "empty_spool_weight_grams": 240,
         "seller": "Bambu Lab store",
+        "order_number": " 112-4471 ",
         "price": "24.99",
         "currency": "USD",
         "bought_as": "refill",
@@ -163,6 +164,7 @@ async fn editing_records_what_changed_and_never_changes_how_it_was_bought() {
         json!({ "kind": "own", "empty_grams": 240.0 })
     );
     assert_eq!(spool["price"], "24.99");
+    assert_eq!(spool["order_number"], "112-4471");
     let edited = &spool["history"][1];
     assert_eq!(edited["kind"], "edited");
     let mut fields: Vec<_> = edited["detail"]
@@ -172,7 +174,21 @@ async fn editing_records_what_changed_and_never_changes_how_it_was_bought() {
         .cloned()
         .collect();
     fields.sort();
-    assert_eq!(fields, ["empty_spool_grams", "price", "seller"]);
+    assert_eq!(
+        fields,
+        ["empty_spool_grams", "order_number", "price", "seller"]
+    );
+    assert_eq!(
+        edited["detail"]["order_number"],
+        json!({ "from": null, "to": "112-4471" })
+    );
+
+    let cleared = json!({ "starting_weight_grams": 1000, "order_number": "  " });
+    let (status, spool) = service
+        .send(reqwest::Method::PATCH, &path, Some(cleared))
+        .await;
+    assert_eq!(status, 200, "{spool}");
+    assert_eq!(spool["order_number"], Value::Null);
 
     let (status, _) = service
         .send(

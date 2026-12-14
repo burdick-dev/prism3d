@@ -100,6 +100,7 @@ export const spool12: Spool = {
   holder: { kind: "own", empty_grams: 145 },
   bought_on: "2026-12-01",
   seller: "Polymaker",
+  order_number: "112-4471",
   price: "24.99",
   currency: "USD",
   lot: "PM2411-07",

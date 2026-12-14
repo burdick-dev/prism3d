@@ -185,7 +185,7 @@ describe("Add this spool, when you have spools without an RFID tag", () => {
     expect(listed(dialog)).toEqual([
       "#7 · Charcoal Black PolyTerra PLAShelf A · about 820 g leftThis one",
       "#9 · Charcoal Black PolyTerra PLANot placed · about 1000 g leftThis one",
-      "Show all untagged spoolsWhen the slot's colour was matched wrongly",
+      "Show all untagged spoolsWhen the slot's color was matched wrongly",
     ]);
 
     await user.click(within(dialog).getByRole("button", { name: /^Show all untagged spools/ }));

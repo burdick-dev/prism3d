@@ -29,7 +29,7 @@ export const darkGray: Suggestion = {
   ],
 };
 
-/** ELEGOO PLA Sparkle as the catalog search and its page answer, with Dark Gray among its colours. */
+/** ELEGOO PLA Sparkle as the catalog search and its page answer, with Dark Gray among its colors. */
 export const sparkleCard = { ...filament, id: "elegoo-pla-sparkle", colors: [], owned: 0 } as unknown as Card;
 export const sparklePage = {
   attribution: null,

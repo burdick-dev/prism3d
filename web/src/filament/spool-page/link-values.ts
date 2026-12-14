@@ -1,5 +1,5 @@
 // How Link to the catalog (Figma 299:3038) names and shows each value that differs, by the key
-// edits use: "Bed", "50–60 °C". The names are the ones Edit details and the filament and colour
+// edits use: "Bed", "50–60 °C". The names are the ones Edit filament and the filament and color
 // pages use. Nothing here renders.
 
 import type { Drying, Filament, Range } from "../data/catalog";
@@ -18,7 +18,7 @@ const spool = (value: unknown) => {
   return `${outer_diameter} × ${width} mm with a ${hole_diameter} mm hole`;
 };
 
-/** The values Edit details does not list, with the names the filament and colour pages give them. */
+/** The values Edit filament does not list, with the names the filament and color pages give them. */
 const more: Record<string, Shown> = {
   "filament.fan": { label: "Fan", text: range("%") },
   "filament.max_flow": { label: "Max flow", text: unit("mm³/s") },

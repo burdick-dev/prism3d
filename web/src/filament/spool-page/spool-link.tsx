@@ -5,13 +5,13 @@ import { LinkDialog } from "./link-dialog";
 import { LinkSearch } from "./link-search";
 import { NowInCatalog } from "./now-in-catalog";
 
-/** A custom spool's Edit details and Link to the catalog (Figma 298:2970). */
+/** A custom spool's Edit filament and Link to the catalog (Figma 298:2970). */
 export function CustomLinks({ spool, onDetails, onLink }: { spool: Spool; onDetails: () => void; onLink: () => void }) {
   if (!spool.custom) return null;
   return (
     <p className="spool-meta-link">
       <button type="button" className="text-link" onClick={onDetails}>
-        Edit details
+        Edit filament
       </button>
       {" · "}
       <button type="button" className="text-link" onClick={onLink}>
@@ -22,9 +22,9 @@ export function CustomLinks({ spool, onDetails, onLink }: { spool: Spool; onDeta
 }
 
 /**
- * Linking a custom spool: Now in the catalog (Figma 298:3353) when the catalog has a colour it
- * matches, and while `linking`, Link to the catalog (299:3038) for that colour. Without one, the
- * search (321:3152) finds a colour first.
+ * Linking a custom spool: Now in the catalog (Figma 298:3353) when the catalog has a color it
+ * matches, and while `linking`, Link to the catalog (299:3038) for that color. Without one, the
+ * search (321:3152) finds a color first.
  */
 export function SpoolLink({
   spool,
@@ -57,8 +57,8 @@ export function SpoolLink({
 
 /**
  * One Link to the catalog, mounted while it is open. It keeps the suggestion it opened with, so
- * one that arrives late never swaps the colour being reviewed or interrupts the search, and a
- * colour found in the search is forgotten when it closes.
+ * one that arrives late never swaps the color being reviewed or interrupts the search, and a
+ * color found in the search is forgotten when it closes.
  */
 function LinkFlow({
   spool,

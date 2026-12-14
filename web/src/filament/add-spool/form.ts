@@ -12,6 +12,7 @@ export type Form = {
   starting: string;
   price: string;
   seller: string;
+  orderNumber: string;
   bought: string;
   lot: string;
   nfc: string;
@@ -64,6 +65,7 @@ export function blank(color: Sized): Form {
     starting: size ? `${size.weight} g` : "",
     price: "",
     seller: "",
+    orderNumber: "",
     bought: today(),
     lot: "",
     nfc: "",
@@ -213,6 +215,7 @@ export function spoolRequest(form: Form, color: Sized): Checked {
       starting_weight_grams: starting,
       bought_as: form.boughtAs,
       seller: filled(form.seller),
+      order_number: filled(form.orderNumber),
       bought_on: filled(form.bought),
       lot: filled(form.lot),
       nfc_tag: filled(form.nfc),

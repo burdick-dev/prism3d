@@ -28,6 +28,7 @@ fn a_spool_as_the_form_sends_it_is_kept_with_blank_text_left_out() {
         "price": 24.99,
         "currency": "usd",
         "seller": "  Polymaker ",
+        "order_number": " 112-4471 ",
         "bought_on": "2026-12-11",
         "lot": "   ",
         "nfc_tag": "04:A2:5B:7C:91:3E:80",
@@ -50,6 +51,7 @@ fn a_spool_as_the_form_sends_it_is_kept_with_blank_text_left_out() {
         checked.bought_on.map(|day| day.to_string()).as_deref(),
         Some("2026-12-11")
     );
+    assert_eq!(checked.order_number.as_deref(), Some("112-4471"));
     assert_eq!(checked.lot, None);
     assert_eq!(checked.nfc_tag.as_deref(), Some("04:A2:5B:7C:91:3E:80"));
 }

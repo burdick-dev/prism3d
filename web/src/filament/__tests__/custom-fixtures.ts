@@ -42,6 +42,7 @@ export const custom4: Spool = {
   color: { id: "", name: "Dark Gray", hex: "#4A4A4A", hexes: [], transmission_distance: 3.2 },
   filament: { ...spool12.filament, id: "", brand: "ELEGOO", name: "PLA Sparkle", density: 1.24 } as Spool["filament"],
   seller: "Elegoo store",
+  order_number: null,
   price: "19.99",
 };
 

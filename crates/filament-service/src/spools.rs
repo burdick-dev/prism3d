@@ -203,9 +203,9 @@ async fn insert(
     let number: i64 = sqlx::query_scalar(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
-         bought_on, lot, position, details, details_edited) values ($1, $2, $3, \
+         bought_on, lot, position, details, details_edited, order_number) values ($1, $2, $3, \
          (select id from places where id = $3 and kind = any($16)), \
-         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15) returning number",
+         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17) returning number",
     )
     .bind(id)
     .bind(link)
@@ -223,6 +223,7 @@ async fn insert(
     .bind(sqlx::types::Json(copy))
     .bind(sqlx::types::Json(edits))
     .bind(&HOME_KINDS[..])
+    .bind(spools.order_number.as_deref())
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;

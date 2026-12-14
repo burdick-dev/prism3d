@@ -10,7 +10,7 @@ import "./edit-details.css";
 const FIRST_RESULTS = 2;
 
 /**
- * Edit details (Figma 299:2945): the spool's filament, colour, temperatures and data sheet values.
+ * Edit filament (Figma 299:2945): the spool's filament, color, temperatures and data sheet values.
  * A value changed is the spool's own; on a linked spool it says so, with the catalog's value and
  * a way back to it.
  */
@@ -47,7 +47,7 @@ export function EditDetails({
     .join(" · ");
   return (
     <SpoolDialog
-      title={`Details of #${spool.number} ${spool.color?.name ?? "Unknown color"}`}
+      title={`Edit filament · ${spool.color?.name ?? "Unknown color"}`}
       detail={detail}
       className="edit-details"
       onClose={onClose}

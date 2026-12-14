@@ -33,6 +33,7 @@ struct Details {
     on_own_spool: bool,
     bought_on: Option<NaiveDate>,
     seller: Option<String>,
+    order_number: Option<String>,
     price: Option<Decimal>,
     currency: Option<String>,
     lot: Option<String>,
@@ -43,7 +44,7 @@ async fn details(change: &mut Change<'_>, number: i64) -> Result<Details, Failur
     let found: Option<Details> = sqlx::query_as(
         "select id, starting_weight_grams as starting, own_spool_weight_grams as own_spool, \
          bought_as <> 'refill' and reusable_spool_type_id is null as on_own_spool, \
-         bought_on, seller, price, currency, lot, notes from spools where number = $1 for update",
+         bought_on, seller, order_number, price, currency, lot, notes from spools where number = $1 for update",
     )
     .bind(number)
     .fetch_optional(&mut **change)
@@ -74,6 +75,11 @@ fn changes(
         ),
         ("bought_on", json!(before.bought_on), json!(after.bought_on)),
         ("seller", json!(before.seller), json!(after.seller)),
+        (
+            "order_number",
+            json!(before.order_number),
+            json!(after.order_number),
+        ),
         (
             "price",
             price(before.price, before.currency.as_deref()),
@@ -127,8 +133,8 @@ pub async fn edit(
     };
     sqlx::query(
         "update spools set starting_weight_grams = $2, own_spool_weight_grams = $3, \
-         bought_on = $4, seller = $5, price = $6, currency = $7, lot = $8, notes = $9 \
-         where id = $1",
+         bought_on = $4, seller = $5, price = $6, currency = $7, lot = $8, notes = $9, \
+         order_number = $10 where id = $1",
     )
     .bind(before.id)
     .bind(edit.starting_weight_grams)
@@ -139,6 +145,7 @@ pub async fn edit(
     .bind(currency)
     .bind(edit.lot.as_deref())
     .bind(edit.notes.as_deref())
+    .bind(edit.order_number.as_deref())
     .execute(&mut *change)
     .await?;
     record(&mut change, before.id, "edited", Value::Object(changed)).await?;

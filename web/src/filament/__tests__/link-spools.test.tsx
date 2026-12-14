@@ -19,8 +19,8 @@ describe("linking a custom spool the catalog now has", () => {
     await user.click(screen.getByRole("button", { name: "More ▾" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Add another like this",
-      "Edit",
-      "Edit details",
+      "Edit purchase",
+      "Edit filament",
       "Link to the catalog",
     ]);
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
@@ -51,7 +51,7 @@ describe("linking a custom spool the catalog now has", () => {
       ],
     });
     expect(screen.queryByRole("region", { name: /Now in the catalog/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit filament" })).toBeNull();
   });
 
   test("a refused link says why and leaves the dialog open", async () => {
@@ -71,8 +71,8 @@ describe("linking a custom spool the catalog now has", () => {
   });
 });
 
-describe("linking a custom spool no catalog colour matched", () => {
-  test("a custom spool no colour matched finds one, and links to it with the values chosen (Figma 321:3152)", async () => {
+describe("linking a custom spool no catalog color matched", () => {
+  test("a custom spool no color matched finds one, and links to it with the values chosen (Figma 321:3152)", async () => {
     const user = userEvent.setup();
     const api = openSpool(custom4, {
       "GET /api/filament/spools/4/link": ({ query }) => ({
@@ -81,7 +81,7 @@ describe("linking a custom spool no catalog colour matched", () => {
       "GET /api/filament/catalog/filaments": { body: { total: 1, filaments: [sparkleCard], attribution: null } },
       "GET /api/filament/catalog/filaments/elegoo-pla-sparkle": { body: sparklePage },
     });
-    expect(await screen.findByRole("button", { name: "Edit details" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Edit filament" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: /Now in the catalog/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "More ▾" }));
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
@@ -92,10 +92,10 @@ describe("linking a custom spool no catalog colour matched", () => {
     expect(next.disabled).toBe(true);
     await user.type(within(search).getByRole("combobox", { name: "Catalog filament" }), "sparkle");
     await user.click(await within(search).findByRole("option", { name: /ELEGOO PLA Sparkle/ }));
-    const colours = await within(search).findByRole("radiogroup", { name: "Colour" });
-    const gray = within(colours).getByRole("radio", { name: /Dark Gray/ }) as HTMLInputElement;
+    const colors = await within(search).findByRole("radiogroup", { name: "Color" });
+    const gray = within(colors).getByRole("radio", { name: /Dark Gray/ }) as HTMLInputElement;
     expect(
-      within(colours)
+      within(colors)
         .getAllByRole("radio")
         .some((radio) => (radio as HTMLInputElement).checked),
     ).toBe(false);
@@ -113,7 +113,7 @@ describe("linking a custom spool no catalog colour matched", () => {
       spools: [4],
       choices: [{ keep: "catalog" }, { keep: "spool" }, { keep: "catalog" }, { keep: "catalog" }],
     });
-    expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit filament" })).toBeNull();
   });
 });
 

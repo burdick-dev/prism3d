@@ -117,6 +117,26 @@ export type Measurement = {
   source: Source;
 };
 
+/** A value a maker's sheet or store page states that the catalog held back (#222). */
+export type Erratum = {
+  /** The catalog that read the value. */
+  source: Source;
+  /** The sheet or page that states it. */
+  url: string;
+  /** Such as "tensile_modulus", or a print setting such as "bed"; null for a statement the
+   * catalog could not place. */
+  property: string | null;
+  direction: string | null;
+  value: number | null;
+  plus_minus: number | null;
+  unit: string | null;
+  /** The sheet's own words, when the catalog kept them. */
+  quote: string | null;
+  /** Why it was held back, in the catalog's words. */
+  reason: string;
+  kind: "failed_check" | "doubted" | "excluded_by_rule";
+};
+
 export type Filament = {
   id: string;
   origin: Source;
@@ -146,6 +166,8 @@ export type Filament = {
   data_sheet_url: string | null;
   safety_sheet_url: string | null;
   datasheet: Measurement[];
+  /** Values the catalog held back from the maker's sheets, in its order. */
+  errata: Erratum[];
   discontinued: boolean;
   sources: Sources;
   colors: Color[];

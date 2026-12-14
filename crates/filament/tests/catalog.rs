@@ -3,6 +3,7 @@
 
 use filament::catalog::Catalog;
 use filament::catalog::Entry;
+use filament::catalog::ErratumKind;
 use filament::catalog::Error;
 use filament::catalog::Family;
 use filament::catalog::MAX_QUERY;
@@ -508,6 +509,62 @@ fn each_result_from_a_data_sheet_names_its_source_in_order() {
     assert_eq!(petg.datasheet[0].standard.as_deref(), Some("ISO 527"));
     assert_eq!(petg.sources.get("nozzle"), Some(Source::MakerDataSheet));
     assert_eq!(petg.min_nozzle, Some(0.25));
+}
+
+#[test]
+fn a_filament_carries_the_values_its_sheets_state_that_the_catalog_held_back() {
+    let catalog = catalog();
+    let petg = catalog
+        .filament("prusa-petg")
+        .expect("query")
+        .expect("filament");
+    type Held<'a> = (Option<&'a str>, Option<&'a str>, Option<f64>, ErratumKind);
+    let errata: Vec<Held> = petg
+        .errata
+        .iter()
+        .map(|erratum| {
+            (
+                erratum.property.as_deref(),
+                erratum.direction.as_deref(),
+                erratum.value,
+                erratum.kind,
+            )
+        })
+        .collect();
+    assert_eq!(
+        errata,
+        [
+            (Some("bed"), None, Some(160.0), ErratumKind::FailedCheck),
+            (
+                Some("tensile_modulus"),
+                Some("Z"),
+                Some(1230.0),
+                ErratumKind::Doubted
+            ),
+            (
+                Some("elongation_at_break"),
+                None,
+                None,
+                ErratumKind::ExcludedByRule
+            ),
+        ]
+    );
+    let doubted = &petg.errata[1];
+    assert_eq!(doubted.source, Source::MakerDataSheet);
+    assert_eq!(doubted.plus_minus, Some(1430.0));
+    assert_eq!(doubted.unit.as_deref(), Some("MPa"));
+    assert_eq!(
+        doubted.quote.as_deref(),
+        Some("Tensile modulus (Z) ISO 527 1230 ± 1430 MPa")
+    );
+    assert!(doubted.url.ends_with("prusament-petg-tds.pdf"));
+    assert!(doubted.reason.starts_with("it depends on its test piece"));
+
+    let none = catalog
+        .filament("bambu-pla-basic")
+        .expect("query")
+        .expect("filament");
+    assert!(none.errata.is_empty());
 }
 
 #[test]

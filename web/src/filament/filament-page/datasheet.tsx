@@ -1,5 +1,7 @@
 import type { Filament, Measurement } from "../data/catalog";
+import { type HeldBack, type Note, sheetNotes } from "../data/errata";
 import { NONE, sourceName } from "../data/format";
+import { HeldBackList, Marks } from "./errata";
 import "./datasheet.css";
 
 const names: Record<string, string> = {
@@ -16,6 +18,11 @@ const names: Record<string, string> = {
   melting_temperature: "Melting temperature",
   melt_flow_rate: "Melt flow rate",
   water_absorption: "Water absorption",
+  drying_temp: "Drying temperature",
+  drying_hours: "Drying time",
+  max_flow: "Max flow",
+  min_nozzle: "Min nozzle",
+  diameter_tolerance: "Diameter tolerance",
 };
 
 /** A data sheet property's name: "tensile_strength" → "Tensile strength". */
@@ -30,28 +37,57 @@ export function propertyName(property: string): string {
 export const reading = (measurement: Measurement | undefined) =>
   measurement ? `${measurement.value} ${measurement.unit.replace(/m2$/, "m²")}` : NONE;
 
-/** A property and its results, X-Y and Z for a printed part, or one value. */
-export type Row = { property: string; xy?: Measurement; z?: Measurement; value?: Measurement };
+/** Where on a row a held-back value is marked: its X-Y or Z result, or its name. */
+type Cell = "xy" | "z" | "name";
+
+/** A property and its results, X-Y and Z for a printed part, or one value; with the notes of the
+ * values held back from it, by where they are marked. */
+export type Row = {
+  property: string;
+  xy?: Measurement;
+  z?: Measurement;
+  value?: Measurement;
+  notes: Partial<Record<Cell, Note[]>>;
+  /** The unit a row with only held-back values would read in. */
+  unit?: string | null;
+};
+
+const cellOf = (direction: string | null): Cell => (direction === "XY" ? "xy" : direction === "Z" ? "z" : "name");
 
 /**
  * The data sheet in three groups: mechanical results measured along X-Y and Z, thermal results
- * in °C, and the rest. Each keeps the sheet's order.
+ * in °C, and the rest. Each keeps the sheet's order. A property with only held-back values has a
+ * row of its own after the results, to carry its marks.
  */
-export function groups(datasheet: Measurement[]): { mechanical: Row[]; thermal: Row[]; other: Row[] } {
+export function groups(
+  datasheet: Measurement[],
+  notes: Note[] = [],
+): { mechanical: Row[]; thermal: Row[]; other: Row[] } {
   const rows = new Map<string, Row>();
+  const rowOf = (property: string) => rows.get(property) ?? { property, notes: {} };
   for (const measurement of datasheet) {
-    const row = rows.get(measurement.property) ?? { property: measurement.property };
+    const row = rowOf(measurement.property);
     if (measurement.direction === "XY") row.xy ??= measurement;
     else if (measurement.direction === "Z") row.z ??= measurement;
     else row.value ??= measurement;
     rows.set(measurement.property, row);
   }
+  for (const note of notes) {
+    const { property, direction, unit } = note.erratum;
+    if (property === null) continue;
+    const row = rowOf(property);
+    const cell = cellOf(direction);
+    row.notes[cell] = [...(row.notes[cell] ?? []), note];
+    row.unit ??= unit;
+    rows.set(property, row);
+  }
   const all = [...rows.values()];
-  const directed = (row: Row) => row.xy !== undefined || row.z !== undefined;
+  const directed = (row: Row) => row.xy !== undefined || row.z !== undefined || !!row.notes.xy || !!row.notes.z;
+  const thermal = (row: Row) => (row.value?.unit ?? row.unit) === "°C";
   return {
     mechanical: all.filter(directed),
-    thermal: all.filter((row) => !directed(row) && row.value?.unit === "°C"),
-    other: all.filter((row) => !directed(row) && row.value?.unit !== "°C"),
+    thermal: all.filter((row) => !directed(row) && thermal(row)),
+    other: all.filter((row) => !directed(row) && !thermal(row)),
   };
 }
 
@@ -72,14 +108,19 @@ export type SheetFilament = Pick<Filament, "datasheet" | "data_sheet_url" | "saf
   brand: { name: string };
 };
 
-/** The maker's data sheet results, with links to the data and safety sheets (Figma 175:3637). */
-export function Datasheet({ filament }: { filament: SheetFilament }) {
-  const { mechanical, thermal, other } = groups(filament.datasheet);
+const NO_HELD_BACK: HeldBack = { notes: [], unplaced: [] };
+
+/** The maker's data sheet results, with links to the data and safety sheets (Figma 175:3637),
+ * and the values the catalog held back from the sheets (Figma 337:3078). */
+export function Datasheet({ filament, held = NO_HELD_BACK }: { filament: SheetFilament; held?: HeldBack }) {
+  const { mechanical, thermal, other } = groups(filament.datasheet, sheetNotes(held));
   const sheets = [
     { label: "Data sheet", url: filament.data_sheet_url },
     { label: "Safety sheet", url: filament.safety_sheet_url },
   ].filter((sheet): sheet is { label: string; url: string } => sheet.url !== null);
-  if (filament.datasheet.length === 0 && sheets.length === 0) return null;
+  const tables = mechanical.length + thermal.length + other.length > 0;
+  const heldBack = held.notes.length + held.unplaced.length > 0;
+  if (!tables && sheets.length === 0 && !heldBack) return null;
   const from = resultsFrom(filament);
   return (
     <section className="filament-panel datasheet" aria-labelledby="datasheet-title">
@@ -92,7 +133,7 @@ export function Datasheet({ filament }: { filament: SheetFilament }) {
           </a>
         ))}
       </header>
-      {filament.datasheet.length ? (
+      {tables ? (
         <div className="datasheet-groups">
           {mechanical.length ? (
             <table className="mechanical">
@@ -106,9 +147,15 @@ export function Datasheet({ filament }: { filament: SheetFilament }) {
               <tbody>
                 {mechanical.map((row) => (
                   <tr key={row.property}>
-                    <th scope="row">{propertyName(row.property)}</th>
-                    <td>{reading(row.xy)}</td>
-                    <td>{reading(row.z)}</td>
+                    <RowName row={row} />
+                    <td>
+                      {reading(row.xy)}
+                      <Marks notes={row.notes.xy} name={propertyName} />
+                    </td>
+                    <td>
+                      {reading(row.z)}
+                      <Marks notes={row.notes.z} name={propertyName} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -118,6 +165,7 @@ export function Datasheet({ filament }: { filament: SheetFilament }) {
           <Group title="Other" rows={other} />
         </div>
       ) : null}
+      <HeldBackList held={held} name={propertyName} />
     </section>
   );
 }
@@ -136,11 +184,21 @@ function Group({ title, rows }: { title: string; rows: Row[] }) {
       <tbody>
         {rows.map((row) => (
           <tr key={row.property}>
-            <th scope="row">{propertyName(row.property)}</th>
+            <RowName row={row} />
             <td>{reading(row.value)}</td>
           </tr>
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** A row's property, with the marks of values held back from it in no one direction. */
+function RowName({ row }: { row: Row }) {
+  return (
+    <th scope="row">
+      {propertyName(row.property)}
+      <Marks notes={row.notes.name} name={propertyName} />
+    </th>
   );
 }

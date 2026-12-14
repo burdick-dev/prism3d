@@ -10,6 +10,8 @@ use super::Brand;
 use super::Catalog;
 use super::Color;
 use super::Drying;
+use super::Erratum;
+use super::ErratumKind;
 use super::Error;
 use super::Filament;
 use super::Hardness;
@@ -82,6 +84,7 @@ fn read(db: &Connection, id: &str) -> rusqlite::Result<Option<Filament>> {
         filament.filament_type = filament_type::read(db, &type_id)?;
     }
     filament.datasheet = measurements(db, id)?;
+    filament.errata = errata(db, id)?;
     filament.colors = colors(db, id)?;
     filament.sizes = summary(&filament.colors);
     Ok(Some(filament))
@@ -165,6 +168,7 @@ fn filament(row: &Row) -> rusqlite::Result<Filament> {
         data_sheet_url: row.get("data_sheet_url")?,
         safety_sheet_url: row.get("safety_sheet_url")?,
         datasheet: Vec::new(),
+        errata: Vec::new(),
         discontinued: flag(row, "discontinued")?,
         sources: sources(row)?,
         colors: Vec::new(),
@@ -185,6 +189,30 @@ fn measurements(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Measure
                 unit: row.get("unit")?,
                 standard: row.get("standard")?,
                 source: source(row, "source")?,
+            })
+        })?
+        .collect()
+}
+
+fn errata(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Erratum>> {
+    let mut statement =
+        db.prepare("select * from errata where filament_id = ?1 order by position")?;
+    statement
+        .query_map([filament], |row| {
+            let kind: String = row.get("kind")?;
+            Ok(Erratum {
+                source: source(row, "source")?,
+                url: row.get("url")?,
+                property: row.get("property")?,
+                direction: row.get("direction")?,
+                value: row.get("value")?,
+                plus_minus: row.get("plus_minus")?,
+                unit: row.get("unit")?,
+                quote: row.get("quote")?,
+                reason: row.get("reason")?,
+                kind: ErratumKind::of(&kind).ok_or_else(|| {
+                    malformed(row, "kind", format!("kind: unknown kind {kind:?}"))
+                })?,
             })
         })?
         .collect()

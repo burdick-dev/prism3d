@@ -183,7 +183,9 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
 
   await page.getByRole("link", { name: "← My spools" }).click();
   await page.getByRole("button", { name: /^Used up · \d+$/ }).click();
-  const usedUpRow = page.getByRole("region", { name: "Used up" }).getByRole("link", { name: new RegExp(`^#${number} `) });
+  const usedUpRow = page
+    .getByRole("region", { name: "Used up" })
+    .getByRole("link", { name: new RegExp(`^#${number} `) });
   await expect(usedUpRow).toBeVisible();
   // In stock is not under a used-up spool's row: it shows the spools in stock again.
   await page.getByRole("button", { name: /^In stock · \d+$/ }).click({ timeout: 5_000 });

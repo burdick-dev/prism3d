@@ -202,6 +202,36 @@ async fn a_spot_with_no_spool_of_yours_when_first_seen_credits_none_put_there_la
 }
 
 #[tokio::test]
+async fn one_scan_ends_an_existing_entry_and_records_a_new_spool() -> sqlx::Result<()> {
+    let (service, ams) = service().await;
+    let pool = &service.pool;
+    let first = spool(&service, &ams, 6, Some(TAG)).await;
+    let second = spool(&service, &ams, 8, None).await;
+    let dried = run(pool, 3.0).await;
+    let there = spot(pool, dried, 6, 3.0, Some(TAG)).await;
+    let old = drying(&service, first).await;
+    assert_eq!(old[0]["hours"], Value::Null);
+
+    let mut pause = pool.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: ams drying'))")
+        .execute(&mut *pause)
+        .await?;
+    gone(pool, there, 1.0).await;
+    spot(pool, dried, 8, 1.0, None).await;
+    pause.commit().await?;
+
+    let ended = drying(&service, first).await;
+    let started = drying(&service, second).await;
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0]["id"], old[0]["id"]);
+    assert_eq!(ended[0]["hours"], json!(2.0));
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0]["hours"], Value::Null);
+    assert_eq!(started[0]["spools"][0]["number"], second);
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_its_spool_and_values()
  {
     let service = support::service().await;

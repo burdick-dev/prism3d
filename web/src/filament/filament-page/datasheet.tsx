@@ -54,6 +54,27 @@ export type Row = {
 
 const cellOf = (direction: string | null): Cell => (direction === "XY" ? "xy" : direction === "Z" ? "z" : "name");
 
+/** Puts a result in its row's X-Y, Z or one-value slot, keeping the first of each. */
+function addResult(row: Row, measurement: Measurement) {
+  if (measurement.direction === "XY") row.xy ??= measurement;
+  else if (measurement.direction === "Z") row.z ??= measurement;
+  else row.value ??= measurement;
+}
+
+/** Puts a held-back value's note where its row marks it. */
+function addNote(row: Row, note: Note) {
+  const cell = cellOf(note.erratum.direction);
+  row.notes[cell] = [...(row.notes[cell] ?? []), note];
+  row.unit ??= note.erratum.unit;
+}
+
+/** A row is directed by its results; held-back directions decide only for a row without a result
+ * of its own, so an undirected result keeps its place and its value. */
+const directed = (row: Row) =>
+  row.value === undefined ? hasDirection(row) : row.xy !== undefined || row.z !== undefined;
+const hasDirection = (row: Row) => [row.xy, row.z, row.notes.xy, row.notes.z].some((cell) => cell !== undefined);
+const isThermal = (row: Row) => (row.value?.unit ?? row.unit) === "°C";
+
 /**
  * The data sheet in three groups: mechanical results measured along X-Y and Z, thermal results
  * in °C, and the rest. Each keeps the sheet's order. A property with only held-back values has a
@@ -64,33 +85,19 @@ export function groups(
   notes: Note[] = [],
 ): { mechanical: Row[]; thermal: Row[]; other: Row[] } {
   const rows = new Map<string, Row>();
-  const rowOf = (property: string) => rows.get(property) ?? { property, notes: {} };
-  for (const measurement of datasheet) {
-    const row = rowOf(measurement.property);
-    if (measurement.direction === "XY") row.xy ??= measurement;
-    else if (measurement.direction === "Z") row.z ??= measurement;
-    else row.value ??= measurement;
-    rows.set(measurement.property, row);
-  }
-  for (const note of notes) {
-    const { property, direction, unit } = note.erratum;
-    if (property === null) continue;
-    const row = rowOf(property);
-    const cell = cellOf(direction);
-    row.notes[cell] = [...(row.notes[cell] ?? []), note];
-    row.unit ??= unit;
+  const rowOf = (property: string) => {
+    const row = rows.get(property) ?? { property, notes: {} };
     rows.set(property, row);
-  }
+    return row;
+  };
+  for (const measurement of datasheet) addResult(rowOf(measurement.property), measurement);
+  for (const note of notes) if (note.erratum.property !== null) addNote(rowOf(note.erratum.property), note);
   const all = [...rows.values()];
-  // A row is directed by its results; held-back directions decide only for a row without a
-  // result of its own, so an undirected result keeps its place and its value.
-  const directed = (row: Row) =>
-    row.xy !== undefined || row.z !== undefined || (row.value === undefined && !!(row.notes.xy || row.notes.z));
-  const thermal = (row: Row) => (row.value?.unit ?? row.unit) === "°C";
+  const undirected = all.filter((row) => !directed(row));
   return {
     mechanical: all.filter(directed),
-    thermal: all.filter((row) => !directed(row) && thermal(row)),
-    other: all.filter((row) => !directed(row) && !thermal(row)),
+    thermal: undirected.filter(isThermal),
+    other: undirected.filter((row) => !isThermal(row)),
   };
 }
 
@@ -111,19 +118,22 @@ export type SheetFilament = Pick<Filament, "datasheet" | "data_sheet_url" | "saf
   brand: { name: string };
 };
 
+/** The data and safety sheets the filament links to. */
+const sheetsOf = (filament: SheetFilament) =>
+  [
+    { label: "Data sheet", url: filament.data_sheet_url },
+    { label: "Safety sheet", url: filament.safety_sheet_url },
+  ].filter((sheet): sheet is { label: string; url: string } => sheet.url !== null);
+
 const NO_HELD_BACK: HeldBack = { notes: [], unplaced: [] };
 
 /** The maker's data sheet results, with links to the data and safety sheets (Figma 175:3637),
  * and the values the catalog held back from the sheets (Figma 337:3078). */
 export function Datasheet({ filament, held = NO_HELD_BACK }: { filament: SheetFilament; held?: HeldBack }) {
   const { mechanical, thermal, other } = groups(filament.datasheet, sheetNotes(held));
-  const sheets = [
-    { label: "Data sheet", url: filament.data_sheet_url },
-    { label: "Safety sheet", url: filament.safety_sheet_url },
-  ].filter((sheet): sheet is { label: string; url: string } => sheet.url !== null);
+  const sheets = sheetsOf(filament);
   const tables = mechanical.length + thermal.length + other.length > 0;
-  const heldBack = held.notes.length + held.unplaced.length > 0;
-  if (!tables && sheets.length === 0 && !heldBack) return null;
+  if (!tables && sheets.length === 0 && held.notes.length + held.unplaced.length === 0) return null;
   const from = resultsFrom(filament);
   return (
     <section className="filament-panel datasheet" aria-labelledby="datasheet-title">

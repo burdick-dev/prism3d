@@ -10,12 +10,12 @@ use filament::details::SizeKey;
 use filament::details::changed;
 use filament::details::guess_size;
 use serde::Deserialize;
-use serde_json::json;
+use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::history;
+use crate::history::Change;
 
 /// A spool's copy and the values edited on it, as a query selects them with [`stored`].
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -89,8 +89,37 @@ struct Linked {
     bought_as: String,
 }
 
+#[derive(Serialize)]
+struct CopyUpdate {
+    id: Uuid,
+    details: Details,
+    fields: Option<Vec<String>>,
+}
+
+impl Linked {
+    fn new_copy(&self, catalog: &Catalog) -> Result<Option<CopyUpdate>, filament::catalog::Error> {
+        let before = self.details.as_ref().map(|details| &details.0);
+        let size = before.and_then(|details| details.size.key());
+        let refill = self.bought_as == "refill";
+        let details = copy(catalog, &self.catalog_id, size, self.starting, refill)?;
+        Ok(details.map(|details| {
+            let fields = before
+                .map(|before| changed(before, &details))
+                .filter(|fields| !fields.is_empty());
+            CopyUpdate {
+                id: self.id,
+                details,
+                fields,
+            }
+        }))
+    }
+}
+
 /// Any number, the same for every filament service, so two starting at once refresh in turn.
 const REFRESH_LOCK: i64 = 0x5350_4f4f_4c43_4f50;
+
+/// Bounds the copies serialized in one statement without splitting the refresh transaction.
+const COPIES_PER_BATCH: usize = 256;
 
 /// Fills or updates the copy of every spool linked to a catalog color, from `catalog`, when the
 /// copy is missing or was taken from another catalog version. The size a copy names is found
@@ -100,6 +129,7 @@ const REFRESH_LOCK: i64 = 0x5350_4f4f_4c43_4f50;
 /// spool are never touched. Answers how many copies were written.
 pub async fn refresh(pool: &PgPool, catalog: &Catalog) -> Result<usize, String> {
     let failed = |error: &dyn std::fmt::Display| format!("spool details refresh failed: {error}");
+    let version = catalog.version();
     let mut transaction = pool.begin().await.map_err(|e| failed(&e))?;
     sqlx::query("select pg_advisory_xact_lock($1)")
         .bind(REFRESH_LOCK)
@@ -113,35 +143,49 @@ pub async fn refresh(pool: &PgPool, catalog: &Catalog) -> Result<usize, String> 
          and (details is null or details->>'catalog_version' is distinct from $1) \
          order by number for update",
     )
-    .bind(catalog.version())
+    .bind(version)
     .fetch_all(&mut *transaction)
     .await
     .map_err(|e| failed(&e))?;
     let mut written = 0;
-    for spool in linked {
-        let before = spool.details.map(|details| details.0);
-        let size = before.as_ref().and_then(|details| details.size.key());
-        let refill = spool.bought_as == "refill";
-        let Some(after) = copy(catalog, &spool.catalog_id, size, spool.starting, refill)
-            .map_err(|e| failed(&e))?
-        else {
+    for batch in linked.chunks(COPIES_PER_BATCH) {
+        let updates = batch
+            .iter()
+            .filter_map(|spool| spool.new_copy(catalog).transpose())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| failed(&e))?;
+        if updates.is_empty() {
             continue;
-        };
-        let fields = before.as_ref().map(|before| changed(before, &after));
-        sqlx::query("update spools set details = $2 where id = $1")
-            .bind(spool.id)
-            .bind(Json(&after))
-            .execute(&mut *transaction)
+        }
+        store_copies(&mut transaction, version, &updates)
             .await
             .map_err(|e| failed(&e))?;
-        written += 1;
-        if let Some(fields) = fields.filter(|fields| !fields.is_empty()) {
-            let detail = json!({ "fields": fields, "catalog_version": catalog.version() });
-            history::record(&mut transaction, spool.id, "details_updated", detail)
-                .await
-                .map_err(|e| failed(&e))?;
-        }
+        written += updates.len();
     }
     transaction.commit().await.map_err(|e| failed(&e))?;
     Ok(written)
+}
+
+/// Saves a batch of copies and records history only for copies whose fields changed.
+async fn store_copies(
+    change: &mut Change<'_>,
+    version: Option<&str>,
+    copies: &[CopyUpdate],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "with refreshed as ( \
+             update spools s set details = c.details \
+             from jsonb_to_recordset($1) as c(id uuid, details jsonb, fields jsonb) \
+             where s.id = c.id returning s.id, s.number, c.fields \
+         ) \
+         insert into spool_events (id, spool_id, kind, detail) \
+         select gen_random_uuid(), id, 'details_updated', \
+                jsonb_build_object('fields', fields, 'catalog_version', $2::text) \
+         from refreshed where fields is not null order by number",
+    )
+    .bind(Json(copies))
+    .bind(version)
+    .execute(&mut **change)
+    .await?;
+    Ok(())
 }

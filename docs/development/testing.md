@@ -66,6 +66,10 @@ The workflow profiles ten catalog checks and logs the sample count and uploaded 
 
 The workflow sends the CPU profile and its explicit format to Repowise using GitHub OIDC. The standalone evidence workflow fails unless Repowise returns HTTP 202 with `"status":"accepted"`; it does not affect the repository's required test checks. A refused upload logs the HTTP status and response, including a request ID when provided. For an upstream 502 or 503, rerun the evidence workflow on `main` after service recovers. Accepted runs appear under **Code Health → Performance** in [Prism3D on Repowise](https://repowise.dev/repo/burdick-dev/prism3d).
 
+Run [My Spools browser benchmark](../../.github/workflows/web-benchmark.yml) manually on `main` to measure search in Chromium against the built app. The disposable workshop uses a separate port (`18080`) and seeds 400 spools through the API. The browser measures from the search input event to a paint opportunity after the 80 matching results are rendered. Sign-in, seeding, the first page load and inventory request, and resetting the search are outside the timer. My Spools filters the loaded inventory locally, so the result is browser interaction latency, not API latency.
+
+The workflow runs three warmups and keeps 20 rounds. Its `my-spools-benchmark` artifact contains the raw samples and the median, mean, minimum, maximum, and standard deviation. It saves the artifact before attempting the Repowise benchmark upload. An upload failure does not discard the result or block merges, and the benchmark is not part of the regular Playwright suite.
+
 ## Trophy
 
 [ADR 0005](../adr/0005-testing-trophy.md) fixes the shape. Tests are wide at the integration layer.

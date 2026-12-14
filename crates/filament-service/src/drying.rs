@@ -302,11 +302,14 @@ pub async fn runs(
                 })
                 .collect(),
         };
-        if let Some((&last, others)) = row.requested_spools.split_last() {
-            for &spool in others {
-                grouped.entry(spool).or_default().push(run.clone());
+        let mut requested = row.requested_spools.into_iter().peekable();
+        while let Some(spool) = requested.next() {
+            let runs = grouped.entry(spool).or_default();
+            if requested.peek().is_none() {
+                runs.push(run);
+                break;
             }
-            grouped.entry(last).or_default().push(run);
+            runs.push(run.clone());
         }
     }
     Ok(grouped)

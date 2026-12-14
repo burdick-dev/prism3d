@@ -302,3 +302,18 @@ describe("importing spools: likely duplicates", () => {
     ).toBeTruthy();
   });
 });
+
+describe("importing spools: moving between steps", () => {
+  test("Next and Back put focus on the heading, so the step's fields come next", async () => {
+    const user = userEvent.setup();
+    openImport();
+    const focused = () => document.activeElement?.textContent;
+    await toFilaments(user);
+    expect(focused()).toBe("Import spools");
+
+    await user.click(button("Next: places"));
+    expect(focused()).toBe("Import spools");
+    await user.click(button("Back"));
+    expect(focused()).toBe("Import spools");
+  });
+});

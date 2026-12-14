@@ -11,4 +11,5 @@ afterEach(() => {
   cleanup();
   resetFakeApi();
   window.history.replaceState(null, "", "/");
+  sessionStorage.clear();
 });

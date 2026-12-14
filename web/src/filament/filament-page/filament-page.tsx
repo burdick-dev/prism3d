@@ -13,6 +13,7 @@ import { materialTiles, printTiles, Sizes, Tiles } from "./settings";
 import { typeNote } from "./typed";
 import { YourSpools } from "./your-spools";
 import "./filament-page.css";
+import { catalogAddress } from "../data/remembered-search";
 
 /**
  * One filament (Figma 175:3273): its colors, how to print it, its material, the sizes it is sold
@@ -23,7 +24,7 @@ export function FilamentPage({ id, search = "" }: { id: string; search?: string 
   const { page, missing, error } = useFilament(id);
   const heading = useArrivalFocus<HTMLHeadingElement>(page !== null || missing);
   const back = (
-    <Link className="back" href="/filament/catalog">
+    <Link className="back" href={catalogAddress()}>
       ← Catalog
     </Link>
   );

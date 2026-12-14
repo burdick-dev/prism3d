@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
+import { catalogAddress, MY_SPOOLS, rememberSearch } from "../data/remembered-search";
 import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
 import { filtered, type SpoolFilters, spoolFiltersFrom, spoolSearchOf, viewCounts } from "../data/spool-filters";
 import { groupKey, type Shelf } from "../data/spools";
@@ -19,7 +20,7 @@ import { Suggested } from "./suggested";
 import { UsedUp } from "./used-up";
 import "./my-spools.css";
 
-export const MY_SPOOLS = "/filament/spools";
+export { MY_SPOOLS } from "../data/remembered-search";
 
 /** What the search matches, as its ⓘ says. */
 const SEARCHES = "Search by color, brand, filament, place, code, store or purchase order number.";
@@ -33,6 +34,7 @@ export function MySpools({ search }: { search: string }) {
   const usedUp = useLoad<UsedUpSpool[]>("used up", getUsedUp);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const tip = useId();
+  useEffect(() => rememberSearch(MY_SPOOLS, search), [search]);
   const change = (next: Partial<SpoolFilters>, replace = false) =>
     navigate(MY_SPOOLS + spoolSearchOf({ ...filters, ...next }), replace);
   return (
@@ -50,7 +52,7 @@ export function MySpools({ search }: { search: string }) {
               Import spools
             </Link>
           )}
-          <Link className="pill primary" href="/filament/catalog">
+          <Link className="pill primary" href={catalogAddress()}>
             {narrow ? "+ Add" : "Add a spool"}
           </Link>
         </div>
@@ -99,7 +101,7 @@ function Groups({ shelf, filters }: { shelf: Shelf; filters: SpoolFilters }) {
     return (
       <div className="empty">
         <p>You have no spools yet.</p>
-        <Link href="/filament/catalog">Find a filament in the catalog to add one</Link>
+        <Link href={catalogAddress()}>Find a filament in the catalog to add one</Link>
       </div>
     );
   }

@@ -1,21 +1,25 @@
+import { catalogAddress, mySpoolsAddress } from "./data/remembered-search";
 import { Link } from "./link";
 
-const sections = [
-  { label: "My spools", href: "/filament/spools" },
-  { label: "Catalog", href: "/filament/catalog" },
+const sections = () => [
+  { label: "My spools", href: mySpoolsAddress() },
+  { label: "Catalog", href: catalogAddress() },
   { label: "Places", href: "/filament/places" },
 ];
 
-/** The filament app's sections. */
+/**
+ * The filament app's sections. A list's own chip keeps the address it shows now, since what it
+ * remembers is saved only after it is drawn.
+ */
 export function Sections({ current }: { current: string }) {
   return (
     <nav className="sections" aria-label="Filament">
-      {sections.map((section) => (
+      {sections().map((section) => (
         <Link
           key={section.label}
           className={section.label === current ? "chip on" : "chip"}
           aria-current={section.label === current ? "page" : undefined}
-          href={section.href}
+          href={section.label === current ? window.location.pathname + window.location.search : section.href}
         >
           {section.label}
         </Link>

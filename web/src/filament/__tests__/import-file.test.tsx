@@ -59,7 +59,7 @@ describe("importing spools: the file", () => {
     });
     expect(screen.getByText("spools.csv")).toBeTruthy();
     const how = screen.getByRole("region", { name: "How it comes in" });
-    expect(within(how).getByText("New spools are numbered from #40.")).toBeTruthy();
+    expect(within(how).queryByText(/numbered|#\d/)).toBeNull();
     expect(within(how).getByText(/Spools marked Refill come in as bought as a refill/)).toBeTruthy();
     expect(within(how).getByText(/3 of 8 prices have no currency/)).toBeTruthy();
     expect((within(how).getByRole("combobox", { name: "Currency" }) as HTMLSelectElement).value).toBe("USD");

@@ -2,7 +2,6 @@ import type { ChangeEvent } from "react";
 import { counted } from "../data/format";
 import { type Draft, type ImportSource, type Preview, sourceNames } from "../data/import";
 import type { PickedFile, useImport } from "../data/use-import";
-import { useNextNumber } from "../data/use-spools";
 
 const kinds: { source: ImportSource; title: string; detail: string }[] = [
   {
@@ -87,16 +86,11 @@ function fileDetail({ source, file, preview, busy }: Flow): string {
 type Change = (next: Partial<Draft>) => void;
 
 function HowItComesIn({ preview, draft, change }: { preview: Preview; draft: Draft; change: Change }) {
-  const next = useNextNumber() ?? 1;
   const { prices, used_up: usedUp } = preview.file;
   return (
     <section className="import-card" aria-labelledby="import-how">
       <h2 id="import-how">How it comes in</h2>
       <dl className="import-terms">
-        <div>
-          <dt>Spool numbers</dt>
-          <dd>New spools are numbered from #{next}.</dd>
-        </div>
         {preview.refills.length > 0 ? (
           <div>
             <dt>Refills</dt>

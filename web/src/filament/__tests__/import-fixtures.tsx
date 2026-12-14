@@ -202,7 +202,6 @@ export function openImport(path = "/filament/import", routes: Parameters<typeof 
       body: { spools: 12, numbers: [40], places_created: 2, reusable_spools_created: 1, skipped: 2 },
     },
     "GET /api/filament/places": { body: places },
-    "GET /api/filament/spools/next-number": { body: { number: 40 } },
     "GET /api/filament/spools": { body: shelf },
     ...routes,
   });

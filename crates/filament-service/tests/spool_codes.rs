@@ -97,27 +97,47 @@ async fn an_address_with_a_spools_number_opens_it_by_its_code() {
 }
 
 #[tokio::test]
-async fn a_code_of_only_digits_is_the_spools_own_and_not_a_number() {
+async fn no_code_is_only_digits_so_an_address_of_digits_is_always_a_number() {
     let service = service().await;
-    let digits = service
+    let code = service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
-    sqlx::query("update spools set code = '22222' where code = $1")
-        .bind(&digits)
+
+    let digits = sqlx::query("update spools set code = '22222' where code = $1")
+        .bind(&code)
+        .execute(&service.pool)
+        .await;
+
+    assert!(digits.is_err(), "a code of only digits is refused");
+    // So the API never reads digits as a code: an old page's numbered request finds nothing.
+    assert_eq!(service.visit("/api/filament/spools/1").await, (404, None));
+}
+
+#[tokio::test]
+async fn a_deleted_spools_code_is_never_another_spools() {
+    let service = service().await;
+    let deleted = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    let kept = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    sqlx::query("delete from spools where code = $1")
+        .bind(&deleted)
         .execute(&service.pool)
         .await
-        .expect("code");
-    sqlx::query(
-        "insert into spools (id, number, catalog_id, starting_weight_grams, \
-         remaining_weight_grams, bought_as) overriding system value \
-         values (gen_random_uuid(), 22222, $1::uuid, 1000, 1000, 'spool')",
-    )
-    .bind(BASIC_RED)
-    .execute(&service.pool)
-    .await
-    .expect("spool 22222");
+        .expect("delete");
 
-    assert_eq!(service.visit("/filament/spools/22222").await, (404, None));
-    let found = service.get("/api/filament/spools/22222").await;
-    assert_eq!(found["code"], "22222");
+    let reused = sqlx::query("update spools set code = $1 where code = $2")
+        .bind(&deleted)
+        .bind(&kept)
+        .execute(&service.pool)
+        .await;
+
+    assert!(reused.is_err(), "{deleted} was a deleted spool's");
+    let retired: Vec<String> = sqlx::query_scalar("select code from retired_spool_codes")
+        .fetch_all(&service.pool)
+        .await
+        .expect("retired");
+    assert_eq!(retired, vec![deleted]);
 }

@@ -42,8 +42,9 @@ pub fn routes(root: &Path, state: AppState) -> Router<AppState> {
         .nest_service("/filament/assets", ServeDir::new(root.join("assets")))
 }
 
-/// Sends a spool's numbered address on to its code's, with its query. Any other address, the
-/// number of a spool deleted since, and a code of only digits, such as `73736`, is the app's.
+/// Sends a spool's numbered address on to its code's, with its query. Every code has a letter, so
+/// an address of only digits is always a number. Any other address, and the number of a spool
+/// deleted since, is the app's.
 async fn numbered(
     State(state): State<AppState>,
     request: Request,
@@ -52,14 +53,10 @@ async fn numbered(
     let Some(number) = spool_number(request.uri().path()) else {
         return Ok(next.run(request).await);
     };
-    let code: Option<String> = sqlx::query_scalar(
-        "select code from spools where number = $1 \
-         and not exists (select 1 from spools where code = $2)",
-    )
-    .bind(number)
-    .bind(number.to_string())
-    .fetch_optional(&state.pool)
-    .await?;
+    let code: Option<String> = sqlx::query_scalar("select code from spools where number = $1")
+        .bind(number)
+        .fetch_optional(&state.pool)
+        .await?;
     let Some(code) = code else {
         return Ok(next.run(request).await);
     };

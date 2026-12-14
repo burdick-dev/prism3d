@@ -61,7 +61,9 @@ describe("a filament's page", () => {
     expect(tile(settings, "Dry")).toEqual(["55 °C · 6 h", "Open Filament DB"]);
     expect(tile(settings, "Max flow")).toEqual(["21 mm³/s", "OpenPrintTag"]);
     expect(tile(settings, "Enclosure")).toEqual(["Not needed", "Open Filament DB"]);
-    expect(tile(settings, "Chamber")).toEqual(["—", "No catalog has it"]);
+    // PLA needs no heated chamber, by the catalog's table.
+    expect(tile(settings, "Chamber")).toEqual(["Not needed", "Default for PLA · example.com ↗"]);
+    expect(tile(settings, "Print speed")).toEqual(["—", "No catalog has it"]);
 
     const material = screen.getByRole("region", { name: "Material" });
     expect(tile(material, "Density")).toEqual(["1.32 g/cm³", "Open Filament DB"]);
@@ -102,6 +104,103 @@ describe("a filament's page", () => {
     expect(within(yours).getByText("2 spools")).toBeTruthy();
     expect(within(yours).getByRole("link", { name: "Aqua Blue" }).getAttribute("href")).toBe("/filament/spools/12");
     expect(within(yours).queryByText("Prusa Orange")).toBeNull();
+  });
+});
+
+describe("a filament's type", () => {
+  test("a setting the filament lacks comes from its type, and an unusual one is marked", async () => {
+    const typeValue = polyterra.filament.type?.values.nozzle;
+    if (!typeValue) throw new Error("the fixture's type has a nozzle");
+    const filament = {
+      ...polyterra.filament,
+      material: "PLA+",
+      nozzle: { min: 250, max: 250 },
+      bed: null,
+      drying: { temperature: 80, hours: null },
+      density: 1.6,
+      type: {
+        ...(polyterra.filament.type as NonNullable<typeof polyterra.filament.type>),
+        values: {
+          ...polyterra.filament.type?.values,
+          bed: {
+            ...typeValue,
+            default: { min: 50, max: 60 },
+            usual: { min: 25, max: 80 },
+            source: "catalog",
+            url: null,
+            count: 54,
+          },
+          print_speed: { ...typeValue, default: { min: 40, max: 200 }, source: "catalog", url: null, count: 1 },
+          drying_temp: { ...typeValue, default: { min: 50, max: 50 }, usual: { min: 45, max: 60 } },
+          drying_hours: { ...typeValue, default: { min: 6, max: 6 }, usual: { min: 4, max: 8 } },
+          density: { ...typeValue, default: { min: 1.24, max: 1.24 }, usual: { min: 1.1, max: 1.4 } },
+        },
+      },
+    } satisfies typeof polyterra.filament;
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: { body: { ...polyterra, filament } }, [SHELF]: { body: shelf } });
+    render(<FilamentApp />);
+
+    const settings = await screen.findByRole("region", { name: "Print settings" });
+    expect(screen.getByText("PLA+ · 1.75 mm ± 0.02 · 2 colors · type PLA")).toBeTruthy();
+    const nozzle = within(settings).getByText("Nozzle").parentElement;
+    expect(nozzle?.textContent).toBe("Nozzle250 °COpen Filament DB⚠ Unusual for PLA: usually 190–230 °C");
+    expect(nozzle?.className).toBe("unusual");
+    expect(tile(settings, "Bed")).toEqual(["50–60 °C", "Default for PLA · 54 filaments"]);
+    expect(within(settings).getByText("Bed").parentElement?.className).toBe("from-type");
+    expect(tile(settings, "Print speed")).toEqual(["40–200 mm/s", "Default for PLA · 1 filament"]);
+    // The maker's temperature keeps its catalog; the hours name theirs. Both outlines apply.
+    const dry = within(settings).getByText("Dry").parentElement as HTMLElement;
+    expect(dry.textContent).toBe(
+      "Dry80 °C · 6 hOpen Filament DB · Hours: Default for PLA · example.com ↗⚠ Unusual for PLA: usually 45–60 °C",
+    );
+    expect(dry.className).toBe("from-type unusual");
+    expect(within(dry).getByRole("link", { name: "example.com ↗" }).getAttribute("href")).toBe(
+      "https://example.com/pla-guide",
+    );
+    // A single value's usual range reads whole.
+    const material = screen.getByRole("region", { name: "Material" });
+    expect(within(material).getByText("Density").parentElement?.textContent).toBe(
+      "Density1.6 g/cm³Open Filament DB⚠ Unusual for PLA: usually 1.1–1.4 g/cm³",
+    );
+  });
+  test("drying with both halves from the type names each half's source", async () => {
+    const typeValue = polyterra.filament.type?.values.nozzle;
+    if (!typeValue) throw new Error("the fixture's type has a nozzle");
+    const filament = {
+      ...polyterra.filament,
+      drying: null,
+      type: {
+        ...(polyterra.filament.type as NonNullable<typeof polyterra.filament.type>),
+        values: {
+          drying_temp: { ...typeValue, default: { min: 50, max: 50 }, usual: null },
+          drying_hours: {
+            ...typeValue,
+            default: { min: 8, max: 8 },
+            usual: null,
+            source: "catalog",
+            url: null,
+            count: 12,
+          },
+        },
+      },
+    } satisfies typeof polyterra.filament;
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: { body: { ...polyterra, filament } }, [SHELF]: { body: shelf } });
+    render(<FilamentApp />);
+
+    const settings = await screen.findByRole("region", { name: "Print settings" });
+    const dry = within(settings).getByText("Dry").parentElement as HTMLElement;
+    expect(tile(settings, "Dry")).toEqual([
+      "50 °C · 8 h",
+      "Temperature: Default for PLA · example.com ↗ · Hours: Default for PLA · 12 filaments",
+    ]);
+    expect(dry.className).toBe("from-type");
+    expect(
+      within(dry)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["https://example.com/pla-guide"]);
   });
 });
 

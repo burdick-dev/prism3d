@@ -9,3 +9,4 @@ pub mod label;
 pub mod place;
 pub mod spool;
 pub mod spool_change;
+pub mod spool_code;

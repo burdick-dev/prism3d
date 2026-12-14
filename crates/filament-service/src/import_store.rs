@@ -1,5 +1,5 @@
 //! Storing an import, in the caller's transaction: the shelves and reusable spool types it adds,
-//! then each spool, numbered as Add a spool numbers them, with its history, its NFC tags and the
+//! then each spool, with a code as Add a spool gives one, with its history, its NFC tags and the
 //! `spool_imports` row that makes a later import of the same app's file skip it. A used-up spool
 //! is added used up, archived as Mark as used up leaves one.
 
@@ -26,8 +26,8 @@ use crate::spools::too_large;
 #[derive(Debug, Serialize)]
 pub struct Added {
     pub spools: usize,
-    /// The new spools' numbers, in file order.
-    pub numbers: Vec<i64>,
+    /// The new spools' codes, in file order.
+    pub codes: Vec<String>,
     pub places_created: usize,
     pub reusable_spools_created: usize,
     pub skipped: usize,
@@ -71,15 +71,15 @@ pub async fn store(
         made.reusable
             .push(add_reusable(change, name, *grams).await?);
     }
-    let mut numbers = Vec::new();
+    let mut codes = Vec::new();
     let mut tags = Vec::new();
     for spool in &commit.spools {
-        numbers.push(add_spool(change, source, spool, &made, &mut tags).await?);
+        codes.push(add_spool(change, source, spool, &made, &mut tags).await?);
     }
     link_nfc_tags(change, &tags).await?;
     Ok(Added {
-        spools: numbers.len(),
-        numbers,
+        spools: codes.len(),
+        codes,
         places_created: made.places.len(),
         reusable_spools_created: made.reusable.len(),
         skipped: commit.skipped,
@@ -118,16 +118,16 @@ async fn add_reusable(
     Ok(id)
 }
 
-/// Adds one spool and answers its number. Its NFC tags join `tags`, linked once every spool is in.
+/// Adds one spool and answers its code. Its NFC tags join `tags`, linked once every spool is in.
 async fn add_spool(
     change: &mut Change<'_>,
     source: Source,
     spool: &NewSpool,
     made: &Made,
     tags: &mut Vec<(Uuid, String)>,
-) -> Result<i64, Failure> {
+) -> Result<String, Failure> {
     let id = Uuid::new_v4();
-    let number = insert(change, id, spool, made).await?;
+    let code = insert(change, id, spool, made).await?;
     let mut detail = added(
         spool.starting_grams,
         spool.remaining_grams,
@@ -143,7 +143,7 @@ async fn add_spool(
     }
     tags.extend(spool.tags.iter().map(|tag| (id, tag.clone())));
     imported(change, source, &spool.source_id, id).await?;
-    Ok(number)
+    Ok(code)
 }
 
 async fn insert(
@@ -151,7 +151,7 @@ async fn insert(
     id: Uuid,
     spool: &NewSpool,
     made: &Made,
-) -> Result<i64, Failure> {
+) -> Result<String, Failure> {
     let place = spool.place.map(|target| made.place(target));
     let holder = spool.holder.map(|holder| made.holder(holder));
     let price = spool.price.as_ref();
@@ -161,7 +161,7 @@ async fn insert(
          price, currency, seller, bought_on, lot, notes, details, details_edited, archived_at) \
          values ($1, $2, $3, (select id from places where id = $3 and kind = any($18)), $4, $5, \
          $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, case when $17 then now() end) \
-         returning number",
+         returning code",
     )
     .bind(id)
     .bind(spool.catalog_id)

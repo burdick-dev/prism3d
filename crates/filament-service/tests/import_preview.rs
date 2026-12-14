@@ -23,7 +23,7 @@ const FILE: &str = r##"[
     {"short_code": "g1", "brand": "Acme", "material": "PLA", "material_type": "Matte", "color": "Moss", "location": "Shelf: Garage", "spool_purchase_price": 20, "spool_purchase_currency": "usd"}
 ]"##;
 
-async fn red_spool(service: &Service, place: Option<&str>) -> i64 {
+async fn red_spool(service: &Service, place: Option<&str>) -> String {
     service
         .add(json!({
             "color_id": BASIC_RED,
@@ -34,14 +34,14 @@ async fn red_spool(service: &Service, place: Option<&str>) -> i64 {
         .await
 }
 
-async fn imported(service: &Service, source: &str, source_id: &str, number: i64) {
+async fn imported(service: &Service, source: &str, source_id: &str, code: &str) {
     sqlx::query(
         "insert into spool_imports (source, source_id, spool_id) \
-         select $1, $2, id from spools where number = $3",
+         select $1, $2, id from spools where code = $3",
     )
     .bind(source)
     .bind(source_id)
-    .bind(number)
+    .bind(code)
     .execute(&service.pool)
     .await
     .expect("import record");
@@ -59,8 +59,9 @@ async fn stored(service: &Service) -> Vec<i64> {
     .expect("counts")
 }
 
-/// Rack A holding spools #1 and #2, #2 tagged, #3 imported before, #4 imported from Spoolman as
-/// "g1", the printer H3C, and a 240 g reusable spool. Answers Rack A's id.
+/// Rack A holding the first two spools, the second tagged, the third imported before, the fourth
+/// imported from Spoolman as "g1", the printer H3C, and a 240 g reusable spool. Answers Rack A's
+/// id.
 async fn workshop(service: &Service) -> String {
     let (status, rack) = service
         .post(
@@ -70,11 +71,11 @@ async fn workshop(service: &Service) -> String {
         .await;
     assert_eq!(status, 201, "{rack}");
     let rack = rack["id"].as_str().expect("id").to_string();
-    assert_eq!(red_spool(service, Some(&rack)).await, 1);
-    assert_eq!(red_spool(service, Some(&rack)).await, 2);
+    red_spool(service, Some(&rack)).await;
+    let second = red_spool(service, Some(&rack)).await;
     let (status, tagged) = service
         .post(
-            "/api/filament/spools/2/tags",
+            &format!("/api/filament/spools/{second}/tags"),
             json!({ "value": "04A1B2C3" }),
         )
         .await;
@@ -83,10 +84,10 @@ async fn workshop(service: &Service) -> String {
         service,
         "filament_profiles",
         "old1",
-        red_spool(service, None).await,
+        &red_spool(service, None).await,
     )
     .await;
-    imported(service, "spoolman", "g1", red_spool(service, None).await).await;
+    imported(service, "spoolman", "g1", &red_spool(service, None).await).await;
     sqlx::query("insert into printers (id, name, model) values (gen_random_uuid(), 'H3C', 'H3C')")
         .execute(&service.pool)
         .await
@@ -127,7 +128,9 @@ async fn the_preview_compares_the_file_with_what_you_have_and_stores_nothing() {
         .await;
     assert_eq!(status, 200, "{preview}");
     assert_eq!(stored(&service).await, before, "nothing is stored");
-    let duplicate = service.get("/api/filament/spools/1").await;
+    let duplicate = service
+        .get(&format!("/api/filament/spools/{}", service.code(1).await))
+        .await;
     assert_eq!(kinds(&duplicate), ["added"], "nor recorded in a history");
 
     assert_eq!(preview["file"]["source"], "filament_profiles");
@@ -136,8 +139,8 @@ async fn the_preview_compares_the_file_with_what_you_have_and_stores_nothing() {
     assert_eq!(
         preview["already_here"],
         json!([
-            { "source_id": "old1", "number": 3, "reason": "imported" },
-            { "source_id": "t1", "number": 2, "reason": "tag" },
+            { "source_id": "old1", "code": service.code(3).await, "reason": "imported" },
+            { "source_id": "t1", "code": service.code(2).await, "reason": "tag" },
         ]),
         "a record from Spoolman does not skip g1 from 3D Filament Profiles"
     );
@@ -148,10 +151,10 @@ async fn the_preview_compares_the_file_with_what_you_have_and_stores_nothing() {
     assert_eq!(
         preview["likely_duplicates"],
         json!([{ "source_id": "n1", "yours": [
-            { "number": 1, "grams": 1000.0 },
-            { "number": 2, "grams": 1000.0 },
+            { "code": service.code(1).await, "grams": 1000.0 },
+            { "code": service.code(2).await, "grams": 1000.0 },
         ] }]),
-        "#3 and #4 came from imports, so they are not hand-added"
+        "the third and fourth came from imports, so they are not hand-added"
     );
     assert_eq!(preview["refills"][0]["empty_grams"], 240.0);
     assert_eq!(
@@ -192,13 +195,13 @@ async fn a_file_the_reader_cannot_read_is_refused_in_its_words() {
 #[tokio::test]
 async fn an_app_and_its_id_for_a_spool_are_recorded_once() {
     let service = service().await;
-    let number = red_spool(&service, None).await;
-    imported(&service, "spoolman", "7", number).await;
+    let code = red_spool(&service, None).await;
+    imported(&service, "spoolman", "7", &code).await;
     let again = sqlx::query(
         "insert into spool_imports (source, source_id, spool_id) \
-         select 'spoolman', '7', id from spools where number = $1",
+         select 'spoolman', '7', id from spools where code = $1",
     )
-    .bind(number)
+    .bind(&code)
     .execute(&service.pool)
     .await;
     assert!(again.is_err(), "the same app and id twice");

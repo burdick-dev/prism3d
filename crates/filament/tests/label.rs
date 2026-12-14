@@ -52,7 +52,7 @@ fn scan(png: &[u8]) -> String {
 fn a_catalog_label_prints_the_color_with_figmas_default_slots() {
     let label = red_label(Choices::COLOR);
     assert_eq!(label.brand, "BAMBU LAB");
-    assert_eq!(label.number, None);
+    assert_eq!(label.code, None);
     assert_eq!(label.material, "PLA · PLA Basic");
     assert_eq!(label.color, "Red");
     assert_eq!(label.rgb.as_deref(), Some("#C12E1F"));
@@ -68,23 +68,29 @@ fn a_catalog_label_prints_the_color_with_figmas_default_slots() {
 }
 
 #[test]
-fn a_library_label_prints_the_spool_number_and_its_home() {
+fn a_library_label_prints_the_spool_code_and_its_home() {
     let catalog = catalog();
     let (filament, color) = catalog.color(RED).expect("query").expect("red");
     let copy = Details::copy(&filament, &color, SizeDetails::default(), Some("1"));
     let found = Some(&copy);
-    let link = "https://prism3d.example/filament/s/12".to_string();
+    let link = "https://prism3d.example/filament/s/K7Q2M".to_string();
     // By default the last slot is the chamber.
-    let default = Label::for_spool(12, found, Some("Cube shelf"), Choices::SPOOL, link.clone());
+    let default = Label::for_spool(
+        "K7Q2M",
+        found,
+        Some("Cube shelf"),
+        Choices::SPOOL,
+        link.clone(),
+    );
     assert_eq!(default.slots[3], slot("Chamber", "15–35 °C"));
     let homed = Choices {
         slots: [Slot::Nozzle, Slot::Bed, Slot::Dry, Slot::Home],
         ..Choices::SPOOL
     };
-    let home = Label::for_spool(12, found, Some("Cube shelf"), homed, link.clone());
-    assert_eq!(home.number.as_deref(), Some("#12"));
+    let home = Label::for_spool("K7Q2M", found, Some("Cube shelf"), homed, link.clone());
+    assert_eq!(home.code.as_deref(), Some("K7Q2M"));
     assert_eq!(home.slots[3], slot("Home", "Cube shelf"));
-    let homeless = Label::for_spool(12, found, None, homed, link);
+    let homeless = Label::for_spool("K7Q2M", found, None, homed, link);
     assert_eq!(homeless.slots[3], slot("Home", "—"), "a spool with no home");
     assert_eq!(
         Choices::SPOOL.slots,
@@ -113,7 +119,7 @@ fn a_linked_spools_label_reads_its_copy_as_the_catalog_label_reads_the_catalog()
     let (filament, color) = catalog.color(RED).expect("query").expect("red");
     let copy = Details::copy(&filament, &color, SizeDetails::default(), Some("1"));
     let choices = Choices::COLOR;
-    let spool = Label::for_spool(12, Some(&copy), None, choices, RED_PAGE.into());
+    let spool = Label::for_spool("K7Q2M", Some(&copy), None, choices, RED_PAGE.into());
     let color_label = red_label(choices);
     assert_eq!(
         (
@@ -142,7 +148,13 @@ fn a_spools_label_prints_the_values_edited_on_it() {
         serde_json::json!({ "color.name": "Brick", "filament.bed": { "min": 50.0, "max": 60.0 } });
     let edits = serde_json::from_value(edits).expect("edits");
     let edited = copy.effective(&edits).expect("fits").details;
-    let label = Label::for_spool(12, Some(&edited), None, Choices::SPOOL, RED_PAGE.into());
+    let label = Label::for_spool(
+        "K7Q2M",
+        Some(&edited),
+        None,
+        Choices::SPOOL,
+        RED_PAGE.into(),
+    );
     assert_eq!(label.color, "Brick");
     assert_eq!(label.slots[1], slot("Bed", "50–60 °C"));
 }
@@ -172,13 +184,13 @@ fn each_slot_shows_what_was_picked_and_a_dash_for_what_no_catalog_has() {
 }
 
 #[test]
-fn a_spool_without_a_catalog_color_still_gets_its_number_and_dashes() {
+fn a_spool_without_a_catalog_color_still_gets_its_code_and_dashes() {
     let label = Label::for_spool(
-        7,
+        "B3XR9",
         None,
         None,
         Choices::SPOOL,
-        "https://p.example/filament/s/7".into(),
+        "https://p.example/filament/s/B3XR9".into(),
     );
     assert_eq!(label.color, "No catalog color");
     assert_eq!(label.rgb, None);

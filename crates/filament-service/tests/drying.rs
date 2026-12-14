@@ -14,7 +14,7 @@ use support::BASIC_RED;
 use support::Service;
 use support::service;
 
-async fn spool(service: &Service) -> i64 {
+async fn spool(service: &Service) -> String {
     service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await
@@ -31,16 +31,16 @@ async fn dryer(service: &Service, kind: &str) -> String {
     body["id"].as_str().expect("id").to_string()
 }
 
-async fn page(service: &Service, number: i64) -> Value {
-    service.get(&format!("/api/filament/spools/{number}")).await
+async fn page(service: &Service, code: &str) -> Value {
+    service.get(&format!("/api/filament/spools/{code}")).await
 }
 
-fn numbers(run: &Value) -> Vec<i64> {
+fn codes(run: &Value) -> Vec<String> {
     run["spools"]
         .as_array()
         .expect("spools")
         .iter()
-        .map(|spool| spool["number"].as_i64().expect("number"))
+        .map(|spool| spool["code"].as_str().expect("code").to_string())
         .collect()
 }
 
@@ -66,22 +66,22 @@ async fn a_run_in_a_dryer_shows_on_each_spool_and_the_dryer_without_moving_them(
         .await;
 
     assert_eq!(status, 201, "{body}");
-    for number in [first, second] {
-        let spool = page(&service, number).await;
+    for code in [&first, &second] {
+        let spool = page(&service, code).await;
         let run = &spool["drying"][0];
         assert_eq!(run["place"]["name"], "Sunlu dryer");
         assert_eq!(run["temperature_celsius"], 50);
         assert_eq!(run["hours"], 8.0);
         assert_eq!(run["started_at"], "2026-12-08T14:00:00Z");
         assert_eq!(run["notes"], "Lid cracked open");
-        assert_eq!(numbers(run), [first, second]);
-        assert!(spool["place"].is_null(), "recording drying moved #{number}");
+        assert_eq!(codes(run), [first.clone(), second.clone()]);
+        assert!(spool["place"].is_null(), "recording drying moved {code}");
     }
     // Record drying suggests from the catalog's drying for each spool's filament.
     let catalog = service
         .get("/api/filament/catalog/filaments/bambu-pla-basic")
         .await;
-    let suggested = &page(&service, first).await["filament"]["drying"];
+    let suggested = &page(&service, &first).await["filament"]["drying"];
     assert_eq!(suggested["hours"], 8.0);
     assert_eq!(*suggested, catalog["filament"]["drying"]);
     let places = service.get("/api/filament/places").await;
@@ -99,11 +99,11 @@ async fn a_run_in_a_dryer_shows_on_each_spool_and_the_dryer_without_moving_them(
 #[tokio::test]
 async fn a_run_somewhere_else_names_no_place_and_runs_list_newest_first() {
     let service = service().await;
-    let number = spool(&service).await;
+    let code = spool(&service).await;
     let run = |started: &str| {
         json!({
             "place_id": null,
-            "spools": [number],
+            "spools": [code],
             "temperature_celsius": 65,
             "hours": 4.5,
             "started_at": started,
@@ -118,7 +118,7 @@ async fn a_run_somewhere_else_names_no_place_and_runs_list_newest_first() {
         .await;
 
     assert_eq!((older, newer), (201, 201));
-    let runs = page(&service, number).await["drying"].clone();
+    let runs = page(&service, &code).await["drying"].clone();
     let started: Vec<&str> = runs
         .as_array()
         .expect("runs")
@@ -134,12 +134,12 @@ async fn a_run_somewhere_else_names_no_place_and_runs_list_newest_first() {
 #[tokio::test]
 async fn a_run_is_corrected_in_place_and_an_unknown_one_is_not_found() {
     let service = service().await;
-    let number = spool(&service).await;
+    let code = spool(&service).await;
     let (_, body) = service
         .post(
             "/api/filament/drying",
             json!({
-                "spools": [number],
+                "spools": [code],
                 "temperature_celsius": 80,
                 "hours": 6,
                 "started_at": "2026-12-08T14:00:00Z",
@@ -147,7 +147,7 @@ async fn a_run_is_corrected_in_place_and_an_unknown_one_is_not_found() {
         )
         .await;
     let id = body["id"].as_str().expect("id");
-    let recorded = page(&service, number).await["drying"][0]["updated_at"].clone();
+    let recorded = page(&service, &code).await["drying"][0]["updated_at"].clone();
     let recorded: DateTime<Utc> = serde_json::from_value(recorded).expect("updated_at");
 
     let (status, _) = service
@@ -159,7 +159,7 @@ async fn a_run_is_corrected_in_place_and_an_unknown_one_is_not_found() {
         .await;
 
     assert_eq!(status, 204);
-    let run = &page(&service, number).await["drying"][0];
+    let run = &page(&service, &code).await["drying"][0];
     assert_eq!(
         (
             &run["temperature_celsius"],
@@ -185,7 +185,7 @@ async fn a_run_is_corrected_in_place_and_an_unknown_one_is_not_found() {
 #[tokio::test]
 async fn a_run_is_refused_for_no_spools_a_used_up_spool_a_shelf_or_impossible_values() {
     let service = service().await;
-    let number = spool(&service).await;
+    let code = spool(&service).await;
     let used = spool(&service).await;
     let (status, body) = service
         .post(&format!("/api/filament/spools/{used}/used-up"), json!({}))
@@ -194,7 +194,7 @@ async fn a_run_is_refused_for_no_spools_a_used_up_spool_a_shelf_or_impossible_va
     let shelf = dryer(&service, "shelf").await;
     let run = |change: Value| {
         let mut form = json!({
-            "spools": [number],
+            "spools": [code],
             "temperature_celsius": 50,
             "hours": 8,
             "started_at": "2026-12-08T14:00:00Z",
@@ -208,7 +208,7 @@ async fn a_run_is_refused_for_no_spools_a_used_up_spool_a_shelf_or_impossible_va
     for (change, expected) in [
         (json!({ "spools": [] }), 422),
         (json!({ "spools": [used] }), 422),
-        (json!({ "spools": [999_999] }), 404),
+        (json!({ "spools": ["00000"] }), 404),
         (json!({ "place_id": shelf }), 422),
         (json!({ "temperature_celsius": 0 }), 422),
         (json!({ "hours": 0 }), 422),
@@ -219,5 +219,5 @@ async fn a_run_is_refused_for_no_spools_a_used_up_spool_a_shelf_or_impossible_va
             .await;
         assert_eq!(status, expected, "{change} → {body}");
     }
-    assert_eq!(page(&service, number).await["drying"], json!([]));
+    assert_eq!(page(&service, &code).await["drying"], json!([]));
 }

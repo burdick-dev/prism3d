@@ -37,20 +37,20 @@ fn red(extra: Value) -> Value {
     form
 }
 
-/// The copy stored on spool `number`, and the values edited on it.
-async fn stored(service: &Service, number: i64) -> (Value, Value) {
+/// The copy stored on spool `code`, and the values edited on it.
+async fn stored(service: &Service, code: &str) -> (Value, Value) {
     let (copy, edited): (Option<Value>, Value) =
-        sqlx::query_as("select details, details_edited from spools where number = $1")
-            .bind(number)
+        sqlx::query_as("select details, details_edited from spools where code = $1")
+            .bind(code)
             .fetch_one(&service.pool)
             .await
             .expect("spool");
     (copy.unwrap_or(Value::Null), edited)
 }
 
-async fn edit(service: &Service, number: i64, edits: Value) {
-    sqlx::query("update spools set details_edited = $2 where number = $1")
-        .bind(number)
+async fn edit(service: &Service, code: &str, edits: Value) {
+    sqlx::query("update spools set details_edited = $2 where code = $1")
+        .bind(code)
         .bind(edits)
         .execute(&service.pool)
         .await
@@ -92,7 +92,7 @@ async fn a_new_spool_carries_a_copy_of_its_color_in_the_size_bought() {
         })))
         .await;
 
-    let (copy, edited) = stored(&service, spool).await;
+    let (copy, edited) = stored(&service, &spool).await;
     assert_eq!(copy["schema"], 1);
     assert_eq!(copy["catalog_version"], "2026.12.12.1");
     assert_eq!(copy["brand"], "Bambu Lab");
@@ -115,7 +115,7 @@ async fn a_new_spool_carries_a_copy_of_its_color_in_the_size_bought() {
         );
     }
 
-    let (copy, _) = stored(&service, refill).await;
+    let (copy, _) = stored(&service, &refill).await;
     assert_eq!(copy["size"]["refill"], true);
     assert_eq!(copy["size"]["empty_spool_weight"], Value::Null);
 }
@@ -123,7 +123,7 @@ async fn a_new_spool_carries_a_copy_of_its_color_in_the_size_bought() {
 #[tokio::test]
 async fn an_unedited_linked_spool_reads_as_its_catalog_color_everywhere() {
     let service = service().await;
-    let number = service.add(red(json!({}))).await;
+    let code = service.add(red(json!({}))).await;
     let catalog = service
         .get(&format!("/api/filament/catalog/colors/{BASIC_RED}"))
         .await;
@@ -142,7 +142,7 @@ async fn an_unedited_linked_spool_reads_as_its_catalog_color_everywhere() {
         assert_eq!(listed[field], color[field], "{field}");
     }
 
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["color"], *listed);
     assert_eq!(spool["filament"]["density"], filament["density"]);
     let places = service.get("/api/filament/places").await;
@@ -155,7 +155,7 @@ async fn an_unedited_linked_spool_reads_as_its_catalog_color_everywhere() {
 #[tokio::test]
 async fn a_spool_answers_its_filaments_data_sheet_from_its_copy() {
     let service = service().await;
-    let number = service
+    let code = service
         .add(
             json!({ "color_id": PETG_ORANGE, "starting_weight_grams": 1000, "bought_as": "spool" }),
         )
@@ -163,7 +163,7 @@ async fn a_spool_answers_its_filaments_data_sheet_from_its_copy() {
     let catalog = service
         .get("/api/filament/catalog/filaments/prusa-petg")
         .await;
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["datasheet"], catalog["filament"]["datasheet"]);
     assert_eq!(spool["datasheet"].as_array().map(Vec::len), Some(4));
 }
@@ -171,10 +171,10 @@ async fn a_spool_answers_its_filaments_data_sheet_from_its_copy() {
 #[tokio::test]
 async fn every_list_shows_the_values_edited_on_a_spool() {
     let service = service().await;
-    let number = service.add(red(json!({}))).await;
+    let code = service.add(red(json!({}))).await;
     edit(
         &service,
-        number,
+        &code,
         json!({ "color.name": "Brick", "color.hex": "#8A3B2B" }),
     )
     .await;
@@ -185,13 +185,13 @@ async fn every_list_shows_the_values_edited_on_a_spool() {
         (listed["name"].clone(), listed["hex"].clone()),
         (json!("Brick"), json!("#8A3B2B"))
     );
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["color"]["name"], "Brick");
     let places = service.get("/api/filament/places").await;
     assert_eq!(places["not_placed"][0]["color"]["name"], "Brick");
     let untagged = service.get("/api/filament/spools/untagged").await;
     assert_eq!(untagged["spools"][0]["name"], "Brick PLA Basic");
-    service.tag(number, "A1B2C3").await;
+    service.tag(&code, "A1B2C3").await;
     let slot = service
         .get("/api/filament/printer-slot?tag_kind=bambu_rfid&tag=a1b2c3")
         .await;
@@ -200,7 +200,7 @@ async fn every_list_shows_the_values_edited_on_a_spool() {
     let (status, _) = service
         .send(
             Method::POST,
-            &format!("/api/filament/spools/{number}/used-up"),
+            &format!("/api/filament/spools/{code}/used-up"),
             None,
         )
         .await;
@@ -212,13 +212,13 @@ async fn every_list_shows_the_values_edited_on_a_spool() {
 #[tokio::test]
 async fn a_drying_run_names_its_spools_by_their_own_values() {
     let service = service().await;
-    let number = service.add(red(json!({}))).await;
-    edit(&service, number, json!({ "color.name": "Brick" })).await;
+    let code = service.add(red(json!({}))).await;
+    edit(&service, &code, json!({ "color.name": "Brick" })).await;
     let (status, body) = service
         .post(
             "/api/filament/drying",
             json!({
-                "spools": [number],
+                "spools": [code],
                 "temperature_celsius": 55,
                 "hours": 8,
                 "started_at": "2026-12-01T10:00:00Z",
@@ -227,7 +227,7 @@ async fn a_drying_run_names_its_spools_by_their_own_values() {
         )
         .await;
     assert_eq!(status, 201, "{body}");
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["drying"][0]["spools"][0]["color"], "Brick");
 }
 
@@ -258,27 +258,27 @@ async fn spools_already_here_are_copied_from_the_catalog_when_the_service_starts
     }
     let service = service_on(postgres).await;
 
-    let (red, _) = stored(&service, 1).await;
+    let (red, _) = stored(&service, &service.code(1).await).await;
     assert_eq!(
         red["size"]["empty_spool_weight"], 250.0,
         "the 1 kg spool size"
     );
-    let (alias, _) = stored(&service, 2).await;
+    let (alias, _) = stored(&service, &service.code(2).await).await;
     assert_eq!(
         alias["color"]["id"], BASIC_RED,
         "an alias is copied as the color it names"
     );
     assert_eq!(alias["size"]["refill"], true);
-    let (sizeless, _) = stored(&service, 3).await;
+    let (sizeless, _) = stored(&service, &service.code(3).await).await;
     assert_eq!(sizeless["color"]["name"], "Red");
     assert_eq!(
         sizeless["size"]["weight"],
         Value::Null,
         "no size weighs 750 g"
     );
-    let (gold, _) = stored(&service, 4).await;
+    let (gold, _) = stored(&service, &service.code(4).await).await;
     assert_eq!(gold["size"]["weight"], 1000.0, "Gold's only size");
-    let (gone, _) = stored(&service, 5).await;
+    let (gone, _) = stored(&service, &service.code(5).await).await;
     assert_eq!(gone, Value::Null, "a color the catalog lacks keeps no copy");
     let link: Option<String> =
         sqlx::query_scalar("select catalog_id::text from spools where number = 5")
@@ -286,7 +286,7 @@ async fn spools_already_here_are_copied_from_the_catalog_when_the_service_starts
             .await
             .expect("spool");
     assert_eq!(link.as_deref(), Some(GONE), "and keeps its link");
-    let (none, _) = stored(&service, 6).await;
+    let (none, _) = stored(&service, &service.code(6).await).await;
     assert_eq!(none, Value::Null);
 
     let shelf = service.get("/api/filament/spools").await;
@@ -297,29 +297,32 @@ async fn spools_already_here_are_copied_from_the_catalog_when_the_service_starts
         .expect("group")
         .clone();
     assert_eq!(last["filament"], Value::Null);
-    let numbers: Vec<i64> = last["spools"]
+    let codes: Vec<String> = last["spools"]
         .as_array()
         .expect("spools")
         .iter()
-        .map(|spool| spool["number"].as_i64().expect("number"))
+        .map(|spool| spool["code"].as_str().expect("code").to_string())
         .collect();
-    assert_eq!(numbers, [5, 6]);
-    assert!(kinds(&service.get("/api/filament/spools/1").await).is_empty());
+    assert_eq!(codes, [service.code(5).await, service.code(6).await]);
+    let first = service
+        .get(&format!("/api/filament/spools/{}", service.code(1).await))
+        .await;
+    assert!(kinds(&first).is_empty());
 }
 
 #[tokio::test]
 async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
     let service = service().await;
-    let number = service.add(red(json!({}))).await;
-    edit(&service, number, json!({ "color.name": "Brick" })).await;
+    let code = service.add(red(json!({}))).await;
+    edit(&service, &code, json!({ "color.name": "Brick" })).await;
     // Enough older copies to span two batches, in addition to the original spool.
     sqlx::query(
         "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
          bought_as, details) select gen_random_uuid(), catalog_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, details from spools cross join generate_series(1, 256) \
-         where number = $1",
+         where code = $1",
     )
-    .bind(number)
+    .bind(&code)
     .execute(&service.pool)
     .await
     .expect("older copies");
@@ -327,13 +330,13 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
 
     start_again(&service, newer_catalog()).await;
 
-    let (copy, edited) = stored(&service, number).await;
+    let (copy, edited) = stored(&service, &code).await;
     assert_eq!(copy["catalog_version"], "2026.12.13.1");
     assert_eq!(copy["color"]["name"], "Signal Red");
     assert_eq!(copy["color"]["hex"], "#B02A1C");
     assert_eq!(copy["filament"]["bed"], json!({ "min": 40.0, "max": 50.0 }));
     assert_eq!(edited, json!({ "color.name": "Brick" }));
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["color"]["name"], "Brick", "the edit still wins");
     assert_eq!(
         spool["color"]["hex"], "#B02A1C",
@@ -360,7 +363,7 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
     .expect("updated spools");
     assert_eq!(changed, 257, "every changed copy was stored and recorded");
 
-    let (same, _) = stored(&service, gold).await;
+    let (same, _) = stored(&service, &gold).await;
     assert_eq!(same["catalog_version"], "2026.12.13.1");
     let gold = service.get(&format!("/api/filament/spools/{gold}")).await;
     assert_eq!(kinds(&gold), ["added"], "only the version changed");
@@ -369,25 +372,25 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
 #[tokio::test]
 async fn the_same_catalog_or_an_empty_one_changes_no_copy() {
     let service = service().await;
-    let number = service.add(red(json!({}))).await;
-    let (before, _) = stored(&service, number).await;
+    let code = service.add(red(json!({}))).await;
+    let (before, _) = stored(&service, &code).await;
 
     start_again(&service, test_support::catalog().to_path_buf()).await;
     start_again(&service, "/nonexistent/catalog".into()).await;
 
-    let (after, _) = stored(&service, number).await;
+    let (after, _) = stored(&service, &code).await;
     assert_eq!(after, before);
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(kinds(&spool), ["added"]);
 }
 
 #[tokio::test]
 async fn an_edit_that_no_longer_fits_its_copy_is_left_out_and_the_copy_shown() {
     let service = service().await;
-    let number = service.add(red(json!({}))).await;
-    edit(&service, number, json!({ "color.hex": 12 })).await;
+    let code = service.add(red(json!({}))).await;
+    edit(&service, &code, json!({ "color.hex": 12 })).await;
 
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["color"]["name"], "Red");
     assert_eq!(spool["color"]["hex"], "#C12E1F");
 }

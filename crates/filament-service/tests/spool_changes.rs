@@ -23,8 +23,8 @@ fn on_its_own_spool() -> Value {
 #[tokio::test]
 async fn weighing_takes_off_the_empty_spool_and_reaching_nothing_uses_it_up() {
     let service = service().await;
-    let number = service.add(on_its_own_spool()).await;
-    let path = format!("/api/filament/spools/{number}/weight");
+    let code = service.add(on_its_own_spool()).await;
+    let path = format!("/api/filament/spools/{code}/weight");
 
     let (status, spool) = service.post(&path, json!({ "scale_grams": 850 })).await;
     assert_eq!(status, 200, "{spool}");
@@ -60,11 +60,11 @@ async fn weighing_takes_off_the_empty_spool_and_reaching_nothing_uses_it_up() {
 #[tokio::test]
 async fn a_used_up_spool_leaves_my_spools_and_comes_back_with_the_weight_given() {
     let service = service().await;
-    let number = service.add(on_its_own_spool()).await;
+    let code = service.add(on_its_own_spool()).await;
     let other = service.add(on_its_own_spool_without_tag()).await;
 
     let (status, spool) = service
-        .post(&format!("/api/filament/spools/{number}/used-up"), json!({}))
+        .post(&format!("/api/filament/spools/{code}/used-up"), json!({}))
         .await;
     assert_eq!(status, 200, "{spool}");
     assert_eq!(spool["remaining_grams"], 0.0);
@@ -84,17 +84,22 @@ async fn a_used_up_spool_leaves_my_spools_and_comes_back_with_the_weight_given()
         .as_array()
         .expect("spools")
         .iter()
-        .map(|spool| (spool["number"].as_i64(), spool["reason"].clone()))
+        .map(|spool| {
+            (
+                spool["code"].as_str().map(str::to_string),
+                spool["reason"].clone(),
+            )
+        })
         .collect();
     assert_eq!(
         listed,
         [
-            (Some(other), json!("given_away")),
-            (Some(number), Value::Null)
+            (Some(other.clone()), json!("given_away")),
+            (Some(code.clone()), Value::Null)
         ]
     );
 
-    let restore = format!("/api/filament/spools/{number}/restore");
+    let restore = format!("/api/filament/spools/{code}/restore");
     let (status, _) = service
         .post(&restore, json!({ "remaining_grams": 0 }))
         .await;
@@ -121,10 +126,10 @@ fn on_its_own_spool_without_tag() -> Value {
 #[tokio::test]
 async fn archiving_needs_a_known_reason() {
     let service = service().await;
-    let number = service.add(on_its_own_spool()).await;
+    let code = service.add(on_its_own_spool()).await;
     let (status, _) = service
         .post(
-            &format!("/api/filament/spools/{number}/archive"),
+            &format!("/api/filament/spools/{code}/archive"),
             json!({ "reason": "lost" }),
         )
         .await;
@@ -141,8 +146,8 @@ async fn archiving_needs_a_known_reason() {
 #[tokio::test]
 async fn editing_records_what_changed_and_never_changes_how_it_was_bought() {
     let service = service().await;
-    let number = service.add(on_its_own_spool()).await;
-    let path = format!("/api/filament/spools/{number}");
+    let code = service.add(on_its_own_spool()).await;
+    let path = format!("/api/filament/spools/{code}");
     let edit = json!({
         "starting_weight_grams": 1000,
         "empty_spool_weight_grams": 240,
@@ -203,7 +208,7 @@ async fn editing_records_what_changed_and_never_changes_how_it_was_bought() {
 #[tokio::test]
 async fn a_refill_goes_on_a_reusable_spool_and_can_move_to_another() {
     let service = service().await;
-    let number = service
+    let code = service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "refill" }))
         .await;
     let (status, bambu) = service
@@ -234,7 +239,7 @@ async fn a_refill_goes_on_a_reusable_spool_and_can_move_to_another() {
         .collect();
     assert_eq!(names, ["Bambu reusable", "Generic"]);
 
-    let holder = format!("/api/filament/spools/{number}/holder");
+    let holder = format!("/api/filament/spools/{code}/holder");
     let put = |id: &Value| json!({ "reusable_spool_id": id });
     let (status, spool) = service
         .send(reqwest::Method::PUT, &holder, Some(put(&bambu["id"])))
@@ -247,7 +252,7 @@ async fn a_refill_goes_on_a_reusable_spool_and_can_move_to_another() {
     );
     let (_, spool) = service
         .post(
-            &format!("/api/filament/spools/{number}/weight"),
+            &format!("/api/filament/spools/{code}/weight"),
             json!({ "scale_grams": 1110 }),
         )
         .await;
@@ -269,7 +274,7 @@ async fn a_refill_goes_on_a_reusable_spool_and_can_move_to_another() {
     let (status, _) = service
         .send(
             reqwest::Method::PATCH,
-            &format!("/api/filament/spools/{number}"),
+            &format!("/api/filament/spools/{code}"),
             Some(json!({ "starting_weight_grams": 1000, "empty_spool_weight_grams": 100 })),
         )
         .await;
@@ -284,14 +289,14 @@ async fn deleting_removes_a_mistake_but_not_a_spool_that_was_used() {
     let service = service().await;
     let mistake = service.add(on_its_own_spool()).await;
     let used = service.add(on_its_own_spool_without_tag()).await;
-    let delete = |number: i64| format!("/api/filament/spools/{number}");
+    let delete = |code: &str| format!("/api/filament/spools/{code}");
 
     let (status, _) = service
-        .send(reqwest::Method::DELETE, &delete(mistake), None)
+        .send(reqwest::Method::DELETE, &delete(&mistake), None)
         .await;
     assert_eq!(status, 204);
     let (status, _) = service
-        .send(reqwest::Method::GET, &delete(mistake), None)
+        .send(reqwest::Method::GET, &delete(&mistake), None)
         .await;
     assert_eq!(status, 404);
     let left: i64 = sqlx::query_scalar("select count(*) from spool_events")
@@ -318,19 +323,19 @@ async fn deleting_removes_a_mistake_but_not_a_spool_that_was_used() {
     .expect("drying");
     sqlx::query(
         "insert into drying_entry_spools (drying_entry_id, spool_id) \
-         select $1, id from spools where number = $2",
+         select $1, id from spools where code = $2",
     )
     .bind(entry)
-    .bind(used)
+    .bind(&used)
     .execute(&service.pool)
     .await
     .expect("dried spool");
     let (status, _) = service
-        .send(reqwest::Method::DELETE, &delete(used), None)
+        .send(reqwest::Method::DELETE, &delete(&used), None)
         .await;
     assert_eq!(status, 409);
     let (status, _) = service
-        .send(reqwest::Method::DELETE, &delete(mistake), None)
+        .send(reqwest::Method::DELETE, &delete(&mistake), None)
         .await;
     assert_eq!(status, 404);
 }
@@ -338,17 +343,17 @@ async fn deleting_removes_a_mistake_but_not_a_spool_that_was_used() {
 #[tokio::test]
 async fn a_spool_whose_empty_weight_is_not_known_is_weighed_once_it_is_given() {
     let service = service().await;
-    let number = service
+    let code = service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
-    let weigh = format!("/api/filament/spools/{number}/weight");
+    let weigh = format!("/api/filament/spools/{code}/weight");
 
     let (status, _) = service.post(&weigh, json!({ "scale_grams": 900 })).await;
     assert_eq!(status, 422, "a scale reading needs the empty weight");
     let (status, spool) = service
         .send(
             reqwest::Method::PATCH,
-            &format!("/api/filament/spools/{number}"),
+            &format!("/api/filament/spools/{code}"),
             Some(json!({ "starting_weight_grams": 1000, "empty_spool_weight_grams": 200 })),
         )
         .await;

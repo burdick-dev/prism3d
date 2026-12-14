@@ -131,8 +131,8 @@ impl Choices {
 pub struct Label {
     /// The brand, in capitals.
     pub brand: String,
-    /// `#12` on a library label; nothing on a catalog label.
-    pub number: Option<String>,
+    /// The spool's code, such as `K7Q2M`, on a library label; nothing on a catalog label.
+    pub code: Option<String>,
     /// The material and the filament's name, such as `PLA · Basic PLA`.
     pub material: String,
     pub color: String,
@@ -151,22 +151,33 @@ impl Label {
         Self::new(Some(&details), None, None, choices, link)
     }
 
-    /// A library label for spool `number`, from the spool's own values, or without them when it
-    /// has none, whose home is the place named `home`, or none, and whose QR code opens `link`.
-    /// It prints only what stays true as the spool is used or moved.
+    /// A library label for the spool with `code`, from the spool's own values, or without them
+    /// when it has none, whose home is the place named `home`, or none, and whose QR code opens
+    /// `link`. It prints only what stays true as the spool is used or moved.
     pub fn for_spool(
-        number: i64,
+        code: &str,
         details: Option<&Details>,
         home: Option<&str>,
         choices: Choices,
         link: String,
     ) -> Self {
-        Self::new(details, Some(number), home, choices, link)
+        Self::new(details, Some(code), home, choices, link)
+    }
+
+    /// The library label of a spool not added yet, as [`Label::for_spool`] draws it but without
+    /// a code, which the spool gets when it is added.
+    pub fn for_new_spool(
+        details: Option<&Details>,
+        home: Option<&str>,
+        choices: Choices,
+        link: String,
+    ) -> Self {
+        Self::new(details, None, home, choices, link)
     }
 
     fn new(
         details: Option<&Details>,
-        number: Option<i64>,
+        code: Option<&str>,
         home: Option<&str>,
         choices: Choices,
         link: String,
@@ -186,7 +197,7 @@ impl Label {
             brand: details
                 .map(|details| details.brand.to_uppercase())
                 .unwrap_or_default(),
-            number: number.map(|number| format!("#{number}")),
+            code: code.map(str::to_string),
             material: filament
                 .map(|f| format!("{} · {}", f.material, f.name))
                 .unwrap_or_default(),

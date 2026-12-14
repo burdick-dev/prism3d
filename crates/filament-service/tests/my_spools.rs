@@ -1,5 +1,5 @@
 //! Reading your spools back through the API: the list grouped by filament, and one spool by its
-//! number, against a disposable Postgres and the test catalog.
+//! code, against a disposable Postgres and the test catalog.
 
 use filament_service::Settings;
 use serde_json::Value;
@@ -51,8 +51,17 @@ impl Service {
         (status, response.json().await.unwrap_or(Value::Null))
     }
 
-    /// Adds spools of `color` and answers their numbers.
-    async fn add(&self, form: Value) -> Vec<i64> {
+    /// Adds spools of `color` and answers their codes.
+    /// The code of the spool added `nth`, from 1.
+    async fn code(&self, nth: i64) -> String {
+        sqlx::query_scalar("select code from spools where number = $1")
+            .bind(nth)
+            .fetch_one(&self.pool)
+            .await
+            .expect("code")
+    }
+
+    async fn add(&self, form: Value) -> Vec<String> {
         let response = self
             .client
             .post(format!("http://{}/api/filament/spools", self.address))
@@ -66,7 +75,7 @@ impl Service {
             .as_array()
             .expect("spools")
             .iter()
-            .map(|spool| spool["number"].as_i64().expect("number"))
+            .map(|spool| spool["code"].as_str().expect("code").to_string())
             .collect()
     }
 
@@ -144,11 +153,14 @@ async fn my_spools_are_grouped_by_filament_and_counted() {
         .as_array()
         .expect("spools")
         .iter()
-        .map(|spool| (spool["number"].clone(), spool["color"]["name"].clone()))
+        .map(|spool| (spool["code"].clone(), spool["color"]["name"].clone()))
         .collect();
     assert_eq!(
         basic,
-        [(json!(2), json!("Jade White")), (json!(3), json!("Red"))]
+        [
+            (json!(service.code(2).await), json!("Jade White")),
+            (json!(service.code(3).await), json!("Red"))
+        ]
     );
     let red = &groups[0]["spools"][1];
     assert_eq!(red["place"]["name"], "Sunlu dryer");
@@ -175,7 +187,8 @@ async fn a_spool_whose_color_the_catalog_lacks_keeps_it_and_shows_it_unavailable
     assert_eq!(shelf["groups"][0]["spools"][0]["color"], Value::Null);
     assert_eq!(shelf["counts"]["spools"], 1);
 
-    let (status, one) = service.get("/api/filament/spools/1").await;
+    let first = format!("/api/filament/spools/{}", service.code(1).await);
+    let (status, one) = service.get(&first).await;
     assert_eq!(status, 200);
     assert_eq!(
         (&one["color"], &one["filament"]),
@@ -195,10 +208,10 @@ async fn a_spool_whose_color_the_catalog_lacks_keeps_it_and_shows_it_unavailable
 }
 
 #[tokio::test]
-async fn one_spool_opens_by_its_number_with_everything_bought() {
+async fn one_spool_opens_by_its_code_with_everything_bought() {
     let service = service().await;
     let shelf = service.place("shelf", "Shelf A").await;
-    let numbers = service
+    let codes = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
@@ -214,7 +227,7 @@ async fn one_spool_opens_by_its_number_with_everything_bought() {
         .await;
 
     let (status, one) = service
-        .get(&format!("/api/filament/spools/{}", numbers[0]))
+        .get(&format!("/api/filament/spools/{}", codes[0]))
         .await;
 
     assert_eq!(status, 200);
@@ -235,17 +248,18 @@ async fn one_spool_opens_by_its_number_with_everything_bought() {
 }
 
 #[tokio::test]
-async fn a_used_up_spool_still_opens_and_an_unknown_number_does_not() {
+async fn a_used_up_spool_still_opens_and_an_unknown_code_does_not() {
     let service = service().await;
     service.add(spool(BASIC_RED, None)).await;
     service
         .sql("update spools set remaining_weight_grams = 0, archived_at = now() where number = 1")
         .await;
 
-    let (status, one) = service.get("/api/filament/spools/1").await;
+    let first = format!("/api/filament/spools/{}", service.code(1).await);
+    let (status, one) = service.get(&first).await;
     assert_eq!(status, 200);
     assert!(one["archived_at"].is_string());
 
-    let (status, _) = service.get("/api/filament/spools/99").await;
+    let (status, _) = service.get("/api/filament/spools/00000").await;
     assert_eq!(status, 404);
 }

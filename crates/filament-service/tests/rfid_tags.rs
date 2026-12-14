@@ -31,7 +31,7 @@ fn in_ams(tag: &str, slot: i32) -> Value {
     json!({ "kind": "bambu_rfid", "value": tag, "printer": H2D, "unit_id": 0, "slot": slot })
 }
 
-async fn spool(service: &Service, color: &str) -> i64 {
+async fn spool(service: &Service, color: &str) -> String {
     service
         .add(json!({ "color_id": color, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await
@@ -53,18 +53,18 @@ async fn count(service: &Service) -> i64 {
         .expect("count")
 }
 
-async fn link(service: &Service, number: i64, tag: Value) -> (u16, Value) {
+async fn link(service: &Service, code: &str, tag: Value) -> (u16, Value) {
     service
-        .post(&format!("/api/filament/spools/{number}/rfid-tag"), tag)
+        .post(&format!("/api/filament/spools/{code}/rfid-tag"), tag)
         .await
 }
 
-fn numbers(answer: &Value, list: &str) -> Vec<Value> {
+fn codes(answer: &Value, list: &str) -> Vec<Value> {
     answer[list]
         .as_array()
         .expect("list")
         .iter()
-        .map(|item| item["number"].clone())
+        .map(|item| item["code"].clone())
         .collect()
 }
 
@@ -111,15 +111,15 @@ async fn a_new_spool_takes_a_tag_only_while_the_printer_reads_it_in_that_slot() 
 #[tokio::test]
 async fn a_report_from_before_a_link_does_not_move_the_spool_but_a_later_one_does() {
     let service = service().await;
-    let number = spool(&service, BASIC_RED).await;
+    let code = spool(&service, BASIC_RED).await;
     // The printer reads the tag in position 3 before anyone links it; no spool has it, so the
     // report is not applied yet.
     service.reads(H2D, "ams:0", 3, Some(TAG)).await;
 
-    let (status, linked) = link(&service, number, in_ams(TAG, 3)).await;
+    let (status, linked) = link(&service, &code, in_ams(TAG, 3)).await;
     assert_eq!(status, 200, "{linked}");
 
-    let page = service.get(&format!("/api/filament/spools/{number}")).await;
+    let page = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(
         page["place"],
         Value::Null,
@@ -130,7 +130,7 @@ async fn a_report_from_before_a_link_does_not_move_the_spool_but_a_later_one_doe
         .execute(&service.pool)
         .await
         .expect("seen again");
-    let page = service.get(&format!("/api/filament/spools/{number}")).await;
+    let page = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(page["place"]["name"], "H2D A", "{page}");
     assert_eq!(page["place"]["position"], 3);
 }
@@ -159,12 +159,12 @@ async fn your_spools_without_an_rfid_tag_are_listed_for_a_slot() {
 
     let answer = service.get("/api/filament/spools/untagged").await;
 
-    assert_eq!(numbers(&answer, "spools"), [json!(red), json!(white)]);
-    assert!(!numbers(&answer, "spools").contains(&json!(tagged)));
+    assert_eq!(codes(&answer, "spools"), [json!(red), json!(white)]);
+    assert!(!codes(&answer, "spools").contains(&json!(tagged)));
     assert_eq!(
         answer["spools"][0],
         json!({
-            "number": red,
+            "code": red,
             "color_id": BASIC_RED,
             "name": "Red PLA Basic",
             "place": null,
@@ -212,8 +212,8 @@ async fn the_slots_whose_tag_no_spool_has_are_listed_until_one_is_linked() {
         ])
     );
 
-    let number = spool(&service, BASIC_RED).await;
-    let (status, linked) = link(&service, number, in_ams(TAG, 3)).await;
+    let code = spool(&service, BASIC_RED).await;
+    let (status, linked) = link(&service, &code, in_ams(TAG, 3)).await;
     assert_eq!(status, 200, "{linked}");
     // A product the catalog does not have reads by the color's family.
     sqlx::query("update printer_positions set product = 'PLA Galaxy' where tag = $1")
@@ -231,9 +231,9 @@ async fn the_slots_whose_tag_no_spool_has_are_listed_until_one_is_linked() {
 async fn a_slots_tag_links_to_a_spool_you_have_and_finds_it() {
     let service = service().await;
     service.reads(H2D, "ams:0", 3, Some(TAG)).await;
-    let number = spool(&service, BASIC_RED).await;
+    let code = spool(&service, BASIC_RED).await;
 
-    let (status, answer) = link(&service, number, in_ams(&TAG.to_ascii_lowercase(), 3)).await;
+    let (status, answer) = link(&service, &code, in_ams(&TAG.to_ascii_lowercase(), 3)).await;
 
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["tags"][0]["kind"], "bambu_rfid");
@@ -248,7 +248,7 @@ async fn a_slots_tag_links_to_a_spool_you_have_and_finds_it() {
             "/api/filament/printer-slot?tag_kind=bambu_rfid&tag={TAG}"
         ))
         .await;
-    assert_eq!(slot["spool"]["number"], number);
+    assert_eq!(slot["spool"]["code"], code);
 }
 
 #[tokio::test]
@@ -259,22 +259,22 @@ async fn a_link_is_refused_unless_the_slot_reads_the_tag_and_it_is_free() {
     let first = spool(&service, BASIC_RED).await;
     let second = spool(&service, BASIC_RED).await;
 
-    let (status, answer) = link(&service, first, in_ams(TAG, 4)).await;
+    let (status, answer) = link(&service, &first, in_ams(TAG, 4)).await;
     assert_eq!(status, 409, "not read there: {answer}");
-    let (status, answer) = link(&service, first, in_ams("  ", 3)).await;
+    let (status, answer) = link(&service, &first, in_ams("  ", 3)).await;
     assert_eq!(status, 422, "{answer}");
-    let (status, answer) = link(&service, 999, in_ams(TAG, 3)).await;
+    let (status, answer) = link(&service, "00000", in_ams(TAG, 3)).await;
     assert_eq!(status, 404, "{answer}");
 
-    let (status, _) = link(&service, first, in_ams(TAG, 3)).await;
+    let (status, _) = link(&service, &first, in_ams(TAG, 3)).await;
     assert_eq!(status, 200);
-    let (status, answer) = link(&service, second, in_ams(TAG, 3)).await;
+    let (status, answer) = link(&service, &second, in_ams(TAG, 3)).await;
     assert_eq!(status, 409, "{answer}");
     assert_eq!(
         answer["error"],
         "That RFID tag is already on another spool."
     );
-    let (status, answer) = link(&service, first, in_ams(OTHER, 4)).await;
+    let (status, answer) = link(&service, &first, in_ams(OTHER, 4)).await;
     assert_eq!(status, 409, "{answer}");
     assert_eq!(
         answer["error"],
@@ -284,7 +284,7 @@ async fn a_link_is_refused_unless_the_slot_reads_the_tag_and_it_is_free() {
     service
         .post(&format!("/api/filament/spools/{second}/used-up"), json!({}))
         .await;
-    let (status, answer) = link(&service, second, in_ams(OTHER, 4)).await;
+    let (status, answer) = link(&service, &second, in_ams(OTHER, 4)).await;
     assert_eq!(status, 409, "used up: {answer}");
 }
 
@@ -294,7 +294,7 @@ async fn a_wrong_rfid_tag_is_removed_and_linked_to_the_right_spool() {
     service.reads(H2D, "ams:0", 3, Some(TAG)).await;
     let wrong = spool(&service, BASIC_RED).await;
     let right = spool(&service, BASIC_RED).await;
-    let (_, linked) = link(&service, wrong, in_ams(TAG, 3)).await;
+    let (_, linked) = link(&service, &wrong, in_ams(TAG, 3)).await;
     let id = linked["tags"][0]["id"].as_str().expect("id").to_string();
 
     let (status, removed) = service
@@ -314,6 +314,6 @@ async fn a_wrong_rfid_tag_is_removed_and_linked_to_the_right_spool() {
     );
     let unlinked = service.get("/api/filament/rfid-tags/unlinked").await;
     assert_eq!(unlinked["slots"][0]["value"], TAG);
-    let (status, answer) = link(&service, right, in_ams(TAG, 3)).await;
+    let (status, answer) = link(&service, &right, in_ams(TAG, 3)).await;
     assert_eq!(status, 200, "{answer}");
 }

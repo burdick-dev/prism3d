@@ -13,6 +13,7 @@ use filament::catalog::Catalog;
 use filament::catalog::Named;
 use filament::details::Details;
 use filament::details::differences;
+use filament::spool_code::SpoolCode;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -26,11 +27,11 @@ use crate::history::no_spool;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 
-/// A custom spool as linking reads it: its number, its values with its edits, and what it needs
+/// A custom spool as linking reads it: its code, its values with its edits, and what it needs
 /// for the catalog's copy in its size.
 #[derive(Debug, Clone)]
 pub struct Custom {
-    pub number: i64,
+    pub code: String,
     pub shown: Details,
     pub starting: f64,
     pub refill: bool,
@@ -41,8 +42,8 @@ pub struct Custom {
 pub struct Suggestion {
     pub color: ColorName,
     pub filament: FilamentName,
-    /// The spools, by number.
-    pub spools: Vec<i64>,
+    /// The spools, by code, in the order they were added.
+    pub spools: Vec<String>,
     /// One row for each value that differs, and each way it differs, with the spools it does.
     pub rows: Vec<Row>,
 }
@@ -53,12 +54,12 @@ pub struct Row {
     pub key: String,
     pub spool: Value,
     pub catalog: Value,
-    pub spools: Vec<i64>,
+    pub spools: Vec<String>,
 }
 
 #[derive(sqlx::FromRow)]
 struct Found {
-    number: i64,
+    code: String,
     details: Stored<details::Stored>,
     starting: f64,
     bought_as: String,
@@ -67,7 +68,7 @@ struct Found {
 impl Found {
     fn custom(self) -> Option<Custom> {
         Some(Custom {
-            number: self.number,
+            code: self.code,
             shown: self.details.0.shown()?,
             starting: self.starting,
             refill: self.bought_as == "refill",
@@ -79,7 +80,7 @@ impl Found {
 macro_rules! customs {
     ($where:literal) => {
         concat!(
-            "select s.number, ",
+            "select s.code, ",
             stored!(),
             " as details, s.starting_weight_grams::float8 as starting, s.bought_as \
              from spools s where s.catalog_id is null and ",
@@ -137,12 +138,12 @@ pub fn suggestion(
                     && row.catalog == difference.catalog
             });
             match same {
-                Some(row) => row.spools.push(spool.number),
+                Some(row) => row.spools.push(spool.code.clone()),
                 None => rows.push(Row {
                     key: difference.key,
                     spool: difference.spool,
                     catalog: difference.catalog,
-                    spools: vec![spool.number],
+                    spools: vec![spool.code.clone()],
                 }),
             }
         }
@@ -153,13 +154,13 @@ pub fn suggestion(
     Ok(Some(Suggestion {
         color: ColorName::from(&entry.color),
         filament: FilamentName::from(&entry.filament),
-        spools: spools.iter().map(|spool| spool.number).collect(),
+        spools: spools.iter().map(|spool| spool.code.clone()).collect(),
         rows,
     }))
 }
 
 /// `GET /api/filament/spools/links`: for My spools, the custom spools you have that match a
-/// catalog color, one suggestion per color, in the order of their lowest number.
+/// catalog color, one suggestion per color, in the order of their first added spool.
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     let found: Vec<Found> = sqlx::query_as(customs!("s.archived_at is null"))
         .fetch_all(&state.pool)
@@ -187,28 +188,28 @@ pub struct Chosen {
     color: Option<String>,
 }
 
-/// `GET /api/filament/spools/{number}/link`: the suggestion for one custom spool, used up or not,
+/// `GET /api/filament/spools/{code}/link`: the suggestion for one custom spool, used up or not,
 /// or null when it is linked or matches no catalog color. With `color`, the rows for linking it to
 /// that catalog color the person found instead: 409 for a linked spool, 422 for a color the catalog
 /// lacks.
 pub async fn one(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     Query(chosen): Query<Chosen>,
 ) -> Result<Response, Failure> {
-    let exists: Option<bool> = sqlx::query_scalar("select true from spools where number = $1")
-        .bind(number)
+    let exists: Option<bool> = sqlx::query_scalar("select true from spools where code = $1")
+        .bind(code.as_str())
         .fetch_optional(&state.pool)
         .await?;
     exists.ok_or_else(no_spool)?;
-    let found: Option<Found> = sqlx::query_as(customs!("s.number = $1"))
-        .bind(number)
+    let found: Option<Found> = sqlx::query_as(customs!("s.code = $1"))
+        .bind(code.as_str())
         .fetch_optional(&state.pool)
         .await?;
     let spool = found.and_then(Found::custom);
     if let Some(id) = chosen.color {
         let spool = spool.ok_or_else(|| {
-            Failure::Conflict(format!("#{number} is already linked to the catalog."))
+            Failure::Conflict(format!("Spool {code} is already linked to the catalog."))
         })?;
         let found = suggestion(&state.catalog, &id, std::slice::from_ref(&spool))?
             .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;

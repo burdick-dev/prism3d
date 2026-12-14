@@ -114,8 +114,8 @@ async fn check_unreported(change: &mut Change<'_>, id: Uuid) -> Result<(), Failu
 /// Refuses to make the place with `id` smaller than `grid` while a spool sits in, or has its
 /// home in, a column or row it would lose, and names those spools.
 async fn check_size(change: &mut Change<'_>, id: Uuid, grid: Grid) -> Result<(), Failure> {
-    let numbers: Vec<i64> = sqlx::query_scalar(
-        "select number from spools where archived_at is null and ( \
+    let codes: Vec<String> = sqlx::query_scalar(
+        "select code from spools where archived_at is null and ( \
          (place_id = $1 and (spot_column > $2 or spot_row > $3)) \
          or (home_place_id = $1 and (home_column > $2 or home_row > $3))) \
          order by number",
@@ -125,13 +125,12 @@ async fn check_size(change: &mut Change<'_>, id: Uuid, grid: Grid) -> Result<(),
     .bind(grid.rows)
     .fetch_all(&mut **change)
     .await?;
-    if numbers.is_empty() {
+    if codes.is_empty() {
         return Ok(());
     }
-    let named: Vec<String> = numbers.iter().map(|number| format!("#{number}")).collect();
     Err(Failure::Conflict(format!(
         "Move {} first. A spool sits in, or has its home in, a column or row this would remove.",
-        named.join(", ")
+        codes.join(", ")
     )))
 }
 

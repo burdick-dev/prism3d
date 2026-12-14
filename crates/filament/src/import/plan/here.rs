@@ -15,8 +15,8 @@ use crate::import::ImportedSpool;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AlreadyHere {
     pub source_id: String,
-    /// The number of your spool it already is.
-    pub number: i64,
+    /// The code of your spool it already is.
+    pub code: String,
     pub reason: Reason,
 }
 
@@ -41,7 +41,7 @@ pub struct Duplicate {
 /// One of your spools a file spool looks like.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Lookalike {
-    pub number: i64,
+    pub code: String,
     /// The weight they share: the file's net weight when your spool started with it, else what
     /// is left of both.
     pub grams: Decimal,
@@ -62,19 +62,19 @@ pub(super) fn already_here(spools: &[ImportedSpool], yours: &Yours) -> Vec<Alrea
     spools
         .iter()
         .filter_map(|spool| {
-            let here = |number: i64, reason| AlreadyHere {
+            let here = |code: &String, reason| AlreadyHere {
                 source_id: spool.source_id.clone(),
-                number,
+                code: code.clone(),
                 reason,
             };
-            if let Some(number) = yours.imported.get(&spool.source_id) {
-                return Some(here(*number, Reason::Imported));
+            if let Some(code) = yours.imported.get(&spool.source_id) {
+                return Some(here(code, Reason::Imported));
             }
             spool
                 .tag_uids
                 .iter()
                 .find_map(|uid| yours.tags.get(&tag_key(uid)))
-                .map(|number| here(*number, Reason::Tag))
+                .map(|code| here(code, Reason::Tag))
         })
         .collect()
 }
@@ -125,7 +125,7 @@ fn lookalike(spool: &ImportedSpool, same: &[&HandAdded]) -> Option<Duplicate> {
         .iter()
         .filter_map(|yours| {
             Some(Lookalike {
-                number: yours.number,
+                code: yours.code.clone(),
                 grams: shared_grams(spool, yours)?.normalize(),
             })
         })

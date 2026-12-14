@@ -8,6 +8,7 @@ use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::response::Response;
+use filament::spool_code::SpoolCode;
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -27,7 +28,7 @@ pub struct NewTag {
 /// Links an NFC tag to the spool. A tag still on another spool is refused.
 pub async fn add(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     form: Result<Json<NewTag>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
@@ -36,23 +37,23 @@ pub async fn add(
         return Err(Failure::Refused("Type the tag's ID.".to_string()));
     }
     let mut change = state.pool.begin().await?;
-    let spool = history::current(&mut change, number).await?;
+    let spool = history::current(&mut change, &code).await?;
     spool.in_use()?;
     link_tag(&mut change, spool.id, "nfc", value).await?;
     let detail = json!({ "kind": "nfc", "value": value });
     history::record(&mut change, spool.id, "tag_added", detail).await?;
     change.commit().await?;
-    finishing::answer(&state, number).await
+    finishing::answer(&state, &code).await
 }
 
 /// Takes an NFC or RFID tag off the spool, such as a mistyped ID, a tag peeled off or an RFID tag
 /// linked to the wrong spool, so another spool can have it. Its history keeps that it had it.
 pub async fn remove(
     State(state): State<AppState>,
-    Path((number, id)): Path<(i64, Uuid)>,
+    Path((code, id)): Path<(SpoolCode, Uuid)>,
 ) -> Result<Response, Failure> {
     let mut change = state.pool.begin().await?;
-    let spool = history::current(&mut change, number).await?;
+    let spool = history::current(&mut change, &code).await?;
     let removed: Option<(String, String)> = sqlx::query_as(
         "delete from spool_tags where id = $1 and spool_id = $2 returning kind, value",
     )
@@ -65,5 +66,5 @@ pub async fn remove(
     let detail = json!({ "kind": kind, "value": value });
     history::record(&mut change, spool.id, "tag_removed", detail).await?;
     change.commit().await?;
-    finishing::answer(&state, number).await
+    finishing::answer(&state, &code).await
 }

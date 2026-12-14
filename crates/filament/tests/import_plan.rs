@@ -343,17 +343,17 @@ fn printer_spools_have_no_destination_when_no_shelf_or_cabinet_holds_a_spool() {
 #[test]
 fn spools_imported_before_or_tagged_already_are_skipped_and_hand_added_lookalikes_flagged() {
     let yours = Yours {
-        imported: HashMap::from([("a1".to_string(), 12)]),
-        tags: HashMap::from([("04A1B2C3".to_string(), 15)]),
+        imported: HashMap::from([("a1".to_string(), "MPRT2".to_string())]),
+        tags: HashMap::from([("04A1B2C3".to_string(), "TAGG5".to_string())]),
         hand_added: vec![
             HandAdded {
-                number: 3,
+                code: "HAND3".into(),
                 color_id: RED.to_string(),
                 starting_grams: grams(1000),
                 remaining_grams: grams(640),
             },
             HandAdded {
-                number: 4,
+                code: "HAND4".into(),
                 color_id: JADE.to_string(),
                 starting_grams: grams(1000),
                 remaining_grams: grams(640),
@@ -374,12 +374,12 @@ fn spools_imported_before_or_tagged_already_are_skipped_and_hand_added_lookalike
         [
             AlreadyHere {
                 source_id: "a1".into(),
-                number: 12,
+                code: "MPRT2".into(),
                 reason: Reason::Imported
             },
             AlreadyHere {
                 source_id: "a2".into(),
-                number: 15,
+                code: "TAGG5".into(),
                 reason: Reason::Tag
             },
         ]
@@ -399,11 +399,11 @@ fn spools_imported_before_or_tagged_already_are_skipped_and_hand_added_lookalike
         (
             "a3",
             &[Lookalike {
-                number: 3,
+                code: "HAND3".into(),
                 grams: grams(640)
             }][..]
         ),
-        "it shares what is left with #3"
+        "it shares what is left with HAND3"
     );
     assert_eq!(
         (
@@ -417,14 +417,17 @@ fn spools_imported_before_or_tagged_already_are_skipped_and_hand_added_lookalike
 
 #[test]
 fn each_lookalike_keeps_the_weight_it_shares() {
-    let hand_added = |number, starting: i64, remaining: i64| HandAdded {
-        number,
+    let hand_added = |code: &str, starting: i64, remaining: i64| HandAdded {
+        code: code.into(),
         color_id: RED.to_string(),
         starting_grams: grams(starting),
         remaining_grams: grams(remaining),
     };
     let yours = Yours {
-        hand_added: vec![hand_added(3, 1000, 300), hand_added(4, 750, 500)],
+        hand_added: vec![
+            hand_added("HAND3", 1000, 300),
+            hand_added("HAND4", 750, 500),
+        ],
         ..Yours::default()
     };
     let file = r##"[
@@ -441,14 +444,14 @@ fn each_lookalike_keeps_the_weight_it_shares() {
         duplicate.yours,
         [
             Lookalike {
-                number: 3,
+                code: "HAND3".into(),
                 grams: grams(1000)
             },
             Lookalike {
-                number: 4,
+                code: "HAND4".into(),
                 grams: grams(500)
             },
         ],
-        "#3 started with the file's net weight; #4 has as much left"
+        "HAND3 started with the file's net weight; HAND4 has as much left"
     );
 }

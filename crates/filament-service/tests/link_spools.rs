@@ -63,9 +63,9 @@ fn choices(suggestion: &Value, keep: impl Fn(&Value) -> &'static str) -> Value {
     .collect()
 }
 
-async fn edits_of(service: &Service, number: i64) -> (Option<String>, Value) {
-    sqlx::query_as("select catalog_id::text, details_edited from spools where number = $1")
-        .bind(number)
+async fn edits_of(service: &Service, code: &str) -> (Option<String>, Value) {
+    sqlx::query_as("select catalog_id::text, details_edited from spools where code = $1")
+        .bind(code)
         .fetch_one(&service.pool)
         .await
         .expect("spool")
@@ -115,10 +115,10 @@ async fn custom_spools_matching_a_catalog_color_are_suggested_with_each_value_th
         .await;
     assert_eq!(one["spools"], json!([second]));
     assert_eq!(rows(&one).len(), 2);
-    let path = |number: i64| format!("/api/filament/spools/{number}/link");
-    let none = service.get(&path(linked)).await;
+    let path = |code: &str| format!("/api/filament/spools/{code}/link");
+    let none = service.get(&path(&linked)).await;
     assert_eq!(none, Value::Null, "a linked spool has no suggestion");
-    assert_eq!(service.get(&path(other)).await, Value::Null);
+    assert_eq!(service.get(&path(&other)).await, Value::Null);
     let (status, _) = service
         .send(reqwest::Method::GET, "/api/filament/spools/99/link", None)
         .await;
@@ -145,9 +145,12 @@ async fn linking_keeps_the_chosen_values_and_those_only_the_spool_has() {
     let (status, body) = service.post("/api/filament/spools/link", form).await;
     assert_eq!(status, 200, "{body}");
     let spools = body["spools"].as_array().expect("linked spools");
-    assert_eq!(spools.len(), 2, "a repeated number links only once");
-    for (spool, number) in spools.iter().zip([first, second]) {
-        assert_eq!(spool["number"], number, "answered in spool-number order");
+    assert_eq!(spools.len(), 2, "a repeated code links only once");
+    for (spool, code) in spools.iter().zip([&first, &second]) {
+        assert_eq!(
+            spool["code"], *code,
+            "answered in the order the spools were added"
+        );
         assert_eq!(spool["custom"], false);
         assert_eq!(kinds(spool), ["added", "linked"]);
     }
@@ -157,13 +160,13 @@ async fn linking_keeps_the_chosen_values_and_those_only_the_spool_has() {
         "each spool records its own choices"
     );
 
-    let (link, edits) = edits_of(&service, first).await;
+    let (link, edits) = edits_of(&service, &first).await;
     assert_eq!(link.as_deref(), Some(BASIC_RED));
     assert_eq!(
         edits,
         json!({ "filament.bed": bed(60.0), "filament.max_flow": 21.0 })
     );
-    let (link, edits) = edits_of(&service, second).await;
+    let (link, edits) = edits_of(&service, &second).await;
     assert_eq!(link.as_deref(), Some(BASIC_RED));
     assert_eq!(edits, json!({ "filament.max_flow": 21.0 }));
 
@@ -210,7 +213,7 @@ async fn a_link_is_refused_for_a_value_not_chosen_a_linked_spool_and_an_unknown_
         "These spools changed since you looked. Review the values again."
     );
     assert_eq!(
-        edits_of(&service, custom).await.0,
+        edits_of(&service, &custom).await.0,
         None,
         "nothing was linked"
     );
@@ -225,10 +228,10 @@ async fn a_link_is_refused_for_a_value_not_chosen_a_linked_spool_and_an_unknown_
     assert_eq!(status, 409);
     assert_eq!(
         body["error"],
-        format!("#{linked} is already linked to the catalog.")
+        format!("Spool {linked} is already linked to the catalog.")
     );
     assert_eq!(
-        edits_of(&service, custom).await.0,
+        edits_of(&service, &custom).await.0,
         None,
         "nothing was linked"
     );
@@ -238,7 +241,7 @@ async fn a_link_is_refused_for_a_value_not_chosen_a_linked_spool_and_an_unknown_
     let (status, _) = service
         .post(
             "/api/filament/spools/link",
-            link(json!([custom, 99]), all.clone()),
+            link(json!([custom, "00000"]), all.clone()),
         )
         .await;
     assert_eq!(status, 404);
@@ -257,7 +260,7 @@ async fn a_link_is_refused_for_a_value_not_chosen_a_linked_spool_and_an_unknown_
         .post("/api/filament/spools/link", link(json!([custom]), all))
         .await;
     assert_eq!(status, 200);
-    let (_, edits) = edits_of(&service, custom).await;
+    let (_, edits) = edits_of(&service, &custom).await;
     assert_eq!(
         edits,
         json!({ "filament.bed": bed(60.0), "color.hex": "#C42F22", "filament.max_flow": 21.0 }),
@@ -298,7 +301,7 @@ async fn a_custom_spool_can_be_linked_to_a_color_the_person_found() {
     });
     let (status, body) = service.post("/api/filament/spools/link", form).await;
     assert_eq!(status, 200, "{body}");
-    let (link, edits) = edits_of(&service, custom).await;
+    let (link, edits) = edits_of(&service, &custom).await;
     assert_eq!(link.as_deref(), Some(BASIC_RED));
     assert_eq!(edits["color.name"], "Moss");
     assert_eq!(edits.get("brand"), None);

@@ -10,8 +10,8 @@ import { CustomSpool } from "./custom-spool";
 
 /**
  * Add another like this (Figma 300:2997): Add a spool of the spool's catalog color, or Add a
- * custom spool for a custom spool, filled with its values, size, how it was bought, seller and
- * price. Its weight, place, tags, notes, lot and bought date are the new spool's own.
+ * custom spool for a custom spool, filled with its values, size, how it was bought, seller,
+ * purchase order number and price. Its weight, place, tags, notes, lot and bought date are the new spool's own.
  */
 export function AddLike({ params }: { params: URLSearchParams }) {
   const number = Number(params.get("like"));

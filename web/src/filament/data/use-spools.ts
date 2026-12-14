@@ -1,14 +1,17 @@
 import { useState } from "react";
 import { getShelf, getSpool, type Shelf, type Spool } from "./spools";
-import { useLoad } from "./use-catalog";
+import { useKept, useLoad } from "./use-catalog";
 
 export const unreadSpools = "Your spools could not be read. Reload the page to try again.";
 
 const spoolsError = (error: string | null) => (error ? unreadSpools : null);
 
-/** Your spools, grouped by filament; read again when `revision` changes. */
+/**
+ * Your spools, grouped by filament; read again when `revision` changes and on every visit, showing
+ * the last answer meanwhile.
+ */
 export function useShelf(revision = 0) {
-  const { value, error } = useLoad<Shelf>(`shelf ${revision}`, getShelf);
+  const { value, error } = useKept<Shelf>("shelf", `shelf ${revision}`, getShelf);
   return { shelf: value, error: spoolsError(error) };
 }
 

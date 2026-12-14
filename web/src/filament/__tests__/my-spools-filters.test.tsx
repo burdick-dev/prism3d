@@ -532,3 +532,27 @@ describe("My spools remembers its search and filters", () => {
     expect(window.location.search).toBe("");
   });
 });
+
+describe("coming back to My spools", () => {
+  test("draws the spools it had at once, then the newer answer when it comes", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/filament/spools");
+    const api = fakeApi({
+      "GET /api/filament/spools": { body: shelf },
+      "GET /api/filament/spools/used-up": { body: { spools: usedUp } },
+    });
+    render(<FilamentApp />);
+    await user.click(await screen.findByRole("link", { name: "Jade White" }));
+
+    let answer: (reply: { body: Shelf }) => void = () => {};
+    api.route("GET /api/filament/spools", () => new Promise((resolve) => (answer = resolve)));
+    await user.click(await screen.findByRole("link", { name: "← My spools" }));
+
+    // Still being read again, yet the list is there.
+    expect(screen.getByRole("link", { name: "Jade White" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Spools 16" })).toBeTruthy();
+    const fewer = { ...shelf, counts: { ...shelf.counts, spools: 15 } };
+    await act(async () => answer({ body: fewer }));
+    expect(await screen.findByRole("button", { name: "Spools 15" })).toBeTruthy();
+  });
+});

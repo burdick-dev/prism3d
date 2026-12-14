@@ -133,6 +133,11 @@ async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_ca
     assert_eq!(petg["sources"]["bed"], "ofdb");
     assert_eq!(petg["datasheet"][0]["source"], "maker");
     assert_eq!(petg["datasheet"][2]["source"], "ofdb");
+    let doubted = &petg["errata"][1];
+    assert_eq!(doubted["property"], "tensile_modulus");
+    assert_eq!(doubted["kind"], "doubted");
+    assert_eq!(doubted["source"], "maker");
+    assert_eq!(petg["errata"][2]["value"], serde_json::Value::Null);
     let credit = detail["attribution"].as_str().expect("credit");
     assert!(credit.contains("technical data sheets"), "{credit}");
 }

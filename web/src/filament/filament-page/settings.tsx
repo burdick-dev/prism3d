@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Filament, Range, SizeSummary, Sources, Spool, StoreLink } from "../data/catalog";
+import type { Note } from "../data/errata";
 import type { TypeProperty } from "../data/filament-type";
 import {
   amount,
@@ -12,6 +13,8 @@ import {
   toleranceOf,
   weight,
 } from "../data/format";
+import { propertyName } from "./datasheet";
+import { Marks } from "./errata";
 import { type FromType, sourcesOf, type Typed, typed, typedDrying } from "./typed";
 
 /** A setting, its value, and the field its catalog is recorded under (Figma 175:3339); with what
@@ -99,10 +102,19 @@ function TileSource({ tile, sources }: { tile: Tile; sources: Sources }) {
 const tileClass = (tile: Tile) =>
   [tile.fromType ? "from-type" : "", tile.unusual ? "unusual" : ""].filter(Boolean).join(" ") || undefined;
 
-type TilesProps = { id: string; title: string; note?: string; tiles: Tile[]; sources: Sources; children?: ReactNode };
+type TilesProps = {
+  id: string;
+  title: string;
+  note?: string;
+  tiles: Tile[];
+  sources: Sources;
+  /** The notes of values held back from each tile, by its field. */
+  notes?: Map<string, Note[]>;
+  children?: ReactNode;
+};
 
 /** A card of setting tiles, two to a row, each naming the catalog its value came from. */
-export function Tiles({ id, title, note, tiles, sources, children }: TilesProps) {
+export function Tiles({ id, title, note, tiles, sources, notes, children }: TilesProps) {
   return (
     <section className="filament-panel" aria-labelledby={id}>
       <header className="panel-head">
@@ -113,7 +125,10 @@ export function Tiles({ id, title, note, tiles, sources, children }: TilesProps)
         {tiles.map((tile) => (
           <div key={tile.field} className={tileClass(tile)}>
             <dt>{tile.label}</dt>
-            <dd className="value">{tile.value}</dd>
+            <dd className="value">
+              {tile.value}
+              <Marks notes={notes?.get(tile.field)} name={propertyName} />
+            </dd>
             <TileSource tile={tile} sources={sources} />
             {tile.unusual ? <dd className="warning">⚠ {tile.unusual}</dd> : null}
           </div>

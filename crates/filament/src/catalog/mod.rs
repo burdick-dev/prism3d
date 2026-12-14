@@ -151,6 +151,9 @@ pub struct Filament {
     pub safety_sheet_url: Option<String>,
     /// Test results from the maker's data sheet, each with the catalog it came from.
     pub datasheet: Vec<Measurement>,
+    /// Values a maker's sheet or store page states that the catalog held back, in the order the
+    /// catalog lists them (#222).
+    pub errata: Vec<Erratum>,
     pub discontinued: bool,
     /// Where each value above came from, by its field name.
     pub sources: Sources,
@@ -194,6 +197,53 @@ impl Hardness {
     pub fn of(a: Option<f64>, d: Option<f64>) -> Option<Self> {
         a.map(|value| Self { scale: 'A', value })
             .or(d.map(|value| Self { scale: 'D', value }))
+    }
+}
+
+/// A value a maker's sheet or store page states, but the catalog held back, with why.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Erratum {
+    /// The catalog that read the value.
+    pub source: Source,
+    /// The sheet or page that states it.
+    pub url: String,
+    /// Such as `tensile_modulus`, or a print setting such as `bed`. `None` for a statement the
+    /// catalog could not place.
+    pub property: Option<String>,
+    /// `XY`, `Z`, or `None`.
+    pub direction: Option<String>,
+    pub value: Option<f64>,
+    pub plus_minus: Option<f64>,
+    pub unit: Option<String>,
+    /// The sheet's own words, when the catalog kept them.
+    pub quote: Option<String>,
+    /// Why it was held back, in the catalog's words.
+    pub reason: String,
+    pub kind: ErratumKind,
+}
+
+/// Why the catalog held a value back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErratumKind {
+    /// The value failed one of the catalog's checks, such as being outside what is possible.
+    FailedCheck,
+    /// The catalog's reader for the brand doubts it.
+    Doubted,
+    /// A catalog rule leaves it out, such as a result measured on molded pieces.
+    ExcludedByRule,
+}
+
+impl ErratumKind {
+    /// The kind the catalog names `id`; `None` for one this Prism3D does not know, which opening
+    /// the catalog refuses.
+    pub fn of(id: &str) -> Option<Self> {
+        match id {
+            "failed_check" => Some(Self::FailedCheck),
+            "doubted" => Some(Self::Doubted),
+            "excluded_by_rule" => Some(Self::ExcludedByRule),
+            _ => None,
+        }
     }
 }
 

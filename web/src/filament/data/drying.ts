@@ -45,15 +45,15 @@ export type DryingSpool = {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "8 Dec", in the person's own time zone. */
+/** "Dec 8", in the person's own time zone. */
 export function shortDay(iso: string): string {
   const date = new Date(iso);
-  return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
 }
 
 const two = (value: number) => String(value).padStart(2, "0");
 
-/** "8 Dec 20:00". */
+/** "Dec 8 20:00". */
 export function dayAndTime(iso: string): string {
   const date = new Date(iso);
   return `${shortDay(iso)} ${two(date.getHours())}:${two(date.getMinutes())}`;
@@ -83,7 +83,7 @@ export function runValue(run: DryingRun, now = new Date()): string {
 }
 
 /**
- * "8 Dec · Sunlu dryer" or "2 Dec · Somewhere else". A run an AMS is still drying reads "Today · AMS 3H":
+ * "Dec 8 · Sunlu dryer" or "Dec 2 · Somewhere else". A run an AMS is still drying reads "Today · AMS 3H":
  * the AMS as its printer names it (Figma 266:2636).
  */
 export function runTitle(run: DryingRun, now = new Date()): string {
@@ -107,7 +107,7 @@ export function runSpools(run: DryingRun): string {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
 }
 
-/** "8 Dec 20:00": when a run ended. */
+/** "Dec 8 20:00": when a run ended. */
 export const runEnd = (startedAt: string, hours: number) =>
   dayAndTime(new Date(new Date(startedAt).getTime() + hours * 3_600_000).toISOString());
 

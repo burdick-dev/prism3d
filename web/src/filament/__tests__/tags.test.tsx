@@ -89,7 +89,7 @@ describe("Tags", () => {
 
     expect(rows()).toEqual([
       "QR labelStill opens this spoolK7Q2M",
-      "RFID tagReleased on 28 Nov 2026, free for another spool—",
+      "RFID tagReleased on Nov 28, 2026, free for another spool—",
     ]);
     expect(within(card()).queryByRole("button", { name: "Add a tag" })).toBeNull();
   });

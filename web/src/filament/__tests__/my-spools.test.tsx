@@ -141,8 +141,8 @@ describe("used up spools", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([
-      "J9KDS Aqua BluePanchroma Basic PLA · given away 19 Nov · $24.99",
-      "B2RTK Unknown colorNot in the catalog · used up 2 Nov",
+      "J9KDS Aqua BluePanchroma Basic PLA · given away Nov 19 · $24.99",
+      "B2RTK Unknown colorNot in the catalog · used up Nov 2",
     ]);
     expect(within(usedUp).getByText("Used-up spools are kept with their prints and what you paid.")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();

@@ -358,7 +358,7 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   await expect(drying.getByText("55 °C · 8 h")).toBeVisible();
 
   await page.goto("/filament/places");
-  await expect(page.getByRole("region", { name: dryer }).getByText(/· last dried \d+ \w{3}$/)).toBeVisible();
+  await expect(page.getByRole("region", { name: dryer }).getByText(/· last dried \w{3} \d+$/)).toBeVisible();
 });
 
 // A spool the AMS reads but no spool has opens Add a spool filled in from its slot (#12). A tag is

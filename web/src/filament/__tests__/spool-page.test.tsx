@@ -40,13 +40,13 @@ describe("one spool", () => {
     ).toBeTruthy();
     const details = screen.getByRole("region", { name: "Purchase details" });
     expect(terms(details)).toEqual([
-      "Purchased on: 1 Dec 2026",
-      "Purchased as: Spool",
+      "Price: $24.99",
+      "Purchased on: Dec 1, 2026",
       "Purchased from: Polymaker",
       "Purchase order number: 112-4471",
-      "Price: $24.99",
+      "Amount purchased: 1 kg",
       "Cost per kg: $24.99",
-      "Value left: $15.99",
+      "Purchased as: Spool",
       "Lot: PM2411-07",
     ]);
     expect(within(details).getByText("Strings a little above 220 °C.")).toBeTruthy();
@@ -96,7 +96,7 @@ describe("one spool", () => {
     open({ ...spool12, remaining_grams: 0, archived_at: "2026-12-10T12:00:00Z", archive_reason: null });
 
     expect(await screen.findByText("Used up", { selector: ".status-pill" })).toBeTruthy();
-    expect(screen.getByText("Used up on 10 Dec 2026")).toBeTruthy();
+    expect(screen.getByText("Used up on Dec 10, 2026")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Where it is" })).getByText("Nowhere: used up")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Update weight" })).toBeNull();
     expect(screen.queryByRole("form", { name: "Update weight" })).toBeNull();

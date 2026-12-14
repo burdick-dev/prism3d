@@ -78,6 +78,6 @@ describe("relativeDay", () => {
   test("reads today, yesterday, then the day", () => {
     expect(relativeDay(new Date(2026, 11, 12, 0, 5).toISOString(), now)).toBe("today");
     expect(relativeDay(new Date(2026, 11, 11, 23, 50).toISOString(), now)).toBe("yesterday");
-    expect(relativeDay(new Date(2026, 11, 8, 12, 0).toISOString(), now)).toBe("on 8 Dec");
+    expect(relativeDay(new Date(2026, 11, 8, 12, 0).toISOString(), now)).toBe("on Dec 8");
   });
 });

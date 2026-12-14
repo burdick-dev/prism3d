@@ -38,10 +38,10 @@ describe("Drying on a spool's page", () => {
     await open({ ...spool12, drying: [run("sunlu"), oven] });
 
     expect(rows()).toEqual([
-      "8 Dec · Sunlu dryerTyped by a person55 °C · 6 hEdit",
-      "2 Dec · Somewhere elseTyped by a personKitchen oven, tray on the top rack50 °C · 4 hEdit",
+      "Dec 8 · Sunlu dryerTyped by a person55 °C · 6 hEdit",
+      "Dec 2 · Somewhere elseTyped by a personKitchen oven, tray on the top rack50 °C · 4 hEdit",
     ]);
-    expect(within(details()).getByText("Last dried").nextSibling?.textContent).toBe("8 Dec 2026");
+    expect(within(details()).getByText("Last dried").nextSibling?.textContent).toBe("Dec 8, 2026");
   });
 
   test("a spool never dried has an empty card and no Last dried", async () => {
@@ -69,9 +69,9 @@ describe("Drying an AMS recorded", () => {
     await open({ ...spool12, drying: [going, ended, run("sunlu")] });
 
     const [now, before, typed] = rows();
-    expect(now).toMatch(/^(Today|\d+ \w+) · AMS 3HDrying now · from the AMS55 °C · 1 h 20 m so far$/);
-    expect(before).toBe("10 Dec · H2D ARecorded from the AMS50 °C · 8 h");
-    expect(typed).toBe("8 Dec · Sunlu dryerTyped by a person55 °C · 6 hEdit");
+    expect(now).toMatch(/^(Today|[A-Z][a-z]{2} \d{1,2}) · AMS 3HDrying now · from the AMS55 °C · 1 h 20 m so far$/);
+    expect(before).toBe("Dec 10 · H2D ARecorded from the AMS50 °C · 8 h");
+    expect(typed).toBe("Dec 8 · Sunlu dryerTyped by a person55 °C · 6 hEdit");
     expect(within(card()).getAllByRole("button", { name: /^Edit drying/ })).toHaveLength(1);
   });
 
@@ -79,7 +79,7 @@ describe("Drying an AMS recorded", () => {
     phone();
     await open({ ...spool12, drying: [ended] });
 
-    expect(rows()).toEqual(["10 Dec · H2D AFrom the AMS50 °C · 8 h"]);
+    expect(rows()).toEqual(["Dec 10 · H2D AFrom the AMS50 °C · 8 h"]);
   });
 });
 
@@ -114,7 +114,7 @@ describe("Record drying from a spool's page", () => {
       notes: null,
     });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await screen.findByText("8 Dec · Sunlu dryer")).toBeTruthy();
+    expect(await screen.findByText("Dec 8 · Sunlu dryer")).toBeTruthy();
     expect(within(details()).getByText("Last dried")).toBeTruthy();
   });
 
@@ -166,13 +166,13 @@ describe("Edit drying, and what a phone or a used-up spool can do", () => {
       { "PATCH /api/filament/drying/sunlu": { status: 204 } },
     );
 
-    await user.click(within(card()).getByRole("button", { name: "Edit drying of 8 Dec · Sunlu dryer" }));
+    await user.click(within(card()).getByRole("button", { name: "Edit drying of Dec 8 · Sunlu dryer" }));
     const dialog = screen.getByRole("dialog", { name: "Edit drying" });
-    expect(within(dialog).getByText("8 Dec · Sunlu dryer · K7Q2M Aqua Blue and M2FZC Prusa Orange")).toBeTruthy();
-    expect(within(dialog).getByText("Ended 8 Dec 20:00.")).toBeTruthy();
+    expect(within(dialog).getByText("Dec 8 · Sunlu dryer · K7Q2M Aqua Blue and M2FZC Prusa Orange")).toBeTruthy();
+    expect(within(dialog).getByText("Ended Dec 8 20:00.")).toBeTruthy();
     await user.clear(within(dialog).getByRole("textbox", { name: "Time" }));
     await user.type(within(dialog).getByRole("textbox", { name: "Time" }), "8");
-    expect(within(dialog).getByText("Ended 8 Dec 22:00.")).toBeTruthy();
+    expect(within(dialog).getByText("Ended Dec 8 22:00.")).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     expect(api.sent("PATCH", "/api/filament/drying/sunlu")[0]?.body).toEqual({

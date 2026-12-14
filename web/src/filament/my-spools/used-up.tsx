@@ -9,9 +9,9 @@ import "./used-up.css";
 
 const reasons: Record<string, string> = { given_away: "given away", damaged: "damaged", other: "archived" };
 
-/** "Bambu Lab PLA Basic · used up 28 Nov · $19.99"; a phone leaves out "used up". */
+/** "Bambu Lab PLA Basic · used up Nov 28 · $19.99"; a phone leaves out "used up". */
 export function usedUpLine(spool: UsedUpSpool, narrow: boolean): string {
-  const date = day(spool.archived_at).replace(/ \d{4}$/, "");
+  const date = day(spool.archived_at).replace(/, \d{4}$/, "");
   const how = spool.reason ? reasons[spool.reason] : "used up";
   const parts = [
     spool.filament ? `${spool.filament.brand} ${spool.filament.name}` : "Not in the catalog",

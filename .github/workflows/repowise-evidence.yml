@@ -108,8 +108,9 @@ jobs:
             echo "::warning::Repowise: could not obtain a GitHub OIDC token."
             exit 0
           fi
+          # perf stacks can start with [unknown], which the format sniffer can mistake for JSON.
           curl -sS --fail-with-body --max-time 120 -H "Authorization: Bearer $token" \
-            -F "evidence=@$EVIDENCE" -F "value_kind=$VALUE_KIND" \
+            -F "evidence=@$EVIDENCE" -F "input_format=collapsed" -F "value_kind=$VALUE_KIND" \
             -F "repository=$GITHUB_REPOSITORY" -F "commit=$GITHUB_SHA" \
             -F "workload=$WORKLOAD" -F "class=$CLASS" -F "environment=linux-ci" \
             -F "checkout_root=$GITHUB_WORKSPACE" \

@@ -312,6 +312,18 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
     let service = service().await;
     let number = service.add(red(json!({}))).await;
     edit(&service, number, json!({ "color.name": "Brick" })).await;
+    // Enough older copies to span two batches, in addition to the original spool.
+    sqlx::query(
+        "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
+         bought_as, details) select gen_random_uuid(), catalog_id, starting_weight_grams, \
+         remaining_weight_grams, bought_as, details from spools cross join generate_series(1, 256) \
+         where number = $1",
+    )
+    .bind(number)
+    .execute(&service.pool)
+    .await
+    .expect("older copies");
+    let gold = service.add(red(json!({ "color_id": SILK_GOLD }))).await;
 
     start_again(&service, newer_catalog()).await;
 
@@ -333,9 +345,25 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
         .find(|event| event["kind"] == "details_updated")
         .expect("details_updated");
     assert_eq!(
-        updated["detail"]["fields"],
-        json!(["filament.bed", "color.name", "color.hex"])
+        updated["detail"],
+        json!({
+            "fields": ["filament.bed", "color.name", "color.hex"],
+            "catalog_version": "2026.12.13.1",
+        })
     );
+    let changed: i64 = sqlx::query_scalar(
+        "select count(distinct s.id) from spools s join spool_events e on e.spool_id = s.id \
+         where s.details->>'catalog_version' = '2026.12.13.1' and e.kind = 'details_updated'",
+    )
+    .fetch_one(&service.pool)
+    .await
+    .expect("updated spools");
+    assert_eq!(changed, 257, "every changed copy was stored and recorded");
+
+    let (same, _) = stored(&service, gold).await;
+    assert_eq!(same["catalog_version"], "2026.12.13.1");
+    let gold = service.get(&format!("/api/filament/spools/{gold}")).await;
+    assert_eq!(kinds(&gold), ["added"], "only the version changed");
 }
 
 #[tokio::test]

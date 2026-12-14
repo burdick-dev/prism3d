@@ -346,12 +346,24 @@ async fn open_runs(pool: &PgPool, printer: Uuid) -> Result<Vec<Run>, sqlx::Error
 
 async fn write(pool: &PgPool, printer: Uuid, run: &Run) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    let spots = &run.spots;
     sqlx::query(
-        "insert into ams_drying_runs (id, printer_id, holder, unit_id, unit_serial, unit_name, \
-         started_at, ended_at, temperature_celsius) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-         on conflict (id) do update set ended_at = excluded.ended_at, \
-         temperature_celsius = excluded.temperature_celsius, \
-         unit_serial = excluded.unit_serial, updated_at = now()",
+        "with saved_run as ( \
+             insert into ams_drying_runs (id, printer_id, holder, unit_id, unit_serial, unit_name, \
+             started_at, ended_at, temperature_celsius) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+             on conflict (id) do update set ended_at = excluded.ended_at, \
+             temperature_celsius = excluded.temperature_celsius, \
+             unit_serial = excluded.unit_serial, updated_at = now() returning id \
+         ) \
+         insert into ams_drying_spots (id, run_id, position, present_from, present_until, \
+         tag_kind, tag, material, color, temperature_celsius) \
+         select s.id, r.id, s.position, s.present_from, s.present_until, \
+         s.tag_kind, s.tag, s.material, s.color, s.temperature_celsius \
+         from saved_run r cross join unnest($10::uuid[], $11::int[], $12::timestamptz[], \
+         $13::timestamptz[], $14::text[], $15::text[], $16::text[], $17::text[], $18::int[]) \
+         as s(id, position, present_from, present_until, tag_kind, tag, material, color, temperature_celsius) \
+         on conflict (id) do update set present_until = excluded.present_until, \
+         temperature_celsius = excluded.temperature_celsius",
     )
     .bind(run.id)
     .bind(printer)
@@ -362,29 +374,17 @@ async fn write(pool: &PgPool, printer: Uuid, run: &Run) -> Result<(), sqlx::Erro
     .bind(run.started_at)
     .bind(run.ended_at)
     .bind(run.temperature_celsius)
+    .bind(spots.iter().map(|s| s.id).collect::<Vec<_>>())
+    .bind(spots.iter().map(|s| s.position).collect::<Vec<_>>())
+    .bind(spots.iter().map(|s| s.present_from).collect::<Vec<_>>())
+    .bind(spots.iter().map(|s| s.present_until).collect::<Vec<_>>())
+    .bind(spots.iter().map(|s| s.tag_kind.as_deref()).collect::<Vec<_>>())
+    .bind(spots.iter().map(|s| s.tag.as_deref()).collect::<Vec<_>>())
+    .bind(spots.iter().map(|s| s.material.as_deref()).collect::<Vec<_>>())
+    .bind(spots.iter().map(|s| s.color.as_deref()).collect::<Vec<_>>())
+    .bind(spots.iter().map(|s| s.temperature_celsius).collect::<Vec<_>>())
     .execute(&mut *tx)
     .await?;
-    for spot in &run.spots {
-        sqlx::query(
-            "insert into ams_drying_spots (id, run_id, position, present_from, present_until, \
-             tag_kind, tag, material, color, temperature_celsius) \
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (id) do update set \
-             present_until = excluded.present_until, \
-             temperature_celsius = excluded.temperature_celsius",
-        )
-        .bind(spot.id)
-        .bind(run.id)
-        .bind(spot.position)
-        .bind(spot.present_from)
-        .bind(spot.present_until)
-        .bind(&spot.tag_kind)
-        .bind(&spot.tag)
-        .bind(&spot.material)
-        .bind(&spot.color)
-        .bind(spot.temperature_celsius)
-        .execute(&mut *tx)
-        .await?;
-    }
     // Postgres delivers a notice sent in a transaction only when it commits.
     sqlx::query("select pg_notify($1, $2)")
         .bind(CHANNEL)

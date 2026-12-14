@@ -140,12 +140,22 @@ async fn linking_keeps_the_chosen_values_and_those_only_the_spool_has() {
         }
     };
     let form = json!({
-        "color_id": BASIC_RED, "spools": [first, second], "choices": choices(suggestion, keep),
+        "color_id": BASIC_RED, "spools": [second, first, second], "choices": choices(suggestion, keep),
     });
     let (status, body) = service.post("/api/filament/spools/link", form).await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["spools"][0]["custom"], false);
-    assert_eq!(body["spools"][1]["number"], second);
+    let spools = body["spools"].as_array().expect("linked spools");
+    assert_eq!(spools.len(), 2, "a repeated number links only once");
+    for (spool, number) in spools.iter().zip([first, second]) {
+        assert_eq!(spool["number"], number, "answered in spool-number order");
+        assert_eq!(spool["custom"], false);
+        assert_eq!(kinds(spool), ["added", "linked"]);
+    }
+    assert_eq!(
+        spools[1]["history"][1]["detail"]["kept"],
+        json!(["filament.max_flow"]),
+        "each spool records its own choices"
+    );
 
     let (link, edits) = edits_of(&service, first).await;
     assert_eq!(link.as_deref(), Some(BASIC_RED));
@@ -222,6 +232,8 @@ async fn a_link_is_refused_for_a_value_not_chosen_a_linked_spool_and_an_unknown_
         None,
         "nothing was linked"
     );
+    let unchanged = service.get(&format!("/api/filament/spools/{custom}")).await;
+    assert_eq!(kinds(&unchanged), ["added"], "no link was recorded");
 
     let (status, _) = service
         .post(

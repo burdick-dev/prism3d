@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
+import type { Erratum } from "../data/catalog";
 import { card, overview, page, polyterra } from "./fixtures";
 import { shelf } from "./spool-fixtures";
 
@@ -201,6 +202,154 @@ describe("a filament's type", () => {
         .getAllByRole("link")
         .map((link) => link.getAttribute("href")),
     ).toEqual(["https://example.com/pla-guide"]);
+  });
+});
+
+const sheet = "https://example.com/polyterra.pdf";
+/** A value of each kind held back from PolyTerra's sheet: a print setting, a data sheet result, and
+ * a statement the catalog could not place. */
+const errata: Erratum[] = [
+  {
+    source: "maker",
+    url: sheet,
+    property: "bed",
+    direction: null,
+    value: 160,
+    plus_minus: null,
+    unit: "°C",
+    quote: null,
+    reason: "160 is outside 0 to 150",
+    kind: "failed_check",
+  },
+  {
+    source: "maker",
+    url: sheet,
+    property: "tensile_modulus",
+    direction: "Z",
+    value: 1230,
+    plus_minus: 1430,
+    unit: "MPa",
+    quote: "Tensile modulus (Z) ISO 527 1230 ± 1430 MPa",
+    reason: "its reader doubts the pieces were printed",
+    kind: "doubted",
+  },
+  {
+    source: "maker",
+    url: sheet,
+    property: null,
+    direction: null,
+    value: null,
+    plus_minus: null,
+    unit: null,
+    quote: "Elongation at break ISO 527 > 650 %",
+    reason: "a bound, not one exact result",
+    kind: "excluded_by_rule",
+  },
+];
+
+describe("values held back from a filament's sheets", () => {
+  test("each is marked where its property is shown, and listed under the data sheet", async () => {
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({
+      [DETAIL]: { body: { ...polyterra, filament: { ...polyterra.filament, errata } } },
+      [SHELF]: { body: shelf },
+    });
+    render(<FilamentApp />);
+
+    const settings = await screen.findByRole("region", { name: "Print settings" });
+    // The tile keeps the value the catalog took; the held-back one is only a note.
+    const bed = within(settings).getByRole("link", { name: "1" });
+    expect(bed.getAttribute("href")).toBe("#erratum-1");
+    const marked = within(settings)
+      .getAllByRole("definition")
+      .find((value) => within(value).queryByRole("link", { name: "1" }));
+    expect(marked?.textContent).toStartWith("25–60 °C1");
+    expect(document.getElementById(bed.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Held back: Bed 160 °CIt failed one of the catalog's checks: 160 is outside 0 to 150.",
+    );
+
+    const datasheet = screen.getByRole("region", { name: "Datasheet" });
+    const modulus = within(datasheet).getByRole("row", { name: /^Tensile modulus/ });
+    expect(modulus.textContent).toStartWith("Tensile modulus——2");
+    expect(within(modulus).getByRole("link", { name: "2" }).getAttribute("href")).toBe("#erratum-2");
+
+    const notes = within(datasheet).getAllByRole("listitem");
+    expect(notes.map((note) => note.textContent)).toEqual([
+      "Bed 160 °C: It failed one of the catalog's checks: 160 is outside 0 to 150. Open the sheet ↗",
+      "Tensile modulus (Z) 1230 ± 1430 MPa: The sheet says “Tensile modulus (Z) ISO 527 1230 ± 1430 MPa”. The catalog doubts it: its reader doubts the pieces were printed. Open the sheet ↗",
+      "Not placed: The sheet says “Elongation at break ISO 527 > 650 %”. A catalog rule leaves it out: a bound, not one exact result. Open the sheet ↗",
+    ]);
+    expect(notes[1]?.id).toBe("erratum-2");
+    expect(
+      within(notes[0] as HTMLElement)
+        .getByRole("link", { name: "Open the sheet ↗" })
+        .getAttribute("href"),
+    ).toBe(sheet);
+  });
+
+  test("a value held back along Z is marked beside an undirected result the catalog kept", async () => {
+    const [, modulus] = errata;
+    const kept = {
+      property: "tensile_modulus",
+      direction: null,
+      value: 2000,
+      plus_minus: null,
+      unit: "MPa",
+      standard: null,
+      source: "maker" as const,
+    };
+    const filament = { ...polyterra.filament, datasheet: [kept], errata: [modulus as Erratum] };
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: { body: { ...polyterra, filament } }, [SHELF]: { body: shelf } });
+    render(<FilamentApp />);
+
+    const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+    const row = within(datasheet).getByRole("row", { name: /^Tensile modulus/ });
+    const value = within(row).getByRole("cell");
+    expect(value.textContent).toStartWith("2000 MPa1");
+    expect(within(value).getByRole("link", { name: "1" }).getAttribute("href")).toBe("#erratum-1");
+    expect(within(datasheet).queryByRole("columnheader", { name: "X-Y" })).toBeNull();
+  });
+});
+
+describe("the notes of values held back from a filament's sheets", () => {
+  test("the list shows only the part it has: placed notes, or statements not placed", async () => {
+    const [placed, , unplaced] = errata;
+    for (const [only, items] of [
+      [placed, ["Bed 160 °C: It failed one of the catalog's checks: 160 is outside 0 to 150. Open the sheet ↗"]],
+      [
+        unplaced,
+        [
+          "Not placed: The sheet says “Elongation at break ISO 527 > 650 %”. A catalog rule leaves it out: a bound, not one exact result. Open the sheet ↗",
+        ],
+      ],
+    ] as const) {
+      window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+      fakeApi({
+        [DETAIL]: { body: { ...polyterra, filament: { ...polyterra.filament, errata: [only as Erratum] } } },
+        [SHELF]: { body: shelf },
+      });
+      const { unmount } = render(<FilamentApp />);
+      const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+      expect(
+        within(datasheet)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual([...items]);
+      expect(within(datasheet).getAllByRole("list")).toHaveLength(1);
+      unmount();
+    }
+  });
+
+  test("a filament with none has no marks and no list", async () => {
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: { body: polyterra }, [SHELF]: { body: shelf } });
+    render(<FilamentApp />);
+
+    const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+    expect(within(datasheet).queryByText("Held back from the sheet")).toBeNull();
+    expect(screen.queryByRole("link", { name: /^\d+$/ })).toBeNull();
+    expect(screen.queryByRole("tooltip", { hidden: true })).toBeNull();
   });
 });
 

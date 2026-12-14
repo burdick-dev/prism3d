@@ -3,6 +3,7 @@
 
 use filament::catalog::Catalog;
 use filament::catalog::Entry;
+use filament::catalog::ErratumKind;
 use filament::catalog::Error;
 use filament::catalog::Family;
 use filament::catalog::MAX_QUERY;
@@ -511,6 +512,64 @@ fn each_result_from_a_data_sheet_names_its_source_in_order() {
 }
 
 #[test]
+fn a_filament_carries_the_values_its_sheets_state_that_the_catalog_held_back() {
+    let catalog = catalog();
+    let petg = catalog
+        .filament("prusa-petg")
+        .expect("query")
+        .expect("filament");
+    type Held<'a> = (Option<&'a str>, Option<&'a str>, Option<f64>, ErratumKind);
+    let errata: Vec<Held> = petg
+        .errata
+        .iter()
+        .map(|erratum| {
+            (
+                erratum.property.as_deref(),
+                erratum.direction.as_deref(),
+                erratum.value,
+                erratum.kind,
+            )
+        })
+        .collect();
+    assert_eq!(
+        errata,
+        [
+            (Some("bed"), None, Some(160.0), ErratumKind::FailedCheck),
+            (
+                Some("tensile_modulus"),
+                Some("Z"),
+                Some(1230.0),
+                ErratumKind::Doubted
+            ),
+            (
+                Some("elongation_at_break"),
+                None,
+                None,
+                ErratumKind::ExcludedByRule
+            ),
+        ]
+    );
+    let doubted = &petg.errata[1];
+    assert_eq!(doubted.source, Source::MakerDataSheet);
+    assert_eq!(doubted.plus_minus, Some(1430.0));
+    assert_eq!(doubted.unit.as_deref(), Some("MPa"));
+    assert_eq!(
+        doubted.quote.as_deref(),
+        Some("Tensile modulus (Z) ISO 527 1230 ± 1430 MPa")
+    );
+    assert!(doubted.url.ends_with("prusament-petg-tds.pdf"));
+    assert!(doubted.reason.starts_with("it depends on its test piece"));
+
+    let none = catalog
+        .filament("bambu-pla-basic")
+        .expect("query")
+        .expect("filament");
+    assert!(none.errata.is_empty());
+    assert_eq!(ErratumKind::of("doubted"), Some(ErratumKind::Doubted));
+    assert_eq!(ErratumKind::of("misread"), None);
+}
+
+#[test]
 fn each_color_has_its_own_sizes_barcodes_and_store_links() {
     let catalog = catalog();
     let basic = catalog
@@ -748,6 +807,47 @@ fn a_catalog_whose_rows_name_a_source_it_does_not_list_is_refused() {
         let refused = Catalog::open(&folder).expect_err(column);
         assert!(refused.to_string().contains(column), "{column}: {refused}");
     }
+}
+
+#[test]
+fn an_erratum_the_page_could_not_read_is_skipped_but_fails_the_build_check() {
+    let broken = [
+        (
+            "petg-tds.pdf', 'bed', NULL, 160.0,",
+            "petg-tds.pdf', 'bed', NULL, 'hot',",
+            "errata.value",
+        ),
+        (
+            "petg-tds.pdf', 'bed', NULL,",
+            "petg-tds.pdf', X'07', NULL,",
+            "errata.property",
+        ),
+    ];
+    for (at, (from, to, column)) in broken.into_iter().enumerate() {
+        let folder = written(
+            &format!("errata-type-{at}"),
+            test_support::CATALOG_SCHEMA,
+            &rows_with(from, to),
+        );
+        // A running service opens it, and loses only that footnote.
+        let catalog = Catalog::open(&folder).expect("opens").expect("catalog");
+        let petg = catalog
+            .filament("prusa-petg")
+            .expect("query")
+            .expect("filament");
+        let kept: Vec<Option<&str>> = petg
+            .errata
+            .iter()
+            .map(|erratum| erratum.property.as_deref())
+            .collect();
+        assert_eq!(kept, [Some("tensile_modulus"), Some("elongation_at_break")]);
+        // The image build's check refuses it, naming the column and the erratum.
+        let refused = catalog.check_errata().expect_err(column).to_string();
+        assert!(refused.contains(column), "{column}: {refused}");
+        assert!(refused.contains("prusa-petg 0"), "{column}: {refused}");
+    }
+    let sound = catalog();
+    assert!(sound.check_errata().is_ok());
 }
 
 #[test]

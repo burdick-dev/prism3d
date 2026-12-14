@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
 import { grams } from "../data/format";
+import { keys, useRead } from "../data/query";
 import { getReusableSpools, type ReusableSpool } from "../data/spool-changes";
-import { useLoad } from "../data/use-catalog";
 import { AddType } from "../spool-page/put-on";
 
 /** The reusable spool types a refill can go on (Figma 146:2253, phone 149:2811). */
 export function ReusableCard() {
-  const { value, error } = useLoad<ReusableSpool[]>("reusable spools", getReusableSpools);
+  const { value, error } = useRead<ReusableSpool[]>(keys.reusableSpools, getReusableSpools);
   const [added, setAdded] = useState<ReusableSpool[]>([]);
   const types = [...(value ?? []), ...added];
   return (

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Banner } from "../../ui";
 import { navigate, useArrivalFocus } from "../data/location";
 import { usePlaceClimate } from "../data/place-climate";
 import { placeSearch, placeViewFrom, shownOf } from "../data/place-view";
 import { type OnePlace as Answer, getPlace, kilograms } from "../data/places";
+import { keys, refresh, useRead } from "../data/query";
 import { gridOf } from "../data/spots";
-import { useLoad } from "../data/use-catalog";
 import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
 import { Link } from "../link";
@@ -21,12 +21,8 @@ import "./places.css";
 
 /** One place, read again by `reload`; its last answer stays on screen meanwhile. */
 function usePlace(id: string) {
-  const [version, setVersion] = useState(0);
-  const { value, error } = useLoad<Answer>(`place ${id} ${version}`, () => getPlace(id));
-  const last = useRef<Answer | null>(null);
-  if (value) last.current = value;
-  const answer = value ?? (last.current?.place.id === id ? last.current : null);
-  return { answer, error, reload: () => setVersion((v) => v + 1) };
+  const { value, error } = useRead<Answer>(keys.place(id), () => getPlace(id));
+  return { answer: value, error, reload: () => void refresh(keys.place(id)) };
 }
 
 /**

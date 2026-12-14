@@ -70,8 +70,21 @@ const view = () => screen.getByRole("group", { name: "Show" });
 const spots = () => screen.getByRole("region", { name: /^Columns and rows$|^Column \d+$/ });
 
 describe("One place", () => {
-  test("a shelf opens on its columns and rows, and a spot opens its spools", async () => {
+  test("a shelf opens on one row per filament, with Columns and rows to choose", async () => {
     const user = await open();
+
+    expect(within(view()).getByRole("button", { name: "One row per filament" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(screen.getByRole("region", { name: "By filament" })).toBeTruthy();
+    await user.click(within(view()).getByRole("button", { name: "Columns and rows" }));
+
+    expect(window.location.search).toBe("?view=spots");
+    expect(within(spots()).getByText("24 spots")).toBeTruthy();
+  });
+
+  test("Columns and rows shows every spot, and a spot opens its spools under a chip that goes back", async () => {
+    const user = await open("?view=spots");
 
     expect(screen.getByText("Shelf · 4 columns × 6 rows · 3 spools")).toBeTruthy();
     expect(within(view()).getByRole("button", { name: "Columns and rows" }).getAttribute("aria-pressed")).toBe("true");
@@ -87,10 +100,13 @@ describe("One place", () => {
     expect(screen.getByRole("link", { name: "Aqua Blue" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Prusa Orange" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Black" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Column 1, row 1, show all again" }));
+    expect(window.location.search).toBe("?view=spots");
   });
 
   test("the spools with no spot yet open on their own", async () => {
-    const user = await open();
+    const user = await open("?view=spots");
 
     await user.click(within(spots()).getByRole("button", { name: /without a column and row/ }));
 
@@ -101,7 +117,7 @@ describe("One place", () => {
 
   test("on a phone it shows one column at a time", async () => {
     phone();
-    const user = await open();
+    const user = await open("?view=spots");
 
     expect(within(spots()).getByRole("heading", { name: "Column 1" })).toBeTruthy();
     expect(within(spots()).getByText("6 rows")).toBeTruthy();
@@ -128,6 +144,15 @@ describe("One place", () => {
     expect(window.location.search).toBe("?view=every&filament=prusa-petg");
     expect(screen.getByRole("link", { name: "Prusa Orange" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Aqua Blue" })).toBeNull();
+    // The list says what it was narrowed to, and the chip goes back to one row per filament.
+    expect(within(screen.getByRole("group", { name: "Only" })).getByRole("button").textContent).toBe(
+      "Prusament PETG ×",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Prusament PETG, show all again" }));
+    expect(window.location.search).toBe("");
+    expect(screen.getByRole("region", { name: "By filament" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Only" })).toBeNull();
   });
 
   test("a dryer has no columns and rows, and opens on a row per filament", async () => {

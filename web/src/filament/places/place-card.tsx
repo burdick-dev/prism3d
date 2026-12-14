@@ -44,14 +44,22 @@ function Materials({ place, note }: { place: PlaceCard; note: string }) {
       <ul className="place-materials">
         {byMaterial(place.spools).map((row) => (
           <li key={row.material}>
-            <strong>{row.material}</strong>
-            <span>{row.count}</span>
-            <span className="place-swatches" aria-hidden="true">
-              {row.colors.map((color) => (
-                <Swatch key={colorKey(color)} hex={color.hex} hexes={color.hexes} size={20} />
-              ))}
-            </span>
-            {row.more > 0 ? <small>+{row.more}</small> : null}
+            <Link
+              href={`${placeHref(place.id)}?material=${encodeURIComponent(row.material)}`}
+              aria-label={`${row.material} in ${place.name}: ${row.count}`}
+            >
+              <strong>{row.material}</strong>
+              <span>{row.count}</span>
+              <span className="place-swatches" aria-hidden="true">
+                {row.colors.map((color) => (
+                  <Swatch key={colorKey(color)} hex={color.hex} hexes={color.hexes} size={20} />
+                ))}
+              </span>
+              {row.more > 0 ? <small>+{row.more}</small> : null}
+              <span className="place-material-open" aria-hidden="true">
+                ›
+              </span>
+            </Link>
           </li>
         ))}
       </ul>

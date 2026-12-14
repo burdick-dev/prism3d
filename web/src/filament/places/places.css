@@ -214,11 +214,25 @@
   list-style: none;
 }
 
-.place-materials li {
+.place-materials a {
   display: flex;
   align-items: center;
   gap: 12px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: inherit;
   font: var(--type-body);
+  text-decoration: none;
+}
+
+.place-materials a:hover {
+  background: var(--sunken);
+}
+
+.place-material-open {
+  margin-left: auto;
+  color: var(--muted);
 }
 
 .place-materials strong {
@@ -226,7 +240,7 @@
   font: var(--type-body-strong);
 }
 
-.place-materials li > span:nth-child(2) {
+.place-materials a > span:nth-child(2) {
   width: 28px;
   color: var(--muted);
 }

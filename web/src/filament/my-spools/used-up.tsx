@@ -29,8 +29,9 @@ type Props = { narrow: boolean; spools: UsedUpSpool[] | null; error: string | nu
  * (Figma 155:2520, phone 161:3002).
  */
 export function UsedUp({ narrow, spools: all, error, filters }: Props) {
-  if (error) return <Banner>{unreadSpools}</Banner>;
+  const banner = error ? <Banner>{unreadSpools}</Banner> : null;
   if (!all) {
+    if (banner) return banner;
     return (
       <p className="quiet" aria-live="polite">
         Loading…
@@ -39,32 +40,35 @@ export function UsedUp({ narrow, spools: all, error, filters }: Props) {
   }
   const spools = usedUpFiltered(all, filters);
   return (
-    <section className="used-up" aria-labelledby="used-up-title">
-      <header>
-        <h2 id="used-up-title">Used up</h2>
-        {narrow ? null : <p>Archived spools, newest first</p>}
-      </header>
-      {all.length === 0 ? <p className="quiet">No spool is used up yet.</p> : null}
-      {all.length > 0 && spools.length === 0 ? <p className="quiet">No spool matches. Try another search.</p> : null}
-      <ul>
-        {spools.map((spool) => (
-          <li key={spool.id}>
-            <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />
-            <div className="spool-name">
-              <p className="spool-title">
-                <Link href={`/filament/spools/${spool.code}`}>{spool.color?.name ?? "Unknown color"}</Link>
-                <ListedCode code={spool.code} />
-              </p>
-              <p>{usedUpLine(spool, narrow)}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="used-up-note">
-        {narrow
-          ? "Kept with their prints and what you paid."
-          : "Used-up spools are kept with their prints and what you paid."}
-      </p>
-    </section>
+    <>
+      {banner}
+      <section className="used-up" aria-labelledby="used-up-title">
+        <header>
+          <h2 id="used-up-title">Used up</h2>
+          {narrow ? null : <p>Archived spools, newest first</p>}
+        </header>
+        {all.length === 0 ? <p className="quiet">No spool is used up yet.</p> : null}
+        {all.length > 0 && spools.length === 0 ? <p className="quiet">No spool matches. Try another search.</p> : null}
+        <ul>
+          {spools.map((spool) => (
+            <li key={spool.id}>
+              <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />
+              <div className="spool-name">
+                <p className="spool-title">
+                  <Link href={`/filament/spools/${spool.code}`}>{spool.color?.name ?? "Unknown color"}</Link>
+                  <ListedCode code={spool.code} />
+                </p>
+                <p>{usedUpLine(spool, narrow)}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="used-up-note">
+          {narrow
+            ? "Kept with their prints and what you paid."
+            : "Used-up spools are kept with their prints and what you paid."}
+        </p>
+      </section>
+    </>
   );
 }

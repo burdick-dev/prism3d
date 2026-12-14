@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { counted } from "../data/format";
 import { colorText, type Suggestion, useSuggestions } from "../data/linking";
+import { keys, refresh } from "../data/query";
 import { codesText } from "../data/spool-names";
 import { LinkDialog } from "../spool-page/link-dialog";
 import { NowInCatalog } from "../spool-page/now-in-catalog";
@@ -10,11 +11,10 @@ import { NowInCatalog } from "../spool-page/now-in-catalog";
  * Review and link links all of its spools at once. `onLinked` reads your spools again.
  */
 export function Suggested({ onLinked }: { onLinked: () => void }) {
-  const [revision, setRevision] = useState(0);
-  const suggestions = useSuggestions(revision);
+  const suggestions = useSuggestions();
   const [open, setOpen] = useState<Suggestion | null>(null);
   const linked = () => {
-    setRevision((current) => current + 1);
+    void refresh(keys.suggestions);
     onLinked();
   };
   return (

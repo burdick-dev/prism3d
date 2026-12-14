@@ -18,20 +18,23 @@ type YourSpoolsProps = { title: string; filament: string; color?: string };
 /** The spools you have of this filament or color (Figma 175:3366, 177:3415). None, no card. */
 export function YourSpools({ title, filament, color }: YourSpoolsProps) {
   const { shelf, error } = useShelf();
-  if (error) return <Banner>{error}</Banner>;
+  const banner = error ? <Banner>{error}</Banner> : null;
   const spools = shelf ? spoolsOf(shelf.groups, filament, color) : [];
-  if (spools.length === 0) return null;
+  if (spools.length === 0) return banner;
   return (
-    <section className="spool-group your-spools" aria-labelledby="your-spools-title">
-      <header>
-        <h2 id="your-spools-title">{title}</h2>
-        <p>{counted(spools.length, "spool", "spools")}</p>
-      </header>
-      <ul>
-        {spools.map((spool) => (
-          <SpoolRow key={spool.id} spool={spool} />
-        ))}
-      </ul>
-    </section>
+    <>
+      {banner}
+      <section className="spool-group your-spools" aria-labelledby="your-spools-title">
+        <header>
+          <h2 id="your-spools-title">{title}</h2>
+          <p>{counted(spools.length, "spool", "spools")}</p>
+        </header>
+        <ul>
+          {spools.map((spool) => (
+            <SpoolRow key={spool.id} spool={spool} />
+          ))}
+        </ul>
+      </section>
+    </>
   );
 }

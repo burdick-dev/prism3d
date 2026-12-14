@@ -3,7 +3,7 @@ import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { type Draft, type Location, type PlaceChoice, type PlaceRef, type Preview, put } from "../data/import";
 import { getPlaces } from "../data/places";
-import { useLoad } from "../data/use-catalog";
+import { keys, useRead } from "../data/query";
 import { unreadSpools } from "../data/use-spools";
 
 type Change = (next: Partial<Draft>) => void;
@@ -11,7 +11,7 @@ type Choose = (text: string, choice: PlaceChoice) => void;
 
 /** Your shelves, cabinets and dryers: where imported spools may go; Places' words when unread. */
 function useStorage(): { storage: PlaceRef[]; error: string | null } {
-  const { value, error } = useLoad("import places", getPlaces);
+  const { value, error } = useRead(keys.places, getPlaces);
   const storage = (value?.places ?? []).filter((place) => ["shelf", "cabinet", "dryer"].includes(place.kind));
   return { storage, error: error ? unreadSpools : null };
 }

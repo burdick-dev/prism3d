@@ -76,7 +76,7 @@ function Actions({ step, flow, back, next }: ActionsProps) {
   return (
     <div className="import-actions">
       {step === 1 ? (
-        <Link className="pill secondary" href={MY_SPOOLS}>
+        <Link className="pill secondary" href={mySpoolsAddress()}>
           Cancel
         </Link>
       ) : (

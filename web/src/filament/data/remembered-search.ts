@@ -15,9 +15,17 @@ export function rememberSearch(path: Remembered, search: string) {
   try {
     sessionStorage.setItem(keyOf(path), search);
   } catch {
-    // Storage can be refused, as in a private window; the list then opens unfiltered.
+    // Storage can be refused or full; forget the older search so the list opens unfiltered.
+    try {
+      sessionStorage.removeItem(keyOf(path));
+    } catch {
+      // Refused outright: nothing is kept, so nothing older can come back.
+    }
   }
 }
+
+/** Forgets My spools' filters, so a spool just added is not hidden on the way back. */
+export const forgetSpoolSearch = () => rememberSearch(MY_SPOOLS, "");
 
 /** The way back to a list, with the search and filters it last had in this tab. */
 export function rememberedAddress(path: Remembered): string {

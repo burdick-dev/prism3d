@@ -503,6 +503,24 @@ describe("My spools remembers its search and filters", () => {
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/filament/spools?in=drying"));
   });
 
+  test("My spools' own section chip keeps what it shows now, not what it showed before", async () => {
+    const user = userEvent.setup();
+    openWithUsedUp("/filament/spools?brand=Bambu+Lab");
+
+    await user.click(await screen.findByRole("button", { name: "All brands" }));
+
+    expect(screen.getByRole("link", { name: "My spools" }).getAttribute("href")).toBe("/filament/spools");
+  });
+
+  test("Cancel on Import returns to the filters too", async () => {
+    const user = userEvent.setup();
+    openWithUsedUp("/filament/spools?brand=Bambu+Lab");
+
+    await user.click(await screen.findByRole("link", { name: "Import spools" }));
+
+    expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("/filament/spools?brand=Bambu+Lab");
+  });
+
   test("showing every spool again is remembered as well", async () => {
     const user = userEvent.setup();
     openWithUsedUp("/filament/spools?brand=Bambu+Lab");

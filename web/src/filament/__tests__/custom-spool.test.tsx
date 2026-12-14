@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { today } from "../add-spool/form";
 import { FilamentApp } from "../app";
+import { MY_SPOOLS, rememberSearch } from "../data/remembered-search";
 import { custom4, values4, values12 } from "./custom-fixtures";
 import { card, page, polyterra } from "./fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
@@ -37,6 +38,7 @@ const sent = (api: ReturnType<typeof fakeApi>) => api.sent("POST", "/api/filamen
 describe("adding a custom spool", () => {
   test("from a catalog filament: everything copied, the color typed", async () => {
     const user = userEvent.setup();
+    rememberSearch(MY_SPOOLS, "?brand=Sunlu");
     const api = open("/filament/spools/new?custom");
 
     expect(await screen.findByRole("heading", { level: 1, name: "Add a custom spool" })).toBeTruthy();
@@ -72,6 +74,7 @@ describe("adding a custom spool", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Dark Gray" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "← My spools" }).getAttribute("href")).toBe("/filament/spools");
     expect(sent(api)).toEqual({
       count: 1,
       starting_weight_grams: 1000,

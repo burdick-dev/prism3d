@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { today } from "../add-spool/form";
 import { FilamentApp } from "../app";
+import { MY_SPOOLS, rememberSearch } from "../data/remembered-search";
 import { charcoalPage, polyterra } from "./fixtures";
 import { spool12 } from "./spool-fixtures";
 
@@ -70,6 +71,7 @@ describe("adding a spool", () => {
 
   test("saving sends the spool and opens it", async () => {
     const user = userEvent.setup();
+    rememberSearch(MY_SPOOLS, "?brand=Sunlu");
     const api = open(ADD, { status: 201, body: { spools: [{ id: "spool-12", code: "K7Q2M" }] } });
 
     await user.type(await screen.findByRole("textbox", { name: "Price" }), "$24.99");
@@ -81,6 +83,8 @@ describe("adding a spool", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
     expect(window.location.pathname).toBe("/filament/spools/K7Q2M");
+    // My spools' old filters would hide the spool just added, so the way back shows every spool.
+    expect(screen.getByRole("link", { name: "← My spools" }).getAttribute("href")).toBe("/filament/spools");
     expect(api.sent("POST", "/api/filament/spools")[0]?.body).toEqual({
       color_id: "polyterra-black",
       count: 1,

@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Banner } from "../../ui";
 import { addSpools } from "../data/add-spools";
 import { navigate } from "../data/location";
+import { forgetSpoolSearch } from "../data/remembered-search";
 import type { Values } from "../data/spool-details";
 import type { Field } from "../spool-page/details-form";
 import { SizeCard, TagsCard, ThisSpoolCard } from "./cards";
@@ -34,6 +35,7 @@ export function CustomAdding({ intro, startFrom, start, loaded }: Props) {
       const [first] = added.ok ? added.codes : [];
       showLabel(tab, first);
       if (!added.ok) return setFailure(added.error);
+      forgetSpoolSearch();
       navigate(added.codes.length === 1 && first !== undefined ? `/filament/spools/${first}` : "/filament/spools");
     } finally {
       setSaving(false);

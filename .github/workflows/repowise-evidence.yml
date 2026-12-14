@@ -3,6 +3,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      profile_format:
+        description: Encoding of the same Rust CPU profile
+        type: choice
+        default: collapsed
+        options: [collapsed, speedscope]
 
 permissions:
   contents: read
@@ -41,14 +47,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends linux-tools-generic binutils
       - name: Profile filament-service check-catalog
+        id: profile
+        env:
+          PROFILE_FORMAT: ${{ inputs.profile_format || 'collapsed' }}
         run: |
           # Use the installed perf directly, not Ubuntu's wrapper for the runner's Azure kernel.
           perf_bins=(/usr/lib/linux-tools/*-generic/perf)
           perf="${perf_bins[-1]}"
           data="$RUNNER_TEMP/catalog.perf.data"
-          # A single check is short. Record repeated runs together to collect more CPU samples.
+          # Keep the first upload small to distinguish ingestion cost from format problems.
           sudo "$perf" record -e cpu-clock:u -F 250 --call-graph dwarf -o "$data" -- \
-            bash -ec 'export RUST_LOG=warn; for ((i=0; i<60; i++)); do "$@"; done' \
+            bash -ec 'export RUST_LOG=warn; for ((i=0; i<10; i++)); do "$@"; done' \
             bash target/release/filament-service check-catalog "$RUNNER_TEMP/catalog"
 
           # Fold leaf-first call chains into root-first stacks, retaining source locations
@@ -89,30 +98,48 @@ jobs:
             exit 1
           fi
           mv "$profile.tmp" "$profile"
+          samples=$(awk '{count += $NF} END {print count}' "$profile")
+          if [ "$PROFILE_FORMAT" = speedscope ]; then
+            encoded="$RUNNER_TEMP/filament-catalog.speedscope.json"
+            python3 scripts/folded-to-speedscope.py < "$profile" > "$encoded"
+            profile="$encoded"
+          fi
+          printf 'Profile: %s samples, %s bytes, %s format\n' "$samples" "$(wc -c < "$profile")" "$PROFILE_FORMAT"
+          printf 'path=%s\nformat=%s\n' "$profile" "$PROFILE_FORMAT" >> "$GITHUB_OUTPUT"
       - name: Upload runtime evidence to Repowise
-        if: always()
-        continue-on-error: true
         env:
-          EVIDENCE: ${{ runner.temp }}/filament-catalog.collapsed
+          EVIDENCE: ${{ steps.profile.outputs.path }}
+          INPUT_FORMAT: ${{ steps.profile.outputs.format }}
           WORKLOAD: filament-service check-catalog
           CLASS: entry_point
           VALUE_KIND: cpu
         run: |
           if [ ! -s "$EVIDENCE" ]; then
-            echo "::warning::Repowise: no evidence file found at: $EVIDENCE"
-            exit 0
+            echo "::error::Repowise: no evidence file found at: $EVIDENCE"
+            exit 1
           fi
           token=$(curl -fsS --max-time 15 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=repowise" | jq -r '.value // empty') || token=
           if [ -z "$token" ]; then
-            echo "::warning::Repowise: could not obtain a GitHub OIDC token."
-            exit 0
+            echo "::error::Repowise: could not obtain a GitHub OIDC token."
+            exit 1
           fi
-          # perf stacks can start with [unknown], which the format sniffer can mistake for JSON.
-          curl -sS --fail-with-body --max-time 120 -H "Authorization: Bearer $token" \
-            -F "evidence=@$EVIDENCE" -F "input_format=collapsed" -F "value_kind=$VALUE_KIND" \
+          # Send the format explicitly: a folded stack can start with [unknown].
+          response="$RUNNER_TEMP/repowise-evidence-response.json"
+          if ! http_status=$(curl -sS --max-time 120 --output "$response" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -F "evidence=@$EVIDENCE" -F "input_format=$INPUT_FORMAT" -F "value_kind=$VALUE_KIND" \
             -F "repository=$GITHUB_REPOSITORY" -F "commit=$GITHUB_SHA" \
             -F "workload=$WORKLOAD" -F "class=$CLASS" -F "environment=linux-ci" \
             -F "checkout_root=$GITHUB_WORKSPACE" \
-            https://api.repowise.dev/ci/evidence \
-            || echo "::warning::Repowise: evidence upload failed; see the message above."
+            https://api.repowise.dev/ci/evidence); then
+            echo "::error::Repowise: evidence request failed (HTTP ${http_status:-unknown})."
+            exit 1
+          fi
+          if [ "$http_status" != 202 ] || ! jq -es 'length == 1 and .[0].status == "accepted"' "$response" >/dev/null; then
+            echo "::error::Repowise: evidence was not accepted (HTTP $http_status)."
+            # Keep the response and request ID in the log as data, not workflow commands.
+            jq -Rs . "$response"
+            exit 1
+          fi
+          jq -c '{status, details_url}' "$response"

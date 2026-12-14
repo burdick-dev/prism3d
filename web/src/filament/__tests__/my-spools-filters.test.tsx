@@ -168,7 +168,8 @@ describe("My spools' count tiles", () => {
     await user.click(await screen.findByRole("button", { name: "Drying 1" }));
 
     expect(shown()).toEqual(["Grey"]);
-    expect(chips("Show")).toEqual(["Spools 16", "Low 1", "Used up 0"]);
+    // In printers and Drying are the tiles' on a phone, and Used up has none, so neither shows.
+    expect(chips("Show")).toEqual(["Spools 16", "Low 1"]);
     expect(screen.queryByRole("group", { name: "Brand" })).toBeNull();
   });
 });
@@ -301,17 +302,23 @@ describe("My spools' chips, staying usable", () => {
     expect(window.location.search).toBe("");
   });
 
-  test("Used up has no material or brand chips, since it lists every used-up spool", async () => {
+  test("Used up keeps the material and brand chips, and they narrow it", async () => {
+    const user = userEvent.setup();
     window.history.replaceState(null, "", "/filament/spools?used=true");
     fakeApi({
       "GET /api/filament/spools": { body: shelf },
-      "GET /api/filament/spools/used-up": { body: { spools: [] } },
+      "GET /api/filament/spools/used-up": { body: { spools: usedUp } },
     });
     render(<FilamentApp />);
+    const region = await screen.findByRole("region", { name: "Used up" });
 
-    expect(await screen.findByRole("region", { name: "Used up" })).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Brand" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Material" })).toBeNull();
+    await user.click(within(screen.getByRole("group", { name: "Brand" })).getByRole("button", { name: "Bambu Lab" }));
+
+    expect(
+      within(region)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Old Green"]);
   });
 });
 
@@ -380,5 +387,64 @@ describe("My spools' search", () => {
 
     await user.pointer({ keys: "[TouchA]", target: info });
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+});
+
+// Two used-up spools: a Bambu Lab one and a Polymaker one.
+const gone = (code: string, color: string, brand: string, name: string) => ({
+  id: code,
+  code,
+  color: { id: color.toLowerCase(), name: color, hex: "#777777", hexes: [], transmission_distance: null },
+  filament: filament(brand, name),
+  remaining_grams: 0,
+  starting_grams: 1000,
+  price: null,
+  currency: null,
+  archived_at: "2026-11-28T10:00:00Z",
+  reason: null,
+  seller: null,
+  order_number: null,
+});
+const usedUp = [
+  gone("W7XQA", "Old Green", "Bambu Lab", "PLA Basic"),
+  gone("Z8KRT", "Old Rose", "Polymaker", "PolyTerra PLA"),
+];
+
+function openWithUsedUp(path: string) {
+  window.history.replaceState(null, "", path);
+  fakeApi({
+    "GET /api/filament/spools": { body: shelf },
+    "GET /api/filament/spools/used-up": { body: { spools: usedUp } },
+  });
+  render(<FilamentApp />);
+}
+
+describe("My spools' Show row", () => {
+  test("counts only what the search, material and brand let through, and leaves out a choice with none", async () => {
+    openWithUsedUp("/filament/spools?brand=Bambu+Lab");
+
+    await screen.findByRole("link", { name: "Jade White" });
+    await waitFor(() => expect(chips("Show")).toEqual(["Spools · 2", "In printers · 2", "Used up · 1"]));
+    // The tiles still count every spool you have.
+    expect(screen.getByRole("button", { name: "Spools 16" })).toBeTruthy();
+  });
+
+  test("a search only used-up spools match shows only Used up", async () => {
+    const user = userEvent.setup();
+    openWithUsedUp("/filament/spools");
+
+    await user.type(await screen.findByRole("searchbox", { name: "Find a spool" }), "old rose");
+
+    await waitFor(() => expect(chips("Show")).toEqual(["Used up · 1"]));
+  });
+
+  test("a tile starts over: it clears the search, material and brand before its own filter", async () => {
+    const user = userEvent.setup();
+    openWithUsedUp("/filament/spools?q=jade&material=PLA&brand=Bambu+Lab");
+
+    await user.click(await screen.findByRole("button", { name: "Drying 1" }));
+
+    expect(window.location.search).toBe("?in=drying");
+    expect(shown()).toEqual(["Grey"]);
   });
 });

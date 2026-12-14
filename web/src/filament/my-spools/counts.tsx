@@ -13,8 +13,11 @@ const tiles: Tile[] = [
   { key: "running_low", label: "Running low", tone: "low", in: null, low: true },
 ];
 
-/** What the Spools tile shows, and what choosing the chosen tile again goes back to. */
+/** What the Spools chip shows: every spool the search, material and brand let through. */
 export const everySpool: Partial<SpoolFilters> = { in: null, low: false, used: false };
+
+/** A tile starts over: no search, material or brand, then its own filter. */
+const startOver: Partial<SpoolFilters> = { q: "", material: null, brand: null };
 
 const chosen = (tile: Tile, filters: SpoolFilters) =>
   !filters.used && filters.in === tile.in && filters.low === tile.low;
@@ -22,7 +25,10 @@ const chosen = (tile: Tile, filters: SpoolFilters) =>
 /** Whether the list shows every spool with filament left, as the Spools tile and chip do. */
 export const showsEverySpool = (filters: SpoolFilters) => chosen(tiles[0], filters);
 
-/** The counts, each a filter of the list below; choosing the chosen one again shows every spool. */
+/**
+ * The counts of every spool you have, each a filter of the list below that clears the search,
+ * material and brand first; choosing the chosen one again shows every spool.
+ */
 export function CountTiles({ counts, filters, change }: { counts: Counts; filters: SpoolFilters; change: Change }) {
   return (
     <div className="spool-counts">
@@ -33,7 +39,7 @@ export function CountTiles({ counts, filters, change }: { counts: Counts; filter
             key={tile.key}
             type="button"
             aria-pressed={on}
-            onClick={() => change(on ? everySpool : { in: tile.in, low: tile.low, used: false })}
+            onClick={() => change({ ...startOver, ...(on ? everySpool : { in: tile.in, low: tile.low, used: false }) })}
           >
             <span className="spool-count-label">
               {tile.tone ? <span className={`status-dot ${tile.tone}`} aria-hidden="true" /> : null}

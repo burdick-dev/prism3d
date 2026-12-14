@@ -1,0 +1,117 @@
+name: Repowise runtime evidence
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  evidence:
+    # Repowise also checks that the OIDC token was issued for the default branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        with:
+          version: 1.4.0
+      - name: Fetch the catalog bundled in the image
+        run: sh docker/fetch-catalog.sh docker/filament-catalog.Dockerfile "$RUNNER_TEMP/catalog"
+      - name: Build filament-service with source line tables
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+        run: cargo build --release --locked -p filament-service --bin filament-service
+      - name: Install Linux perf
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends linux-tools-generic binutils
+      - name: Profile filament-service check-catalog
+        run: |
+          # Use the installed perf directly, not Ubuntu's wrapper for the runner's Azure kernel.
+          perf_bins=(/usr/lib/linux-tools/*-generic/perf)
+          perf="${perf_bins[-1]}"
+          data="$RUNNER_TEMP/catalog.perf.data"
+          # A single check is short. Record repeated runs together to collect more CPU samples.
+          sudo "$perf" record -e cpu-clock:u -F 250 --call-graph dwarf -o "$data" -- \
+            bash -ec 'export RUST_LOG=warn; for ((i=0; i<60; i++)); do "$@"; done' \
+            bash target/release/filament-service check-catalog "$RUNNER_TEMP/catalog"
+
+          # Fold leaf-first call chains into root-first stacks, retaining source locations
+          # so Repowise can join Rust frames to the index. Exclude the shell running the loop.
+          profile="$RUNNER_TEMP/filament-catalog.collapsed"
+          sudo "$perf" script -i "$data" -F comm,pid,ip,sym,srcline --full-source-path --inline |
+            c++filt --format=rust |
+            awk '
+              function push() {
+                if (frame != "") stack = frame (stack == "" ? "" : ";" stack)
+                frame = ""
+              }
+              function finish() {
+                push()
+                if (stack != "") counts[stack]++
+                stack = ""
+                active = 0
+              }
+              /^[[:space:]]*$/ { finish(); next }
+              $1 ~ /^filament-servic(e)?$/ { active = 1; next }
+              active && /^\t[[:space:]]*[[:xdigit:]]+[[:space:]]+/ {
+                push()
+                sub(/^[[:space:]]*[[:xdigit:]]+[[:space:]]+/, "")
+                gsub(/;/, ",")
+                frame = $0
+                next
+              }
+              active && frame != "" && /^  [^?].*:[0-9]+( \(inlined\))?[[:space:]]*$/ {
+                sub(/^[[:space:]]+/, "")
+                sub(/[[:space:]]+$/, "")
+                sub(/ \(inlined\)$/, "")
+                frame = frame " (" $0 ")"
+              }
+              END { finish(); for (s in counts) print s, counts[s] }
+            ' > "$profile.tmp"
+          if ! grep -Fq 'crates/filament/src/' "$profile.tmp"; then
+            echo "::error::perf did not resolve any filament catalog source locations."
+            exit 1
+          fi
+          mv "$profile.tmp" "$profile"
+      - name: Upload runtime evidence to Repowise
+        if: always()
+        continue-on-error: true
+        env:
+          EVIDENCE: ${{ runner.temp }}/filament-catalog.collapsed
+          WORKLOAD: filament-service check-catalog
+          CLASS: entry_point
+          VALUE_KIND: cpu
+        run: |
+          if [ ! -s "$EVIDENCE" ]; then
+            echo "::warning::Repowise: no evidence file found at: $EVIDENCE"
+            exit 0
+          fi
+          token=$(curl -fsS --max-time 15 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=repowise" | jq -r '.value // empty') || token=
+          if [ -z "$token" ]; then
+            echo "::warning::Repowise: could not obtain a GitHub OIDC token."
+            exit 0
+          fi
+          curl -sS --fail-with-body --max-time 120 -H "Authorization: Bearer $token" \
+            -F "evidence=@$EVIDENCE" -F "value_kind=$VALUE_KIND" \
+            -F "repository=$GITHUB_REPOSITORY" -F "commit=$GITHUB_SHA" \
+            -F "workload=$WORKLOAD" -F "class=$CLASS" -F "environment=linux-ci" \
+            -F "checkout_root=$GITHUB_WORKSPACE" \
+            https://api.repowise.dev/ci/evidence \
+            || echo "::warning::Repowise: evidence upload failed; see the message above."

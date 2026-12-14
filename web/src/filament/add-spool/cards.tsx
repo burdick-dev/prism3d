@@ -118,10 +118,10 @@ export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: stri
         )}
         <Field label="Starting weight" inputMode="decimal" {...bind("starting")} />
         {place === undefined ? null : <Field label="Place" wide value={place} readOnly />}
-        <Field label="Price" inputMode="decimal" {...bind("price")} />
-        <Field label="Purchased on" type="date" {...bind("bought")} />
         <Field label="Purchased from" {...bind("seller")} />
         <Field label="Purchase order number" {...bind("orderNumber")} />
+        <Field label="Price" inputMode="decimal" {...bind("price")} />
+        <Field label="Purchased on" type="date" {...bind("bought")} />
         <Field label="Lot" placeholder="Optional" {...bind("lot")} />
       </div>
     </section>

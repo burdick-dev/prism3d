@@ -810,7 +810,7 @@ fn a_catalog_whose_rows_name_a_source_it_does_not_list_is_refused() {
 }
 
 #[test]
-fn a_catalog_with_an_erratum_the_page_could_not_read_is_refused_when_opened() {
+fn an_erratum_the_page_could_not_read_is_skipped_but_fails_the_build_check() {
     let broken = [
         (
             "petg-tds.pdf', 'bed', NULL, 160.0,",
@@ -829,10 +829,25 @@ fn a_catalog_with_an_erratum_the_page_could_not_read_is_refused_when_opened() {
             test_support::CATALOG_SCHEMA,
             &rows_with(from, to),
         );
-        let refused = Catalog::open(&folder).expect_err(column).to_string();
+        // A running service opens it, and loses only that footnote.
+        let catalog = Catalog::open(&folder).expect("opens").expect("catalog");
+        let petg = catalog
+            .filament("prusa-petg")
+            .expect("query")
+            .expect("filament");
+        let kept: Vec<Option<&str>> = petg
+            .errata
+            .iter()
+            .map(|erratum| erratum.property.as_deref())
+            .collect();
+        assert_eq!(kept, [Some("tensile_modulus"), Some("elongation_at_break")]);
+        // The image build's check refuses it, naming the column and the erratum.
+        let refused = catalog.check_errata().expect_err(column).to_string();
         assert!(refused.contains(column), "{column}: {refused}");
         assert!(refused.contains("prusa-petg 0"), "{column}: {refused}");
     }
+    let sound = catalog();
+    assert!(sound.check_errata().is_ok());
 }
 
 #[test]

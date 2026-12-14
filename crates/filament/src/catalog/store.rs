@@ -121,6 +121,13 @@ impl Catalog {
         })
     }
 
+    /// Refuses a catalog with an erratum the filament page could not read. Opening a catalog does
+    /// not, so a running service skips such an erratum; the image build's check calls this, so an
+    /// image never carries one.
+    pub fn check_errata(&self) -> Result<(), Unreadable> {
+        checks::errata_columns(&self.db())
+    }
+
     /// The database, for one question at a time. Nothing is ever written to it, so a query that
     /// failed part way leaves nothing half done and a poisoned lock is still safe to use.
     pub(super) fn db(&self) -> MutexGuard<'_, Connection> {

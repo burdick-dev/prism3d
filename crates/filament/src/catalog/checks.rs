@@ -226,8 +226,7 @@ const ERRATA_COLUMNS: [(&str, &str); 8] = [
     ("plus_minus", "'real', 'integer', 'null'"),
 ];
 
-/// Refuses a catalog with an erratum of a kind this Prism3D does not know, or a column the filament
-/// page could not read as what it holds, so no erratum can fail a read after the catalog opens.
+/// Refuses a catalog with an erratum of a kind this Prism3D does not know.
 fn errata(db: &Connection) -> Result<(), Unreadable> {
     none(
         db,
@@ -236,7 +235,13 @@ fn errata(db: &Connection) -> Result<(), Unreadable> {
             quoted(ERRATA_KINDS)
         ),
         "errata.kind names kinds this Prism3D does not know",
-    )?;
+    )
+}
+
+/// Refuses a catalog with an erratum column the filament page could not read as what it holds.
+/// Only the image build's check runs this: a running service skips such an erratum instead, as a
+/// footnote is never worth refusing a catalog for once it is in place.
+pub(super) fn errata_columns(db: &Connection) -> Result<(), Unreadable> {
     for (column, classes) in ERRATA_COLUMNS {
         none(
             db,

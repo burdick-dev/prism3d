@@ -1,5 +1,5 @@
 import { counted } from "../data/format";
-import { type Draft, filamentName, type Preview } from "../data/import";
+import { type Draft, type Duplicate, filamentName, type Preview } from "../data/import";
 import { Tick } from "./tick";
 
 type Change = (next: Partial<Draft>) => void;
@@ -28,14 +28,11 @@ export function Duplicates({ preview, draft, change }: { preview: Preview; draft
         const name = [filament ? filamentName(filament) : null, `code ${duplicate.source_id}`]
           .filter(Boolean)
           .join(" · ");
-        const yours = duplicate.numbers.map((number) => `#${number}`).join(", ");
         return (
           <div key={duplicate.source_id} className="import-place">
             <div className="import-row-name">
               <strong>{name}</strong>
-              <small>
-                Looks like your {yours}: same color, {duplicate.grams} g
-              </small>
+              <small>{looksLike(duplicate)}</small>
             </div>
             <Tick
               word="Import"
@@ -48,4 +45,13 @@ export function Duplicates({ preview, draft, change }: { preview: Preview; draft
       })}
     </section>
   );
+}
+
+/** "Looks like your #57, #58: same color, 1000 g", or each number with its own weight when they differ. */
+function looksLike({ yours }: Duplicate): string {
+  const [first] = yours;
+  if (yours.every((spool) => spool.grams === first.grams)) {
+    return `Looks like your ${yours.map((spool) => `#${spool.number}`).join(", ")}: same color, ${first.grams} g`;
+  }
+  return `Looks like your ${yours.map((spool) => `#${spool.number} (${spool.grams} g)`).join(", ")}: same color`;
 }

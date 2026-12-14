@@ -64,6 +64,8 @@ export type Location = { text: string; spools: number } & (
   | { kind: "on_printer" }
 );
 
+export type Duplicate = { source_id: string; yours: { number: number; grams: number }[] };
+
 export type Preview = {
   file: {
     source: ImportSource;
@@ -79,8 +81,8 @@ export type Preview = {
   refills: RefillWeight[];
   places: { locations: Location[]; printer_destination: PlaceRef | null; not_placed: number };
   already_here: { source_id: string; number: number; reason: "imported" | "tag" }[];
-  /** Spools like ones you added by hand: your numbers, and the weight they share. */
-  likely_duplicates: { source_id: string; numbers: number[]; grams: number }[];
+  /** Spools like ones you added by hand: your numbers, each with the weight it shares. */
+  likely_duplicates: Duplicate[];
   summary: {
     matched_filaments: number;
     matched_spools: number;

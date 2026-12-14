@@ -30,6 +30,7 @@ pub use file::FileSummary;
 pub use file::Prices;
 pub use here::AlreadyHere;
 pub use here::Duplicate;
+pub use here::Lookalike;
 pub use here::Reason;
 pub use here::tag_key;
 pub use places::Location;

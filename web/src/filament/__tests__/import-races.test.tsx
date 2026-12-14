@@ -87,3 +87,32 @@ describe("importing spools: going back while Import runs", () => {
     expect(button("Next: filaments")).toHaveProperty("disabled", false);
   });
 });
+
+describe("importing spools: leaving while Import runs", () => {
+  test("an import that ends after you went to another page leaves you there", async () => {
+    const user = userEvent.setup();
+    let answer = () => {};
+    openImport("/filament/import", {
+      [IMPORT]: () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ status: 201, body: { spools: 12, numbers: [40] } });
+        }),
+    });
+    await user.click(screen.getByRole("radio", { name: /^3D Filament Profiles/ }));
+    await upload(user, new File([FILE], "spools.csv", { type: "text/csv" }));
+    await user.click(await screen.findByRole("button", { name: "Next: filaments" }));
+    await user.click(button("Next: places"));
+    await user.click(button("Next: check"));
+    await user.click(button("Import 12 spools"));
+    await screen.findByRole("button", { name: "Importing…" });
+
+    await user.click(screen.getByRole("link", { name: "← My spools" }));
+    await user.click(await screen.findByRole("link", { name: "Catalog" }));
+    const unread = "The filament catalog could not be read. Reload the page to try again.";
+    await screen.findByText(unread);
+    answer();
+    await user.click(screen.getByText(unread));
+
+    expect(window.location.pathname).toBe("/filament/catalog");
+  });
+});

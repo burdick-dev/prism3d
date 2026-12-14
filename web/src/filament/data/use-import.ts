@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Draft,
   draftOf,
@@ -49,6 +49,13 @@ export function useImport() {
   /** Counts the files chosen, so only the latest one read is used. */
   const reads = useRef(0);
   const chosen = useRef<Pick<State, "source" | "file">>(nothing);
+  /** Leaving the screen ends the flow: an answer that arrives later is ignored. */
+  useEffect(
+    () => () => {
+      turn.current++;
+    },
+    [],
+  );
 
   async function pick(source: ImportSource | null, file: PickedFile | null) {
     const mine = ++turn.current;

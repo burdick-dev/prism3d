@@ -26,6 +26,7 @@ use crate::details::stored;
 use crate::history::no_spool;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
+use crate::spool_name::spool_name;
 
 /// A custom spool as linking reads it: its code, its values with its edits, and what it needs
 /// for the catalog's copy in its size.
@@ -197,11 +198,15 @@ pub async fn one(
     Path(code): Path<SpoolCode>,
     Query(chosen): Query<Chosen>,
 ) -> Result<Response, Failure> {
-    let exists: Option<bool> = sqlx::query_scalar("select true from spools where code = $1")
-        .bind(code.as_str())
-        .fetch_optional(&state.pool)
-        .await?;
-    exists.ok_or_else(no_spool)?;
+    let named: Option<Stored<details::Stored>> = sqlx::query_scalar(concat!(
+        "select ",
+        stored!(),
+        " from spools s where s.code = $1"
+    ))
+    .bind(code.as_str())
+    .fetch_optional(&state.pool)
+    .await?;
+    let named = named.ok_or_else(no_spool)?;
     let found: Option<Found> = sqlx::query_as(customs!("s.code = $1"))
         .bind(code.as_str())
         .fetch_optional(&state.pool)
@@ -209,7 +214,10 @@ pub async fn one(
     let spool = found.and_then(Found::custom);
     if let Some(id) = chosen.color {
         let spool = spool.ok_or_else(|| {
-            Failure::Conflict(format!("Spool {code} is already linked to the catalog."))
+            Failure::Conflict(format!(
+                "Spool {} is already linked to the catalog.",
+                spool_name(&code, &named.0)
+            ))
         })?;
         let found = suggestion(&state.catalog, &id, std::slice::from_ref(&spool))?
             .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;

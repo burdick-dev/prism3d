@@ -29,6 +29,7 @@ use crate::history::Change;
 use crate::link_suggest::Custom;
 use crate::link_suggest::catalog_copy;
 use crate::one_spool;
+use crate::spool_name::spool_name;
 
 /// The most spools one link takes, as Add a spool adds at most.
 const MOST: usize = 50;
@@ -98,7 +99,7 @@ fn prepare_link(state: &AppState, spool: &Locked, form: &Form) -> Result<Link, F
     if spool.linked {
         return Err(Failure::Conflict(format!(
             "Spool {} is already linked to the catalog.",
-            spool.code
+            spool_name(&spool.code, &spool.details.0)
         )));
     }
     let shown = spool.details.0.shown().ok_or_else(changed_since)?;

@@ -1,4 +1,4 @@
-// Edit details' fields (Figma 299:2945): each value as a field shows it, what a typed one becomes,
+// Edit filament' fields (Figma 299:2945): each value as a field shows it, what a typed one becomes,
 // and the changes Save sends. Nothing here renders.
 
 import type { Measurement } from "../data/catalog";

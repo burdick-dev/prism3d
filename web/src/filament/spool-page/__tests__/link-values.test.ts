@@ -3,7 +3,7 @@ import { numbersText } from "../../data/linking";
 import { labelOf, valueText } from "../link-values";
 
 describe("how Link to the catalog names and shows values", () => {
-  test("values read as Edit details and the filament and color pages show them", () => {
+  test("values read as Edit filament and the filament and color pages show them", () => {
     expect([labelOf("filament.bed"), valueText("filament.bed", { min: 50, max: 60 })]).toEqual(["Bed", "50–60 °C"]);
     expect(valueText("filament.bed", { min: 60, max: 60 })).toBe("60 °C");
     expect([labelOf("color.hex"), valueText("color.hex", "#555759")]).toEqual(["Hex", "#555759"]);

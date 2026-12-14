@@ -83,7 +83,7 @@ export function CustomAdding({ intro, startFrom, start, loaded }: Props) {
   );
 }
 
-/** How many data sheet values More details shows before Show all, as Edit details does. */
+/** How many data sheet values More details shows before Show all, as Edit filament does. */
 const FIRST_RESULTS = 2;
 
 /**

@@ -42,7 +42,7 @@ describe("what Import sends", () => {
   });
 
   test("a refill weight left unnamed is left to the import, and spaces are trimmed", () => {
-    const draft = { ...draftOf(preview), refills: { "240": "  ", "165": " Mine " } };
+    const draft = { ...draftOf(preview), refills: { "240": { name: "  " }, "165": { name: " Mine " } } };
     expect(importBody("filament_profiles", "", preview, draft).refills).toEqual([{ empty_grams: 165, name: "Mine" }]);
   });
 

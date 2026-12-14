@@ -317,3 +317,37 @@ describe("importing spools: moving between steps", () => {
     expect(focused()).toBe("Import spools");
   });
 });
+
+describe("importing spools: reusable spool types", () => {
+  test("of two types of yours with one name, the second can be chosen", async () => {
+    const user = userEvent.setup();
+    const sunlu = { name: "Sunlu reusable spool", empty_grams: 165 };
+    const refills = [
+      {
+        ...preview.refills[1],
+        reusable_spools: [
+          { id: "type-sunlu", ...sunlu },
+          { id: "type-sunlu-2", ...sunlu },
+        ],
+      },
+    ];
+    const api = openImport("/filament/import", { [PREVIEW]: { body: { ...preview, refills } } });
+    await toFilaments(user);
+    const field = screen.getByRole("combobox", { name: "Spool type for 165 g" }) as HTMLInputElement;
+    expect(field.value).toBe("Sunlu reusable spool");
+
+    await user.clear(field);
+    await user.type(field, "Sunlu reusable spool (2)");
+    await user.click(button("Next: places"));
+    await user.click(button("Back"));
+    expect((screen.getByRole("combobox", { name: "Spool type for 165 g" }) as HTMLInputElement).value).toBe(
+      "Sunlu reusable spool (2)",
+    );
+    await user.click(button("Next: places"));
+    await user.click(button("Next: check"));
+    await user.click(button(/^Import \d+ spools$/));
+
+    await screen.findByRole("heading", { level: 1, name: "Filament" });
+    expect(sentImport(api)).toMatchObject({ refills: [{ empty_grams: 165, reusable_spool_id: "type-sunlu-2" }] });
+  });
+});

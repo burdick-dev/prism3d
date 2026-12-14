@@ -1,6 +1,7 @@
 // Importing spools from a Spoolman or 3D Filament Profiles export (#123 step 8): the preview the
 // four steps show, the person's choices, and what Import sends. Nothing here renders.
 
+import { holderOf, presetRefill, type RefillChoice } from "./import-refills";
 import { send } from "./spool-changes";
 
 export type ImportSource = "spoolman" | "filament_profiles";
@@ -105,8 +106,8 @@ export type Draft = {
   filaments: Record<string, string>;
   /** By filament key and field: the index of the chosen value. */
   differences: Record<string, Record<string, number>>;
-  /** By empty weight: the reusable spool type's name, typed or one of yours. */
-  refills: Record<string, string>;
+  /** By empty weight: one of your reusable spool types, or a name for a new one. */
+  refills: Record<string, RefillChoice>;
   places: Record<string, PlaceChoice>;
   /** Where spools on a printer go: one of your places, or "" for not placed. */
   onPrinter: string;
@@ -118,9 +119,9 @@ export type Added = { spools: number; numbers: number[] };
 
 /** What the person has chosen before choosing anything: the preview's own presets. */
 export function draftOf(preview: Preview): Draft {
-  const refills = weighed(preview).map((refill): [string, string] => [
+  const refills = weighed(preview).map((refill): [string, RefillChoice] => [
     `${refill.empty_grams}`,
-    refill.reusable_spools[0]?.name ?? "",
+    presetRefill(refill.reusable_spools),
   ]);
   const places = preview.places.locations
     .filter((location) => location.kind === "new")
@@ -190,13 +191,10 @@ function chosenValues(preview: Preview, chosen: Draft["differences"]) {
   );
 }
 
-function refillChoices(preview: Preview, names: Record<string, string>) {
+function refillChoices(preview: Preview, chosen: Draft["refills"]) {
   return weighed(preview).flatMap((refill) => {
-    const name = (names[refill.empty_grams] ?? "").trim();
-    if (!name) return [];
-    const yours = refill.reusable_spools.find((type) => type.name === name);
-    const holder = yours ? { reusable_spool_id: yours.id } : { name };
-    return [{ empty_grams: refill.empty_grams, ...holder }];
+    const holder = holderOf(chosen[refill.empty_grams], refill.reusable_spools);
+    return holder ? [{ empty_grams: refill.empty_grams, ...holder }] : [];
   });
 }
 

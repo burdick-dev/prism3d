@@ -1,5 +1,6 @@
 import { counted, grams } from "../data/format";
 import { type Draft, type Preview, put, weighed } from "../data/import";
+import { refillOf, refillText, typeLabels } from "../data/import-refills";
 
 type Change = (next: Partial<Draft>) => void;
 
@@ -33,13 +34,21 @@ export function Refills({ preview, draft, change }: { preview: Preview; draft: D
               aria-label={`Spool type for ${grams(weight.empty_grams)}`}
               placeholder="Name this type"
               list={weight.reusable_spools.length > 0 ? list : undefined}
-              value={draft.refills[weight.empty_grams] ?? ""}
-              onChange={(event) => change({ refills: put(draft.refills, `${weight.empty_grams}`, event.target.value) })}
+              value={refillText(draft.refills[weight.empty_grams], weight.reusable_spools)}
+              onChange={(event) =>
+                change({
+                  refills: put(
+                    draft.refills,
+                    `${weight.empty_grams}`,
+                    refillOf(event.target.value, weight.reusable_spools),
+                  ),
+                })
+              }
             />
             {weight.reusable_spools.length > 0 ? (
               <datalist id={list}>
-                {weight.reusable_spools.map((type) => (
-                  <option key={type.id} value={type.name} />
+                {typeLabels(weight.reusable_spools).map((type) => (
+                  <option key={type.id} value={type.label} />
                 ))}
               </datalist>
             ) : null}

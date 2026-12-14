@@ -1,0 +1,91 @@
+/* Import spools: Values that differ (Figma 332:3162), step 4 (292:3842), and the phone. */
+
+.import-differ {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.import-value {
+  display: flex;
+  align-items: flex-start;
+}
+
+.import-value > div {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.import-value label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.import-value label span {
+  width: 90px;
+  font: var(--type-body);
+}
+
+.import-spools hr {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.import-tiles {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+}
+
+.import-tiles > div {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.import-tiles dd {
+  margin: 0;
+  font: var(--type-headline);
+}
+
+.import-card.import-here {
+  border-radius: 12px;
+}
+
+.import-here-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--type-body);
+}
+
+.import-here-list a {
+  color: var(--ink);
+}
+
+.import-over {
+  gap: 14px;
+}
+
+.import-over dt {
+  width: 300px;
+}
+
+.import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

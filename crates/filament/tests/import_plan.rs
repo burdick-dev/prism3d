@@ -9,6 +9,7 @@ use filament::import::Source;
 use filament::import::plan::AlreadyHere;
 use filament::import::plan::By;
 use filament::import::plan::HandAdded;
+use filament::import::plan::Lookalike;
 use filament::import::plan::Match;
 use filament::import::plan::Placing;
 use filament::import::plan::Preview;
@@ -65,12 +66,18 @@ fn the_file_step_counts_spools_filaments_used_up_and_prices() {
             "a3,Acme,PLA,Matte,Sand,,,500,,,,,,,",
             "a4,Acme,PLA,Matte,Sand,,,500,,,,,,9,USD",
             "a5,Acme,PLA,Matte,Sand,,,500,,,,,,9,EUR",
+            "a6,Acme,PLA,Matte,Sand,,,0,,,,,,,",
         ],
         &Yours::default(),
     );
     let file = preview.file;
     assert_eq!(file.source, Source::FilamentProfiles);
-    assert_eq!((file.spools, file.filaments, file.used_up), (5, 2, 1));
+    assert_eq!((file.spools, file.filaments, file.used_up), (6, 2, 2));
+    assert_eq!(
+        file.used_up_ids,
+        ["a2", "a6"],
+        "marked used up, or with nothing left, as the import leaves them out"
+    );
     assert_eq!((file.prices.priced, file.prices.without_currency), (4, 1));
     assert_eq!(
         file.prices.currency.as_deref(),
@@ -388,8 +395,15 @@ fn spools_imported_before_or_tagged_already_are_skipped_and_hand_added_lookalike
         panic!("{:?}", preview.likely_duplicates)
     };
     assert_eq!(
-        (duplicate.source_id.as_str(), duplicate.numbers.as_slice()),
-        ("a3", &[3][..])
+        (duplicate.source_id.as_str(), duplicate.yours.as_slice()),
+        (
+            "a3",
+            &[Lookalike {
+                number: 3,
+                grams: grams(640)
+            }][..]
+        ),
+        "it shares what is left with #3"
     );
     assert_eq!(
         (
@@ -399,4 +413,42 @@ fn spools_imported_before_or_tagged_already_are_skipped_and_hand_added_lookalike
         (2, 1)
     );
     assert_eq!(preview.file.spools, 4, "the file's counts include them");
+}
+
+#[test]
+fn each_lookalike_keeps_the_weight_it_shares() {
+    let hand_added = |number, starting: i64, remaining: i64| HandAdded {
+        number,
+        color_id: RED.to_string(),
+        starting_grams: grams(starting),
+        remaining_grams: grams(remaining),
+    };
+    let yours = Yours {
+        hand_added: vec![hand_added(3, 1000, 300), hand_added(4, 750, 500)],
+        ..Yours::default()
+    };
+    let file = r##"[
+        {"short_code": "a1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic",
+         "color": "Red (10200)", "remaining_grams": 500}
+    ]"##;
+    let mut spools = read(Source::FilamentProfiles, file.as_bytes()).expect("spools");
+    spools[0].net_weight_grams = Some(grams(1000));
+    let preview = preview(Source::FilamentProfiles, &spools, &catalog(), &yours).expect("preview");
+    let [duplicate] = preview.likely_duplicates.as_slice() else {
+        panic!("{:?}", preview.likely_duplicates)
+    };
+    assert_eq!(
+        duplicate.yours,
+        [
+            Lookalike {
+                number: 3,
+                grams: grams(1000)
+            },
+            Lookalike {
+                number: 4,
+                grams: grams(500)
+            },
+        ],
+        "#3 started with the file's net weight; #4 has as much left"
+    );
 }

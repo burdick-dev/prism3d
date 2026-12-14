@@ -42,9 +42,16 @@ export function MySpools({ search }: { search: string }) {
           </h1>
           {narrow ? null : <p>Your spools, where they are, and how much is left.</p>}
         </div>
-        <Link className="pill primary" href="/filament/catalog">
-          {narrow ? "+ Add" : "Add a spool"}
-        </Link>
+        <div className="spools-actions">
+          {narrow ? null : (
+            <Link className="pill secondary" href="/filament/import">
+              Import spools
+            </Link>
+          )}
+          <Link className="pill primary" href="/filament/catalog">
+            {narrow ? "+ Add" : "Add a spool"}
+          </Link>
+        </div>
       </header>
       <Sections current="My spools" />
       {error ? <Banner>{error}</Banner> : null}

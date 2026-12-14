@@ -1,7 +1,7 @@
 import type { ChangeEvent } from "react";
 import { counted } from "../data/format";
 import { type Draft, type ImportSource, type Preview, sourceNames } from "../data/import";
-import type { PickedFile, useImport } from "../data/use-import";
+import type { useImport } from "../data/use-import";
 
 const kinds: { source: ImportSource; title: string; detail: string }[] = [
   {
@@ -35,7 +35,7 @@ export function FileStep({ flow }: { flow: Flow }) {
                   type="radio"
                   name="import-source"
                   checked={flow.source === kind.source}
-                  onChange={() => void flow.pick(kind.source, flow.file)}
+                  onChange={() => void flow.chooseSource(kind.source)}
                 />
                 {kind.title}
               </span>
@@ -53,11 +53,9 @@ export function FileStep({ flow }: { flow: Flow }) {
 }
 
 function FileBox({ flow }: { flow: Flow }) {
-  async function choose(event: ChangeEvent<HTMLInputElement>) {
+  function choose(event: ChangeEvent<HTMLInputElement>) {
     const chosen = event.target.files?.[0];
-    if (!chosen) return;
-    const file: PickedFile = { name: chosen.name, text: await chosen.text() };
-    await flow.pick(flow.source, file);
+    if (chosen) void flow.chooseFile(chosen);
   }
   return (
     <div className="import-file">
@@ -67,7 +65,7 @@ function FileBox({ flow }: { flow: Flow }) {
       </div>
       <label className="pill secondary">
         {flow.file ? "Choose another file" : "Choose a file"}
-        <input className="visually-hidden" type="file" accept=".csv,.json" onChange={(event) => void choose(event)} />
+        <input className="visually-hidden" type="file" accept=".csv,.json" onChange={choose} />
       </label>
     </div>
   );

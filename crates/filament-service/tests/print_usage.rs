@@ -422,6 +422,43 @@ async fn a_spool_at_0_g_gets_back_only_what_was_taken_off_it() {
 }
 
 #[tokio::test]
+async fn two_prints_share_the_spools_remaining_weight_in_order() -> sqlx::Result<()> {
+    let (service, ams) = service().await;
+    let pool = &service.pool;
+    let number = spool_with(&service, &ams, Some(3), 60).await;
+    let mut pause = pool.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: print usage'))")
+        .execute(&mut *pause)
+        .await?;
+    let first = job(pool, "Bracket").await;
+    used(pool, first, slicer(3, 40.0)).await;
+    end(pool, first, "finished").await;
+    let second = job(pool, "Cover").await;
+    used(pool, second, slicer(3, 50.0)).await;
+    end(pool, second, "finished").await;
+    pause.commit().await?;
+
+    let (recent, left) = prints(&service, number).await;
+    assert_eq!(left, 0.0);
+    assert_eq!(
+        recent,
+        [
+            print("Cover", "finished", json!(50.0)),
+            print("Bracket", "finished", json!(40.0)),
+        ]
+    );
+    let taken: Vec<f64> = sqlx::query_scalar(
+        "select sp.taken::float8 from spool_prints sp join jobs j on j.id = sp.job_id \
+         order by j.started_at",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(taken, [40.0, 20.0]);
+    assert_eq!(prints(&service, number).await, (recent, left));
+    Ok(())
+}
+
+#[tokio::test]
 async fn slicer_grams_no_print_uses_are_not_measured_and_hold_up_nothing() {
     let (service, ams) = service().await;
     let pool = &service.pool;

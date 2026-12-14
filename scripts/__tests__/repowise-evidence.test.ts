@@ -28,6 +28,10 @@ curl() {
       ;;
     *' https://api.repowise.dev/ci/evidence '*)
       touch "$UPLOAD_CALLED"
+      if [[ " $* " != *" input_format=$INPUT_FORMAT "* ]]; then
+        echo "the upload did not name the profile's format" >&2
+        return 2
+      fi
       while (($#)); do
         if [[ "$1" == --output ]]; then
           printf '%s' "$UPLOAD_BODY" > "$2"
@@ -49,8 +53,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function runUpload(status: string, body: string, { profile = true, token = true, curlExit = 0 } = {}) {
-  const file = join(root, "catalog.collapsed");
+function runUpload(status: string, body: string, { profile = true, token = true, curlExit = 0, format = "collapsed" } = {}) {
+  const file = join(root, "profile");
   const called = join(root, "upload-called");
   if (profile) writeFileSync(file, "catalog::open 1\n");
   const result = Bun.spawnSync(["bash", "-e", "-o", "pipefail", "-c", `${mockCurl}\n${uploadScript}`], {
@@ -58,6 +62,7 @@ function runUpload(status: string, body: string, { profile = true, token = true,
       PATH: process.env.PATH,
       RUNNER_TEMP: root,
       EVIDENCE: file,
+      INPUT_FORMAT: format,
       WORKLOAD: "filament-service check-catalog",
       CLASS: "entry_point",
       VALUE_KIND: "cpu",
@@ -81,9 +86,9 @@ test("GitHub does not ignore an upload failure", () => {
   expect(upload?.["continue-on-error"] ?? false).toBe(false);
 });
 
-test("HTTP 202 with one accepted JSON value succeeds", () => {
+test.each(["collapsed", "speedscope"])("HTTP 202 accepts an upload in %s format", (format) => {
   const body = '{"status":"accepted","details_url":"https://example.test/run"}';
-  expect(runUpload("202", body)).toEqual({ code: 0, output: `${body}\n`, called: true });
+  expect(runUpload("202", body, { format })).toEqual({ code: 0, output: `${body}\n`, called: true });
 });
 
 test("a curl transport failure fails even if it received an accepted response", () => {

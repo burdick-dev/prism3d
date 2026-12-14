@@ -1,19 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mySpoolsAddress, rememberSpoolSearch } from "../my-spools-address";
+import { CATALOG, catalogAddress, MY_SPOOLS, mySpoolsAddress, rememberSearch } from "../remembered-search";
 
 afterEach(() => {
   sessionStorage.clear();
 });
 
-describe("the way back to My spools", () => {
-  test("carries the search it last had, and none before one is kept", () => {
+describe("the way back to a list", () => {
+  test("carries the search each list last had, and none before one is kept", () => {
     expect(mySpoolsAddress()).toBe("/filament/spools");
-    rememberSpoolSearch("?brand=Bambu+Lab");
+    rememberSearch(MY_SPOOLS, "?brand=Bambu+Lab");
+    rememberSearch(CATALOG, "?q=matte");
     expect(mySpoolsAddress()).toBe("/filament/spools?brand=Bambu+Lab");
+    expect(catalogAddress()).toBe("/filament/catalog?q=matte");
   });
 
   test("opens My spools unfiltered when the browser refuses storage", () => {
-    rememberSpoolSearch("?q=jade");
+    rememberSearch(MY_SPOOLS, "?q=jade");
     const own = Object.getOwnPropertyDescriptor(window, "sessionStorage");
     Object.defineProperty(window, "sessionStorage", {
       configurable: true,
@@ -22,7 +24,7 @@ describe("the way back to My spools", () => {
       },
     });
     try {
-      expect(() => rememberSpoolSearch("?q=grey")).not.toThrow();
+      expect(() => rememberSearch(MY_SPOOLS, "?q=grey")).not.toThrow();
       expect(mySpoolsAddress()).toBe("/filament/spools");
     } finally {
       if (own) Object.defineProperty(window, "sessionStorage", own);

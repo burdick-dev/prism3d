@@ -8,6 +8,7 @@ import { AddFromSlot } from "./from-slot";
 import { AddLike } from "./like";
 import { NotInCatalog } from "./not-in-catalog";
 import "./add-spool.css";
+import { catalogAddress } from "../data/remembered-search";
 
 export const ADD_SPOOL = "/filament/spools/new";
 
@@ -40,7 +41,7 @@ function AddFromCatalog({ params }: { params: URLSearchParams }) {
   const color = page?.filament.colors.find((each) => each.id === params.get("color")) ?? null;
   const heading = useArrivalFocus<HTMLHeadingElement>(page !== null || missing || error !== null);
   const back = (
-    <Link className="back" href="/filament/catalog">
+    <Link className="back" href={catalogAddress()}>
       ← Catalog
     </Link>
   );

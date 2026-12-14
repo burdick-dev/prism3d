@@ -69,7 +69,7 @@ describe("Drying an AMS recorded", () => {
     await open({ ...spool12, drying: [going, ended, run("sunlu")] });
 
     const [now, before, typed] = rows();
-    expect(now).toMatch(/^(Today|\d+ \w+) · AMS 3HDrying now · from the AMS55 °C · 1 h 20 m so far$/);
+    expect(now).toMatch(/^(Today|[A-Z][a-z]{2} \d{1,2}) · AMS 3HDrying now · from the AMS55 °C · 1 h 20 m so far$/);
     expect(before).toBe("Dec 10 · H2D ARecorded from the AMS50 °C · 8 h");
     expect(typed).toBe("Dec 8 · Sunlu dryerTyped by a person55 °C · 6 hEdit");
     expect(within(card()).getAllByRole("button", { name: /^Edit drying/ })).toHaveLength(1);

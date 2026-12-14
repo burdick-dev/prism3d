@@ -52,12 +52,16 @@ pub(super) fn seller(spool: &ImportedSpool) -> Option<String> {
     let rest = link.split_once("://").map_or(link, |(_, rest)| rest);
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
-    let host = host
-        .split(':')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let host = without_port(host).to_ascii_lowercase();
     filled(Some(host.strip_prefix("www.").unwrap_or(&host).to_string()))
+}
+
+/// The host without its port: `[2001:db8::1]` keeps the colons inside its brackets.
+fn without_port(host: &str) -> &str {
+    match host.find(']') {
+        Some(end) if host.starts_with('[') => &host[..=end],
+        _ => host.split(':').next().unwrap_or_default(),
+    }
 }
 
 #[cfg(test)]
@@ -87,6 +91,10 @@ mod tests {
         assert_eq!(
             bought("https://WWW.Shop.example:8443/abc"),
             Some("shop.example".into())
+        );
+        assert_eq!(
+            bought("https://[2001:db8::1]:8443/item"),
+            Some("[2001:db8::1]".into())
         );
         assert_eq!(
             bought("https://me@www.shop.example/abc"),

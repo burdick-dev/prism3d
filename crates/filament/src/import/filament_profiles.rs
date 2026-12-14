@@ -3,6 +3,8 @@
 //! has the tag IDs, Bambu Lab's filament ID and `external_id`, and may hold the spool's own values
 //! under `spool_properties`.
 
+use std::collections::HashSet;
+
 use super::ImportedSpool;
 use super::Refused;
 use super::rows::Row;
@@ -97,14 +99,16 @@ fn temperature(part: &str) -> [String; 4] {
 /// Whether the maker's `line` names the plastic `material` as whole words: `PETG-CF` names
 /// `PETG`, and `Sparkle` does not name `PA`.
 fn names(line: &str, material: &str) -> bool {
-    let words = |text: &str| -> Vec<String> {
-        text.split(|c: char| !c.is_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .map(str::to_lowercase)
-            .collect()
-    };
-    let line = words(line);
-    words(material).iter().all(|word| line.contains(word))
+    let line: HashSet<String> = words(line).collect();
+    words(material).all(|word| line.contains(&word))
+}
+
+/// The words of `text` in lower case, split at anything but a letter, a digit or `+`, so `PLA+`
+/// stays `pla+` and `PETG-CF` is `petg` and `cf`.
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '+'))
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
 }
 
 /// The product, from the plastic (`material`, such as `PLA`) and the maker's line of it

@@ -280,16 +280,56 @@ async fn nfc_taken(
     if kind != "nfc" {
         return Ok(false);
     }
-    // One lock for every NFC tag, not one per tag, so an import of thousands holds just one.
+    lock_nfc(transaction).await?;
+    nfc_linked(transaction, &[tag_key(tag)]).await
+}
+
+/// Links each NFC tag in `links` to its spool, all at once, or refuses them all when one is on
+/// another spool. The import gives a tag in its file to one spool only.
+pub async fn link_nfc_tags(
+    transaction: &mut Transaction<'_, Postgres>,
+    links: &[(Uuid, String)],
+) -> Result<(), Failure> {
+    lock_nfc(transaction).await?;
+    let keys: Vec<String> = links.iter().map(|(_, tag)| tag_key(tag)).collect();
+    if nfc_linked(transaction, &keys).await? {
+        return Err(taken("nfc"));
+    }
+    let (spools, tags): (Vec<Uuid>, Vec<String>) = links.iter().cloned().unzip();
+    sqlx::query(
+        "insert into spool_tags (id, spool_id, kind, value) \
+         select gen_random_uuid(), spool, 'nfc', tag from unnest($1::uuid[], $2::text[]) as t(spool, tag)",
+    )
+    .bind(spools)
+    .bind(tags)
+    .execute(&mut **transaction)
+    .await
+    .map(|_| ())
+    .map_err(|error| match error {
+        sqlx::Error::Database(error) if error.is_unique_violation() => taken("nfc"),
+        other => Failure::from(other),
+    })
+}
+
+/// Waits for any other change linking an NFC tag. One lock for every NFC tag, not one per tag,
+/// so an import of thousands holds just one.
+async fn lock_nfc(transaction: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     sqlx::query("select pg_advisory_xact_lock(hashtext('filament: nfc tag'))")
         .execute(&mut **transaction)
-        .await?;
-    let key = tag_key(tag);
+        .await
+        .map(|_| ())
+}
+
+/// Whether any of `keys` ([`tag_key`]) is an NFC tag linked to a spool.
+async fn nfc_linked(
+    transaction: &mut Transaction<'_, Postgres>,
+    keys: &[String],
+) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "select exists (select 1 from spool_tags where kind = 'nfc' and released_at is null \
-         and upper(regexp_replace(value, '[^A-Za-z0-9]', '', 'g')) = $1)",
+         and upper(regexp_replace(value, '[^A-Za-z0-9]', '', 'g')) = any($1))",
     )
-    .bind(&key)
+    .bind(keys)
     .fetch_one(&mut **transaction)
     .await
 }

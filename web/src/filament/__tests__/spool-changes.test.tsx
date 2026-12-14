@@ -6,10 +6,10 @@ import { FilamentApp } from "../app";
 import type { Spool } from "../data/spools";
 import { spool12 } from "./spool-fixtures";
 
-const PATH = "/api/filament/spools/12";
+const PATH = "/api/filament/spools/K7Q2M";
 
 async function open(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
-  window.history.replaceState(null, "", "/filament/spools/12");
+  window.history.replaceState(null, "", "/filament/spools/K7Q2M");
   const api = fakeApi({ [`GET ${PATH}`]: { body: spool }, ...routes });
   render(<FilamentApp />);
   await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
@@ -55,7 +55,9 @@ describe("updating a spool's weight", () => {
     expect(screen.getByText("None yet: bought as a refill")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Put on a reusable spool" }));
-    const dialog = screen.getByRole("dialog", { name: "Put #12 on a reusable spool" });
+    const dialog = screen.getByRole("dialog", {
+      name: "Put spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue) on a reusable spool",
+    });
     await user.click(await within(dialog).findByRole("radio", { name: /Bambu reusable spool/ }));
     expect(within(dialog).getByText(/on the scale 1,250 g/)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Put on spool" }));
@@ -139,10 +141,18 @@ describe("editing and finishing with a spool", () => {
     await user.click(
       within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
     );
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete…" }));
+    const edit = screen.getByRole("dialog");
+    expect(
+      within(edit).getByText("Only for a mistake, such as a spool added twice. Removes it for good."),
+    ).toBeTruthy();
+    await user.click(within(edit).getByRole("button", { name: "Delete…" }));
     expect(api.sent("DELETE", PATH)).toEqual([]);
     await user.click(
-      within(screen.getByRole("alertdialog", { name: "Delete #12?" })).getByRole("button", { name: "Delete spool" }),
+      within(
+        screen.getByRole("alertdialog", { name: "Delete spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue)?" }),
+      ).getByRole("button", {
+        name: "Delete spool",
+      }),
     );
 
     expect(api.sent("DELETE", PATH)).toHaveLength(1);
@@ -169,5 +179,23 @@ describe("a spool whose empty weight is not known", () => {
       within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
     );
     expect(within(screen.getByRole("dialog")).getByLabelText("Empty spool")).toBeTruthy();
+  });
+});
+
+describe("Edit purchase refusals", () => {
+  test("Edit purchase asks for the price as a number when it is not one", async () => {
+    const { api, user } = await open(spool12);
+
+    await user.click(
+      within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit purchase · Aqua Blue" });
+    const price = within(dialog).getByRole("textbox", { name: "Price" });
+    await user.clear(price);
+    await user.type(price, "cheap");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(within(dialog).getByText("Enter the price as a number, such as 24.99.")).toBeTruthy();
+    expect(api.sent("PATCH", PATH)).toEqual([]);
   });
 });

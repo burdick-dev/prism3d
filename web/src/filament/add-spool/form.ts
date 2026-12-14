@@ -24,8 +24,8 @@ export type Form = {
   placeId: string | null;
   /** The slot's position in that AMS. */
   position: number | null;
-  /** Add another like this: the spool whose own values the new ones keep. */
-  like?: number;
+  /** Add another like this: the code of the spool whose own values the new ones keep. */
+  like?: string;
 };
 
 /** The design shows prices in dollars; a currency setting comes later. */

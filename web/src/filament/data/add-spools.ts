@@ -11,7 +11,7 @@ import type { BoughtAs } from "./spools";
  * the values typed over them by key, such as `brand` or `color.hex`.
  */
 export type NewCustom = {
-  from: { filament: string } | { spool: number } | null;
+  from: { filament: string } | { spool: string } | null;
   values: Record<string, unknown>;
 };
 
@@ -21,7 +21,7 @@ export type NewSpools = {
   color_id?: string;
   custom?: NewCustom;
   /** Add another like this: the spool whose own values new spools of a catalog color keep. */
-  like?: number;
+  like?: string;
   count: number;
   starting_weight_grams: number;
   bought_as: BoughtAs;
@@ -42,7 +42,7 @@ export type NewSpools = {
   size?: { weight: number; diameter: number; refill: boolean };
 };
 
-export type Added = { ok: true; numbers: number[] } | { ok: false; error: string };
+export type Added = { ok: true; codes: string[] } | { ok: false; error: string };
 
 const unsaved = "The spool could not be saved. Try again.";
 
@@ -64,10 +64,10 @@ export async function addSpools(form: NewSpools): Promise<Added> {
     throw new SignedOut("/api/filament/spools");
   }
   const body = (await response.json().catch(() => null)) as {
-    spools?: { number: number }[];
+    spools?: { code: string }[];
     error?: string;
   } | null;
-  if (response.ok) return { ok: true, numbers: (body?.spools ?? []).map((spool) => spool.number) };
+  if (response.ok) return { ok: true, codes: (body?.spools ?? []).map((spool) => spool.code) };
   const refused = response.status === 409 || response.status === 422;
   return { ok: false, error: refused && body?.error ? body.error : unsaved };
 }

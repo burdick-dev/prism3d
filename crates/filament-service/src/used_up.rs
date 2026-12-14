@@ -1,5 +1,5 @@
 //! The Used up list (#123 step 5.3): spools used up or archived, the most recent first. They keep
-//! their number and history; "Not used up after all" puts one back.
+//! their code and history; "Not used up after all" puts one back.
 
 use axum::Json;
 use axum::extract::State;
@@ -22,7 +22,7 @@ use crate::my_spools::FilamentName;
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
     id: Uuid,
-    number: i64,
+    code: String,
     details: sqlx::types::Json<Stored>,
     remaining_grams: f64,
     starting_grams: f64,
@@ -35,7 +35,7 @@ struct Row {
 #[derive(Debug, Serialize)]
 struct UsedUp {
     id: Uuid,
-    number: i64,
+    code: String,
     color: Option<ColorName>,
     filament: Option<FilamentName>,
     remaining_grams: f64,
@@ -49,7 +49,7 @@ struct UsedUp {
 
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     let rows: Vec<Row> = sqlx::query_as(concat!(
-        "select s.id, s.number, ",
+        "select s.id, s.code, ",
         stored!(),
         " as details, remaining_weight_grams::float8 as remaining_grams, \
          starting_weight_grams::float8 as starting_grams, price::float8 as price, currency, \
@@ -64,7 +64,7 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
             let found = entry(&row.details);
             UsedUp {
                 id: row.id,
-                number: row.number,
+                code: row.code,
                 color: found.as_ref().map(|entry| ColorName::from(&entry.color)),
                 filament: found
                     .as_ref()

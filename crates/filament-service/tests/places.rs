@@ -19,7 +19,7 @@ async fn place(service: &Service, form: Value) -> String {
     body["id"].as_str().expect("id").to_string()
 }
 
-async fn spool_at(service: &Service, place: Option<&str>) -> i64 {
+async fn spool_at(service: &Service, place: Option<&str>) -> String {
     service
         .add(json!({
             "color_id": BASIC_RED,
@@ -75,13 +75,13 @@ async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it
     );
 
     let id = holder["id"].as_str().expect("id").to_string();
-    let number = spool_at(&service, Some(&id)).await;
+    let code = spool_at(&service, Some(&id)).await;
     sqlx::query("update printers set name = 'Big Voron' where id = $1")
         .bind(printer)
         .execute(&service.pool)
         .await
         .expect("rename");
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(
         spool["place"]["path"], "Big Voron External",
         "a spool names its holder after the printer as it is named now, before Places is read"
@@ -112,8 +112,8 @@ async fn a_spool_moved_to_a_dryer_keeps_its_home_and_returns_to_it() {
     let service = service().await;
     let shelf = place(&service, json!({ "name": "Shelf A", "kind": "shelf" })).await;
     let dryer = place(&service, json!({ "name": "Sunlu", "kind": "dryer" })).await;
-    let number = spool_at(&service, Some(&shelf)).await;
-    let path = format!("/api/filament/spools/{number}");
+    let code = spool_at(&service, Some(&shelf)).await;
+    let path = format!("/api/filament/spools/{code}");
 
     let (status, body) = service
         .send(
@@ -135,7 +135,7 @@ async fn a_spool_moved_to_a_dryer_keeps_its_home_and_returns_to_it() {
     assert_eq!(moved["detail"], json!({ "from": "Shelf A", "to": "Sunlu" }));
 
     let places = service.get("/api/filament/places").await;
-    assert_eq!(named(&places, "Sunlu")["spools"][0]["number"], number);
+    assert_eq!(named(&places, "Sunlu")["spools"][0]["code"], code);
     assert_eq!(named(&places, "Shelf A")["spools"], json!([]));
 
     let (status, body) = service.post(&format!("{path}/return"), json!({})).await;
@@ -150,7 +150,7 @@ async fn a_spool_moved_to_a_dryer_keeps_its_home_and_returns_to_it() {
         .await;
     assert_eq!(status, 409, "a spool that never sat in storage has no home");
     assert_eq!(
-        service.get("/api/filament/places").await["not_placed"][0]["number"],
+        service.get("/api/filament/places").await["not_placed"][0]["code"],
         loose
     );
 }
@@ -161,7 +161,7 @@ async fn a_place_is_deleted_only_once_empty_and_places_keep_your_order() {
     let shelf = place(&service, json!({ "name": "Shelf A", "kind": "shelf" })).await;
     let other = place(&service, json!({ "name": "Shelf B", "kind": "shelf" })).await;
     let dryer = place(&service, json!({ "name": "Sunlu", "kind": "dryer" })).await;
-    let number = spool_at(&service, Some(&shelf)).await;
+    let code = spool_at(&service, Some(&shelf)).await;
 
     let (status, refused) = service
         .send(
@@ -179,7 +179,7 @@ async fn a_place_is_deleted_only_once_empty_and_places_keep_your_order() {
     let (status, _) = service
         .send(
             Method::PUT,
-            &format!("/api/filament/spools/{number}/place"),
+            &format!("/api/filament/spools/{code}/place"),
             Some(json!({ "place_id": other })),
         )
         .await;

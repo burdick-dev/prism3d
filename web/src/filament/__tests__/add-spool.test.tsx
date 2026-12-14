@@ -28,16 +28,15 @@ function fakeTab() {
   };
 }
 
-const PRINTED = "/api/filament/labels/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=chamber";
+const PRINTED = "/api/filament/labels/spools/K7Q2M.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=chamber";
 
 function open(path: string, add: { status: number; body: unknown } = { status: 201, body: {} }) {
   window.history.replaceState(null, "", path);
   const api = fakeApi({
     [FILAMENT]: { body: polyterra },
     "GET /api/filament/catalog/colors/polyterra-black": { body: charcoalPage },
-    "GET /api/filament/spools/next-number": { body: { number: 12 } },
     "POST /api/filament/spools": add,
-    "GET /api/filament/spools/12": { body: spool12 },
+    "GET /api/filament/spools/K7Q2M": { body: spool12 },
     "GET /api/filament/spools": {
       body: {
         attribution: null,
@@ -66,14 +65,12 @@ describe("adding a spool", () => {
     expect(screen.getByText("Empty spool 145 g, from the catalog. Change it if yours differs.")).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "Starting weight" }) as HTMLInputElement).value).toBe("1000 g");
     expect((screen.getByLabelText("Purchased on") as HTMLInputElement).value).toBe(today());
-    expect(
-      await screen.findByText("This spool becomes #12. Adding more than one numbers them from #12 up."),
-    ).toBeTruthy();
+    expect(screen.queryByText(/its own code|links it to the slot/)).toBeNull();
   });
 
   test("saving sends the spool and opens it", async () => {
     const user = userEvent.setup();
-    const api = open(ADD, { status: 201, body: { spools: [{ id: "spool-12", number: 12 }] } });
+    const api = open(ADD, { status: 201, body: { spools: [{ id: "spool-12", code: "K7Q2M" }] } });
 
     await user.type(await screen.findByRole("textbox", { name: "Price" }), "$24.99");
     await user.type(screen.getByRole("textbox", { name: "Purchased from" }), "Polymaker");
@@ -83,7 +80,7 @@ describe("adding a spool", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
-    expect(window.location.pathname).toBe("/filament/spools/12");
+    expect(window.location.pathname).toBe("/filament/spools/K7Q2M");
     expect(api.sent("POST", "/api/filament/spools")[0]?.body).toEqual({
       color_id: "polyterra-black",
       count: 1,
@@ -103,7 +100,7 @@ describe("adding a spool", () => {
 
   test("a refill has no spool of its own, and several go to my spools", async () => {
     const user = userEvent.setup();
-    const added = [12, 13, 14].map((number) => ({ id: `spool-${number}`, number }));
+    const added = ["K7Q2M", "B3XR9", "C4ZNQ"].map((code) => ({ id: `spool-${code}`, code }));
     const api = open(ADD, { status: 201, body: { spools: added } });
 
     await user.click(await screen.findByRole("button", { name: "Refill" }));
@@ -155,7 +152,7 @@ describe("the label a new spool gets", () => {
     const user = userEvent.setup();
     const { tab, opened, restore } = fakeTab();
     try {
-      const api = open(ADD, { status: 201, body: { spools: [{ id: "spool-12", number: 12 }] } });
+      const api = open(ADD, { status: 201, body: { spools: [{ id: "spool-12", code: "K7Q2M" }] } });
       const card = await screen.findByRole("region", { name: "Label" });
       const preview = within(card).getByRole("img", { name: "Label preview" }) as HTMLImageElement;
       expect(preview.getAttribute("src")).toBe("/api/filament/labels/new/spool.png?color=polyterra-black&grams=1000");

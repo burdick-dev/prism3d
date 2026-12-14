@@ -1,5 +1,5 @@
 //! Catalog and library labels and place codes over HTTP (ADR 0017). Each address names the label
-//! and its file type, such as `/api/filament/labels/spools/12.png`; the query names the choices,
+//! and its file type, such as `/api/filament/labels/spools/K7Q2M.png`; the query names the choices,
 //! and `download` asks the browser to save the file instead of showing it.
 
 use axum::Router;
@@ -19,6 +19,7 @@ use filament::label::Rgb;
 use filament::label::Slot;
 use filament::label::render;
 use filament::label::render_place;
+use filament::spool_code::SpoolCode;
 use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -97,20 +98,20 @@ async fn color(
     Ok(answer(draw, format, &name, picks.download.is_some()).await)
 }
 
-/// The values of the spool with `number` and the name of its home, the place it lives, as the
-/// Places page names it; `None` when no spool has the number.
+/// The values of the spool with `code` and the name of its home, the place it lives, as the
+/// Places page names it; `None` when no spool has the code.
 async fn spool_facts(
     pool: &PgPool,
-    number: i64,
+    code: &str,
 ) -> Result<Option<(sqlx::types::Json<Stored>, Option<String>)>, sqlx::Error> {
     sqlx::query_as(concat!(
         "select ",
         stored!(),
         ", place_name(p.name, p.label, pr.name) \
          from spools s left join places p on p.id = s.home_place_id \
-         left join printers pr on pr.id = p.printer_id where s.number = $1",
+         left join printers pr on pr.id = p.printer_id where s.code = $1",
     ))
-    .bind(number)
+    .bind(code)
     .fetch_optional(pool)
     .await
 }
@@ -120,21 +121,19 @@ async fn spool(
     Path(file): Path<String>,
     Query(picks): Query<Picks>,
 ) -> Result<Response, Failure> {
-    let missing = || Failure::NotFound("No spool has that number.".into());
-    let (number, format) = split(&file).ok_or_else(missing)?;
-    let number: i64 = number.parse().map_err(|_| missing())?;
-    let (stored, home) = spool_facts(&state.pool, number)
-        .await?
-        .ok_or_else(missing)?;
+    let missing = || Failure::NotFound("No spool has that code.".into());
+    let (code, format) = split(&file).ok_or_else(missing)?;
+    let code = SpoolCode::from(code);
+    let (stored, home) = spool_facts(&state.pool, &code).await?.ok_or_else(missing)?;
     let details = stored.0.shown();
     let choices = picks.choices(Choices::SPOOL, true)?;
     // The short link Figma gives the spool, so the QR code stays small.
-    let link = format!("{}/filament/s/{number}", state.public_url);
-    let label = Label::for_spool(number, details.as_ref(), home.as_deref(), choices, link);
+    let link = format!("{}/filament/s/{code}", state.public_url);
+    let label = Label::for_spool(&code, details.as_ref(), home.as_deref(), choices, link);
     Ok(answer(
         move || render(&label, format),
         format,
-        &format!("spool {number}"),
+        &format!("spool {code}"),
         picks.download.is_some(),
     )
     .await)

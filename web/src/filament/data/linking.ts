@@ -7,21 +7,21 @@ import type { FilamentName, Spool, SpoolColor } from "./spools";
 import { useLoad } from "./use-catalog";
 
 /** A value the spools have differently from the catalog, by the key edits use, and which have it. */
-export type LinkRow = { key: string; spool: unknown; catalog: unknown; spools: number[] };
+export type LinkRow = { key: string; spool: unknown; catalog: unknown; spools: string[] };
 
 /** A catalog color some custom spools match, and the values to choose between. */
-export type Suggestion = { color: SpoolColor; filament: FilamentName; spools: number[]; rows: LinkRow[] };
+export type Suggestion = { color: SpoolColor; filament: FilamentName; spools: string[]; rows: LinkRow[] };
 
 /** Whose value a row keeps. The catalog's is chosen until the person picks the spool's. */
 export type Keep = "spool" | "catalog";
 
 export const getSuggestions = () => read<Suggestion[]>("/api/filament/spools/links");
 
-export const getSuggestion = (number: number) => read<Suggestion | null>(`/api/filament/spools/${number}/link`);
+export const getSuggestion = (code: string) => read<Suggestion | null>(`/api/filament/spools/${code}/link`);
 
-/** The values that differ for linking custom spool `number` to catalog color `color`, which the person found. */
-export const getChosenLink = (number: number, color: string) =>
-  send<Suggestion>("GET", `/api/filament/spools/${number}/link?color=${encodeURIComponent(color)}`);
+/** The values that differ for linking custom spool `code` to catalog color `color`, which the person found. */
+export const getChosenLink = (code: string, color: string) =>
+  send<Suggestion>("GET", `/api/filament/spools/${code}/link?color=${encodeURIComponent(color)}`);
 
 /** Links the suggestion's spools, keeping for each row the side `keeps` names, by the row's place. */
 export function linkSpools(suggestion: Suggestion, keeps: Keep[]) {
@@ -38,13 +38,6 @@ export function linkSpools(suggestion: Suggestion, keeps: Keep[]) {
   });
 }
 
-/** "#57", "#57 and #58", "#57, #58 and #61". */
-export function numbersText(numbers: number[]): string {
-  const named = numbers.map((number) => `#${number}`);
-  const last = named.pop();
-  return named.length ? `${named.join(", ")} and ${last}` : (last ?? "");
-}
-
 /** "ELEGOO PLA Sparkle · Dark Gray": the catalog's names for the color. */
 export const colorText = (suggestion: Suggestion) =>
   `${suggestion.filament.brand} ${suggestion.filament.name} · ${suggestion.color.name}`;
@@ -59,7 +52,7 @@ export function useSuggestions(revision: number) {
 
 /** The suggestion for a custom spool, read again when it changes; null for a linked spool. */
 export function useSuggestion(spool: Spool | null) {
-  const key = spool?.custom ? `link ${spool.number} ${spool.history.length}` : "no link";
-  const load = async () => (spool?.custom ? getSuggestion(spool.number).catch(() => null) : null);
+  const key = spool?.custom ? `link ${spool.code} ${spool.history.length}` : "no link";
+  const load = async () => (spool?.custom ? getSuggestion(spool.code).catch(() => null) : null);
   return useLoad<Suggestion | null>(key, load).value ?? null;
 }

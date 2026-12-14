@@ -11,7 +11,7 @@ import { CROWDED, kindParts } from "./spots";
 /** A spool as a place card shows it. */
 export type Chip = {
   id: string;
-  number: number;
+  code: string;
   color: SpoolColor | null;
   filament: FilamentName | null;
   remaining_grams: number;
@@ -114,10 +114,10 @@ export const orderPlaces = (ids: string[]) => send<null>("PUT", "/api/filament/p
 export type SpotChoice = { column?: number; row?: number; position?: number };
 
 /** Moves the spool; `placeId` null takes it out of every place, and no spot leaves it at none. */
-export const moveSpool = (number: number, placeId: string | null, spot: SpotChoice | null = null) =>
-  send<Spool>("PUT", `/api/filament/spools/${number}/place`, { place_id: placeId, ...spot });
+export const moveSpool = (code: string, placeId: string | null, spot: SpotChoice | null = null) =>
+  send<Spool>("PUT", `/api/filament/spools/${code}/place`, { place_id: placeId, ...spot });
 
-export const returnSpool = (number: number) => send<Spool>("POST", `/api/filament/spools/${number}/return`);
+export const returnSpool = (code: string) => send<Spool>("POST", `/api/filament/spools/${code}/return`);
 
 /**
  * "Shelf · 3 columns × 2 rows · 8 spools", "Cabinet · 2 rows · has a dehumidifier · 3 spools",
@@ -132,11 +132,11 @@ export function placeSummary(place: PlaceCard): string {
   return parts.join(" · ");
 }
 
-/** "#13 Azure Blue" and "Panchroma Basic PLA · 1000 g", as a chip reads. */
+/** "Azure Blue" and "Panchroma Basic PLA · 1000 g", as a chip reads; the chip adds the code after the color. */
 export function chipText(chip: Chip): { title: string; detail: string } {
   const filament = chip.filament ? `${chip.filament.brand} ${chip.filament.name}` : "Not in the catalog";
   const detail = [filament, grams(chip.remaining_grams), ...(chip.running_low ? ["running low"] : [])];
-  return { title: `#${chip.number} ${chip.color?.name ?? "Unknown color"}`, detail: detail.join(" · ") };
+  return { title: chip.color?.name ?? "Unknown color", detail: detail.join(" · ") };
 }
 
 /** "today", "yesterday" or "on Dec 8", in the person's own time zone. */

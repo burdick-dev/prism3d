@@ -47,6 +47,15 @@
   margin: 0;
 }
 
+/* The spool's color reads first; its code, after it, stays quiet. */
+.filament-details .spool .spool-color {
+  color: var(--ink);
+}
+
+.filament-details .spool .spool-code {
+  white-space: nowrap;
+}
+
 .filament-details .spool a {
   display: inline-block;
   margin-top: 0.25rem;

@@ -32,7 +32,7 @@ async fn a_slot_added_as_a_spool_is_found_by_its_rfid_tag() {
     );
 
     service.reads(H2D, "ams:0", 3, Some(TAG)).await;
-    let number = service
+    let code = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
@@ -49,10 +49,10 @@ async fn a_slot_added_as_a_spool_is_found_by_its_rfid_tag() {
         .await;
 
     let after = service.get(&slot_path(TAG)).await;
-    assert_eq!(after["spool"]["number"], number);
+    assert_eq!(after["spool"]["code"], code);
     assert_eq!(after["spool"]["color_name"], "Red");
     assert_eq!(after["spool"]["remaining_weight_grams"], 800.0);
-    let page = service.get(&format!("/api/filament/spools/{number}")).await;
+    let page = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(page["tags"][0]["kind"], "bambu_rfid");
     assert_eq!(page["tags"][0]["value"], TAG);
 }

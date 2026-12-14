@@ -103,7 +103,7 @@ describe("a filament's page", () => {
 
     const yours = await screen.findByRole("region", { name: "Your spools" });
     expect(within(yours).getByText("2 spools")).toBeTruthy();
-    expect(within(yours).getByRole("link", { name: "Aqua Blue" }).getAttribute("href")).toBe("/filament/spools/12");
+    expect(within(yours).getByRole("link", { name: "Aqua Blue" }).getAttribute("href")).toBe("/filament/spools/K7Q2M");
     expect(within(yours).queryByText("Prusa Orange")).toBeNull();
   });
 });

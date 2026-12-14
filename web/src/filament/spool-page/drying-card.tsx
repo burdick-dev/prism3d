@@ -11,13 +11,13 @@ const UNREAD = "The drying was saved, but this spool could not be read again. Re
  * again, and `unread` says when that failed, so the card does not quietly show the old runs. Only
  * the latest read is shown, so a slow earlier one can't bring back a run as it was before an edit.
  */
-export function useDryingReread(number: number, replace: (spool: Spool) => void) {
+export function useDryingReread(code: string, replace: (spool: Spool) => void) {
   const [unread, setUnread] = useState(false);
   const latest = useRef(0);
   const reread = async () => {
     const mine = ++latest.current;
     try {
-      const again = await getSpool(number);
+      const again = await getSpool(code);
       if (mine !== latest.current) return;
       if (again) replace(again);
       setUnread(false);

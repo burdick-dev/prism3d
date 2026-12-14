@@ -70,19 +70,19 @@ impl Current {
 }
 
 pub fn no_spool() -> Failure {
-    Failure::NotFound("No spool has that number.".to_string())
+    Failure::NotFound("No spool has that code.".to_string())
 }
 
-/// The spool with `number`, locked until `change` ends.
-pub async fn current(change: &mut Change<'_>, number: i64) -> Result<Current, Failure> {
+/// The spool with `code`, locked until `change` ends.
+pub async fn current(change: &mut Change<'_>, code: &str) -> Result<Current, Failure> {
     let found: Option<Current> = sqlx::query_as(
         "select s.id, s.remaining_weight_grams as remaining, s.bought_as, \
          s.own_spool_weight_grams as own_spool, r.id as reusable_id, r.name as reusable_name, \
          r.empty_weight_grams as reusable_grams, s.archived_at is not null as archived \
          from spools s left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
-         where s.number = $1 for update of s",
+         where s.code = $1 for update of s",
     )
-    .bind(number)
+    .bind(code)
     .fetch_optional(&mut **change)
     .await?;
     found.ok_or_else(no_spool)

@@ -6,9 +6,9 @@ import type { Spool } from "../data/spools";
 import { polyterra } from "./fixtures";
 import { spool12 } from "./spool-fixtures";
 
-function open(spool: Spool | null, address = "/filament/spools/12", routes: Parameters<typeof fakeApi>[0] = {}) {
+function open(spool: Spool | null, address = "/filament/spools/K7Q2M", routes: Parameters<typeof fakeApi>[0] = {}) {
   window.history.replaceState(null, "", address);
-  fakeApi({ "GET /api/filament/spools/12": spool ? { body: spool } : { status: 404 }, ...routes });
+  fakeApi({ "GET /api/filament/spools/K7Q2M": spool ? { body: spool } : { status: 404 }, ...routes });
   render(<FilamentApp />);
 }
 
@@ -22,7 +22,7 @@ describe("one spool", () => {
     open(spool12);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
-    expect(screen.getByText("Spool #12")).toBeTruthy();
+    expect(screen.getByText("Spool K7Q2M")).toBeTruthy();
     expect(screen.getByText("In a printer")).toBeTruthy();
     const paragraphs = screen.getAllByRole("paragraph").map((paragraph) => paragraph.textContent);
     expect(paragraphs).toContain("Polymaker PolyTerra PLA · PLA · 1.75 mm · #5EBDDB · TD 1.5");
@@ -56,7 +56,7 @@ describe("one spool", () => {
   });
 
   test("shows the data sheet results its own copy holds, with the catalog's sheet links", async () => {
-    open(spool12, "/filament/spools/12", {
+    open(spool12, "/filament/spools/K7Q2M", {
       "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { body: polyterra },
     });
 
@@ -72,7 +72,7 @@ describe("one spool", () => {
   });
 
   test("shows its copied results when the catalog no longer has the filament, without sheet links", async () => {
-    open(spool12, "/filament/spools/12", {
+    open(spool12, "/filament/spools/K7Q2M", {
       "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { status: 404, body: { error: "Not found" } },
     });
 
@@ -83,7 +83,7 @@ describe("one spool", () => {
   });
 
   test("goes back to Printers when it was added from a printer's slot", async () => {
-    open(spool12, "/filament/spools/12?from=printers");
+    open(spool12, "/filament/spools/K7Q2M?from=printers");
 
     await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
     const printers = screen.getByRole("link", { name: "← Printers" });
@@ -102,10 +102,17 @@ describe("one spool", () => {
     expect(screen.queryByRole("form", { name: "Update weight" })).toBeNull();
   });
 
-  test("an unknown number is not found", async () => {
+  test("a code typed in lower case opens the spool, shown in capitals", async () => {
+    open(spool12, "/filament/spools/k7q2m");
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
+    expect(screen.getByText("Spool K7Q2M")).toBeTruthy();
+  });
+
+  test("an unknown code is not found", async () => {
     open(null);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Spool not found" })).toBeTruthy();
-    expect(screen.getByText("No spool has the number 12.")).toBeTruthy();
+    expect(screen.getByText("No spool has the code K7Q2M.")).toBeTruthy();
   });
 });

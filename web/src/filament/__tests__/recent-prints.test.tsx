@@ -7,8 +7,8 @@ import type { Spool } from "../data/spools";
 import { spool12 } from "./spool-fixtures";
 
 function open(spool: Spool) {
-  window.history.replaceState(null, "", "/filament/spools/12");
-  fakeApi({ "GET /api/filament/spools/12": { body: spool } });
+  window.history.replaceState(null, "", "/filament/spools/K7Q2M");
+  fakeApi({ "GET /api/filament/spools/K7Q2M": { body: spool } });
   render(<FilamentApp />);
 }
 

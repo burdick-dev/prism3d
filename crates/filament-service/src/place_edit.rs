@@ -21,9 +21,12 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::details::Stored;
+use crate::details::stored;
 use crate::history::Change;
 use crate::printer_places::attached;
 use crate::printer_places::shown_holder;
+use crate::spool_name::spool_name;
 
 fn no_place() -> Failure {
     Failure::NotFound("No place has that id.".to_string())
@@ -114,21 +117,26 @@ async fn check_unreported(change: &mut Change<'_>, id: Uuid) -> Result<(), Failu
 /// Refuses to make the place with `id` smaller than `grid` while a spool sits in, or has its
 /// home in, a column or row it would lose, and names those spools.
 async fn check_size(change: &mut Change<'_>, id: Uuid, grid: Grid) -> Result<(), Failure> {
-    let numbers: Vec<i64> = sqlx::query_scalar(
-        "select number from spools where archived_at is null and ( \
-         (place_id = $1 and (spot_column > $2 or spot_row > $3)) \
-         or (home_place_id = $1 and (home_column > $2 or home_row > $3))) \
-         order by number",
-    )
+    let spools: Vec<(String, sqlx::types::Json<Stored>)> = sqlx::query_as(concat!(
+        "select s.code, ",
+        stored!(),
+        " from spools s where s.archived_at is null and ( \
+         (s.place_id = $1 and (s.spot_column > $2 or s.spot_row > $3)) \
+         or (s.home_place_id = $1 and (s.home_column > $2 or s.home_row > $3))) \
+         order by s.number",
+    ))
     .bind(id)
     .bind(grid.columns)
     .bind(grid.rows)
     .fetch_all(&mut **change)
     .await?;
-    if numbers.is_empty() {
+    if spools.is_empty() {
         return Ok(());
     }
-    let named: Vec<String> = numbers.iter().map(|number| format!("#{number}")).collect();
+    let named: Vec<String> = spools
+        .iter()
+        .map(|(code, stored)| format!("spool {}", spool_name(code, &stored.0)))
+        .collect();
     Err(Failure::Conflict(format!(
         "Move {} first. A spool sits in, or has its home in, a column or row this would remove.",
         named.join(", ")

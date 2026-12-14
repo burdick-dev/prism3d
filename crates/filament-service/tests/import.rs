@@ -108,10 +108,10 @@ async fn import(service: &Service, file: &str, choices: Value) -> (u16, Value) {
     service.post(IMPORT, body).await
 }
 
-/// Every spool, as the import stored it, by number.
+/// Every spool, as the import stored it, in the order it was added.
 async fn spools(service: &Service) -> Vec<Value> {
     sqlx::query_scalar(
-        "select to_jsonb(r) from (select s.number, s.catalog_id::text as link, \
+        "select to_jsonb(r) - 'number' from (select s.number, s.code, s.catalog_id::text as link, \
          p.name as place, h.name as home, s.starting_weight_grams::float8 as starting, \
          s.remaining_weight_grams::float8 as remaining, s.bought_as, r.name as holder, \
          s.own_spool_weight_grams::float8 as own_spool, s.price::float8 as price, s.currency, \
@@ -120,7 +120,8 @@ async fn spools(service: &Service) -> Vec<Value> {
          (select i.source_id from spool_imports i where i.spool_id = s.id) as source_id \
          from spools s left join places p on p.id = s.place_id \
          left join places h on h.id = s.home_place_id \
-         left join reusable_spool_types r on r.id = s.reusable_spool_type_id) r order by number",
+         left join reusable_spool_types r on r.id = s.reusable_spool_type_id) r \
+         order by r.number",
     )
     .fetch_all(&service.pool)
     .await
@@ -156,12 +157,13 @@ async fn an_import_stores_every_spool_as_chosen() {
 
     let (status, added) = import(&service, FILE, choices).await;
     assert_eq!(status, 201, "{added}");
+    let spools = spools(&service).await;
+    let codes: Vec<&Value> = spools.iter().map(|spool| &spool["code"]).collect();
     assert_eq!(
         added,
-        json!({ "spools": 6, "numbers": [1, 2, 3, 4, 5, 6], "places_created": 1,
+        json!({ "spools": 6, "codes": codes, "places_created": 1,
                 "reusable_spools_created": 1, "skipped": 0 })
     );
-    let spools = spools(&service).await;
     let ids: Vec<&Value> = spools.iter().map(|spool| &spool["source_id"]).collect();
     assert_eq!(ids, ["n1", "c1", "r1", "u1", "w1", "p1"]);
     linked_as_chosen(&service, &spools).await;
@@ -190,7 +192,9 @@ async fn linked_as_chosen(service: &Service, spools: &[Value]) {
         red["notes"],
         "Dry first\nLast dried: 2026-01-02\nBatch code: B7"
     );
-    let history = service.get("/api/filament/spools/1").await;
+    let history = service
+        .get(&format!("/api/filament/spools/{}", service.code(1).await))
+        .await;
     assert_eq!(kinds(&history), ["added"]);
 
     let used_up = &spools[3];
@@ -204,7 +208,9 @@ async fn linked_as_chosen(service: &Service, spools: &[Value]) {
         (&json!(18), &json!("USD"))
     );
     assert_eq!(used_up["tags"], Value::Null, "a used-up spool takes no tag");
-    let history = service.get("/api/filament/spools/4").await;
+    let history = service
+        .get(&format!("/api/filament/spools/{}", service.code(4).await))
+        .await;
     assert_eq!(kinds(&history), ["added", "used_up"]);
 
     let white = &spools[4];
@@ -402,8 +408,8 @@ async fn importing_the_same_file_again_skips_what_it_added() {
     let (status, added) = service.post(IMPORT, first.clone()).await;
     assert_eq!(status, 201, "{added}");
     assert_eq!(
-        added["numbers"],
-        json!([1]),
+        added["codes"],
+        json!([service.code(1).await]),
         "the used-up spool is left out when asked"
     );
     assert_eq!(added["skipped"], 1);
@@ -422,7 +428,7 @@ async fn importing_the_same_file_again_skips_what_it_added() {
     assert_eq!(status, 201, "{again}");
     assert_eq!(
         again,
-        json!({ "spools": 0, "numbers": [], "places_created": 0,
+        json!({ "spools": 0, "codes": [], "places_created": 0,
                 "reusable_spools_created": 0, "skipped": 2 })
     );
 }
@@ -430,7 +436,7 @@ async fn importing_the_same_file_again_skips_what_it_added() {
 #[tokio::test]
 async fn an_unticked_likely_duplicate_is_left_out() {
     let service = service().await;
-    let number = service
+    let code = service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
     let file = r##"[
@@ -441,15 +447,15 @@ async fn an_unticked_likely_duplicate_is_left_out() {
     ]"##;
     let shown = preview(&service, file).await;
     assert_eq!(
-        shown["likely_duplicates"][0]["yours"][0]["number"],
-        json!(number)
+        shown["likely_duplicates"][0]["yours"][0]["code"],
+        json!(code)
     );
 
     let (status, added) = import(&service, file, json!({ "skip": ["d1"] })).await;
     assert_eq!(status, 201, "{added}");
     assert_eq!(
-        (&added["numbers"], &added["skipped"]),
-        (&json!([2]), &json!(1))
+        (&added["codes"], &added["skipped"]),
+        (&json!([service.code(2).await]), &json!(1))
     );
     assert_eq!(spools(&service).await[1]["source_id"], "d2");
 }
@@ -722,7 +728,7 @@ async fn an_rfid_tag_with_the_same_id_does_not_make_a_spool_already_here() {
 
     let (status, added) = import(&service, &file, json!({})).await;
     assert_eq!(status, 201, "{added}");
-    assert_eq!(added["numbers"], json!([2]), "{added}");
+    assert_eq!(added["codes"], json!([service.code(2).await]), "{added}");
     assert_eq!(spools(&service).await[1]["tags"], json!(["04:AA"]));
 }
 

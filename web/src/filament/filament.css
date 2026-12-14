@@ -116,3 +116,10 @@ select.chip {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* A spool's code after its color on a list: there to tell spools apart, not to read first. */
+.listed-code {
+  color: var(--muted);
+  font: var(--type-secondary);
+  white-space: nowrap;
+}

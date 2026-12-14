@@ -1,4 +1,4 @@
-//! One spool, by the number on its label (#123 step 5.2), with what it sits on and its history
+//! One spool, by the code on its label (#123 step 5.2), with what it sits on and its history
 //! (step 5.3). Archived spools are still found, so a label on a used-up spool still opens it.
 
 use std::collections::HashMap;
@@ -14,6 +14,7 @@ use chrono::NaiveDate;
 use chrono::Utc;
 use filament::details::Details;
 use filament::details::MeasurementDetails;
+use filament::spool_code::SpoolCode;
 use serde::Serialize;
 use sqlx::PgConnection;
 use sqlx::PgPool;
@@ -38,7 +39,7 @@ use crate::recent_prints::Print;
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
     id: Uuid,
-    number: i64,
+    code: String,
     details: sqlx::types::Json<Stored>,
     custom: bool,
     remaining_grams: f64,
@@ -125,7 +126,7 @@ struct Filament {
 #[derive(Debug, Serialize)]
 pub struct Spool {
     id: Uuid,
-    number: i64,
+    code: String,
     /// A custom spool: linked to no catalog color, its values its own.
     custom: bool,
     /// `None` while it has no copy of a catalog color; so is `filament`.
@@ -164,29 +165,29 @@ pub struct Spool {
 
 pub async fn one(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
     print_usage::apply(&state.pool).await?;
     ams_drying::apply(&state.pool).await?;
-    Ok(match load(&state.pool, number).await? {
+    Ok(match load(&state.pool, &code).await? {
         Some(spool) => Json(spool).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     })
 }
 
-/// The spool with `number`, or `None` when no spool has it.
-pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> {
-    Ok(load_many(pool, &[number]).await?.pop())
+/// The spool with `code`, or `None` when no spool has it.
+pub async fn load(pool: &PgPool, code: &str) -> Result<Option<Spool>, Failure> {
+    Ok(load_many(pool, &[code]).await?.pop())
 }
 
-/// The existing spools with these numbers, once each in number order, from one snapshot.
-pub async fn load_many(pool: &PgPool, numbers: &[i64]) -> Result<Vec<Spool>, Failure> {
+/// The existing spools with these codes, once each in the order they were added, from one snapshot.
+pub async fn load_many(pool: &PgPool, codes: &[&str]) -> Result<Vec<Spool>, Failure> {
     let mut tx = pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
-    let rows = read_rows(&mut tx, numbers).await?;
+    let rows = read_rows(&mut tx, codes).await?;
     if rows.is_empty() {
         return Ok(Vec::new());
     }
@@ -228,12 +229,9 @@ pub async fn load_many(pool: &PgPool, numbers: &[i64]) -> Result<Vec<Spool>, Fai
         .collect())
 }
 
-async fn read_rows(
-    connection: &mut PgConnection,
-    numbers: &[i64],
-) -> Result<Vec<Row>, sqlx::Error> {
+async fn read_rows(connection: &mut PgConnection, codes: &[&str]) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(concat!(
-        "select s.id, s.number, ",
+        "select s.id, s.code, ",
         stored!(),
         " as details, s.catalog_id is null as custom, \
          s.remaining_weight_grams::float8 as remaining_grams, \
@@ -252,9 +250,9 @@ async fn read_rows(
          left join printers pr on pr.id = p.printer_id \
          left join places h on h.id = s.home_place_id \
          left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
-         where s.number = any($1) order by s.number",
+         where s.code = any($1) order by s.number",
     ))
-    .bind(numbers)
+    .bind(codes)
     .fetch_all(connection)
     .await
 }
@@ -343,7 +341,7 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
     };
     Spool {
         id: row.id,
-        number: row.number,
+        code: row.code,
         custom: row.custom,
         color,
         filament,

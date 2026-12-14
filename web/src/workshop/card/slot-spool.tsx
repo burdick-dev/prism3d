@@ -31,9 +31,10 @@ export function SlotSpoolBox({
     return (
       <div className="spool">
         <p>
-          #{spool.number} {name} · {Math.round(spool.remaining_weight_grams)} g left
+          <span className="spool-color">{name}</span>
+          <span className="spool-code"> · {spool.code}</span> · {Math.round(spool.remaining_weight_grams)} g left
         </p>
-        <a href={`/filament/spools/${spool.number}`}>Open spool →</a>
+        <a href={`/filament/spools/${spool.code}`}>Open spool →</a>
       </div>
     );
   }

@@ -53,10 +53,10 @@ pub struct Yours {
     pub places: Vec<YourPlace>,
     /// The workshop's printers, by name.
     pub printers: Vec<String>,
-    /// Spools an earlier import from this file's app added: its id there, and the spool's number.
-    pub imported: HashMap<String, i64>,
-    /// NFC and RFID tags linked to a spool now, by [`tag_key`], and the spool's number.
-    pub tags: HashMap<String, i64>,
+    /// Spools an earlier import from this file's app added: its id there, and the spool's code.
+    pub imported: HashMap<String, String>,
+    /// NFC and RFID tags linked to a spool now, by [`tag_key`], and the spool's code.
+    pub tags: HashMap<String, String>,
     /// Spools in stock that no import added and that are linked to a catalog color.
     pub hand_added: Vec<HandAdded>,
     pub reusable_spools: Vec<ReusableSpool>,
@@ -75,7 +75,7 @@ pub struct YourPlace {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HandAdded {
-    pub number: i64,
+    pub code: String,
     pub color_id: String,
     pub starting_grams: Decimal,
     pub remaining_grams: Decimal,

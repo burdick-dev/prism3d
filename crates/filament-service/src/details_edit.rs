@@ -13,6 +13,7 @@ use axum::response::Response;
 use filament::details::Details;
 use filament::details::Edits;
 use filament::details::hex_color;
+use filament::spool_code::SpoolCode;
 use serde::Serialize;
 use serde_json::Map;
 use serde_json::Value;
@@ -48,14 +49,14 @@ fn no_copy() -> Failure {
 
 pub async fn values(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
     let found: Option<(sqlx::types::Json<Stored>, bool)> = sqlx::query_as(concat!(
         "select ",
         stored!(),
-        ", s.catalog_id is null from spools s where s.number = $1"
+        ", s.catalog_id is null from spools s where s.code = $1"
     ))
-    .bind(number)
+    .bind(code.as_str())
     .fetch_optional(&state.pool)
     .await?;
     let (stored, custom) = found.ok_or_else(no_spool)?;
@@ -77,21 +78,21 @@ pub async fn values(
     .into_response())
 }
 
-/// Add another like this: spool `number`'s own values, for new spools with `copy`. They are
+/// Add another like this: spool `code`'s own values, for new spools with `copy`. They are
 /// checked against it, as Edit details checks them.
-pub async fn kept(state: &AppState, number: i64, copy: &Details) -> Result<Edits, Failure> {
-    let edits = edits_of(state, number).await?;
+pub async fn kept(state: &AppState, code: &str, copy: &Details) -> Result<Edits, Failure> {
+    let edits = edits_of(state, code).await?;
     copy.effective(&edits)
         .and_then(|effective| effective.details.checked())
         .map_err(Failure::Refused)?;
     Ok(edits)
 }
 
-/// Spool `number`'s own values, unchecked.
-pub async fn edits_of(state: &AppState, number: i64) -> Result<Edits, Failure> {
+/// Spool `code`'s own values, unchecked.
+pub async fn edits_of(state: &AppState, code: &str) -> Result<Edits, Failure> {
     let edits: Option<sqlx::types::Json<Edits>> =
-        sqlx::query_scalar("select details_edited from spools where number = $1")
-            .bind(number)
+        sqlx::query_scalar("select details_edited from spools where code = $1")
+            .bind(code)
             .fetch_optional(&state.pool)
             .await?;
     Ok(edits
@@ -124,7 +125,7 @@ fn changed(edits: &Edits, changes: &Edits) -> Result<Edits, Failure> {
 /// `datasheet.tensile_strength.XY`, to a value, or to null to go back to the copied one.
 pub async fn edit(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     form: Result<Json<Edits>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(changes) = form?;
@@ -132,9 +133,9 @@ pub async fn edit(
     let found: Option<(Uuid, sqlx::types::Json<Stored>)> = sqlx::query_as(concat!(
         "select s.id, ",
         stored!(),
-        " from spools s where s.number = $1 for update"
+        " from spools s where s.code = $1 for update"
     ))
-    .bind(number)
+    .bind(code.as_str())
     .fetch_optional(&mut *change)
     .await?;
     let (id, stored) = found.ok_or_else(no_spool)?;
@@ -161,5 +162,5 @@ pub async fn edit(
         record(&mut change, id, "edited", json!({ "details": fields })).await?;
     }
     change.commit().await?;
-    answer(&state, number).await
+    answer(&state, &code).await
 }

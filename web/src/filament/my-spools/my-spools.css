@@ -85,8 +85,16 @@
   gap: 8px;
 }
 
+.spool-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: min(410px, 100%);
+}
+
 .spool-tools .filament-search {
-  width: min(380px, 100%);
+  flex: 1;
+  min-width: 0;
 }
 
 /* The brands row sits under the materials row, and its More brands list opens to the right. */
@@ -186,6 +194,21 @@
   font: var(--type-secondary);
 }
 
+/* The color, then the code after it; a long color is cut short, never the code. */
+.spool-name .spool-title {
+  display: flex;
+  align-items: baseline;
+}
+
+.spool-name .spool-title a {
+  min-width: 0;
+}
+
+.spool-name .spool-title .listed-code {
+  flex: none;
+  white-space: pre;
+}
+
 .spool-left {
   display: flex;
   flex: none;
@@ -249,7 +272,7 @@
     padding: 14px 16px 6px;
   }
 
-  .spool-tools .filament-search {
+  .spool-search {
     width: 100%;
   }
 }

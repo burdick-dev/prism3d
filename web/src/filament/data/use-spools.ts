@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getShelf, getSpool, nextNumber, type Shelf, type Spool } from "./spools";
+import { getShelf, getSpool, type Shelf, type Spool } from "./spools";
 import { useLoad } from "./use-catalog";
 
 export const unreadSpools = "Your spools could not be read. Reload the page to try again.";
@@ -22,7 +22,7 @@ const lastDryingChange = (spool: Spool) => Math.max(0, ...spool.drying.map((run)
  * first of them that differs was overtaken by one shown already. On a tie the answer is shown.
  */
 export function newer(shown: Spool | null, answer: Spool): Spool {
-  if (shown?.number !== answer.number) return answer;
+  if (shown?.code !== answer.code) return answer;
   const order =
     answer.history.length - shown.history.length ||
     answer.drying.length - shown.drying.length ||
@@ -31,16 +31,13 @@ export function newer(shown: Spool | null, answer: Spool): Spool {
 }
 
 /**
- * One spool; `missing` is set when no spool has the number. `replace` shows the spool a change
+ * One spool; `missing` is set when no spool has the code. `replace` shows the spool a change
  * answered with, without reading it again, unless a later change is already showing.
  */
-export function useSpool(number: number) {
-  const { value, error } = useLoad<Spool | "missing">(
-    `spool ${number}`,
-    async () => (await getSpool(number)) ?? "missing",
-  );
+export function useSpool(code: string) {
+  const { value, error } = useLoad<Spool | "missing">(`spool ${code}`, async () => (await getSpool(code)) ?? "missing");
   const [changed, setChanged] = useState<Spool | null>(null);
-  const latest = changed?.number === number ? changed : null;
+  const latest = changed?.code === code ? changed : null;
   const loaded = value === "missing" ? null : value;
   const replace = (answer: Spool) => setChanged((current) => newer(current ?? loaded, answer));
   return {
@@ -49,9 +46,4 @@ export function useSpool(number: number) {
     error: spoolsError(error),
     replace,
   };
-}
-
-/** The number the next spool will get, or null until it is known. */
-export function useNextNumber() {
-  return useLoad<number>("next number", nextNumber).value;
 }

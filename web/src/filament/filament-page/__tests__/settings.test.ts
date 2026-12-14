@@ -107,8 +107,8 @@ describe("a color", () => {
 
 describe("your spools of a filament", () => {
   test("are its group's spools, or only those of one color", () => {
-    expect(spoolsOf(shelfGroups, "polymaker-polyterra-pla").map((spool) => spool.number)).toEqual([12, 13]);
-    expect(spoolsOf(shelfGroups, "polymaker-polyterra-pla", "black").map((spool) => spool.number)).toEqual([13]);
+    expect(spoolsOf(shelfGroups, "polymaker-polyterra-pla").map((spool) => spool.code)).toEqual(["K7Q2M", "B3XR9"]);
+    expect(spoolsOf(shelfGroups, "polymaker-polyterra-pla", "black").map((spool) => spool.code)).toEqual(["B3XR9"]);
     expect(spoolsOf(shelfGroups, "no-such-filament")).toEqual([]);
   });
 });

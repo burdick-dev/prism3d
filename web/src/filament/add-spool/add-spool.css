@@ -154,14 +154,6 @@ form.add-spool input {
   color: var(--muted);
 }
 
-.number-note {
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--sunken);
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
 .add-side button {
   width: 100%;
   padding: 9px 16px;
@@ -187,11 +179,6 @@ form.add-spool input {
   .add-columns,
   .add-main {
     gap: 18px;
-  }
-
-  .number-note {
-    padding: 12px;
-    color: var(--ink);
   }
 
   .add-side {

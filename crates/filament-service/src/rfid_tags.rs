@@ -19,6 +19,7 @@ use filament::catalog::Catalog;
 use filament::catalog::Family;
 use filament::spool::CheckedTag;
 use filament::spool::RfidTag;
+use filament::spool_code::SpoolCode;
 use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -38,7 +39,7 @@ use crate::spools::link_tag;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/spools/untagged", get(untagged))
-        .route("/api/filament/spools/{number}/rfid-tag", post(link))
+        .route("/api/filament/spools/{code}/rfid-tag", post(link))
         .route("/api/filament/rfid-tags/unlinked", get(unlinked))
 }
 
@@ -74,7 +75,7 @@ pub async fn reported(change: &mut Change<'_>, tag: &CheckedTag) -> Result<(), F
 /// "Which of your spools is this?" or the spool's Link from slot.
 async fn link(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     form: Result<Json<RfidTag>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
@@ -82,7 +83,7 @@ async fn link(
         .checked()
         .ok_or_else(|| Failure::Refused("Choose the slot whose tag to link.".to_string()))?;
     let mut change = state.pool.begin().await?;
-    let spool = history::current(&mut change, number).await?;
+    let spool = history::current(&mut change, &code).await?;
     spool.in_use()?;
     let tagged: bool = sqlx::query_scalar(
         "select exists (select 1 from spool_tags where spool_id = $1 and kind <> 'nfc' \
@@ -107,13 +108,13 @@ async fn link(
     let detail = json!({ "kind": tag.kind.as_str(), "value": tag.value });
     history::record(&mut change, spool.id, "tag_added", detail).await?;
     change.commit().await?;
-    finishing::answer(&state, number).await
+    finishing::answer(&state, &code).await
 }
 
 /// A spool in use without an RFID tag, which a slot's tag could be linked to.
 #[derive(Debug, Serialize)]
 struct Untagged {
-    number: i64,
+    code: String,
     /// The catalog color its copy was taken from, or `null` while it has no copy.
     color_id: Option<String>,
     /// "Orange PLA Basic", from its copy, or `null` while it has none.
@@ -123,7 +124,7 @@ struct Untagged {
     remaining_grams: f64,
 }
 
-/// Your spools in use without an RFID tag, by number.
+/// Your spools in use without an RFID tag, in the order they were added.
 async fn untagged(State(state): State<AppState>) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
     let tagged: Vec<Uuid> = sqlx::query_scalar(
@@ -138,7 +139,7 @@ async fn untagged(State(state): State<AppState>) -> Result<Response, Failure> {
         }
         let entry = entry(&row.details);
         spools.push(Untagged {
-            number: row.number,
+            code: row.code.clone(),
             color_id: entry.as_ref().map(|entry| entry.color.id.clone()),
             name: entry.map(|entry| format!("{} {}", entry.color.name, entry.filament.name)),
             place: row.place_path,

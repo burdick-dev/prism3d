@@ -16,6 +16,7 @@ use axum::response::Response;
 use chrono::DateTime;
 use chrono::TimeDelta;
 use chrono::Utc;
+use filament::spool_code::SpoolCode;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
@@ -27,6 +28,7 @@ use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
+use crate::spool_name::spool_name;
 
 /// The hottest a typed run may be. Filament dryers and ovens used for filament stay below it.
 const HOTTEST: i32 = 150;
@@ -72,8 +74,8 @@ impl Timing {
 pub struct NewRun {
     /// A dryer place, or none for somewhere else.
     place_id: Option<Uuid>,
-    /// The spools in it, by number.
-    spools: Vec<i64>,
+    /// The spools in it, by code.
+    spools: Vec<SpoolCode>,
     #[serde(flatten)]
     timing: Timing,
     notes: Option<String>,
@@ -86,10 +88,10 @@ pub async fn record(
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
     let seconds = form.timing.seconds()?;
-    let mut numbers = form.spools.clone();
-    numbers.sort_unstable();
-    numbers.dedup();
-    if numbers.is_empty() {
+    let mut codes: Vec<&str> = form.spools.iter().map(|code| code.as_str()).collect();
+    codes.sort_unstable();
+    codes.dedup();
+    if codes.is_empty() {
         return Err(Failure::Refused("Pick a spool.".to_string()));
     }
     let notes = form
@@ -101,7 +103,7 @@ pub async fn record(
     if let Some(place) = form.place_id {
         dryer(&mut change, place).await?;
     }
-    let spools = in_use(&mut change, &numbers).await?;
+    let spools = in_use(&mut change, &codes).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into drying_entries (id, place_id, started_at, temperature_celsius, \
          duration_seconds, notes) values (gen_random_uuid(), $1, $2, $3, $4, $5) returning id",
@@ -173,28 +175,29 @@ async fn dryer(change: &mut PgConnection, place: Uuid) -> Result<(), Failure> {
     }
 }
 
-/// The ids of the spools with `numbers`, each one not used up.
-async fn in_use(change: &mut PgConnection, numbers: &[i64]) -> Result<Vec<Uuid>, Failure> {
-    let found: Vec<(i64, Uuid, bool)> = sqlx::query_as(
-        "select number, id, archived_at is not null from spools where number = any($1)",
-    )
-    .bind(numbers)
+/// The ids of the spools with `codes`, each one not used up.
+async fn in_use(change: &mut PgConnection, codes: &[&str]) -> Result<Vec<Uuid>, Failure> {
+    let found: Vec<(String, Uuid, bool, sqlx::types::Json<Stored>)> = sqlx::query_as(concat!(
+        "select s.code, s.id, s.archived_at is not null, ",
+        stored!(),
+        " from spools s where s.code = any($1)"
+    ))
+    .bind(codes)
     .fetch_all(&mut *change)
     .await?;
-    let by_number: HashMap<i64, (Uuid, bool)> = found
+    let by_code: HashMap<String, (Uuid, bool, sqlx::types::Json<Stored>)> = found
         .into_iter()
-        .map(|(number, id, archived)| (number, (id, archived)))
+        .map(|(code, id, archived, stored)| (code, (id, archived, stored)))
         .collect();
-    numbers
+    codes
         .iter()
-        .map(|number| match by_number.get(number) {
-            None => Err(Failure::NotFound(format!(
-                "No spool has the number {number}."
+        .map(|code| match by_code.get(*code) {
+            None => Err(Failure::NotFound(format!("No spool has the code {code}."))),
+            Some((_, true, stored)) => Err(Failure::Refused(format!(
+                "Spool {} is used up, so it can't be dried.",
+                spool_name(code, &stored.0)
             ))),
-            Some((_, true)) => Err(Failure::Refused(format!(
-                "#{number} is used up, so it can't be dried."
-            ))),
-            Some((id, false)) => Ok(*id),
+            Some((id, false, _)) => Ok(*id),
         })
         .collect()
 }
@@ -212,14 +215,14 @@ struct RunRow {
     updated_at: DateTime<Utc>,
     from_ams: bool,
     unit: Option<String>,
-    numbers: Vec<i64>,
+    codes: Vec<String>,
     details: Vec<sqlx::types::Json<Stored>>,
 }
 
-/// A spool in a run, as the run names it: "#21 Cherry Red".
+/// A spool in a run, as the run names it: "Cherry Red · M2FZC".
 #[derive(Debug, Clone, Serialize)]
 pub struct RunSpool {
-    number: i64,
+    code: String,
     /// `None` while the spool has no copy of a catalog color.
     color: Option<String>,
 }
@@ -241,7 +244,7 @@ pub struct Run {
     from_ams: bool,
     /// The AMS as its printer names it, such as "AMS 3H", for a run an AMS recorded.
     unit: Option<String>,
-    /// Every spool in the run, this one too, by number.
+    /// Every spool in the run, this one too, in the order they were added.
     spools: Vec<RunSpool>,
 }
 
@@ -261,7 +264,7 @@ pub async fn runs(
          e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
          e.ams_spot_id is not null as from_ams, r.unit_name as unit, \
          array_agg(des.spool_id) filter (where des.spool_id = any($1)) as requested_spools, \
-         array_agg(s.number order by s.number) as numbers, \
+         array_agg(s.code order by s.number) as codes, \
          array_agg(",
         stored!(),
         " order by s.number) as details \
@@ -293,11 +296,11 @@ pub async fn runs(
             from_ams: row.from_ams,
             unit: row.unit,
             spools: row
-                .numbers
+                .codes
                 .into_iter()
                 .zip(row.details)
-                .map(|(number, details)| RunSpool {
-                    number,
+                .map(|(code, details)| RunSpool {
+                    code,
                     color: details.0.entry().map(|entry| entry.color.name),
                 })
                 .collect(),

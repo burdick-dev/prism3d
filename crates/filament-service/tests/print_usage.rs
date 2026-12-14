@@ -60,8 +60,8 @@ async fn ams(service: &Service) -> Value {
 }
 
 /// A 1000 g spool of Basic Red with 800 g left in AMS position `position`, with the RFID tag `tag`.
-async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>) -> i64 {
-    let number = service
+async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>) -> String {
+    let code = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
@@ -72,9 +72,9 @@ async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>)
         }))
         .await;
     if let Some(tag) = tag {
-        service.tag(number, tag).await;
+        service.tag(&code, tag).await;
     }
-    number
+    code
 }
 
 /// Starts a job on the H2D, as the printer service opens one.
@@ -142,13 +142,13 @@ async fn end(pool: &PgPool, job: Uuid, kind: &str) {
         .expect("ended");
 }
 
-async fn one(service: &Service, number: i64) -> Value {
-    service.get(&format!("/api/filament/spools/{number}")).await
+async fn one(service: &Service, code: &str) -> Value {
+    service.get(&format!("/api/filament/spools/{code}")).await
 }
 
 /// The spool's Recent prints as (name, state, grams), and what is left of it.
-async fn prints(service: &Service, number: i64) -> (Vec<(String, String, Value)>, f64) {
-    let spool = one(service, number).await;
+async fn prints(service: &Service, code: &str) -> (Vec<(String, String, Value)>, f64) {
+    let spool = one(service, code).await;
     let prints = spool["prints"]
         .as_array()
         .expect("prints")
@@ -184,25 +184,25 @@ async fn a_tagged_spool_loses_the_drop_in_its_percent_as_the_job_runs_and_howeve
     };
     used(pool, bracket, percents(76.0)).await;
     assert_eq!(
-        prints(&service, tagged).await,
+        prints(&service, &tagged).await,
         (vec![print("Bracket", "printing", json!(40.0))], 760.0),
         "4% of 1000 g so far, not the slicer's figure"
     );
     used(pool, bracket, percents(74.0)).await;
     end(pool, bracket, "failed").await;
     assert_eq!(
-        prints(&service, tagged).await,
+        prints(&service, &tagged).await,
         (vec![print("Bracket", "failed", json!(60.0))], 740.0),
         "only the further drop comes off"
     );
-    let failed = &one(&service, tagged).await["prints"][0];
+    let failed = &one(&service, &tagged).await["prints"][0];
     assert_eq!(
         (failed["printer"].clone(), failed["progress"].clone()),
         (json!("H2D Workshop"), json!(0.3))
     );
-    assert_eq!(prints(&service, tagged).await.1, 740.0, "applied once");
+    assert_eq!(prints(&service, &tagged).await.1, 740.0, "applied once");
     assert_eq!(
-        prints(&service, idle).await,
+        prints(&service, &idle).await,
         (vec![], 800.0),
         "a spool the job did not use"
     );
@@ -211,7 +211,7 @@ async fn a_tagged_spool_loses_the_drop_in_its_percent_as_the_job_runs_and_howeve
 #[tokio::test]
 async fn a_spool_without_a_percent_loses_the_slicers_grams_only_once_its_print_finished() {
     let (service, ams) = service().await;
-    let number = spool(&service, &ams, 3, None).await;
+    let code = spool(&service, &ams, 3, None).await;
     let pool = &service.pool;
     let slicer = |job| async move {
         let usage = Used {
@@ -229,7 +229,7 @@ async fn a_spool_without_a_percent_loses_the_slicers_grams_only_once_its_print_f
     let bracket = job(pool, "Bracket").await;
     slicer(bracket).await;
     assert_eq!(
-        prints(&service, number).await,
+        prints(&service, &code).await,
         (
             vec![
                 print("Bracket", "printing", Value::Null),
@@ -241,7 +241,7 @@ async fn a_spool_without_a_percent_loses_the_slicers_grams_only_once_its_print_f
     );
     end(pool, bracket, "finished").await;
     assert_eq!(
-        prints(&service, number).await,
+        prints(&service, &code).await,
         (
             vec![
                 print("Bracket", "finished", json!(41.5)),
@@ -252,9 +252,9 @@ async fn a_spool_without_a_percent_loses_the_slicers_grams_only_once_its_print_f
     );
 }
 
-async fn left(pool: &PgPool, number: i64) -> f64 {
-    sqlx::query_scalar("select remaining_weight_grams::float8 from spools where number = $1")
-        .bind(number)
+async fn left(pool: &PgPool, code: &str) -> f64 {
+    sqlx::query_scalar("select remaining_weight_grams::float8 from spools where code = $1")
+        .bind(code)
         .fetch_one(pool)
         .await
         .expect("left")
@@ -273,7 +273,7 @@ async fn a_notice_applies_usage_at_once_and_a_service_starting_late_applies_what
     workshop(&pool).await;
     let first = support::service_on(postgres).await;
     let ams = ams(&first).await;
-    let number = spool(&first, &ams, 1, Some(TAG)).await;
+    let code = spool(&first, &ams, 1, Some(TAG)).await;
     let mut notices = applied(&pool).await;
     let bracket = job(&pool, "Bracket").await;
     let usage = |now| Used {
@@ -293,7 +293,7 @@ async fn a_notice_applies_usage_at_once_and_a_service_starting_late_applies_what
         .await
         .expect("the notice did not apply the usage")
         .expect("notice");
-    assert_eq!(left(&pool, number).await, 790.0, "nobody read the spool");
+    assert_eq!(left(&pool, &code).await, 790.0, "nobody read the spool");
 
     // The job ends with no notice, so only a service starting now applies it.
     used(&pool, bracket, usage(77.0)).await;
@@ -304,11 +304,11 @@ async fn a_notice_applies_usage_at_once_and_a_service_starting_late_applies_what
         .await
         .expect("the service did not apply the usage at start")
         .expect("notice");
-    assert_eq!(left(&pool, number).await, 770.0);
+    assert_eq!(left(&pool, &code).await, 770.0);
 }
 
 /// A 1000 g spool of Basic Red with `left` grams in `place` at `position`, without a tag.
-async fn spool_with(service: &Service, place: &Value, position: Option<i32>, left: i64) -> i64 {
+async fn spool_with(service: &Service, place: &Value, position: Option<i32>, left: i64) -> String {
     service
         .add(json!({
             "color_id": BASIC_RED,
@@ -351,7 +351,7 @@ async fn a_print_keeps_its_spool_when_its_printer_is_removed_before_it_is_applie
         .find(|place| place["kind"] == "external")
         .expect("the holder")["id"]
         .clone();
-    let number = spool_with(&service, &holder, None, 800).await;
+    let code = spool_with(&service, &holder, None, 800).await;
     let bracket = job(pool, "Bracket").await;
     sqlx::query(
         "insert into job_usage (job_id, printer_id, holder, position, fed, slicer_grams) \
@@ -363,7 +363,7 @@ async fn a_print_keeps_its_spool_when_its_printer_is_removed_before_it_is_applie
     .await
     .expect("usage");
     assert_eq!(
-        prints(&service, number).await.0.len(),
+        prints(&service, &code).await.0.len(),
         1,
         "listed while printing"
     );
@@ -374,7 +374,7 @@ async fn a_print_keeps_its_spool_when_its_printer_is_removed_before_it_is_applie
         .await
         .expect("printer removed");
     assert_eq!(
-        prints(&service, number).await,
+        prints(&service, &code).await,
         (vec![print("Bracket", "finished", json!(41.5))], 758.5)
     );
 }
@@ -387,18 +387,18 @@ async fn a_spot_with_no_spool_when_the_job_is_first_seen_charges_none_put_there_
     used(pool, bracket, slicer(4, 41.5)).await;
     let elsewhere = spool_with(&service, &ams, Some(3), 800).await;
     // Seen with position 4 empty; a spool put there afterwards was not the one printing.
-    one(&service, elsewhere).await;
+    one(&service, &elsewhere).await;
     let later = spool_with(&service, &ams, Some(4), 800).await;
     end(pool, bracket, "finished").await;
-    assert_eq!(prints(&service, later).await, (vec![], 800.0));
+    assert_eq!(prints(&service, &later).await, (vec![], 800.0));
 }
 
 #[tokio::test]
 async fn a_spool_at_0_g_gets_back_only_what_was_taken_off_it() {
     let (service, ams) = service().await;
     let pool = &service.pool;
-    let number = spool_with(&service, &ams, Some(2), 20).await;
-    service.tag(number, TAG).await;
+    let code = spool_with(&service, &ams, Some(2), 20).await;
+    service.tag(&code, TAG).await;
     let bracket = job(pool, "Bracket").await;
     let percents = |now| Used {
         position: 2,
@@ -408,14 +408,10 @@ async fn a_spool_at_0_g_gets_back_only_what_was_taken_off_it() {
         progress: 0.5,
     };
     used(pool, bracket, percents(76.0)).await;
-    assert_eq!(
-        prints(&service, number).await.1,
-        0.0,
-        "40 g used, 20 g left"
-    );
+    assert_eq!(prints(&service, &code).await.1, 0.0, "40 g used, 20 g left");
     used(pool, bracket, percents(77.0)).await;
     assert_eq!(
-        prints(&service, number).await,
+        prints(&service, &code).await,
         (vec![print("Bracket", "printing", json!(30.0))], 0.0),
         "30 g used still leaves nothing"
     );
@@ -438,7 +434,7 @@ async fn two_prints_share_the_spools_remaining_weight_in_order() -> sqlx::Result
     end(pool, second, "finished").await;
     pause.commit().await?;
 
-    let (recent, left) = prints(&service, number).await;
+    let (recent, left) = prints(&service, &number).await;
     assert_eq!(left, 0.0);
     assert_eq!(
         recent,
@@ -454,7 +450,7 @@ async fn two_prints_share_the_spools_remaining_weight_in_order() -> sqlx::Result
     .fetch_all(pool)
     .await?;
     assert_eq!(taken, [40.0, 20.0]);
-    assert_eq!(prints(&service, number).await, (recent, left));
+    assert_eq!(prints(&service, &number).await, (recent, left));
     Ok(())
 }
 
@@ -462,17 +458,17 @@ async fn two_prints_share_the_spools_remaining_weight_in_order() -> sqlx::Result
 async fn slicer_grams_no_print_uses_are_not_measured_and_hold_up_nothing() {
     let (service, ams) = service().await;
     let pool = &service.pool;
-    let number = spool_with(&service, &ams, Some(3), 800).await;
+    let code = spool_with(&service, &ams, Some(3), 800).await;
     let other = spool_with(&service, &ams, Some(4), 800).await;
     let bracket = job(pool, "Bracket").await;
     used(pool, bracket, slicer(3, 1_000_000_000.0)).await;
     end(pool, bracket, "finished").await;
     assert_eq!(
-        prints(&service, number).await,
+        prints(&service, &code).await,
         (vec![print("Bracket", "finished", Value::Null)], 800.0)
     );
     assert_eq!(
-        prints(&service, other).await.1,
+        prints(&service, &other).await.1,
         800.0,
         "other spools still read"
     );
@@ -482,19 +478,19 @@ async fn slicer_grams_no_print_uses_are_not_measured_and_hold_up_nothing() {
 async fn the_slicers_grams_read_after_the_job_ended_are_still_taken_off() {
     let (service, ams) = service().await;
     let pool = &service.pool;
-    let number = spool_with(&service, &ams, Some(3), 800).await;
+    let code = spool_with(&service, &ams, Some(3), 800).await;
     let bracket = job(pool, "Bracket").await;
     let mut late = slicer(3, 41.5);
     late.slicer_grams = None;
     used(pool, bracket, late).await;
     end(pool, bracket, "finished").await;
     assert_eq!(
-        prints(&service, number).await,
+        prints(&service, &code).await,
         (vec![print("Bracket", "finished", Value::Null)], 800.0)
     );
     used(pool, bracket, slicer(3, 41.5)).await;
     assert_eq!(
-        prints(&service, number).await,
+        prints(&service, &code).await,
         (vec![print("Bracket", "finished", json!(41.5))], 758.5)
     );
 }

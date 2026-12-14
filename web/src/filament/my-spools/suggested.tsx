@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { counted } from "../data/format";
-import { colorText, numbersText, type Suggestion, useSuggestions } from "../data/linking";
+import { colorText, type Suggestion, useSuggestions } from "../data/linking";
+import { codesText } from "../data/spool-names";
 import { LinkDialog } from "../spool-page/link-dialog";
 import { NowInCatalog } from "../spool-page/now-in-catalog";
 
@@ -22,7 +23,7 @@ export function Suggested({ onLinked }: { onLinked: () => void }) {
         <NowInCatalog
           key={suggestion.color.id}
           title={`${counted(suggestion.spools.length, "custom spool is", "custom spools are")} now in the catalog`}
-          detail={`${numbersText(suggestion.spools)}, ${colorText(suggestion)}`}
+          detail={`${codesText(suggestion.spools)}, ${colorText(suggestion)}`}
           onReview={() => setOpen(suggestion)}
         />
       ))}

@@ -18,8 +18,8 @@ const choices = (card: HTMLElement) =>
 describe("labels", () => {
   test("a spool's library label shows its preview and opens or saves the label with the chosen slots", async () => {
     const user = userEvent.setup();
-    window.history.replaceState(null, "", "/filament/spools/12");
-    fakeApi({ "GET /api/filament/spools/12": { body: spool12 } });
+    window.history.replaceState(null, "", "/filament/spools/K7Q2M");
+    fakeApi({ "GET /api/filament/spools/K7Q2M": { body: spool12 } });
     render(<FilamentApp />);
 
     const card = await screen.findByRole("region", { name: "Library label" });
@@ -33,7 +33,7 @@ describe("labels", () => {
     ]);
     const preview = within(card).getByRole("img", { name: "Library label preview" });
     expect(preview.getAttribute("src")).toBe(
-      `${LABELS}/spools/12.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=chamber&v=2`,
+      `${LABELS}/spools/K7Q2M.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=chamber&v=2`,
     );
 
     await user.selectOptions(within(card).getByRole("combobox", { name: "File type" }), "PDF");
@@ -43,14 +43,16 @@ describe("labels", () => {
     expect(within(slot4).queryByRole("option", { name: "Net" })).toBeNull();
     await user.selectOptions(slot4, "Max flow");
 
-    expect(href(card, "View")).toBe(`${LABELS}/spools/12.pdf?rgb=none&slot1=nozzle&slot2=bed&slot3=dry&slot4=max_flow`);
+    expect(href(card, "View")).toBe(
+      `${LABELS}/spools/K7Q2M.pdf?rgb=none&slot1=nozzle&slot2=bed&slot3=dry&slot4=max_flow`,
+    );
     expect(within(card).getByRole("link", { name: "View" }).getAttribute("target")).toBe("_blank");
     expect(href(card, "Download")).toBe(
-      `${LABELS}/spools/12.pdf?rgb=none&slot1=nozzle&slot2=bed&slot3=dry&slot4=max_flow&download=`,
+      `${LABELS}/spools/K7Q2M.pdf?rgb=none&slot1=nozzle&slot2=bed&slot3=dry&slot4=max_flow&download=`,
     );
     // The preview is always the PNG the printer gets.
     expect(preview.getAttribute("src")).toBe(
-      `${LABELS}/spools/12.png?rgb=none&slot1=nozzle&slot2=bed&slot3=dry&slot4=max_flow&v=2`,
+      `${LABELS}/spools/K7Q2M.png?rgb=none&slot1=nozzle&slot2=bed&slot3=dry&slot4=max_flow&v=2`,
     );
     expect(within(card).getByText(/The QR code opens this spool\./)).toBeTruthy();
 
@@ -68,10 +70,10 @@ describe("labels", () => {
         { kind: "weighed" as const, detail: { from: 640, to: 600 }, at: "2026-12-11T10:00:00Z" },
       ],
     };
-    window.history.replaceState(null, "", "/filament/spools/12");
+    window.history.replaceState(null, "", "/filament/spools/K7Q2M");
     fakeApi({
-      "GET /api/filament/spools/12": { body: spool12 },
-      "POST /api/filament/spools/12/weight": { body: weighed },
+      "GET /api/filament/spools/K7Q2M": { body: spool12 },
+      "POST /api/filament/spools/K7Q2M/weight": { body: weighed },
     });
     render(<FilamentApp />);
 
@@ -82,7 +84,7 @@ describe("labels", () => {
 
     await waitFor(() =>
       expect(within(card).getByRole("img", { name: "Library label preview" }).getAttribute("src")).toBe(
-        `${LABELS}/spools/12.png?rgb=hex&slot1=td&slot2=bed&slot3=dry&slot4=chamber&v=3`,
+        `${LABELS}/spools/K7Q2M.png?rgb=hex&slot1=td&slot2=bed&slot3=dry&slot4=chamber&v=3`,
       ),
     );
   });
@@ -113,11 +115,20 @@ describe("catalog labels and QR links", () => {
   });
 
   test("a library label's QR link opens its spool's page", async () => {
-    window.history.replaceState(null, "", "/filament/s/12");
-    fakeApi({ "GET /api/filament/spools/12": { body: spool12 } });
+    window.history.replaceState(null, "", "/filament/s/K7Q2M");
+    fakeApi({ "GET /api/filament/spools/K7Q2M": { body: spool12 } });
     render(<FilamentApp />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
-    await waitFor(() => expect(window.location.pathname).toBe("/filament/spools/12"));
+    await waitFor(() => expect(window.location.pathname).toBe("/filament/spools/K7Q2M"));
+  });
+
+  test("a QR link's code typed in lower case opens the same spool", async () => {
+    window.history.replaceState(null, "", "/filament/s/k7q2m");
+    fakeApi({ "GET /api/filament/spools/K7Q2M": { body: spool12 } });
+    render(<FilamentApp />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe("/filament/spools/K7Q2M"));
   });
 });

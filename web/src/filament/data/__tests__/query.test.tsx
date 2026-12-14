@@ -68,4 +68,20 @@ describe("reading an answer", () => {
 
     await waitFor(() => expect(again.result.current.value).toBe("bought from Store B"));
   });
+
+  test("a form never takes the answer to a read an earlier visit began", async () => {
+    const { read, give, asked } = answers();
+    const first = renderHook(() => useRead(["like K7Q2M"], read, { fresh: true }));
+    await waitFor(() => expect(asked()).toBe(1));
+    // Left before the store's name came back; the store is changed meanwhile.
+    first.unmount();
+
+    const again = renderHook(() => useRead(["like K7Q2M"], read, { fresh: true }));
+    await waitFor(() => expect(asked()).toBe(2));
+    await give(0, "bought from Store A");
+    expect(again.result.current.value).toBeNull();
+    await give(1, "bought from Store B");
+
+    await waitFor(() => expect(again.result.current.value).toBe("bought from Store B"));
+  });
 });

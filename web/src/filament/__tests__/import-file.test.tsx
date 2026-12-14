@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FILE, openImport, PREVIEW, preview } from "./import-fixtures";
@@ -10,7 +10,25 @@ async function chooseFile(user: ReturnType<typeof userEvent.setup>, chosen = fil
   await user.upload(screen.getByLabelText(/Choose (a|another) file/), chosen);
 }
 
+const realMatchMedia = window.matchMedia;
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
+
 describe("importing spools: the file", () => {
+  test("a phone has no Import spools; importing is for a wider screen", async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    openImport("/filament/spools");
+
+    expect(await screen.findByRole("link", { name: "+ Add" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Import/ })).toBeNull();
+  });
+
   test("My spools has Import spools beside Add a spool, and Cancel goes back", async () => {
     const user = userEvent.setup();
     openImport("/filament/spools");

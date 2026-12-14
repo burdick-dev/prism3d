@@ -210,7 +210,7 @@ describe("adding another like this", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Add a custom spool" })).toBeTruthy();
     expect(((await screen.findByRole("textbox", { name: "Brand" })) as HTMLInputElement).value).toBe("ELEGOO");
-    expect(field("Seller").value).toBe("Elegoo store");
+    expect(field("Purchased from").value).toBe("Elegoo store");
     expect(field("Price").value).toBe("19.99");
     expect(field("Lot").value).toBe("");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -227,7 +227,7 @@ describe("adding another like this", () => {
     const api = open("/filament/spools/new?like=12", { "GET /api/filament/spools/12": { body: black } });
 
     expect(await screen.findByRole("heading", { level: 1, name: "Add a spool" })).toBeTruthy();
-    expect(field("Seller").value).toBe("Polymaker");
+    expect(field("Purchased from").value).toBe("Polymaker");
     expect(field("Price").value).toBe("24.99");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(sent(api)).toMatchObject({ color_id: "polyterra-black", seller: "Polymaker", price: 24.99, like: 12 });

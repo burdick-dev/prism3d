@@ -112,7 +112,7 @@ test("a person adds a spool from the catalog and finds it in my spools", async (
 
   await expect(page.getByRole("heading", { level: 1, name: "Add a spool" })).toBeVisible();
   const lot = `E2E-${Date.now()}`;
-  await page.getByRole("textbox", { name: "Seller" }).fill("Bambu Lab");
+  await page.getByRole("textbox", { name: "Purchased from" }).fill("Bambu Lab");
   await page.getByRole("textbox", { name: "Lot" }).fill(lot);
   await page.getByRole("button", { name: "Save", exact: true }).click();
 

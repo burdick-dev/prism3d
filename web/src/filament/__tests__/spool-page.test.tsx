@@ -40,10 +40,10 @@ describe("one spool", () => {
     ).toBeTruthy();
     const details = screen.getByRole("region", { name: "Purchase details" });
     expect(terms(details)).toEqual([
-      "Bought: 1 Dec 2026",
-      "Bought as: Spool",
-      "Seller: Polymaker",
-      "Order number: 112-4471",
+      "Purchased on: 1 Dec 2026",
+      "Purchased as: Spool",
+      "Purchased from: Polymaker",
+      "Purchase order number: 112-4471",
       "Price: $24.99",
       "Cost per kg: $24.99",
       "Value left: $15.99",

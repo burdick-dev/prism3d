@@ -65,7 +65,7 @@ describe("adding a spool", () => {
     expect(screen.getByRole("button", { name: "Spool", pressed: true })).toBeTruthy();
     expect(screen.getByText("Empty spool 145 g, from the catalog. Change it if yours differs.")).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "Starting weight" }) as HTMLInputElement).value).toBe("1000 g");
-    expect((screen.getByLabelText("Bought") as HTMLInputElement).value).toBe(today());
+    expect((screen.getByLabelText("Purchased on") as HTMLInputElement).value).toBe(today());
     expect(
       await screen.findByText("This spool becomes #12. Adding more than one numbers them from #12 up."),
     ).toBeTruthy();
@@ -76,8 +76,8 @@ describe("adding a spool", () => {
     const api = open(ADD, { status: 201, body: { spools: [{ id: "spool-12", number: 12 }] } });
 
     await user.type(await screen.findByRole("textbox", { name: "Price" }), "$24.99");
-    await user.type(screen.getByRole("textbox", { name: "Seller" }), "Polymaker");
-    await user.type(screen.getByRole("textbox", { name: "Order number" }), " 112-4471 ");
+    await user.type(screen.getByRole("textbox", { name: "Purchased from" }), "Polymaker");
+    await user.type(screen.getByRole("textbox", { name: "Purchase order number" }), " 112-4471 ");
     await user.type(screen.getByRole("textbox", { name: "Lot" }), "PM2411-07");
     await user.type(screen.getByRole("textbox", { name: "NFC tag" }), "04:A2:5B");
     await user.click(screen.getByRole("button", { name: "Save" }));

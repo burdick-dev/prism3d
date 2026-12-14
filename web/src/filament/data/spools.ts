@@ -49,6 +49,9 @@ export type ListedSpool = {
   remaining_grams: number;
   starting_grams: number;
   running_low: boolean;
+  /** Where and in which order it was purchased, which the search also looks in. */
+  seller: string | null;
+  order_number: string | null;
 };
 
 /** One filament's spools; `filament` is null for spools no longer in the catalog. */

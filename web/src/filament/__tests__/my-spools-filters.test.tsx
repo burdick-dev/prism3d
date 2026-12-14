@@ -29,7 +29,7 @@ const place = (kind: PlaceKind, name: string): SpoolPlace => ({
 // one. Overture is a custom spool's own brand; the last spool has no filament, so no brand. Sunlu
 // comes first, so the order of the brands is not the order of the list.
 const groups: Group[] = [
-  { filament: filament("Sunlu", "PLA"), spools: [listed("K7Q2M", "Yellow"), listed("C4ZNQ", "Ivory")] },
+  { filament: filament("Sunlu", "PLA"), spools: [listed("K7Q2M", "Yellow", { seller: "Amazon" }), listed("C4ZNQ", "Ivory")] },
   {
     filament: filament("Anycubic", "PLA"),
     spools: [listed("C3MWP", "Grey", { place: place("dryer", "Sunlu S4") }), listed("P5TGH", "Cobalt")],
@@ -37,7 +37,7 @@ const groups: Group[] = [
   {
     filament: filament("Bambu Lab", "PLA Basic"),
     spools: [
-      listed("A2XKN", "Jade White", { place: place("ams", "H2C AMS A") }),
+      listed("A2XKN", "Jade White", { place: place("ams", "H2C AMS A"), seller: "Amazon" }),
       listed("B2RTK", "Cyan", { place: place("external", "H2C external") }),
     ],
   },
@@ -49,7 +49,7 @@ const groups: Group[] = [
     spools: [
       listed("G7QXA", "Aqua Blue", { place: place("shelf", "Shelf A") }),
       listed("H8VPM", "Black", { remaining_grams: 210, running_low: true }),
-      listed("J9KDS", "Sakura Pink"),
+      listed("J9KDS", "Sakura Pink", { order_number: "112-4471" }),
     ],
   },
   {
@@ -309,5 +309,22 @@ describe("My spools' chips, staying usable", () => {
     expect(await screen.findByRole("region", { name: "Used up" })).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Brand" })).toBeNull();
     expect(screen.queryByRole("group", { name: "Material" })).toBeNull();
+  });
+});
+
+describe("My spools' search", () => {
+  test("finds spools by where they were purchased from and by purchase order number", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+    const search = await screen.findByRole("searchbox", { name: "Find a spool" });
+
+    await user.type(search, "amazon");
+
+    expect(shown()).toEqual(["Yellow", "Jade White"]);
+
+    await user.clear(search);
+    await user.type(search, "112-4471");
+
+    expect(shown()).toEqual(["Sakura Pink"]);
   });
 });

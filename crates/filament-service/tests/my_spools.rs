@@ -208,6 +208,42 @@ async fn a_spool_whose_color_the_catalog_lacks_keeps_it_and_shows_it_unavailable
 }
 
 #[tokio::test]
+async fn my_spools_lists_where_and_in_which_order_each_spool_was_purchased() {
+    let service = service().await;
+    service
+        .add(json!({
+            "color_id": BASIC_RED,
+            "starting_weight_grams": 1000,
+            "bought_as": "spool",
+            "seller": "Polymaker",
+            "order_number": "112-4471",
+        }))
+        .await;
+    service.add(spool(BASIC_JADE, None)).await;
+
+    let (_, shelf) = service.get("/api/filament/spools").await;
+
+    let spools: Vec<&Value> = shelf["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|group| group["spools"].as_array().unwrap())
+        .collect();
+    let red = spools
+        .iter()
+        .find(|spool| spool["color"]["name"] == "Red")
+        .unwrap();
+    let jade = spools
+        .iter()
+        .find(|spool| spool["color"]["name"] == "Jade White")
+        .unwrap();
+    assert_eq!(red["seller"], "Polymaker");
+    assert_eq!(red["order_number"], "112-4471");
+    assert_eq!(jade["seller"], Value::Null);
+    assert_eq!(jade["order_number"], Value::Null);
+}
+
+#[tokio::test]
 async fn one_spool_opens_by_its_code_with_everything_bought() {
     let service = service().await;
     let shelf = service.place("shelf", "Shelf A").await;

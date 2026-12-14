@@ -1,9 +1,8 @@
 import { Chip } from "../catalog/filters";
-import { groupKey, type PlaceView, placeGroups, type Show, shownOf } from "../data/place-view";
-import { filamentRows } from "../data/places";
+import { groupKey, openedOf, type PlaceView, placeGroups, type Show, shownOf } from "../data/place-view";
 import { materialsOf } from "../data/spool-filters";
 import type { Group } from "../data/spools";
-import { type Grid, spotWords } from "../data/spots";
+import type { Grid } from "../data/spots";
 import { useNarrow } from "../data/use-narrow";
 import { SpoolGroup } from "../my-spools/group";
 import { ByFilament } from "./by-filament";
@@ -71,19 +70,6 @@ export function ShowChips({ show, grid, change }: { show: Show; grid: boolean; c
       </Chip>
     </div>
   );
-}
-
-/** What a By filament row or a spot opened, as a chip that goes back to the view it came from. */
-function openedOf(view: PlaceView, groups: Group[], grid: Grid | null) {
-  if (view.filament) {
-    const row = filamentRows(groups.filter((group) => groupKey(group) === view.filament))[0];
-    return { name: row?.name ?? "A filament no longer here", back: { filament: null, show: "filaments" as Show } };
-  }
-  if (!view.spot || !grid) return null;
-  const back = { spot: null, show: "spots" as Show };
-  if (view.spot === "none") return { name: "No spot yet", back };
-  const [column, row] = view.spot.split("-").map(Number);
-  return column && row ? { name: spotWords(grid, column, row), back } : null;
 }
 
 /** The filament or spot the list is narrowed to, so it is plain why only those spools show. */

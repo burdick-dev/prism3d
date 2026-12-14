@@ -46,8 +46,7 @@
   font: var(--type-secondary);
 }
 
-.spool-counts [aria-pressed="true"] .spool-counts dt,
-.spool-count-label {
+.spool-counts [aria-pressed="true"] .spool-count-label {
   color: var(--ink);
 }
 

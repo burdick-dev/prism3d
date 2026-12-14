@@ -171,6 +171,7 @@ describe("My spools' custom spools the catalog now has", () => {
       spools: ["N5RKA", "Q5DMX", "T6WAE"],
       choices: [{ keep: "spool" }, { keep: "catalog" }],
     });
-    expect(await screen.findByRole("button", { name: "Spools · 4" })).toBeTruthy();
+    // The list is read again: the Spools tile counts every spool the service now has.
+    expect(await screen.findByRole("button", { name: "Spools 4" })).toBeTruthy();
   });
 });

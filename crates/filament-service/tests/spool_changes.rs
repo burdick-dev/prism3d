@@ -124,6 +124,24 @@ fn on_its_own_spool_without_tag() -> Value {
 }
 
 #[tokio::test]
+async fn the_used_up_list_says_where_and_in_which_order_each_spool_was_purchased() {
+    let service = service().await;
+    let mut form = on_its_own_spool_without_tag();
+    form["seller"] = json!("Polymaker");
+    form["order_number"] = json!("112-4471");
+    let code = service.add(form).await;
+    let (status, _) = service
+        .post(&format!("/api/filament/spools/{code}/used-up"), json!({}))
+        .await;
+    assert_eq!(status, 200);
+
+    let used_up = service.get("/api/filament/spools/used-up").await;
+
+    assert_eq!(used_up["spools"][0]["seller"], "Polymaker");
+    assert_eq!(used_up["spools"][0]["order_number"], "112-4471");
+}
+
+#[tokio::test]
 async fn archiving_needs_a_known_reason() {
     let service = service().await;
     let code = service.add(on_its_own_spool()).await;

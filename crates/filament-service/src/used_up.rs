@@ -30,6 +30,8 @@ struct Row {
     currency: Option<String>,
     archived_at: DateTime<Utc>,
     reason: Option<String>,
+    seller: Option<String>,
+    order_number: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,6 +47,9 @@ struct UsedUp {
     archived_at: DateTime<Utc>,
     /// Why a spool with filament left was archived; `None` when it was used up.
     reason: Option<String>,
+    /// Where and in which order it was purchased, which My spools' search also looks in.
+    seller: Option<String>,
+    order_number: Option<String>,
 }
 
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
@@ -53,7 +58,7 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
         stored!(),
         " as details, remaining_weight_grams::float8 as remaining_grams, \
          starting_weight_grams::float8 as starting_grams, price::float8 as price, currency, \
-         archived_at, archive_reason as reason \
+         archived_at, archive_reason as reason, seller, order_number \
          from spools s where archived_at is not null order by archived_at desc, number desc",
     ))
     .fetch_all(&state.pool)
@@ -75,6 +80,8 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
                 currency: row.currency,
                 archived_at: row.archived_at,
                 reason: row.reason,
+                seller: row.seller,
+                order_number: row.order_number,
             }
         })
         .collect();

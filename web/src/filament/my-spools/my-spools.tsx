@@ -1,18 +1,20 @@
 import { useId, useState } from "react";
 import { Banner } from "../../ui";
-import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
-import { filtered, type SpoolFilters, spoolFiltersFrom, spoolSearchOf } from "../data/spool-filters";
-import { type Counts, groupKey, type Shelf } from "../data/spools";
+import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
+import { filtered, type SpoolFilters, spoolFiltersFrom, spoolSearchOf, viewCounts } from "../data/spool-filters";
+import { groupKey, type Shelf } from "../data/spools";
+import { useLoad } from "../data/use-catalog";
 import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
 import { Attribution, Sections } from "../frame";
 import { InfoTip } from "../info-tip";
 import { Link } from "../link";
 import { ChipRows } from "./chip-rows";
-import { type Change, CountTiles, everySpool, showsEverySpool } from "./counts";
+import { CountTiles } from "./counts";
 import { SpoolGroup } from "./group";
+import { ShowRow } from "./show-row";
 import { Suggested } from "./suggested";
 import { UsedUp } from "./used-up";
 import "./my-spools.css";
@@ -28,6 +30,7 @@ export function MySpools({ search }: { search: string }) {
   const narrow = useNarrow();
   const [revision, setRevision] = useState(0);
   const { shelf, error } = useShelf(revision);
+  const usedUp = useLoad<UsedUpSpool[]>("used up", getUsedUp);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const tip = useId();
   const change = (next: Partial<SpoolFilters>, replace = false) =>
@@ -69,11 +72,17 @@ export function MySpools({ search }: { search: string }) {
           />
           <InfoTip id={tip} label="What you can search by" text={SEARCHES} />
         </span>
-        {/* Used up lists every used-up spool, so it has no chips to narrow it. */}
-        {shelf && !narrow && !filters.used ? <ChipRows shelf={shelf} filters={filters} change={change} /> : null}
+        {shelf && !narrow ? <ChipRows shelf={shelf} filters={filters} change={change} /> : null}
       </div>
-      {shelf ? <View counts={shelf.counts} filters={filters} narrow={narrow} change={change} /> : null}
-      {filters.used ? <UsedUp narrow={narrow} /> : null}
+      {shelf ? (
+        <ShowRow
+          counts={viewCounts(shelf.groups, usedUp.value ?? [], filters)}
+          filters={filters}
+          narrow={narrow}
+          change={change}
+        />
+      ) : null}
+      {filters.used ? <UsedUp narrow={narrow} spools={usedUp.value} error={usedUp.error} filters={filters} /> : null}
       {shelf && !filters.used ? <Groups shelf={shelf} filters={filters} /> : null}
       {!shelf && !error ? (
         <p className="quiet" aria-live="polite">
@@ -82,36 +91,6 @@ export function MySpools({ search }: { search: string }) {
       ) : null}
       <Attribution text={shelf?.attribution ?? null} />
     </>
-  );
-}
-
-/** Spools, running low, or used up (Figma 155:2520; shorter on a phone, 161:3002). */
-function View({
-  counts,
-  filters,
-  narrow,
-  change,
-}: {
-  counts: Counts;
-  filters: SpoolFilters;
-  narrow: boolean;
-  change: Change;
-}) {
-  const label = (text: string, count: number) => (narrow ? `${text} ${count}` : `${text} · ${count}`);
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
-    <div className="spool-view" role="group" aria-label="Show">
-      {narrow ? null : <span>Show</span>}
-      <Chip on={showsEverySpool(filters)} onClick={() => change(everySpool)}>
-        {label("Spools", counts.spools)}
-      </Chip>
-      <Chip on={filters.low} onClick={() => change({ low: true, used: false, in: null })}>
-        {label(narrow ? "Low" : "Running low", counts.running_low)}
-      </Chip>
-      <Chip on={filters.used} onClick={() => change({ used: true, low: false, in: null })}>
-        {label("Used up", counts.used_up)}
-      </Chip>
-    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { preview } from "../../__tests__/import-fixtures";
-import { draftOf, filamentName, importBody, importing, type Preview } from "../import";
+import { draftOf, filamentName, importBody, importing, type Preview, put } from "../import";
 
 /** A file with every price in a currency, no refills and nothing on a printer. */
 const plain: Preview = {
@@ -23,6 +23,21 @@ describe("what Import sends", () => {
       refills: [],
       places: { Loft: { create: true } },
     });
+  });
+
+  test("a location named __proto__ is a place like any other", () => {
+    const places: Preview["places"] = {
+      locations: [{ text: "__proto__", spools: 1, kind: "new" }],
+      printer_destination: null,
+      not_placed: 0,
+    };
+    const draft = draftOf({ ...plain, places });
+    const sent = (chosen: typeof draft) => JSON.stringify(importBody("spoolman", "[]", plain, chosen).places);
+    expect(sent(draft)).toBe('{"__proto__":{"create":true}}');
+    const unticked = { ...draft, places: put(draft.places, "__proto__", { not_placed: true }) };
+    expect(sent(unticked)).toBe('{"__proto__":{"not_placed":true}}');
+    const proto = "__proto__";
+    expect(unticked.places[proto]).toEqual({ not_placed: true });
   });
 
   test("a refill weight left unnamed is left to the import, and spaces are trimmed", () => {

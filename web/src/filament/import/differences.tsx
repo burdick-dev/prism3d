@@ -1,5 +1,13 @@
 import { counted } from "../data/format";
-import { type Differing, type Draft, filamentName, type ImportFilament, type Preview } from "../data/import";
+import {
+  type Differing,
+  type Draft,
+  filamentName,
+  type ImportFilament,
+  keyed,
+  type Preview,
+  put,
+} from "../data/import";
 import { Swatch } from "../swatch";
 
 type Change = (next: Partial<Draft>) => void;
@@ -27,7 +35,7 @@ export function Differences({ preview, draft, change }: { preview: Preview; draf
   });
   const spools = listed.reduce((sum, { filament }) => sum + filament.spools, 0);
   const choose = (key: string, field: string, index: number) =>
-    change({ differences: { ...draft.differences, [key]: { ...draft.differences[key], [field]: index } } });
+    change({ differences: put(draft.differences, key, put(draft.differences[key] ?? keyed([]), field, index)) });
   return (
     <section className="import-card" aria-labelledby="import-differ">
       <div className="import-card-title">

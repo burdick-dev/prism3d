@@ -1,7 +1,15 @@
 import { useState } from "react";
 import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
-import { colorName, type Draft, filamentName, type ImportFilament, type Match, type Preview } from "../data/import";
+import {
+  colorName,
+  type Draft,
+  filamentName,
+  type ImportFilament,
+  type Match,
+  type Preview,
+  put,
+} from "../data/import";
 import { Swatch } from "../swatch";
 import { Differences } from "./differences";
 import { Refills } from "./refills";
@@ -37,7 +45,7 @@ function ToCheck({ asked, draft, change }: { asked: ImportFilament[]; draft: Dra
   const [all, setAll] = useState(false);
   const shown = asked.filter((filament) => kind === null || filament.match.kind === kind);
   const spools = asked.reduce((sum, filament) => sum + filament.spools, 0);
-  const choose = (key: string, choice: string) => change({ filaments: { ...draft.filaments, [key]: choice } });
+  const choose = (key: string, choice: string) => change({ filaments: put(draft.filaments, key, choice) });
   return (
     <section className="import-card" aria-labelledby="import-check">
       <div className="import-card-title">

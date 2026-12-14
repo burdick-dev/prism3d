@@ -615,6 +615,27 @@ async fn a_tag_another_spool_takes_meanwhile_is_a_conflict_and_stores_nothing() 
 }
 
 #[tokio::test]
+async fn an_rfid_tag_with_the_same_id_does_not_make_a_spool_already_here() {
+    let service = service().await;
+    service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    sqlx::query(
+        "insert into spool_tags (id, spool_id, kind, value) select gen_random_uuid(), id, \
+         'bambu_rfid', '04AA' from spools where number = 1",
+    )
+    .execute(&service.pool)
+    .await
+    .expect("rfid tag");
+    let file = file_of(&[moss("t1", json!({ "other_tag_ids": "04:AA" }))]);
+
+    let (status, added) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 201, "{added}");
+    assert_eq!(added["numbers"], json!([2]), "{added}");
+    assert_eq!(spools(&service).await[1]["tags"], json!(["04:AA"]));
+}
+
+#[tokio::test]
 async fn a_refill_keeps_the_holder_of_the_weight_the_file_gives_it() {
     let service = service().await;
     let file = file_of(&[

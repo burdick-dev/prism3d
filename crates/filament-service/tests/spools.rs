@@ -100,12 +100,17 @@ async fn a_person_adds_a_spool_from_the_catalog_and_then_owns_it() {
             "price": 24.99,
             "currency": "USD",
             "seller": "Polymaker",
+            "order_number": "  112-4471 ",
             "bought_on": "2026-12-11",
             "nfc_tag": "04:A2:5B:7C:91:3E:80",
         }))
         .await;
     assert_eq!(status, 201, "{body}");
     assert_eq!(body["spools"][0]["number"], 1);
+    assert_eq!(
+        service.get("/api/filament/spools/1").await["order_number"],
+        "112-4471"
+    );
 
     let stored: (
         String,

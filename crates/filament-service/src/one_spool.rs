@@ -44,6 +44,7 @@ struct Row {
     own_spool_grams: Option<f64>,
     bought_on: Option<NaiveDate>,
     seller: Option<String>,
+    order_number: Option<String>,
     price: Option<String>,
     currency: Option<String>,
     lot: Option<String>,
@@ -139,6 +140,7 @@ pub struct Spool {
     holder: Option<Holder>,
     bought_on: Option<NaiveDate>,
     seller: Option<String>,
+    order_number: Option<String>,
     /// Exact, as text, so a price is never rounded on the way.
     price: Option<String>,
     currency: Option<String>,
@@ -184,7 +186,7 @@ pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> 
         " as details, s.catalog_id is null as custom, \
          s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
-         s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, \
+         s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, s.order_number, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
          s.archived_at, s.archive_reason, p.id as place_id, \
          place_name(p.name, p.label, pr.name) as place_name, p.kind as place_kind, \
@@ -319,6 +321,7 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
         holder,
         bought_on: row.bought_on,
         seller: row.seller,
+        order_number: row.order_number,
         price: row.price,
         currency: row.currency,
         lot: row.lot,

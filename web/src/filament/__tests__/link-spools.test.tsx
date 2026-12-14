@@ -51,7 +51,7 @@ describe("linking a custom spool the catalog now has", () => {
       ],
     });
     expect(screen.queryByRole("region", { name: /Now in the catalog/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit filament" })).toBeNull();
   });
 
   test("a refused link says why and leaves the dialog open", async () => {
@@ -81,7 +81,7 @@ describe("linking a custom spool no catalog color matched", () => {
       "GET /api/filament/catalog/filaments": { body: { total: 1, filaments: [sparkleCard], attribution: null } },
       "GET /api/filament/catalog/filaments/elegoo-pla-sparkle": { body: sparklePage },
     });
-    expect(await screen.findByRole("button", { name: "Edit details" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Edit filament" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: /Now in the catalog/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "More ▾" }));
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
@@ -113,7 +113,7 @@ describe("linking a custom spool no catalog color matched", () => {
       spools: [4],
       choices: [{ keep: "catalog" }, { keep: "spool" }, { keep: "catalog" }, { keep: "catalog" }],
     });
-    expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit filament" })).toBeNull();
   });
 });
 

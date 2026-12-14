@@ -28,7 +28,7 @@ async function more(user: ReturnType<typeof userEvent.setup>, item: string) {
 }
 
 describe("a spool's own values", () => {
-  test("a custom spool says so, links to no catalog page, and opens Edit details from its header", async () => {
+  test("a custom spool says so, links to no catalog page, and opens Edit filament from its header", async () => {
     const user = userEvent.setup();
     const api = open(custom4);
 
@@ -41,7 +41,7 @@ describe("a spool's own values", () => {
     expect(within(datasheet).queryByRole("link", { name: "Data sheet" })).toBeNull();
     expect(api.sent("GET", "/api/filament/catalog/filaments/")).toEqual([]);
 
-    await user.click(screen.getByRole("button", { name: "Edit details" }));
+    await user.click(screen.getByRole("button", { name: "Edit filament" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit filament · Dark Gray" });
     expect(within(dialog).getByText("ELEGOO PLA Sparkle · PLA · 1.75 mm · custom spool")).toBeTruthy();
     expect(((await within(dialog).findByRole("textbox", { name: "Brand" })) as HTMLInputElement).value).toBe("ELEGOO");
@@ -50,7 +50,7 @@ describe("a spool's own values", () => {
 });
 
 describe("a custom spool's own values", () => {
-  test("a custom spool's Edit details has no catalog to compare with (Figma 309:2992)", async () => {
+  test("a custom spool's Edit filament has no catalog to compare with (Figma 309:2992)", async () => {
     const user = userEvent.setup();
     const datasheet = values4.values.filament.datasheet.slice(0, 3);
     const edited = {
@@ -60,7 +60,7 @@ describe("a custom spool's own values", () => {
     };
     open(custom4, { "GET /api/filament/spools/4/details": { body: edited } });
 
-    await user.click(await screen.findByRole("button", { name: "Edit details" }));
+    await user.click(await screen.findByRole("button", { name: "Edit filament" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit filament · Dark Gray" });
     expect(within(dialog).getByText("ELEGOO PLA Sparkle · PLA · 1.75 mm · custom spool")).toBeTruthy();
     expect(await within(dialog).findByRole("textbox", { name: "Brand" })).toBeTruthy();
@@ -72,7 +72,7 @@ describe("a custom spool's own values", () => {
     expect(within(dialog).getByRole("button", { name: "Show all 3 ▸" })).toBeTruthy();
   });
 
-  test("Edit details shows a value of the spool's own beside the catalog's, and puts it back", async () => {
+  test("Edit filament shows a value of the spool's own beside the catalog's, and puts it back", async () => {
     const user = userEvent.setup();
     const api = open(spool12, {
       "PATCH /api/filament/spools/12/details": {
@@ -110,8 +110,8 @@ describe("a custom spool's own values", () => {
   });
 });
 
-describe("Edit details refusals and the More menu", () => {
-  test("Edit details shows the service's refusal and what cannot be read", async () => {
+describe("Edit filament refusals and the More menu", () => {
+  test("Edit filament shows the service's refusal and what cannot be read", async () => {
     const user = userEvent.setup();
     const api = open(spool12, {
       "PATCH /api/filament/spools/12/details": { status: 422, body: { error: "A spool needs a brand." } },
@@ -133,7 +133,7 @@ describe("Edit details refusals and the More menu", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  test("Edit details says when the spool has no values to edit", async () => {
+  test("Edit filament says when the spool has no values to edit", async () => {
     const user = userEvent.setup();
     open(spool12, {
       "GET /api/filament/spools/12/details": { status: 409, body: { error: "No values of its own yet." } },

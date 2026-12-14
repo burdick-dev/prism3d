@@ -5,13 +5,13 @@ import { LinkDialog } from "./link-dialog";
 import { LinkSearch } from "./link-search";
 import { NowInCatalog } from "./now-in-catalog";
 
-/** A custom spool's Edit details and Link to the catalog (Figma 298:2970). */
+/** A custom spool's Edit filament and Link to the catalog (Figma 298:2970). */
 export function CustomLinks({ spool, onDetails, onLink }: { spool: Spool; onDetails: () => void; onLink: () => void }) {
   if (!spool.custom) return null;
   return (
     <p className="spool-meta-link">
       <button type="button" className="text-link" onClick={onDetails}>
-        Edit details
+        Edit filament
       </button>
       {" · "}
       <button type="button" className="text-link" onClick={onLink}>

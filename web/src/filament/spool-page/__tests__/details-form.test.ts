@@ -6,7 +6,7 @@ const fields = SECTIONS.flatMap((section) => section.fields);
 const field = (key: string) => fields.find((each) => each.key === key) as Field;
 const tensile = resultField(copy12.filament.datasheet[0] as (typeof copy12.filament.datasheet)[0]);
 
-describe("Edit details' fields", () => {
+describe("Edit filament' fields", () => {
   test("show each value as the design writes it", () => {
     expect(textOf(field("filament.nozzle"), copy12)).toBe("190–230 °C");
     expect(textOf(field("filament.drying"), copy12)).toBe("55 °C · 6 h");

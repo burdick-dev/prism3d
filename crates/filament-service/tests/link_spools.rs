@@ -6,6 +6,7 @@ mod support;
 
 use serde_json::Value;
 use serde_json::json;
+use sqlx::PgConnection;
 use support::BASIC_RED;
 use support::Service;
 use support::kinds;
@@ -186,6 +187,171 @@ async fn linking_keeps_the_chosen_values_and_those_only_the_spool_has() {
     assert_eq!(linked["catalog_id"], BASIC_RED);
     assert_eq!(linked["kept"], json!(["filament.bed", "filament.max_flow"]));
     assert_eq!(service.get("/api/filament/spools/links").await, json!([]));
+}
+
+#[tokio::test]
+async fn all_linked_spools_are_answered_from_the_same_snapshot() -> sqlx::Result<()> {
+    let service = service().await;
+    let first = service.add(red(60.0)).await;
+    let second = service.add(red(55.0)).await;
+    let suggestions = service.get("/api/filament/spools/links").await;
+    let form = json!({
+        "color_id": BASIC_RED, "spools": [second, first],
+        "choices": choices(&suggestions[0], |_| "catalog"),
+    });
+
+    // Pause the response while it reads recent prints, after the link commits and the response
+    // has taken its snapshot. A concurrent edit can still commit while the reader waits.
+    let mut lock = service.pool.begin().await?;
+    sqlx::query("lock table spool_prints in access exclusive mode")
+        .execute(&mut *lock)
+        .await?;
+    let response = service.post("/api/filament/spools/link", form);
+    tokio::pin!(response);
+    tokio::select! {
+        reply = &mut response => panic!("link finished while prints were locked: {reply:?}"),
+        waiting = wait_for_print_read(&mut lock) => waiting?,
+    }
+    let update =
+        sqlx::query("update spools set notes = 'Written after the read began' where code = $1")
+            .bind(&second)
+            .execute(&mut *lock)
+            .await?;
+    assert_eq!(update.rows_affected(), 1);
+    sqlx::query(
+        "with job as (insert into jobs (id, name) values (gen_random_uuid(), 'Late print') \
+         returning id) \
+         insert into spool_prints (job_id, holder, position, spool_id, grams) \
+         select job.id, 'ams:0', 1, s.id, 10 from job cross join spools s where s.code = $1",
+    )
+    .bind(&second)
+    .execute(&mut *lock)
+    .await?;
+    lock.commit().await?;
+
+    let (status, body) = response.await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["spools"][0]["code"], first.as_str());
+    assert_eq!(body["spools"][1]["code"], second.as_str());
+    assert_eq!(body["spools"][1]["notes"], Value::Null);
+    assert_eq!(body["spools"][1]["prints"], json!([]));
+    let later = service.get(&format!("/api/filament/spools/{second}")).await;
+    assert_eq!(later["notes"], "Written after the read began");
+    assert_eq!(values(&later, "prints", "name"), ["Late print"]);
+    Ok(())
+}
+
+/// Waits on the connection holding the table lock, without repeated client round trips.
+async fn wait_for_print_read(lock: &mut PgConnection) -> sqlx::Result<()> {
+    sqlx::query(
+        "do $wait$
+         declare deadline timestamptz := clock_timestamp() + interval '5 seconds';
+         begin
+             loop
+                 perform pg_stat_clear_snapshot();
+                 if exists (select 1 from pg_stat_activity where wait_event_type = 'Lock'
+                            and pg_backend_pid() = any(pg_blocking_pids(pid))
+                            and query like '%spool_prints%' and query like '%job_events%') then
+                     return;
+                 end if;
+                 if clock_timestamp() >= deadline then
+                     raise exception 'link response did not wait to read recent prints';
+                 end if;
+                 perform pg_sleep(0.01);
+             end loop;
+         end; $wait$",
+    )
+    .execute(lock)
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn linked_spools_keep_their_own_tags_runs_history_and_recent_prints() -> sqlx::Result<()> {
+    let service = service().await;
+    let first = service.add(red(60.0)).await;
+    let second = service.add(red(55.0)).await;
+    let other = service.add(moss()).await;
+    service.tag(&first, "FIRST").await;
+    service.tag(&second, "SECOND").await;
+    seed_prints(&service, &first, &second).await?;
+    record_drying(&service, &[&second, &other, &first], "Shared", "2024-12-07").await;
+    record_drying(&service, &[&first], "Just the first", "2024-12-08").await;
+
+    let suggestions = service.get("/api/filament/spools/links").await;
+    let form = json!({
+        "color_id": BASIC_RED, "spools": [second, first],
+        "choices": choices(&suggestions[0], |_| "catalog"),
+    });
+    let (status, body) = service.post("/api/filament/spools/link", form).await;
+    assert_eq!(status, 200, "{body}");
+    let first_spool = &body["spools"][0];
+    let second_spool = &body["spools"][1];
+    assert_eq!(first_spool["code"], first.as_str());
+    assert_eq!(second_spool["code"], second.as_str());
+    assert_eq!(values(first_spool, "tags", "value"), ["FIRST"]);
+    assert_eq!(values(second_spool, "tags", "value"), ["SECOND"]);
+    assert_eq!(kinds(first_spool), ["added", "linked"]);
+    assert_eq!(kinds(second_spool), ["added", "linked"]);
+    assert_eq!(
+        values(first_spool, "drying", "notes"),
+        ["Just the first", "Shared"]
+    );
+    assert_eq!(values(second_spool, "drying", "notes"), ["Shared"]);
+    assert_eq!(first_spool["drying"][1], second_spool["drying"][0]);
+    assert_eq!(
+        values(&second_spool["drying"][0], "spools", "code"),
+        [&first, &second, &other].map(|code| json!(code))
+    );
+    assert_eq!(
+        values(first_spool, "prints", "name"),
+        ["Part 5", "Part 4", "Part 3", "Part 2"]
+    );
+    assert_eq!(first_spool["prints"][0]["grams"], 15.0);
+    assert_eq!(values(second_spool, "prints", "name"), ["Part 1"]);
+    assert_eq!(second_spool["prints"][0]["grams"], 20.0);
+    Ok(())
+}
+
+fn values(spool: &Value, list: &str, field: &str) -> Vec<Value> {
+    spool[list]
+        .as_array()
+        .expect("list")
+        .iter()
+        .map(|row| row[field].clone())
+        .collect()
+}
+
+async fn record_drying(service: &Service, codes: &[&str], notes: &str, day: &str) {
+    let (status, body) = service
+        .post(
+            "/api/filament/drying",
+            json!({ "spools": codes, "notes": notes, "temperature_celsius": 55, "hours": 4,
+                "started_at": format!("{day}T14:00:00Z") }),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+}
+
+async fn seed_prints(service: &Service, first: &str, second: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "insert into jobs (id, name, printer_name, started_at) \
+         select gen_random_uuid(), 'Part ' || n, 'Workshop', now() - (6 - n) * interval '1 day' \
+         from generate_series(1, 5) n",
+    )
+    .execute(&service.pool)
+    .await?;
+    sqlx::query(
+        "insert into spool_prints (job_id, holder, position, spool_id, grams) \
+         select j.id, 'ams:0', slot.position, s.id, slot.grams from jobs j \
+         cross join (values ($1::text, 1, 12), ($1, 2, 3), ($2, 3, 20)) slot(code, position, grams) \
+         join spools s on s.code = slot.code where slot.position < 3 or j.name = 'Part 1'",
+    )
+    .bind(first)
+    .bind(second)
+    .execute(&service.pool)
+    .await?;
+    Ok(())
 }
 
 #[tokio::test]

@@ -121,7 +121,7 @@ export const returnSpool = (code: string) => send<Spool>("POST", `/api/filament/
 
 /**
  * "Shelf · 3 columns × 2 rows · 8 spools", "Cabinet · 2 rows · has a dehumidifier · 3 spools",
- * "Dryer · 2 spools · last dried 8 Dec".
+ * "Dryer · 2 spools · last dried Dec 8".
  */
 export function placeSummary(place: PlaceCard): string {
   const spools = place.spools;
@@ -139,7 +139,7 @@ export function chipText(chip: Chip): { title: string; detail: string } {
   return { title: `${chip.code} ${chip.color?.name ?? "Unknown color"}`, detail: detail.join(" · ") };
 }
 
-/** "today", "yesterday" or "on 8 Dec", in the person's own time zone. */
+/** "today", "yesterday" or "on Dec 8", in the person's own time zone. */
 export function relativeDay(iso: string, now = new Date()): string {
   const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const days = Math.round((midnight(now) - midnight(new Date(iso))) / 86_400_000);

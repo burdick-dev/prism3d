@@ -73,8 +73,8 @@ describe("spool values", () => {
     expect(fullness(5, 0)).toBe(0);
     expect(money(24.99, "USD")).toBe("$24.99");
     expect(money(24.99, "ZZ")).toBe("24.99 ZZ");
-    expect(day("2026-12-01")).toBe("1 Dec 2026");
-    expect(day("2026-12-11T09:18:00Z")).toBe("11 Dec 2026");
+    expect(day("2026-12-01")).toBe("Dec 1, 2026");
+    expect(day("2026-12-11T09:18:00Z")).toBe("Dec 11, 2026");
   });
 
   test("length left comes from the weight, the density and the diameter", () => {

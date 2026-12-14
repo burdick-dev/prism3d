@@ -200,6 +200,7 @@ async fn in_use(change: &mut PgConnection, codes: &[&str]) -> Result<Vec<Uuid>, 
 #[derive(Debug, sqlx::FromRow)]
 struct RunRow {
     id: Uuid,
+    requested_spools: Vec<Uuid>,
     place_id: Option<Uuid>,
     place_name: Option<String>,
     started_at: DateTime<Utc>,
@@ -213,8 +214,8 @@ struct RunRow {
     details: Vec<sqlx::types::Json<Stored>>,
 }
 
-/// A spool in a run, as the run names it: "K7Q2M Cherry Red".
-#[derive(Debug, Serialize)]
+/// A spool in a run, as the run names it: "Cherry Red · M2FZC".
+#[derive(Debug, Clone, Serialize)]
 pub struct RunSpool {
     code: String,
     /// `None` while the spool has no copy of a catalog color.
@@ -222,7 +223,7 @@ pub struct RunSpool {
 }
 
 /// One run as a spool's Drying card lists it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Run {
     id: Uuid,
     /// The dryer, or `None` for somewhere else.
@@ -242,18 +243,22 @@ pub struct Run {
     spools: Vec<RunSpool>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct RunPlace {
     id: Uuid,
     name: String,
 }
 
-/// The runs `spool` was in, newest first.
-pub async fn runs(connection: &mut PgConnection, spool: Uuid) -> Result<Vec<Run>, Failure> {
+/// Each requested spool's runs, newest first. Each run still names all its spools.
+pub async fn runs(
+    connection: &mut PgConnection,
+    spools: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<Run>>, sqlx::Error> {
     let rows: Vec<RunRow> = sqlx::query_as(concat!(
         "select e.id, e.place_id, p.name as place_name, e.started_at, e.temperature_celsius, \
          e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
          e.ams_spot_id is not null as from_ams, r.unit_name as unit, \
+         array_agg(des.spool_id) filter (where des.spool_id = any($1)) as requested_spools, \
          array_agg(s.code order by s.number) as codes, \
          array_agg(",
         stored!(),
@@ -264,15 +269,28 @@ pub async fn runs(connection: &mut PgConnection, spool: Uuid) -> Result<Vec<Run>
          left join places p on p.id = e.place_id \
          left join ams_drying_spots ads on ads.id = e.ams_spot_id \
          left join ams_drying_runs r on r.id = ads.run_id \
-         where e.id in (select drying_entry_id from drying_entry_spools where spool_id = $1) \
+         where e.id in (select drying_entry_id from drying_entry_spools where spool_id = any($1)) \
          group by e.id, p.name, r.unit_name order by e.started_at desc, e.id",
     ))
-    .bind(spool)
+    .bind(spools)
     .fetch_all(&mut *connection)
     .await?;
-    rows.into_iter()
-        .map(|row| {
-            let spools = row
+    let mut grouped: HashMap<_, Vec<_>> = HashMap::new();
+    for row in rows {
+        let run = Run {
+            id: row.id,
+            place: row
+                .place_id
+                .zip(row.place_name)
+                .map(|(id, name)| RunPlace { id, name }),
+            started_at: row.started_at,
+            temperature_celsius: row.temperature_celsius,
+            hours: row.hours,
+            notes: row.notes,
+            updated_at: row.updated_at,
+            from_ams: row.from_ams,
+            unit: row.unit,
+            spools: row
                 .codes
                 .into_iter()
                 .zip(row.details)
@@ -280,24 +298,19 @@ pub async fn runs(connection: &mut PgConnection, spool: Uuid) -> Result<Vec<Run>
                     code,
                     color: details.0.entry().map(|entry| entry.color.name),
                 })
-                .collect();
-            Ok(Run {
-                id: row.id,
-                place: row
-                    .place_id
-                    .zip(row.place_name)
-                    .map(|(id, name)| RunPlace { id, name }),
-                started_at: row.started_at,
-                temperature_celsius: row.temperature_celsius,
-                hours: row.hours,
-                notes: row.notes,
-                updated_at: row.updated_at,
-                from_ams: row.from_ams,
-                unit: row.unit,
-                spools,
-            })
-        })
-        .collect()
+                .collect(),
+        };
+        let mut requested = row.requested_spools.into_iter().peekable();
+        while let Some(spool) = requested.next() {
+            let runs = grouped.entry(spool).or_default();
+            if requested.peek().is_none() {
+                runs.push(run);
+                break;
+            }
+            runs.push(run.clone());
+        }
+    }
+    Ok(grouped)
 }
 
 /// When each dryer last started a run, for its card on Places and its own page.

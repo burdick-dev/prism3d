@@ -164,6 +164,7 @@ pub async fn link(
             "Choose 1 to {MOST} spools to link."
         )));
     }
+    let codes: Vec<&str> = form.spools.iter().map(|code| code.as_str()).collect();
     let mut change = state.pool.begin().await?;
     let locked: Vec<Locked> = sqlx::query_as(concat!(
         "select s.id, s.code, ",
@@ -172,12 +173,7 @@ pub async fn link(
          s.starting_weight_grams::float8 as starting, s.bought_as from spools s \
          where s.code = any($1) order by s.number for update"
     ))
-    .bind(
-        form.spools
-            .iter()
-            .map(|code| code.as_str())
-            .collect::<Vec<_>>(),
-    )
+    .bind(&codes)
     .fetch_all(&mut *change)
     .await?;
     if let Some(missing) = form
@@ -195,9 +191,6 @@ pub async fn link(
         .collect::<Result<Vec<_>, _>>()?;
     store_links(&mut change, form.color_id, &links).await?;
     change.commit().await?;
-    let mut spools = Vec::new();
-    for spool in locked {
-        spools.extend(one_spool::load(&state.pool, &spool.code).await?);
-    }
+    let spools = one_spool::load_many(&state.pool, &codes).await?;
     Ok(Json(json!({ "spools": spools })).into_response())
 }

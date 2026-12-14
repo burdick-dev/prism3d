@@ -2,6 +2,8 @@
 //! and the grams taken off it. The job's name, printer and end are read from the printer service's
 //! `jobs` and `job_events`, and how far it got from `job_usage`; this service writes none of them.
 
+use std::collections::HashMap;
+
 use chrono::DateTime;
 use chrono::Utc;
 use serde::Serialize;
@@ -30,28 +32,43 @@ pub struct Print {
     pub grams: Option<f64>,
 }
 
-/// The spool's latest prints.
+#[derive(sqlx::FromRow)]
+struct SpoolPrint {
+    spool_id: Uuid,
+    #[sqlx(flatten)]
+    print: Print,
+}
+
+/// Each requested spool's latest prints, with the limit applied separately to each spool.
 pub async fn recent(
     tx: &mut Transaction<'_, Postgres>,
-    spool: Uuid,
-) -> Result<Vec<Print>, sqlx::Error> {
-    sqlx::query_as(
-        "select j.id as job_id, j.name, j.printer_name as printer, \
-         coalesce(j.ended_at, j.started_at) as at, \
-         case when j.ended_at is null then 'printing' else coalesce( \
-           (select case e.kind when 'finished' then 'finished' when 'stopped' then 'stopped' \
-                   else 'failed' end \
-            from job_events e where e.job_id = j.id and e.kind in ('finished', 'stopped', 'failed') \
-            order by e.occurred_at desc limit 1), 'ended') end as state, \
-         (select max(u.progress) from job_usage u where u.job_id = j.id) as progress, \
-         sum(sp.grams)::float8 as grams \
-         from spool_prints sp join jobs j on j.id = sp.job_id \
-         where sp.spool_id = $1 \
-         group by j.id \
-         order by coalesce(j.ended_at, j.started_at) desc, j.id limit $2",
+    spools: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<Print>>, sqlx::Error> {
+    let rows: Vec<SpoolPrint> = sqlx::query_as(
+        "select requested.id as spool_id, p.* \
+         from (select distinct unnest($1::uuid[]) as id) requested \
+         cross join lateral ( \
+             select j.id as job_id, j.name, j.printer_name as printer, \
+             coalesce(j.ended_at, j.started_at) as at, \
+             case when j.ended_at is null then 'printing' else coalesce( \
+               (select case e.kind when 'finished' then 'finished' when 'stopped' then 'stopped' \
+                       else 'failed' end \
+                from job_events e where e.job_id = j.id and e.kind in ('finished', 'stopped', 'failed') \
+                order by e.occurred_at desc limit 1), 'ended') end as state, \
+             (select max(u.progress) from job_usage u where u.job_id = j.id) as progress, \
+             sum(sp.grams)::float8 as grams \
+             from spool_prints sp join jobs j on j.id = sp.job_id \
+             where sp.spool_id = requested.id \
+             group by j.id order by at desc, j.id limit $2 \
+         ) p order by requested.id, p.at desc, p.job_id",
     )
-    .bind(spool)
+    .bind(spools)
     .bind(SHOWN)
     .fetch_all(&mut **tx)
-    .await
+    .await?;
+    let mut grouped: HashMap<_, Vec<_>> = HashMap::new();
+    for SpoolPrint { spool_id, print } in rows {
+        grouped.entry(spool_id).or_default().push(print);
+    }
+    Ok(grouped)
 }

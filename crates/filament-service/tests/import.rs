@@ -666,6 +666,26 @@ async fn an_import_while_another_runs_is_refused_and_stores_nothing() {
     assert_eq!(status, 201, "{body}");
 }
 
+#[tokio::test]
+async fn one_tag_written_two_ways_in_a_file_goes_on_the_first_spool_only() {
+    let service = service().await;
+    let file = file_of(&[
+        moss("t1", json!({ "other_tag_ids": "04:BB" })),
+        moss("t2", json!({ "other_tag_ids": "04bb" })),
+    ]);
+
+    let (status, added) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 201, "{added}");
+    let spools = spools(&service).await;
+    assert_eq!(spools[0]["tags"], json!(["04:BB"]));
+    assert_eq!(
+        spools[1]["tags"].as_array().map_or(0, Vec::len),
+        0,
+        "{}",
+        spools[1]
+    );
+}
+
 /// More NFC tags than Postgres has room to lock in one transaction by default.
 #[tokio::test]
 async fn an_import_with_thousands_of_new_tags_holds_one_lock_for_them() {

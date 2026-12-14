@@ -87,9 +87,14 @@ export function formOf(values: Values, spool: Spool | null): Form {
   return { ...form, size: Math.max(0, at), boughtAs: spool.bought_as, starting: `${spool.starting_grams} g` };
 }
 
-/** Add another like this: also its seller and price. */
+/** Add another like this: also where, and in which order, it was bought, and its price. */
 export function likeForm(loaded: SpoolValues, spool: Spool): Form {
-  return { ...formOf(loaded.values, spool), seller: spool.seller ?? "", price: spool.price ?? "" };
+  return {
+    ...formOf(loaded.values, spool),
+    seller: spool.seller ?? "",
+    orderNumber: spool.order_number ?? "",
+    price: spool.price ?? "",
+  };
 }
 
 /** The data sheet values `values` have, each a field More details also unfolds. */

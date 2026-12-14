@@ -221,16 +221,27 @@ describe("adding another like this", () => {
     });
   });
 
-  test("a linked spool opens Add a spool of its color, filled from it, keeping its own values", async () => {
+  test("a linked spool opens Add a spool of its color, filled from it and its order number, keeping its own values", async () => {
     const user = userEvent.setup();
-    const black = { ...spool12, color: { ...spool12.color, id: "polyterra-black" } } as typeof spool12;
+    const black = {
+      ...spool12,
+      color: { ...spool12.color, id: "polyterra-black" },
+      order_number: "112-4471",
+    } as typeof spool12;
     const api = open("/filament/spools/new?like=12", { "GET /api/filament/spools/12": { body: black } });
 
     expect(await screen.findByRole("heading", { level: 1, name: "Add a spool" })).toBeTruthy();
     expect(field("Purchased from").value).toBe("Polymaker");
+    expect(field("Purchase order number").value).toBe("112-4471");
     expect(field("Price").value).toBe("24.99");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(sent(api)).toMatchObject({ color_id: "polyterra-black", seller: "Polymaker", price: 24.99, like: 12 });
+    expect(sent(api)).toMatchObject({
+      color_id: "polyterra-black",
+      seller: "Polymaker",
+      order_number: "112-4471",
+      price: 24.99,
+      like: 12,
+    });
   });
 
   test("a spool no longer there says so", async () => {

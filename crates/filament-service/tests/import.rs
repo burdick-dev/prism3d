@@ -260,11 +260,13 @@ fn custom_as_chosen(spools: &[Value]) {
     );
 }
 
-/// Basic Red on a shelf the file names, in a file that lists it twice.
-const TWICE: &str = r##"[
+/// Basic Red on a shelf the file names, then a second Basic Red with more left than a spool can
+/// hold.
+const TOO_LARGE: &str = r##"[
     {"short_code": "a1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)",
      "location": "Shelf: Attic"},
-    {"short_code": "a1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)"}
+    {"short_code": "a2", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)",
+     "remaining_grams": 10000000000}
 ]"##;
 
 #[tokio::test]
@@ -274,9 +276,9 @@ async fn an_import_that_fails_part_way_stores_nothing() {
     let before = stored(&service).await;
     let choices = json!({ "places": { "Attic": { "create": true, "name": "Attic shelf" } } });
 
-    let (status, body) = import(&service, TWICE, choices).await;
+    let (status, body) = import(&service, TOO_LARGE, choices).await;
     assert_eq!(status, 422, "{body}");
-    assert_eq!(body["error"], "The file lists spool a1 more than once.");
+    assert_eq!(body["error"], "A weight or price is too large.");
     assert_eq!(
         stored(&service).await,
         before,
@@ -447,6 +449,25 @@ async fn an_unticked_likely_duplicate_is_left_out() {
         (&json!([2]), &json!(1))
     );
     assert_eq!(spools(&service).await[1]["source_id"], "d2");
+}
+
+#[tokio::test]
+async fn a_file_that_gives_two_spools_one_id_is_refused_and_stores_nothing() {
+    let service = service().await;
+    let before = stored(&service).await;
+    let file = file_of(&[
+        moss("a1", json!({ "location": "Shelf: Attic" })),
+        json!({ "short_code": "a1", "brand": "Acme", "material": "PLA", "material_type": "Silk",
+                "color": "White" }),
+    ]);
+
+    let (status, body) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 422, "{body}");
+    assert_eq!(
+        body["error"],
+        "Spool 1 and Spool 2 have the same id, a1. Each spool in the file needs its own."
+    );
+    assert_eq!(stored(&service).await, before);
 }
 
 #[tokio::test]

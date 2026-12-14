@@ -10,6 +10,7 @@ mod record;
 mod rows;
 mod spoolman;
 
+use std::collections::HashMap;
 use std::fmt;
 
 use serde::Deserialize;
@@ -65,12 +66,30 @@ impl std::error::Error for Refused {}
 
 /// Every spool in `file`, an export from `source`, in the order the file lists them. A file whose
 /// first character other than a space is `[` or `{` is read as JSON, and any other as CSV.
-/// Refuses a file that is not an export from `source`, and a row with a number, date or color
-/// that does not read, in words that name the row.
+/// Refuses a file that is not an export from `source`, a row with a number, date or color that
+/// does not read, and two rows with the same id, in words that name the rows.
 pub fn read(source: Source, file: &[u8]) -> Result<Vec<ImportedSpool>, Refused> {
     let table = rows::Table::read(file, source)?;
-    match source {
+    let places: Vec<String> = table.rows.iter().map(|row| row.place.clone()).collect();
+    let spools = match source {
         Source::Spoolman => spoolman::spools(table),
         Source::FilamentProfiles => filament_profiles::spools(table),
+    }?;
+    once(&spools, &places)?;
+    Ok(spools)
+}
+
+/// Refuses spools that repeat an id, naming the first two rows that have it, at `places`. The
+/// import's choices and its record of what it added go by id, so each spool needs its own.
+fn once(spools: &[ImportedSpool], places: &[String]) -> Result<(), Refused> {
+    let mut seen = HashMap::new();
+    for (at, spool) in spools.iter().enumerate() {
+        if let Some(first) = seen.insert(spool.source_id.as_str(), at) {
+            return Err(Refused::new(format!(
+                "{} and {} have the same id, {}. Each spool in the file needs its own.",
+                places[first], places[at], spool.source_id
+            )));
+        }
     }
+    Ok(())
 }

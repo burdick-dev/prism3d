@@ -1,6 +1,7 @@
 import { type Chip, chipText } from "../data/places";
 import { type Cell, cells, type Grid, noSpot, spotLabel, spotWords } from "../data/spots";
 import { Link } from "../link";
+import { ListedCode } from "../listed-code";
 import { Swatch } from "../swatch";
 
 /** A spool on a place card (Figma Spool chip 145:2179); it opens the spool. `detail` replaces its second line. */
@@ -10,7 +11,10 @@ export function SpoolChip({ chip, detail }: { chip: Chip; detail?: string }) {
     <Link className="place-chip" href={`/filament/spools/${chip.code}`}>
       <Swatch hex={chip.color?.hex ?? null} hexes={chip.color?.hexes} size={24} />
       <span>
-        <strong>{text.title}</strong>
+        <strong>
+          {text.title}
+          <ListedCode code={chip.code} />
+        </strong>
         <small>{detail ?? text.detail}</small>
       </span>
     </Link>

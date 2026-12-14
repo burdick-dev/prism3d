@@ -26,10 +26,14 @@ describe("my spools", () => {
     expect(within(group).getByText("PLA · 1.75 mm")).toBeTruthy();
     expect(within(group).getByText("2 spools")).toBeTruthy();
     expect(rows()).toEqual([
-      "Aqua BlueK7Q2M · H2D Workshop A, position 2640 g left",
-      "BlackB3XR9210 g left",
-      "Prusa OrangeM2FZC · Shelf A1,000 g left",
+      "Aqua Blue · K7Q2MH2D Workshop A, position 2640 g left",
+      "Black · B3XR9210 g left",
+      "Prusa Orange · M2FZCShelf A1,000 g left",
     ]);
+    // The code follows the color as its own quieter part, not as part of the link.
+    const code = within(group).getByText("· K7Q2M");
+    expect(code.className).toBe("listed-code");
+    expect(within(group).getByRole("link", { name: "Aqua Blue" }).contains(code)).toBe(false);
     for (const count of ["Spools 3", "In printers 1", "Drying 0", "Running low 1"]) {
       expect(screen.getByRole("button", { name: count })).toBeTruthy();
     }
@@ -54,7 +58,7 @@ describe("my spools", () => {
     open("/filament/spools");
 
     await user.type(await screen.findByRole("searchbox", { name: "Find a spool" }), "m2fzc");
-    expect(rows()).toEqual(["Prusa OrangeM2FZC · Shelf A1,000 g left"]);
+    expect(rows()).toEqual(["Prusa Orange · M2FZCShelf A1,000 g left"]);
     expect(window.location.search).toBe("?q=m2fzc");
 
     await user.clear(screen.getByRole("searchbox", { name: "Find a spool" }));
@@ -62,7 +66,7 @@ describe("my spools", () => {
     expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Running low · 1" }));
-    expect(rows()).toEqual(["BlackB3XR9210 g left"]);
+    expect(rows()).toEqual(["Black · B3XR9210 g left"]);
     expect(window.location.search).toBe("?material=PLA&low=true");
 
     await user.type(screen.getByRole("searchbox", { name: "Find a spool" }), "nothing like it");
@@ -141,13 +145,11 @@ describe("used up spools", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([
-      "J9KDS Aqua BluePanchroma Basic PLA · given away Nov 19 · $24.99",
-      "B2RTK Unknown colorNot in the catalog · used up Nov 2",
+      "Aqua Blue · J9KDSPanchroma Basic PLA · given away Nov 19 · $24.99",
+      "Unknown color · B2RTKNot in the catalog · used up Nov 2",
     ]);
     expect(within(usedUp).getByText("Used-up spools are kept with their prints and what you paid.")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();
-    expect(within(usedUp).getByRole("link", { name: "J9KDS Aqua Blue" }).getAttribute("href")).toBe(
-      "/filament/spools/J9KDS",
-    );
+    expect(within(usedUp).getByRole("link", { name: "Aqua Blue" }).getAttribute("href")).toBe("/filament/spools/J9KDS");
   });
 });

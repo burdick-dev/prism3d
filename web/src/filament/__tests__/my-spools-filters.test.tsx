@@ -29,7 +29,10 @@ const place = (kind: PlaceKind, name: string): SpoolPlace => ({
 // one. Overture is a custom spool's own brand; the last spool has no filament, so no brand. Sunlu
 // comes first, so the order of the brands is not the order of the list.
 const groups: Group[] = [
-  { filament: filament("Sunlu", "PLA"), spools: [listed("K7Q2M", "Yellow", { seller: "Amazon" }), listed("C4ZNQ", "Ivory")] },
+  {
+    filament: filament("Sunlu", "PLA"),
+    spools: [listed("K7Q2M", "Yellow", { seller: "Amazon" }), listed("C4ZNQ", "Ivory")],
+  },
   {
     filament: filament("Anycubic", "PLA"),
     spools: [listed("C3MWP", "Grey", { place: place("dryer", "Sunlu S4") }), listed("P5TGH", "Cobalt")],
@@ -326,5 +329,44 @@ describe("My spools' search", () => {
     await user.type(search, "112-4471");
 
     expect(shown()).toEqual(["Sakura Pink"]);
+  });
+
+  test("finds spools by filament and by code in lower case, and no longer by a number", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+    const search = await screen.findByRole("searchbox", { name: "Find a spool" });
+
+    await user.type(search, "rapid petg");
+    expect(shown()).toEqual(["Red", "Lime"]);
+
+    await user.clear(search);
+    await user.type(search, "j9kds");
+    expect(shown()).toEqual(["Sakura Pink"]);
+
+    await user.clear(search);
+    await user.type(search, "#9");
+    expect(screen.getByText("No spool matches. Try another search.")).toBeTruthy();
+  });
+
+  test("says what it searches by in an ⓘ tip, shown on focus and hidden by Escape", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+    const search = await screen.findByRole("searchbox", { name: "Find a spool" });
+    const words = "Search by color, brand, filament, place, code, store or purchase order number.";
+
+    expect(search.getAttribute("placeholder")).toBe("Find a spool");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.click(search);
+    await user.tab();
+    const info = screen.getByRole("button", { name: "What you can search by" });
+    expect(document.activeElement).toBe(info);
+    const tip = screen.getByRole("tooltip");
+    expect(tip.textContent).toBe(words);
+    expect(search.getAttribute("aria-describedby")).toBe(tip.id);
+    expect(info.getAttribute("aria-describedby")).toBe(tip.id);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(document.activeElement).toBe(info);
   });
 });

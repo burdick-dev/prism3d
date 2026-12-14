@@ -132,11 +132,11 @@ export function placeSummary(place: PlaceCard): string {
   return parts.join(" · ");
 }
 
-/** "#13 Azure Blue" and "Panchroma Basic PLA · 1000 g", as a chip reads. */
+/** "Azure Blue" and "Panchroma Basic PLA · 1000 g", as a chip reads; the chip adds the code after the color. */
 export function chipText(chip: Chip): { title: string; detail: string } {
   const filament = chip.filament ? `${chip.filament.brand} ${chip.filament.name}` : "Not in the catalog";
   const detail = [filament, grams(chip.remaining_grams), ...(chip.running_low ? ["running low"] : [])];
-  return { title: `${chip.code} ${chip.color?.name ?? "Unknown color"}`, detail: detail.join(" · ") };
+  return { title: chip.color?.name ?? "Unknown color", detail: detail.join(" · ") };
 }
 
 /** "today", "yesterday" or "on Dec 8", in the person's own time zone. */

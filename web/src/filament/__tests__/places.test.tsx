@@ -51,14 +51,14 @@ describe("Places", () => {
 
     const shelf = card("Shelf A");
     expect(within(shelf).getByText("Shelf · 3 columns × 2 rows · 4 spools")).toBeTruthy();
-    const black = within(spot("Shelf A", "Column 1, row 1")).getByRole("link", { name: /D4GKR Black/ });
+    const black = within(spot("Shelf A", "Column 1, row 1")).getByRole("link", { name: /Black · D4GKR/ });
     expect(black.getAttribute("href")).toBe("/filament/spools/D4GKR");
     expect(black.textContent).toContain("Panchroma Basic PLA · 95 g · running low");
     expect(within(spot("Shelf A", "Column 1, row 1")).getByText("Col 1 · Row 1")).toBeTruthy();
-    expect(within(spot("Shelf A", "Column 2, row 2")).getByRole("link", { name: /E5NHT Jade White/ })).toBeTruthy();
+    expect(within(spot("Shelf A", "Column 2, row 2")).getByRole("link", { name: /Jade White · E5NHT/ })).toBeTruthy();
     expect(within(spot("Shelf A", "Column 3, row 1")).getByText("Empty")).toBeTruthy();
     expect(within(spot("Shelf A", "Column 3, row 2")).getByText("Empty")).toBeTruthy();
-    expect(within(spot("Shelf A", "No spot yet")).getByRole("link", { name: /X3CPV Galaxy Black/ })).toBeTruthy();
+    expect(within(spot("Shelf A", "No spot yet")).getByRole("link", { name: /Galaxy Black · X3CPV/ })).toBeTruthy();
   });
 
   test("a cabinet with one column names its rows and describes the dehumidifier without claiming a live state", async () => {
@@ -67,7 +67,7 @@ describe("Places", () => {
     const cabinet = card("Dry cabinet");
     expect(within(cabinet).getByText("Cabinet · 2 rows · has a dehumidifier · 1 spool")).toBeTruthy();
     expect(within(spot("Dry cabinet", "Row 1")).getByText("Row 1")).toBeTruthy();
-    expect(within(spot("Dry cabinet", "Row 1")).getByRole("link", { name: /P5TGH Charcoal/ })).toBeTruthy();
+    expect(within(spot("Dry cabinet", "Row 1")).getByRole("link", { name: /Charcoal · P5TGH/ })).toBeTruthy();
     expect(within(spot("Dry cabinet", "Row 2")).getByText("Empty")).toBeTruthy();
     expect(within(cabinet).queryByRole("region", { name: "No spot yet" })).toBeNull();
   });
@@ -79,7 +79,7 @@ describe("Places", () => {
 
     const shelf = card("Shelf A");
     expect(within(shelf).getByText("Shelf · 2 spools")).toBeTruthy();
-    expect(within(shelf).getAllByRole("link", { name: /^[A-Z2-9]{5} / })).toHaveLength(2);
+    expect(within(shelf).getAllByRole("link", { name: / · [A-Z2-9]{5}/ })).toHaveLength(2);
     expect(within(shelf).queryByRole("region")).toBeNull();
   });
 
@@ -148,13 +148,13 @@ describe("Printers on Places", () => {
       `/filament/places/${AMS}`,
     );
     const position = (n: number) => within(ams).getByRole("region", { name: `H2D Workshop A, position ${n}` });
-    expect(within(position(1)).getByText("C3MWP Bambu Green")).toBeTruthy();
-    expect(within(position(2)).getByText("K7Q2M Aqua Blue")).toBeTruthy();
+    expect(within(position(1)).getByText("Bambu Green").textContent).toBe("Bambu Green · C3MWP");
+    expect(within(position(2)).getByText("Aqua Blue").textContent).toBe("Aqua Blue · K7Q2M");
     expect(within(position(3)).getByText("Empty")).toBeTruthy();
     expect(within(position(4)).getByText("Empty")).toBeTruthy();
     const holder = (label: string) => within(printer).getByRole("region", { name: `H2D Workshop ${label}` });
     expect(within(holder("External left")).getByText("Empty")).toBeTruthy();
-    expect(within(holder("External right")).getByText("R7YDQ White")).toBeTruthy();
+    expect(within(holder("External right")).getByText("White").textContent).toBe("White · R7YDQ");
     const opens = within(holder("External left")).getByRole("link", { name: "External left" });
     expect(opens.getAttribute("href")).toMatch(/^\/filament\/places\/.+/);
   });

@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { FROM_PRINTERS, navigate } from "../data/location";
 import { candidates, getUntaggedSpools, linkRfidTag, type RfidTag, type UntaggedSpool } from "../data/rfid-tags";
 import { useLoad } from "../data/use-catalog";
+import { ListedCode } from "../listed-code";
 import { SpoolDialog } from "../spool-page/dialog";
 import "../spool-page/spool-changes.css";
 import "../spool-page/rfid-choices.css";
@@ -64,11 +65,13 @@ export function WhichSpool({
     >
       <ul className="rfid-choices">
         {candidates(spools, colorId, all).map((spool) => {
-          const name = `${spool.code} · ${spool.name ?? "Unknown color"}`;
           return (
             <li key={spool.code}>
               <span>
-                <strong>{name}</strong>
+                <strong>
+                  {spool.name ?? "Unknown color"}
+                  <ListedCode code={spool.code} />
+                </strong>
                 <small>
                   {spool.place ?? "Not placed"} · about {Math.round(spool.remaining_grams)} g left
                 </small>
@@ -77,7 +80,7 @@ export function WhichSpool({
                 type="button"
                 className="text-link"
                 disabled={busy}
-                aria-label={`This one, ${name}`}
+                aria-label={`This one, spool ${spool.code}`}
                 onClick={() => void pick(spool)}
               >
                 This one

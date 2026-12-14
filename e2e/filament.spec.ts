@@ -128,7 +128,7 @@ test("a person adds a spool from the catalog and finds it in my spools", async (
 
   await page.goto(colorPage);
   await expect(
-    page.getByRole("region", { name: "Your spools of this color" }).getByText(new RegExp(`^${code}( ·|$)`)),
+    page.getByRole("region", { name: "Your spools of this color" }).getByText(`· ${code}`, { exact: true }),
   ).toBeVisible();
 });
 
@@ -183,7 +183,11 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
 
   await page.getByRole("link", { name: "← My spools" }).click();
   await page.getByRole("button", { name: /^Used up · \d+$/ }).click();
-  const usedUpRow = page.getByRole("region", { name: "Used up" }).getByRole("link", { name: new RegExp(`^${code} `) });
+  const usedUpRow = page
+    .getByRole("region", { name: "Used up" })
+    .getByRole("listitem")
+    .filter({ hasText: `· ${code}` })
+    .getByRole("link");
   await expect(usedUpRow).toBeVisible();
   // Spools is not under a used-up spool's row: it shows the spools with filament left again.
   await page.getByRole("button", { name: /^Spools · \d+$/ }).click({ timeout: 5_000 });
@@ -229,13 +233,13 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route(/\/api\/filament\/spools\/\d+\/place$/, async (route) => {
+  await page.route(/\/api\/filament\/spools\/[A-HJKMNP-Z2-9]{5}\/place$/, async (route) => {
     await held;
     await route.continue();
   });
   for (const name of [shelf, dryer]) {
     await where.getByRole("button", { name: "Move" }).click();
-    const move = page.getByRole("dialog", { name: /^Move #/ });
+    const move = page.getByRole("dialog", { name: /^Move spool [A-HJKMNP-Z2-9]{5}( \(.*\))?$/ });
     await move.getByRole("radio", { name: new RegExp(name) }).check();
     await move.getByRole("button", { name: "Move", exact: true }).click();
     if (name === shelf) {
@@ -248,13 +252,13 @@ test("a person adds a shelf and a dryer, moves a spool between them, and returns
     }
     await expect(where.getByText(name, { exact: true })).toBeVisible();
   }
-  await page.unroute(/\/api\/filament\/spools\/\d+\/place$/);
+  await page.unroute(/\/api\/filament\/spools\/[A-HJKMNP-Z2-9]{5}\/place$/);
   await where.getByRole("button", { name: "Return to its home" }).click();
   await expect(where.getByText(shelf, { exact: true })).toBeVisible();
 
   await page.goto("/filament/places");
   await expect(
-    page.getByRole("region", { name: shelf }).getByRole("link", { name: new RegExp(`^${code} `) }),
+    page.getByRole("region", { name: shelf }).getByRole("link", { name: new RegExp(` · ${code}\\b`) }),
   ).toBeVisible();
 });
 
@@ -333,7 +337,7 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   await expect(page).toHaveURL(/\/filament\/spools\/[A-HJKMNP-Z2-9]{5}$/);
   const where = page.getByRole("region", { name: "Where it is" });
   await where.getByRole("button", { name: "Move" }).click();
-  const move = page.getByRole("dialog", { name: /^Move #/ });
+  const move = page.getByRole("dialog", { name: /^Move spool [A-HJKMNP-Z2-9]{5}( \(.*\))?$/ });
   await move.getByRole("radio", { name: new RegExp(dryer) }).check();
   await move.getByRole("button", { name: "Move", exact: true }).click();
   await expect(where.getByText(dryer, { exact: true })).toBeVisible();
@@ -445,7 +449,7 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route(/\/api\/filament\/spools\/\d+\/rfid-tag$/, async (route) => {
+  await page.route(/\/api\/filament\/spools\/[A-HJKMNP-Z2-9]{5}\/rfid-tag$/, async (route) => {
     await held;
     await route.continue();
   });

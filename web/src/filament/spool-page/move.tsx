@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { grams } from "../data/format";
 import { getPlaces, moveSpool, type PlaceCard, type Places, returnSpool, type SpotChoice } from "../data/places";
 import { layout, moveDetail as printerDetail } from "../data/printer-places";
+import { nameOf } from "../data/spool-names";
 import type { Spool } from "../data/spools";
 import { type Grid, gridOf, kindParts } from "../data/spots";
 import { useLoad } from "../data/use-catalog";
@@ -123,7 +124,7 @@ export function Move({
   const home = spool.home && spool.home.path !== spool.place?.path ? spool.home : null;
   return (
     <SpoolDialog
-      title={`Move ${spool.code} ${spool.color?.name ?? "Unknown color"}`}
+      title={`Move spool ${nameOf(spool)}`}
       detail={moveDetail(spool)}
       className="put-on move-spool"
       onClose={close}

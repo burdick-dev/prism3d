@@ -129,7 +129,7 @@ describe("adding a custom spool from nothing or from a spool", () => {
     const api = open("/filament/spools/new?custom");
     await user.click(await screen.findByRole("radio", { name: /One of your spools/ }));
     const choice = await screen.findByRole("combobox", { name: "Your spool" });
-    await within(choice).findByRole("option", { name: /K7Q2M · Aqua Blue/ });
+    await within(choice).findByRole("option", { name: /Aqua Blue · K7Q2M/ });
     await user.selectOptions(choice, "K7Q2M");
 
     await user.click(await screen.findByRole("button", { name: /More details/ }));

@@ -1,3 +1,4 @@
+import { listedText } from "../data/spool-names";
 import { useShelf } from "../data/use-spools";
 import type { Start } from "./custom-form";
 import { FilamentCombobox } from "./filament-combobox";
@@ -62,7 +63,10 @@ function SpoolChoice({ chosen, onStart }: { chosen: string; onStart: (start: Sta
   const spools = (shelf?.groups ?? []).flatMap((group) =>
     group.spools.map((spool) => ({
       code: spool.code,
-      name: [spool.code, spool.color?.name, group.filament && `${group.filament.brand} ${group.filament.name}`]
+      name: [
+        listedText(spool.color?.name, spool.code),
+        group.filament && `${group.filament.brand} ${group.filament.name}`,
+      ]
         .filter(Boolean)
         .join(" · "),
     })),

@@ -4,6 +4,7 @@ import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
 import { useLoad } from "../data/use-catalog";
 import { unreadSpools } from "../data/use-spools";
 import { Link } from "../link";
+import { ListedCode } from "../listed-code";
 import { Swatch } from "../swatch";
 import "./used-up.css";
 
@@ -44,9 +45,10 @@ export function UsedUp({ narrow }: { narrow: boolean }) {
           <li key={spool.id}>
             <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />
             <div className="spool-name">
-              <Link href={`/filament/spools/${spool.code}`}>
-                {spool.code} {spool.color?.name ?? "Unknown color"}
-              </Link>
+              <p className="spool-title">
+                <Link href={`/filament/spools/${spool.code}`}>{spool.color?.name ?? "Unknown color"}</Link>
+                <ListedCode code={spool.code} />
+              </p>
               <p>{usedUpLine(spool, narrow)}</p>
             </div>
           </li>

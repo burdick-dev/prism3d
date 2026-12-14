@@ -63,7 +63,7 @@ describe("a change on its way", () => {
     await user.click(within(where()).getByRole("button", { name: "Return to its home" }));
     expect((await within(where()).findByRole("alert")).textContent).toBe(refusal);
     await user.click(within(where()).getByRole("button", { name: "Move" }));
-    const dialog = screen.getByRole("dialog", { name: "Move K7Q2M Aqua Blue" });
+    const dialog = screen.getByRole("dialog", { name: "Move spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue)" });
     await user.click(await within(dialog).findByRole("radio", { name: /^Shelf A\s*Shelf · 3 columns × 2 rows/ }));
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
@@ -96,7 +96,7 @@ describe("a change on its way", () => {
     const user = await openSpool({ [`PUT ${PATH}/place`]: moving.route });
 
     await user.click(within(where()).getByRole("button", { name: "Move" }));
-    const dialog = screen.getByRole("dialog", { name: "Move K7Q2M Aqua Blue" });
+    const dialog = screen.getByRole("dialog", { name: "Move spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue)" });
     await user.click(await within(dialog).findByRole("radio", { name: /Sunlu dryer/ }));
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 

@@ -38,13 +38,6 @@ export function linkSpools(suggestion: Suggestion, keeps: Keep[]) {
   });
 }
 
-/** "K7Q2M", "K7Q2M and B3XR9", "K7Q2M, B3XR9 and HT4WD". */
-export function codesText(codes: string[]): string {
-  const named = [...codes];
-  const last = named.pop();
-  return named.length ? `${named.join(", ")} and ${last}` : (last ?? "");
-}
-
 /** "ELEGOO PLA Sparkle · Dark Gray": the catalog's names for the color. */
 export const colorText = (suggestion: Suggestion) =>
   `${suggestion.filament.brand} ${suggestion.filament.name} · ${suggestion.color.name}`;

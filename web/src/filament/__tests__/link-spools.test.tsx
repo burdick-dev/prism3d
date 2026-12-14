@@ -25,7 +25,9 @@ describe("linking a custom spool the catalog now has", () => {
     ]);
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "Link D4GKR Dark Gray to the catalog" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     expect(within(dialog).getByText("ELEGOO PLA Sparkle · Dark Gray, now in the catalog")).toBeTruthy();
     expect(
       within(dialog)
@@ -63,7 +65,9 @@ describe("linking a custom spool the catalog now has", () => {
       },
     });
     await user.click(await screen.findByRole("button", { name: "Review and link" }));
-    const dialog = await screen.findByRole("dialog", { name: "Link D4GKR Dark Gray to the catalog" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     await user.click(within(dialog).getByRole("button", { name: "Link" }));
     expect(
       await within(dialog).findByText("These spools changed since you looked. Review the values again."),
@@ -86,7 +90,9 @@ describe("linking a custom spool no catalog color matched", () => {
     await user.click(screen.getByRole("button", { name: "More ▾" }));
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
 
-    const search = await screen.findByRole("dialog", { name: "Link D4GKR Dark Gray to the catalog" });
+    const search = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     expect(within(search).getByText("ELEGOO PLA Sparkle · Dark Gray · custom spool")).toBeTruthy();
     const next = within(search).getByRole("button", { name: "Next" }) as HTMLButtonElement;
     expect(next.disabled).toBe(true);
@@ -104,7 +110,9 @@ describe("linking a custom spool no catalog color matched", () => {
     expect(next.disabled).toBe(false);
     await user.click(next);
 
-    const dialog = await screen.findByRole("dialog", { name: "Link D4GKR Dark Gray to the catalog" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     await user.click(radio(dialog, "Bed", "60 °C"));
     await user.click(within(dialog).getByRole("button", { name: "Link" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -147,7 +155,9 @@ describe("My spools' custom spools the catalog now has", () => {
     const strip = await screen.findByRole("region", { name: "3 custom spools are now in the catalog" });
     expect(within(strip).getByText("N5RKA, Q5DMX and T6WAE, ELEGOO PLA Sparkle · Dark Gray")).toBeTruthy();
     await user.click(within(strip).getByRole("button", { name: "Review and link" }));
-    const dialog = await screen.findByRole("dialog", { name: "Link N5RKA, Q5DMX and T6WAE Dark Gray to the catalog" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link spools N5RKA, Q5DMX and T6WAE (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     const beds = within(dialog).getAllByRole("radiogroup", { name: "Bed" });
     expect(beds).toHaveLength(2);
     expect(within(beds[0] as HTMLElement).getByRole("radio", { name: "50–60 °C" })).toBeTruthy();

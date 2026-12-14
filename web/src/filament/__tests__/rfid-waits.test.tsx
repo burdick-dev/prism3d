@@ -151,7 +151,7 @@ describe("Add this spool, while your untagged spools are read", () => {
     const dialog = await screen.findByRole("dialog", { name: "Which of your spools is this?" });
     expect((await save()).disabled).toBe(true);
 
-    await user.click(within(dialog).getByRole("button", { name: "This one, G7QXA · Charcoal Black PolyTerra PLA" }));
+    await user.click(within(dialog).getByRole("button", { name: "This one, spool G7QXA" }));
     const fresh = within(dialog).getByRole("button", { name: "Add as a new spool" }) as HTMLButtonElement;
     expect(fresh.disabled).toBe(true);
 

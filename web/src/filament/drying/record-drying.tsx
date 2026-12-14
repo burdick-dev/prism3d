@@ -10,8 +10,10 @@ import {
   suggestionWhy,
 } from "../data/drying";
 import { getPlaces } from "../data/places";
+import { listedText } from "../data/spool-names";
 import { getShelf } from "../data/spools";
 import { useLoad } from "../data/use-catalog";
+import { ListedCode } from "../listed-code";
 import { SpoolDialog } from "../spool-page/dialog";
 import { Swatch } from "../swatch";
 import { readTiming, TimingFields } from "./timing";
@@ -137,7 +139,8 @@ export function RecordDrying({
                   <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={24} />
                   <span>
                     <strong>
-                      {spool.code} {spool.color?.name ?? "Unknown color"}
+                      {spool.color?.name ?? "Unknown color"}
+                      <ListedCode code={spool.code} />
                     </strong>
                     <small>{pickedDetail(spool)}</small>
                   </span>
@@ -167,7 +170,7 @@ export function RecordDrying({
                 <option value="">Choose one</option>
                 {addable.map((spool) => (
                   <option key={spool.code} value={spool.code}>
-                    {spool.code} {spool.color?.name ?? "Unknown color"} · {pickedDetail(spool)}
+                    {listedText(spool.color?.name, spool.code)} · {pickedDetail(spool)}
                   </option>
                 ))}
               </select>

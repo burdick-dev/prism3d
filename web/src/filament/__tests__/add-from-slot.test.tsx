@@ -60,9 +60,7 @@ describe("adding the spool in a printer's slot", () => {
     expect(field("Place").value).toBe("H2D Workshop A › Position 3");
     expect(field("Place").readOnly).toBe(true);
     expect(field("RFID tag").value).toBe(TAG);
-    expect(
-      await screen.findByText("Each spool gets its own code when you save it. Its RFID tag links it to the slot."),
-    ).toBeTruthy();
+    expect(screen.queryByText(/its own code|links it to the slot/)).toBeNull();
     const [asked] = api.sent("GET", "/api/filament/printer-slot");
     expect(Object.fromEntries(new URLSearchParams(asked?.query))).toEqual({
       tag_kind: "bambu_rfid",

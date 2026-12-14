@@ -36,7 +36,7 @@ const homed: Spool = { ...spool12, home: { id: SHELF_A, path: "Shelf A, column 3
 async function openMove(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
   const opened = await openSpool(spool, routes);
   await opened.user.click(within(where()).getByRole("button", { name: "Move" }));
-  const dialog = screen.getByRole("dialog", { name: "Move K7Q2M Aqua Blue" });
+  const dialog = screen.getByRole("dialog", { name: "Move spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue)" });
   await within(dialog).findByRole("radio", { name: /^Shelf A/ });
   return { ...opened, dialog };
 }

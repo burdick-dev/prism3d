@@ -110,19 +110,11 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
     .fetch_all(&mut *tx)
     .await?;
     let mut moved = 0;
+    // A move can change the occupants or placement time the next report sees.
     for report in &reports {
         moved += apply_one(&mut tx, report).await?;
-        sqlx::query(
-            "insert into printer_reports_applied (place_id, position, seen_at) \
-             values ($1, $2, $3) on conflict (place_id, position) do update \
-             set seen_at = excluded.seen_at",
-        )
-        .bind(report.place_id)
-        .bind(report.position)
-        .bind(report.seen_at)
-        .execute(&mut *tx)
-        .await?;
     }
+    mark_applied(&mut tx, &reports).await?;
     if moved > 0 {
         sqlx::query("select pg_notify($1, '')")
             .bind(MOVED)
@@ -131,6 +123,29 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
     }
     tx.commit().await?;
     Ok(moved)
+}
+
+/// The next scan only needs the newest time for each spot, including reports that made no moves.
+async fn mark_applied(
+    tx: &mut Transaction<'_, Postgres>,
+    reports: &[Report],
+) -> Result<(), sqlx::Error> {
+    if reports.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "insert into printer_reports_applied (place_id, position, seen_at) \
+         select place_id, position, max(seen_at) \
+         from unnest($1::uuid[], $2::int[], $3::timestamptz[]) as r(place_id, position, seen_at) \
+         group by place_id, position \
+         on conflict (place_id, position) do update set seen_at = excluded.seen_at",
+    )
+    .bind(reports.iter().map(|r| r.place_id).collect::<Vec<_>>())
+    .bind(reports.iter().map(|r| r.position).collect::<Vec<_>>())
+    .bind(reports.iter().map(|r| r.seen_at).collect::<Vec<_>>())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// The moves one report makes, or none when a spool it would move was placed after the printer

@@ -15,6 +15,7 @@ export type SpoolEdit = {
   empty_spool_weight_grams?: number;
   bought_on: string | null;
   seller: string | null;
+  order_number: string | null;
   price: number | null;
   currency: string | null;
   lot: string | null;

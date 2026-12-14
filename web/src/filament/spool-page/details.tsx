@@ -54,6 +54,7 @@ export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void })
     ["Bought", spool.bought_on ? day(spool.bought_on) : null],
     ["Bought as", boughtAs[spool.bought_as]],
     ["Seller", spool.seller],
+    ["Order number", spool.order_number],
     ...prices(spool),
   ];
   const dried = spool.drying[0]?.started_at;

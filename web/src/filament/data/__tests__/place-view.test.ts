@@ -19,7 +19,7 @@ describe("what One place's list was narrowed to", () => {
   });
 
   test("a spot by its column and row, or the spools with no spot yet, going back to Columns and rows", () => {
-    const back = { spot: null, show: "spots" };
+    const back = { spot: null, show: "spots" as const };
     expect(opened("?view=every&spot=2-1")).toEqual({ name: "Column 2, row 1", back });
     expect(opened("?view=every&spot=none")).toEqual({ name: "No spot yet", back });
   });

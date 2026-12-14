@@ -61,8 +61,18 @@ async function choosePlaces(user: User) {
 /** Step 4: the counts, the spools already here, and what comes over. */
 async function checkTheImport(user: User) {
   await user.click(button("Next: check"));
-  const tiles = screen.getAllByRole("term").map((term) => `${term.textContent} ${term.nextSibling?.textContent}`);
-  expect(tiles.slice(0, 4)).toEqual(["Matched to the catalog 1", "Filaments to match 7", "Places 4", "Already here 2"]);
+  const tiles = screen
+    .getAllByRole("term")
+    .slice(0, 4)
+    .map(
+      (term) => `${term.textContent} ${term.nextSibling?.textContent} · ${term.nextSibling?.nextSibling?.textContent}`,
+    );
+  expect(tiles).toEqual([
+    "Matched to the catalog 2 · 5 spools",
+    "Filaments to match 6 · 9 spools",
+    "Places 4 · 1 to check · 1 to create",
+    "Already here 2 · spools · skipped",
+  ]);
   expect(
     screen.getByText("spools.csv from 3D Filament Profiles: 14 spools. 2 are already here and are skipped."),
   ).toBeTruthy();

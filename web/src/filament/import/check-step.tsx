@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { counted } from "../data/format";
 import type { Draft, ImportSource, Preview } from "../data/import";
+import { tiles } from "../data/import-tally";
 import { Link } from "../link";
 import { Duplicates } from "./duplicates";
 
@@ -23,6 +24,9 @@ const comesOver: { from: string; to: string; only?: ImportSource }[] = [
   },
 ];
 
+/** The rows of What comes over for files from `source`. */
+const comingOver = (source: ImportSource) => comesOver.filter((row) => !row.only || row.only === source);
+
 /** Step 4, Check and import (Figma 292:3842): the counts, spools already here, and what comes over. */
 export function CheckStep({
   preview,
@@ -33,34 +37,10 @@ export function CheckStep({
   draft: Draft;
   change: (next: Partial<Draft>) => void;
 }) {
-  const { summary } = preview;
-  const places = preview.places.locations.filter((location) => location.kind !== "on_printer").length;
-  const tiles = [
-    {
-      label: "Matched to the catalog",
-      count: summary.matched_filaments,
-      detail: counted(summary.matched_spools, "spool", "spools"),
-    },
-    {
-      label: "Filaments to match",
-      count: summary.to_match_filaments,
-      detail: counted(summary.to_match_spools, "spool", "spools"),
-    },
-    {
-      label: "Places",
-      count: places,
-      detail: `${summary.places_to_check} to check · ${summary.places_to_create} to create`,
-    },
-    {
-      label: "Already here",
-      count: summary.already_here,
-      detail: `${summary.already_here === 1 ? "spool" : "spools"} · skipped`,
-    },
-  ];
   return (
     <>
       <dl className="import-tiles">
-        {tiles.map((tile) => (
+        {tiles(preview, draft).map((tile) => (
           <div key={tile.label}>
             <dt>{tile.label}</dt>
             <dd>{tile.count}</dd>
@@ -68,58 +48,67 @@ export function CheckStep({
           </div>
         ))}
       </dl>
-      {preview.already_here.length > 0 ? <AlreadyHere preview={preview} /> : null}
+      {preview.already_here.length > 0 ? <AlreadyHere here={preview.already_here} /> : null}
       {preview.likely_duplicates.length > 0 ? <Duplicates preview={preview} draft={draft} change={change} /> : null}
       <section className="import-card" aria-labelledby="import-over">
         <h2 id="import-over">What comes over</h2>
         <dl className="import-over">
-          {comesOver
-            .filter((row) => !row.only || row.only === preview.file.source)
-            .map((row) => (
-              <div key={row.from}>
-                <dt>{row.from}</dt>
-                <dd>{row.to}</dd>
-              </div>
-            ))}
+          {comingOver(preview.file.source).map((row) => (
+            <div key={row.from}>
+              <dt>{row.from}</dt>
+              <dd>{row.to}</dd>
+            </div>
+          ))}
         </dl>
       </section>
     </>
   );
 }
 
-function AlreadyHere({ preview }: { preview: Preview }) {
-  const [open, setOpen] = useState(false);
-  const here = preview.already_here;
-  const spools = counted(here.length, "spool", "spools");
-  const imported = here.every((spool) => spool.reason === "imported");
+type Here = Preview["already_here"];
+
+const are = (one: boolean) => (one ? "is" : "are");
+
+/** "These 2 spools came in on an earlier import, so they are left as they are." */
+function hereWords(here: Here): string {
   const one = here.length === 1;
-  const these = one ? "This spool" : `These ${spools}`;
-  const why = imported ? "came in on an earlier import" : `${one ? "is" : "are"} already in your spools`;
+  const these = one ? "This spool" : `These ${counted(here.length, "spool", "spools")}`;
+  const imported = here.every((spool) => spool.reason === "imported");
+  const why = imported ? "came in on an earlier import" : `${are(one)} already in your spools`;
   const they = one ? "it is" : "they are";
+  return `${these} ${why}, so ${they} left as ${they}.`;
+}
+
+function AlreadyHere({ here }: { here: Here }) {
+  const [open, setOpen] = useState(false);
   return (
     <section className="import-card import-here" aria-labelledby="import-here">
       <div className="import-card-title">
         <h2 id="import-here">Already here</h2>
-        <small>{spools} · skipped</small>
+        <small>{counted(here.length, "spool", "spools")} · skipped</small>
       </div>
       <div className="import-foot">
-        <p>{`${these} ${why}, so ${they} left as ${they}.`}</p>
+        <p>{hereWords(here)}</p>
         {open ? null : (
           <button type="button" className="import-link" onClick={() => setOpen(true)}>
             Show the {here.length} →
           </button>
         )}
       </div>
-      {open ? (
-        <ul className="import-here-list">
-          {here.map((spool) => (
-            <li key={spool.source_id}>
-              {spool.source_id} is <Link href={`/filament/spools/${spool.number}`}>#{spool.number}</Link>
-              {spool.reason === "tag" ? ", by its tag" : ""}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {open ? <HereList here={here} /> : null}
     </section>
+  );
+}
+
+function HereList({ here }: { here: Here }) {
+  return (
+    <ul className="import-here-list">
+      {here.map((spool) => (
+        <li key={spool.source_id}>
+          {spool.source_id} is <Link href={`/filament/spools/${spool.number}`}>#{spool.number}</Link>
+          {spool.reason === "tag" ? ", by its tag" : ""}
+        </li>
+      ))}
+    </ul>
   );
 }

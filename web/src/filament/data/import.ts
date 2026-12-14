@@ -200,16 +200,6 @@ function refillChoices(preview: Preview, names: Record<string, string>) {
   });
 }
 
-/**
- * Spools the import adds: the file's, less those already here, likely duplicates unticked and,
- * when left out, the used-up ones, each spool left out once.
- */
-export function importing(preview: Preview, draft: Pick<Draft, "usedUp" | "skip">): number {
-  const here = preview.already_here.map((spool) => spool.source_id);
-  const usedUp = draft.usedUp ? [] : preview.file.used_up_ids;
-  return preview.file.spools - new Set([...here, ...draft.skip, ...usedUp]).size;
-}
-
 /** "Bambu Lab PLA Metal · Iron Gray Metallic". */
 export function filamentName(filament: ImportFilament): string {
   const product = [filament.brand, filament.product ?? filament.material].filter(Boolean).join(" ");

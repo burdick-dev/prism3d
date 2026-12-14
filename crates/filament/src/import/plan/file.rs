@@ -1,5 +1,6 @@
 //! Step 1, File: what the file holds, and the currency its prices are in.
 
+use rust_decimal::Decimal;
 use serde::Serialize;
 
 use super::filaments;
@@ -12,8 +13,10 @@ pub struct FileSummary {
     pub spools: usize,
     /// Filaments, grouped as step 2 groups them, counting every spool in the file.
     pub filaments: usize,
-    /// Spools the file marks used up or archived.
+    /// Spools the file marks used up or archived, or with nothing left.
     pub used_up: usize,
+    /// Their ids in the file, so the screen can count what Import adds when they are left out.
+    pub used_up_ids: Vec<String>,
     pub prices: Prices,
 }
 
@@ -33,11 +36,17 @@ pub(super) fn summary(source: Source, spools: &[ImportedSpool]) -> FileSummary {
         .iter()
         .filter(|spool| spool.price.is_some())
         .collect();
+    let used_up_ids: Vec<String> = spools
+        .iter()
+        .filter(|spool| finished(spool))
+        .map(|spool| spool.source_id.clone())
+        .collect();
     FileSummary {
         source,
         spools: spools.len(),
         filaments: filaments::groups(spools, |_| true).len(),
-        used_up: spools.iter().filter(|spool| spool.used_up).count(),
+        used_up: used_up_ids.len(),
+        used_up_ids,
         prices: Prices {
             priced: priced.len(),
             without_currency: priced
@@ -51,6 +60,14 @@ pub(super) fn summary(source: Source, spools: &[ImportedSpool]) -> FileSummary {
             ),
         },
     }
+}
+
+/// Whether the file marks the spool used up, or says it has nothing left.
+pub(crate) fn finished(spool: &ImportedSpool) -> bool {
+    spool.used_up
+        || spool
+            .remaining_grams
+            .is_some_and(|left| left <= Decimal::ZERO)
 }
 
 /// The value that comes most often, the first of them on a tie.

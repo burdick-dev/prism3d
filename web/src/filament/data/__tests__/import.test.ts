@@ -32,8 +32,13 @@ describe("what Import sends", () => {
 
   test("spools imported leave out those already here and, when unticked, the used-up ones and duplicates", () => {
     expect(importing(preview, { usedUp: true, skip: [] })).toBe(12);
-    expect(importing(preview, { usedUp: false, skip: [] })).toBe(10);
+    expect(importing(preview, { usedUp: false, skip: [] })).toBe(11);
     expect(importing(preview, { usedUp: true, skip: ["R2"] })).toBe(11);
+  });
+
+  test("a used-up spool already here or unticked is left out once", () => {
+    const file = { ...preview.file, used_up_ids: ["old1", "R2"] };
+    expect(importing({ ...preview, file }, { usedUp: false, skip: ["R2"] })).toBe(11);
   });
 
   test("an unticked likely duplicate is skipped; none unticked sends no skip", () => {

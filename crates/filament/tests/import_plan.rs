@@ -65,12 +65,18 @@ fn the_file_step_counts_spools_filaments_used_up_and_prices() {
             "a3,Acme,PLA,Matte,Sand,,,500,,,,,,,",
             "a4,Acme,PLA,Matte,Sand,,,500,,,,,,9,USD",
             "a5,Acme,PLA,Matte,Sand,,,500,,,,,,9,EUR",
+            "a6,Acme,PLA,Matte,Sand,,,0,,,,,,,",
         ],
         &Yours::default(),
     );
     let file = preview.file;
     assert_eq!(file.source, Source::FilamentProfiles);
-    assert_eq!((file.spools, file.filaments, file.used_up), (5, 2, 1));
+    assert_eq!((file.spools, file.filaments, file.used_up), (6, 2, 2));
+    assert_eq!(
+        file.used_up_ids,
+        ["a2", "a6"],
+        "marked used up, or with nothing left, as the import leaves them out"
+    );
     assert_eq!((file.prices.priced, file.prices.without_currency), (4, 1));
     assert_eq!(
         file.prices.currency.as_deref(),

@@ -59,8 +59,8 @@ async fn service() -> (Service, Value) {
 }
 
 /// A spool of Basic Red in AMS position `position`, with the RFID tag `tag`.
-async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>) -> i64 {
-    let number = service
+async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>) -> String {
+    let code = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
@@ -70,9 +70,9 @@ async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>)
         }))
         .await;
     if let Some(tag) = tag {
-        service.tag(number, tag).await;
+        service.tag(&code, tag).await;
     }
-    number
+    code
 }
 
 /// A run the AMS started `hours_ago` at 55 °C, as the printer service records it.
@@ -125,8 +125,8 @@ async fn gone(pool: &PgPool, spot: Uuid, hours_ago: f64) {
     .expect("gone");
 }
 
-async fn drying(service: &Service, number: i64) -> Vec<Value> {
-    let spool = service.get(&format!("/api/filament/spools/{number}")).await;
+async fn drying(service: &Service, code: &str) -> Vec<Value> {
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     spool["drying"].as_array().expect("drying").clone()
 }
 
@@ -141,7 +141,7 @@ async fn each_dried_spool_shows_its_run_from_the_ams_while_it_runs_and_its_own_t
     let six = spot(pool, dried, 6, 3.0, Some(TAG)).await;
     let eight = spot(pool, dried, 8, 2.0, None).await;
 
-    let running = &drying(&service, tagged).await[0];
+    let running = &drying(&service, &tagged).await[0];
     assert_eq!(
         (
             &running["from_ams"],
@@ -159,20 +159,20 @@ async fn each_dried_spool_shows_its_run_from_the_ams_while_it_runs_and_its_own_t
         ),
         "shown from the start, with no length yet"
     );
-    assert!(drying(&service, elsewhere).await.is_empty(), "not dried");
+    assert!(drying(&service, &elsewhere).await.is_empty(), "not dried");
 
     // The run ends an hour ago; the untagged spool was put in an hour after it started.
     gone(pool, six, 1.0).await;
     gone(pool, eight, 1.0).await;
-    let ended = &drying(&service, tagged).await[0];
+    let ended = &drying(&service, &tagged).await[0];
     assert_eq!(
         (&ended["hours"], &ended["from_ams"]),
         (&json!(2.0), &json!(true))
     );
-    let later = drying(&service, untagged).await;
+    let later = drying(&service, &untagged).await;
     assert_eq!(later.len(), 1);
     assert_eq!(later[0]["hours"], json!(1.0), "only the time it was there");
-    assert_eq!(drying(&service, tagged).await.len(), 1, "applied once");
+    assert_eq!(drying(&service, &tagged).await.len(), 1, "applied once");
 
     let id = ended["id"].as_str().expect("id");
     let (status, body) = service
@@ -195,10 +195,10 @@ async fn a_spot_with_no_spool_of_yours_when_first_seen_credits_none_put_there_la
     let first = spool(&service, &ams, 1, None).await;
     let dried = run(pool, 2.0).await;
     let empty = spot(pool, dried, 6, 2.0, None).await;
-    drying(&service, first).await;
+    drying(&service, &first).await;
     let later = spool(&service, &ams, 6, None).await;
     gone(pool, empty, 0.0).await;
-    assert!(drying(&service, later).await.is_empty());
+    assert!(drying(&service, &later).await.is_empty());
 }
 
 #[tokio::test]
@@ -219,10 +219,10 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
             "bought_as": "refill",
         }))
         .await;
-    service.tag(tagged, TAG).await;
+    service.tag(&tagged, TAG).await;
     let dried = run(pool, 3.0).await;
     let there = spot(pool, dried, 6, 3.0, Some(TAG)).await;
-    let first = drying(&service, tagged).await;
+    let first = drying(&service, &tagged).await;
     assert_eq!(
         (first.len(), &first[0]["place"]),
         (1, &Value::Null),
@@ -236,7 +236,7 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
         .execute(pool)
         .await
         .expect("ended at 55");
-    assert_eq!(drying(&service, tagged).await[0]["hours"], json!(2.0));
+    assert_eq!(drying(&service, &tagged).await[0]["hours"], json!(2.0));
     sqlx::query("update ams_drying_runs set temperature_celsius = 65 where id = $1")
         .bind(dried)
         .execute(pool)
@@ -245,7 +245,7 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
 
     // The positions arrive: the AMS becomes a place.
     positions(pool).await;
-    let later = drying(&service, tagged).await;
+    let later = drying(&service, &tagged).await;
     assert_eq!(later.len(), 1, "still one entry");
     assert_eq!(later[0]["place"]["name"], "h3c A");
     assert_eq!(
@@ -255,7 +255,7 @@ async fn an_entry_recorded_before_its_ams_was_a_place_gets_the_place_and_keeps_i
     );
     assert_eq!(later[0]["id"], first[0]["id"]);
     assert_eq!(
-        later[0]["spools"][0]["number"],
+        later[0]["spools"][0]["code"],
         json!(tagged),
         "the same spool"
     );
@@ -281,7 +281,7 @@ async fn a_spool_that_left_before_the_run_got_hotter_keeps_its_temperature() {
         .execute(pool)
         .await
         .expect("hotter");
-    let entries = drying(&service, tagged).await;
+    let entries = drying(&service, &tagged).await;
     assert_eq!(
         (&entries[0]["temperature_celsius"], &entries[0]["hours"]),
         (&json!(55), &json!(2.0))
@@ -297,7 +297,7 @@ async fn a_spool_that_left_before_the_run_had_a_temperature_never_takes_a_later_
     // The run's temperature was not known when the spool's time ended; it is set to 55 °C after.
     let there = spot(pool, dried, 6, 3.0, Some(TAG)).await;
     gone(pool, there, 1.0).await;
-    let entries = drying(&service, tagged).await;
+    let entries = drying(&service, &tagged).await;
     assert_eq!(
         (&entries[0]["temperature_celsius"], &entries[0]["hours"]),
         (&Value::Null, &json!(2.0))

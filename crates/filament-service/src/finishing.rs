@@ -12,6 +12,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use filament::spool_change::ArchiveReason;
 use filament::spool_change::Weighing;
+use filament::spool_code::SpoolCode;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
@@ -28,8 +29,8 @@ use crate::history::release_tags;
 use crate::one_spool::load;
 
 /// Answers with the spool after a change.
-pub async fn answer(state: &AppState, number: i64) -> Result<Response, Failure> {
-    let spool = load(&state.pool, number).await?.ok_or_else(no_spool)?;
+pub async fn answer(state: &AppState, code: &str) -> Result<Response, Failure> {
+    let spool = load(&state.pool, code).await?.ok_or_else(no_spool)?;
     Ok(Json(spool).into_response())
 }
 
@@ -67,12 +68,12 @@ async fn use_up(change: &mut Change<'_>, spool: &Current, cause: &str) -> Result
 /// Sets what is left from a scale reading or directly. Reaching 0 g uses the spool up.
 pub async fn weigh(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     weighing: Result<Json<Weighing>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(weighing) = weighing?;
     let mut change = state.pool.begin().await?;
-    let spool = current(&mut change, number).await?;
+    let spool = current(&mut change, &code).await?;
     spool.in_use()?;
     let remaining = weighed(&weighing, &spool)?;
     sqlx::query("update spools set remaining_weight_grams = $2 where id = $1")
@@ -87,20 +88,20 @@ pub async fn weigh(
         use_up(&mut change, &emptied, "weighed").await?;
     }
     change.commit().await?;
-    answer(&state, number).await
+    answer(&state, &code).await
 }
 
 /// Mark as used up: 0 g and archived, whatever the scale says.
 pub async fn used_up(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
     let mut change = state.pool.begin().await?;
-    let spool = current(&mut change, number).await?;
+    let spool = current(&mut change, &code).await?;
     spool.in_use()?;
     use_up(&mut change, &spool, "marked").await?;
     change.commit().await?;
-    answer(&state, number).await
+    answer(&state, &code).await
 }
 
 #[derive(Debug, Deserialize)]
@@ -111,12 +112,12 @@ pub struct Archiving {
 /// Archives a spool that leaves with filament still on it, for a reason.
 pub async fn archive(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     archiving: Result<Json<Archiving>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(archiving) = archiving?;
     let mut change = state.pool.begin().await?;
-    let spool = current(&mut change, number).await?;
+    let spool = current(&mut change, &code).await?;
     spool.in_use()?;
     let reason = archiving.reason.as_str();
     sqlx::query("update spools set archived_at = now(), archive_reason = $2 where id = $1")
@@ -128,19 +129,19 @@ pub async fn archive(
     let detail = json!({ "reason": reason, "grams": spool.remaining, "tags_released": tags });
     record(&mut change, spool.id, "archived", detail).await?;
     change.commit().await?;
-    answer(&state, number).await
+    answer(&state, &code).await
 }
 
 /// Not used up after all: the spool comes back with the weight given. Its released tags stay
 /// released.
 pub async fn restore(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     weighing: Result<Json<Weighing>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(weighing) = weighing?;
     let mut change = state.pool.begin().await?;
-    let spool = current(&mut change, number).await?;
+    let spool = current(&mut change, &code).await?;
     if !spool.archived {
         return Err(Failure::Conflict("This spool is not used up.".to_string()));
     }
@@ -167,7 +168,7 @@ pub async fn restore(
     )
     .await?;
     change.commit().await?;
-    answer(&state, number).await
+    answer(&state, &code).await
 }
 
 /// A used-up spool keeps its spot and its home's spot, but its place may have been made smaller
@@ -192,13 +193,13 @@ async fn forget_lost_spots(change: &mut Change<'_>, id: Uuid) -> Result<(), sqlx
     Ok(())
 }
 
-/// Deletes a spool added by mistake, with its tags and history. Its number is not given out again.
+/// Deletes a spool added by mistake, with its tags and history.
 pub async fn delete(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
-    let deleted = sqlx::query("delete from spools where number = $1")
-        .bind(number)
+    let deleted = sqlx::query("delete from spools where code = $1")
+        .bind(code.as_str())
         .execute(&state.pool)
         .await;
     match deleted {

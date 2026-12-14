@@ -230,7 +230,7 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
         .merge(spools::routes())
         .merge(printer_slot::routes())
         .merge(rfid_tags::routes())
-        .merge(web::routes(web_root))
+        .merge(web::routes(web_root, state.clone()))
         .with_state(state)
 }
 

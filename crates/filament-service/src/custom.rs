@@ -43,13 +43,13 @@ pub async fn start(state: &AppState, from: Option<&Start>) -> Result<Details, Fa
             details.credit = state.catalog.credit(&details.sources())?;
             details
         }
-        Some(Start::Spool(number)) => {
+        Some(Start::Spool(code)) => {
             let found: Option<Json<Stored>> = sqlx::query_scalar(concat!(
                 "select ",
                 stored!(),
-                " from spools s where s.number = $1"
+                " from spools s where s.code = $1"
             ))
-            .bind(number)
+            .bind(code.as_str())
             .fetch_optional(&state.pool)
             .await?;
             found.and_then(|stored| stored.0.shown()).ok_or_else(|| {

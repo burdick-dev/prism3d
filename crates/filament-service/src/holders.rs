@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use filament::spool_change::NewReusableSpool;
+use filament::spool_code::SpoolCode;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
@@ -67,16 +68,16 @@ pub struct NewHolder {
 /// another.
 pub async fn put_on(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     form: Result<Json<NewHolder>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
     let mut change = state.pool.begin().await?;
-    let spool = current(&mut change, number).await?;
+    let spool = current(&mut change, &code).await?;
     spool.in_use()?;
     if spool.reusable_id == Some(form.reusable_spool_id) {
         change.commit().await?;
-        return answer(&state, number).await;
+        return answer(&state, &code).await;
     }
     let to: Option<(String, rust_decimal::Decimal)> =
         sqlx::query_as("select name, empty_weight_grams from reusable_spool_types where id = $1")
@@ -100,5 +101,5 @@ pub async fn put_on(
     });
     record(&mut change, spool.id, "holder", detail).await?;
     change.commit().await?;
-    answer(&state, number).await
+    answer(&state, &code).await
 }

@@ -13,7 +13,7 @@ use support::Service;
 use support::kinds;
 use support::service;
 
-async fn spool(service: &Service) -> i64 {
+async fn spool(service: &Service) -> String {
     service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await
@@ -41,8 +41,8 @@ fn nfc(value: &str, released: bool) -> (String, String, bool) {
 #[tokio::test]
 async fn a_tag_typed_on_the_spools_page_is_listed_and_in_its_history() {
     let service = service().await;
-    let number = spool(&service).await;
-    let path = format!("/api/filament/spools/{number}/tags");
+    let code = spool(&service).await;
+    let path = format!("/api/filament/spools/{code}/tags");
 
     let (status, answer) = service
         .post(&path, json!({ "value": "  04:A2:5B:7C:91:3E:80 " }))
@@ -56,7 +56,7 @@ async fn a_tag_typed_on_the_spools_page_is_listed_and_in_its_history() {
         *event,
         json!({ "kind": "nfc", "value": "04:A2:5B:7C:91:3E:80" })
     );
-    let page = service.get(&format!("/api/filament/spools/{number}")).await;
+    let page = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(tags(&page), tags(&answer));
 
     let (status, blank) = service.post(&path, json!({ "value": "   " })).await;
@@ -138,18 +138,18 @@ async fn a_tag_on_one_spool_is_refused_for_another_until_it_is_removed() {
 #[tokio::test]
 async fn a_used_up_spool_lists_its_released_tag_and_takes_no_new_one() {
     let service = service().await;
-    let number = spool(&service).await;
-    let path = format!("/api/filament/spools/{number}/tags");
+    let code = spool(&service).await;
+    let path = format!("/api/filament/spools/{code}/tags");
     service.post(&path, json!({ "value": "04:B2" })).await;
     let (status, _) = service
         .post(
-            &format!("/api/filament/spools/{number}/weight"),
+            &format!("/api/filament/spools/{code}/weight"),
             json!({ "remaining_grams": 0 }),
         )
         .await;
     assert_eq!(status, 200);
 
-    let page = service.get(&format!("/api/filament/spools/{number}")).await;
+    let page = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(tags(&page), [nfc("04:B2", true)]);
     let (status, refused) = service.post(&path, json!({ "value": "04:C3" })).await;
     assert_eq!(status, 409, "{refused}");

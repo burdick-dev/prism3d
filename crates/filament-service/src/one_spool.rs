@@ -1,4 +1,4 @@
-//! One spool, by the number on its label (#123 step 5.2), with what it sits on and its history
+//! One spool, by the code on its label (#123 step 5.2), with what it sits on and its history
 //! (step 5.3). Archived spools are still found, so a label on a used-up spool still opens it.
 
 use axum::Json;
@@ -12,6 +12,7 @@ use chrono::NaiveDate;
 use chrono::Utc;
 use filament::details::Details;
 use filament::details::MeasurementDetails;
+use filament::spool_code::SpoolCode;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -35,7 +36,7 @@ use crate::recent_prints::Print;
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
     id: Uuid,
-    number: i64,
+    code: String,
     details: sqlx::types::Json<Stored>,
     custom: bool,
     remaining_grams: f64,
@@ -122,7 +123,7 @@ struct Filament {
 #[derive(Debug, Serialize)]
 pub struct Spool {
     id: Uuid,
-    number: i64,
+    code: String,
     /// A custom spool: linked to no catalog color, its values its own.
     custom: bool,
     /// `None` while it has no copy of a catalog color; so is `filament`.
@@ -161,19 +162,19 @@ pub struct Spool {
 
 pub async fn one(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
     print_usage::apply(&state.pool).await?;
     ams_drying::apply(&state.pool).await?;
-    Ok(match load(&state.pool, number).await? {
+    Ok(match load(&state.pool, &code).await? {
         Some(spool) => Json(spool).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     })
 }
 
-/// The spool with `number`, or `None` when no spool has it.
-pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> {
+/// The spool with `code`, or `None` when no spool has it.
+pub async fn load(pool: &PgPool, code: &str) -> Result<Option<Spool>, Failure> {
     // The spool and its tags, drying runs and history come from one snapshot, so a change made
     // between two reads never shows half done.
     let mut tx = pool.begin().await?;
@@ -181,7 +182,7 @@ pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> 
         .execute(&mut *tx)
         .await?;
     let row: Option<Row> = sqlx::query_as(concat!(
-        "select s.id, s.number, ",
+        "select s.id, s.code, ",
         stored!(),
         " as details, s.catalog_id is null as custom, \
          s.remaining_weight_grams::float8 as remaining_grams, \
@@ -200,9 +201,9 @@ pub async fn load(pool: &PgPool, number: i64) -> Result<Option<Spool>, Failure> 
          left join printers pr on pr.id = p.printer_id \
          left join places h on h.id = s.home_place_id \
          left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
-         where s.number = $1",
+         where s.code = $1",
     ))
-    .bind(number)
+    .bind(code)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else { return Ok(None) };
@@ -305,7 +306,7 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
     };
     Spool {
         id: row.id,
-        number: row.number,
+        code: row.code,
         custom: row.custom,
         color,
         filament,

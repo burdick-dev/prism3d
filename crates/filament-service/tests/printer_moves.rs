@@ -139,8 +139,13 @@ async fn shelf(service: &Service) -> Value {
 }
 
 /// Adds a spool of Basic Red in `place` (at `position` in an AMS), with the RFID tag `tag`.
-async fn spool(service: &Service, place: &Value, position: Option<i32>, tag: Option<&str>) -> i64 {
-    let number = service
+async fn spool(
+    service: &Service,
+    place: &Value,
+    position: Option<i32>,
+    tag: Option<&str>,
+) -> String {
+    let code = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
@@ -150,13 +155,13 @@ async fn spool(service: &Service, place: &Value, position: Option<i32>, tag: Opt
         }))
         .await;
     if let Some(tag) = tag {
-        service.tag(number, tag).await;
+        service.tag(&code, tag).await;
     }
-    number
+    code
 }
 
-async fn one(service: &Service, number: i64) -> Value {
-    service.get(&format!("/api/filament/spools/{number}")).await
+async fn one(service: &Service, code: &str) -> Value {
+    service.get(&format!("/api/filament/spools/{code}")).await
 }
 
 fn last_move(spool: &Value) -> Value {
@@ -194,23 +199,23 @@ async fn a_tagged_spool_the_printer_reads_moves_in_and_the_spool_there_is_not_pl
 
     report(&service, H2D, (None, 3), tagged(TAG_A), None).await;
     let places = places(&service).await;
-    let cell: Vec<(i64, i64)> = place(&places, "H2D A")["spools"]
+    let cell: Vec<(String, i64)> = place(&places, "H2D A")["spools"]
         .as_array()
         .expect("spools")
         .iter()
         .map(|chip| {
             (
-                chip["number"].as_i64().unwrap(),
+                chip["code"].as_str().unwrap().to_string(),
                 chip["position"].as_i64().unwrap(),
             )
         })
         .collect();
-    assert_eq!(cell, [(read, 3)]);
+    assert_eq!(cell, [(read.clone(), 3)]);
     let out = &places["not_placed"][0];
-    assert_eq!(out["number"], there);
+    assert_eq!(out["code"], there);
     assert_eq!(out["taken_out"]["from"], "H2D A, position 3");
 
-    let moved = one(&service, read).await;
+    let moved = one(&service, &read).await;
     assert_eq!(
         last_move(&moved),
         json!({ "from": "Rack", "to": "H2D A, position 3", "printer": "H2D" }),
@@ -218,7 +223,7 @@ async fn a_tagged_spool_the_printer_reads_moves_in_and_the_spool_there_is_not_pl
     );
     assert_eq!(moved["home"]["path"], "Rack", "an AMS is not a home");
     assert_eq!(
-        last_move(&one(&service, there).await),
+        last_move(&one(&service, &there).await),
         json!({ "from": "H2D A, position 3", "to": null, "printer": "H2D" })
     );
 }
@@ -240,8 +245,8 @@ async fn a_spot_reported_empty_leaves_its_spool_not_placed_with_its_return() {
     let on_holder = spool(&service, &holder, None, Some(TAG_B)).await;
 
     // The printer saw position 2 empty half an hour ago; the service applies that only now.
-    sqlx::query("update spools set placed_at = now() - interval '40 minutes' where number = $1")
-        .bind(in_ams)
+    sqlx::query("update spools set placed_at = now() - interval '40 minutes' where code = $1")
+        .bind(&in_ams)
         .execute(&service.pool)
         .await
         .expect("placed earlier");
@@ -256,13 +261,13 @@ async fn a_spot_reported_empty_leaves_its_spool_not_placed_with_its_return() {
     )
     .await;
     let places = places(&service).await;
-    let out: Vec<i64> = places["not_placed"]
+    let out: Vec<String> = places["not_placed"]
         .as_array()
         .expect("not placed")
         .iter()
-        .map(|chip| chip["number"].as_i64().unwrap())
+        .map(|chip| chip["code"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(out, [in_ams, on_holder], "tagged or not");
+    assert_eq!(out, [in_ams.clone(), on_holder.clone()], "tagged or not");
     let taken_out: DateTime<Utc> =
         serde_json::from_value(places["not_placed"][0]["taken_out"]["at"].clone())
             .expect("taken out at");
@@ -272,25 +277,25 @@ async fn a_spot_reported_empty_leaves_its_spool_not_placed_with_its_return() {
         "taken out when the printer saw it, not when the service applied it"
     );
     assert_eq!(
-        last_move(&one(&service, in_ams).await),
+        last_move(&one(&service, &in_ams).await),
         json!({ "from": "H2D A, position 2", "to": null, "printer": "H2D" }),
         "its history names the position it left"
     );
     assert_eq!(
-        last_move(&one(&service, on_holder).await)["from"],
+        last_move(&one(&service, &on_holder).await)["from"],
         "H2D External right"
     );
     let (status, back) = service
         .post(&format!("/api/filament/spools/{in_ams}/return"), json!({}))
         .await;
     assert_eq!(status, 200, "{back}");
-    assert_eq!(one(&service, in_ams).await["place"]["path"], "Rack");
+    assert_eq!(one(&service, &in_ams).await["place"]["path"], "Rack");
 }
 
 #[tokio::test]
 async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_the_mismatch() {
     let (service, ams) = h2d().await;
-    let number = spool(&service, &ams, Some(1), None).await;
+    let code = spool(&service, &ams, Some(1), None).await;
     let reported = |content| {
         let service = &service;
         async move {
@@ -341,7 +346,7 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
         "a tag no spool has moves nothing either"
     );
 
-    let spool = one(&service, number).await;
+    let spool = one(&service, &code).await;
     assert_eq!(spool["place"]["path"], "H2D A, position 1", "nothing moved");
     assert_eq!(moves(&spool), 0);
 
@@ -377,7 +382,7 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
 #[tokio::test]
 async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
     let (service, ams) = h2d().await;
-    let number = spool(&service, &ams, Some(4), None).await;
+    let code = spool(&service, &ams, Some(4), None).await;
     sqlx::query("update printers set offline_since = now() where id = $1")
         .bind(H2D)
         .execute(&service.pool)
@@ -405,15 +410,15 @@ async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
     let places_now = places(&service).await;
     let unplugged = place(&places_now, "H2D A");
     assert_eq!(unplugged["attached"], false);
-    assert_eq!(unplugged["spools"][0]["number"], number);
+    assert_eq!(unplugged["spools"][0]["code"], code);
     assert_eq!(unplugged["spools"][0]["position"], 4);
-    assert_eq!(moves(&one(&service, number).await), 0);
+    assert_eq!(moves(&one(&service, &code).await), 0);
 }
 
 /// When the spool was last placed, as the service recorded it.
-async fn placed_at(service: &Service, number: i64) -> DateTime<Utc> {
-    sqlx::query_scalar("select placed_at from spools where number = $1")
-        .bind(number)
+async fn placed_at(service: &Service, code: &str) -> DateTime<Utc> {
+    sqlx::query_scalar("select placed_at from spools where code = $1")
+        .bind(code)
         .fetch_one(&service.pool)
         .await
         .expect("placed at")
@@ -423,8 +428,8 @@ async fn placed_at(service: &Service, number: i64) -> DateTime<Utc> {
 async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
     let (service, _) = h2d().await;
     let rack = shelf(&service).await;
-    let number = spool(&service, &rack, None, Some(TAG_A)).await;
-    let seen = placed_at(&service, number).await + chrono::Duration::microseconds(1);
+    let code = spool(&service, &rack, None, Some(TAG_A)).await;
+    let seen = placed_at(&service, &code).await + chrono::Duration::microseconds(1);
     let (_, dryer) = service
         .post(
             "/api/filament/places",
@@ -434,7 +439,7 @@ async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
     let (status, _) = service
         .send(
             Method::PUT,
-            &format!("/api/filament/spools/{number}/place"),
+            &format!("/api/filament/spools/{code}/place"),
             Some(json!({ "place_id": dryer["id"] })),
         )
         .await;
@@ -443,13 +448,13 @@ async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
     // The printer saw it in position 1 before the person moved it to the dryer.
     report(&service, H2D, (None, 1), tagged(TAG_A), Some(seen)).await;
     places(&service).await;
-    assert_eq!(one(&service, number).await["place"]["path"], "Dryer");
+    assert_eq!(one(&service, &code).await["place"]["path"], "Dryer");
 
     // Seen there again after the move, it is moved.
     report(&service, H2D, (None, 1), tagged(TAG_A), None).await;
     places(&service).await;
     assert_eq!(
-        one(&service, number).await["place"]["path"],
+        one(&service, &code).await["place"]["path"],
         "H2D A, position 1"
     );
 }
@@ -459,18 +464,18 @@ async fn a_report_is_applied_once_and_never_one_older_than_the_last() {
     let (service, _) = h2d().await;
     printer(&service, X1C, "X1C").await;
     let rack = shelf(&service).await;
-    let number = spool(&service, &rack, None, Some(TAG_A)).await;
+    let code = spool(&service, &rack, None, Some(TAG_A)).await;
     report(&service, H2D, (None, 2), tagged(TAG_A), None).await;
     for _ in 0..3 {
         places(&service).await;
     }
-    let spool = one(&service, number).await;
+    let spool = one(&service, &code).await;
     assert_eq!(spool["place"]["path"], "H2D A, position 2");
     assert_eq!(moves(&spool), 1, "one move however often Places is read");
 
     // Position 1 was seen empty; a report the X1C made of it before that comes in late.
     let other = self::spool(&service, &rack, None, Some(TAG_B)).await;
-    let added = placed_at(&service, other).await;
+    let added = placed_at(&service, &other).await;
     report(
         &service,
         H2D,
@@ -494,7 +499,7 @@ async fn a_report_is_applied_once_and_never_one_older_than_the_last() {
     )
     .await;
     places(&service).await;
-    assert_eq!(one(&service, other).await["place"]["path"], "Rack");
+    assert_eq!(one(&service, &other).await["place"]["path"], "Rack");
 }
 
 fn micros(count: i64) -> chrono::Duration {
@@ -523,14 +528,14 @@ async fn an_ams_moved_to_another_printer_by_its_serial_keeps_recording_moves() {
     let moved = place(&places, "H2D A");
     assert_eq!(moved["id"], ams);
     assert_eq!(moved["printer"]["name"], "X1C");
-    assert_eq!(moved["spools"][0]["number"], tagged_spool);
+    assert_eq!(moved["spools"][0]["code"], tagged_spool);
     assert_eq!(
-        moves(&one(&service, tagged_spool).await),
+        moves(&one(&service, &tagged_spool).await),
         1,
         "it was already there"
     );
     assert_eq!(
-        last_move(&one(&service, untagged).await),
+        last_move(&one(&service, &untagged).await),
         json!({ "from": "H2D A, position 2", "to": null, "printer": "X1C" })
     );
 }
@@ -544,11 +549,12 @@ async fn reports_are_applied_when_the_printer_service_writes_them_with_no_one_re
         .await
         .expect("listener");
     moved.listen("printer_moves").await.expect("listen");
-    let not_placed = |number: i64| {
+    let not_placed = |code: &str| {
         let pool = service.pool.clone();
+        let code = code.to_string();
         async move {
-            sqlx::query_scalar::<_, Option<Uuid>>("select place_id from spools where number = $1")
-                .bind(number)
+            sqlx::query_scalar::<_, Option<Uuid>>("select place_id from spools where code = $1")
+                .bind(&code)
                 .fetch_one(&pool)
                 .await
                 .expect("place")
@@ -563,7 +569,7 @@ async fn reports_are_applied_when_the_printer_service_writes_them_with_no_one_re
         .await
         .expect("the scan never applied the report")
         .expect("notice");
-    assert!(not_placed(first).await);
+    assert!(not_placed(&first).await);
 
     // So a report applied well before then was applied because the printer service said so.
     report(&service, H2D, (None, 2), Content::default(), None).await;
@@ -576,7 +582,7 @@ async fn reports_are_applied_when_the_printer_service_writes_them_with_no_one_re
         .await
         .expect("the notice did not apply the report")
         .expect("notice");
-    assert!(not_placed(second).await);
+    assert!(not_placed(&second).await);
 }
 
 #[tokio::test]
@@ -619,7 +625,7 @@ async fn a_spool_whose_catalog_material_is_unknown_is_compared_by_color_alone() 
 #[tokio::test]
 async fn a_mismatch_is_judged_by_the_spools_own_values() {
     let (service, ams) = h2d().await;
-    let number = spool(&service, &ams, Some(1), None).await;
+    let code = spool(&service, &ams, Some(1), None).await;
     let red = Content {
         material: Some("PLA"),
         color: Some("#C3301F"),
@@ -634,9 +640,9 @@ async fn a_mismatch_is_judged_by_the_spools_own_values() {
     );
 
     sqlx::query(
-        "update spools set details_edited = '{\"color.hex\": \"#2050E0\"}' where number = $1",
+        "update spools set details_edited = '{\"color.hex\": \"#2050E0\"}' where code = $1",
     )
-    .bind(number)
+    .bind(&code)
     .execute(&service.pool)
     .await
     .expect("edit");

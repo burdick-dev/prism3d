@@ -16,6 +16,7 @@ use filament::place::Grid;
 use filament::place::Spot;
 use filament::place::check_position;
 use filament::place::check_spot;
+use filament::spool_code::SpoolCode;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -132,9 +133,9 @@ pub(crate) async fn seen(
     history::record(change, spool, "moved", detail).await
 }
 
-/// Moves the spool with `number` to `to`, and records where it came from.
-async fn move_to(change: &mut Change<'_>, number: i64, to: &Destination) -> Result<(), Failure> {
-    let spool = history::current(change, number).await?;
+/// Moves the spool with `code` to `to`, and records where it came from.
+async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Result<(), Failure> {
+    let spool = history::current(change, code).await?;
     spool.in_use()?;
     let from: Where = sqlx::query_as(
         "select place_id, spot_column, spot_row, position from spools where id = $1",
@@ -195,14 +196,14 @@ async fn move_to(change: &mut Change<'_>, number: i64, to: &Destination) -> Resu
 
 pub async fn put(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     form: Result<Json<Destination>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
     let mut change = state.pool.begin().await?;
-    move_to(&mut change, number, &form).await?;
+    move_to(&mut change, &code, &form).await?;
     change.commit().await?;
-    finishing::answer(&state, number).await
+    finishing::answer(&state, &code).await
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -215,10 +216,10 @@ struct Home {
 /// Puts the spool back on the spot in the shelf or cabinet it last sat in.
 pub async fn put_back(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
     let mut change = state.pool.begin().await?;
-    let spool = history::current(&mut change, number).await?;
+    let spool = history::current(&mut change, &code).await?;
     let home: Home =
         sqlx::query_as("select home_place_id, home_column, home_row from spools where id = $1")
             .bind(spool.id)
@@ -233,7 +234,7 @@ pub async fn put_back(
         row: home.home_row,
         position: None,
     };
-    move_to(&mut change, number, &destination).await?;
+    move_to(&mut change, &code, &destination).await?;
     change.commit().await?;
-    finishing::answer(&state, number).await
+    finishing::answer(&state, &code).await
 }

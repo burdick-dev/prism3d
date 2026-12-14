@@ -84,7 +84,7 @@ async fn slot_place(
 
 #[derive(sqlx::FromRow)]
 struct Tagged {
-    number: i64,
+    code: String,
     details: sqlx::types::Json<Stored>,
     remaining_weight_grams: Decimal,
 }
@@ -98,7 +98,7 @@ async fn slot(
     let tagged = match (slot.tag_kind.as_deref(), slot.tag.as_deref()) {
         (Some(kind), Some(tag)) if !tag.trim().is_empty() => {
             sqlx::query_as::<_, Tagged>(concat!(
-                "select s.number, ",
+                "select s.code, ",
                 stored!(),
                 " as details, s.remaining_weight_grams from spool_tags t \
                  join spools s on s.id = t.spool_id \
@@ -115,7 +115,7 @@ async fn slot(
         Some(spool) => {
             let color = entry(&spool.details).map(|entry| entry.color.name);
             Some(json!({
-                "number": spool.number,
+                "code": spool.code,
                 "color_name": color,
                 "remaining_weight_grams": spool.remaining_weight_grams,
             }))

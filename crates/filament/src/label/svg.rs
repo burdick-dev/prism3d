@@ -38,7 +38,7 @@ pub(super) enum Weight {
 pub(super) struct Font(pub(super) f64, pub(super) Weight);
 
 const BRAND: Font = Font(18.0, Weight::Bold);
-const NUMBER: Font = Font(22.0, Weight::Bold);
+const CODE: Font = Font(22.0, Weight::Bold);
 const BAR: Font = Font(18.0, Weight::Bold);
 const NAME: Font = Font(22.0, Weight::SemiBold);
 const RGB: Font = Font(14.0, Weight::Regular);
@@ -92,7 +92,7 @@ pub fn svg(label: &Label) -> Result<String, String> {
     let inner = f64::from(WIDTH) - 2.0 * SIDE;
     top(&mut out, label, inner);
     // The material bar: black, with white text, 3 dots above and below and 6 to the side.
-    let bar = TOP + NUMBER.line() + GAP;
+    let bar = TOP + CODE.line() + GAP;
     let bar_height = BAR.line() + 6.0;
     let _ = write!(
         out,
@@ -109,20 +109,20 @@ pub fn svg(label: &Label) -> Result<String, String> {
     Ok(out)
 }
 
-/// The brand, and the spool number on the right, centered on the number's line.
+/// The brand, and the spool's code on the right, centered on the code's line.
 fn top(out: &mut String, label: &Label, inner: f64) {
     let mut room = inner;
-    if let Some(number) = label.number.as_deref() {
+    if let Some(code) = label.code.as_deref() {
         text(
             out,
-            (SIDE + inner, TOP + NUMBER.ascent()),
-            NUMBER,
-            number,
+            (SIDE + inner, TOP + CODE.ascent()),
+            CODE,
+            code,
             Ink::End,
         );
-        room -= measure(number, NUMBER) + 8.0;
+        room -= measure(code, CODE) + 8.0;
     }
-    let brand_top = TOP + (NUMBER.line() - BRAND.line()) / 2.0;
+    let brand_top = TOP + (CODE.line() - BRAND.line()) / 2.0;
     let brand = fit(&label.brand, BRAND, room);
     text(
         out,

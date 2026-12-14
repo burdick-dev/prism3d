@@ -10,6 +10,7 @@ use axum::response::Response;
 use chrono::NaiveDate;
 use filament::spool_change::CheckedEdit;
 use filament::spool_change::SpoolEdit;
+use filament::spool_code::SpoolCode;
 use rust_decimal::Decimal;
 use serde_json::Map;
 use serde_json::Value;
@@ -40,13 +41,13 @@ struct Details {
     notes: Option<String>,
 }
 
-async fn details(change: &mut Change<'_>, number: i64) -> Result<Details, Failure> {
+async fn details(change: &mut Change<'_>, code: &str) -> Result<Details, Failure> {
     let found: Option<Details> = sqlx::query_as(
         "select id, starting_weight_grams as starting, own_spool_weight_grams as own_spool, \
          bought_as <> 'refill' and reusable_spool_type_id is null as on_own_spool, \
-         bought_on, seller, order_number, price, currency, lot, notes from spools where number = $1 for update",
+         bought_on, seller, order_number, price, currency, lot, notes from spools where code = $1 for update",
     )
-    .bind(number)
+    .bind(code)
     .fetch_optional(&mut **change)
     .await?;
     found.ok_or_else(no_spool)
@@ -100,7 +101,7 @@ fn changes(
 
 pub async fn edit(
     State(state): State<AppState>,
-    Path(number): Path<i64>,
+    Path(code): Path<SpoolCode>,
     form: Result<Json<SpoolEdit>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
@@ -108,7 +109,7 @@ pub async fn edit(
         .check()
         .map_err(|refusal| Failure::Refused(refusal.message()))?;
     let mut change = state.pool.begin().await?;
-    let before = details(&mut change, number).await?;
+    let before = details(&mut change, &code).await?;
     // Only a spool still on the spool it came on has an empty weight of its own to set or
     // correct; leaving it out keeps the one stored.
     let own_spool = match (before.on_own_spool, edit.empty_spool_weight_grams) {
@@ -125,7 +126,7 @@ pub async fn edit(
     let changed = changes(&before, &edit, own_spool);
     if changed.is_empty() {
         change.commit().await?;
-        return answer(&state, number).await;
+        return answer(&state, &code).await;
     }
     let (price, currency) = match &edit.price {
         Some(price) => (Some(price.amount), Some(price.currency.as_str())),
@@ -150,5 +151,5 @@ pub async fn edit(
     .await?;
     record(&mut change, before.id, "edited", Value::Object(changed)).await?;
     change.commit().await?;
-    answer(&state, number).await
+    answer(&state, &code).await
 }

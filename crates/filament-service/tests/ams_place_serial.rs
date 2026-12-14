@@ -81,7 +81,7 @@ async fn ams_id(service: &Service) -> Value {
     ams[0]["id"].clone()
 }
 
-async fn spool(service: &Service, place: Option<&Value>, position: Option<i32>) -> i64 {
+async fn spool(service: &Service, place: Option<&Value>, position: Option<i32>) -> String {
     service
         .add(json!({
             "color_id": BASIC_RED,
@@ -94,8 +94,8 @@ async fn spool(service: &Service, place: Option<&Value>, position: Option<i32>) 
         .await
 }
 
-async fn one(service: &Service, number: i64) -> Value {
-    service.get(&format!("/api/filament/spools/{number}")).await
+async fn one(service: &Service, code: &str) -> Value {
+    service.get(&format!("/api/filament/spools/{code}")).await
 }
 
 /// A drying run of the H2D's unit 0, started three hours ago, as the printer service records it,
@@ -176,7 +176,7 @@ async fn an_ams_that_reports_its_serial_later_keeps_its_place_and_what_was_recor
     let dried = spool(&service, Some(&place), Some(2)).await;
     let later = spool(&service, Some(&place), Some(3)).await;
     let run = drying_run(pool).await;
-    assert_eq!(drying_place(&one(&service, dried).await), "H2D A");
+    assert_eq!(drying_place(&one(&service, &dried).await), "H2D A");
 
     // The printer reports the unit's serial now, and the printer service adds it to the run.
     ams(pool, H2D, Some(SERIAL)).await;
@@ -189,7 +189,7 @@ async fn an_ams_that_reports_its_serial_later_keeps_its_place_and_what_was_recor
     spot(pool, run, 3).await;
     finished_job(pool, 2, Some(SERIAL)).await;
     let tagged = spool(&service, None, None).await;
-    service.tag(tagged, TAG).await;
+    service.tag(&tagged, TAG).await;
     service.reads(H2D, "ams:0", 4, Some(TAG)).await;
 
     assert_eq!(
@@ -198,7 +198,7 @@ async fn an_ams_that_reports_its_serial_later_keeps_its_place_and_what_was_recor
         "one AMS, which took the serial"
     );
     assert_eq!(ams_id(&service).await, place, "it keeps its id");
-    let dried = one(&service, dried).await;
+    let dried = one(&service, &dried).await;
     assert_eq!(dried["place"]["path"], "H2D A, position 2");
     assert_eq!(drying_place(&dried), "H2D A");
     assert_eq!(
@@ -210,12 +210,12 @@ async fn an_ams_that_reports_its_serial_later_keeps_its_place_and_what_was_recor
         "a print recorded with the serial finds the spool in its position"
     );
     assert_eq!(
-        drying_place(&one(&service, later).await),
+        drying_place(&one(&service, &later).await),
         "H2D A",
         "a spot recorded with the serial is in the same place"
     );
     assert_eq!(
-        one(&service, tagged).await["place"]["path"],
+        one(&service, &tagged).await["place"]["path"],
         "H2D A, position 4",
         "a tag read with the serial moves its spool into the same place"
     );
@@ -269,7 +269,7 @@ async fn a_print_recorded_before_the_serial_came_finds_the_place_that_took_it() 
     ams(pool, H2D, Some(SERIAL)).await;
     units(&service).await;
     finished_job(pool, 2, None).await;
-    let fed = one(&service, fed).await;
+    let fed = one(&service, &fed).await;
     assert_eq!(
         (
             fed["prints"][0]["grams"].clone(),

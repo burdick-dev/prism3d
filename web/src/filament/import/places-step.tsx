@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { counted } from "../data/format";
-import type { Draft, Location, PlaceChoice, PlaceRef, Preview } from "../data/import";
+import { type Draft, type Location, type PlaceChoice, type PlaceRef, type Preview, put } from "../data/import";
 import { getPlaces } from "../data/places";
 import { useLoad } from "../data/use-catalog";
 import { Tick } from "./tick";
@@ -21,7 +21,7 @@ export function PlacesStep({ preview, draft, change }: { preview: Preview; draft
   const stored = locations.filter((location) => location.kind !== "on_printer");
   const printers = locations.filter((location) => location.kind === "on_printer");
   const toCheck = stored.filter((location) => location.kind === "close").length;
-  const choose: Choose = (text, choice) => change({ places: { ...draft.places, [text]: choice } });
+  const choose: Choose = (text, choice) => change({ places: put(draft.places, text, choice) });
   return (
     <section className="import-card" aria-labelledby="import-places">
       <div className="import-card-title">

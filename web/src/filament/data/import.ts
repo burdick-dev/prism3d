@@ -118,23 +118,36 @@ export type Added = { spools: number; numbers: number[] };
 
 /** What the person has chosen before choosing anything: the preview's own presets. */
 export function draftOf(preview: Preview): Draft {
-  const refills: Record<string, string> = {};
-  for (const refill of weighed(preview)) refills[refill.empty_grams] = refill.reusable_spools[0]?.name ?? "";
-  const places: Record<string, PlaceChoice> = {};
-  for (const location of preview.places.locations) {
-    if (location.kind === "new") places[location.text] = { create: true };
-  }
+  const refills = weighed(preview).map((refill): [string, string] => [
+    `${refill.empty_grams}`,
+    refill.reusable_spools[0]?.name ?? "",
+  ]);
+  const places = preview.places.locations
+    .filter((location) => location.kind === "new")
+    .map((location): [string, PlaceChoice] => [location.text, { create: true }]);
   return {
     currency: preview.file.prices.currency ?? "USD",
     usedUp: true,
-    filaments: {},
-    differences: {},
-    refills,
-    places,
+    filaments: keyed([]),
+    differences: keyed([]),
+    refills: keyed(refills),
+    places: keyed(places),
     onPrinter: preview.places.printer_destination?.id ?? "",
     skip: [],
   };
 }
+
+/**
+ * A record keyed by the file's or the person's text. It has no prototype, so a location named
+ * "__proto__" is a key like any other.
+ */
+export function keyed<T>(entries: Iterable<readonly [string, T]>): Record<string, T> {
+  return Object.assign(Object.create(null), Object.fromEntries(entries));
+}
+
+/** `record`, as a keyed record, with `key` set to `value`. */
+export const put = <T>(record: Record<string, T>, key: string, value: T): Record<string, T> =>
+  keyed([...Object.entries(record), [key, value]]);
 
 /** Refills the file gives an empty-spool weight, which become reusable spool types. */
 export const weighed = (preview: Preview) =>

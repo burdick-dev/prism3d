@@ -116,7 +116,8 @@ describe("a filament's type", () => {
       material: "PLA+",
       nozzle: { min: 250, max: 250 },
       bed: null,
-      drying: { temperature: 55, hours: null },
+      drying: { temperature: 80, hours: null },
+      density: 1.6,
       type: {
         ...(polyterra.filament.type as NonNullable<typeof polyterra.filament.type>),
         values: {
@@ -130,7 +131,9 @@ describe("a filament's type", () => {
             count: 54,
           },
           print_speed: { ...typeValue, default: { min: 40, max: 200 }, source: "catalog", url: null, count: 1 },
+          drying_temp: { ...typeValue, default: { min: 50, max: 50 }, usual: { min: 45, max: 60 } },
           drying_hours: { ...typeValue, default: { min: 6, max: 6 }, usual: { min: 4, max: 8 } },
+          density: { ...typeValue, default: { min: 1.24, max: 1.24 }, usual: { min: 1.1, max: 1.4 } },
         },
       },
     } satisfies typeof polyterra.filament;
@@ -146,16 +149,20 @@ describe("a filament's type", () => {
     expect(tile(settings, "Bed")).toEqual(["50–60 °C", "Default for PLA · 54 filaments"]);
     expect(within(settings).getByText("Bed").parentElement?.className).toBe("from-type");
     expect(tile(settings, "Print speed")).toEqual(["40–200 mm/s", "Default for PLA · 1 filament"]);
-    expect(tile(settings, "Dry")).toEqual(["55 °C · 6 h", "Default for PLA · example.com ↗"]);
+    // The maker's temperature keeps its catalog; the hours name theirs. Both outlines apply.
     const dry = within(settings).getByText("Dry").parentElement as HTMLElement;
+    expect(dry.textContent).toBe(
+      "Dry80 °C · 6 hOpen Filament DB · Hours: Default for PLA · example.com ↗⚠ Unusual for PLA: usually 45–60 °C",
+    );
+    expect(dry.className).toBe("from-type unusual");
     expect(within(dry).getByRole("link", { name: "example.com ↗" }).getAttribute("href")).toBe(
       "https://example.com/pla-guide",
     );
-    // A property the type has no value for keeps the filament's own alone.
-    expect(tile(screen.getByRole("region", { name: "Material" }), "Density")).toEqual([
-      "1.32 g/cm³",
-      "Open Filament DB",
-    ]);
+    // A single value's usual range reads whole.
+    const material = screen.getByRole("region", { name: "Material" });
+    expect(within(material).getByText("Density").parentElement?.textContent).toBe(
+      "Density1.6 g/cm³Open Filament DB⚠ Unusual for PLA: usually 1.1–1.4 g/cm³",
+    );
   });
 });
 

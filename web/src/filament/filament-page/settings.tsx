@@ -12,14 +12,13 @@ import {
   toleranceOf,
   weight,
 } from "../data/format";
-import { one, type Typed, typed, typedDrying } from "./typed";
+import { type FromType, type Typed, typed, typedDrying } from "./typed";
 
 /** A setting, its value, and the field its catalog is recorded under (Figma 175:3339); with what
  * the filament's type says of it (Figma 337:3078). */
 export type Tile = { field: string; label: string } & Typed;
 
 const range = (unit: string) => (value: Range) => rangeOf(value, unit);
-const number = (unit: string) => (value: Range) => amount(one(value), unit);
 
 /** Every print setting, in the design's order. A setting neither the filament nor its type has
  * reads as an em dash. */
@@ -47,7 +46,7 @@ export function materialTiles(filament: Filament): Tile[] {
     {
       field: "density",
       label: "Density",
-      ...typed(filament.type, "density", filament.density, density, number("g/cm³")),
+      ...typed(filament.type, "density", filament.density, density, range("g/cm³")),
     },
     { field: "diameter_tolerance", label: "Diameter", value: toleranceOf(filament.diameter_tolerance) },
     { field: "shore_hardness", label: "Shore hardness", value: hardnessOf(filament.shore_hardness) },
@@ -63,26 +62,43 @@ const host = (url: string) => {
   }
 };
 
-/** Where a tile's value came from: its catalog, or its type with the table's page. */
-function TileSource({ tile, sources }: { tile: Tile; sources: Sources }) {
-  const { fromType } = tile;
-  if (!fromType) {
-    return <dd className="source">{tile.value === NONE ? "No catalog has it" : sourceLine(sources, tile.field)}</dd>;
-  }
+/** A default's source: "Hours: Default for PLA · example.com ↗". */
+function TypeSource({ from }: { from: FromType }) {
   return (
-    <dd className="source">
-      {fromType.text}
-      {fromType.url ? (
+    <>
+      {from.part ? `${from.part}: ` : ""}
+      {from.text}
+      {from.url ? (
         <>
           {" · "}
-          <a href={fromType.url} rel="noreferrer" target="_blank">
-            {host(fromType.url)} ↗
+          <a href={from.url} rel="noreferrer" target="_blank">
+            {host(from.url)} ↗
           </a>
         </>
       ) : null}
+    </>
+  );
+}
+
+/** Where a tile's value came from: its catalog, its type with the table's page, or both. */
+function TileSource({ tile, sources }: { tile: Tile; sources: Sources }) {
+  const own = tile.value === NONE ? "No catalog has it" : sourceLine(sources, tile.field);
+  const parts = [...(!tile.fromType || tile.mixed ? [own] : []), ...(tile.fromType ?? [])];
+  return (
+    <dd className="source">
+      {parts.map((part, index) => (
+        <span key={typeof part === "string" ? part : `${part.part}${part.text}`}>
+          {index ? " · " : ""}
+          {typeof part === "string" ? part : <TypeSource from={part} />}
+        </span>
+      ))}
     </dd>
   );
 }
+
+/** A tile's outline: dashed for a value from its type, amber for an unusual one, which wins. */
+const tileClass = (tile: Tile) =>
+  [tile.fromType ? "from-type" : "", tile.unusual ? "unusual" : ""].filter(Boolean).join(" ") || undefined;
 
 type TilesProps = { id: string; title: string; note?: string; tiles: Tile[]; sources: Sources; children?: ReactNode };
 
@@ -96,7 +112,7 @@ export function Tiles({ id, title, note, tiles, sources, children }: TilesProps)
       </header>
       <dl className="setting-tiles">
         {tiles.map((tile) => (
-          <div key={tile.field} className={tile.fromType ? "from-type" : tile.unusual ? "unusual" : undefined}>
+          <div key={tile.field} className={tileClass(tile)}>
             <dt>{tile.label}</dt>
             <dd className="value">{tile.value}</dd>
             <TileSource tile={tile} sources={sources} />

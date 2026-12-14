@@ -203,31 +203,43 @@ async fn write(
     progress: Option<f64>,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    for row in rows {
-        sqlx::query(
-            "insert into job_usage (job_id, printer_id, holder, unit_id, unit_serial, position, \
-             tag_kind, tag, percent_at_start, percent_now, fed, slicer_grams, progress) \
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
-             on conflict (job_id, holder, position) do update set \
-             percent_now = excluded.percent_now, fed = excluded.fed, \
-             slicer_grams = excluded.slicer_grams, progress = excluded.progress, updated_at = now()",
-        )
-        .bind(job)
-        .bind(printer)
-        .bind(&row.holder)
-        .bind(row.unit_id)
-        .bind(&row.unit_serial)
-        .bind(row.position)
-        .bind(&row.tag_kind)
-        .bind(&row.tag)
-        .bind(row.percent_at_start)
-        .bind(row.percent_now)
-        .bind(row.fed)
-        .bind(row.slicer_grams)
-        .bind(progress)
-        .execute(&mut *tx)
-        .await?;
-    }
+    // A job's rows are unique by holder and position, so one statement never changes a row twice.
+    sqlx::query(
+        "insert into job_usage (job_id, printer_id, holder, unit_id, unit_serial, position, \
+         tag_kind, tag, percent_at_start, percent_now, fed, slicer_grams, progress) \
+         select $1, $2, r.holder, r.unit_id, r.unit_serial, r.position, r.tag_kind, r.tag, \
+         r.percent_at_start, r.percent_now, r.fed, r.slicer_grams, $3 \
+         from unnest($4::text[], $5::int[], $6::text[], $7::int[], $8::text[], $9::text[], \
+         $10::float8[], $11::float8[], $12::bool[], $13::float8[]) \
+         as r (holder, unit_id, unit_serial, position, tag_kind, tag, percent_at_start, \
+         percent_now, fed, slicer_grams) \
+         on conflict (job_id, holder, position) do update set \
+         percent_now = excluded.percent_now, fed = excluded.fed, \
+         slicer_grams = excluded.slicer_grams, progress = excluded.progress, updated_at = now()",
+    )
+    .bind(job)
+    .bind(printer)
+    .bind(progress)
+    .bind(rows.iter().map(|r| r.holder.as_str()).collect::<Vec<_>>())
+    .bind(rows.iter().map(|r| r.unit_id).collect::<Vec<_>>())
+    .bind(
+        rows.iter()
+            .map(|r| r.unit_serial.as_deref())
+            .collect::<Vec<_>>(),
+    )
+    .bind(rows.iter().map(|r| r.position).collect::<Vec<_>>())
+    .bind(
+        rows.iter()
+            .map(|r| r.tag_kind.as_deref())
+            .collect::<Vec<_>>(),
+    )
+    .bind(rows.iter().map(|r| r.tag.as_deref()).collect::<Vec<_>>())
+    .bind(rows.iter().map(|r| r.percent_at_start).collect::<Vec<_>>())
+    .bind(rows.iter().map(|r| r.percent_now).collect::<Vec<_>>())
+    .bind(rows.iter().map(|r| r.fed).collect::<Vec<_>>())
+    .bind(rows.iter().map(|r| r.slicer_grams).collect::<Vec<_>>())
+    .execute(&mut *tx)
+    .await?;
     // Postgres delivers a notice sent in a transaction only when it commits.
     sqlx::query("select pg_notify($1, $2)")
         .bind(CHANNEL)

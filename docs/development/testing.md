@@ -58,6 +58,12 @@ cd web && bun test src --coverage --coverage-reporter=lcov --coverage-dir=covera
 
 Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
 
+## Runtime evidence
+
+[Repowise runtime evidence](../../.github/workflows/repowise-evidence.yml) profiles the release build of `filament-service check-catalog` on pushes to `main` and on manual runs of `main`. It uses the same pinned catalog and command as the image build, and needs no database or workshop connection. The profile measures opening and validating the catalog, not serving HTTP requests or running the test suite.
+
+The workflow sends the CPU profile to Repowise using GitHub OIDC. Upload failures warn without failing CI. To see an accepted run, open **Code Health → Performance** in [Prism3D on Repowise](https://repowise.dev/repo/burdick-dev/prism3d).
+
 ## Trophy
 
 [ADR 0005](../adr/0005-testing-trophy.md) fixes the shape. Tests are wide at the integration layer.

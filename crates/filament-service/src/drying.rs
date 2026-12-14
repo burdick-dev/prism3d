@@ -28,6 +28,7 @@ use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
+use crate::spool_name::spool_name;
 
 /// The hottest a typed run may be. Filament dryers and ovens used for filament stay below it.
 const HOTTEST: i32 = 150;
@@ -176,23 +177,27 @@ async fn dryer(change: &mut PgConnection, place: Uuid) -> Result<(), Failure> {
 
 /// The ids of the spools with `codes`, each one not used up.
 async fn in_use(change: &mut PgConnection, codes: &[&str]) -> Result<Vec<Uuid>, Failure> {
-    let found: Vec<(String, Uuid, bool)> =
-        sqlx::query_as("select code, id, archived_at is not null from spools where code = any($1)")
-            .bind(codes)
-            .fetch_all(&mut *change)
-            .await?;
-    let by_code: HashMap<String, (Uuid, bool)> = found
+    let found: Vec<(String, Uuid, bool, sqlx::types::Json<Stored>)> = sqlx::query_as(concat!(
+        "select s.code, s.id, s.archived_at is not null, ",
+        stored!(),
+        " from spools s where s.code = any($1)"
+    ))
+    .bind(codes)
+    .fetch_all(&mut *change)
+    .await?;
+    let by_code: HashMap<String, (Uuid, bool, sqlx::types::Json<Stored>)> = found
         .into_iter()
-        .map(|(code, id, archived)| (code, (id, archived)))
+        .map(|(code, id, archived, stored)| (code, (id, archived, stored)))
         .collect();
     codes
         .iter()
         .map(|code| match by_code.get(*code) {
             None => Err(Failure::NotFound(format!("No spool has the code {code}."))),
-            Some((_, true)) => Err(Failure::Refused(format!(
-                "Spool {code} is used up, so it can't be dried."
+            Some((_, true, stored)) => Err(Failure::Refused(format!(
+                "Spool {} is used up, so it can't be dried.",
+                spool_name(code, &stored.0)
             ))),
-            Some((id, false)) => Ok(*id),
+            Some((id, false, _)) => Ok(*id),
         })
         .collect()
 }

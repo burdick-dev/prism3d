@@ -219,5 +219,12 @@ async fn a_run_is_refused_for_no_spools_a_used_up_spool_a_shelf_or_impossible_va
             .await;
         assert_eq!(status, expected, "{change} → {body}");
     }
+    let (_, refused) = service
+        .post("/api/filament/drying", run(json!({ "spools": [used] })))
+        .await;
+    assert_eq!(
+        refused["error"],
+        format!("Spool {used} (Bambu Lab PLA Basic Red) is used up, so it can't be dried.")
+    );
     assert_eq!(page(&service, &code).await["drying"], json!([]));
 }

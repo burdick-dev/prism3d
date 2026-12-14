@@ -38,6 +38,7 @@ mod printer_slot;
 mod recent_prints;
 mod reported;
 mod rfid_tags;
+mod spool_name;
 mod spools;
 mod tags;
 mod used_up;

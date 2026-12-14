@@ -216,7 +216,7 @@ async fn a_shelf_is_not_made_smaller_past_a_spool_or_its_home() {
     assert_eq!(
         refused["error"],
         format!(
-            "Move {code} first. A spool sits in, or has its home in, a column or row this \
+            "Move spool {code} (Bambu Lab PLA Basic Red) first. A spool sits in, or has its home in, a column or row this \
              would remove."
         )
     );

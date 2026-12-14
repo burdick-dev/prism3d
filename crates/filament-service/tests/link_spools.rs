@@ -394,7 +394,7 @@ async fn a_link_is_refused_for_a_value_not_chosen_a_linked_spool_and_an_unknown_
     assert_eq!(status, 409);
     assert_eq!(
         body["error"],
-        format!("Spool {linked} is already linked to the catalog.")
+        format!("Spool {linked} (Bambu Lab PLA Basic Red) is already linked to the catalog.")
     );
     assert_eq!(
         edits_of(&service, &custom).await.0,

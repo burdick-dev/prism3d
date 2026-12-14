@@ -16,6 +16,12 @@ export function importing(preview: Preview, draft: Pick<Draft, "usedUp" | "skip"
   return preview.file.spools - new Set([...here, ...draft.skip, ...usedUp]).size;
 }
 
+/** The likely duplicates the import would add: used-up ones only when used-up spools come in. */
+export const duplicatesShown = (preview: Preview, draft: Pick<Draft, "usedUp">) =>
+  preview.likely_duplicates.filter(
+    (duplicate) => draft.usedUp || !preview.file.used_up_ids.includes(duplicate.source_id),
+  );
+
 /** Whether a filament comes in as a catalog color: matched by the file, or a color chosen for it. */
 function matched(filament: ImportFilament, draft: Draft): boolean {
   const chosen = draft.filaments[filament.key];

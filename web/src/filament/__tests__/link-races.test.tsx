@@ -29,7 +29,9 @@ const catalog = {
 async function searchFor(user: ReturnType<typeof userEvent.setup>, color: RegExp) {
   await user.click(await screen.findByRole("button", { name: "More ▾" }));
   await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
-  const search = await screen.findByRole("dialog", { name: "Link D4GKR Dark Gray to the catalog" });
+  const search = await screen.findByRole("dialog", {
+    name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+  });
   await user.type(within(search).getByRole("combobox", { name: "Catalog filament" }), "sparkle");
   await user.click(await within(search).findByRole("option", { name: /ELEGOO PLA Sparkle/ }));
   const colors = await within(search).findByRole("radiogroup", { name: "Color" });
@@ -47,12 +49,16 @@ describe("linking keeps to the color the person is reviewing", () => {
       "GET /api/filament/spools/D4GKR/link": ({ query }) => (query ? { body: darkGray } : suggestion.reply),
     });
     await searchFor(user, /Dark Gray/);
-    const dialog = await screen.findByRole("dialog", { name: "Link D4GKR Dark Gray to the catalog" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     await user.click(radio(dialog, "Bed", "60 °C"));
 
     suggestion.send({ body: silver });
     await screen.findByRole("region", { name: /Now in the catalog: .* Silver/ });
-    expect(screen.queryByRole("dialog", { name: "Link D4GKR Silver to the catalog" })).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Link spool D4GKR (ELEGOO PLA Sparkle Silver) to the catalog" }),
+    ).toBeNull();
     expect(radio(dialog, "Bed", "60 °C").checked).toBe(true);
     await user.click(within(dialog).getByRole("button", { name: "Link" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -73,7 +79,9 @@ describe("linking keeps to the color the person is reviewing", () => {
     chosen.send({ body: darkGray });
     await user.click(screen.getByRole("button", { name: "More ▾" }));
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
-    const again = await screen.findByRole("dialog", { name: "Link D4GKR Dark Gray to the catalog" });
+    const again = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     expect(within(again).getByRole("combobox", { name: "Catalog filament" })).toBeTruthy();
     expect(within(again).queryByRole("button", { name: "Link" })).toBeNull();
   });
@@ -95,7 +103,9 @@ describe("linking keeps to the color the person is reviewing", () => {
     );
     expect(screen.queryByRole("button", { name: "Link" })).toBeNull();
     await user.click(within(search).getByRole("button", { name: "Next" }));
-    expect(await screen.findByRole("dialog", { name: "Link D4GKR Silver to the catalog" })).toBeTruthy();
+    expect(
+      await screen.findByRole("dialog", { name: "Link spool D4GKR (ELEGOO PLA Sparkle Silver) to the catalog" }),
+    ).toBeTruthy();
   });
 
   test("a search that finds nothing offers no Start blank", async () => {
@@ -106,7 +116,9 @@ describe("linking keeps to the color the person is reviewing", () => {
     });
     await user.click(await screen.findByRole("button", { name: "More ▾" }));
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
-    const search = await screen.findByRole("dialog", { name: "Link D4GKR Dark Gray to the catalog" });
+    const search = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     await user.type(within(search).getByRole("combobox", { name: "Catalog filament" }), "nothing");
     expect(await within(search).findByText(/No catalog filament matches/)).toBeTruthy();
     expect(within(search).queryByRole("button", { name: "Start blank" })).toBeNull();

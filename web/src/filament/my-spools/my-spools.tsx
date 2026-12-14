@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
@@ -8,6 +8,7 @@ import { type Counts, groupKey, type Shelf } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
 import { Attribution, Sections } from "../frame";
+import { InfoTip } from "../info-tip";
 import { Link } from "../link";
 import { ChipRows } from "./chip-rows";
 import { type Change, CountTiles, everySpool, showsEverySpool } from "./counts";
@@ -18,6 +19,9 @@ import "./my-spools.css";
 
 export const MY_SPOOLS = "/filament/spools";
 
+/** What the search matches, as its ⓘ says. */
+const SEARCHES = "Search by color, brand, filament, place, code, store or purchase order number.";
+
 /** The spools you have, grouped by filament, with how much is left of each (#123 step 5.2). */
 export function MySpools({ search }: { search: string }) {
   const filters = spoolFiltersFrom(search);
@@ -25,6 +29,7 @@ export function MySpools({ search }: { search: string }) {
   const [revision, setRevision] = useState(0);
   const { shelf, error } = useShelf(revision);
   const heading = useArrivalFocus<HTMLHeadingElement>();
+  const tip = useId();
   const change = (next: Partial<SpoolFilters>, replace = false) =>
     navigate(MY_SPOOLS + spoolSearchOf({ ...filters, ...next }), replace);
   return (
@@ -52,14 +57,18 @@ export function MySpools({ search }: { search: string }) {
       <Suggested onLinked={() => setRevision((current) => current + 1)} />
       {shelf ? <CountTiles counts={shelf.counts} filters={filters} change={change} /> : null}
       <div className="spool-tools">
-        <input
-          className="filament-search"
-          type="search"
-          aria-label="Find a spool"
-          placeholder={narrow ? "Find a spool" : "Find a spool by color, brand or code"}
-          value={filters.q}
-          onChange={(event) => change({ q: event.target.value }, true)}
-        />
+        <span className="spool-search">
+          <input
+            className="filament-search"
+            type="search"
+            aria-label="Find a spool"
+            aria-describedby={tip}
+            placeholder="Find a spool"
+            value={filters.q}
+            onChange={(event) => change({ q: event.target.value }, true)}
+          />
+          <InfoTip id={tip} label="What you can search by" text={SEARCHES} />
+        </span>
         {/* Used up lists every used-up spool, so it has no chips to narrow it. */}
         {shelf && !narrow && !filters.used ? <ChipRows shelf={shelf} filters={filters} change={change} /> : null}
       </div>

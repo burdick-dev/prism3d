@@ -3,6 +3,7 @@
 
 import type { Drying } from "./catalog";
 import { type Changed, send } from "./spool-changes";
+import { listedText, spoolName } from "./spool-names";
 import type { FilamentName, SpoolColor } from "./spools";
 
 /** A run as a spool's Drying card lists it. */
@@ -101,9 +102,9 @@ export function runSource(run: DryingRun, narrow: boolean): string {
   return narrow ? "From the AMS" : "Recorded from the AMS";
 }
 
-/** "#21 Cherry Red and #30 Aquamarine". */
+/** "Cherry Red · M2FZC and Aquamarine · B3XR9". */
 export function runSpools(run: DryingRun): string {
-  const names = run.spools.map((spool) => `${spool.code}${spool.color ? ` ${spool.color}` : ""}`);
+  const names = run.spools.map((spool) => listedText(spool.color, spool.code));
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
 }
 
@@ -129,8 +130,8 @@ export type Suggestion = { temperature: number | null; hours: number | null; coo
 
 /**
  * The lowest catalog temperature of the spools, so none softens, and the longest catalog time.
- * `cooler` names each spool whose catalog asks for more heat than that: "#30 Aquamarine’s catalog
- * says 60 °C". Null when no spool's catalog says how to dry it.
+ * `cooler` names each spool whose catalog asks for more heat than that: "Spool B3XR9 (Elegoo PLA
+ * Aquamarine)’s catalog says 60 °C". Null when no spool's catalog says how to dry it.
  */
 export function suggestion(spools: DryingSpool[]): Suggestion | null {
   const dried = spools.map((spool) => ({ spool, dry: spool.filament?.drying ?? null }));
@@ -141,7 +142,8 @@ export function suggestion(spools: DryingSpool[]): Suggestion | null {
   const cooler = dried
     .filter(({ dry }) => temperature !== null && dry?.temperature != null && dry.temperature > temperature)
     .map(
-      ({ spool, dry }) => `${spool.code} ${spool.color?.name ?? "Unknown color"}’s catalog says ${dry?.temperature} °C`,
+      ({ spool, dry }) =>
+        `Spool ${spoolName(spool.code, spool.filament, spool.color?.name)}’s catalog says ${dry?.temperature} °C`,
     );
   return { temperature, hours: hours.length ? Math.max(...hours) : null, cooler };
 }

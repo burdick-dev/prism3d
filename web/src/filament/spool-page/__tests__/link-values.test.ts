@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { codesText } from "../../data/linking";
+import { codesText } from "../../data/spool-names";
 import { labelOf, valueText } from "../link-values";
 
 describe("how Link to the catalog names and shows values", () => {

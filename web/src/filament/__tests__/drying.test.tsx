@@ -98,7 +98,7 @@ describe("Record drying from a spool's page", () => {
     const dialog = await screen.findByRole("dialog", { name: "Record drying" });
     await within(dialog).findByRole("option", { name: "Sunlu dryer" });
     expect(within(dialog).getByRole("combobox", { name: "Where" })).toHaveProperty("value", DRYER);
-    expect(within(dialog).getByText("K7Q2M Aqua Blue")).toBeTruthy();
+    expect(within(dialog).getByText("Aqua Blue").textContent).toBe("Aqua Blue · K7Q2M");
     expect(within(dialog).getByText("Polymaker PolyTerra PLA · catalog 55 °C for 6 h")).toBeTruthy();
     expect(within(dialog).getByRole("textbox", { name: "Temperature" })).toHaveProperty("value", "55");
     expect(within(dialog).getByRole("textbox", { name: "Time" })).toHaveProperty("value", "6");
@@ -128,7 +128,7 @@ describe("Record drying from a spool's page", () => {
     await user.click(within(dialog).getByRole("button", { name: "+ Pick a spool" }));
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Pick a spool" }), "M2FZC");
     expect(within(dialog).getByText("Suggested: 55 °C for 6 h")).toBeTruthy();
-    expect(within(dialog).getByText(/M2FZC Prusa Orange’s catalog says 65 °C/)).toBeTruthy();
+    expect(within(dialog).getByText(/Spool M2FZC \(Prusament PETG Prusa Orange\)’s catalog says 65 °C/)).toBeTruthy();
     await user.clear(within(dialog).getByRole("textbox", { name: "Time" }));
     await user.type(within(dialog).getByRole("textbox", { name: "Time" }), "8");
     await user.type(within(dialog).getByRole("textbox", { name: "Notes" }), "  Kitchen oven ");
@@ -168,7 +168,7 @@ describe("Edit drying, and what a phone or a used-up spool can do", () => {
 
     await user.click(within(card()).getByRole("button", { name: "Edit drying of Dec 8 · Sunlu dryer" }));
     const dialog = screen.getByRole("dialog", { name: "Edit drying" });
-    expect(within(dialog).getByText("Dec 8 · Sunlu dryer · K7Q2M Aqua Blue and M2FZC Prusa Orange")).toBeTruthy();
+    expect(within(dialog).getByText("Dec 8 · Sunlu dryer · Aqua Blue · K7Q2M and Prusa Orange · M2FZC")).toBeTruthy();
     expect(within(dialog).getByText("Ended Dec 8 20:00.")).toBeTruthy();
     await user.clear(within(dialog).getByRole("textbox", { name: "Time" }));
     await user.type(within(dialog).getByRole("textbox", { name: "Time" }), "8");

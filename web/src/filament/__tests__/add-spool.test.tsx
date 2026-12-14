@@ -65,7 +65,7 @@ describe("adding a spool", () => {
     expect(screen.getByText("Empty spool 145 g, from the catalog. Change it if yours differs.")).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "Starting weight" }) as HTMLInputElement).value).toBe("1000 g");
     expect((screen.getByLabelText("Purchased on") as HTMLInputElement).value).toBe(today());
-    expect(await screen.findByText("Each spool gets its own code when you save it.")).toBeTruthy();
+    expect(screen.queryByText(/its own code|links it to the slot/)).toBeNull();
   });
 
   test("saving sends the spool and opens it", async () => {

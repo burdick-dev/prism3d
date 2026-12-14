@@ -55,7 +55,9 @@ describe("updating a spool's weight", () => {
     expect(screen.getByText("None yet: bought as a refill")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Put on a reusable spool" }));
-    const dialog = screen.getByRole("dialog", { name: "Put spool K7Q2M on a reusable spool" });
+    const dialog = screen.getByRole("dialog", {
+      name: "Put spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue) on a reusable spool",
+    });
     await user.click(await within(dialog).findByRole("radio", { name: /Bambu reusable spool/ }));
     expect(within(dialog).getByText(/on the scale 1,250 g/)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Put on spool" }));
@@ -146,7 +148,9 @@ describe("editing and finishing with a spool", () => {
     await user.click(within(edit).getByRole("button", { name: "Delete…" }));
     expect(api.sent("DELETE", PATH)).toEqual([]);
     await user.click(
-      within(screen.getByRole("alertdialog", { name: "Delete spool K7Q2M?" })).getByRole("button", {
+      within(
+        screen.getByRole("alertdialog", { name: "Delete spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue)?" }),
+      ).getByRole("button", {
         name: "Delete spool",
       }),
     );

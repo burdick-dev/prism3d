@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { counted } from "../data/format";
-import { codesText, colorText, type Suggestion, useSuggestions } from "../data/linking";
+import { colorText, type Suggestion, useSuggestions } from "../data/linking";
+import { codesText } from "../data/spool-names";
 import { LinkDialog } from "../spool-page/link-dialog";
 import { NowInCatalog } from "../spool-page/now-in-catalog";
 

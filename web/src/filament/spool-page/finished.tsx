@@ -4,6 +4,7 @@ import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { grams } from "../data/format";
 import { type ArchiveReason, archiveSpool, type Changed, deleteSpool, useUpSpool } from "../data/spool-changes";
+import { nameOf } from "../data/spool-names";
 import type { Spool } from "../data/spools";
 
 const reasons: [ArchiveReason, string][] = [
@@ -103,7 +104,7 @@ export function FinishedWithIt({
       </div>
       {confirming ? (
         <ConfirmDialog
-          title={`Delete spool ${spool.code}?`}
+          title={`Delete spool ${nameOf(spool)}?`}
           confirm="Delete spool"
           busyConfirm="Deleting…"
           notice={deleteError}

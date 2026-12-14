@@ -36,7 +36,7 @@ describe("Drying from Places", () => {
 
     await user.click(within(dryer).getByRole("button", { name: "Record drying in Sunlu dryer" }));
     const dialog = await screen.findByRole("dialog", { name: "Record drying" });
-    expect(within(dialog).getByText("M2FZC Cherry Red")).toBeTruthy();
+    expect(within(dialog).getByText("Cherry Red").textContent).toBe("Cherry Red · M2FZC");
     expect(within(dialog).getByText("Panchroma Basic PLA · catalog 50 °C for 6 h")).toBeTruthy();
     await within(dialog).findByRole("option", { name: "Sunlu dryer" });
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));

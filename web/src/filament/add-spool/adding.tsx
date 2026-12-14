@@ -92,7 +92,6 @@ export function Adding({ filament, color, back, from, held = false, notice, init
         </div>
         <div className="add-side">
           <NewLabel of={{ color: color.id, like: form.like }} grams={amount(form.starting, "g")} place={form.placeId} />
-          <CodeNote narrow={narrow} tagged={from !== undefined} />
           {notice}
           {failure ? <Banner>{failure}</Banner> : null}
           <SaveButtons saving={saving} held={held} onPrint={() => void save(true)} />
@@ -130,12 +129,3 @@ const changeFor = (filament: Filament, from: FromSlot) =>
 
 /** Where a spool from a slot goes: "H2D Workshop A › Position 3", or "H2D Workshop External right". */
 const placeOf = (from: FromSlot) => [from.printer, from.slot].filter(Boolean).join(" › ");
-
-/** The label above has no code yet: a spool gets its own when it is saved. */
-export function CodeNote({ narrow = false, tagged = false }: { narrow?: boolean; tagged?: boolean }) {
-  return (
-    <p className="code-note">
-      Each spool gets its own code when you save it.{narrow || !tagged ? null : " Its RFID tag links it to the slot."}
-    </p>
-  );
-}

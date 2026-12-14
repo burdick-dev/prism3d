@@ -4,7 +4,6 @@ import { addSpools } from "../data/add-spools";
 import { navigate } from "../data/location";
 import type { Values } from "../data/spool-details";
 import type { Field } from "../spool-page/details-form";
-import { CodeNote } from "./adding";
 import { SizeCard, TagsCard, ThisSpoolCard } from "./cards";
 import { customPreview, customRequest, MAIN, MORE, resultsOf, type Start, sizedOf, textsOf } from "./custom-form";
 import { amount, type Form } from "./form";
@@ -69,7 +68,6 @@ export function CustomAdding({ intro, startFrom, start, loaded }: Props) {
             grams={amount(form.starting, "g")}
             place={form.placeId}
           />
-          <CodeNote />
           {failure ? <Banner>{failure}</Banner> : null}
           <SaveButtons saving={saving} onPrint={() => void save(true)} />
         </div>

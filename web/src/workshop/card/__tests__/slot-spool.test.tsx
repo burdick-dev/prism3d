@@ -56,7 +56,7 @@ describe("the spool in a slot", () => {
       },
     });
     const shown = await open(orange);
-    expect(await shown.findByText("K7Q2M Orange · 800 g left")).toBeTruthy();
+    expect((await shown.findByText(/800 g left/)).textContent).toBe("Orange · K7Q2M · 800 g left");
     expect(shown.getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/K7Q2M");
     const [asked] = api.sent("GET", "/api/filament/printer-slot");
     expect(new URLSearchParams(asked?.query).get("tag")).toBe(TAG);

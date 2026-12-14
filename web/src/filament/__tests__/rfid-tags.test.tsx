@@ -188,14 +188,14 @@ describe("Add this spool, when you have spools without an RFID tag", () => {
       ),
     ).toBeTruthy();
     expect(listed(dialog)).toEqual([
-      "G7QXA · Charcoal Black PolyTerra PLAShelf A · about 820 g leftThis one",
-      "J9KDS · Charcoal Black PolyTerra PLANot placed · about 1000 g leftThis one",
+      "Charcoal Black PolyTerra PLA · G7QXAShelf A · about 820 g leftThis one",
+      "Charcoal Black PolyTerra PLA · J9KDSNot placed · about 1000 g leftThis one",
       "Show all untagged spoolsWhen the slot's color was matched wrongly",
     ]);
 
     await user.click(within(dialog).getByRole("button", { name: /^Show all untagged spools/ }));
 
-    expect(listed(dialog).map((row) => row?.slice(0, 5))).toEqual(["G7QXA", "J9KDS", "H8VPM"]);
+    expect(listed(dialog).map((row) => row?.match(/ · ([A-Z2-9]{5})/)?.[1])).toEqual(["G7QXA", "J9KDS", "H8VPM"]);
   });
 
   test("This one links the slot's tag to that spool and opens it", async () => {
@@ -205,7 +205,7 @@ describe("Add this spool, when you have spools without an RFID tag", () => {
       "GET /api/filament/spools/G7QXA": { body: linked },
     });
     const dialog = await which();
-    await user.click(within(dialog).getByRole("button", { name: "This one, G7QXA · Charcoal Black PolyTerra PLA" }));
+    await user.click(within(dialog).getByRole("button", { name: "This one, spool G7QXA" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
     expect(window.location.search).toBe("?from=printers");
@@ -227,7 +227,7 @@ describe("Add this spool, when you have spools without an RFID tag", () => {
       },
     });
     const dialog = await which();
-    await user.click(within(dialog).getByRole("button", { name: "This one, G7QXA · Charcoal Black PolyTerra PLA" }));
+    await user.click(within(dialog).getByRole("button", { name: "This one, spool G7QXA" }));
     expect(await within(dialog).findByText("That RFID tag is already on another spool.")).toBeTruthy();
   });
 
@@ -248,9 +248,7 @@ describe("Add this spool, when you have spools without an RFID tag", () => {
   test("with none of the slot's color, it goes straight to the form", async () => {
     await openSlot(untagged.filter((spool) => spool.color_id !== "polyterra-black"));
     expect(await screen.findByRole("button", { name: "Save" })).toBeTruthy();
-    expect(
-      await screen.findByText("Each spool gets its own code when you save it. Its RFID tag links it to the slot."),
-    ).toBeTruthy();
+    expect(screen.queryByText(/its own code|links it to the slot/)).toBeNull();
     expect(screen.queryByRole("dialog", { name: "Which of your spools is this?" })).toBeNull();
   });
 });

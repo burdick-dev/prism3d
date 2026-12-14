@@ -270,8 +270,8 @@ fn taken(kind: &str) -> Failure {
 }
 
 /// Whether an NFC tag `tag` is on a spool, compared by its letters and digits in upper case
-/// ([`tag_key`]), as the import compares tags. It first waits for any other change linking a tag
-/// written with the same letters and digits, so two at once cannot both find it free.
+/// ([`tag_key`]), as the import compares tags. It first waits for any other change linking an NFC
+/// tag, so two at once cannot both find the same tag free.
 async fn nfc_taken(
     transaction: &mut Transaction<'_, Postgres>,
     kind: &str,
@@ -280,11 +280,11 @@ async fn nfc_taken(
     if kind != "nfc" {
         return Ok(false);
     }
-    let key = tag_key(tag);
-    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: nfc tag'), hashtext($1))")
-        .bind(&key)
+    // One lock for every NFC tag, not one per tag, so an import of thousands holds just one.
+    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: nfc tag'))")
         .execute(&mut **transaction)
         .await?;
+    let key = tag_key(tag);
     sqlx::query_scalar(
         "select exists (select 1 from spool_tags where kind = 'nfc' and released_at is null \
          and upper(regexp_replace(value, '[^A-Za-z0-9]', '', 'g')) = $1)",

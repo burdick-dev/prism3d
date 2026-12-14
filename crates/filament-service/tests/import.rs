@@ -666,6 +666,22 @@ async fn an_import_while_another_runs_is_refused_and_stores_nothing() {
     assert_eq!(status, 201, "{body}");
 }
 
+/// More NFC tags than Postgres has room to lock in one transaction by default.
+#[tokio::test]
+async fn an_import_with_thousands_of_new_tags_holds_one_lock_for_them() {
+    let service = service().await;
+    let tags: Vec<String> = (0..25_000).map(|n| format!("{n:08X}")).collect();
+    let file = file_of(&[moss("t1", json!({ "other_tag_ids": tags.join(",") }))]);
+
+    let (status, added) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 201, "{added}");
+    let linked: i64 = sqlx::query_scalar("select count(*) from spool_tags where kind = 'nfc'")
+        .fetch_one(&service.pool)
+        .await
+        .expect("count");
+    assert_eq!(linked, 25_000);
+}
+
 #[tokio::test]
 async fn an_rfid_tag_with_the_same_id_does_not_make_a_spool_already_here() {
     let service = service().await;

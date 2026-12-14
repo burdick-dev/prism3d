@@ -130,8 +130,8 @@ export type Suggestion = { temperature: number | null; hours: number | null; coo
 
 /**
  * The lowest catalog temperature of the spools, so none softens, and the longest catalog time.
- * `cooler` names each spool whose catalog asks for more heat than that: "Spool B3XR9 (Elegoo PLA
- * Aquamarine)’s catalog says 60 °C". Null when no spool's catalog says how to dry it.
+ * `cooler` names each spool whose catalog asks for more heat than that: "The catalog says 60 °C
+ * for spool B3XR9 (Elegoo PLA Aquamarine)". Null when no spool's catalog says how to dry it.
  */
 export function suggestion(spools: DryingSpool[]): Suggestion | null {
   const dried = spools.map((spool) => ({ spool, dry: spool.filament?.drying ?? null }));
@@ -143,7 +143,7 @@ export function suggestion(spools: DryingSpool[]): Suggestion | null {
     .filter(({ dry }) => temperature !== null && dry?.temperature != null && dry.temperature > temperature)
     .map(
       ({ spool, dry }) =>
-        `Spool ${spoolName(spool.code, spool.filament, spool.color?.name)}’s catalog says ${dry?.temperature} °C`,
+        `The catalog says ${dry?.temperature} °C for spool ${spoolName(spool.code, spool.filament, spool.color?.name)}`,
     );
   return { temperature, hours: hours.length ? Math.max(...hours) : null, cooler };
 }

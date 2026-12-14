@@ -128,7 +128,9 @@ describe("Record drying from a spool's page", () => {
     await user.click(within(dialog).getByRole("button", { name: "+ Pick a spool" }));
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Pick a spool" }), "M2FZC");
     expect(within(dialog).getByText("Suggested: 55 °C for 6 h")).toBeTruthy();
-    expect(within(dialog).getByText(/Spool M2FZC \(Prusament PETG Prusa Orange\)’s catalog says 65 °C/)).toBeTruthy();
+    expect(
+      within(dialog).getByText(/The catalog says 65 °C for spool M2FZC \(Prusament PETG Prusa Orange\)/),
+    ).toBeTruthy();
     await user.clear(within(dialog).getByRole("textbox", { name: "Time" }));
     await user.type(within(dialog).getByRole("textbox", { name: "Time" }), "8");
     await user.type(within(dialog).getByRole("textbox", { name: "Notes" }), "  Kitchen oven ");

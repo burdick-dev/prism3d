@@ -72,7 +72,13 @@ async fn workshop(service: &Service) -> String {
     let rack = rack["id"].as_str().expect("id").to_string();
     assert_eq!(red_spool(service, Some(&rack)).await, 1);
     assert_eq!(red_spool(service, Some(&rack)).await, 2);
-    service.tag(2, "04A1B2C3").await;
+    let (status, tagged) = service
+        .post(
+            "/api/filament/spools/2/tags",
+            json!({ "value": "04A1B2C3" }),
+        )
+        .await;
+    assert_eq!(status, 200, "{tagged}");
     imported(
         service,
         "filament_profiles",

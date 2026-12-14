@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { preview } from "../../__tests__/import-fixtures";
-import { draftOf, filamentName, importBody, type Preview, put } from "../import";
+import { swatchFill } from "../format";
+import { draftOf, filamentName, importBody, type Preview, put, swatchOf } from "../import";
 import { importing } from "../import-tally";
 
 /** A file with every price in a currency, no refills and nothing on a printer. */
@@ -61,6 +62,17 @@ describe("what Import sends", () => {
     const draft = draftOf(preview);
     expect(importBody("filament_profiles", "", preview, draft)).not.toHaveProperty("skip");
     expect(importBody("filament_profiles", "", preview, { ...draft, skip: ["R2"] }).skip).toEqual(["R2"]);
+  });
+
+  test("a filament's swatch shows its one color, or each of its colors", () => {
+    const [, moss] = preview.filaments;
+    const fill = (hexes: string[]) => {
+      const swatch = swatchOf({ ...moss, hexes });
+      return swatchFill(swatch.hex, swatch.hexes);
+    };
+    expect(fill(["#556B2F"])).toBe("#556B2F");
+    expect(fill(["#556B2F", "#708238"])).toBe("conic-gradient(#556B2F, #708238)");
+    expect(fill([])).toBeUndefined();
   });
 
   test("a filament reads by brand, product or material, and color", () => {

@@ -204,6 +204,9 @@ export function filamentName(filament: ImportFilament): string {
   return [product, filament.color_name].filter(Boolean).join(" · ");
 }
 
+/** A filament's swatch: its one color, or each of its colors. */
+export const swatchOf = (filament: ImportFilament) => ({ hex: filament.hexes[0] ?? null, hexes: filament.hexes });
+
 /** "Bambu Lab PLA Basic · Jade White", a catalog color as a choice reads. */
 export const colorName = (color: ColorChoice) =>
   [`${color.brand} ${color.filament}`, color.color].filter(Boolean).join(" · ");

@@ -7,6 +7,7 @@ import {
   keyed,
   type Preview,
   put,
+  swatchOf,
 } from "../data/import";
 import { Swatch } from "../swatch";
 
@@ -51,7 +52,7 @@ export function Differences({ preview, draft, change }: { preview: Preview; draf
       {listed.map(({ filament, values }, index) => (
         <div key={filament.key} className={index > 0 ? "import-differ divided" : "import-differ"}>
           <div className="import-row">
-            <Swatch hex={null} hexes={filament.hexes} size={20} />
+            <Swatch {...swatchOf(filament)} size={20} />
             <div className="import-row-name">
               <strong>{filamentName(filament)}</strong>
               <small>

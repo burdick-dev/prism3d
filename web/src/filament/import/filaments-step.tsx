@@ -9,6 +9,7 @@ import {
   type Match,
   type Preview,
   put,
+  swatchOf,
 } from "../data/import";
 import { Swatch } from "../swatch";
 import { Differences } from "./differences";
@@ -104,7 +105,7 @@ function FilamentRow({ filament, chosen, choose }: RowProps) {
   const asking = colors.length > 0;
   return (
     <li className="import-row">
-      <Swatch hex={null} hexes={filament.hexes} size={20} />
+      <Swatch {...swatchOf(filament)} size={20} />
       <div className="import-row-name">
         <strong>{name}</strong>
         <small>

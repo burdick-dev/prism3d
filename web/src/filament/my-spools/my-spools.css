@@ -18,7 +18,9 @@
   margin: 0;
 }
 
-.spool-counts div {
+/* On My spools each count is a filter, outlined when chosen as a chosen chip is; a place's are not. */
+.spool-counts div,
+.spool-counts button {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -27,9 +29,16 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  text-align: left;
 }
 
-.spool-counts dt {
+.spool-counts button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--sunken);
+}
+
+.spool-counts dt,
+.spool-count-label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -37,7 +46,12 @@
   font: var(--type-secondary);
 }
 
-.spool-counts dd {
+.spool-counts [aria-pressed="true"] .spool-count-label {
+  color: var(--ink);
+}
+
+.spool-counts dd,
+.spool-count {
   margin: 0;
   color: var(--ink);
   font: var(--type-headline);
@@ -73,6 +87,16 @@
 
 .spool-tools .filament-search {
   width: min(380px, 100%);
+}
+
+/* The brands row sits under the materials row, and its More brands list opens to the right. */
+.spool-brands {
+  flex-basis: 100%;
+}
+
+.spool-brands .more-menu-list {
+  right: auto;
+  left: 0;
 }
 
 .spool-view > span {
@@ -205,7 +229,8 @@
     gap: 8px;
   }
 
-  .spool-counts div {
+  .spool-counts div,
+  .spool-counts button {
     width: auto;
     flex-direction: row;
     align-items: center;
@@ -214,7 +239,8 @@
     border-radius: 999px;
   }
 
-  .spool-counts dd {
+  .spool-counts dd,
+  .spool-count {
     font: var(--type-body-strong);
   }
 
@@ -226,52 +252,4 @@
   .spool-tools .filament-search {
     width: 100%;
   }
-}
-
-/* Used up (Figma 155:2520, phone 161:3002). */
-.used-up {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
-}
-
-.used-up header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.used-up h2 {
-  font: var(--type-card-title);
-}
-
-.used-up header p,
-.used-up-note {
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
-.used-up ul {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.used-up li {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.used-up li:first-child {
-  padding-top: 0;
 }

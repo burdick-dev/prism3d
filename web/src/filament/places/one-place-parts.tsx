@@ -1,10 +1,10 @@
 import { Chip } from "../catalog/filters";
-import { groupKey, openedOf, type PlaceView, placeGroups, type Show, shownOf } from "../data/place-view";
+import { openedOf, type PlaceView, placeGroups, type Show, shownOf } from "../data/place-view";
 import { materialsOf } from "../data/spool-filters";
 import type { Group } from "../data/spools";
 import type { Grid } from "../data/spots";
 import { useNarrow } from "../data/use-narrow";
-import { SpoolGroup } from "../my-spools/group";
+import { SpoolGroups } from "../my-spools/group";
 import { ByFilament } from "./by-filament";
 import { SpotsView } from "./spots-view";
 
@@ -128,13 +128,7 @@ export function Results({
   }
   if (matching.length === 0) return <p className="quiet">No spool matches. Try another search.</p>;
   if (show === "every") {
-    return (
-      <div className="spool-groups">
-        {matching.map((group) => (
-          <SpoolGroup key={groupKey(group)} group={group} />
-        ))}
-      </div>
-    );
+    return <SpoolGroups groups={matching} />;
   }
   return <ByFilament groups={matching} total={total} open={(filament) => change({ filament, show: "every" })} />;
 }

@@ -6,7 +6,7 @@ import { keys, refresh, useRead } from "../data/query";
 import { catalogAddress, MY_SPOOLS, rememberSearch } from "../data/remembered-search";
 import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
 import { filtered, type SpoolFilters, spoolFiltersFrom, spoolSearchOf, viewCounts } from "../data/spool-filters";
-import { groupKey, type Shelf } from "../data/spools";
+import type { Shelf } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
 import { Attribution, Sections } from "../frame";
@@ -14,7 +14,7 @@ import { InfoTip } from "../info-tip";
 import { Link } from "../link";
 import { ChipRows } from "./chip-rows";
 import { CountTiles } from "./counts";
-import { SpoolGroup } from "./group";
+import { SpoolGroups } from "./group";
 import { ShowRow } from "./show-row";
 import { Suggested } from "./suggested";
 import { UsedUp } from "./used-up";
@@ -112,11 +112,7 @@ function Groups({ shelf, filters }: { shelf: Shelf; filters: SpoolFilters }) {
         {counted(shown, "spool", "spools")}
       </p>
       {groups.length === 0 ? <p className="quiet">No spool matches. Try another search.</p> : null}
-      <div className="spool-groups">
-        {groups.map((group) => (
-          <SpoolGroup key={groupKey(group)} group={group} />
-        ))}
-      </div>
+      <SpoolGroups groups={groups} />
     </>
   );
 }

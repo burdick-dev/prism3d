@@ -112,13 +112,6 @@
   font: var(--type-secondary);
 }
 
-.spool-groups {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 480px));
-  align-items: start;
-  gap: 20px;
-}
-
 .spool-group {
   display: flex;
   flex-direction: column;
@@ -239,12 +232,6 @@
 
 .meter .level.low {
   background: var(--danger);
-}
-
-@media (max-width: 1199px) {
-  .spool-groups {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 719px) {

@@ -5,6 +5,7 @@ import { useLoad } from "../data/use-catalog";
 import { unreadSpools } from "../data/use-spools";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
+import "./used-up.css";
 
 const reasons: Record<string, string> = { given_away: "given away", damaged: "damaged", other: "archived" };
 

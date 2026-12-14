@@ -1,0 +1,83 @@
+import { describe, expect, test } from "bun:test";
+import { preview } from "../../__tests__/import-fixtures";
+import { swatchFill } from "../format";
+import { draftOf, filamentName, importBody, type Preview, put, swatchOf } from "../import";
+import { importing } from "../import-tally";
+
+/** A file with every price in a currency, no refills and nothing on a printer. */
+const plain: Preview = {
+  ...preview,
+  file: { ...preview.file, prices: { priced: 2, without_currency: 0, currency: "GBP" } },
+  refills: [],
+  places: { locations: [{ text: "Loft", spools: 1, kind: "new" }], printer_destination: null, not_placed: 0 },
+};
+
+describe("what Import sends", () => {
+  test("choices left as they are send the preview's presets: new places created, nothing else", () => {
+    const draft = draftOf(plain);
+    expect(draft.currency).toBe("GBP");
+    expect(importBody("spoolman", "[]", plain, draft)).toEqual({
+      source: "spoolman",
+      file: "[]",
+      used_up: true,
+      filaments: {},
+      differences: {},
+      refills: [],
+      places: { Loft: { create: true } },
+    });
+  });
+
+  test("a location named __proto__ is a place like any other", () => {
+    const places: Preview["places"] = {
+      locations: [{ text: "__proto__", spools: 1, kind: "new" }],
+      printer_destination: null,
+      not_placed: 0,
+    };
+    const draft = draftOf({ ...plain, places });
+    const sent = (chosen: typeof draft) => JSON.stringify(importBody("spoolman", "[]", plain, chosen).places);
+    expect(sent(draft)).toBe('{"__proto__":{"create":true}}');
+    const unticked = { ...draft, places: put(draft.places, "__proto__", { not_placed: true }) };
+    expect(sent(unticked)).toBe('{"__proto__":{"not_placed":true}}');
+    const proto = "__proto__";
+    expect(unticked.places[proto]).toEqual({ not_placed: true });
+  });
+
+  test("a refill weight left unnamed is left to the import, and spaces are trimmed", () => {
+    const draft = { ...draftOf(preview), refills: { "240": { name: "  " }, "165": { name: " Mine " } } };
+    expect(importBody("filament_profiles", "", preview, draft).refills).toEqual([{ empty_grams: 165, name: "Mine" }]);
+  });
+
+  test("spools imported leave out those already here and, when unticked, the used-up ones and duplicates", () => {
+    expect(importing(preview, { usedUp: true, skip: [] })).toBe(12);
+    expect(importing(preview, { usedUp: false, skip: [] })).toBe(11);
+    expect(importing(preview, { usedUp: true, skip: ["R2"] })).toBe(11);
+  });
+
+  test("a used-up spool already here or unticked is left out once", () => {
+    const file = { ...preview.file, used_up_ids: ["old1", "R2"] };
+    expect(importing({ ...preview, file }, { usedUp: false, skip: ["R2"] })).toBe(11);
+  });
+
+  test("an unticked likely duplicate is skipped; none unticked sends no skip", () => {
+    const draft = draftOf(preview);
+    expect(importBody("filament_profiles", "", preview, draft)).not.toHaveProperty("skip");
+    expect(importBody("filament_profiles", "", preview, { ...draft, skip: ["R2"] }).skip).toEqual(["R2"]);
+  });
+
+  test("a filament's swatch shows its one color, or each of its colors", () => {
+    const [, moss] = preview.filaments;
+    const fill = (hexes: string[]) => {
+      const swatch = swatchOf({ ...moss, hexes });
+      return swatchFill(swatch.hex, swatch.hexes);
+    };
+    expect(fill(["#556B2F"])).toBe("#556B2F");
+    expect(fill(["#556B2F", "#708238"])).toBe("conic-gradient(#556B2F, #708238)");
+    expect(fill([])).toBeUndefined();
+  });
+
+  test("a filament reads by brand, product or material, and color", () => {
+    const [red] = preview.filaments;
+    expect(filamentName({ ...red, product: null })).toBe("Acme PLA · Red");
+    expect(filamentName({ ...red, brand: null, product: null, material: null, color_name: null })).toBe("");
+  });
+});

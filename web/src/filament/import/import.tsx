@@ -1,0 +1,101 @@
+import { useState } from "react";
+import { Banner } from "../../ui";
+import { counted } from "../data/format";
+import { introOf } from "../data/import-intro";
+import { importing } from "../data/import-tally";
+import { navigate, useArrivalFocus } from "../data/location";
+import { useImport } from "../data/use-import";
+import { Link } from "../link";
+import { MY_SPOOLS } from "../my-spools/my-spools";
+import { CheckStep } from "./check-step";
+import { FilamentsStep } from "./filaments-step";
+import { FileStep } from "./file-step";
+import { PlacesStep } from "./places-step";
+import { Steps } from "./steps";
+import "./import.css";
+import "./import-check.css";
+
+export const IMPORT_SPOOLS = "/filament/import";
+
+type Flow = ReturnType<typeof useImport>;
+
+/**
+ * Import spools (#123 step 8, Figma 292:2992, 332:3041, 292:3567, 292:3842): a Spoolman or 3D
+ * Filament Profiles export in four steps. Back keeps the choices; nothing is saved until Import.
+ * Moving between steps puts focus on the heading, so the new step's fields come next.
+ */
+export function ImportSpools() {
+  const flow = useImport();
+  const [step, setStep] = useState(1);
+  const heading = useArrivalFocus<HTMLHeadingElement>();
+
+  function go(to: number) {
+    setStep(to);
+    heading.current?.focus();
+  }
+
+  async function next() {
+    if (step < 4) return go(step + 1);
+    if (await flow.commit()) navigate(MY_SPOOLS);
+  }
+
+  return (
+    <div className="import-spools">
+      <Link className="back" href={MY_SPOOLS}>
+        ← My spools
+      </Link>
+      <header className="filament-header">
+        <h1 ref={heading} tabIndex={-1}>
+          Import spools
+        </h1>
+        <p>{introOf(step, flow.file?.name ?? "", flow.preview)}</p>
+      </header>
+      <Steps step={step} />
+      <StepView step={step} flow={flow} />
+      {flow.error ? <Banner>{flow.error}</Banner> : null}
+      <Actions step={step} flow={flow} back={() => go(step - 1)} next={() => void next()} />
+    </div>
+  );
+}
+
+const choosing = [FilamentsStep, PlacesStep, CheckStep];
+
+/** The step's own fields: the file, then the choices the preview asks for. */
+function StepView({ step, flow }: { step: number; flow: Flow }) {
+  const { preview, draft, change } = flow;
+  if (step === 1) return <FileStep flow={flow} />;
+  if (!preview || !draft) return null;
+  const Choosing = choosing[step - 2];
+  return <Choosing preview={preview} draft={draft} change={change} />;
+}
+
+type ActionsProps = { step: number; flow: Flow; back: () => void; next: () => void };
+
+function Actions({ step, flow, back, next }: ActionsProps) {
+  return (
+    <div className="import-actions">
+      {step === 1 ? (
+        <Link className="pill secondary" href={MY_SPOOLS}>
+          Cancel
+        </Link>
+      ) : (
+        <button type="button" className="pill secondary" onClick={back}>
+          Back
+        </button>
+      )}
+      <button type="button" className="pill primary" disabled={!flow.draft || flow.busy} onClick={next}>
+        {nextLabel(step, flow)}
+      </button>
+    </div>
+  );
+}
+
+const nexts = ["Next: filaments", "Next: places", "Next: check"];
+
+function nextLabel(step: number, flow: Flow): string {
+  if (step < 4) return nexts[step - 1];
+  return flow.busy ? "Importing…" : `Import ${spoolsImported(flow)}`;
+}
+
+const spoolsImported = ({ preview, draft }: Flow) =>
+  preview && draft ? counted(importing(preview, draft), "spool", "spools") : "spools";

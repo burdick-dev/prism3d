@@ -140,7 +140,7 @@ fn refused(words: impl Into<String>) -> Error {
 }
 
 /// Whether the file marks the spool used up, or says it has nothing left.
-fn finished(spool: &ImportedSpool) -> bool {
+pub(crate) fn finished(spool: &ImportedSpool) -> bool {
     spool.used_up
         || spool
             .remaining_grams

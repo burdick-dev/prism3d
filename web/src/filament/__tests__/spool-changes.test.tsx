@@ -69,7 +69,7 @@ describe("updating a spool's weight", () => {
 
 describe("editing and finishing with a spool", () => {
   test("Edit shows how it was bought without changing it, and saves the rest", async () => {
-    const edited = { ...spool12, seller: "Bambu Lab store" };
+    const edited = { ...spool12, seller: "Bambu Lab store", order_number: "W-998" };
     const { api, user } = await open(spool12, { [`PATCH ${PATH}`]: { body: edited } });
 
     await user.click(within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }));
@@ -79,17 +79,23 @@ describe("editing and finishing with a spool", () => {
     const seller = within(dialog).getByLabelText("Seller");
     await user.clear(seller);
     await user.type(seller, "Bambu Lab store");
+    const order = within(dialog).getByRole("textbox", { name: "Order number" }) as HTMLInputElement;
+    expect(order.value).toBe("112-4471");
+    await user.clear(order);
+    await user.type(order, " W-998 ");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     expect(api.sent("PATCH", PATH)[0]?.body).toMatchObject({
       starting_weight_grams: 1000,
       empty_spool_weight_grams: 145,
       seller: "Bambu Lab store",
+      order_number: "W-998",
       price: 24.99,
       currency: "USD",
     });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(within(screen.getByRole("region", { name: "Purchase details" })).getByText("Bambu Lab store")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Purchase details" })).getByText("W-998")).toBeTruthy();
   });
 
   test("archiving with filament left asks why", async () => {

@@ -29,6 +29,7 @@ export type NewSpools = {
   price?: number;
   currency?: string;
   seller?: string;
+  order_number?: string;
   bought_on?: string;
   lot?: string;
   nfc_tag?: string;

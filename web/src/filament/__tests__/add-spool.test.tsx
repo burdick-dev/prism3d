@@ -77,6 +77,7 @@ describe("adding a spool", () => {
 
     await user.type(await screen.findByRole("textbox", { name: "Price" }), "$24.99");
     await user.type(screen.getByRole("textbox", { name: "Seller" }), "Polymaker");
+    await user.type(screen.getByRole("textbox", { name: "Order number" }), " 112-4471 ");
     await user.type(screen.getByRole("textbox", { name: "Lot" }), "PM2411-07");
     await user.type(screen.getByRole("textbox", { name: "NFC tag" }), "04:A2:5B");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -92,6 +93,7 @@ describe("adding a spool", () => {
       price: 24.99,
       currency: "USD",
       seller: "Polymaker",
+      order_number: "112-4471",
       size: { weight: 1000, diameter: 1.75, refill: false },
       bought_on: today(),
       lot: "PM2411-07",

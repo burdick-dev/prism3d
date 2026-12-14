@@ -13,6 +13,7 @@ type Form = {
   empty: string;
   bought: string;
   seller: string;
+  orderNumber: string;
   price: string;
   lot: string;
   notes: string;
@@ -26,6 +27,7 @@ const formOf = (spool: Spool): Form => ({
   empty: spool.holder?.kind === "own" ? String(spool.holder.empty_grams) : "",
   bought: spool.bought_on ?? "",
   seller: spool.seller ?? "",
+  orderNumber: spool.order_number ?? "",
   price: spool.price ?? "",
   lot: spool.lot ?? "",
   notes: spool.notes ?? "",
@@ -48,6 +50,7 @@ export function editOf(form: Form, spool: Spool): { ok: true; edit: SpoolEdit } 
       ...(empty !== null ? { empty_spool_weight_grams: empty } : {}),
       bought_on: filled(form.bought),
       seller: filled(form.seller),
+      order_number: filled(form.orderNumber),
       price,
       currency: price === null ? null : (spool.currency ?? CURRENCY),
       lot: filled(form.lot),
@@ -108,9 +111,10 @@ export function EditSpool({
           {field("starting", "Starting weight")}
           {ownSpool ? field("empty", "Empty spool") : null}
         </div>
+        {field("bought", "Bought", "date")}
         <div className="spool-form-row">
-          {field("bought", "Bought", "date")}
           {field("seller", "Seller")}
+          {field("orderNumber", "Order number")}
         </div>
         <div className="spool-form-row">
           {field("price", "Price")}

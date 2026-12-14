@@ -118,6 +118,7 @@ export type Spool = ListedSpool & {
   holder: Holder | null;
   bought_on: string | null;
   seller: string | null;
+  order_number: string | null;
   /** Exact, as the service keeps it: "24.99". */
   price: string | null;
   currency: string | null;

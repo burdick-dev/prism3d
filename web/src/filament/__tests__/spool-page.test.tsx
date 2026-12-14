@@ -43,6 +43,7 @@ describe("one spool", () => {
       "Bought: 1 Dec 2026",
       "Bought as: Spool",
       "Seller: Polymaker",
+      "Order number: 112-4471",
       "Price: $24.99",
       "Cost per kg: $24.99",
       "Value left: $15.99",

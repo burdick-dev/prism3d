@@ -12,7 +12,7 @@ import {
   toleranceOf,
   weight,
 } from "../data/format";
-import { type FromType, type Typed, typed, typedDrying } from "./typed";
+import { type FromType, sourcesOf, type Typed, typed, typedDrying } from "./typed";
 
 /** A setting, its value, and the field its catalog is recorded under (Figma 175:3339); with what
  * the filament's type says of it (Figma 337:3078). */
@@ -62,7 +62,7 @@ const host = (url: string) => {
   }
 };
 
-/** A default's source: "Hours: Default for PLA · example.com ↗". */
+/** One source: a catalog's name, or a default's, "Hours: Default for PLA · example.com ↗". */
 function TypeSource({ from }: { from: FromType }) {
   return (
     <>
@@ -83,13 +83,12 @@ function TypeSource({ from }: { from: FromType }) {
 /** Where a tile's value came from: its catalog, its type with the table's page, or both. */
 function TileSource({ tile, sources }: { tile: Tile; sources: Sources }) {
   const own = tile.value === NONE ? "No catalog has it" : sourceLine(sources, tile.field);
-  const parts = [...(!tile.fromType || tile.mixed ? [own] : []), ...(tile.fromType ?? [])];
   return (
     <dd className="source">
-      {parts.map((part, index) => (
-        <span key={typeof part === "string" ? part : `${part.part}${part.text}`}>
+      {sourcesOf(tile, own).map((from, index) => (
+        <span key={`${from.part}${from.text}`}>
           {index ? " · " : ""}
-          {typeof part === "string" ? part : <TypeSource from={part} />}
+          <TypeSource from={from} />
         </span>
       ))}
     </dd>

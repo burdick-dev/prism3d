@@ -205,47 +205,49 @@ describe("a filament's type", () => {
   });
 });
 
-describe("values held back from a filament's sheets", () => {
-  const sheet = "https://example.com/polyterra.pdf";
-  const errata: Erratum[] = [
-    {
-      source: "maker",
-      url: sheet,
-      property: "bed",
-      direction: null,
-      value: 160,
-      plus_minus: null,
-      unit: "°C",
-      quote: null,
-      reason: "160 is outside 0 to 150",
-      kind: "failed_check",
-    },
-    {
-      source: "maker",
-      url: sheet,
-      property: "tensile_modulus",
-      direction: "Z",
-      value: 1230,
-      plus_minus: 1430,
-      unit: "MPa",
-      quote: "Tensile modulus (Z) ISO 527 1230 ± 1430 MPa",
-      reason: "its reader doubts the pieces were printed",
-      kind: "doubted",
-    },
-    {
-      source: "maker",
-      url: sheet,
-      property: null,
-      direction: null,
-      value: null,
-      plus_minus: null,
-      unit: null,
-      quote: "Elongation at break ISO 527 > 650 %",
-      reason: "a bound, not one exact result",
-      kind: "excluded_by_rule",
-    },
-  ];
+const sheet = "https://example.com/polyterra.pdf";
+/** A value of each kind held back from PolyTerra's sheet: a print setting, a data sheet result, and
+ * a statement the catalog could not place. */
+const errata: Erratum[] = [
+  {
+    source: "maker",
+    url: sheet,
+    property: "bed",
+    direction: null,
+    value: 160,
+    plus_minus: null,
+    unit: "°C",
+    quote: null,
+    reason: "160 is outside 0 to 150",
+    kind: "failed_check",
+  },
+  {
+    source: "maker",
+    url: sheet,
+    property: "tensile_modulus",
+    direction: "Z",
+    value: 1230,
+    plus_minus: 1430,
+    unit: "MPa",
+    quote: "Tensile modulus (Z) ISO 527 1230 ± 1430 MPa",
+    reason: "its reader doubts the pieces were printed",
+    kind: "doubted",
+  },
+  {
+    source: "maker",
+    url: sheet,
+    property: null,
+    direction: null,
+    value: null,
+    plus_minus: null,
+    unit: null,
+    quote: "Elongation at break ISO 527 > 650 %",
+    reason: "a bound, not one exact result",
+    kind: "excluded_by_rule",
+  },
+];
 
+describe("values held back from a filament's sheets", () => {
   test("each is marked where its property is shown, and listed under the data sheet", async () => {
     window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
     fakeApi({

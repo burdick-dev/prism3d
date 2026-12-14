@@ -7,14 +7,25 @@ import type { ReusableType } from "./import";
 export type RefillChoice = { id: string } | { name: string };
 
 /**
- * Your types of one weight as their options read, with each id: the name, then " (2)", " (3)"
- * on later types of the same name, so each can be chosen.
+ * Your types of one weight as their options read, with each id: the name, then the first free
+ * " (2)", " (3)" on later types of the same name, so each option reads differently.
  */
 export function typeLabels(types: ReusableType[]): { label: string; id: string }[] {
-  return types.map((type, at) => {
-    const before = types.slice(0, at).filter((each) => each.name === type.name).length;
-    return { label: before > 0 ? `${type.name} (${before + 1})` : type.name, id: type.id };
+  const taken = new Set(types.map((type) => type.name));
+  const named = new Set<string>();
+  return types.map((type) => {
+    const label = named.has(type.name) ? freeLabel(type.name, taken) : type.name;
+    named.add(type.name);
+    taken.add(label);
+    return { label, id: type.id };
   });
+}
+
+/** "Name (2)", or the next number no type and no option already reads. */
+function freeLabel(name: string, taken: Set<string>): string {
+  let number = 2;
+  while (taken.has(`${name} (${number})`)) number++;
+  return `${name} (${number})`;
 }
 
 /** The preset: your first type of that weight, else no name yet. */

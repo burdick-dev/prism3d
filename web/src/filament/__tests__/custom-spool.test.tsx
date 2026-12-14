@@ -36,7 +36,7 @@ const field = (name: string) => screen.getByRole("textbox", { name }) as HTMLInp
 const sent = (api: ReturnType<typeof fakeApi>) => api.sent("POST", "/api/filament/spools")[0]?.body;
 
 describe("adding a custom spool", () => {
-  test("from a catalog filament: everything copied, the colour typed", async () => {
+  test("from a catalog filament: everything copied, the color typed", async () => {
     const user = userEvent.setup();
     const api = open("/filament/spools/new?custom");
 
@@ -54,7 +54,7 @@ describe("adding a custom spool", () => {
     expect(
       screen.getByText("Empty spool 145 g, from Polymaker PolyTerra PLA. Change it if yours differs."),
     ).toBeTruthy();
-    await user.type(field("Colour name"), "Dark Gray");
+    await user.type(field("Color name"), "Dark Gray");
     await user.type(field("Hex"), "4a4a4a");
     await user.click(screen.getByRole("button", { name: /More details/ }));
     await user.clear(field("Bed"));
@@ -106,7 +106,7 @@ describe("adding a custom spool from nothing or from a spool", () => {
     expect(screen.getByRole("radio", { name: /Blank/ })).toHaveProperty("checked", true);
     await user.type(await screen.findByRole("textbox", { name: "Brand" }), "Acme");
     await user.type(field("Product"), "Matte");
-    await user.type(field("Colour name"), "Moss");
+    await user.type(field("Color name"), "Moss");
     await user.type(field("TD"), "3.2");
     await user.type(field("Starting weight"), "750");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -135,9 +135,9 @@ describe("adding a custom spool from nothing or from a spool", () => {
 
     await user.click(await screen.findByRole("button", { name: /More details/ }));
     expect(field("Bed").value).toBe("50–60 °C");
-    expect(field("Colour name").value).toBe("Aqua Blue");
-    await user.clear(field("Colour name"));
-    await user.type(field("Colour name"), "Aqua Mist");
+    expect(field("Color name").value).toBe("Aqua Blue");
+    await user.clear(field("Color name"));
+    await user.type(field("Color name"), "Aqua Mist");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(sent(api)).toMatchObject({
       starting_weight_grams: 1000,
@@ -169,7 +169,7 @@ describe("Add a custom spool's label and catalog filament field", () => {
       await user.clear(field("TD"));
       await user.type(field("Product"), "Matte");
       await user.type(field("Material"), "PLA");
-      await user.type(field("Colour name"), "Moss");
+      await user.type(field("Color name"), "Moss");
       await user.type(field("Starting weight"), "750");
       await user.click(screen.getByRole("button", { name: "Save and print label" }));
       expect(await screen.findByRole("heading", { level: 1, name: "Dark Gray" })).toBeTruthy();

@@ -14,7 +14,7 @@ function later<T>() {
   return { reply, send };
 }
 
-/** The same filament in Silver, another colour the catalog could suggest for #4. */
+/** The same filament in Silver, another color the catalog could suggest for #4. */
 const silver: Suggestion = {
   ...darkGray,
   color: { ...darkGray.color, id: "silver", name: "Silver", hex: "#B8BABD" },
@@ -26,20 +26,20 @@ const catalog = {
   "GET /api/filament/catalog/filaments/elegoo-pla-sparkle": { body: sparklePage },
 };
 
-async function searchFor(user: ReturnType<typeof userEvent.setup>, colour: RegExp) {
+async function searchFor(user: ReturnType<typeof userEvent.setup>, color: RegExp) {
   await user.click(await screen.findByRole("button", { name: "More ▾" }));
   await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
   const search = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
   await user.type(within(search).getByRole("combobox", { name: "Catalog filament" }), "sparkle");
   await user.click(await within(search).findByRole("option", { name: /ELEGOO PLA Sparkle/ }));
-  const colours = await within(search).findByRole("radiogroup", { name: "Colour" });
-  await user.click(within(colours).getByRole("radio", { name: colour }));
+  const colors = await within(search).findByRole("radiogroup", { name: "Color" });
+  await user.click(within(colors).getByRole("radio", { name: color }));
   await user.click(within(search).getByRole("button", { name: "Next" }));
   return search;
 }
 
-describe("linking keeps to the colour the person is reviewing", () => {
-  test("a suggestion that arrives late does not swap the colour chosen in the search", async () => {
+describe("linking keeps to the color the person is reviewing", () => {
+  test("a suggestion that arrives late does not swap the color chosen in the search", async () => {
     const user = userEvent.setup();
     const suggestion = later<{ body: Suggestion | null }>();
     const api = openSpool(custom4, {
@@ -59,7 +59,7 @@ describe("linking keeps to the colour the person is reviewing", () => {
     expect(api.sent("POST", "/api/filament/spools/link")[0]?.body).toMatchObject({ color_id: darkGray.color.id });
   });
 
-  test("a search cancelled while Next waits does not come back with its colour", async () => {
+  test("a search cancelled while Next waits does not come back with its color", async () => {
     const user = userEvent.setup();
     const chosen = later<{ body: Suggestion }>();
     openSpool(custom4, {
@@ -78,7 +78,7 @@ describe("linking keeps to the colour the person is reviewing", () => {
     expect(within(again).queryByRole("button", { name: "Link" })).toBeNull();
   });
 
-  test("a colour changed while Next waits drops the old colour's reply", async () => {
+  test("a color changed while Next waits drops the old color's reply", async () => {
     const user = userEvent.setup();
     const gray = later<{ body: Suggestion }>();
     openSpool(custom4, {

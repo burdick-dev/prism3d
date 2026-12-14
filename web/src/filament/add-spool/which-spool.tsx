@@ -89,12 +89,12 @@ export function WhichSpool({
           <li>
             <button type="button" className="rfid-more" onClick={() => setAll(true)}>
               <strong>Show all untagged spools</strong>
-              <small>When the slot's colour was matched wrongly</small>
+              <small>When the slot's color was matched wrongly</small>
             </button>
           </li>
         )}
       </ul>
-      <p className="rfid-note">Only spools without an RFID tag are listed, the slot's catalog colour first.</p>
+      <p className="rfid-note">Only spools without an RFID tag are listed, the slot's catalog color first.</p>
       {error ? <Banner>{error}</Banner> : null}
       <div className="spool-actions">
         <button type="button" className="pill secondary" onClick={cancel}>

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Range } from "../../data/catalog";
 import type { FilamentType, TypeValue } from "../../data/filament-type";
 import { rangeOf } from "../../data/format";
-import { fromTypeOf, typed, typedDrying, typeNote } from "../typed";
+import { fromTypeOf, sourcesOf, typed, typedDrying, typeNote } from "../typed";
 
 const value = (fields: Partial<TypeValue>): TypeValue => ({
   default: { min: 190, max: 220 },
@@ -105,5 +105,18 @@ describe("the type in the header", () => {
     expect(typeNote({ material: "PLA", type: type({}) })).toBe(" · type PLA-CF");
     expect(typeNote({ material: "PLA-CF", type: type({}) })).toBe("");
     expect(typeNote({ material: "PLA", type: null })).toBe("");
+  });
+});
+
+describe("the sources a tile names", () => {
+  const fromType = { text: "Default for PLA", url: null, part: "Hours" };
+
+  test("the filament's own catalog, unless the whole value came from the type", () => {
+    expect(sourcesOf({ value: "200 °C" }, "Open Filament DB")).toEqual([{ text: "Open Filament DB", url: null }]);
+    expect(sourcesOf({ value: "50 °C", fromType: [fromType] }, "No catalog has it")).toEqual([fromType]);
+    expect(sourcesOf({ value: "55 °C · 8 h", fromType: [fromType], mixed: true }, "Open Filament DB")).toEqual([
+      { text: "Open Filament DB", url: null },
+      fromType,
+    ]);
   });
 });

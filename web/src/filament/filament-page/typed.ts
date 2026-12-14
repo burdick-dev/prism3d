@@ -97,3 +97,10 @@ export function typedDrying(type: FilamentType | null, drying: Drying): Typed {
 /** " · type PLA" after a filament's summary, when its type is not just its material. */
 export const typeNote = (filament: { material: string; type: FilamentType | null }) =>
   filament.type && filament.type.name !== filament.material ? ` · type ${filament.type.name}` : "";
+
+/** The sources a tile names, in order: the filament's own catalog, written `own`, unless every
+ * part of the value came from the type; then each place a part filled in from the type came from. */
+export const sourcesOf = (tile: Typed, own: string): FromType[] => [
+  ...(!tile.fromType || tile.mixed ? [{ text: own, url: null }] : []),
+  ...(tile.fromType ?? []),
+];

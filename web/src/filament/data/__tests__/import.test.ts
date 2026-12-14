@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { preview } from "../../__tests__/import-fixtures";
-import { draftOf, filamentName, importBody, importing, type Preview, put } from "../import";
+import { draftOf, filamentName, importBody, type Preview, put } from "../import";
+import { importing } from "../import-tally";
 
 /** A file with every price in a currency, no refills and nothing on a printer. */
 const plain: Preview = {

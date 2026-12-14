@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
-import { type Draft, importing, type Preview, sourceNames } from "../data/import";
+import { type Draft, type Preview, sourceNames } from "../data/import";
+import { importing } from "../data/import-tally";
 import { navigate, useArrivalFocus } from "../data/location";
 import { useImport } from "../data/use-import";
 import { Link } from "../link";

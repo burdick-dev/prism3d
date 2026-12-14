@@ -21,11 +21,12 @@ pub fn source_name(source: Source) -> &'static str {
     }
 }
 
-/// Read on `connection`, so the import reads it in the transaction it stores in.
+/// Read on `connection`, so the import reads it in the transaction it stores in. A file's tags are
+/// NFC tags, so only your NFC tags are compared with them: an RFID tag is never the same tag.
 pub async fn yours(connection: &mut PgConnection, source: Source) -> Result<Yours, sqlx::Error> {
     let tags: Vec<(String, i64)> = sqlx::query_as(
         "select t.value, s.number from spool_tags t join spools s on s.id = t.spool_id \
-         where t.released_at is null order by s.number",
+         where t.released_at is null and t.kind = 'nfc' order by s.number",
     )
     .fetch_all(&mut *connection)
     .await?;

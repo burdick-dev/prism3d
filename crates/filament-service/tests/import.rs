@@ -4,6 +4,8 @@
 
 mod support;
 
+use std::time::Duration;
+
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
@@ -258,11 +260,13 @@ fn custom_as_chosen(spools: &[Value]) {
     );
 }
 
-/// Basic Red on a shelf the file names, in a file that lists it twice.
-const TWICE: &str = r##"[
+/// Basic Red on a shelf the file names, then a second Basic Red with more left than a spool can
+/// hold.
+const TOO_LARGE: &str = r##"[
     {"short_code": "a1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)",
      "location": "Shelf: Attic"},
-    {"short_code": "a1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)"}
+    {"short_code": "a2", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)",
+     "remaining_grams": 10000000000}
 ]"##;
 
 #[tokio::test]
@@ -272,9 +276,9 @@ async fn an_import_that_fails_part_way_stores_nothing() {
     let before = stored(&service).await;
     let choices = json!({ "places": { "Attic": { "create": true, "name": "Attic shelf" } } });
 
-    let (status, body) = import(&service, TWICE, choices).await;
+    let (status, body) = import(&service, TOO_LARGE, choices).await;
     assert_eq!(status, 422, "{body}");
-    assert_eq!(body["error"], "The file lists spool a1 more than once.");
+    assert_eq!(body["error"], "A weight or price is too large.");
     assert_eq!(
         stored(&service).await,
         before,
@@ -451,6 +455,25 @@ async fn an_unticked_likely_duplicate_is_left_out() {
 }
 
 #[tokio::test]
+async fn a_file_that_gives_two_spools_one_id_is_refused_and_stores_nothing() {
+    let service = service().await;
+    let before = stored(&service).await;
+    let file = file_of(&[
+        moss("a1", json!({ "location": "Shelf: Attic" })),
+        json!({ "short_code": "a1", "brand": "Acme", "material": "PLA", "material_type": "Silk",
+                "color": "White" }),
+    ]);
+
+    let (status, body) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 422, "{body}");
+    assert_eq!(
+        body["error"],
+        "Spool 1 and Spool 2 have the same id, a1. Each spool in the file needs its own."
+    );
+    assert_eq!(stored(&service).await, before);
+}
+
+#[tokio::test]
 async fn a_file_the_reader_cannot_read_is_refused() {
     let service = service().await;
     let (status, body) = service
@@ -615,6 +638,92 @@ async fn a_tag_another_spool_takes_meanwhile_is_a_conflict_and_stores_nothing() 
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["error"], "That NFC tag is already on another spool.");
     assert_eq!(stored(&service).await, before);
+}
+
+#[tokio::test]
+async fn an_import_while_another_runs_is_refused_and_stores_nothing() {
+    let service = service().await;
+    let before = stored(&service).await;
+    // Another import holds the lock every import takes until it finishes.
+    let mut running = service.pool.begin().await.expect("begin");
+    sqlx::query("select pg_advisory_xact_lock(x'494d504f5254'::bigint)")
+        .execute(&mut *running)
+        .await
+        .expect("lock");
+    let file = file_of(&[moss("m1", json!({}))]);
+
+    // Bounded, so an import that waits for the lock fails rather than hanging.
+    let waited = Duration::from_secs(30);
+    let (status, body) = tokio::time::timeout(waited, import(&service, &file, json!({})))
+        .await
+        .expect("answered without waiting for the other import");
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(
+        body["error"],
+        "Another import is running. Try again when it finishes."
+    );
+    assert_eq!(stored(&service).await, before);
+
+    running.rollback().await.expect("finish");
+    let (status, body) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 201, "{body}");
+}
+
+#[tokio::test]
+async fn one_tag_written_two_ways_in_a_file_goes_on_the_first_spool_only() {
+    let service = service().await;
+    let file = file_of(&[
+        moss("t1", json!({ "other_tag_ids": "04:BB" })),
+        moss("t2", json!({ "other_tag_ids": "04bb" })),
+    ]);
+
+    let (status, added) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 201, "{added}");
+    let spools = spools(&service).await;
+    assert_eq!(spools[0]["tags"], json!(["04:BB"]));
+    assert_eq!(
+        spools[1]["tags"].as_array().map_or(0, Vec::len),
+        0,
+        "{}",
+        spools[1]
+    );
+}
+
+/// More NFC tags than Postgres has room to lock in one transaction by default.
+#[tokio::test]
+async fn an_import_with_thousands_of_new_tags_holds_one_lock_for_them() {
+    let service = service().await;
+    let tags: Vec<String> = (0..25_000).map(|n| format!("{n:08X}")).collect();
+    let file = file_of(&[moss("t1", json!({ "other_tag_ids": tags.join(",") }))]);
+
+    let (status, added) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 201, "{added}");
+    let linked: i64 = sqlx::query_scalar("select count(*) from spool_tags where kind = 'nfc'")
+        .fetch_one(&service.pool)
+        .await
+        .expect("count");
+    assert_eq!(linked, 25_000);
+}
+
+#[tokio::test]
+async fn an_rfid_tag_with_the_same_id_does_not_make_a_spool_already_here() {
+    let service = service().await;
+    service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    sqlx::query(
+        "insert into spool_tags (id, spool_id, kind, value) select gen_random_uuid(), id, \
+         'bambu_rfid', '04AA' from spools where number = 1",
+    )
+    .execute(&service.pool)
+    .await
+    .expect("rfid tag");
+    let file = file_of(&[moss("t1", json!({ "other_tag_ids": "04:AA" }))]);
+
+    let (status, added) = import(&service, &file, json!({})).await;
+    assert_eq!(status, 201, "{added}");
+    assert_eq!(added["numbers"], json!([2]), "{added}");
+    assert_eq!(spools(&service).await[1]["tags"], json!(["04:AA"]));
 }
 
 #[tokio::test]

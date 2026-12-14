@@ -19,7 +19,7 @@ use crate::history::record;
 use crate::import_yours::source_name;
 use crate::spools::HOME_KINDS;
 use crate::spools::added;
-use crate::spools::link_tag;
+use crate::spools::link_nfc_tags;
 use crate::spools::too_large;
 
 /// What an import added.
@@ -72,9 +72,11 @@ pub async fn store(
             .push(add_reusable(change, name, *grams).await?);
     }
     let mut numbers = Vec::new();
+    let mut tags = Vec::new();
     for spool in &commit.spools {
-        numbers.push(add_spool(change, source, spool, &made).await?);
+        numbers.push(add_spool(change, source, spool, &made, &mut tags).await?);
     }
+    link_nfc_tags(change, &tags).await?;
     Ok(Added {
         spools: numbers.len(),
         numbers,
@@ -116,12 +118,13 @@ async fn add_reusable(
     Ok(id)
 }
 
-/// Adds one spool and answers its number.
+/// Adds one spool and answers its number. Its NFC tags join `tags`, linked once every spool is in.
 async fn add_spool(
     change: &mut Change<'_>,
     source: Source,
     spool: &NewSpool,
     made: &Made,
+    tags: &mut Vec<(Uuid, String)>,
 ) -> Result<i64, Failure> {
     let id = Uuid::new_v4();
     let number = insert(change, id, spool, made).await?;
@@ -138,9 +141,7 @@ async fn add_spool(
         let detail = json!({ "from": 0, "cause": "imported", "tags_released": 0 });
         record(change, id, "used_up", detail).await?;
     }
-    for tag in &spool.tags {
-        link_tag(change, id, "nfc", tag).await?;
-    }
+    tags.extend(spool.tags.iter().map(|tag| (id, tag.clone())));
     imported(change, source, &spool.source_id, id).await?;
     Ok(number)
 }
@@ -185,24 +186,19 @@ async fn insert(
     .map_err(too_large)
 }
 
-/// Records the app and the spool's id there. A file that lists one id twice is refused.
+/// Records the app and the spool's id there. The reader refuses a file that repeats an id, and
+/// the preview skips an id recorded before, so each is recorded once.
 async fn imported(
     change: &mut Change<'_>,
     source: Source,
     source_id: &str,
     spool: Uuid,
-) -> Result<(), Failure> {
-    let recorded =
-        sqlx::query("insert into spool_imports (source, source_id, spool_id) values ($1, $2, $3)")
-            .bind(source_name(source))
-            .bind(source_id)
-            .bind(spool)
-            .execute(&mut **change)
-            .await;
-    match recorded {
-        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Err(Failure::Refused(
-            format!("The file lists spool {source_id} more than once."),
-        )),
-        other => other.map(|_| ()).map_err(Failure::from),
-    }
+) -> Result<(), sqlx::Error> {
+    sqlx::query("insert into spool_imports (source, source_id, spool_id) values ($1, $2, $3)")
+        .bind(source_name(source))
+        .bind(source_id)
+        .bind(spool)
+        .execute(&mut **change)
+        .await?;
+    Ok(())
 }

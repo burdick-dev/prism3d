@@ -64,6 +64,32 @@ async fn a_tag_typed_on_the_spools_page_is_listed_and_in_its_history() {
 }
 
 #[tokio::test]
+async fn a_tag_written_another_way_is_the_same_tag() {
+    let service = service().await;
+    let first = spool(&service).await;
+    let second = spool(&service).await;
+    let (status, answer) = service
+        .post(
+            &format!("/api/filament/spools/{first}/tags"),
+            json!({ "value": "04:a1:b2" }),
+        )
+        .await;
+    assert_eq!(status, 200, "{answer}");
+
+    let (status, refused) = service
+        .post(
+            &format!("/api/filament/spools/{second}/tags"),
+            json!({ "value": "04A1B2" }),
+        )
+        .await;
+    assert_eq!(status, 409, "{refused}");
+    assert_eq!(
+        refused["error"],
+        "That NFC tag is already on another spool."
+    );
+}
+
+#[tokio::test]
 async fn a_tag_on_one_spool_is_refused_for_another_until_it_is_removed() {
     let service = service().await;
     let first = spool(&service).await;

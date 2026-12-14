@@ -26,8 +26,15 @@ export const keys = {
   catalog: ["catalog"],
 } as const;
 
-/** Marks an answer old; a page showing it reads it again, and any other page does when it opens. */
-export const refresh = (key: QueryKey) => queryClient.invalidateQueries({ queryKey: key });
+/**
+ * Marks an answer old after a change; a page showing it reads it again, and any other page does when
+ * it opens. A read still on its way is stopped and started again: it may have been answered before
+ * the change, and marking it old alone would let it finish (ADR 0020).
+ */
+export async function refresh(key: QueryKey) {
+  await queryClient.cancelQueries({ queryKey: key });
+  await queryClient.invalidateQueries({ queryKey: key });
+}
 
 export const unread = "The filament catalog could not be read. Reload the page to try again.";
 
@@ -35,8 +42,15 @@ export const unread = "The filament catalog could not be read. Reload the page t
  * The answer under `key`, read with `read`. `value` is the last answer, kept while a newer one is
  * read and when reading it again fails; `error` is set when the latest read failed. A read that
  * failed because you are signed out sets no error: the sign-in page is on its way.
+ *
+ * With `fresh`, `value` stays null until this page's own read answers, and when it fails: for a form
+ * whose fields start from the answer, which must not start from an old one.
  */
-export function useRead<T>(key: QueryKey, read: () => Promise<T>, options: { merge?: (old: T, next: T) => T } = {}) {
+export function useRead<T>(
+  key: QueryKey,
+  read: () => Promise<T>,
+  options: { merge?: (old: T, next: T) => T; fresh?: boolean } = {},
+) {
   const query = useQuery<T>(
     {
       queryKey: key,
@@ -48,5 +62,6 @@ export function useRead<T>(key: QueryKey, read: () => Promise<T>, options: { mer
     queryClient,
   );
   const error = query.error && !(query.error instanceof SignedOut) ? unread : null;
-  return { value: query.data ?? null, error };
+  const shown = !options.fresh || (query.isFetchedAfterMount && query.isSuccess);
+  return { value: shown ? (query.data ?? null) : null, error };
 }

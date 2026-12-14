@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
@@ -81,6 +81,31 @@ describe("coming back to a page", () => {
 
     expect(screen.getByRole("link", { name: "PolyTerra PLA" })).toBeTruthy();
     await again.give(page([card("pla", "PolyTerra PLA")]));
+  });
+
+  test("Show more waits until the search has been read again", async () => {
+    window.history.replaceState(null, "", "/filament/catalog?q=terra");
+    const api = fakeApi({
+      "GET /api/filament/catalog": { body: overview },
+      [SEARCH]: { body: page([card("pla", "PolyTerra PLA")], 2) },
+      "GET /api/filament/catalog/filaments/pla": { body: polyterra },
+      [SHELF]: { body: shelf },
+    });
+    render(<FilamentApp />);
+    await screen.findByRole("link", { name: "PolyTerra PLA" });
+    await go("/filament/catalog/pla");
+    await screen.findByRole("heading", { level: 1 });
+
+    // Its pages may have shifted since: a filament you added since can sort before the last one shown.
+    const again = held<unknown>();
+    api.route(SEARCH, again.reply);
+    await go("/filament/catalog?q=terra");
+
+    expect((screen.getByRole("button", { name: "Show more" }) as HTMLButtonElement).disabled).toBe(true);
+    await again.give(page([card("pla", "PolyTerra PLA")], 2));
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: "Show more" }) as HTMLButtonElement).disabled).toBe(false),
+    );
   });
 });
 

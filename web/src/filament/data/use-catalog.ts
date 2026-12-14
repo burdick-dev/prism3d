@@ -15,10 +15,10 @@ import { keys, queryClient, unread, useRead } from "./query";
 export { unread };
 
 /**
- * Reads `load` under `key`, an answer only one page asks for. `value` stays null until the first
- * answer for this key comes; coming back to it draws the last answer while it is read again.
+ * Reads `load` under `key`, an answer only one page or dialog asks for, often to start a form from.
+ * `value` stays null until this visit's answer comes, so a form never starts from an old one.
  */
-export const useLoad = <T>(key: string, load: () => Promise<T>) => useRead<T>([key], load);
+export const useLoad = <T>(key: string, load: () => Promise<T>) => useRead<T>([key], load, { fresh: true });
 
 /** The catalog's counts and the materials and brands to filter by. */
 export const useOverview = () => useRead<Overview>([...keys.catalog, "overview"], getOverview);
@@ -61,7 +61,8 @@ export function useResults(search: string) {
   const found = first
     ? { total: first.total, cards: pages.flatMap((page) => page.filaments), attribution: first.attribution }
     : null;
-  const busy = query.isFetchingNextPage;
+  // Show more waits while the search is read again: the pages it would add to may have shifted.
+  const busy = query.isFetching;
   const error = query.error && !(query.error instanceof SignedOut) ? unread : null;
 
   async function more() {

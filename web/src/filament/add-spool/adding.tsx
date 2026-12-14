@@ -4,6 +4,7 @@ import { addSpools } from "../data/add-spools";
 import type { Color, Filament } from "../data/catalog";
 import { FROM_PRINTERS, navigate, useArrivalFocus } from "../data/location";
 import { withFrom } from "../data/printer-slot";
+import { forgetSpoolSearch } from "../data/remembered-search";
 import { tagOfSlot } from "../data/rfid-tags";
 import { useNarrow } from "../data/use-narrow";
 import { LinkRfidTag } from "../spool-page/link-rfid-tag";
@@ -55,6 +56,7 @@ export function Adding({ filament, color, back, from, held = false, notice, init
       const [first] = added.ok ? added.codes : [];
       showLabel(tab, first);
       if (!added.ok) return setFailure(added.error);
+      forgetSpoolSearch();
       // A spool added from a printer's slot keeps the way back to Printers.
       const back = from ? `?${FROM_PRINTERS}` : "";
       navigate(

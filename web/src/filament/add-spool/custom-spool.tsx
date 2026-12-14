@@ -11,6 +11,7 @@ import { BLANK, formOf, likeForm, type Start, valuesOfFilament } from "./custom-
 import type { Form } from "./form";
 import { StartFrom } from "./start-from";
 import "./custom-spool.css";
+import { catalogAddress } from "../data/remembered-search";
 
 /** What the chosen start gives: its values, the form filled from it, and where they came from. */
 type Loaded = { values: Values; form: Form; source: string } | "missing";
@@ -53,7 +54,7 @@ export function CustomSpool({ params }: { params: URLSearchParams }) {
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const intro: ReactNode = (
     <>
-      <Link className="back" href="/filament/catalog">
+      <Link className="back" href={catalogAddress()}>
         ← Catalog
       </Link>
       <header className="filament-header">

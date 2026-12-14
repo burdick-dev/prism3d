@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import type { Color, Filament } from "../data/catalog";
 import { useArrivalFocus } from "../data/location";
 import { getPrinterSlot, type PrinterSlot, slotOnly, slotPath, slotPercent } from "../data/printer-slot";
+import { catalogAddress } from "../data/remembered-search";
 import { slotName, tagOfParams } from "../data/rfid-tags";
 import { useFilament, useLoad } from "../data/use-catalog";
 import { Link } from "../link";
@@ -148,7 +149,7 @@ function Unmatched({ slot, params }: { slot: PrinterSlot; params: URLSearchParam
         Color not found
       </h1>
       <p>{reason} Choose its color from the catalog to add it.</p>
-      <Link href="/filament/catalog">Go to the catalog</Link>
+      <Link href={catalogAddress()}>Go to the catalog</Link>
     </div>
   );
 }

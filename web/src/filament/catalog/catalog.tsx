@@ -1,8 +1,10 @@
+import { useEffect } from "react";
 import { Banner, Button } from "../../ui";
 import { NotInCatalog } from "../add-spool/not-in-catalog";
 import { type Card, type Filters, filtersFrom, searchOf } from "../data/catalog";
 import { counted, thousands } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
+import { CATALOG, rememberSearch } from "../data/remembered-search";
 import { useOverview, useResults } from "../data/use-catalog";
 import { useNarrow } from "../data/use-narrow";
 import { Attribution, Sections } from "../frame";
@@ -10,14 +12,13 @@ import { FilamentCard } from "./card";
 import { Chip, FilterLists, FilterRows } from "./filters";
 import "./catalog.css";
 
-const CATALOG = "/filament/catalog";
-
 /** Every filament in the Open Filament Database, searched and filtered by the page's address. */
 export function Catalog({ search }: { search: string }) {
   const filters = filtersFrom(search);
   const key = searchOf(filters);
   const narrow = useNarrow();
   const heading = useArrivalFocus<HTMLHeadingElement>();
+  useEffect(() => rememberSearch(CATALOG, search), [search]);
   const overview = useOverview();
   const results = useResults(key);
   const change = (next: Partial<Filters>, replace = false) =>

@@ -14,6 +14,7 @@ import { Swatch } from "../swatch";
 import { colorMeta, colorStores, colorValues, productNote } from "./color-values";
 import "../filament-page/filament-page.css";
 import "./color-page.css";
+import { catalogAddress } from "../data/remembered-search";
 
 /**
  * One color of a filament (Figma 177:3111, phone 178:3273): its swatches and codes, how it is
@@ -25,7 +26,7 @@ export function ColorPage({ id, search = "" }: { id: string; search?: string }) 
   if (!page) {
     return (
       <>
-        <Link className="back" href="/filament/catalog">
+        <Link className="back" href={catalogAddress()}>
           ← Catalog
         </Link>
         {error ? <Banner>{error}</Banner> : null}

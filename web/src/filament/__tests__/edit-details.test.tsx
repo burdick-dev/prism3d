@@ -42,7 +42,7 @@ describe("a spool's own values", () => {
     expect(api.sent("GET", "/api/filament/catalog/filaments/")).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "Edit details" }));
-    const dialog = await screen.findByRole("dialog", { name: "Details of #4 Dark Gray" });
+    const dialog = await screen.findByRole("dialog", { name: "Edit filament · Dark Gray" });
     expect(within(dialog).getByText("ELEGOO PLA Sparkle · PLA · 1.75 mm · custom spool")).toBeTruthy();
     expect(((await within(dialog).findByRole("textbox", { name: "Brand" })) as HTMLInputElement).value).toBe("ELEGOO");
     expect(within(dialog).queryByText(/The others follow the catalog/)).toBeNull();
@@ -61,7 +61,7 @@ describe("a custom spool's own values", () => {
     open(custom4, { "GET /api/filament/spools/4/details": { body: edited } });
 
     await user.click(await screen.findByRole("button", { name: "Edit details" }));
-    const dialog = await screen.findByRole("dialog", { name: "Details of #4 Dark Gray" });
+    const dialog = await screen.findByRole("dialog", { name: "Edit filament · Dark Gray" });
     expect(within(dialog).getByText("ELEGOO PLA Sparkle · PLA · 1.75 mm · custom spool")).toBeTruthy();
     expect(await within(dialog).findByRole("textbox", { name: "Brand" })).toBeTruthy();
     expect(within(dialog).queryByText(/Yours · catalog/)).toBeNull();
@@ -79,15 +79,17 @@ describe("a custom spool's own values", () => {
         body: { ...spool12, history: [...spool12.history, spool12.history[0]] },
       },
     });
-    await more(user, "Edit details");
+    await more(user, "Edit filament");
 
-    const dialog = await screen.findByRole("dialog", { name: "Details of #12 Aqua Blue" });
+    const dialog = await screen.findByRole("dialog", { name: "Edit filament · Aqua Blue" });
     expect(within(dialog).getByText("Polymaker PolyTerra PLA · PLA · 1.75 mm · linked to the catalog")).toBeTruthy();
     const bed = (await within(dialog).findByRole("textbox", { name: "Bed" })) as HTMLInputElement;
     expect(bed.value).toBe("50–60 °C");
     expect(within(dialog).getByText(/Yours · catalog 25–60 °C/)).toBeTruthy();
     expect((within(dialog).getByRole("textbox", { name: "Nozzle" }) as HTMLInputElement).value).toBe("190–230 °C");
     expect((within(dialog).getByRole("textbox", { name: "Drying" }) as HTMLInputElement).value).toBe("55 °C · 6 h");
+    const color = within(dialog).getByRole("group", { name: "Color" });
+    expect((within(color).getByRole("textbox", { name: "Color name" }) as HTMLInputElement).value).toBe("Aqua Blue");
     expect(within(dialog).getByRole("textbox", { name: "Tensile strength, X-Y" })).toBeTruthy();
     expect(within(dialog).queryByRole("textbox", { name: "Vicat softening" })).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Show all 5 ▸" }));
@@ -114,8 +116,8 @@ describe("Edit details refusals and the More menu", () => {
     const api = open(spool12, {
       "PATCH /api/filament/spools/12/details": { status: 422, body: { error: "A spool needs a brand." } },
     });
-    await more(user, "Edit details");
-    const dialog = await screen.findByRole("dialog", { name: "Details of #12 Aqua Blue" });
+    await more(user, "Edit filament");
+    const dialog = await screen.findByRole("dialog", { name: "Edit filament · Aqua Blue" });
     const hex = await within(dialog).findByRole("textbox", { name: "Hex" });
     await user.clear(hex);
     await user.type(hex, "gray");
@@ -136,15 +138,15 @@ describe("Edit details refusals and the More menu", () => {
     open(spool12, {
       "GET /api/filament/spools/12/details": { status: 409, body: { error: "No values of its own yet." } },
     });
-    await more(user, "Edit details");
+    await more(user, "Edit filament");
     expect(await screen.findByText("No values of its own yet.")).toBeTruthy();
   });
 
   test("the More menu opens Edit, closes on Escape, and starts another like this one", async () => {
     const user = userEvent.setup();
     open(spool12);
-    await more(user, "Edit");
-    expect(await screen.findByRole("dialog", { name: "Edit #12 Aqua Blue" })).toBeTruthy();
+    await more(user, "Edit purchase");
+    expect(await screen.findByRole("dialog", { name: "Edit purchase · Aqua Blue" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     await user.click(screen.getByRole("button", { name: "More ▾" }));

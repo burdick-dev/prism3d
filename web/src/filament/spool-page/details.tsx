@@ -64,7 +64,7 @@ export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void })
   return (
     <section className="spool-panel" aria-labelledby="details-title">
       <header>
-        <h2 id="details-title">Details</h2>
+        <h2 id="details-title">Purchase details</h2>
         <button type="button" className="text-link" onClick={onEdit}>
           Edit
         </button>

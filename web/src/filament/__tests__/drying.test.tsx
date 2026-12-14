@@ -17,7 +17,7 @@ const rows = () =>
   within(card())
     .queryAllByRole("listitem")
     .map((row) => row.textContent);
-const details = () => screen.getByRole("region", { name: "Details" });
+const details = () => screen.getByRole("region", { name: "Purchase details" });
 
 /** A phone-width window, for as long as a test needs it. */
 const realMatchMedia = window.matchMedia;

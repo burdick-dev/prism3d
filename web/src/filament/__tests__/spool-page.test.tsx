@@ -38,7 +38,7 @@ describe("one spool", () => {
     expect(
       within(screen.getByRole("region", { name: "Where it is" })).getByText("H2D Workshop A, position 2"),
     ).toBeTruthy();
-    const details = screen.getByRole("region", { name: "Details" });
+    const details = screen.getByRole("region", { name: "Purchase details" });
     expect(terms(details)).toEqual([
       "Bought: 1 Dec 2026",
       "Bought as: Spool",

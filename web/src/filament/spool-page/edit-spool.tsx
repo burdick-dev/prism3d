@@ -111,15 +111,15 @@ export function EditSpool({
           {field("starting", "Starting weight")}
           {ownSpool ? field("empty", "Empty spool") : null}
         </div>
-        {field("bought", "Bought", "date")}
         <div className="spool-form-row">
           {field("seller", "Seller")}
           {field("orderNumber", "Order number")}
         </div>
         <div className="spool-form-row">
           {field("price", "Price")}
-          {field("lot", "Lot")}
+          {field("bought", "Bought", "date")}
         </div>
+        {field("lot", "Lot")}
         {field("notes", "Notes")}
         <p className="spool-note">Weight, place, print settings and tags are changed on the spool page.</p>
         {error ? <Banner>{error}</Banner> : null}

@@ -18,7 +18,8 @@
   margin: 0;
 }
 
-.spool-counts div {
+/* Each count is a filter; the chosen one is outlined as a chosen chip is. */
+.spool-counts button {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -27,9 +28,15 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  text-align: left;
 }
 
-.spool-counts dt {
+.spool-counts button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--sunken);
+}
+
+.spool-count-label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -37,8 +44,11 @@
   font: var(--type-secondary);
 }
 
-.spool-counts dd {
-  margin: 0;
+.spool-counts [aria-pressed="true"] .spool-count-label {
+  color: var(--ink);
+}
+
+.spool-count {
   color: var(--ink);
   font: var(--type-headline);
 }
@@ -205,7 +215,7 @@
     gap: 8px;
   }
 
-  .spool-counts div {
+  .spool-counts button {
     width: auto;
     flex-direction: row;
     align-items: center;
@@ -214,7 +224,7 @@
     border-radius: 999px;
   }
 
-  .spool-counts dd {
+  .spool-count {
     font: var(--type-body-strong);
   }
 

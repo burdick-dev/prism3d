@@ -1,0 +1,168 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../__tests__/fake-api";
+import { FilamentApp } from "../app";
+import type { Group, PlaceKind, Shelf, SpoolPlace } from "../data/spools";
+import { listed } from "./spool-fixtures";
+
+const filament = (brand: string, name: string, material = "PLA") => ({
+  id: `${brand} ${name}`.toLowerCase().replaceAll(" ", "-"),
+  brand,
+  name,
+  material,
+  diameters: [1.75],
+  drying: null,
+});
+
+const place = (kind: PlaceKind, name: string): SpoolPlace => ({
+  id: name,
+  name,
+  kind,
+  path: name,
+  column: null,
+  row: null,
+  position: null,
+});
+
+// Polymaker has three spools; Anycubic, Bambu Lab, Elegoo, Prusament and Sunlu two; eSun and Overture
+// one. Overture is a custom spool's own brand; the last spool has no filament, so no brand. Sunlu
+// comes first, so the order of the brands is not the order of the list.
+const groups: Group[] = [
+  { filament: filament("Sunlu", "PLA"), spools: [listed(12, "Yellow"), listed(14, "Ivory")] },
+  {
+    filament: filament("Anycubic", "PLA"),
+    spools: [listed(3, "Grey", { place: place("dryer", "Sunlu S4") }), listed(15, "Cobalt")],
+  },
+  {
+    filament: filament("Bambu Lab", "PLA Basic"),
+    spools: [
+      listed(1, "Jade White", { place: place("ams", "H2C AMS A") }),
+      listed(2, "Cyan", { place: place("external", "H2C external") }),
+    ],
+  },
+  { filament: filament("Elegoo", "Rapid PETG", "PETG"), spools: [listed(4, "Red"), listed(16, "Lime")] },
+  { filament: filament("eSun", "PLA+"), spools: [listed(5, "Pine Green")] },
+  { filament: { ...filament("Overture", "Matte PLA"), id: "" }, spools: [listed(6, "Rock")] },
+  {
+    filament: filament("Polymaker", "PolyTerra PLA"),
+    spools: [
+      listed(7, "Aqua Blue", { place: place("shelf", "Shelf A") }),
+      listed(8, "Black", { remaining_grams: 210, running_low: true }),
+      listed(9, "Sakura Pink"),
+    ],
+  },
+  { filament: filament("Prusament", "PETG", "PETG"), spools: [listed(10, "Orange"), listed(11, "Galaxy Black")] },
+  { filament: null, spools: [listed(13, "Lost")] },
+];
+
+const shelf: Shelf = {
+  attribution: null,
+  counts: { spools: 16, in_printers: 2, drying: 1, running_low: 1, used_up: 0 },
+  groups,
+};
+
+function open(path: string) {
+  window.history.replaceState(null, "", path);
+  fakeApi({ "GET /api/filament/spools": { body: shelf } });
+  render(<FilamentApp />);
+}
+
+/** The spools listed, by color. */
+const shown = () => screen.queryAllByRole("listitem").map((row) => within(row).getByRole("link").textContent);
+const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
+const chips = (row: string) =>
+  within(screen.getByRole("group", { name: row }))
+    .getAllByRole("button")
+    .map((chip) => chip.textContent);
+
+const realMatchMedia = window.matchMedia;
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
+
+describe("My spools' count tiles", () => {
+  test("In printers shows the spools in an AMS or on an external holder; choosing it again shows every spool", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+
+    await user.click(await screen.findByRole("button", { name: "In printers 2" }));
+
+    expect(shown()).toEqual(["Jade White", "Cyan"]);
+    expect(window.location.search).toBe("?in=printers");
+    expect(pressed("In printers 2")).toBe("true");
+    expect(pressed("Spools 16")).toBe("false");
+    expect(pressed("Spools · 16")).toBe("false");
+
+    await user.click(screen.getByRole("button", { name: "In printers 2" }));
+
+    expect(shown()).toHaveLength(16);
+    expect(window.location.search).toBe("");
+    expect(pressed("Spools 16")).toBe("true");
+    expect(pressed("Spools · 16")).toBe("true");
+  });
+
+  test("Drying shows the spools in a dryer, and a Show chip clears it", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools?in=drying");
+
+    expect(await screen.findByRole("link", { name: "Grey" })).toBeTruthy();
+    expect(shown()).toEqual(["Grey"]);
+    expect(pressed("Drying 1")).toBe("true");
+
+    await user.click(screen.getByRole("button", { name: "Running low · 1" }));
+
+    expect(shown()).toEqual(["Black"]);
+    expect(window.location.search).toBe("?low=true");
+    expect(pressed("Drying 1")).toBe("false");
+    expect(pressed("Running low 1")).toBe("true");
+  });
+
+  test("Running low shows what the Running low chip shows, and Spools shows every spool again", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools?in=printers");
+
+    await user.click(await screen.findByRole("button", { name: "Running low 1" }));
+
+    expect(shown()).toEqual(["Black"]);
+    expect(window.location.search).toBe("?low=true");
+    expect(pressed("Running low · 1")).toBe("true");
+    expect(pressed("In printers 2")).toBe("false");
+
+    await user.click(screen.getByRole("button", { name: "Spools 16" }));
+
+    expect(shown()).toHaveLength(16);
+    expect(window.location.search).toBe("");
+  });
+
+  test("Back returns to the tile chosen before", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+
+    await user.click(await screen.findByRole("button", { name: "In printers 2" }));
+    await user.click(screen.getByRole("button", { name: "Drying 1" }));
+    expect(shown()).toEqual(["Grey"]);
+
+    await act(async () => window.history.back());
+
+    await waitFor(() => expect(shown()).toEqual(["Jade White", "Cyan"]));
+    expect(pressed("In printers 2")).toBe("true");
+  });
+
+  test("on a phone the tiles filter too, and the first chip reads Spools", async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    const user = userEvent.setup();
+    open("/filament/spools");
+
+    await user.click(await screen.findByRole("button", { name: "Drying 1" }));
+
+    expect(shown()).toEqual(["Grey"]);
+    expect(chips("Show")).toEqual(["Spools 16", "Low 1", "Used up 0"]);
+    expect(screen.queryByRole("group", { name: "Brand" })).toBeNull();
+  });
+});

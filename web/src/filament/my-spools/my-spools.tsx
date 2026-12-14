@@ -43,9 +43,11 @@ export function MySpools({ search }: { search: string }) {
           {narrow ? null : <p>Your spools, where they are, and how much is left.</p>}
         </div>
         <div className="spools-actions">
-          <Link className="pill secondary" href="/filament/import">
-            {narrow ? "Import" : "Import spools"}
-          </Link>
+          {narrow ? null : (
+            <Link className="pill secondary" href="/filament/import">
+              Import spools
+            </Link>
+          )}
           <Link className="pill primary" href="/filament/catalog">
             {narrow ? "+ Add" : "Add a spool"}
           </Link>

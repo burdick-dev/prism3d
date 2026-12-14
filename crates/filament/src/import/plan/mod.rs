@@ -40,7 +40,6 @@ pub use places::Placing;
 pub use refills::RefillWeight;
 
 pub(crate) use filaments::squashed;
-pub(crate) use file::finished;
 
 use super::ImportedSpool;
 use super::Source;

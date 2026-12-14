@@ -1,11 +1,11 @@
 //! Step 1, File: what the file holds, and the currency its prices are in.
 
-use rust_decimal::Decimal;
 use serde::Serialize;
 
 use super::filaments;
 use crate::import::ImportedSpool;
 use crate::import::Source;
+use crate::import::commit::finished;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FileSummary {
@@ -60,14 +60,6 @@ pub(super) fn summary(source: Source, spools: &[ImportedSpool]) -> FileSummary {
             ),
         },
     }
-}
-
-/// Whether the file marks the spool used up, or says it has nothing left.
-pub(crate) fn finished(spool: &ImportedSpool) -> bool {
-    spool.used_up
-        || spool
-            .remaining_grams
-            .is_some_and(|left| left <= Decimal::ZERO)
 }
 
 /// The value that comes most often, the first of them on a tie.

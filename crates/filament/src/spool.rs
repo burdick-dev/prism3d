@@ -63,6 +63,8 @@ pub struct NewSpools {
     /// ISO 4217, such as `USD`.
     pub currency: Option<String>,
     pub seller: Option<String>,
+    /// The order number the seller gave.
+    pub order_number: Option<String>,
     pub bought_on: Option<NaiveDate>,
     pub lot: Option<String>,
     /// An NFC tag's UID, typed or read by a USB reader. Only for a single spool.
@@ -180,6 +182,7 @@ pub struct Checked {
     pub position: Option<i32>,
     pub price: Option<Price>,
     pub seller: Option<String>,
+    pub order_number: Option<String>,
     pub bought_on: Option<NaiveDate>,
     pub lot: Option<String>,
     pub nfc_tag: Option<String>,
@@ -301,6 +304,7 @@ impl NewSpools {
             position: self.position,
             price: price(self.price, filled(self.currency))?,
             seller: filled(self.seller),
+            order_number: filled(self.order_number),
             bought_on: self.bought_on,
             lot: filled(self.lot),
             nfc_tag,

@@ -17,6 +17,7 @@ fn edit() -> SpoolEdit {
         empty_spool_weight_grams: Some(grams("145")),
         bought_on: None,
         seller: Some("  Polymaker ".to_string()),
+        order_number: Some(" 112-4471 ".to_string()),
         price: Some(grams("24.999")),
         currency: Some("usd".to_string()),
         lot: Some("   ".to_string()),
@@ -29,6 +30,12 @@ fn an_edit_is_kept_tidy_and_a_blank_field_clears() {
     let checked = edit().check().expect("checked");
     assert_eq!(checked.seller.as_deref(), Some("Polymaker"));
     assert_eq!(checked.lot, None);
+    assert_eq!(checked.order_number.as_deref(), Some("112-4471"));
+    let blank = SpoolEdit {
+        order_number: Some("  ".to_string()),
+        ..edit()
+    };
+    assert_eq!(blank.check().expect("checked").order_number, None);
     let price = checked.price.expect("price");
     assert_eq!(
         (price.amount, price.currency.as_str()),

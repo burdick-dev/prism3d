@@ -32,7 +32,7 @@ curl() {
         if [[ "$1" == --output ]]; then
           printf '%s' "$UPLOAD_BODY" > "$2"
           printf '%s' "$UPLOAD_STATUS"
-          return
+          return "$CURL_EXIT"
         fi
         shift
       done
@@ -49,7 +49,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function runUpload(status: string, body: string, { profile = true, token = true } = {}) {
+function runUpload(status: string, body: string, { profile = true, token = true, curlExit = 0 } = {}) {
   const file = join(root, "catalog.collapsed");
   const called = join(root, "upload-called");
   if (profile) writeFileSync(file, "catalog::open 1\n");
@@ -69,6 +69,7 @@ function runUpload(status: string, body: string, { profile = true, token = true 
       OIDC_REPLY: token ? '{"value":"fixture-token"}' : "{}",
       UPLOAD_STATUS: status,
       UPLOAD_BODY: body,
+      CURL_EXIT: String(curlExit),
       UPLOAD_CALLED: called,
     },
   });
@@ -83,6 +84,13 @@ test("GitHub does not ignore an upload failure", () => {
 test("HTTP 202 with one accepted JSON value succeeds", () => {
   const body = '{"status":"accepted","details_url":"https://example.test/run"}';
   expect(runUpload("202", body)).toEqual({ code: 0, output: `${body}\n`, called: true });
+});
+
+test("a curl transport failure fails even if it received an accepted response", () => {
+  const result = runUpload("202", '{"status":"accepted"}', { curlExit: 18 });
+  expect(result.code).toBe(1);
+  expect(result.called).toBe(true);
+  expect(result.output).toContain("evidence request failed (HTTP 202)");
 });
 
 test.each([

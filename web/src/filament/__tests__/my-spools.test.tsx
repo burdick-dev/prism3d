@@ -136,7 +136,7 @@ describe("used up spools", () => {
     });
     render(<FilamentApp />);
 
-    await user.click(await screen.findByRole("button", { name: "Used up · 1" }));
+    await user.click(await screen.findByRole("button", { name: "Used up · 2" }));
 
     const usedUp = await screen.findByRole("region", { name: "Used up" });
     expect(window.location.search).toBe("?used=true");

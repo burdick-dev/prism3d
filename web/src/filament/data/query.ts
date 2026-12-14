@@ -1,4 +1,5 @@
 import { QueryClient, type QueryKey, useQuery } from "@tanstack/react-query";
+import { useId } from "react";
 import { SignedOut } from "./catalog";
 
 /**
@@ -43,18 +44,21 @@ export const unread = "The filament catalog could not be read. Reload the page t
  * read and when reading it again fails; `error` is set when the latest read failed. A read that
  * failed because you are signed out sets no error: the sign-in page is on its way.
  *
- * With `fresh`, `value` stays null until this page's own read answers, and when it fails: for a form
- * whose fields start from the answer, which must not start from an old one.
+ * With `fresh`, each visit reads for itself and keeps nothing after it: `value` stays null until
+ * that read answers, and when it fails. It is for a form whose fields start from the answer, which
+ * must start neither from an old answer nor from a read an earlier visit began.
  */
 export function useRead<T>(
   key: QueryKey,
   read: () => Promise<T>,
   options: { merge?: (old: T, next: T) => T; fresh?: boolean } = {},
 ) {
+  const visit = useId();
   const query = useQuery<T>(
     {
-      queryKey: key,
+      queryKey: options.fresh ? [...key, visit] : key,
       queryFn: read,
+      ...(options.fresh ? { gcTime: 0 } : {}),
       ...(options.merge
         ? { structuralSharing: (old, next) => (old === undefined ? next : options.merge?.(old as T, next as T)) }
         : {}),
@@ -62,6 +66,6 @@ export function useRead<T>(
     queryClient,
   );
   const error = query.error && !(query.error instanceof SignedOut) ? unread : null;
-  const shown = !options.fresh || (query.isFetchedAfterMount && query.isSuccess);
+  const shown = !options.fresh || query.isSuccess;
   return { value: shown ? (query.data ?? null) : null, error };
 }

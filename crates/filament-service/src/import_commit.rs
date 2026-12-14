@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::post;
+use filament::import::ImportedSpool;
 use filament::import::Source;
 use filament::import::commit::Choices;
 use filament::import::commit::commit;
@@ -23,7 +24,9 @@ use sqlx::PgConnection;
 
 use crate::AppState;
 use crate::Failure;
+use crate::history::Change;
 use crate::import_preview::MAX_BODY;
+use crate::import_store::Added;
 use crate::import_store::store;
 use crate::import_yours::yours;
 
@@ -58,13 +61,31 @@ async fn import(
     let spools = read(form.source, form.file.as_bytes())
         .map_err(|refused| Failure::Refused(refused.message().to_string()))?;
     let mut transaction = state.pool.begin().await?;
-    only_import(&mut transaction).await?;
-    let yours = yours(&mut transaction, form.source).await?;
-    let preview = preview(form.source, &spools, &state.catalog, &yours)?;
-    let commit = commit(&spools, &preview, &form.choices, &yours, &state.catalog)?;
-    let added = store(&mut transaction, form.source, &commit).await?;
-    transaction.commit().await?;
-    Ok((StatusCode::CREATED, Json(added)).into_response())
+    match apply(&mut transaction, &state, &form, &spools).await {
+        Ok(added) => {
+            transaction.commit().await?;
+            Ok((StatusCode::CREATED, Json(added)).into_response())
+        }
+        // Rolled back before answering, so the import's lock is free for the next one at once.
+        Err(failure) => {
+            transaction.rollback().await?;
+            Err(failure)
+        }
+    }
+}
+
+/// Stores `spools` as `form` chooses, in `transaction`, while holding the import's lock.
+async fn apply(
+    transaction: &mut Change<'_>,
+    state: &AppState,
+    form: &Form,
+    spools: &[ImportedSpool],
+) -> Result<Added, Failure> {
+    only_import(transaction).await?;
+    let yours = yours(transaction, form.source).await?;
+    let preview = preview(form.source, spools, &state.catalog, &yours)?;
+    let commit = commit(spools, &preview, &form.choices, &yours, &state.catalog)?;
+    store(transaction, form.source, &commit).await
 }
 
 /// Takes the import's lock for `transaction`, or refuses while another import holds it.

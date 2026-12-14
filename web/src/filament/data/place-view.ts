@@ -33,20 +33,23 @@ export function placeViewFrom(search: string): PlaceView {
   };
 }
 
-/** A shelf or cabinet opens on its columns and rows; any other place on one row per filament. */
-export const firstShow = (grid: boolean): Show => (grid ? "spots" : "filaments");
+/**
+ * Every place opens on one row per filament: a shelf's columns and rows are often not set up yet.
+ * Columns and rows stays a choice for a shelf or cabinet.
+ */
+const FIRST_SHOW: Show = "filaments";
 
 /** The view to show: the one chosen, or the place's first. */
 export const shownOf = (view: PlaceView, grid: boolean): Show => {
-  const show = view.show ?? firstShow(grid);
+  const show = view.show ?? FIRST_SHOW;
   return show === "spots" && !grid ? "filaments" : show;
 };
 
-export function placeSearch(view: PlaceView, grid: boolean): string {
+export function placeSearch(view: PlaceView): string {
   const params = new URLSearchParams();
   if (view.q.trim()) params.set("q", view.q);
   if (view.material) params.set("material", view.material);
-  if (view.show && view.show !== firstShow(grid)) params.set("view", view.show);
+  if (view.show && view.show !== FIRST_SHOW) params.set("view", view.show);
   if (view.filament) params.set("filament", view.filament);
   if (view.spot) params.set("spot", view.spot);
   const text = params.toString();

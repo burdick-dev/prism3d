@@ -92,7 +92,11 @@ describe("Places", () => {
     const rows = within(rack)
       .getAllByRole("listitem")
       .map((row) => row.textContent);
-    expect(rows).toEqual(["PLA9+1", "PETG4"]);
+    expect(rows).toEqual(["PLA9+1›", "PETG4›"]);
+    // A material opens the place with only that material.
+    expect(within(rack).getByRole("link", { name: "PLA in Rack C: 9" }).getAttribute("href")).toMatch(
+      /^\/filament\/places\/[^?]+\?material=PLA$/,
+    );
     expect(
       within(rack).getByText(
         "Too big to show here. Open the place to see its columns and rows, or to search and filter its spools.",

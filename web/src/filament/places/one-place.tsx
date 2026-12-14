@@ -10,7 +10,7 @@ import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
 import { Link } from "../link";
 import { OnePlaceHeader } from "./one-place-header";
-import { type Change, Count, Results, ShowChips, Tools } from "./one-place-parts";
+import { type Change, Count, Opened, Results, ShowChips, Tools } from "./one-place-parts";
 import { placeHref } from "./place-card";
 import { PLACE_CODE, PlaceCode, toPlaceCode } from "./place-code";
 import { PlaceDialog } from "./place-form";
@@ -46,7 +46,7 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
   const view = placeViewFrom(search);
   const grid = answer ? gridOf(answer.place) : null;
   const change: Change = (next, replace = false) =>
-    navigate(placeHref(id) + placeSearch({ ...view, ...next }, grid !== null), replace);
+    navigate(placeHref(id) + placeSearch({ ...view, ...next }), replace);
   const back = (
     <Link className="back" href={PLACES}>
       ← Places
@@ -83,6 +83,7 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
       </dl>
       <Tools name={place.name} view={view} groups={shelf.groups} change={change} />
       <ShowChips show={shownOf(view, grid !== null)} grid={grid !== null} change={change} />
+      <Opened view={view} groups={shelf.groups} grid={grid} change={change} />
       {all.length === 0 ? (
         <p className="quiet">Nothing is in {place.name} yet. Move a spool here from its page.</p>
       ) : (

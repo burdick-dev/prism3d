@@ -1,7 +1,8 @@
 // What One place shows, as its address keeps it: the search and material, which view, and the
 // filament or spot a person opened. Nothing here renders.
 
-import { filtered, type Group, groupKey, spoolFiltersFrom } from "./spools";
+import { filtered, spoolFiltersFrom } from "./spool-filters";
+import { type Group, groupKey } from "./spools";
 import { atSpot, type SpotKey } from "./spots";
 
 /** Columns and rows (a shelf or cabinet only), one row per filament, or every spool. */

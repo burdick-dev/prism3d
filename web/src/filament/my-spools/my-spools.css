@@ -264,7 +264,9 @@
   list-style: none;
 }
 
+/* Each row holds its link's whole-row target, so it never covers the chips above. */
 .used-up li {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;

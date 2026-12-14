@@ -21,6 +21,7 @@ mod differ;
 mod filaments;
 mod notes;
 mod places;
+mod prune;
 mod refills;
 mod spools;
 mod values;
@@ -89,19 +90,19 @@ pub struct NewSpool {
     pub tags: Vec<String>,
 }
 
-/// Where a spool goes: one of your places, or one the import adds.
+/// Something a spool refers to that is yours, or that the import adds, by its place in
+/// [`Commit::places`] or [`Commit::reusable_spools`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target {
+pub enum Ref {
     Yours(Uuid),
     New(usize),
 }
 
+/// Where a spool goes: one of your places, or one the import adds.
+pub type Target = Ref;
+
 /// The reusable spool type a refill goes on: one of yours, or one the import adds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Holder {
-    Yours(Uuid),
-    New(usize),
-}
+pub type Holder = Ref;
 
 /// What importing `spools`, whose preview is `preview`, stores with the person's `choices`.
 pub fn commit(
@@ -117,7 +118,7 @@ pub fn commit(
         catalog,
         filaments: filaments::chosen(preview, &choices.filaments, catalog)?,
         places: places::chosen(preview, choices, yours)?,
-        holders: refills::chosen(preview, &choices.refills)?,
+        holders: refills::chosen(preview, &choices.refills, &yours.reusable_spools)?,
         currency: currency(&spools, choices.currency.as_deref())?,
     };
     let mut tags = Tags(yours.tags.keys().cloned().collect());
@@ -125,12 +126,12 @@ pub fn commit(
         .iter()
         .map(|spool| decided.spool(spool, &mut tags))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Commit {
+    Ok(prune::referenced(Commit {
         skipped: preview.file.spools - new.len(),
         spools: new,
         places: decided.places.new,
         reusable_spools: decided.holders.new,
-    })
+    }))
 }
 
 /// The words a refusal shows.

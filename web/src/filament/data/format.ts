@@ -132,11 +132,11 @@ export function money(amount: number, currency: string): string {
   }
 }
 
-/** "2026-12-01" → "1 Dec 2026". */
+/** "2026-12-01" → "Dec 1, 2026", as dates read in the United States. */
 export function day(date: string): string {
   const [year, month, dayOfMonth] = date.slice(0, 10).split("-").map(Number);
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return `${dayOfMonth} ${months[(month ?? 1) - 1]} ${year}`;
+  return `${months[(month ?? 1) - 1]} ${dayOfMonth}, ${year}`;
 }
 
 /**

@@ -51,6 +51,9 @@ pub struct Row {
     /// person reads them, and when.
     pub left_from: Option<String>,
     pub left_at: Option<DateTime<Utc>>,
+    /// Where and in which order it was purchased, which the search also looks in.
+    pub seller: Option<String>,
+    pub order_number: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -100,6 +103,8 @@ pub struct Spool {
     pub remaining_grams: f64,
     pub starting_grams: f64,
     pub running_low: bool,
+    pub seller: Option<String>,
+    pub order_number: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -231,6 +236,8 @@ fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
         remaining_grams: row.remaining_grams,
         starting_grams: row.starting_grams,
         running_low: running_low(row.remaining_grams, row.starting_grams),
+        seller: row.seller.clone(),
+        order_number: row.order_number.clone(),
     }
 }
 
@@ -246,7 +253,7 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
          s.spot_column, s.spot_row, s.position) as place_path, \
          s.spot_column, s.spot_row, s.position, \
          spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path, \
-         m.left_from, m.left_at \
+         m.left_from, m.left_at, s.seller, s.order_number \
          from spools s left join places p on p.id = s.place_id \
          left join places h on h.id = s.home_place_id \
          left join printers pr on pr.id = p.printer_id \

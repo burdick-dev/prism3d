@@ -29,6 +29,8 @@ export function listed(code: string, color: string, extra: Partial<ListedSpool> 
     remaining_grams: 1000,
     starting_grams: 1000,
     running_low: false,
+    seller: null,
+    order_number: null,
     ...extra,
   };
 }

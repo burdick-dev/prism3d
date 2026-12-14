@@ -10,7 +10,7 @@ async function addSpool(page: Page): Promise<string> {
   await page.getByRole("region", { name: "Colors" }).getByRole("link").first().click();
   await page.getByRole("link", { name: "Add a spool", exact: true }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page).toHaveURL(/\/filament\/spools\/\d+$/);
+  await expect(page).toHaveURL(/\/filament\/spools\/[A-HJKMNP-Z2-9]{5}$/);
   return new URL(page.url()).pathname;
 }
 
@@ -29,7 +29,7 @@ async function withPrints(page: Page) {
     progress: 0.4,
     grams,
   });
-  await page.route(/\/api\/filament\/spools\/\d+$/, async (route) => {
+  await page.route(/\/api\/filament\/spools\/[A-HJKMNP-Z2-9]{5}$/, async (route) => {
     const response = await route.fetch();
     const spool = await response.json();
     spool.prints = [

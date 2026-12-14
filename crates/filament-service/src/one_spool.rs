@@ -229,10 +229,7 @@ pub async fn load_many(pool: &PgPool, codes: &[&str]) -> Result<Vec<Spool>, Fail
         .collect())
 }
 
-async fn read_rows(
-    connection: &mut PgConnection,
-    codes: &[&str],
-) -> Result<Vec<Row>, sqlx::Error> {
+async fn read_rows(connection: &mut PgConnection, codes: &[&str]) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(concat!(
         "select s.id, s.code, ",
         stored!(),

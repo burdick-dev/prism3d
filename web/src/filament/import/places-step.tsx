@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { counted } from "../data/format";
 import { type Draft, type Location, type PlaceChoice, type PlaceRef, type Preview, put } from "../data/import";
 import { getPlaces } from "../data/places";
 import { useLoad } from "../data/use-catalog";
-import { Tick } from "./tick";
 
 type Change = (next: Partial<Draft>) => void;
 type Choose = (text: string, choice: PlaceChoice) => void;
@@ -31,7 +30,7 @@ export function PlacesStep({ preview, draft, change }: { preview: Preview; draft
         </small>
       </div>
       <small>
-        A place that matches one of yours is used as it is. Tick Create for each new place, or pick one of yours.
+        A place that matches one of yours is used as it is. For each new place, create it or pick one of yours.
       </small>
       {stored.map((location) => (
         <PlaceRow
@@ -58,7 +57,7 @@ export function PlacesStep({ preview, draft, change }: { preview: Preview; draft
         />
       ) : null}
       <small>
-        A new place left unticked, or no place chosen for spools on a printer: those spools come in not placed.
+        A new place set to Not placed, or no place chosen for spools on a printer: those spools come in not placed.
       </small>
     </section>
   );
@@ -98,48 +97,87 @@ function PlaceRow({ location, choice, storage, choose }: RowProps) {
       </div>
     );
   }
-  return <NewPlace location={location} spools={spools} choice={choice} choose={choose} />;
+  return <NewPlace location={location} spools={spools} choice={choice} storage={storage} choose={choose} />;
 }
 
-type WhichProps = RowProps & { close: PlaceRef[] };
+/** A choice as a select's value: one of your places' ids, "new" to create it, or "" for not placed. */
+function selected(choice: PlaceChoice | undefined): string {
+  if (!choice || "not_placed" in choice) return "";
+  return "place_id" in choice ? choice.place_id : "new";
+}
 
-function WhichPlace({ location, close, choice, storage, choose }: WhichProps) {
-  const others = storage.filter((place) => !close.some((near) => near.id === place.id));
-  const value = choice && "place_id" in choice ? choice.place_id : choice && "create" in choice ? "new" : "";
-  function pick(picked: string) {
-    if (picked === "new") return choose(location.text, { create: true });
-    choose(location.text, picked ? { place_id: picked } : { not_placed: true });
-  }
+function choiceOf(value: string): PlaceChoice {
+  if (value === "new") return { create: true };
+  return value ? { place_id: value } : { not_placed: true };
+}
+
+const nameOf = (choice: PlaceChoice | undefined) => (choice && "create" in choice ? (choice.name ?? "") : "");
+
+type SelectProps = { location: Location; choice: PlaceChoice | undefined; choose: Choose; children: ReactNode };
+
+/** Where a location's spools go, as a select of `children` options. */
+function PlaceSelect({ location, choice, choose, children }: SelectProps) {
   return (
-    <select aria-label={`Place for ${location.text}`} value={value} onChange={(event) => pick(event.target.value)}>
-      <option value="">Which place?</option>
-      {[...close, ...others].map((place) => (
-        <option key={place.id} value={place.id}>
-          {place.name}
-        </option>
-      ))}
-      <option value="new">A new place, {location.text}</option>
+    <select
+      aria-label={`Place for ${location.text}`}
+      value={selected(choice)}
+      onChange={(event) => choose(location.text, choiceOf(event.target.value))}
+    >
+      {children}
     </select>
   );
 }
 
-function NewPlace({ location, spools, choice, choose }: Omit<RowProps, "storage"> & { spools: string }) {
+const options = (places: PlaceRef[]) =>
+  places.map((place) => (
+    <option key={place.id} value={place.id}>
+      {place.name}
+    </option>
+  ));
+
+type WhichProps = RowProps & { close: PlaceRef[] };
+
+/** A location close to some of yours: those first, then your other places, or a new place. */
+function WhichPlace({ location, close, choice, storage, choose }: WhichProps) {
+  const others = storage.filter((place) => !close.some((near) => near.id === place.id));
+  return (
+    <PlaceSelect location={location} choice={choice} choose={choose}>
+      <option value="">Which place?</option>
+      {options([...close, ...others])}
+      <option value="new">A new place, {location.text}</option>
+    </PlaceSelect>
+  );
+}
+
+type NameProps = { location: Location; spools: string; name: string; renaming: boolean; choose: Choose };
+
+/** A new place's name, as the file gives it or as renamed, or the field to rename it. */
+function NewName({ location, spools, name, renaming, choose }: NameProps) {
+  if (!renaming) return <Named title={name || location.text} detail={spools} />;
+  return (
+    <input
+      aria-label={`New name for ${location.text}`}
+      placeholder={location.text}
+      value={name}
+      onChange={(event) => choose(location.text, { create: true, name: event.target.value })}
+    />
+  );
+}
+
+/** A location like none of yours: a new place, which can be renamed, not placed, or one of yours. */
+function NewPlace({ location, spools, choice, storage, choose }: RowProps & { spools: string }) {
   const [renaming, setRenaming] = useState(false);
-  const create = choice !== undefined && "create" in choice;
-  const name = create ? (choice.name ?? "") : "";
+  const creating = selected(choice) === "new";
   return (
     <div className="import-place">
-      {renaming ? (
-        <input
-          aria-label={`New name for ${location.text}`}
-          placeholder={location.text}
-          value={name}
-          onChange={(event) => choose(location.text, { create: true, name: event.target.value })}
-        />
-      ) : (
-        <Named title={name || location.text} detail={spools} />
-      )}
-      {renaming ? null : (
+      <NewName
+        location={location}
+        spools={spools}
+        name={nameOf(choice)}
+        renaming={renaming && creating}
+        choose={choose}
+      />
+      {creating && !renaming ? (
         <button
           type="button"
           className="import-link"
@@ -148,15 +186,12 @@ function NewPlace({ location, spools, choice, choose }: Omit<RowProps, "storage"
         >
           Rename
         </button>
-      )}
-      <Tick
-        word="Create"
-        name={`Create ${location.text}`}
-        checked={create}
-        onChange={(ticked) =>
-          choose(location.text, ticked ? { create: true, name: name || undefined } : { not_placed: true })
-        }
-      />
+      ) : null}
+      <PlaceSelect location={location} choice={choice} choose={choose}>
+        <option value="new">A new place, {location.text}</option>
+        <option value="">Not placed</option>
+        {options(storage)}
+      </PlaceSelect>
     </div>
   );
 }

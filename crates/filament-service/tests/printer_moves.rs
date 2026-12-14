@@ -497,6 +497,37 @@ async fn a_report_is_applied_once_and_never_one_older_than_the_last() {
     assert_eq!(one(&service, other).await["place"]["path"], "Rack");
 }
 
+#[tokio::test]
+async fn two_reports_for_one_ams_spot_move_in_order_and_keep_the_newer_time() -> sqlx::Result<()> {
+    let (service, ams) = h2d().await;
+    printer(&service, X1C, "X1C").await;
+    let rack = shelf(&service).await;
+    let number = spool(&service, &rack, None, Some(TAG_A)).await;
+    let older = placed_at(&service, number).await + micros(1);
+    let newer = older + micros(1);
+
+    // Both printers still report the serial. Hold the apply lock so both reports are seen together.
+    let mut pause = service.pool.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: printer moves'))")
+        .execute(&mut *pause)
+        .await?;
+    report(&service, H2D, (None, 1), tagged(TAG_A), Some(older)).await;
+    report(&service, X1C, (None, 1), Content::default(), Some(newer)).await;
+    pause.commit().await?;
+
+    let moved = one(&service, number).await;
+    assert!(moved["place"].is_null(), "the later report moved it out");
+    assert_eq!(moves(&moved), 2, "the older report first moved it in");
+    let applied: DateTime<Utc> = sqlx::query_scalar(
+        "select seen_at from printer_reports_applied where place_id::text = $1 and position = 1",
+    )
+    .bind(ams.as_str())
+    .fetch_one(&service.pool)
+    .await?;
+    assert_eq!(applied, newer);
+    Ok(())
+}
+
 fn micros(count: i64) -> chrono::Duration {
     chrono::Duration::microseconds(count)
 }

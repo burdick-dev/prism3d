@@ -317,3 +317,16 @@ fn the_product_is_the_plastic_and_the_makers_line_of_it() {
         ]
     );
 }
+
+#[test]
+fn two_spools_with_the_same_id_are_refused_naming_both() {
+    let file = r#"[
+        {"short_code": "a1", "brand": "Acme", "color": "Moss", "filament_id": "f1"},
+        {"short_code": "b2", "brand": "Acme", "color": "Moss", "filament_id": "f1"},
+        {"short_code": "a1", "brand": "Acme", "color": "White", "filament_id": "f2"}
+    ]"#;
+    assert_eq!(
+        refusal(file),
+        "Spool 1 and Spool 3 have the same id, a1. Each spool in the file needs its own."
+    );
+}

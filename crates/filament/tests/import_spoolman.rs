@@ -201,3 +201,12 @@ fn a_file_too_large_or_with_too_many_spools_is_refused_before_it_is_read() {
             .contains(&format!("more than {MAX_SPOOLS} spools"))
     );
 }
+
+#[test]
+fn two_rows_with_the_same_id_are_refused_naming_both() {
+    let file = "id,used_weight,filament.id\n7,10,1\n7,20,2\n";
+    assert_eq!(
+        refusal(file),
+        "Row 2 and Row 3 have the same id, 7. Each spool in the file needs its own."
+    );
+}

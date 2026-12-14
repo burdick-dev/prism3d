@@ -13,21 +13,26 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::post;
+use filament::import::ImportedSpool;
 use filament::import::Source;
 use filament::import::commit::Choices;
 use filament::import::commit::commit;
 use filament::import::plan::preview;
 use filament::import::read;
 use serde::Deserialize;
+use sqlx::PgConnection;
 
 use crate::AppState;
 use crate::Failure;
+use crate::history::Change;
 use crate::import_preview::MAX_BODY;
+use crate::import_store::Added;
 use crate::import_store::store;
 use crate::import_yours::yours;
 
-/// Any number, the same for every filament service, so two imports at once run in turn and the
-/// second skips what the first added.
+/// Any number, the same for every filament service, so only one import runs at a time. A second
+/// one is refused rather than left waiting on a connection; sent again, it skips what the first
+/// added.
 const IMPORT_LOCK: i64 = 0x494d_504f_5254;
 
 pub fn routes() -> Router<AppState> {
@@ -46,8 +51,8 @@ pub struct Form {
     choices: Choices,
 }
 
-/// 201 with what was added, or 422 in words for a file the reader cannot read or a choice that
-/// does not fit the preview, and then nothing is stored.
+/// 201 with what was added, 422 in words for a file the reader cannot read or a choice that does
+/// not fit the preview, or 409 while another import runs, and then nothing is stored.
 async fn import(
     State(state): State<AppState>,
     form: Result<Json<Form>, JsonRejection>,
@@ -56,14 +61,40 @@ async fn import(
     let spools = read(form.source, form.file.as_bytes())
         .map_err(|refused| Failure::Refused(refused.message().to_string()))?;
     let mut transaction = state.pool.begin().await?;
-    sqlx::query("select pg_advisory_xact_lock($1)")
+    match apply(&mut transaction, &state, &form, &spools).await {
+        Ok(added) => {
+            transaction.commit().await?;
+            Ok((StatusCode::CREATED, Json(added)).into_response())
+        }
+        // Rolled back before answering, so the import's lock is free for the next one at once.
+        Err(failure) => {
+            transaction.rollback().await?;
+            Err(failure)
+        }
+    }
+}
+
+/// Stores `spools` as `form` chooses, in `transaction`, while holding the import's lock.
+async fn apply(
+    transaction: &mut Change<'_>,
+    state: &AppState,
+    form: &Form,
+    spools: &[ImportedSpool],
+) -> Result<Added, Failure> {
+    only_import(transaction).await?;
+    let yours = yours(transaction, form.source).await?;
+    let preview = preview(form.source, spools, &state.catalog, &yours)?;
+    let commit = commit(spools, &preview, &form.choices, &yours, &state.catalog)?;
+    store(transaction, form.source, &commit).await
+}
+
+/// Takes the import's lock for `transaction`, or refuses while another import holds it.
+async fn only_import(transaction: &mut PgConnection) -> Result<(), Failure> {
+    let ours: bool = sqlx::query_scalar("select pg_try_advisory_xact_lock($1)")
         .bind(IMPORT_LOCK)
-        .execute(&mut *transaction)
+        .fetch_one(transaction)
         .await?;
-    let yours = yours(&mut transaction, form.source).await?;
-    let preview = preview(form.source, &spools, &state.catalog, &yours)?;
-    let commit = commit(&spools, &preview, &form.choices, &yours, &state.catalog)?;
-    let added = store(&mut transaction, form.source, &commit).await?;
-    transaction.commit().await?;
-    Ok((StatusCode::CREATED, Json(added)).into_response())
+    ours.then_some(()).ok_or_else(|| {
+        Failure::Conflict("Another import is running. Try again when it finishes.".to_string())
+    })
 }

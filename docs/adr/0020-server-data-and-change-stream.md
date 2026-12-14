@@ -51,9 +51,9 @@ Chosen option: "TanStack Query, refreshed by a Server-Sent Events change stream 
   - `["spool", code]` for one spool;
   - `["places"]`, `["place", id]` and `["place climate"]` for Places;
   - `["catalog", ...]` for the catalog.
-- Data is kept, not re-read, while the change stream is connected. Spools, places and drying stay fresh for 5 minutes. The catalog stays fresh until the page reloads, since it changes only with a new image (ADR 0018).
+- Data is kept, not re-read, while the change stream is connected. Spools, places and drying stay fresh for 5 minutes. The catalog's own data changes only with a new image (ADR 0018), so it stays fresh until the page reloads. Its answers also carry how many spools you own of each filament and color, so a change to spools marks the catalog queries old as well.
 - What is shown while reading again is the last answer. A failed read shows its error above that answer and says the answer may be out of date. It never hides the answer, and it never shows it without saying so.
-- A write uses a mutation. Its answer replaces that resource's entry. It also marks as old every query the change touches, so those queries read again in the background. Moving a spool, for example, marks its spool, the shelf, and both places.
+- A write uses a mutation. When its answer has the same shape a query reads, as a spool's change answers the spool, the answer replaces that query's entry. An answer with less in it, such as a rename that answers only an id, never replaces an entry: the query is marked old instead. Every write also marks as old every query the change touches, so those queries read again in the background. Moving a spool, for example, marks its spool, the shelf, both places, and the catalog's owned counts.
 - The address keeps filters and views, as it does today. Component state keeps what only one screen needs. No other client store is added.
 
 ### The change stream
@@ -62,8 +62,10 @@ Chosen option: "TanStack Query, refreshed by a Server-Sent Events change stream 
 - An event names what changed, never its content: `spools` with spool codes, `places` with place ids, `drying` with spool codes. The browser reads the content through the normal API, so what it may see is decided in one place. When there are too many ids for one notice, the event names only the kind, and the browser marks every query of that kind as old.
 - The filament service is the only writer of these tables. Every write it commits sends `NOTIFY filament_changes` in the same transaction: a person's edit through its API, a printer report it applies, used filament, and AMS drying. A notice is sent only when the write commits.
 - Each filament service process listens on `filament_changes` and sends each notice to the streams open on it. Several copies of the service each hear every notice, so no broker is needed.
+- When a process's listener loses its database connection and listens again, notices may have been missed in between. The process then sends every stream open on it a `reset` event, and the browser marks every query old, as after a reconnect.
 - The stream sends a comment every 25 seconds, so the proxy and the browser keep it open. The service ends a stream after 15 minutes. The browser reconnects by itself, and the proxy checks the sign-in again on each reconnect. A stream never outlives a session by more than 15 minutes.
-- After any reconnect, the browser marks every open query as old, since notices may have been missed while it was away. While the stream is down, queries read again when the window comes back into focus, as TanStack Query does by default.
+- After any reconnect, the browser marks every open query as old, since notices may have been missed while it was away.
+- When the stream drops, the browser marks every query old, and until it is back no answer counts as fresh. So while the stream is down, coming back to the window or to a page reads again, as it does today.
 - The workshop shell can use the same pattern for prism3d's own data, such as printers and print history, in place of its polling. That stream is prism3d's, and it is decided when that polling is replaced.
 
 ### Consequences
@@ -86,10 +88,11 @@ Review rejects:
 - a second client state library;
 - an event that carries a spool's or place's content;
 - a `NOTIFY filament_changes` sent outside the transaction of the write it reports;
-- a stream without its heartbeat or its 15-minute end;
+- a stream without its heartbeat, its 15-minute end, or its `reset` after the listener reconnects;
+- a mutation answer written into a query whose shape it does not have;
 - a page that hides its last answer when a read fails.
 
-The service's stream is tested against real Postgres. A committed write sends its event; a rolled-back write sends none. The web tests fake the API and the event source, and they check that an event reads again only the queries it names.
+The service's stream is tested against real Postgres. A committed write sends its event; a rolled-back write sends none; a listener that reconnects sends `reset`. The web tests fake the API and the event source, and they check that an event reads again only the queries it names.
 
 ## Pros and Cons of the Options
 

@@ -164,6 +164,44 @@ describe("a filament's type", () => {
       "Density1.6 g/cm³Open Filament DB⚠ Unusual for PLA: usually 1.1–1.4 g/cm³",
     );
   });
+  test("drying with both halves from the type names each half's source", async () => {
+    const typeValue = polyterra.filament.type?.values.nozzle;
+    if (!typeValue) throw new Error("the fixture's type has a nozzle");
+    const filament = {
+      ...polyterra.filament,
+      drying: null,
+      type: {
+        ...(polyterra.filament.type as NonNullable<typeof polyterra.filament.type>),
+        values: {
+          drying_temp: { ...typeValue, default: { min: 50, max: 50 }, usual: null },
+          drying_hours: {
+            ...typeValue,
+            default: { min: 8, max: 8 },
+            usual: null,
+            source: "catalog",
+            url: null,
+            count: 12,
+          },
+        },
+      },
+    } satisfies typeof polyterra.filament;
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: { body: { ...polyterra, filament } }, [SHELF]: { body: shelf } });
+    render(<FilamentApp />);
+
+    const settings = await screen.findByRole("region", { name: "Print settings" });
+    const dry = within(settings).getByText("Dry").parentElement as HTMLElement;
+    expect(tile(settings, "Dry")).toEqual([
+      "50 °C · 8 h",
+      "Temperature: Default for PLA · example.com ↗ · Hours: Default for PLA · 12 filaments",
+    ]);
+    expect(dry.className).toBe("from-type");
+    expect(
+      within(dry)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["https://example.com/pla-guide"]);
+  });
 });
 
 describe("an address that names no filament", () => {

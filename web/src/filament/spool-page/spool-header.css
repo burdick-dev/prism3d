@@ -1,5 +1,4 @@
-/* The spool header's More menu (Figma 300:2997), and a custom spool's Edit details and Link to the
-   catalog (298:2970). */
+/* A custom spool's Edit details and Link to the catalog (298:2970). */
 
 .filament .spool-meta-link {
   align-self: flex-start;
@@ -9,37 +8,4 @@
 
 .filament .spool-meta-link .text-link {
   color: var(--muted);
-}
-
-.more-menu {
-  position: relative;
-}
-
-.more-menu-list {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + 8px);
-  right: 0;
-  display: flex;
-  width: 220px;
-  flex-direction: column;
-  padding: 6px 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
-}
-
-.more-menu-list button {
-  padding: 9px 16px;
-  background: none;
-  color: var(--ink);
-  font: var(--type-body);
-  text-align: left;
-}
-
-.more-menu-list button:hover,
-.more-menu-list button:focus-visible {
-  background: var(--sunken);
 }

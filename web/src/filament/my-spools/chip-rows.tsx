@@ -38,10 +38,13 @@ function Materials({ shelf, filters, change }: RowProps) {
   );
 }
 
-/** All brands, the five with the most spools, and the rest by name under More brands. */
+/**
+ * All brands, the five with the most spools, and the rest by name under More brands. One brand needs
+ * no row, unless a brand is chosen: All brands is then the way back from a brand no spool has.
+ */
 function Brands({ shelf, filters, change }: RowProps) {
   const brands = brandsOf(shelf.groups);
-  if (brands.length < 2) return null;
+  if (brands.length < 2 && !filters.brand) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
     <div className="spool-materials spool-brands" role="group" aria-label="Brand">

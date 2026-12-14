@@ -18,7 +18,8 @@
   margin: 0;
 }
 
-/* Each count is a filter; the chosen one is outlined as a chosen chip is. */
+/* On My spools each count is a filter, outlined when chosen as a chosen chip is; a place's are not. */
+.spool-counts div,
 .spool-counts button {
   display: flex;
   flex-direction: column;
@@ -36,6 +37,7 @@
   background: var(--sunken);
 }
 
+.spool-counts dt,
 .spool-count-label {
   display: flex;
   align-items: center;
@@ -44,11 +46,14 @@
   font: var(--type-secondary);
 }
 
-.spool-counts [aria-pressed="true"] .spool-count-label {
+.spool-counts [aria-pressed="true"] .spool-counts dt,
+.spool-count-label {
   color: var(--ink);
 }
 
+.spool-counts dd,
 .spool-count {
+  margin: 0;
   color: var(--ink);
   font: var(--type-headline);
 }
@@ -225,6 +230,7 @@
     gap: 8px;
   }
 
+  .spool-counts div,
   .spool-counts button {
     width: auto;
     flex-direction: row;
@@ -234,6 +240,7 @@
     border-radius: 999px;
   }
 
+  .spool-counts dd,
   .spool-count {
     font: var(--type-body-strong);
   }

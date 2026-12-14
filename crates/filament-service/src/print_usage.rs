@@ -18,9 +18,11 @@
 
 use chrono::DateTime;
 use chrono::Utc;
+use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::Postgres;
 use sqlx::Transaction;
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::printer_moves::report_place;
@@ -66,6 +68,31 @@ impl Used {
             && self.settled == self.ending.is_some()
             && self.usage_at == Some(self.updated_at)
     }
+
+    fn write(&self, spool_id: Option<Uuid>, grams: Option<f64>, taken: f64) -> PrintWrite<'_> {
+        PrintWrite {
+            job_id: self.job_id,
+            holder: &self.holder,
+            position: self.position,
+            spool_id,
+            grams,
+            taken,
+            usage_at: self.updated_at,
+            settled: self.ending.is_some(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct PrintWrite<'a> {
+    job_id: Uuid,
+    holder: &'a str,
+    position: i32,
+    spool_id: Option<Uuid>,
+    grams: Option<f64>,
+    taken: f64,
+    usage_at: DateTime<Utc>,
+    settled: bool,
 }
 
 /// A spool, with its net weight when new and what is left of it.
@@ -105,22 +132,29 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
     ))
     .fetch_all(&mut *tx)
     .await?;
-    let mut changed = 0;
+    let mut prints = Vec::new();
+    // Later records can use the same spool and must see earlier deductions.
     for record in &records {
-        changed += apply_one(&mut tx, record).await?;
+        if let Some(print) = apply_one(&mut tx, record).await? {
+            prints.push(print);
+        }
     }
-    if changed > 0 {
+    if !prints.is_empty() {
+        keep(&mut tx, &prints).await?;
         sqlx::query("select pg_notify($1, '')")
             .bind(APPLIED)
             .execute(&mut *tx)
             .await?;
     }
     tx.commit().await?;
-    Ok(changed)
+    Ok(u64::try_from(prints.len()).unwrap_or(u64::MAX))
 }
 
-/// Applies one spot's record. Answers 1 when the print changed.
-async fn apply_one(tx: &mut Transaction<'_, Postgres>, used: &Used) -> Result<u64, sqlx::Error> {
+/// Applies one spot's weight change and returns the print to store when it changed.
+async fn apply_one<'a>(
+    tx: &mut Transaction<'_, Postgres>,
+    used: &'a Used,
+) -> Result<Option<PrintWrite<'a>>, sqlx::Error> {
     let spool = match (used.known, used.spool_id) {
         (true, Some(id)) => by_id(tx, id).await?,
         (true, None) => None,
@@ -131,16 +165,12 @@ async fn apply_one(tx: &mut Transaction<'_, Postgres>, used: &Used) -> Result<u6
     };
     let Some(spool) = spool else {
         // No spool of yours was there when the job was first seen: none is charged later.
-        if used.unchanged(None, 0.0) {
-            return Ok(0);
-        }
-        keep(tx, used, None, None, 0.0).await?;
-        return Ok(1);
+        return Ok((!used.unchanged(None, 0.0)).then(|| used.write(None, None, 0.0)));
     };
     let grams = grams(used, spool.net).map(thousandths);
     let taken = thousandths(taking(used, grams, spool.remaining));
     if used.unchanged(grams, taken) {
-        return Ok(0);
+        return Ok(None);
     }
     if taken != used.taken {
         sqlx::query(
@@ -152,8 +182,7 @@ async fn apply_one(tx: &mut Transaction<'_, Postgres>, used: &Used) -> Result<u6
         .execute(&mut **tx)
         .await?;
     }
-    keep(tx, used, Some(spool.id), grams, taken).await?;
-    Ok(1)
+    Ok(Some(used.write(Some(spool.id), grams, taken)))
 }
 
 /// What should have been taken off a spool with `remaining` grams left once the print used
@@ -182,30 +211,21 @@ fn thousandths(grams: f64) -> f64 {
     (grams * 1000.0).round() / 1000.0
 }
 
-/// Stores the print for the spot: its spool, the grams it used and took off, when its record was
-/// applied, and whether its job has ended.
+/// Stores the changed prints. Applying the batch reads print records only at the start of the scan.
 async fn keep(
     tx: &mut Transaction<'_, Postgres>,
-    used: &Used,
-    spool: Option<Uuid>,
-    grams: Option<f64>,
-    taken: f64,
+    prints: &[PrintWrite<'_>],
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "insert into spool_prints (job_id, holder, position, spool_id, grams, taken, usage_at, \
-         settled) values ($1, $2, $3, $4, $5::float8::numeric(12, 3), \
-         $6::float8::numeric(12, 3), $7, $8) \
+         settled) select job_id, holder, position, spool_id, grams::numeric(12, 3), \
+         taken::numeric(12, 3), usage_at, settled \
+         from jsonb_to_recordset($1) as p(job_id uuid, holder text, position int, spool_id uuid, \
+             grams float8, taken float8, usage_at timestamptz, settled boolean) \
          on conflict (job_id, holder, position) do update set grams = excluded.grams, \
          taken = excluded.taken, usage_at = excluded.usage_at, settled = excluded.settled",
     )
-    .bind(used.job_id)
-    .bind(&used.holder)
-    .bind(used.position)
-    .bind(spool)
-    .bind(grams)
-    .bind(taken)
-    .bind(used.updated_at)
-    .bind(used.ending.is_some())
+    .bind(Json(prints))
     .execute(&mut **tx)
     .await?;
     Ok(())

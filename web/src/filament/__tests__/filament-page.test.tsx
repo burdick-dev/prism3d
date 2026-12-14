@@ -266,13 +266,9 @@ describe("values held back from a filament's sheets", () => {
     );
 
     const datasheet = screen.getByRole("region", { name: "Datasheet" });
-    const modulus = within(datasheet).getByRole("rowheader", { name: "Tensile modulus" }).closest("tr");
-    expect(modulus?.textContent).toStartWith("Tensile modulus——2");
-    expect(
-      within(modulus as HTMLElement)
-        .getByRole("link", { name: "2" })
-        .getAttribute("href"),
-    ).toBe("#erratum-2");
+    const modulus = within(datasheet).getByRole("row", { name: /^Tensile modulus/ });
+    expect(modulus.textContent).toStartWith("Tensile modulus——2");
+    expect(within(modulus).getByRole("link", { name: "2" }).getAttribute("href")).toBe("#erratum-2");
 
     const notes = within(datasheet).getAllByRole("listitem");
     expect(notes.map((note) => note.textContent)).toEqual([
@@ -305,7 +301,7 @@ describe("values held back from a filament's sheets", () => {
     render(<FilamentApp />);
 
     const datasheet = await screen.findByRole("region", { name: "Datasheet" });
-    const row = within(datasheet).getByRole("rowheader", { name: "Tensile modulus" }).closest("tr") as HTMLElement;
+    const row = within(datasheet).getByRole("row", { name: /^Tensile modulus/ });
     const value = within(row).getByRole("cell");
     expect(value.textContent).toStartWith("2000 MPa1");
     expect(within(value).getByRole("link", { name: "1" }).getAttribute("href")).toBe("#erratum-1");

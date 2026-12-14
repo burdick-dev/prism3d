@@ -30,8 +30,10 @@ describe("my spools", () => {
       "Black#13210 g left",
       "Prusa Orange#21 · Shelf A1,000 g left",
     ]);
-    const counts = screen.getAllByRole("term").map((term) => `${term.textContent} ${term.nextSibling?.textContent}`);
-    expect(counts).toEqual(["Spools 3", "In printers 1", "Drying 0", "Running low 1"]);
+    for (const count of ["Spools 3", "In printers 1", "Drying 0", "Running low 1"]) {
+      expect(screen.getByRole("button", { name: count })).toBeTruthy();
+    }
+    expect(screen.getByRole("button", { name: "Spools 3" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   test("a spool's row opens its page, and its back link returns", async () => {

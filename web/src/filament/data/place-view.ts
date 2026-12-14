@@ -1,7 +1,7 @@
 // What One place shows, as its address keeps it: the search and material, which view, and the
 // filament or spot a person opened. Nothing here renders.
 
-import { filtered, spoolFiltersFrom } from "./spool-filters";
+import { filtered, noFilters, spoolFiltersFrom } from "./spool-filters";
 import { type Group, groupKey } from "./spools";
 import { atSpot, type SpotKey } from "./spots";
 
@@ -60,7 +60,7 @@ export function placeGroups(groups: Group[], view: PlaceView): Group[] {
   const spot = view.spot;
   const matching = filtered(
     groups.filter((group) => !view.filament || groupKey(group) === view.filament),
-    { q: view.q, material: view.material, low: false, used: false },
+    { ...noFilters, q: view.q, material: view.material },
   );
   if (!spot) return matching;
   return matching

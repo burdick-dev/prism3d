@@ -1,4 +1,5 @@
 import { type ReactNode, useRef } from "react";
+import { useMasonry } from "../masonry";
 import { Button } from "../ui";
 import { type CardActions, PrinterCard } from "./card/printer-card";
 import { duration } from "./data/card-text";
@@ -10,7 +11,6 @@ import {
   printerCount,
   type StatusFilter,
 } from "./data/fleet";
-import { useMasonry } from "./data/masonry";
 import type { Printer } from "./data/printers";
 import { type PrinterPowerReading, usePowerReadings } from "./data/use-power-readings";
 import type { ChangeFleet } from "./fleet-controls";

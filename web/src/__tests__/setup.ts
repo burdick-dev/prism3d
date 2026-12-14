@@ -6,12 +6,12 @@ GlobalRegistrator.register({ url: "http://localhost/" });
 
 const { cleanup } = await import("@testing-library/react");
 const { resetFakeApi } = await import("./fake-api");
-const { forgetKept } = await import("../filament/data/use-catalog");
+const { queryClient } = await import("../filament/data/query");
 
 afterEach(() => {
   cleanup();
   resetFakeApi();
   window.history.replaceState(null, "", "/");
   sessionStorage.clear();
-  forgetKept();
+  queryClient.clear();
 });

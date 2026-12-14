@@ -1,12 +1,12 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
+import { keys, refresh, useRead } from "../data/query";
 import { catalogAddress, MY_SPOOLS, rememberSearch } from "../data/remembered-search";
 import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
 import { filtered, type SpoolFilters, spoolFiltersFrom, spoolSearchOf, viewCounts } from "../data/spool-filters";
 import type { Shelf } from "../data/spools";
-import { useKept } from "../data/use-catalog";
 import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
 import { Attribution, Sections } from "../frame";
@@ -29,9 +29,8 @@ const SEARCHES = "Search by color, brand, filament, place, code, store or purcha
 export function MySpools({ search }: { search: string }) {
   const filters = spoolFiltersFrom(search);
   const narrow = useNarrow();
-  const [revision, setRevision] = useState(0);
-  const { shelf, error } = useShelf(revision);
-  const usedUp = useKept<UsedUpSpool[]>("used up", "used up", getUsedUp);
+  const { shelf, error } = useShelf();
+  const usedUp = useRead<UsedUpSpool[]>(keys.usedUp, getUsedUp);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const tip = useId();
   useEffect(() => rememberSearch(MY_SPOOLS, search), [search]);
@@ -59,7 +58,7 @@ export function MySpools({ search }: { search: string }) {
       </header>
       <Sections current="My spools" />
       {error ? <Banner>{error}</Banner> : null}
-      <Suggested onLinked={() => setRevision((current) => current + 1)} />
+      <Suggested onLinked={() => refresh(keys.shelf)} />
       {shelf ? <CountTiles counts={shelf.counts} filters={filters} change={change} /> : null}
       <div className="spool-tools">
         <span className="spool-search">

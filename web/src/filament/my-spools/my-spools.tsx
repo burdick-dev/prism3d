@@ -6,7 +6,7 @@ import { catalogAddress, MY_SPOOLS, rememberSearch } from "../data/remembered-se
 import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
 import { filtered, type SpoolFilters, spoolFiltersFrom, spoolSearchOf, viewCounts } from "../data/spool-filters";
 import { groupKey, type Shelf } from "../data/spools";
-import { useLoad } from "../data/use-catalog";
+import { useKept } from "../data/use-catalog";
 import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
 import { Attribution, Sections } from "../frame";
@@ -31,7 +31,7 @@ export function MySpools({ search }: { search: string }) {
   const narrow = useNarrow();
   const [revision, setRevision] = useState(0);
   const { shelf, error } = useShelf(revision);
-  const usedUp = useLoad<UsedUpSpool[]>("used up", getUsedUp);
+  const usedUp = useKept<UsedUpSpool[]>("used up", "used up", getUsedUp);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const tip = useId();
   useEffect(() => rememberSearch(MY_SPOOLS, search), [search]);

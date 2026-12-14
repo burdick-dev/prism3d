@@ -63,7 +63,9 @@ jobs:
           # Fold leaf-first call chains into root-first stacks, retaining source locations
           # so Repowise can join Rust frames to the index. Exclude the shell running the loop.
           profile="$RUNNER_TEMP/filament-catalog.collapsed"
-          sudo "$perf" script -i "$data" -F comm,pid,ip,sym,srcline --full-source-path --inline |
+          diagnostics="$RUNNER_TEMP/perf-script.stderr"
+          profile_status=0
+          sudo "$perf" script -i "$data" -F comm,pid,ip,sym,srcline --full-source-path --inline 2>"$diagnostics" |
             c++filt --format=rust |
             awk '
               function push() {
@@ -92,7 +94,11 @@ jobs:
                 frame = frame " (" $0 ")"
               }
               END { finish(); for (s in counts) print s, counts[s] }
-            ' > "$profile.tmp"
+            ' > "$profile.tmp" || profile_status=$?
+          awk -f scripts/summarize-perf-stderr.awk "$diagnostics" >&2
+          if [ "$profile_status" -ne 0 ]; then
+            exit "$profile_status"
+          fi
           if ! grep -Fq 'crates/filament/src/' "$profile.tmp"; then
             echo "::error::perf did not resolve any filament catalog source locations."
             exit 1

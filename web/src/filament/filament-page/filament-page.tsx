@@ -62,7 +62,10 @@ export function FilamentPage({ id, search = "" }: { id: string; search?: string 
           <h1 ref={heading} tabIndex={-1}>
             {filament.name}
           </h1>
-          <p>{summary(filament.material, filament.diameters, filament.colors.length, filament.diameter_tolerance)}</p>
+          <p>
+            {summary(filament.material, filament.diameters, filament.colors.length, filament.diameter_tolerance)}
+            {filament.type && filament.type.name !== filament.material ? ` · type ${filament.type.name}` : ""}
+          </p>
         </div>
         {first ? (
           // The form starts on the first color; its Change link comes back here to pick another.

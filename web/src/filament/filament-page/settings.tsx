@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import type { Filament, SizeSummary, Sources, Spool, StoreLink } from "../data/catalog";
+import type { Filament, Range, SizeSummary, Sources, Spool, StoreLink } from "../data/catalog";
+import type { TypeProperty } from "../data/filament-type";
 import {
   amount,
-  dryingOf,
   enclosureOf,
   hardnessOf,
   NONE,
@@ -12,20 +12,29 @@ import {
   toleranceOf,
   weight,
 } from "../data/format";
+import { one, type Typed, typed, typedDrying } from "./typed";
 
-/** A setting, its value, and the field its catalog is recorded under (Figma 175:3339). */
-export type Tile = { field: string; label: string; value: string };
+/** A setting, its value, and the field its catalog is recorded under (Figma 175:3339); with what
+ * the filament's type says of it (Figma 337:3078). */
+export type Tile = { field: string; label: string } & Typed;
 
-/** Every print setting, in the design's order. A setting no catalog has reads as an em dash. */
+const range = (unit: string) => (value: Range) => rangeOf(value, unit);
+const number = (unit: string) => (value: Range) => amount(one(value), unit);
+
+/** Every print setting, in the design's order. A setting neither the filament nor its type has
+ * reads as an em dash. */
 export function printTiles(filament: Filament): Tile[] {
+  const { type } = filament;
+  const ranged = (property: TypeProperty, value: Range, unit: string, notNeeded?: string) =>
+    typed(type, property, value, rangeOf(value, unit), range(unit), notNeeded);
   return [
-    { field: "nozzle", label: "Nozzle", value: rangeOf(filament.nozzle, "°C") },
-    { field: "bed", label: "Bed", value: rangeOf(filament.bed, "°C") },
-    { field: "chamber", label: "Chamber", value: rangeOf(filament.chamber, "°C") },
-    { field: "drying", label: "Dry", value: dryingOf(filament.drying) },
+    { field: "nozzle", label: "Nozzle", ...ranged("nozzle", filament.nozzle, "°C") },
+    { field: "bed", label: "Bed", ...ranged("bed", filament.bed, "°C") },
+    { field: "chamber", label: "Chamber", ...ranged("chamber", filament.chamber, "°C", "Not needed") },
+    { field: "drying", label: "Dry", ...typedDrying(type, filament.drying) },
     { field: "fan", label: "Fan", value: rangeOf(filament.fan, "%") },
     { field: "max_flow", label: "Max flow", value: amount(filament.max_flow, "mm³/s") },
-    { field: "print_speed", label: "Print speed", value: rangeOf(filament.print_speed, "mm/s") },
+    { field: "print_speed", label: "Print speed", ...ranged("print_speed", filament.print_speed, "mm/s") },
     { field: "enclosure", label: "Enclosure", value: enclosureOf(filament.enclosure) },
     { field: "min_nozzle", label: "Min nozzle", value: amount(filament.min_nozzle, "mm") },
   ];
@@ -33,11 +42,46 @@ export function printTiles(filament: Filament): Tile[] {
 
 /** The filament's material properties. */
 export function materialTiles(filament: Filament): Tile[] {
+  const density = amount(filament.density, "g/cm³");
   return [
-    { field: "density", label: "Density", value: amount(filament.density, "g/cm³") },
+    {
+      field: "density",
+      label: "Density",
+      ...typed(filament.type, "density", filament.density, density, number("g/cm³")),
+    },
     { field: "diameter_tolerance", label: "Diameter", value: toleranceOf(filament.diameter_tolerance) },
     { field: "shore_hardness", label: "Shore hardness", value: hardnessOf(filament.shore_hardness) },
   ];
+}
+
+/** "example.com" from a page's address, to name the page a type's default is from. */
+const host = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+};
+
+/** Where a tile's value came from: its catalog, or its type with the table's page. */
+function TileSource({ tile, sources }: { tile: Tile; sources: Sources }) {
+  const { fromType } = tile;
+  if (!fromType) {
+    return <dd className="source">{tile.value === NONE ? "No catalog has it" : sourceLine(sources, tile.field)}</dd>;
+  }
+  return (
+    <dd className="source">
+      {fromType.text}
+      {fromType.url ? (
+        <>
+          {" · "}
+          <a href={fromType.url} rel="noreferrer" target="_blank">
+            {host(fromType.url)} ↗
+          </a>
+        </>
+      ) : null}
+    </dd>
+  );
 }
 
 type TilesProps = { id: string; title: string; note?: string; tiles: Tile[]; sources: Sources; children?: ReactNode };
@@ -52,10 +96,11 @@ export function Tiles({ id, title, note, tiles, sources, children }: TilesProps)
       </header>
       <dl className="setting-tiles">
         {tiles.map((tile) => (
-          <div key={tile.field}>
+          <div key={tile.field} className={tile.fromType ? "from-type" : tile.unusual ? "unusual" : undefined}>
             <dt>{tile.label}</dt>
             <dd className="value">{tile.value}</dd>
-            <dd className="source">{tile.value === NONE ? "No catalog has it" : sourceLine(sources, tile.field)}</dd>
+            <TileSource tile={tile} sources={sources} />
+            {tile.unusual ? <dd className="warning">⚠ {tile.unusual}</dd> : null}
           </div>
         ))}
       </dl>

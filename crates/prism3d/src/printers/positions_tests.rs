@@ -242,3 +242,16 @@ async fn a_write_tells_the_filament_service_which_printer_changed_once_it_is_sto
         .expect("count");
     assert_eq!(stored, 4, "the rows are there when the notice arrives");
 }
+
+#[tokio::test]
+async fn a_position_reported_twice_is_stored_once_as_its_last_report() {
+    let (postgres, printer) = database().await;
+    let mut reported = positions_of(&report("PLA"));
+    reported.extend(positions_of(&report("PETG")));
+    write(&postgres.pool, printer, &reported)
+        .await
+        .expect("a repeated position does not stop the write");
+    let rows = rows(&postgres.pool).await;
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0].material.as_deref(), Some("PETG"));
+}

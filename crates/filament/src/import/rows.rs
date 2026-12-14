@@ -10,6 +10,11 @@ use super::Refused;
 use super::Source;
 use crate::details::hex_color;
 
+/// The largest file read, far past any real export: a thousand spools are under a megabyte.
+pub const MAX_FILE: usize = 8 * 1024 * 1024;
+/// The most spools one file may hold.
+pub const MAX_SPOOLS: usize = 10_000;
+
 /// The spools in a file, each as its values by key, with the keys the file has.
 pub(super) struct Table {
     pub rows: Vec<Row>,
@@ -30,6 +35,12 @@ pub(super) struct Row {
 impl Table {
     /// Reads `file` as JSON when it starts with `[` or `{`, and as CSV otherwise.
     pub fn read(file: &[u8], source: Source) -> Result<Self, Refused> {
+        if file.len() > MAX_FILE {
+            return Err(Refused::new(format!(
+                "The file is larger than {} MB, too large to be a spool export.",
+                MAX_FILE / 1024 / 1024
+            )));
+        }
         let file = file.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(file);
         match file.iter().find(|byte| !byte.is_ascii_whitespace()) {
             None => Err(Refused::new("The file is empty.")),
@@ -94,6 +105,9 @@ fn json(file: &[u8], source: Source) -> Result<Table, Refused> {
     let Value::Array(list) = list else {
         return Err(not_export());
     };
+    if list.len() > MAX_SPOOLS {
+        return Err(too_many());
+    }
     let mut table = Table {
         rows: Vec::new(),
         keys: Vec::new(),
@@ -147,6 +161,10 @@ fn text(value: Value) -> String {
     }
 }
 
+fn too_many() -> Refused {
+    Refused::new(format!("The file has more than {MAX_SPOOLS} spools."))
+}
+
 fn csv(file: &[u8]) -> Result<Table, Refused> {
     let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(file);
     let unreadable = |error: csv::Error| {
@@ -161,6 +179,9 @@ fn csv(file: &[u8]) -> Result<Table, Refused> {
         .collect();
     let mut rows = Vec::new();
     for (index, record) in reader.records().enumerate() {
+        if index == MAX_SPOOLS {
+            return Err(too_many());
+        }
         let record = record.map_err(unreadable)?;
         let row = index + 2;
         if record.len() > keys.len() {

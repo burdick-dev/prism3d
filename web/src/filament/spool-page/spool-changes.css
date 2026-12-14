@@ -130,21 +130,6 @@ form.spool-weigh {
   font: var(--type-body-strong);
 }
 
-.spool-finished {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-}
-
-.spool-finished h3 {
-  margin: 0;
-  color: var(--ink);
-  font: var(--type-card-title);
-  text-transform: none;
-}
-
 .spool-finish-row {
   display: flex;
   flex-wrap: wrap;

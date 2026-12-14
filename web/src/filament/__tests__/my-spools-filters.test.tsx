@@ -425,8 +425,22 @@ describe("My spools' Show row", () => {
 
     await screen.findByRole("link", { name: "Jade White" });
     await waitFor(() => expect(chips("Show")).toEqual(["Spools · 2", "In printers · 2", "Used up · 1"]));
-    // The tiles still count every spool you have.
-    expect(screen.getByRole("button", { name: "Spools 16" })).toBeTruthy();
+    // The tiles still count every spool you have, so none is chosen while the brand narrows the list.
+    expect(pressed("Spools 16")).toBe("false");
+    expect(pressed("Spools · 2")).toBe("true");
+  });
+
+  test("a search unchooses the tiles, and clearing it chooses the tile again", async () => {
+    const user = userEvent.setup();
+    openWithUsedUp("/filament/spools?in=drying");
+
+    const search = await screen.findByRole("searchbox", { name: "Find a spool" });
+    expect(pressed("Drying 1")).toBe("true");
+    await user.type(search, "grey");
+    expect(pressed("Drying 1")).toBe("false");
+    expect(pressed("Drying · 1")).toBe("true");
+    await user.clear(search);
+    expect(pressed("Drying 1")).toBe("true");
   });
 
   test("a search only used-up spools match shows only Used up", async () => {

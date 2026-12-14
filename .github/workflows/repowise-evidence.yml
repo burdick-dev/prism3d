@@ -113,39 +113,10 @@ jobs:
           printf 'Profile: %s samples, %s bytes, %s format\n' "$samples" "$(wc -c < "$profile")" "$PROFILE_FORMAT"
           printf 'path=%s\nformat=%s\n' "$profile" "$PROFILE_FORMAT" >> "$GITHUB_OUTPUT"
       - name: Upload runtime evidence to Repowise
-        env:
-          EVIDENCE: ${{ steps.profile.outputs.path }}
-          INPUT_FORMAT: ${{ steps.profile.outputs.format }}
-          WORKLOAD: filament-service check-catalog
-          CLASS: entry_point
-          VALUE_KIND: cpu
-        run: |
-          if [ ! -s "$EVIDENCE" ]; then
-            echo "::error::Repowise: no evidence file found at: $EVIDENCE"
-            exit 1
-          fi
-          token=$(curl -fsS --max-time 15 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=repowise" | jq -r '.value // empty') || token=
-          if [ -z "$token" ]; then
-            echo "::error::Repowise: could not obtain a GitHub OIDC token."
-            exit 1
-          fi
-          # Send the format explicitly: a folded stack can start with [unknown].
-          response="$RUNNER_TEMP/repowise-evidence-response.json"
-          if ! http_status=$(curl -sS --max-time 120 --output "$response" --write-out '%{http_code}' \
-            -H "Authorization: Bearer $token" \
-            -F "evidence=@$EVIDENCE" -F "input_format=$INPUT_FORMAT" -F "value_kind=$VALUE_KIND" \
-            -F "repository=$GITHUB_REPOSITORY" -F "commit=$GITHUB_SHA" \
-            -F "workload=$WORKLOAD" -F "class=$CLASS" -F "environment=linux-ci" \
-            -F "checkout_root=$GITHUB_WORKSPACE" \
-            https://api.repowise.dev/ci/evidence); then
-            echo "::error::Repowise: evidence request failed (HTTP ${http_status:-unknown})."
-            exit 1
-          fi
-          if [ "$http_status" != 202 ] || ! jq -es 'length == 1 and .[0].status == "accepted"' "$response" >/dev/null; then
-            echo "::error::Repowise: evidence was not accepted (HTTP $http_status)."
-            # Keep the response and request ID in the log as data, not workflow commands.
-            jq -Rs . "$response"
-            exit 1
-          fi
-          jq -c '{status, details_url}' "$response"
+        uses: ./.github/actions/upload-runtime-evidence
+        with:
+          evidence: ${{ steps.profile.outputs.path }}
+          input-format: ${{ steps.profile.outputs.format }}
+          workload: filament-service check-catalog
+          class: entry_point
+          value-kind: cpu

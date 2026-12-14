@@ -7,7 +7,7 @@ import { Swatch } from "../swatch";
 export function SpoolChip({ chip, detail }: { chip: Chip; detail?: string }) {
   const text = chipText(chip);
   return (
-    <Link className="place-chip" href={`/filament/spools/${chip.number}`}>
+    <Link className="place-chip" href={`/filament/spools/${chip.code}`}>
       <Swatch hex={chip.color?.hex ?? null} hexes={chip.color?.hexes} size={24} />
       <span>
         <strong>{text.title}</strong>

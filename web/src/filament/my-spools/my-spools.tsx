@@ -56,7 +56,7 @@ export function MySpools({ search }: { search: string }) {
           className="filament-search"
           type="search"
           aria-label="Find a spool"
-          placeholder={narrow ? "Find a spool" : "Find a spool by color, brand or number"}
+          placeholder={narrow ? "Find a spool" : "Find a spool by color, brand or code"}
           value={filters.q}
           onChange={(event) => change({ q: event.target.value }, true)}
         />

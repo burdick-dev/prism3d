@@ -4,7 +4,7 @@ import { labelHref, SPOOL_SLOTS } from "../label-card";
 import "../label-card.css";
 
 /** What the new spool's label is of: a catalog color, kept like a spool's, or a custom spool. */
-export type NewLabelOf = { color: string; like?: number } | { custom: NewCustom };
+export type NewLabelOf = { color: string; like?: string } | { custom: NewCustom };
 
 /**
  * The address of the label a spool will get, before it is added, starting with `grams`, in the
@@ -15,7 +15,7 @@ export function previewHref(of: NewLabelOf, grams: number | null, place: string 
   if ("custom" in of) query.set("custom", JSON.stringify(of.custom));
   else {
     query.set("color", of.color);
-    if (of.like !== undefined) query.set("like", String(of.like));
+    if (of.like !== undefined) query.set("like", of.like);
   }
   if (grams !== null && Number.isFinite(grams)) query.set("grams", String(grams));
   if (place) query.set("place", place);
@@ -65,11 +65,11 @@ export function SaveButtons({
 export const labelTab = (print: boolean): Window | null => (print ? window.open("", "_blank") : null);
 
 /**
- * Shows spool `number`'s label in `tab`, as the spool page's View opens it, or closes the tab when
+ * Shows spool `code`'s label in `tab`, as the spool page's View opens it, or closes the tab when
  * nothing was added.
  */
-export function showLabel(tab: Window | null, number: number | undefined) {
+export function showLabel(tab: Window | null, code: string | undefined) {
   if (!tab) return;
-  if (number === undefined) return tab.close();
-  tab.location.href = labelHref({ spool: number }, "png", "hex", SPOOL_SLOTS);
+  if (code === undefined) return tab.close();
+  tab.location.href = labelHref({ spool: code }, "png", "hex", SPOOL_SLOTS);
 }

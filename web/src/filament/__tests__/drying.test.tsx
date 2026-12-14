@@ -89,7 +89,7 @@ describe("Record drying from a spool's page", () => {
     const { api, user } = await open(inDryer, {
       [`GET ${PATH}`]: () => ({ body: answer }),
       "POST /api/filament/drying": () => {
-        answer = { ...inDryer, drying: [run("new", { spools: [{ number: 12, color: "Aqua Blue" }] })] };
+        answer = { ...inDryer, drying: [run("new", { spools: [{ code: "K7Q2M", color: "Aqua Blue" }] })] };
         return { status: 201, body: { id: "new" } };
       },
     });
@@ -98,7 +98,7 @@ describe("Record drying from a spool's page", () => {
     const dialog = await screen.findByRole("dialog", { name: "Record drying" });
     await within(dialog).findByRole("option", { name: "Sunlu dryer" });
     expect(within(dialog).getByRole("combobox", { name: "Where" })).toHaveProperty("value", DRYER);
-    expect(within(dialog).getByText("#12 Aqua Blue")).toBeTruthy();
+    expect(within(dialog).getByText("K7Q2M Aqua Blue")).toBeTruthy();
     expect(within(dialog).getByText("Polymaker PolyTerra PLA · catalog 55 °C for 6 h")).toBeTruthy();
     expect(within(dialog).getByRole("textbox", { name: "Temperature" })).toHaveProperty("value", "55");
     expect(within(dialog).getByRole("textbox", { name: "Time" })).toHaveProperty("value", "6");
@@ -107,7 +107,7 @@ describe("Record drying from a spool's page", () => {
 
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toEqual({
       place_id: DRYER,
-      spools: [12],
+      spools: ["K7Q2M"],
       temperature_celsius: 55,
       hours: 6,
       started_at: local("2026-12-08T14:00"),
@@ -126,9 +126,9 @@ describe("Record drying from a spool's page", () => {
     await within(dialog).findByRole("option", { name: "Sunlu dryer" });
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Where" }), "Somewhere else");
     await user.click(within(dialog).getByRole("button", { name: "+ Pick a spool" }));
-    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Pick a spool" }), "21");
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Pick a spool" }), "M2FZC");
     expect(within(dialog).getByText("Suggested: 55 °C for 6 h")).toBeTruthy();
-    expect(within(dialog).getByText(/#21 Prusa Orange’s catalog says 65 °C/)).toBeTruthy();
+    expect(within(dialog).getByText(/M2FZC Prusa Orange’s catalog says 65 °C/)).toBeTruthy();
     await user.clear(within(dialog).getByRole("textbox", { name: "Time" }));
     await user.type(within(dialog).getByRole("textbox", { name: "Time" }), "8");
     await user.type(within(dialog).getByRole("textbox", { name: "Notes" }), "  Kitchen oven ");
@@ -136,7 +136,7 @@ describe("Record drying from a spool's page", () => {
 
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({
       place_id: null,
-      spools: [12, 21],
+      spools: ["K7Q2M", "M2FZC"],
       temperature_celsius: 55,
       hours: 8,
       notes: "Kitchen oven",
@@ -153,7 +153,7 @@ describe("Record drying from a spool's page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
     expect(await within(dialog).findByText("A drying run can't start in the future.")).toBeTruthy();
 
-    await user.click(within(dialog).getByRole("button", { name: "Remove #12" }));
+    await user.click(within(dialog).getByRole("button", { name: "Remove spool K7Q2M" }));
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
     expect(within(dialog).getByText("Pick a spool.")).toBeTruthy();
   });
@@ -168,7 +168,7 @@ describe("Edit drying, and what a phone or a used-up spool can do", () => {
 
     await user.click(within(card()).getByRole("button", { name: "Edit drying of 8 Dec · Sunlu dryer" }));
     const dialog = screen.getByRole("dialog", { name: "Edit drying" });
-    expect(within(dialog).getByText("8 Dec · Sunlu dryer · #12 Aqua Blue and #21 Prusa Orange")).toBeTruthy();
+    expect(within(dialog).getByText("8 Dec · Sunlu dryer · K7Q2M Aqua Blue and M2FZC Prusa Orange")).toBeTruthy();
     expect(within(dialog).getByText("Ended 8 Dec 20:00.")).toBeTruthy();
     await user.clear(within(dialog).getByRole("textbox", { name: "Time" }));
     await user.type(within(dialog).getByRole("textbox", { name: "Time" }), "8");

@@ -37,7 +37,7 @@ export function PutOn({
     event.preventDefault();
     if (!pick) return setError("Choose a reusable spool.");
     setBusy(true);
-    const saved = await putOnSpool(spool.number, pick.id);
+    const saved = await putOnSpool(spool.code, pick.id);
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
     onChanged(saved.value);
@@ -45,7 +45,7 @@ export function PutOn({
   };
   return (
     <SpoolDialog
-      title={moving ? `Move #${spool.number} to another spool` : `Put #${spool.number} on a reusable spool`}
+      title={moving ? `Move spool ${spool.code} to another spool` : `Put spool ${spool.code} on a reusable spool`}
       detail={`${filament}${name} · ${boughtAs[spool.bought_as]} · ${grams(spool.remaining_grams)} of filament`}
       className="put-on"
       onClose={onClose}

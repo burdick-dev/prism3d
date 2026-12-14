@@ -6,7 +6,7 @@ import { spool12 } from "./spool-fixtures";
 
 const size = { weight: 1000, diameter: 1.75, refill: false, empty_spool_weight: 145 };
 
-/** Spool #12's copy of the catalog: Polymaker PolyTerra PLA in Aqua Blue. */
+/** Spool K7Q2M's copy of the catalog: Polymaker PolyTerra PLA in Aqua Blue. */
 export const copy12: Values = {
   brand: "Polymaker",
   filament: {
@@ -25,7 +25,7 @@ export const copy12: Values = {
   size,
 };
 
-/** #12 with its bed set to 50–60 °C on the spool. */
+/** K7Q2M with its bed set to 50–60 °C on the spool. */
 export const values12: SpoolValues = {
   custom: false,
   values: { ...copy12, filament: { ...copy12.filament, bed: { min: 50, max: 60 } } },
@@ -33,11 +33,11 @@ export const values12: SpoolValues = {
   yours: ["filament.bed"],
 };
 
-/** Spool #4: a custom spool of a color the catalog lacks. */
+/** Spool D4GKR: a custom spool of a color the catalog lacks. */
 export const custom4: Spool = {
   ...spool12,
   id: "spool-4",
-  number: 4,
+  code: "D4GKR",
   custom: true,
   color: { id: "", name: "Dark Gray", hex: "#4A4A4A", hexes: [], transmission_distance: 3.2 },
   filament: { ...spool12.filament, id: "", brand: "ELEGOO", name: "PLA Sparkle", density: 1.24 } as Spool["filament"],

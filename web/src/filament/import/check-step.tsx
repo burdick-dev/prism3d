@@ -105,7 +105,7 @@ function HereList({ here }: { here: Here }) {
     <ul className="import-here-list">
       {here.map((spool) => (
         <li key={spool.source_id}>
-          {spool.source_id} is <Link href={`/filament/spools/${spool.number}`}>#{spool.number}</Link>
+          {spool.source_id} is <Link href={`/filament/spools/${spool.code}`}>spool {spool.code}</Link>
           {spool.reason === "tag" ? ", by its tag" : ""}
         </li>
       ))}

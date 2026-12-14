@@ -45,7 +45,7 @@ describe("what printers report on Places", () => {
     const ams = region("H2D Workshop A");
     const position = (n: number) => region(`H2D Workshop A, position ${n}`, ams);
     expect(within(position(2)).getByText("Reported Orange PETG here")).toBeTruthy();
-    expect(within(position(2)).getByText("#12 Aqua Blue")).toBeTruthy();
+    expect(within(position(2)).getByText("K7Q2M Aqua Blue")).toBeTruthy();
     expect(within(position(1)).queryByText(/^Reported/)).toBeNull();
     expect(within(region("H2D Workshop External right")).getByText("Reported Black PLA here")).toBeTruthy();
   });
@@ -57,16 +57,18 @@ describe("what printers report on Places", () => {
   });
 
   test("a spool taken out of a printer says where from and when, and still offers Return", async () => {
-    const out = chip(11, "Charcoal", {
+    const out = chip("K2BWN", "Charcoal", {
       home: "Shelf A, column 3, row 1",
       taken_out: { from: "H2D Workshop A, position 3", at: new Date().toISOString() },
     });
     await open(changedPlaces({}, {}, [out]));
 
     const notPlaced = region("Not placed");
-    const link = within(notPlaced).getByRole("link", { name: /#11 Charcoal/ });
+    const link = within(notPlaced).getByRole("link", { name: /K2BWN Charcoal/ });
     expect(link.textContent).toContain("Panchroma Basic PLA · 1,000 g · taken out of H2D Workshop A, position 3 today");
-    expect(within(notPlaced).getByRole("button", { name: "Return #11 to Shelf A, column 3, row 1" })).toBeTruthy();
+    expect(
+      within(notPlaced).getByRole("button", { name: "Return spool K2BWN to Shelf A, column 3, row 1" }),
+    ).toBeTruthy();
   });
 });
 

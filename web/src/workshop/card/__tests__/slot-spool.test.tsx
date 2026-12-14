@@ -48,12 +48,16 @@ describe("the spool in a slot", () => {
   test("names one of your spools found by its RFID tag and opens it", async () => {
     const api = fakeApi({
       "GET /api/filament/printer-slot": {
-        body: { spool: { number: 12, color_name: "Orange", remaining_weight_grams: 799.6 }, color: null, place: null },
+        body: {
+          spool: { code: "K7Q2M", color_name: "Orange", remaining_weight_grams: 799.6 },
+          color: null,
+          place: null,
+        },
       },
     });
     const shown = await open(orange);
-    expect(await shown.findByText("#12 Orange · 800 g left")).toBeTruthy();
-    expect(shown.getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/12");
+    expect(await shown.findByText("K7Q2M Orange · 800 g left")).toBeTruthy();
+    expect(shown.getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/K7Q2M");
     const [asked] = api.sent("GET", "/api/filament/printer-slot");
     expect(new URLSearchParams(asked?.query).get("tag")).toBe(TAG);
   });

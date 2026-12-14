@@ -43,7 +43,7 @@ export type FilamentName = {
 /** `color` is null once the color has left the catalog. */
 export type ListedSpool = {
   id: string;
-  number: number;
+  code: string;
   color: SpoolColor | null;
   place: SpoolPlace | null;
   remaining_grams: number;
@@ -141,11 +141,9 @@ export type Spool = ListedSpool & {
 
 export const getShelf = () => read<Shelf>("/api/filament/spools");
 
-export const nextNumber = async () => (await read<{ number: number }>("/api/filament/spools/next-number")).number;
-
-/** `null` when no spool has that number. */
-export async function getSpool(number: number): Promise<Spool | null> {
-  const path = `/api/filament/spools/${number}`;
+/** `null` when no spool has that code. */
+export async function getSpool(code: string): Promise<Spool | null> {
+  const path = `/api/filament/spools/${code}`;
   const response = await answer(path);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);

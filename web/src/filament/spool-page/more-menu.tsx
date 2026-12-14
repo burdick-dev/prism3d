@@ -7,18 +7,18 @@ import { Menu } from "../menu";
  * filament, and Link to the catalog for a custom spool the catalog now has.
  */
 export function MoreMenu({
-  number,
+  code,
   onEdit,
   onDetails,
   onLink,
 }: {
-  number: number;
+  code: string;
   onEdit: () => void;
   onDetails: () => void;
   onLink?: () => void;
 }) {
   const items = [
-    { label: "Add another like this", action: () => navigate(likeHref(number)) },
+    { label: "Add another like this", action: () => navigate(likeHref(code)) },
     { label: "Edit purchase", action: onEdit },
     { label: "Edit filament", action: onDetails },
     ...(onLink ? [{ label: "Link to the catalog", action: onLink }] : []),

@@ -23,31 +23,31 @@ async function load(start: Start, like: boolean): Promise<Loaded> {
     const values = valuesOfFilament(page.filament);
     return { values, form: formOf(values, null), source: `${values.brand} ${values.filament.name}` };
   }
-  const [answer, spool] = await Promise.all([getSpoolValues(start.number), getSpool(start.number)]);
+  const [answer, spool] = await Promise.all([getSpoolValues(start.code), getSpool(start.code)]);
   if (!answer.ok || !spool) return "missing";
   const form = like ? likeForm(answer.value, spool) : formOf(answer.value.values, spool);
-  return { values: answer.value.values, form, source: `#${spool.number}` };
+  return { values: answer.value.values, form, source: `spool ${spool.code}` };
 }
 
 const keyOf = (start: Start) =>
-  start.kind === "filament" ? `filament ${start.id}` : start.kind === "spool" ? `spool ${start.number}` : "blank";
+  start.kind === "filament" ? `filament ${start.id}` : start.kind === "spool" ? `spool ${start.code}` : "blank";
 
 /**
  * Add a custom spool (Figma 298:2778): a spool the catalog does not have, its values started from
- * a catalog filament, one of your spools, or nothing. `filament` or `like` (a spool's number, for
+ * a catalog filament, one of your spools, or nothing. `filament` or `like` (a spool's code, for
  * Add another like this) in the address choose where it starts.
  */
 export function CustomSpool({ params }: { params: URLSearchParams }) {
-  const like = Number(params.get("like")) || null;
+  const like = params.get("like") || null;
   const [start, setStart] = useState<Start>(() => {
-    if (like !== null) return { kind: "spool", number: like };
+    if (like !== null) return { kind: "spool", code: like };
     const filament = params.get("filament");
     return filament ? { kind: "filament", id: filament } : { kind: "filament", id: "" };
   });
-  const chosen = start.kind === "blank" || (start.kind === "filament" ? start.id !== "" : start.number > 0);
+  const chosen = start.kind === "blank" || (start.kind === "filament" ? start.id !== "" : start.code !== "");
   const key = keyOf(start);
   const { value, error } = useLoad<Loaded | null>(key, async () =>
-    chosen ? load(start, start.kind === "spool" && start.number === like) : null,
+    chosen ? load(start, start.kind === "spool" && start.code === like) : null,
   );
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const intro: ReactNode = (

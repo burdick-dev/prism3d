@@ -8,7 +8,7 @@ import { custom4, values4, values12 } from "./custom-fixtures";
 import { card, page, polyterra } from "./fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
 
-const ADDED = { status: 201, body: { spools: [{ id: "spool-32", number: 32 }] } };
+const ADDED = { status: 201, body: { spools: [{ id: "spool-32", code: "W3HNK" }] } };
 
 function open(path: string, routes: Parameters<typeof fakeApi>[0] = {}) {
   window.history.replaceState(null, "", path);
@@ -18,14 +18,13 @@ function open(path: string, routes: Parameters<typeof fakeApi>[0] = {}) {
       return { body: query.includes("q=zzz") ? page([], 0) : page([card("polymaker-polyterra-pla", "PolyTerra PLA")]) };
     },
     "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { body: polyterra },
-    "GET /api/filament/spools/next-number": { body: { number: 32 } },
     "GET /api/filament/spools": { body: shelf },
-    "GET /api/filament/spools/12": { body: spool12 },
-    "GET /api/filament/spools/12/details": { body: values12 },
-    "GET /api/filament/spools/4": { body: custom4 },
-    "GET /api/filament/spools/4/details": { body: values4 },
+    "GET /api/filament/spools/K7Q2M": { body: spool12 },
+    "GET /api/filament/spools/K7Q2M/details": { body: values12 },
+    "GET /api/filament/spools/D4GKR": { body: custom4 },
+    "GET /api/filament/spools/D4GKR/details": { body: values4 },
     "POST /api/filament/spools": ADDED,
-    "GET /api/filament/spools/32": { body: { ...custom4, number: 32 } },
+    "GET /api/filament/spools/W3HNK": { body: { ...custom4, code: "W3HNK" } },
     ...routes,
   });
   render(<FilamentApp />);
@@ -130,8 +129,8 @@ describe("adding a custom spool from nothing or from a spool", () => {
     const api = open("/filament/spools/new?custom");
     await user.click(await screen.findByRole("radio", { name: /One of your spools/ }));
     const choice = await screen.findByRole("combobox", { name: "Your spool" });
-    await within(choice).findByRole("option", { name: /#12 · Aqua Blue/ });
-    await user.selectOptions(choice, "12");
+    await within(choice).findByRole("option", { name: /K7Q2M · Aqua Blue/ });
+    await user.selectOptions(choice, "K7Q2M");
 
     await user.click(await screen.findByRole("button", { name: /More details/ }));
     expect(field("Bed").value).toBe("50–60 °C");
@@ -143,7 +142,7 @@ describe("adding a custom spool from nothing or from a spool", () => {
       starting_weight_grams: 1000,
       bought_as: "spool",
       size: { weight: 1000, diameter: 1.75, refill: false },
-      custom: { from: { spool: 12 }, values: { "color.name": "Aqua Mist" } },
+      custom: { from: { spool: "K7Q2M" }, values: { "color.name": "Aqua Mist" } },
     });
   });
 });
@@ -173,7 +172,7 @@ describe("Add a custom spool's label and catalog filament field", () => {
       await user.type(field("Starting weight"), "750");
       await user.click(screen.getByRole("button", { name: "Save and print label" }));
       expect(await screen.findByRole("heading", { level: 1, name: "Dark Gray" })).toBeTruthy();
-      expect(tab.location.href).toStartWith("/api/filament/labels/spools/32.png?");
+      expect(tab.location.href).toStartWith("/api/filament/labels/spools/W3HNK.png?");
     } finally {
       window.open = real;
     }
@@ -206,7 +205,7 @@ describe("Add a custom spool's label and catalog filament field", () => {
 describe("adding another like this", () => {
   test("a custom spool opens Add a custom spool filled from it, seller and price too", async () => {
     const user = userEvent.setup();
-    const api = open("/filament/spools/new?like=4");
+    const api = open("/filament/spools/new?like=D4GKR");
 
     expect(await screen.findByRole("heading", { level: 1, name: "Add a custom spool" })).toBeTruthy();
     expect(((await screen.findByRole("textbox", { name: "Brand" })) as HTMLInputElement).value).toBe("ELEGOO");
@@ -217,7 +216,7 @@ describe("adding another like this", () => {
     expect(sent(api)).toMatchObject({
       seller: "Elegoo store",
       price: 19.99,
-      custom: { from: { spool: 4 }, values: {} },
+      custom: { from: { spool: "D4GKR" }, values: {} },
     });
   });
 
@@ -228,7 +227,7 @@ describe("adding another like this", () => {
       color: { ...spool12.color, id: "polyterra-black" },
       order_number: "112-4471",
     } as typeof spool12;
-    const api = open("/filament/spools/new?like=12", { "GET /api/filament/spools/12": { body: black } });
+    const api = open("/filament/spools/new?like=K7Q2M", { "GET /api/filament/spools/K7Q2M": { body: black } });
 
     expect(await screen.findByRole("heading", { level: 1, name: "Add a spool" })).toBeTruthy();
     expect(field("Purchased from").value).toBe("Polymaker");
@@ -240,13 +239,13 @@ describe("adding another like this", () => {
       seller: "Polymaker",
       order_number: "112-4471",
       price: 24.99,
-      like: 12,
+      like: "K7Q2M",
     });
   });
 
   test("a spool no longer there says so", async () => {
-    open("/filament/spools/new?like=99");
+    open("/filament/spools/new?like=Z9PVB");
     expect(await screen.findByText("That spool or its color is no longer there to copy.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "← Spool #99" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "← Spool Z9PVB" })).toBeTruthy();
   });
 });

@@ -82,7 +82,7 @@ async function checkTheImport(user: User) {
     within(here).getByText("These 2 spools came in on an earlier import, so they are left as they are."),
   ).toBeTruthy();
   await user.click(within(here).getByRole("button", { name: "Show the 2 →" }));
-  expect(within(here).getByRole("link", { name: "#3" }).getAttribute("href")).toBe("/filament/spools/3");
+  expect(within(here).getByRole("link", { name: "spool C3MWP" }).getAttribute("href")).toBe("/filament/spools/C3MWP");
   expect(within(region("What comes over")).getByText("Print settings for that spool")).toBeTruthy();
 }
 
@@ -208,7 +208,7 @@ describe("importing spools: nothing to ask", () => {
       differences: [],
       refills: [],
       places: { locations: [rack], printer_destination: null, not_placed: 0 },
-      already_here: [{ source_id: "t1", number: 7, reason: "tag" }],
+      already_here: [{ source_id: "t1", code: "G7QXA", reason: "tag" }],
       likely_duplicates: [],
       summary: {
         ...preview.summary,
@@ -239,7 +239,7 @@ describe("importing spools: nothing to ask", () => {
     expect(screen.getByText("This spool is already in your spools, so it is left as it is.")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Likely duplicates" })).toBeNull();
     await user.click(button("Show the 1 →"));
-    expect(within(region("Already here")).getByRole("listitem").textContent).toBe("t1 is #7, by its tag");
+    expect(within(region("Already here")).getByRole("listitem").textContent).toBe("t1 is spool G7QXA, by its tag");
     await user.click(button("Import 1 spool"));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Filament" })).toBeTruthy();
@@ -289,8 +289,8 @@ describe("importing spools: likely duplicates", () => {
       ),
     ).toBeTruthy();
     expect(within(card).getByText("Acme PLA · Red · code R2")).toBeTruthy();
-    expect(within(card).getByText("Looks like your #57: same color, 1000 g")).toBeTruthy();
-    expect(within(card).getByText("Looks like your #57, #58: same color, 1000 g")).toBeTruthy();
+    expect(within(card).getByText("Looks like your N5RKA: same color, 1000 g")).toBeTruthy();
+    expect(within(card).getByText("Looks like your N5RKA, Q5DMX: same color, 1000 g")).toBeTruthy();
     const second = within(card).getByRole("checkbox", { name: "Import Acme PLA · Red · code R2" });
     expect(second).toHaveProperty("checked", true);
     await user.click(second);
@@ -306,8 +306,8 @@ describe("importing spools: likely duplicates", () => {
   test("spools of yours that share different weights each show their own", async () => {
     const user = userEvent.setup();
     const yours = [
-      { number: 57, grams: 1000 },
-      { number: 58, grams: 640 },
+      { code: "N5RKA", grams: 1000 },
+      { code: "Q5DMX", grams: 640 },
     ];
     openImport("/filament/import", {
       [PREVIEW]: { body: { ...preview, likely_duplicates: [{ source_id: "R2", yours }] } },
@@ -317,7 +317,7 @@ describe("importing spools: likely duplicates", () => {
     await user.click(button("Next: check"));
 
     expect(
-      within(region("Likely duplicates")).getByText("Looks like your #57 (1000 g), #58 (640 g): same color"),
+      within(region("Likely duplicates")).getByText("Looks like your N5RKA (1000 g), Q5DMX (640 g): same color"),
     ).toBeTruthy();
   });
 });

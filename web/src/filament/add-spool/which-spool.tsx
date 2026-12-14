@@ -48,10 +48,10 @@ export function WhichSpool({
   const [error, setError] = useState<string | null>(null);
   const pick = async (spool: UntaggedSpool) => {
     setBusy(true);
-    const linked = await linkRfidTag(spool.number, tag);
+    const linked = await linkRfidTag(spool.code, tag);
     setBusy(false);
     if (!linked.ok) return setError(linked.error);
-    navigate(`/filament/spools/${spool.number}?${FROM_PRINTERS}`);
+    navigate(`/filament/spools/${spool.code}?${FROM_PRINTERS}`);
   };
   // Cancel leaves Add this spool for Printers, where it was opened.
   const cancel = () => window.location.assign("/");
@@ -64,9 +64,9 @@ export function WhichSpool({
     >
       <ul className="rfid-choices">
         {candidates(spools, colorId, all).map((spool) => {
-          const name = `#${spool.number} · ${spool.name ?? "Unknown color"}`;
+          const name = `${spool.code} · ${spool.name ?? "Unknown color"}`;
           return (
-            <li key={spool.number}>
+            <li key={spool.code}>
               <span>
                 <strong>{name}</strong>
                 <small>

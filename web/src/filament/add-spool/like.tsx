@@ -14,9 +14,9 @@ import { CustomSpool } from "./custom-spool";
  * purchase order number and price. Its weight, place, tags, notes, lot and bought date are the new spool's own.
  */
 export function AddLike({ params }: { params: URLSearchParams }) {
-  const number = Number(params.get("like"));
-  const { value, error } = useLoad(`like ${number}`, async () => {
-    const [spool, values] = await Promise.all([getSpool(number), getSpoolValues(number)]);
+  const code = params.get("like") ?? "";
+  const { value, error } = useLoad(`like ${code}`, async () => {
+    const [spool, values] = await Promise.all([getSpool(code), getSpoolValues(code)]);
     if (!spool || !values.ok) return "missing" as const;
     if (spool.custom || !spool.filament?.id || !spool.color?.id) return { custom: true as const };
     const page = await getFilament(spool.filament.id);
@@ -26,12 +26,12 @@ export function AddLike({ params }: { params: URLSearchParams }) {
       custom: false as const,
       filament: page.filament,
       color,
-      form: { ...likeForm(values.value, spool), like: number },
+      form: { ...likeForm(values.value, spool), like: code },
     };
   });
   const back = (
-    <Link className="back" href={`/filament/spools/${number}`}>
-      ← Spool #{number}
+    <Link className="back" href={`/filament/spools/${code}`}>
+      ← Spool {code}
     </Link>
   );
   if (value && value !== "missing") {

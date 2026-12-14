@@ -21,14 +21,14 @@ export type DryingRun = {
   from_ams: boolean;
   /** The AMS as its printer names it, such as "AMS 3H", for a run an AMS recorded. */
   unit: string | null;
-  /** Every spool in the run, by number. */
-  spools: { number: number; color: string | null }[];
+  /** Every spool in the run, in the order they were added. */
+  spools: { code: string; color: string | null }[];
 };
 
 /** How hot, how long and when: what both dialogs send. */
 export type Timing = { temperature_celsius: number; hours: number; started_at: string };
 
-export type NewRun = Timing & { place_id: string | null; spools: number[]; notes: string | null };
+export type NewRun = Timing & { place_id: string | null; spools: string[]; notes: string | null };
 
 export const recordDrying = (run: NewRun): Promise<Changed<{ id: string }>> =>
   send<{ id: string }>("POST", "/api/filament/drying", run);
@@ -36,9 +36,9 @@ export const recordDrying = (run: NewRun): Promise<Changed<{ id: string }>> =>
 export const editDrying = (id: string, timing: Timing): Promise<Changed<null>> =>
   send<null>("PATCH", `/api/filament/drying/${encodeURIComponent(id)}`, timing);
 
-/** A spool Record drying can hold: its number, color and the catalog's drying for its filament. */
+/** A spool Record drying can hold: its code, color and the catalog's drying for its filament. */
 export type DryingSpool = {
-  number: number;
+  code: string;
   color: SpoolColor | null;
   filament: FilamentName | null;
 };
@@ -103,7 +103,7 @@ export function runSource(run: DryingRun, narrow: boolean): string {
 
 /** "#21 Cherry Red and #30 Aquamarine". */
 export function runSpools(run: DryingRun): string {
-  const names = run.spools.map((spool) => `#${spool.number}${spool.color ? ` ${spool.color}` : ""}`);
+  const names = run.spools.map((spool) => `${spool.code}${spool.color ? ` ${spool.color}` : ""}`);
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
 }
 
@@ -141,8 +141,7 @@ export function suggestion(spools: DryingSpool[]): Suggestion | null {
   const cooler = dried
     .filter(({ dry }) => temperature !== null && dry?.temperature != null && dry.temperature > temperature)
     .map(
-      ({ spool, dry }) =>
-        `#${spool.number} ${spool.color?.name ?? "Unknown color"}’s catalog says ${dry?.temperature} °C`,
+      ({ spool, dry }) => `${spool.code} ${spool.color?.name ?? "Unknown color"}’s catalog says ${dry?.temperature} °C`,
     );
   return { temperature, hours: hours.length ? Math.max(...hours) : null, cooler };
 }

@@ -42,7 +42,7 @@ export function editOf(form: Form, spool: Spool): { ok: true; edit: SpoolEdit } 
   const empty = onOwnSpool(spool) ? amount(form.empty, "g") : null;
   if (Number.isNaN(empty)) return { ok: false, error: "Enter the empty spool's weight in grams." };
   const price = amount(form.price, "$");
-  if (Number.isNaN(price)) return { ok: false, error: "Enter the price as a number, such as 24.99." };
+  if (Number.isNaN(price)) return { ok: false, error: "Enter the price as a code, such as 24.99." };
   return {
     ok: true,
     edit: {
@@ -83,7 +83,7 @@ export function EditSpool({
     const checked = editOf(form, spool);
     if (!checked.ok) return setError(checked.error);
     setBusy(true);
-    const saved = await editSpool(spool.number, checked.edit);
+    const saved = await editSpool(spool.code, checked.edit);
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
     onChanged(saved.value);

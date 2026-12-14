@@ -44,8 +44,8 @@ export function UsedUp({ narrow }: { narrow: boolean }) {
           <li key={spool.id}>
             <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />
             <div className="spool-name">
-              <Link href={`/filament/spools/${spool.number}`}>
-                #{spool.number} {spool.color?.name ?? "Unknown color"}
+              <Link href={`/filament/spools/${spool.code}`}>
+                {spool.code} {spool.color?.name ?? "Unknown color"}
               </Link>
               <p>{usedUpLine(spool, narrow)}</p>
             </div>
@@ -54,8 +54,8 @@ export function UsedUp({ narrow }: { narrow: boolean }) {
       </ul>
       <p className="used-up-note">
         {narrow
-          ? "Kept with their prints and what you paid. Their numbers are never reused."
-          : "Used-up spools are kept with their prints and what you paid. Their numbers are never given to another spool."}
+          ? "Kept with their prints and what you paid."
+          : "Used-up spools are kept with their prints and what you paid."}
       </p>
     </section>
   );

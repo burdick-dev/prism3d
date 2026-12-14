@@ -6,10 +6,10 @@ import { FilamentApp } from "../app";
 import type { Spool, SpoolTag } from "../data/spools";
 import { spool12 } from "./spool-fixtures";
 
-const PATH = "/api/filament/spools/12";
+const PATH = "/api/filament/spools/K7Q2M";
 
 async function open(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
-  window.history.replaceState(null, "", "/filament/spools/12");
+  window.history.replaceState(null, "", "/filament/spools/K7Q2M");
   const api = fakeApi({ [`GET ${PATH}`]: { body: spool }, ...routes });
   render(<FilamentApp />);
   await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
@@ -36,7 +36,7 @@ describe("Tags", () => {
     await open(spool12);
 
     expect(rows()).toEqual([
-      "QR labelOpens this spool#12",
+      "QR labelOpens this spoolK7Q2M",
       "RFID tagTag 6A1F…C2D0 · from the AMSRemove",
       "NFC tag04:A2:5B:7C:91:3E:80Remove",
     ]);
@@ -88,7 +88,7 @@ describe("Tags", () => {
     await open(usedUp);
 
     expect(rows()).toEqual([
-      "QR labelStill opens this spool#12",
+      "QR labelStill opens this spoolK7Q2M",
       "RFID tagReleased on 28 Nov 2026, free for another spool—",
     ]);
     expect(within(card()).queryByRole("button", { name: "Add a tag" })).toBeNull();

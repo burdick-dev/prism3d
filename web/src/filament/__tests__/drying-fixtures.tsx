@@ -8,7 +8,7 @@ import type { Spool } from "../data/spools";
 import { DRYER, places } from "./place-fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
 
-export const SPOOL_PATH = "/api/filament/spools/12";
+export const SPOOL_PATH = "/api/filament/spools/K7Q2M";
 
 /** Times in the test machine's own zone, as the screen shows them. */
 export const local = (text: string) => new Date(text).toISOString();
@@ -24,8 +24,8 @@ export const run = (id: string, more: Partial<DryingRun> = {}): DryingRun => ({
   from_ams: false,
   unit: null,
   spools: [
-    { number: 12, color: "Aqua Blue" },
-    { number: 21, color: "Prusa Orange" },
+    { code: "K7Q2M", color: "Aqua Blue" },
+    { code: "M2FZC", color: "Prusa Orange" },
   ],
   ...more,
 });
@@ -43,9 +43,9 @@ export const inDryer: Spool = {
   },
 };
 
-/** Spool #12's page, with the dryers and spools Record drying offers. */
+/** Spool K7Q2M's page, with the dryers and spools Record drying offers. */
 export async function openSpool(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
-  window.history.replaceState(null, "", "/filament/spools/12");
+  window.history.replaceState(null, "", "/filament/spools/K7Q2M");
   const api = fakeApi({
     [`GET ${SPOOL_PATH}`]: { body: spool },
     "GET /api/filament/places": { body: places },

@@ -9,7 +9,7 @@ const SHELF = "GET /api/filament/spools";
 
 function open(path: string, body: unknown = shelf) {
   window.history.replaceState(null, "", path);
-  const api = fakeApi({ [SHELF]: { body }, "GET /api/filament/spools/12": { body: spool12 } });
+  const api = fakeApi({ [SHELF]: { body }, "GET /api/filament/spools/K7Q2M": { body: spool12 } });
   render(<FilamentApp />);
   return api;
 }
@@ -26,9 +26,9 @@ describe("my spools", () => {
     expect(within(group).getByText("PLA · 1.75 mm")).toBeTruthy();
     expect(within(group).getByText("2 spools")).toBeTruthy();
     expect(rows()).toEqual([
-      "Aqua Blue#12 · H2D Workshop A, position 2640 g left",
-      "Black#13210 g left",
-      "Prusa Orange#21 · Shelf A1,000 g left",
+      "Aqua BlueK7Q2M · H2D Workshop A, position 2640 g left",
+      "BlackB3XR9210 g left",
+      "Prusa OrangeM2FZC · Shelf A1,000 g left",
     ]);
     for (const count of ["Spools 3", "In printers 1", "Drying 0", "Running low 1"]) {
       expect(screen.getByRole("button", { name: count })).toBeTruthy();
@@ -43,7 +43,7 @@ describe("my spools", () => {
     await user.click(await screen.findByRole("link", { name: "Aqua Blue" }));
     const heading = await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
-    expect(window.location.pathname).toBe("/filament/spools/12");
+    expect(window.location.pathname).toBe("/filament/spools/K7Q2M");
 
     await user.click(screen.getByRole("link", { name: "← My spools" }));
     expect(await screen.findByRole("region", { name: "Prusament PETG" })).toBeTruthy();
@@ -53,16 +53,16 @@ describe("my spools", () => {
     const user = userEvent.setup();
     open("/filament/spools");
 
-    await user.type(await screen.findByRole("searchbox", { name: "Find a spool" }), "#21");
-    expect(rows()).toEqual(["Prusa Orange#21 · Shelf A1,000 g left"]);
-    expect(window.location.search).toBe("?q=%2321");
+    await user.type(await screen.findByRole("searchbox", { name: "Find a spool" }), "m2fzc");
+    expect(rows()).toEqual(["Prusa OrangeM2FZC · Shelf A1,000 g left"]);
+    expect(window.location.search).toBe("?q=m2fzc");
 
     await user.clear(screen.getByRole("searchbox", { name: "Find a spool" }));
     await user.click(screen.getByRole("button", { name: "PLA" }));
     expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Running low · 1" }));
-    expect(rows()).toEqual(["Black#13210 g left"]);
+    expect(rows()).toEqual(["BlackB3XR9210 g left"]);
     expect(window.location.search).toBe("?material=PLA&low=true");
 
     await user.type(screen.getByRole("searchbox", { name: "Find a spool" }), "nothing like it");
@@ -104,7 +104,7 @@ describe("used up spools", () => {
           spools: [
             {
               id: "s9",
-              number: 9,
+              code: "J9KDS",
               color: { id: "aqua", name: "Aqua Blue", hex: "5ebddb", hexes: [], transmission_distance: null },
               filament: { id: "p", brand: "Panchroma", name: "Basic PLA", material: "PLA", diameters: [1.75] },
               remaining_grams: 640,
@@ -116,7 +116,7 @@ describe("used up spools", () => {
             },
             {
               id: "s2",
-              number: 2,
+              code: "B2RTK",
               color: null,
               filament: null,
               remaining_grams: 0,
@@ -141,10 +141,13 @@ describe("used up spools", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([
-      "#9 Aqua BluePanchroma Basic PLA · given away 19 Nov · $24.99",
-      "#2 Unknown colorNot in the catalog · used up 2 Nov",
+      "J9KDS Aqua BluePanchroma Basic PLA · given away 19 Nov · $24.99",
+      "B2RTK Unknown colorNot in the catalog · used up 2 Nov",
     ]);
+    expect(within(usedUp).getByText("Used-up spools are kept with their prints and what you paid.")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();
-    expect(within(usedUp).getByRole("link", { name: "#9 Aqua Blue" }).getAttribute("href")).toBe("/filament/spools/9");
+    expect(within(usedUp).getByRole("link", { name: "J9KDS Aqua Blue" }).getAttribute("href")).toBe(
+      "/filament/spools/J9KDS",
+    );
   });
 });

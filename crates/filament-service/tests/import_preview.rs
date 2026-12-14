@@ -16,11 +16,11 @@ const PREVIEW: &str = "/api/filament/import/preview";
 /// A 3D Filament Profiles JSON export: the spools already here, a spool like ones you added by
 /// hand, a refill on a printer, and spools on a shelf of yours and on a new one.
 const FILE: &str = r##"[
-    {"short_code": "old1", "brand": "Bambu Lab", "material": "PLA Basic", "material_type": "PLA", "color": "Red (10200)"},
-    {"short_code": "t1", "brand": "Bambu Lab", "material": "PLA Basic", "material_type": "PLA", "color": "Red (10200)", "other_tag_ids": "04:a1:b2:c3"},
-    {"short_code": "n1", "brand": "Bambu Lab", "material": "PLA Basic", "material_type": "PLA", "color": "Red (10200)", "remaining_grams": 1000, "location": "Shelf: rack a"},
-    {"short_code": "r1", "brand": "Acme", "material": "Matte", "material_type": "PLA", "color": "Moss", "spool_spool_type": "Refill", "spool_empty_spool_weight": 240, "location": "Shelf: H3C AMS 1"},
-    {"short_code": "g1", "brand": "Acme", "material": "Matte", "material_type": "PLA", "color": "Moss", "location": "Shelf: Garage", "spool_purchase_price": 20, "spool_purchase_currency": "usd"}
+    {"short_code": "old1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)"},
+    {"short_code": "t1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)", "other_tag_ids": "04:a1:b2:c3"},
+    {"short_code": "n1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic", "color": "Red (10200)", "remaining_grams": 1000, "location": "Shelf: rack a"},
+    {"short_code": "r1", "brand": "Acme", "material": "PLA", "material_type": "Matte", "color": "Moss", "spool_spool_type": "Refill", "spool_empty_spool_weight": 240, "location": "Shelf: H3C AMS 1"},
+    {"short_code": "g1", "brand": "Acme", "material": "PLA", "material_type": "Matte", "color": "Moss", "location": "Shelf: Garage", "spool_purchase_price": 20, "spool_purchase_currency": "usd"}
 ]"##;
 
 async fn red_spool(service: &Service, place: Option<&str>) -> i64 {

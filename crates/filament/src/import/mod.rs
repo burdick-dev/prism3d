@@ -3,6 +3,7 @@
 //! reads the file; [`plan`] works out what importing it would do, against the catalog and what you
 //! already have, without storing anything.
 
+pub mod commit;
 mod filament_profiles;
 pub mod plan;
 mod record;
@@ -15,6 +16,8 @@ use serde::Deserialize;
 use serde::Serialize;
 
 pub use record::ImportedSpool;
+pub use rows::MAX_FILE;
+pub use rows::MAX_SPOOLS;
 
 /// The app a file was exported from. The person says which; the reader does not guess it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

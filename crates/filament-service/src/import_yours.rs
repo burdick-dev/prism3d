@@ -10,7 +10,7 @@ use filament::import::plan::YourPlace;
 use filament::import::plan::Yours;
 use filament::import::plan::tag_key;
 use rust_decimal::Decimal;
-use sqlx::PgPool;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 /// The value `spool_imports.source` stores for `source`.
@@ -21,24 +21,25 @@ pub fn source_name(source: Source) -> &'static str {
     }
 }
 
-pub async fn yours(pool: &PgPool, source: Source) -> Result<Yours, sqlx::Error> {
+/// Read on `connection`, so the import reads it in the transaction it stores in.
+pub async fn yours(connection: &mut PgConnection, source: Source) -> Result<Yours, sqlx::Error> {
     let tags: Vec<(String, i64)> = sqlx::query_as(
         "select t.value, s.number from spool_tags t join spools s on s.id = t.spool_id \
          where t.released_at is null order by s.number",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await?;
     Ok(Yours {
-        places: places(pool).await?,
+        places: places(connection).await?,
         printers: sqlx::query_scalar("select name from printers order by name")
-            .fetch_all(pool)
+            .fetch_all(&mut *connection)
             .await?,
         imported: sqlx::query_as(
             "select i.source_id, s.number from spool_imports i join spools s on s.id = i.spool_id \
              where i.source = $1",
         )
         .bind(source_name(source))
-        .fetch_all(pool)
+        .fetch_all(&mut *connection)
         .await?
         .into_iter()
         .collect(),
@@ -46,8 +47,8 @@ pub async fn yours(pool: &PgPool, source: Source) -> Result<Yours, sqlx::Error> 
             .into_iter()
             .map(|(uid, number)| (tag_key(&uid), number))
             .collect::<HashMap<_, _>>(),
-        hand_added: hand_added(pool).await?,
-        reusable_spools: reusable_spools(pool).await?,
+        hand_added: hand_added(connection).await?,
+        reusable_spools: reusable_spools(connection).await?,
     })
 }
 
@@ -60,7 +61,7 @@ struct PlaceRow {
 }
 
 /// Every place but the used-up one, in your order, named as Places names it.
-async fn places(pool: &PgPool) -> Result<Vec<YourPlace>, sqlx::Error> {
+async fn places(connection: &mut PgConnection) -> Result<Vec<YourPlace>, sqlx::Error> {
     let rows: Vec<PlaceRow> = sqlx::query_as(
         "select p.id, place_name(p.name, p.label, pr.name) as name, p.kind, \
          (select count(*) from spools s where s.place_id = p.id and s.archived_at is null) \
@@ -68,7 +69,7 @@ async fn places(pool: &PgPool) -> Result<Vec<YourPlace>, sqlx::Error> {
          where p.kind in ('shelf', 'cabinet', 'dryer', 'ams', 'external') \
          order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
     )
-    .fetch_all(pool)
+    .fetch_all(connection)
     .await?;
     Ok(rows
         .into_iter()
@@ -90,14 +91,14 @@ struct HandAddedRow {
 }
 
 /// Spools in stock linked to a catalog color that no import added.
-async fn hand_added(pool: &PgPool) -> Result<Vec<HandAdded>, sqlx::Error> {
+async fn hand_added(connection: &mut PgConnection) -> Result<Vec<HandAdded>, sqlx::Error> {
     let rows: Vec<HandAddedRow> = sqlx::query_as(
         "select s.number, s.catalog_id::text as color_id, s.starting_weight_grams as starting, \
          s.remaining_weight_grams as remaining from spools s \
          where s.archived_at is null and s.catalog_id is not null \
          and not exists (select 1 from spool_imports i where i.spool_id = s.id) order by s.number",
     )
-    .fetch_all(pool)
+    .fetch_all(connection)
     .await?;
     Ok(rows
         .into_iter()
@@ -117,12 +118,12 @@ struct ReusableRow {
     empty: Decimal,
 }
 
-async fn reusable_spools(pool: &PgPool) -> Result<Vec<ReusableSpool>, sqlx::Error> {
+async fn reusable_spools(connection: &mut PgConnection) -> Result<Vec<ReusableSpool>, sqlx::Error> {
     let rows: Vec<ReusableRow> = sqlx::query_as(
         "select id, name, empty_weight_grams as empty from reusable_spool_types \
          order by lower(name), id",
     )
-    .fetch_all(pool)
+    .fetch_all(connection)
     .await?;
     Ok(rows
         .into_iter()

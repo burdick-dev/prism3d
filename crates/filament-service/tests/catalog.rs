@@ -133,6 +133,11 @@ async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_ca
     assert_eq!(petg["sources"]["bed"], "ofdb");
     assert_eq!(petg["datasheet"][0]["source"], "maker");
     assert_eq!(petg["datasheet"][2]["source"], "ofdb");
+    let doubted = &petg["errata"][1];
+    assert_eq!(doubted["property"], "tensile_modulus");
+    assert_eq!(doubted["kind"], "doubted");
+    assert_eq!(doubted["source"], "maker");
+    assert_eq!(petg["errata"][2]["value"], serde_json::Value::Null);
     let credit = detail["attribution"].as_str().expect("credit");
     assert!(credit.contains("technical data sheets"), "{credit}");
 }
@@ -234,6 +239,17 @@ fn the_image_build_checks_the_catalog_it_bundles() {
         missing
             .expect_err("refused")
             .starts_with("no filament catalog in ")
+    );
+    // An erratum the page could not read, which a running service would skip, fails the build.
+    let errata = Folder(
+        std::env::temp_dir().join(format!("filament-catalog-errata-{}", std::process::id())),
+    );
+    let rows = test_support::CATALOG_ROWS.replacen("'bed', NULL, 160.0,", "'bed', NULL, 'hot',", 1);
+    test_support::write_catalog(&errata.0, test_support::CATALOG_SCHEMA, &rows);
+    let refused = filament_service::check_catalog(&errata.0).expect_err("refused");
+    assert!(
+        refused.starts_with("filament catalog unreadable: errata.value"),
+        "{refused}"
     );
 }
 

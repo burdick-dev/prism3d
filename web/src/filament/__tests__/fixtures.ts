@@ -163,6 +163,7 @@ export const polyterra: FilamentPage = {
     shore_hardness: null,
     data_sheet_url: "https://example.com/polyterra.pdf",
     safety_sheet_url: "https://example.com/polyterra-sds.pdf",
+    errata: [],
     datasheet: [
       {
         property: "tensile_strength",

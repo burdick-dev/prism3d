@@ -565,6 +565,8 @@ fn a_filament_carries_the_values_its_sheets_state_that_the_catalog_held_back() {
         .expect("query")
         .expect("filament");
     assert!(none.errata.is_empty());
+    assert_eq!(ErratumKind::of("doubted"), Some(ErratumKind::Doubted));
+    assert_eq!(ErratumKind::of("misread"), None);
 }
 
 #[test]

@@ -286,6 +286,34 @@ describe("values held back from a filament's sheets", () => {
     ).toBe(sheet);
   });
 
+  test("the list shows only the part it has: placed notes, or statements not placed", async () => {
+    const [placed, , unplaced] = errata;
+    for (const [only, items] of [
+      [placed, ["Bed 160 °C: It failed one of the catalog's checks: 160 is outside 0 to 150. Open the sheet ↗"]],
+      [
+        unplaced,
+        [
+          "Not placed: The sheet says “Elongation at break ISO 527 > 650 %”. A catalog rule leaves it out: a bound, not one exact result. Open the sheet ↗",
+        ],
+      ],
+    ] as const) {
+      window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+      fakeApi({
+        [DETAIL]: { body: { ...polyterra, filament: { ...polyterra.filament, errata: [only as Erratum] } } },
+        [SHELF]: { body: shelf },
+      });
+      const { unmount } = render(<FilamentApp />);
+      const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+      expect(
+        within(datasheet)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual([...items]);
+      expect(within(datasheet).getAllByRole("list")).toHaveLength(1);
+      unmount();
+    }
+  });
+
   test("a filament with none has no marks and no list", async () => {
     window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
     fakeApi({ [DETAIL]: { body: polyterra }, [SHELF]: { body: shelf } });

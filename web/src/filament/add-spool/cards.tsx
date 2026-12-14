@@ -76,7 +76,7 @@ export function SizeCard({
       ) : null}
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row. */}
       <div className="add-chips" role="group" aria-labelledby="bought-as">
-        <span id="bought-as">Bought as</span>
+        <span id="bought-as">Purchased as</span>
         {boughtAs.map((option) => (
           <Chip
             key={option.value}
@@ -118,9 +118,10 @@ export function ThisSpoolCard({ form, setForm, place }: Editing & { place?: stri
         )}
         <Field label="Starting weight" inputMode="decimal" {...bind("starting")} />
         {place === undefined ? null : <Field label="Place" wide value={place} readOnly />}
+        <Field label="Purchased from" {...bind("seller")} />
+        <Field label="Purchase order number" {...bind("orderNumber")} />
         <Field label="Price" inputMode="decimal" {...bind("price")} />
-        <Field label="Seller" {...bind("seller")} />
-        <Field label="Bought" type="date" {...bind("bought")} />
+        <Field label="Purchased on" type="date" {...bind("bought")} />
         <Field label="Lot" placeholder="Optional" {...bind("lot")} />
       </div>
     </section>

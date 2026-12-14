@@ -47,20 +47,20 @@
   accent-color: var(--ink);
 }
 
-/* Its search, for a custom spool no colour matched (Figma 321:3152): the filament's colours. */
-.link-colours {
+/* Its search, for a custom spool no color matched (Figma 321:3152): the filament's colors. */
+.link-colors {
   display: flex;
   flex-direction: column;
   gap: 18px;
 }
 
-.link-colours-label {
+.link-colors-label {
   color: var(--muted);
   font: var(--type-label);
   text-transform: uppercase;
 }
 
-.link-colour {
+.link-color {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -68,12 +68,12 @@
   font: var(--type-body);
 }
 
-.link-colour + .link-colour {
+.link-color + .link-color {
   padding-top: 18px;
   border-top: 1px solid var(--line);
 }
 
-.link-colour input {
+.link-color input {
   width: 18px;
   height: 18px;
   flex: none;
@@ -81,7 +81,7 @@
   accent-color: var(--ink);
 }
 
-.link-colour-name {
+.link-color-name {
   min-width: 0;
   flex: 1;
   font: var(--type-body-strong);

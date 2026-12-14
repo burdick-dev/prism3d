@@ -10,8 +10,8 @@ import { SpoolDialog } from "./dialog";
 import "./link-dialog.css";
 
 /**
- * Link to the catalog for a custom spool no catalog colour matched (Figma 321:3152): find its
- * filament, choose its colour, and Next reads the values that differ for Link to the catalog.
+ * Link to the catalog for a custom spool no catalog color matched (Figma 321:3152): find its
+ * filament, choose its color, and Next reads the values that differ for Link to the catalog.
  */
 export function LinkSearch({
   spool,
@@ -26,7 +26,7 @@ export function LinkSearch({
   const [color, setColor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Each Next, colour change and closing starts a new attempt; a reply for an older one is dropped.
+  // Each Next, color change and closing starts a new attempt; a reply for an older one is dropped.
   const attempt = useRef(0);
   useEffect(
     () => () => {
@@ -63,7 +63,7 @@ export function LinkSearch({
     >
       <form className="link-form" onSubmit={submit} noValidate>
         <p className="spool-note">
-          No catalog colour matched this spool on its own. Find its filament, then choose its colour.
+          No catalog color matched this spool on its own. Find its filament, then choose its color.
         </p>
         <FilamentCombobox
           chosen={filament?.id ?? ""}
@@ -75,7 +75,7 @@ export function LinkSearch({
             choose(null);
           }}
         />
-        {filament ? <Colours filament={filament.id} chosen={color} onChoose={choose} /> : null}
+        {filament ? <Colors filament={filament.id} chosen={color} onChoose={choose} /> : null}
         <p className="spool-note">
           Next you choose, for each value that differs, whether to keep this spool’s or the catalog’s.
         </p>
@@ -93,8 +93,8 @@ export function LinkSearch({
   );
 }
 
-/** The chosen filament's colours: radio, swatch, name and hex, nothing picked at first. */
-function Colours({
+/** The chosen filament's colors: radio, swatch, name and hex, nothing picked at first. */
+function Colors({
   filament,
   chosen,
   onChoose,
@@ -108,16 +108,16 @@ function Colours({
   if (error) return <Banner>{error}</Banner>;
   if (!page) return null;
   return (
-    <div className="link-colours" role="radiogroup" aria-labelledby={label}>
-      <span id={label} className="link-colours-label">
-        Colour
+    <div className="link-colors" role="radiogroup" aria-labelledby={label}>
+      <span id={label} className="link-colors-label">
+        Color
       </span>
       {page.filament.colors.map((color: Color) => (
-        <label key={color.id} className="link-colour">
-          <input type="radio" name="link-colour" checked={chosen === color.id} onChange={() => onChoose(color.id)} />
+        <label key={color.id} className="link-color">
+          <input type="radio" name="link-color" checked={chosen === color.id} onChange={() => onChoose(color.id)} />
           <Swatch hex={color.hex} hexes={color.hexes} size={16} />
-          <span className="link-colour-name">{color.name}</span>
-          <span className="link-colour-hex">{color.hex ? `#${color.hex.replace(/^#/, "").toUpperCase()}` : ""}</span>
+          <span className="link-color-name">{color.name}</span>
+          <span className="link-color-hex">{color.hex ? `#${color.hex.replace(/^#/, "").toUpperCase()}` : ""}</span>
         </label>
       ))}
     </div>

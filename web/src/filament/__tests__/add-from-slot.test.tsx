@@ -79,7 +79,7 @@ describe("adding the spool in a printer's slot", () => {
     const user = userEvent.setup();
     const api = open(MATCHED);
     await user.type(await screen.findByRole("textbox", { name: "Price" }), "24.99");
-    await user.type(field("Seller"), "Bambu Lab store");
+    await user.type(field("Purchased from"), "Bambu Lab store");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "← Printers" }).getAttribute("href")).toBe("/");

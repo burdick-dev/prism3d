@@ -83,11 +83,11 @@ export function CustomAdding({ intro, startFrom, start, loaded }: Props) {
   );
 }
 
-/** How many data sheet values More details shows before Show all, as Edit details does. */
+/** How many data sheet values More details shows before Show all, as Edit filament does. */
 const FIRST_RESULTS = 2;
 
 /**
- * Filament and colour (Figma 298:2929): the main values, and More details folded away with the
+ * Filament and color (Figma 298:2929): the main values, and More details folded away with the
  * temperatures, drying, density and data sheet values.
  */
 function ValuesCard({
@@ -114,7 +114,7 @@ function ValuesCard({
   );
   return (
     <section className="add-card" aria-labelledby="values-title">
-      <h2 id="values-title">Filament and colour</h2>
+      <h2 id="values-title">Filament and color</h2>
       <div className="add-fields">{MAIN.map(input)}</div>
       <button type="button" className="more-details" aria-expanded={more} onClick={() => setMore((open) => !open)}>
         More details {more ? "▾" : "▸"} <small>Temperatures, drying, density and data sheet values</small>

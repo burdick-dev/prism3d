@@ -51,9 +51,10 @@ type Row = [label: string, value: string | null];
 /** What was paid and where, what that is worth now, the lot, and when it was last dried. */
 export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void }) {
   const purchase: Row[] = [
-    ["Bought", spool.bought_on ? day(spool.bought_on) : null],
-    ["Bought as", boughtAs[spool.bought_as]],
-    ["Seller", spool.seller],
+    ["Purchased on", spool.bought_on ? day(spool.bought_on) : null],
+    ["Purchased as", boughtAs[spool.bought_as]],
+    ["Purchased from", spool.seller],
+    ["Purchase order number", spool.order_number],
     ...prices(spool),
   ];
   const dried = spool.drying[0]?.started_at;
@@ -64,7 +65,7 @@ export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void })
   return (
     <section className="spool-panel" aria-labelledby="details-title">
       <header>
-        <h2 id="details-title">Details</h2>
+        <h2 id="details-title">Purchase details</h2>
         <button type="button" className="text-link" onClick={onEdit}>
           Edit
         </button>

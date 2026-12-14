@@ -1,4 +1,4 @@
-// Linking custom spools to the catalog (#123): the colours the service suggests, the values that
+// Linking custom spools to the catalog (#123): the colors the service suggests, the values that
 // differ, and the link a person confirms. Nothing here renders.
 
 import { read } from "./catalog";
@@ -9,7 +9,7 @@ import { useLoad } from "./use-catalog";
 /** A value the spools have differently from the catalog, by the key edits use, and which have it. */
 export type LinkRow = { key: string; spool: unknown; catalog: unknown; spools: number[] };
 
-/** A catalog colour some custom spools match, and the values to choose between. */
+/** A catalog color some custom spools match, and the values to choose between. */
 export type Suggestion = { color: SpoolColor; filament: FilamentName; spools: number[]; rows: LinkRow[] };
 
 /** Whose value a row keeps. The catalog's is chosen until the person picks the spool's. */
@@ -19,7 +19,7 @@ export const getSuggestions = () => read<Suggestion[]>("/api/filament/spools/lin
 
 export const getSuggestion = (number: number) => read<Suggestion | null>(`/api/filament/spools/${number}/link`);
 
-/** The values that differ for linking custom spool `number` to catalog colour `color`, which the person found. */
+/** The values that differ for linking custom spool `number` to catalog color `color`, which the person found. */
 export const getChosenLink = (number: number, color: string) =>
   send<Suggestion>("GET", `/api/filament/spools/${number}/link?color=${encodeURIComponent(color)}`);
 
@@ -45,7 +45,7 @@ export function numbersText(numbers: number[]): string {
   return named.length ? `${named.join(", ")} and ${last}` : (last ?? "");
 }
 
-/** "ELEGOO PLA Sparkle · Dark Gray": the catalog's names for the colour. */
+/** "ELEGOO PLA Sparkle · Dark Gray": the catalog's names for the color. */
 export const colorText = (suggestion: Suggestion) =>
   `${suggestion.filament.brand} ${suggestion.filament.name} · ${suggestion.color.name}`;
 

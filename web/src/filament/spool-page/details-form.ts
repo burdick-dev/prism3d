@@ -1,4 +1,4 @@
-// Edit details' fields (Figma 299:2945): each value as a field shows it, what a typed one becomes,
+// Edit filament' fields (Figma 299:2945): each value as a field shows it, what a typed one becomes,
 // and the changes Save sends. Nothing here renders.
 
 import type { Measurement } from "../data/catalog";
@@ -22,9 +22,9 @@ export const SECTIONS: { title: string; fields: Field[] }[] = [
     ],
   },
   {
-    title: "Colour",
+    title: "Color",
     fields: [
-      { key: "color.name", label: "Colour name", kind: "needed" },
+      { key: "color.name", label: "Color name", kind: "needed" },
       { key: "color.hex", label: "Hex", kind: "hex" },
       { key: "color.transmission_distance", label: "TD", kind: "number" },
       { key: "filament.density", label: "Density", kind: "number", unit: "g/cm³" },

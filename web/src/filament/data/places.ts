@@ -158,13 +158,14 @@ export function notPlacedDetail(chip: Chip, now = new Date()): string {
 /** The most colors a material row draws before "+N". */
 export const SWATCHES = 8;
 
-export type MaterialRow = { material: string; count: number; colors: SpoolColor[]; more: number };
+/** `material` is null for the spools with no filament, which the row calls Other. */
+export type MaterialRow = { material: string | null; count: number; colors: SpoolColor[]; more: number };
 
-/** A crowded place's spools by material, most first, each with its colors. */
+/** A crowded place's spools by material, most first, each with its colors; Other last among equals. */
 export function byMaterial(spools: Chip[]): MaterialRow[] {
-  const rows = new Map<string, { count: number; colors: Map<string, SpoolColor> }>();
+  const rows = new Map<string | null, { count: number; colors: Map<string, SpoolColor> }>();
   for (const spool of spools) {
-    const material = spool.filament?.material ?? "Other";
+    const material = spool.filament?.material ?? null;
     const row = rows.get(material) ?? { count: 0, colors: new Map() };
     row.count += 1;
     if (spool.color) row.colors.set(colorKey(spool.color), spool.color);
@@ -180,7 +181,7 @@ export function byMaterial(spools: Chip[]): MaterialRow[] {
         more: Math.max(0, colors.length - SWATCHES),
       };
     })
-    .sort((a, b) => b.count - a.count || a.material.localeCompare(b.material));
+    .sort((a, b) => b.count - a.count || (a.material ?? "\uffff").localeCompare(b.material ?? "\uffff"));
 }
 
 /** Where the spool is and where Return takes it, as the Where it is card reads it. */

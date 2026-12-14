@@ -8,12 +8,16 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::response::IntoResponse;
 use axum::response::Response;
+use filament::details::Details;
 use filament::details::Difference;
+use filament::details::Edits;
 use filament::details::differences;
 use filament::details::kept;
 use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::types::Json as StoredJson;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -21,7 +25,6 @@ use crate::Failure;
 use crate::details;
 use crate::details::stored;
 use crate::history::Change;
-use crate::history::record;
 use crate::link_suggest::Custom;
 use crate::link_suggest::catalog_copy;
 use crate::one_spool;
@@ -59,7 +62,7 @@ pub struct Form {
 struct Locked {
     id: Uuid,
     number: i64,
-    details: sqlx::types::Json<details::Stored>,
+    details: StoredJson<details::Stored>,
     linked: bool,
     starting: f64,
     bought_as: String,
@@ -81,13 +84,16 @@ fn choice<'a>(choices: &'a [Choice], difference: &Difference) -> Result<&'a Choi
         .ok_or_else(changed_since)
 }
 
-/// Links one locked spool to the form's color, or refuses it.
-async fn link_one(
-    state: &AppState,
-    change: &mut Change<'_>,
-    spool: Locked,
-    form: &Form,
-) -> Result<(), Failure> {
+#[derive(Serialize)]
+struct Link {
+    id: Uuid,
+    details: Details,
+    edited: Edits,
+    event: Value,
+}
+
+/// Checks a locked spool against the form and works out the link to store.
+fn prepare_link(state: &AppState, spool: &Locked, form: &Form) -> Result<Link, Failure> {
     if spool.linked {
         return Err(Failure::Conflict(format!(
             "#{} is already linked to the catalog.",
@@ -113,21 +119,34 @@ async fn link_one(
     copy.effective(&edits)
         .and_then(|effective| effective.details.checked())
         .map_err(Failure::Refused)?;
-    sqlx::query(
-        "update spools set catalog_id = $2, details = $3, details_edited = $4 where id = $1",
-    )
-    .bind(spool.id)
-    .bind(form.color_id)
-    .bind(sqlx::types::Json(&copy))
-    .bind(sqlx::types::Json(&edits))
-    .execute(&mut **change)
-    .await?;
-    let detail = json!({
+    let event = json!({
         "catalog_id": id,
         "catalog_version": state.catalog.version(),
         "kept": edits.keys().collect::<Vec<_>>(),
     });
-    record(change, spool.id, "linked", detail).await?;
+    Ok(Link {
+        id: spool.id,
+        details: copy,
+        edited: edits,
+        event,
+    })
+}
+
+/// Writes links and their history together, in the transaction holding the spools.
+async fn store_links(change: &mut Change<'_>, color: Uuid, links: &[Link]) -> Result<(), Failure> {
+    sqlx::query(
+        "with linked as ( \
+             update spools s set catalog_id = $1, details = l.details, details_edited = l.edited \
+             from jsonb_to_recordset($2) as l(id uuid, details jsonb, edited jsonb, event jsonb) \
+             where s.id = l.id returning s.id, s.number, l.event \
+         ) \
+         insert into spool_events (id, spool_id, kind, detail) \
+         select gen_random_uuid(), id, 'linked', event from linked order by number",
+    )
+    .bind(color)
+    .bind(StoredJson(links))
+    .execute(&mut **change)
+    .await?;
     Ok(())
 }
 
@@ -164,15 +183,15 @@ pub async fn link(
             "No spool has the number {missing}."
         )));
     }
-    let mut numbers = Vec::new();
-    for spool in locked {
-        numbers.push(spool.number);
-        link_one(&state, &mut change, spool, &form).await?;
-    }
+    let links = locked
+        .iter()
+        .map(|spool| prepare_link(&state, spool, &form))
+        .collect::<Result<Vec<_>, _>>()?;
+    store_links(&mut change, form.color_id, &links).await?;
     change.commit().await?;
     let mut spools = Vec::new();
-    for number in numbers {
-        spools.extend(one_spool::load(&state.pool, number).await?);
+    for spool in locked {
+        spools.extend(one_spool::load(&state.pool, spool.number).await?);
     }
     Ok(Json(json!({ "spools": spools })).into_response())
 }

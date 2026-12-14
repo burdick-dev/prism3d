@@ -141,8 +141,8 @@ describe("used up spools", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([
-      "#9 Aqua BluePanchroma Basic PLA · given away 19 Nov · $24.99",
-      "#2 Unknown colorNot in the catalog · used up 2 Nov",
+      "#9 Aqua BluePanchroma Basic PLA · given away Nov 19 · $24.99",
+      "#2 Unknown colorNot in the catalog · used up Nov 2",
     ]);
     expect(screen.queryByRole("region", { name: "Prusament PETG" })).toBeNull();
     expect(within(usedUp).getByRole("link", { name: "#9 Aqua Blue" }).getAttribute("href")).toBe("/filament/spools/9");

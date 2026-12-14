@@ -114,7 +114,7 @@ describe("editing and finishing with a spool", () => {
     await user.click(within(dialog).getByRole("button", { name: "Archive" }));
 
     expect(api.sent("POST", `${PATH}/archive`)[0]?.body).toEqual({ reason: "damaged" });
-    expect(screen.getByText("Damaged on 11 Dec 2026")).toBeTruthy();
+    expect(screen.getByText("Damaged on Dec 11, 2026")).toBeTruthy();
   });
 
   test("not used up after all asks for the weight it has left", async () => {
@@ -126,7 +126,7 @@ describe("editing and finishing with a spool", () => {
     await user.click(screen.getByRole("button", { name: "Put back" }));
 
     expect(api.sent("POST", `${PATH}/restore`)[0]?.body).toEqual({ remaining_grams: 640 });
-    expect(screen.queryByText("Used up on 10 Dec 2026")).toBeNull();
+    expect(screen.queryByText("Used up on Dec 10, 2026")).toBeNull();
     expect(screen.getByRole("button", { name: "Update weight" })).toBeTruthy();
   });
 

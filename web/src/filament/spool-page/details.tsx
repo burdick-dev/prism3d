@@ -1,6 +1,6 @@
 import { Banner } from "../../ui";
 import { shortDay } from "../data/drying";
-import { day, money } from "../data/format";
+import { day, money, weight } from "../data/format";
 import { whereLines } from "../data/places";
 import type { Spool } from "../data/spools";
 
@@ -48,19 +48,21 @@ const boughtAs = { spool: "Spool", cardboard: "Cardboard spool", refill: "Refill
 
 type Row = [label: string, value: string | null];
 
-/** What was paid and where, what that is worth now, the lot, and when it was last dried. */
+/** What was paid, when, where and for how much filament; the lot, and when it was last dried. */
 export function Details({ spool, onEdit }: { spool: Spool; onEdit: () => void }) {
   const purchase: Row[] = [
+    ["Price", price(spool)],
     ["Purchased on", spool.bought_on ? day(spool.bought_on) : null],
-    ["Purchased as", boughtAs[spool.bought_as]],
     ["Purchased from", spool.seller],
     ["Purchase order number", spool.order_number],
-    ...prices(spool),
+    ["Amount purchased", spool.starting_grams > 0 ? weight(spool.starting_grams) : null],
+    ["Cost per kg", costPerKg(spool)],
+    ["Purchased as", boughtAs[spool.bought_as]],
   ];
   const dried = spool.drying[0]?.started_at;
   const use: Row[] = [
     ["Lot", spool.lot],
-    ["Last dried", dried ? `${shortDay(dried)} ${new Date(dried).getFullYear()}` : null],
+    ["Last dried", dried ? `${shortDay(dried)}, ${new Date(dried).getFullYear()}` : null],
   ];
   return (
     <section className="spool-panel" aria-labelledby="details-title">
@@ -98,14 +100,12 @@ function Rows({ rows }: { rows: Row[] }) {
 }
 
 /** The price, the cost per kilogram, and the value of what is left. */
-function prices(spool: Spool): Row[] {
-  if (spool.price === null || spool.currency === null) return [];
-  const price = Number(spool.price);
-  const currency = spool.currency;
-  const rows: Row[] = [["Price", money(price, currency)]];
-  if (spool.starting_grams > 0) {
-    rows.push(["Cost per kg", money((price * 1000) / spool.starting_grams, currency)]);
-    rows.push(["Value left", money((price * spool.remaining_grams) / spool.starting_grams, currency)]);
-  }
-  return rows;
+function price(spool: Spool): string | null {
+  if (spool.price === null || spool.currency === null) return null;
+  return money(Number(spool.price), spool.currency);
+}
+
+function costPerKg(spool: Spool): string | null {
+  if (spool.price === null || spool.currency === null || spool.starting_grams <= 0) return null;
+  return money((Number(spool.price) * 1000) / spool.starting_grams, spool.currency);
 }

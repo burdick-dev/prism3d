@@ -60,7 +60,8 @@ export function MySpools({ search }: { search: string }) {
           value={filters.q}
           onChange={(event) => change({ q: event.target.value }, true)}
         />
-        {shelf && !narrow ? <ChipRows shelf={shelf} filters={filters} change={change} /> : null}
+        {/* Used up lists every used-up spool, so it has no chips to narrow it. */}
+        {shelf && !narrow && !filters.used ? <ChipRows shelf={shelf} filters={filters} change={change} /> : null}
       </div>
       {shelf ? <View counts={shelf.counts} filters={filters} narrow={narrow} change={change} /> : null}
       {filters.used ? <UsedUp narrow={narrow} /> : null}

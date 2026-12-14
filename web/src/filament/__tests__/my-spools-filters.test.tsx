@@ -261,3 +261,50 @@ describe("My spools' brands", () => {
     expect(pressed("ELEGOO")).toBe("true");
   });
 });
+
+describe("My spools' chips, staying usable", () => {
+  test("closing More brands by keyboard puts focus back on its chip", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+
+    await user.click(await screen.findByRole("button", { name: "More brands ▾" }));
+    await user.tab();
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More brands ▾" }));
+
+    await user.click(screen.getByRole("button", { name: "More brands ▾" }));
+    await user.tab();
+    await user.keyboard("{Enter}");
+
+    expect(window.location.search).toBe("?brand=eSun");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "eSun ▾" }));
+  });
+
+  test("a chosen brand no spool has leaves All brands to go back by", async () => {
+    const user = userEvent.setup();
+    const oneBrand: Shelf = { ...shelf, groups: groups.slice(0, 1) };
+    open("/filament/spools?brand=Overture", oneBrand);
+
+    expect(await screen.findByText("No spool matches. Try another search.")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "All brands" }));
+
+    expect(shown()).toEqual(["Yellow", "Ivory"]);
+    expect(window.location.search).toBe("");
+  });
+
+  test("Used up has no material or brand chips, since it lists every used-up spool", async () => {
+    window.history.replaceState(null, "", "/filament/spools?used=true");
+    fakeApi({
+      "GET /api/filament/spools": { body: shelf },
+      "GET /api/filament/spools/used-up": { body: { spools: [] } },
+    });
+    render(<FilamentApp />);
+
+    expect(await screen.findByRole("region", { name: "Used up" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Brand" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Material" })).toBeNull();
+  });
+});

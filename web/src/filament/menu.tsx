@@ -5,12 +5,18 @@ export type MenuItem = { label: string; action: () => void };
 
 /**
  * A button that opens a list of choices below it, as the spool page's More menu (Figma 300:2997)
- * does. It closes on a choice, on Escape, or on a click outside it.
+ * does. It closes on a choice, on Escape, or on a click outside it. A choice or Escape puts focus
+ * back on the button, since the item that had it is gone.
  */
 export function Menu({ trigger, className, items }: { trigger: ReactNode; className: string; items: MenuItem[] }) {
   const [open, setOpen] = useState(false);
   const menu = useId();
   const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
   useEffect(() => {
     if (!open) return;
     const outside = (event: MouseEvent) => {
@@ -20,15 +26,16 @@ export function Menu({ trigger, className, items }: { trigger: ReactNode; classN
     return () => document.removeEventListener("mousedown", outside);
   }, [open]);
   const closeOnEscape = (event: KeyboardEvent) => {
-    if (event.key === "Escape") setOpen(false);
+    if (event.key === "Escape") close();
   };
   const choose = (action: () => void) => () => {
-    setOpen(false);
+    close();
     action();
   };
   return (
     <div className="more-menu" ref={root}>
       <button
+        ref={button}
         type="button"
         className={className}
         aria-haspopup="menu"

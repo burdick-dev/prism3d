@@ -1,15 +1,20 @@
 import { Chip } from "../catalog/filters";
-import { materialsOf, type SpoolFilters } from "../data/spool-filters";
+import { brandsOf, materialsOf, type SpoolFilters } from "../data/spool-filters";
 import type { Shelf } from "../data/spools";
+import { Menu } from "../menu";
 import type { Change } from "./counts";
+
+/** The brands with the most spools that get a chip of their own; the rest are under More brands. */
+const SHOWN_BRANDS = 5;
 
 type RowProps = { shelf: Shelf; filters: SpoolFilters; change: Change };
 
-/** The materials row; a phone has none. */
+/** The materials row, and the brands row under it; a phone has neither. */
 export function ChipRows(props: RowProps) {
   return (
     <>
       <Materials {...props} />
+      <Brands {...props} />
     </>
   );
 }
@@ -29,5 +34,40 @@ function Materials({ shelf, filters, change }: RowProps) {
         </Chip>
       ))}
     </div>
+  );
+}
+
+/** All brands, the five with the most spools, and the rest by name under More brands. */
+function Brands({ shelf, filters, change }: RowProps) {
+  const brands = brandsOf(shelf.groups);
+  if (brands.length < 2) return null;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row.
+    <div className="spool-materials spool-brands" role="group" aria-label="Brand">
+      <Chip on={!filters.brand} onClick={() => change({ brand: null })}>
+        All brands
+      </Chip>
+      {brands.slice(0, SHOWN_BRANDS).map((brand) => (
+        <Chip key={brand} on={filters.brand === brand} onClick={() => change({ brand })}>
+          {brand}
+        </Chip>
+      ))}
+      <MoreBrands rest={brands.slice(SHOWN_BRANDS)} brand={filters.brand} change={change} />
+    </div>
+  );
+}
+
+/** The other brands by name; the chip reads the brand chosen from them, while it is chosen. */
+function MoreBrands({ rest, brand, change }: { rest: string[]; brand: string | null; change: Change }) {
+  if (rest.length === 0) return null;
+  const chosen = rest.find((name) => name === brand);
+  return (
+    <Menu
+      trigger={`${chosen ?? "More brands"} ▾`}
+      className={chosen ? "chip on" : "chip"}
+      items={rest
+        .sort((a, b) => a.localeCompare(b))
+        .map((name) => ({ label: name, action: () => change({ brand: name }) }))}
+    />
   );
 }

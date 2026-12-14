@@ -13,6 +13,7 @@ const holdingKinds: Record<Holding, PlaceKind[]> = { printers: ["ams", "external
 export type SpoolFilters = {
   q: string;
   material: string | null;
+  brand: string | null;
   in: Holding | null;
   low: boolean;
   used: boolean;
@@ -25,6 +26,7 @@ export function spoolFiltersFrom(search: string): SpoolFilters {
   return {
     q: params.get("q") ?? "",
     material: params.get("material"),
+    brand: params.get("brand"),
     in: holdingOf(params.get("in")),
     low: params.get("low") === "true",
     used: params.get("used") === "true",
@@ -38,6 +40,7 @@ export function spoolSearchOf(filters: SpoolFilters): string {
   const entries: [string, string | null | false][] = [
     ["q", filters.q.trim() !== "" && filters.q],
     ["material", filters.material],
+    ["brand", filters.brand],
     ["in", filters.in],
     ["low", filters.low && "true"],
     ["used", filters.used && "true"],
@@ -53,8 +56,19 @@ export function materialsOf(groups: Group[]): string[] {
   return [...seen];
 }
 
+/** The brands of the spools you have, most spools first, then by name. Spools with no brand have none. */
+export function brandsOf(groups: Group[]): string[] {
+  const spools = new Map<string, number>();
+  for (const group of groups) {
+    const brand = group.filament?.brand;
+    if (brand) spools.set(brand, (spools.get(brand) ?? 0) + group.spools.length);
+  }
+  return [...spools].sort(([a, m], [b, n]) => n - m || a.localeCompare(b)).map(([brand]) => brand);
+}
+
 const groupMatches = (group: Group, filters: SpoolFilters) =>
-  !filters.material || group.filament?.material === filters.material;
+  (!filters.material || group.filament?.material === filters.material) &&
+  (!filters.brand || group.filament?.brand === filters.brand);
 
 const held = (spool: ListedSpool, holding: Holding | null) =>
   !holding || holdingKinds[holding].some((kind) => kind === spool.place?.kind);

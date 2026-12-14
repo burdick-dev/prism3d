@@ -194,9 +194,19 @@
   font: var(--type-secondary);
 }
 
-/* The color, then the code set apart after it. */
+/* The color, then the code after it; a long color is cut short, never the code. */
+.spool-name .spool-title {
+  display: flex;
+  align-items: baseline;
+}
+
 .spool-name .spool-title a {
-  display: inline;
+  min-width: 0;
+}
+
+.spool-name .spool-title .listed-code {
+  flex: none;
+  white-space: pre;
 }
 
 .spool-left {

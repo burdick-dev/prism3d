@@ -369,4 +369,16 @@ describe("My spools' search", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
     expect(document.activeElement).toBe(info);
   });
+
+  test("on a touch screen a tap opens the search tip and a second tap closes it", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+    const info = await screen.findByRole("button", { name: "What you can search by" });
+
+    await user.pointer({ keys: "[TouchA]", target: info });
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+
+    await user.pointer({ keys: "[TouchA]", target: info });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
 });

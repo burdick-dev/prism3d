@@ -181,3 +181,21 @@ describe("a spool whose empty weight is not known", () => {
     expect(within(screen.getByRole("dialog")).getByLabelText("Empty spool")).toBeTruthy();
   });
 });
+
+describe("Edit purchase refusals", () => {
+  test("Edit purchase asks for the price as a number when it is not one", async () => {
+    const { api, user } = await open(spool12);
+
+    await user.click(
+      within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit purchase · Aqua Blue" });
+    const price = within(dialog).getByRole("textbox", { name: "Price" });
+    await user.clear(price);
+    await user.type(price, "cheap");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(within(dialog).getByText("Enter the price as a number, such as 24.99.")).toBeTruthy();
+    expect(api.sent("PATCH", PATH)).toEqual([]);
+  });
+});

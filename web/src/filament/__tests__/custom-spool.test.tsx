@@ -220,6 +220,22 @@ describe("adding another like this", () => {
     });
   });
 
+  test("a code typed in lower case starts from that spool, kept in capitals", async () => {
+    const user = userEvent.setup();
+    // The service answers a code in either case.
+    const api = open("/filament/spools/new?like=d4gkr", {
+      "GET /api/filament/spools/d4gkr": { body: custom4 },
+      "GET /api/filament/spools/d4gkr/details": { body: values4 },
+    });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Add a custom spool" })).toBeTruthy();
+    expect(((await screen.findByRole("textbox", { name: "Purchased from" })) as HTMLInputElement).value).toBe(
+      "Elegoo store",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(sent(api)).toMatchObject({ seller: "Elegoo store", custom: { from: { spool: "D4GKR" } } });
+  });
+
   test("a linked spool opens Add a spool of its color, filled from it and its order number, keeping its own values", async () => {
     const user = userEvent.setup();
     const black = {

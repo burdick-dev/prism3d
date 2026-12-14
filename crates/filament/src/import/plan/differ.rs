@@ -6,6 +6,7 @@
 //! lot are each spool's own and are not asked about.
 
 use rust_decimal::Decimal;
+use serde::Deserialize;
 use serde::Serialize;
 
 use super::filaments::Group;
@@ -37,11 +38,21 @@ pub struct Choice {
 }
 
 /// A value as the file gives it. A number is compared by its value, so 60 and 60.0 are one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Value {
     Text(String),
     Number(Decimal),
+}
+
+impl Value {
+    /// The value as the preview compares it: a number without trailing zeros.
+    pub fn normalized(self) -> Self {
+        match self {
+            Self::Number(number) => Self::Number(number.normalize()),
+            text => text,
+        }
+    }
 }
 
 type Read = fn(&ImportedSpool) -> Option<Value>;

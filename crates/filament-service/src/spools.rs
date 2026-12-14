@@ -20,6 +20,8 @@ use filament::spool::BoughtAs;
 use filament::spool::Checked;
 use filament::spool::NewSpools;
 use filament::spool::Of;
+use filament::spool::Price;
+use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::Postgres;
@@ -223,14 +225,13 @@ async fn insert(
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;
-    let detail = json!({
-        "grams": spools.starting_weight_grams,
-        "remaining_grams": spools.remaining_weight_grams,
-        "bought_as": spools.bought_as.as_str(),
-        "price": price,
-        "currency": currency,
-        "seller": spools.seller,
-    });
+    let detail = added(
+        spools.starting_weight_grams,
+        spools.remaining_weight_grams,
+        spools.bought_as,
+        spools.price.as_ref(),
+        spools.seller.as_deref(),
+    );
     history::record(transaction, id, "added", detail).await?;
     Ok(Added { id, number })
 }
@@ -260,8 +261,26 @@ pub async fn link_tag(
     }
 }
 
+/// What the history records when a spool is added.
+pub(crate) fn added(
+    grams: Decimal,
+    remaining: Decimal,
+    bought_as: BoughtAs,
+    price: Option<&Price>,
+    seller: Option<&str>,
+) -> serde_json::Value {
+    json!({
+        "grams": grams,
+        "remaining_grams": remaining,
+        "bought_as": bought_as.as_str(),
+        "price": price.map(|price| price.amount),
+        "currency": price.map(|price| price.currency.as_str()),
+        "seller": seller,
+    })
+}
+
 /// A number the columns cannot hold is the person's to fix, not a fault.
-fn too_large(error: sqlx::Error) -> Failure {
+pub(crate) fn too_large(error: sqlx::Error) -> Failure {
     match &error {
         sqlx::Error::Database(database) if database.code().as_deref() == Some("22003") => {
             Failure::Refused("A weight or price is too large.".to_string())

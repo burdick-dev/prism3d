@@ -21,7 +21,7 @@ use crate::Failure;
 use crate::import_yours::yours;
 
 /// The largest request: a file of some tens of thousands of spools, as JSON.
-const MAX_BODY: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_BODY: usize = 32 * 1024 * 1024;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route(
@@ -45,7 +45,8 @@ async fn answer(
     let Json(form) = form?;
     let spools = read(form.source, form.file.as_bytes())
         .map_err(|refused| Failure::Refused(refused.message().to_string()))?;
-    let yours = yours(&state.pool, form.source).await?;
+    let mut connection = state.pool.acquire().await?;
+    let yours = yours(&mut connection, form.source).await?;
     let preview = preview(form.source, &spools, &state.catalog, &yours)?;
     Ok(Json(preview).into_response())
 }

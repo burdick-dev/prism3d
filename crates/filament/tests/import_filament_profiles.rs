@@ -34,7 +34,7 @@ fn decimal(value: &str) -> Option<Decimal> {
 
 fn one_csv_spool() -> ImportedSpool {
     let file = format!(
-        "{HEADER}\nqzkxwvbnm,Bambu Lab,PLA Basic,PLA,Jade White (10100),#FFFFFF,0.5,Left by the \
+        "{HEADER}\nqzkxwvbnm,Bambu Lab,PLA,Basic,Jade White (10100),#FFFFFF,0.5,Left by the \
          door,Shelf: Rack A,812,250,1234,https://example.test/s/qzkxwvbnm,\
          2026-10-01T08:30:00.123+00:00,0.7,Plastic,2026-03-14,https://shop.example.test/o/1,\
          Bundle of four,19.99,2026-09-02,180,60,220,0.02,0.98,USD\n"
@@ -128,7 +128,7 @@ fn shelf_alone_is_no_place_empty_is_used_up_and_other_text_is_kept() {
 #[test]
 fn a_multi_color_spool_keeps_every_hex_in_order() {
     let file = format!(
-        "{HEADER}\nmmmmmmmmm,Polymaker,PLA Silk,PLA,Rainbow,\"#ff0000,#00FF00,#0000ff\",,,,1000,,\
+        "{HEADER}\nmmmmmmmmm,Polymaker,PLA,Silk,Rainbow,\"#ff0000,#00FF00,#0000ff\",,,,1000,,\
          9,,,,,,,,,,,,,,,\n"
     );
     let [spool] = spools(&file).try_into().expect("one spool");
@@ -153,8 +153,8 @@ fn an_older_export_with_a_uuid_id_a_bom_and_no_filament_id_is_read() {
 fn the_json_export_reads_like_the_csv_with_its_tags_and_ids() {
     let file = r##"{"as_of": "2026-12-01T00:00:00Z", "data": [{
         "short_code": "jsonspool", "filament_id": 42, "bambu_filament_id": "GFA00",
-        "external_id": "spoolease:7", "brand": "Bambu Lab", "material": "PLA Matte",
-        "material_type": "PLA", "color": "Charcoal (11101)", "rgb": "#000000",
+        "external_id": "spoolease:7", "brand": "Bambu Lab", "material": "PLA",
+        "material_type": "Matte", "color": "Charcoal (11101)", "rgb": "#000000",
         "td_value": null, "notes": "", "location": "Shelf: Dry box", "remaining_grams": 700,
         "empty_spool_weight": 250, "spool_url": "https://example.test/s/jsonspool",
         "updated_at": "2026-11-30T10:00:00+00:00", "other_tag_ids": ["04A1B2C3D4E5F6", "1A2B3C4D"],
@@ -292,4 +292,28 @@ fn a_csv_that_is_not_text_is_refused_naming_the_row() {
     let file = b"short_code,brand,color\ns1,Overture,White\ns2,\xff\xfe,White\n";
     let refused = read(Source::FilamentProfiles, file).expect_err("refused");
     assert_eq!(refused.message(), "Row 3: the file does not read as CSV.");
+}
+
+#[test]
+fn the_product_is_the_plastic_and_the_makers_line_of_it() {
+    let file = r##"[
+        {"short_code": "a", "brand": "Acme", "material": "PETG", "material_type": "PETG-CF", "color": "Black"},
+        {"short_code": "b", "brand": "Acme", "material": "PLA", "color": "Black"},
+        {"short_code": "c", "brand": "Acme", "material_type": "Silk", "color": "Black"},
+        {"short_code": "d", "brand": "Acme", "material": "PA", "material_type": "Sparkle", "color": "Black"},
+        {"short_code": "e", "brand": "Acme", "material": "PLA+", "material_type": "PLA+ Matte", "color": "Black"},
+        {"short_code": "f", "brand": "Acme", "material": "PLA+", "material_type": "PLA Matte", "color": "Black"}
+    ]"##;
+    let products: Vec<Option<String>> = spools(file).into_iter().map(|s| s.product).collect();
+    assert_eq!(
+        products,
+        [
+            Some("PETG-CF".into()),
+            Some("PLA".into()),
+            Some("Silk".into()),
+            Some("PA Sparkle".into()),
+            Some("PLA+ Matte".into()),
+            Some("PLA+ PLA Matte".into())
+        ]
+    );
 }

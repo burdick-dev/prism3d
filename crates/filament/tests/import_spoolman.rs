@@ -3,6 +3,8 @@
 //! as a blank cell, and each extra field's value as JSON.
 
 use filament::import::ImportedSpool;
+use filament::import::MAX_FILE;
+use filament::import::MAX_SPOOLS;
 use filament::import::Source;
 use filament::import::read;
 use rust_decimal::Decimal;
@@ -180,5 +182,22 @@ fn a_used_weight_too_large_to_take_away_is_refused_naming_the_row() {
     assert_eq!(
         refusal(file),
         "Spool 1: used_weight -1 cannot be taken from 79228162514264337593543950335."
+    );
+}
+
+#[test]
+fn a_file_too_large_or_with_too_many_spools_is_refused_before_it_is_read() {
+    let large = format!("[{}]", " ".repeat(MAX_FILE));
+    assert!(refusal(&large).contains("too large to be a spool export"));
+
+    let spool = r#"{"id": 1, "used_weight": 1}"#;
+    let list = format!("[{}]", vec![spool; MAX_SPOOLS + 1].join(","));
+    assert!(refusal(&list).contains(&format!("more than {MAX_SPOOLS} spools")));
+
+    let row = "1,1";
+    let rows = vec![row; MAX_SPOOLS + 1].join("\n");
+    assert!(
+        refusal(&format!("id,used_weight\n{rows}\n"))
+            .contains(&format!("more than {MAX_SPOOLS} spools"))
     );
 }

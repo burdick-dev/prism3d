@@ -38,6 +38,8 @@ pub use places::Places;
 pub use places::Placing;
 pub use refills::RefillWeight;
 
+pub(crate) use filaments::squashed;
+
 use super::ImportedSpool;
 use super::Source;
 use crate::catalog::Catalog;

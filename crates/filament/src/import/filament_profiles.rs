@@ -3,6 +3,8 @@
 //! has the tag IDs, Bambu Lab's filament ID and `external_id`, and may hold the spool's own values
 //! under `spool_properties`.
 
+use std::collections::HashSet;
+
 use super::ImportedSpool;
 use super::Refused;
 use super::rows::Row;
@@ -32,13 +34,14 @@ fn spool(mut row: Row) -> Result<ImportedSpool, Refused> {
     })?;
     let (color_name, maker_color_code) = split_color(row.text(&["color"]));
     let (location, used_up) = place(row.text(&["location"]));
+    let material = row.text(&["material"]);
     let mut spool = ImportedSpool {
         source_id,
         filament_source_id: row.text(&["filament_id"]),
         bambu_filament_id: row.text(&["bambu_filament_id"]),
         brand: row.text(&["brand"]),
-        product: row.text(&["material"]),
-        material: row.text(&["material_type"]),
+        product: product(material.as_deref(), row.text(&["material_type"])),
+        material,
         color_name,
         maker_color_code,
         hexes: row.hexes(&["rgb"])?,
@@ -91,6 +94,33 @@ fn temperature(part: &str) -> [String; 4] {
         format!("spool_properties.{part}_temp"),
         filament,
     ]
+}
+
+/// Whether the maker's `line` names the plastic `material` as whole words: `PETG-CF` names
+/// `PETG`, and `Sparkle` does not name `PA`.
+fn names(line: &str, material: &str) -> bool {
+    let line: HashSet<String> = words(line).collect();
+    words(material).all(|word| line.contains(&word))
+}
+
+/// The words of `text` in lower case, split at anything but a letter, a digit or `+`, so `PLA+`
+/// stays `pla+` and `PETG-CF` is `petg` and `cf`.
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '+'))
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// The product, from the plastic (`material`, such as `PLA`) and the maker's line of it
+/// (`material_type`, such as `Basic`): `PLA Basic`. A line that already names the plastic, such
+/// as `PETG-CF` for `PETG`, is the product as it is.
+fn product(material: Option<&str>, line: Option<String>) -> Option<String> {
+    let named = |line: &str| material.is_none_or(|material| names(line, material));
+    match line {
+        Some(line) if named(&line) => Some(line),
+        Some(line) => material.map(|material| format!("{material} {line}")),
+        None => material.map(str::to_string),
+    }
 }
 
 /// The color's name and the maker's code for it, from `Black (41101)`.

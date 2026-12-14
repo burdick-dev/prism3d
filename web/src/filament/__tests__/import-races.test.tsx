@@ -56,6 +56,25 @@ describe("importing spools: a file still being read", () => {
   });
 });
 
+describe("importing spools: a file that cannot be read", () => {
+  test("says so, keeps nothing of it, and another file can be chosen", async () => {
+    const user = userEvent.setup();
+    openImport();
+    await user.click(screen.getByRole("radio", { name: /^3D Filament Profiles/ }));
+    const broken = new File([FILE], "broken.csv", { type: "text/csv" });
+    Object.defineProperty(broken, "text", { value: () => Promise.reject(new Error("unreadable")) });
+
+    await upload(user, broken);
+
+    expect(await screen.findByText("The file could not be read.")).toBeTruthy();
+    expect(screen.queryByText("broken.csv")).toBeNull();
+    expect(button("Next: filaments")).toHaveProperty("disabled", true);
+    await upload(user, new File([FILE], "spools.csv", { type: "text/csv" }));
+    expect(await screen.findByText("3D Filament Profiles CSV · 14 spools · 9 filaments")).toBeTruthy();
+    expect(screen.queryByText("The file could not be read.")).toBeNull();
+  });
+});
+
 describe("importing spools: going back while Import runs", () => {
   test("an import that ends after another file is chosen leaves that file's import alone", async () => {
     const user = userEvent.setup();

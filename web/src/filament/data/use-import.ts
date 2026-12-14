@@ -72,8 +72,17 @@ export function useImport() {
   /** Reads `file`, then previews it with the source chosen by then, unless another file was chosen. */
   async function chooseFile(file: File) {
     const mine = ++reads.current;
-    const text = await file.text();
-    if (mine === reads.current) await pick(chosen.current.source, { name: file.name, text });
+    const text = await file.text().catch(() => null);
+    if (mine !== reads.current) return;
+    if (text === null) return unreadable();
+    await pick(chosen.current.source, { name: file.name, text });
+  }
+
+  /** A file that could not be read leaves no file chosen, so another can be. */
+  function unreadable() {
+    turn.current++;
+    chosen.current = { source: chosen.current.source, file: null };
+    setState({ ...nothing, source: chosen.current.source, error: "The file could not be read." });
   }
 
   const change = (next: Partial<Draft>) =>

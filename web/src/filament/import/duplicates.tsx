@@ -7,8 +7,8 @@ type Change = (next: Partial<Draft>) => void;
 
 /**
  * Likely duplicates (Figma 336:3163): spools in the file like ones you added by hand, the same
- * color and weight. Each is ticked to import; an unticked one is skipped. A used-up one is left out
- * while used-up spools are.
+ * color and weight. Each is ticked to import; an unticked one is skipped. When used-up spools are
+ * left out, so are used-up ones here.
  */
 export function Duplicates({ preview, draft, change }: { preview: Preview; draft: Draft; change: Change }) {
   const duplicates = duplicatesShown(preview, draft);

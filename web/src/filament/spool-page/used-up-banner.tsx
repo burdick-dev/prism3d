@@ -27,7 +27,7 @@ export function UsedUpBanner({ spool, onChanged }: { spool: Spool; onChanged: (s
     const checked = weighingOf(scale, left);
     if (!checked.ok) return setError(checked.error);
     setBusy(true);
-    const saved = await restoreSpool(spool.number, checked.weighing);
+    const saved = await restoreSpool(spool.code, checked.weighing);
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
     onChanged(saved.value);

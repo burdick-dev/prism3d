@@ -133,8 +133,8 @@ function Unmatched({ slot, params }: { slot: PrinterSlot; params: URLSearchParam
         <h1 ref={heading} tabIndex={-1}>
           Already one of your spools
         </h1>
-        <p>This slot's RFID tag is on #{slot.spool.number}.</p>
-        <Link href={`/filament/spools/${slot.spool.number}`}>Open spool #{slot.spool.number}</Link>
+        <p>This slot's RFID tag is on spool {slot.spool.code}.</p>
+        <Link href={`/filament/spools/${slot.spool.code}`}>Open spool {slot.spool.code}</Link>
       </div>
     );
   }

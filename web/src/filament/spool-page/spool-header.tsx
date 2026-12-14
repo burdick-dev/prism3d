@@ -28,7 +28,7 @@ export function HeaderAction({
   onLink?: () => void;
 }) {
   const more = (
-    <MoreMenu number={spool.number} onEdit={() => onOpen("edit")} onDetails={() => onOpen("details")} onLink={onLink} />
+    <MoreMenu code={spool.code} onEdit={() => onOpen("edit")} onDetails={() => onOpen("details")} onLink={onLink} />
   );
   if (spool.archived_at) return <div className="spool-head-actions">{more}</div>;
   const weigh = () => {

@@ -20,10 +20,10 @@ const petg = {
   drying: { temperature: 65, hours: 4 },
 };
 
-export function listed(number: number, color: string, extra: Partial<ListedSpool> = {}): ListedSpool {
+export function listed(code: string, color: string, extra: Partial<ListedSpool> = {}): ListedSpool {
   return {
-    id: `spool-${number}`,
-    number,
+    id: `spool-${code}`,
+    code,
     color: { id: color.toLowerCase(), name: color, hex: "#5ebddb", hexes: [], transmission_distance: null },
     place: null,
     remaining_grams: 1000,
@@ -37,7 +37,7 @@ export const groups: Group[] = [
   {
     filament: polyterra,
     spools: [
-      listed(12, "Aqua Blue", {
+      listed("K7Q2M", "Aqua Blue", {
         place: {
           id: "h2d",
           name: "H2D Workshop A",
@@ -49,13 +49,13 @@ export const groups: Group[] = [
         },
         remaining_grams: 640,
       }),
-      listed(13, "Black", { remaining_grams: 210, running_low: true }),
+      listed("B3XR9", "Black", { remaining_grams: 210, running_low: true }),
     ],
   },
   {
     filament: petg,
     spools: [
-      listed(21, "Prusa Orange", {
+      listed("M2FZC", "Prusa Orange", {
         place: { id: "a", name: "Shelf A", kind: "shelf", path: "Shelf A", column: null, row: null, position: null },
       }),
     ],
@@ -69,7 +69,7 @@ export const shelf: Shelf = {
 };
 
 export const spool12: Spool = {
-  ...listed(12, "Aqua Blue", {
+  ...listed("K7Q2M", "Aqua Blue", {
     place: {
       id: "h2d",
       name: "H2D Workshop A",

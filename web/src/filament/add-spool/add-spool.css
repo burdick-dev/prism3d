@@ -154,7 +154,7 @@ form.add-spool input {
   color: var(--muted);
 }
 
-.number-note {
+.code-note {
   padding: 16px;
   border-radius: 12px;
   background: var(--sunken);
@@ -189,7 +189,7 @@ form.add-spool input {
     gap: 18px;
   }
 
-  .number-note {
+  .code-note {
     padding: 12px;
     color: var(--ink);
   }

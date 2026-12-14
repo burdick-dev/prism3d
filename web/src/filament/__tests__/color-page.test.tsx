@@ -15,7 +15,9 @@ const black = { id: "polyterra-black", name: "Charcoal Black", hex: "#1B1B1B", h
 /** One spool of Charcoal Black on the shelf. */
 const mine: Shelf = {
   ...shelf,
-  groups: [{ filament: shelf.groups[0]?.filament ?? null, spools: [listed(7, "Charcoal Black", { color: black })] }],
+  groups: [
+    { filament: shelf.groups[0]?.filament ?? null, spools: [listed("G7QXA", "Charcoal Black", { color: black })] },
+  ],
 };
 
 describe("a color's page", () => {
@@ -65,7 +67,9 @@ describe("a color's page", () => {
 
     const yours = await screen.findByRole("region", { name: "Your spools of this color" });
     expect(within(yours).getByText("1 spool")).toBeTruthy();
-    expect(within(yours).getByRole("link", { name: "Charcoal Black" }).getAttribute("href")).toBe("/filament/spools/7");
+    expect(within(yours).getByRole("link", { name: "Charcoal Black" }).getAttribute("href")).toBe(
+      "/filament/spools/G7QXA",
+    );
 
     const settings = screen.getByRole("region", { name: "Print settings" });
     const terms = within(settings)

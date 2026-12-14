@@ -27,7 +27,7 @@ export function EditDetails({
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void getSpoolValues(spool.number).then((answer) => {
+    void getSpoolValues(spool.code).then((answer) => {
       if (!live) return;
       if (answer.ok) setLoaded(answer.value);
       else setError(answer.error);
@@ -35,7 +35,7 @@ export function EditDetails({
     return () => {
       live = false;
     };
-  }, [spool.number]);
+  }, [spool.code]);
   const filament = spool.filament;
   const detail = [
     filament ? `${filament.brand} ${filament.name}` : null,
@@ -53,7 +53,7 @@ export function EditDetails({
       onClose={onClose}
     >
       {loaded ? (
-        <DetailsForm number={spool.number} loaded={loaded} onChanged={onChanged} onClose={onClose} />
+        <DetailsForm code={spool.code} loaded={loaded} onChanged={onChanged} onClose={onClose} />
       ) : error ? (
         <Banner>{error}</Banner>
       ) : (
@@ -66,12 +66,12 @@ export function EditDetails({
 }
 
 function DetailsForm({
-  number,
+  code,
   loaded,
   onChanged,
   onClose,
 }: {
-  number: number;
+  code: string;
   loaded: SpoolValues;
   onChanged: (spool: Spool) => void;
   onClose: () => void;
@@ -94,7 +94,7 @@ function DetailsForm({
     if (!checked.ok) return setError(checked.error);
     if (Object.keys(checked.changes).length === 0) return onClose();
     setBusy(true);
-    const saved = await editDetails(number, checked.changes);
+    const saved = await editDetails(code, checked.changes);
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
     onChanged(saved.value);

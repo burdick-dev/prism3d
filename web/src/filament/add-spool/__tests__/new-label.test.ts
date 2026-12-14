@@ -3,8 +3,8 @@ import { previewHref } from "../new-label";
 
 describe("the address of a new spool's label", () => {
   test("names the color, the spool it is like, the grams and the place it goes in", () => {
-    expect(previewHref({ color: "red", like: 4 }, 750, "shelf-1")).toBe(
-      "/api/filament/labels/new/spool.png?color=red&like=4&grams=750&place=shelf-1",
+    expect(previewHref({ color: "red", like: "D4GKR" }, 750, "shelf-1")).toBe(
+      "/api/filament/labels/new/spool.png?color=red&like=D4GKR&grams=750&place=shelf-1",
     );
   });
 

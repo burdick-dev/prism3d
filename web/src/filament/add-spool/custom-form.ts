@@ -9,7 +9,7 @@ import { type Field, parse, resultField, SECTIONS, textOf } from "../spool-page/
 import { blank, type Checked, type Form, type SizeChoice, type Sized, sizesOf, spoolRequest } from "./form";
 
 /** What a custom spool's values start from: a catalog filament, one of your spools, or nothing. */
-export type Start = { kind: "filament"; id: string } | { kind: "spool"; number: number } | { kind: "blank" };
+export type Start = { kind: "filament"; id: string } | { kind: "spool"; code: string } | { kind: "blank" };
 
 const field = (key: string) => SECTIONS.flatMap((section) => section.fields).find((each) => each.key === key) as Field;
 
@@ -131,7 +131,7 @@ export function customPreview(base: Values, typed: Record<string, string>, start
 }
 
 const fromOf = (start: Start) =>
-  start.kind === "filament" ? { filament: start.id } : start.kind === "spool" ? { spool: start.number } : null;
+  start.kind === "filament" ? { filament: start.id } : start.kind === "spool" ? { spool: start.code } : null;
 
 /**
  * What Save sends: the form as Add a spool sends it, in the size chosen in the diameter typed, and

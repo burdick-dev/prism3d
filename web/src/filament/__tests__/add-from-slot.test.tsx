@@ -34,9 +34,8 @@ function open(slot: PrinterSlot, search = SLOT) {
     "GET /api/filament/printer-slot": { body: slot },
     "GET /api/filament/spools/untagged": { body: { spools: [] } },
     "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { body: polyterra },
-    "GET /api/filament/spools/next-number": { body: { number: 32 } },
-    "POST /api/filament/spools": { status: 201, body: { spools: [{ id: "spool-12", number: 12 }] } },
-    "GET /api/filament/spools/12": { body: spool12 },
+    "POST /api/filament/spools": { status: 201, body: { spools: [{ id: "spool-12", code: "K7Q2M" }] } },
+    "GET /api/filament/spools/K7Q2M": { body: spool12 },
     "GET /api/filament/catalog/colors/polyterra-white": {
       body: { attribution, filament: polyterra.filament, color: cotton, owned: 0 },
     },
@@ -61,7 +60,9 @@ describe("adding the spool in a printer's slot", () => {
     expect(field("Place").value).toBe("H2D Workshop A › Position 3");
     expect(field("Place").readOnly).toBe(true);
     expect(field("RFID tag").value).toBe(TAG);
-    expect(await screen.findByText("This spool becomes #32. Its RFID tag links it to the slot.")).toBeTruthy();
+    expect(
+      await screen.findByText("Each spool gets its own code when you save it. Its RFID tag links it to the slot."),
+    ).toBeTruthy();
     const [asked] = api.sent("GET", "/api/filament/printer-slot");
     expect(Object.fromEntries(new URLSearchParams(asked?.query))).toEqual({
       tag_kind: "bambu_rfid",
@@ -113,9 +114,9 @@ describe("adding the spool in a printer's slot", () => {
   });
 
   test("a slot a spool already has opens that spool instead", async () => {
-    open({ ...MATCHED, spool: { number: 12, color_name: "Charcoal Black", remaining_weight_grams: 800 } });
+    open({ ...MATCHED, spool: { code: "K7Q2M", color_name: "Charcoal Black", remaining_weight_grams: 800 } });
     expect(await screen.findByRole("heading", { level: 1, name: "Already one of your spools" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open spool #12" }).getAttribute("href")).toBe("/filament/spools/12");
+    expect(screen.getByRole("link", { name: "Open spool K7Q2M" }).getAttribute("href")).toBe("/filament/spools/K7Q2M");
   });
 
   test("a slot the catalog has no color for sends you to the catalog", async () => {

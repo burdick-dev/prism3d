@@ -10,7 +10,7 @@ import { spool12 } from "./spool-fixtures";
 
 const filament = { id: "elegoo-pla-sparkle", brand: "ELEGOO", name: "PLA Sparkle", material: "PLA" };
 
-/** ELEGOO PLA Sparkle in Dark Gray, now in the catalog, for custom spool #4. */
+/** ELEGOO PLA Sparkle in Dark Gray, now in the catalog, for custom spool D4GKR. */
 export const darkGray: Suggestion = {
   color: {
     id: "5d1c0000-0000-4000-8000-000000000001",
@@ -20,12 +20,12 @@ export const darkGray: Suggestion = {
     transmission_distance: 2.9,
   },
   filament: { ...filament, diameters: [1.75], drying: null },
-  spools: [4],
+  spools: ["D4GKR"],
   rows: [
-    { key: "color.hex", spool: "#4A4A4A", catalog: "#555759", spools: [4] },
-    { key: "filament.bed", spool: { min: 60, max: 60 }, catalog: { min: 50, max: 60 }, spools: [4] },
-    { key: "color.transmission_distance", spool: 3.2, catalog: 2.9, spools: [4] },
-    { key: "size.empty_spool_weight", spool: 165, catalog: 160, spools: [4] },
+    { key: "color.hex", spool: "#4A4A4A", catalog: "#555759", spools: ["D4GKR"] },
+    { key: "filament.bed", spool: { min: 60, max: 60 }, catalog: { min: 50, max: 60 }, spools: ["D4GKR"] },
+    { key: "color.transmission_distance", spool: 3.2, catalog: 2.9, spools: ["D4GKR"] },
+    { key: "size.empty_spool_weight", spool: 165, catalog: 160, spools: ["D4GKR"] },
   ],
 };
 
@@ -53,11 +53,11 @@ export const linked = (spool: Spool): Spool => ({
 });
 
 export function openSpool(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
-  window.history.replaceState(null, "", `/filament/spools/${spool.number}`);
+  window.history.replaceState(null, "", `/filament/spools/${spool.code}`);
   const api = fakeApi({
-    "GET /api/filament/spools/4": { body: custom4 },
-    "GET /api/filament/spools/4/link": { body: darkGray },
-    "GET /api/filament/spools/12": { body: spool12 },
+    "GET /api/filament/spools/D4GKR": { body: custom4 },
+    "GET /api/filament/spools/D4GKR/link": { body: darkGray },
+    "GET /api/filament/spools/K7Q2M": { body: spool12 },
     "POST /api/filament/spools/link": { body: { spools: [linked(custom4)] } },
     ...routes,
   });

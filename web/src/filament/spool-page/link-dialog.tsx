@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
-import { colorText, type Keep, type LinkRow, linkSpools, numbersText, type Suggestion } from "../data/linking";
+import { codesText, colorText, type Keep, type LinkRow, linkSpools, type Suggestion } from "../data/linking";
 import type { Spool } from "../data/spools";
 import { SpoolDialog } from "./dialog";
 import { labelOf, valueText } from "./link-values";
@@ -36,7 +36,7 @@ export function LinkDialog({
   const keep = (at: number, side: Keep) => setKeeps((current) => current.map((each, i) => (i === at ? side : each)));
   return (
     <SpoolDialog
-      title={`Link ${numbersText(suggestion.spools)} ${suggestion.color.name} to the catalog`}
+      title={`Link ${codesText(suggestion.spools)} ${suggestion.color.name} to the catalog`}
       detail={`${colorText(suggestion)}, now in the catalog`}
       className="link-dialog"
       onClose={onClose}
@@ -95,7 +95,7 @@ function Choice({
   onKeep: (side: Keep) => void;
 }) {
   const label = labelOf(row.key);
-  const theirs = valueText(row.key, row.spool) + (several ? ` on ${row.spools.map((n) => `#${n}`).join(", ")}` : "");
+  const theirs = valueText(row.key, row.spool) + (several ? ` on ${row.spools.join(", ")}` : "");
   const sides: [Keep, string][] = [
     ["spool", theirs],
     ["catalog", valueText(row.key, row.catalog)],

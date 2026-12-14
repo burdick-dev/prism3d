@@ -65,7 +65,7 @@ export type Location = { text: string; spools: number } & (
   | { kind: "on_printer" }
 );
 
-export type Duplicate = { source_id: string; yours: { number: number; grams: number }[] };
+export type Duplicate = { source_id: string; yours: { code: string; grams: number }[] };
 
 export type Preview = {
   file: {
@@ -81,8 +81,8 @@ export type Preview = {
   differences: { filament: string; values: Differing[] }[];
   refills: RefillWeight[];
   places: { locations: Location[]; printer_destination: PlaceRef | null; not_placed: number };
-  already_here: { source_id: string; number: number; reason: "imported" | "tag" }[];
-  /** Spools like ones you added by hand: your numbers, each with the weight it shares. */
+  already_here: { source_id: string; code: string; reason: "imported" | "tag" }[];
+  /** Spools like ones you added by hand: your codes, each with the weight it shares. */
   likely_duplicates: Duplicate[];
   summary: {
     matched_filaments: number;
@@ -115,7 +115,7 @@ export type Draft = {
   skip: string[];
 };
 
-export type Added = { spools: number; numbers: number[] };
+export type Added = { spools: number; codes: string[] };
 
 /** What the person has chosen before choosing anything: the preview's own presets. */
 export function draftOf(preview: Preview): Draft {

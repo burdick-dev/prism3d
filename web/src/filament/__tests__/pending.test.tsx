@@ -7,7 +7,7 @@ import type { Spool } from "../data/spools";
 import { DRYER, places } from "./place-fixtures";
 import { spool12 } from "./spool-fixtures";
 
-const PATH = "/api/filament/spools/12";
+const PATH = "/api/filament/spools/K7Q2M";
 
 type Reply = { status?: number; body?: unknown };
 
@@ -30,7 +30,7 @@ const atHome: Spool = {
 };
 
 async function openSpool(routes: Parameters<typeof fakeApi>[0]) {
-  window.history.replaceState(null, "", "/filament/spools/12");
+  window.history.replaceState(null, "", "/filament/spools/K7Q2M");
   fakeApi({ [`GET ${PATH}`]: { body: spool12 }, "GET /api/filament/places": { body: places }, ...routes });
   render(<FilamentApp />);
   await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
@@ -63,7 +63,7 @@ describe("a change on its way", () => {
     await user.click(within(where()).getByRole("button", { name: "Return to its home" }));
     expect((await within(where()).findByRole("alert")).textContent).toBe(refusal);
     await user.click(within(where()).getByRole("button", { name: "Move" }));
-    const dialog = screen.getByRole("dialog", { name: "Move #12 Aqua Blue" });
+    const dialog = screen.getByRole("dialog", { name: "Move K7Q2M Aqua Blue" });
     await user.click(await within(dialog).findByRole("radio", { name: /^Shelf A\s*Shelf · 3 columns × 2 rows/ }));
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
@@ -96,7 +96,7 @@ describe("a change on its way", () => {
     const user = await openSpool({ [`PUT ${PATH}/place`]: moving.route });
 
     await user.click(within(where()).getByRole("button", { name: "Move" }));
-    const dialog = screen.getByRole("dialog", { name: "Move #12 Aqua Blue" });
+    const dialog = screen.getByRole("dialog", { name: "Move K7Q2M Aqua Blue" });
     await user.click(await within(dialog).findByRole("radio", { name: /Sunlu dryer/ }));
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 

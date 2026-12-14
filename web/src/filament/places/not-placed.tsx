@@ -14,7 +14,7 @@ function NotPlacedSpool({ chip, onReturned }: { chip: Chip; onReturned: () => vo
   const [error, setError] = useState<string | null>(null);
   const back = async () => {
     setBusy(true);
-    const returned = await returnSpool(chip.number);
+    const returned = await returnSpool(chip.code);
     setBusy(false);
     if (!returned.ok) return setError(returned.error);
     onReturned();
@@ -28,7 +28,7 @@ function NotPlacedSpool({ chip, onReturned }: { chip: Chip; onReturned: () => vo
           <button
             type="button"
             className="text-link"
-            aria-label={`Return #${chip.number} to ${chip.home}`}
+            aria-label={`Return spool ${chip.code} to ${chip.home}`}
             disabled={busy}
             onClick={back}
           >

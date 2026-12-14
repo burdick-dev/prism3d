@@ -3,8 +3,8 @@ import { Banner } from "../../ui";
 import { addSpools } from "../data/add-spools";
 import { navigate } from "../data/location";
 import type { Values } from "../data/spool-details";
-import { useNextNumber } from "../data/use-spools";
 import type { Field } from "../spool-page/details-form";
+import { CodeNote } from "./adding";
 import { SizeCard, TagsCard, ThisSpoolCard } from "./cards";
 import { customPreview, customRequest, MAIN, MORE, resultsOf, type Start, sizedOf, textsOf } from "./custom-form";
 import { amount, type Form } from "./form";
@@ -19,7 +19,6 @@ type Props = {
 
 /** Add a custom spool's form once its values have started from something (Figma 298:2778). */
 export function CustomAdding({ intro, startFrom, start, loaded }: Props) {
-  const next = useNextNumber();
   const [form, setForm] = useState<Form>(loaded.form);
   const [typed, setTyped] = useState(() => textsOf(loaded.values));
   const [failure, setFailure] = useState<string | null>(null);
@@ -33,10 +32,10 @@ export function CustomAdding({ intro, startFrom, start, loaded }: Props) {
     setSaving(true);
     try {
       const added = await addSpools(checked.body);
-      const [first] = added.ok ? added.numbers : [];
+      const [first] = added.ok ? added.codes : [];
       showLabel(tab, first);
       if (!added.ok) return setFailure(added.error);
-      navigate(added.numbers.length === 1 && first !== undefined ? `/filament/spools/${first}` : "/filament/spools");
+      navigate(added.codes.length === 1 && first !== undefined ? `/filament/spools/${first}` : "/filament/spools");
     } finally {
       setSaving(false);
     }
@@ -70,11 +69,7 @@ export function CustomAdding({ intro, startFrom, start, loaded }: Props) {
             grams={amount(form.starting, "g")}
             place={form.placeId}
           />
-          {next !== null ? (
-            <p className="number-note">
-              This spool becomes #{next}. Adding more than one numbers them from #{next} up.
-            </p>
-          ) : null}
+          <CodeNote />
           {failure ? <Banner>{failure}</Banner> : null}
           <SaveButtons saving={saving} onPrint={() => void save(true)} />
         </div>

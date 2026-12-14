@@ -50,11 +50,11 @@ export function Duplicates({ preview, draft, change }: { preview: Preview; draft
   );
 }
 
-/** "Looks like your #57, #58: same color, 1000 g", or each number with its own weight when they differ. */
+/** "Looks like your K7Q2M, B3XR9: same color, 1000 g", or each code with its own weight when they differ. */
 function looksLike({ yours }: Duplicate): string {
   const [first] = yours;
   if (yours.every((spool) => spool.grams === first.grams)) {
-    return `Looks like your ${yours.map((spool) => `#${spool.number}`).join(", ")}: same color, ${first.grams} g`;
+    return `Looks like your ${yours.map((spool) => spool.code).join(", ")}: same color, ${first.grams} g`;
   }
-  return `Looks like your ${yours.map((spool) => `#${spool.number} (${spool.grams} g)`).join(", ")}: same color`;
+  return `Looks like your ${yours.map((spool) => `${spool.code} (${spool.grams} g)`).join(", ")}: same color`;
 }

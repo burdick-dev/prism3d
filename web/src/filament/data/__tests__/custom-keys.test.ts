@@ -4,9 +4,9 @@ import { colorKey, type Group, groupKey } from "../spools";
 
 const gray = { id: "", name: "Dark Gray", hex: "#4A4A4A", hexes: [], transmission_distance: 3.2 };
 const moss = { ...gray, name: "Moss", hex: "#5A6B3A" };
-const spool = (number: number, color: typeof gray) => ({
-  id: `spool-${number}`,
-  number,
+const spool = (code: string, color: typeof gray) => ({
+  id: `spool-${code}`,
+  code,
   color,
   place: null,
   remaining_grams: 1000,
@@ -14,7 +14,7 @@ const spool = (number: number, color: typeof gray) => ({
   running_low: false,
 });
 const elegoo = { id: "", brand: "ELEGOO", name: "PLA Sparkle", material: "PLA", diameters: [1.75], drying: null };
-const custom: Group = { filament: elegoo, spools: [spool(4, gray), spool(5, moss)] };
+const custom: Group = { filament: elegoo, spools: [spool("D4GKR", gray), spool("E5NHT", moss)] };
 
 describe("custom spools on lists", () => {
   test("group and color by their own names, as they have no catalog ids", () => {

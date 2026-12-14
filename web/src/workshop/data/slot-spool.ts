@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import type { Slot } from "./printers";
 
 /** A spool as the filament service names it for a slot. */
-export type TaggedSpool = { number: number; color_name: string | null; remaining_weight_grams: number };
+export type TaggedSpool = { code: string; color_name: string | null; remaining_weight_grams: number };
 
 /** The place the filament service has for a slot: "H2D Workshop A" and its position. */
 export type SlotPlace = { id: string; name: string; position: number | null };

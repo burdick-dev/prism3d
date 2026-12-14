@@ -48,7 +48,7 @@ export function LinkSearch({
     if (!color) return;
     const mine = ++attempt.current;
     setBusy(true);
-    const found = await getChosenLink(spool.number, color);
+    const found = await getChosenLink(spool.code, color);
     if (mine !== attempt.current) return;
     setBusy(false);
     if (!found.ok) return setError(found.error);
@@ -56,7 +56,7 @@ export function LinkSearch({
   };
   return (
     <SpoolDialog
-      title={`Link #${spool.number} ${colorName} to the catalog`}
+      title={`Link ${spool.code} ${colorName} to the catalog`}
       detail={detail}
       className="link-dialog"
       onClose={onClose}

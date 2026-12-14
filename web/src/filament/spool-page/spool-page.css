@@ -17,7 +17,7 @@
   font: var(--type-page-title);
 }
 
-.spool-number {
+.spool-code {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -274,7 +274,7 @@
     font: var(--type-headline);
   }
 
-  .spool-number,
+  .spool-code,
   .spool-meta {
     font: var(--type-secondary);
   }

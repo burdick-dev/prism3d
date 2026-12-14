@@ -35,7 +35,7 @@ export function Tags({
   const untagged = !archived && !spool.tags.some((tag) => tag.kind !== "nfc" && !tag.released_at);
   const remove = async (tag: SpoolTag) => {
     setBusy(true);
-    const changed = await removeTag(spool.number, tag.id);
+    const changed = await removeTag(spool.code, tag.id);
     setBusy(false);
     if (!changed.ok) return setError(changed.error);
     setError(null);
@@ -58,7 +58,7 @@ export function Tags({
             <strong>QR label</strong>
             <small>{archived ? "Still opens this spool" : "Opens this spool"}</small>
           </span>
-          <span>#{spool.number}</span>
+          <span>{spool.code}</span>
         </li>
         {untagged ? (
           <li>
@@ -142,7 +142,7 @@ export function AddTag({
     event.preventDefault();
     if (!value.trim()) return setError("Type the tag's ID.");
     setBusy(true);
-    const added = await addTag(spool.number, value);
+    const added = await addTag(spool.code, value);
     setBusy(false);
     if (!added.ok) return setError(added.error);
     onChanged(added.value);

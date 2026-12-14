@@ -15,7 +15,7 @@ const FORMATS: [Format, string][] = [
 
 const RGBS: [Rgb, string][] = [
   ["hex", "RGB text"],
-  ["rgb", "RGB numbers"],
+  ["rgb", "RGB codes"],
   ["none", "No RGB"],
 ];
 
@@ -40,7 +40,7 @@ const SLOTS: [string, string][] = [
 export const SPOOL_SLOTS = ["nozzle", "bed", "dry", "chamber"];
 
 /** Which label: one spool's library label or one color's catalog label. */
-export type LabelOf = { spool: number } | { color: string };
+export type LabelOf = { spool: string } | { color: string };
 
 /** The label's address in the filament service for these choices. */
 export function labelHref(of: LabelOf, format: Format, rgb: Rgb, slots: string[], download = false): string {

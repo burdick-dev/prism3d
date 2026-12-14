@@ -32,7 +32,7 @@ async function choices(): Promise<{ dryers: Dryer[]; spools: DryingSpool[] }> {
   return {
     dryers: places.places.filter((place) => place.kind === "dryer").map(({ id, name }) => ({ id, name })),
     spools: shelf.groups.flatMap((group) =>
-      group.spools.map((spool) => ({ number: spool.number, color: spool.color, filament: group.filament })),
+      group.spools.map((spool) => ({ code: spool.code, color: spool.color, filament: group.filament })),
     ),
   };
 }
@@ -84,7 +84,7 @@ export function RecordDrying({
   const suggested = suggestion(picked);
   const shownTemperature = temperature ?? (suggested?.temperature == null ? "" : String(suggested.temperature));
   const shownHours = hours ?? (suggested?.hours == null ? "" : String(suggested.hours));
-  const addable = shelved.filter((spool) => !picked.some((other) => other.number === spool.number));
+  const addable = shelved.filter((spool) => !picked.some((other) => other.code === spool.code));
   const close = () => {
     if (!busy) onClose();
   };
@@ -97,7 +97,7 @@ export function RecordDrying({
     const saved = await recordDrying({
       ...timing.value,
       place_id: place === ELSEWHERE ? null : place,
-      spools: picked.map((spool) => spool.number),
+      spools: picked.map((spool) => spool.code),
       notes: notes.trim() || null,
     });
     if (!saved.ok) {
@@ -132,12 +132,12 @@ export function RecordDrying({
           <legend>Spools</legend>
           <ul>
             {picked.map((spool) => (
-              <li key={spool.number}>
+              <li key={spool.code}>
                 <span className="place-chip">
                   <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={24} />
                   <span>
                     <strong>
-                      #{spool.number} {spool.color?.name ?? "Unknown color"}
+                      {spool.code} {spool.color?.name ?? "Unknown color"}
                     </strong>
                     <small>{pickedDetail(spool)}</small>
                   </span>
@@ -145,8 +145,8 @@ export function RecordDrying({
                 <button
                   type="button"
                   className="text-link"
-                  aria-label={`Remove #${spool.number}`}
-                  onClick={() => setPicked(picked.filter((other) => other.number !== spool.number))}
+                  aria-label={`Remove spool ${spool.code}`}
+                  onClick={() => setPicked(picked.filter((other) => other.code !== spool.code))}
                 >
                   Remove
                 </button>
@@ -159,15 +159,15 @@ export function RecordDrying({
               <select
                 value=""
                 onChange={(event) => {
-                  const chosen = addable.find((spool) => String(spool.number) === event.target.value);
+                  const chosen = addable.find((spool) => String(spool.code) === event.target.value);
                   if (chosen) setPicked([...picked, chosen]);
                   setPicking(false);
                 }}
               >
                 <option value="">Choose one</option>
                 {addable.map((spool) => (
-                  <option key={spool.number} value={spool.number}>
-                    #{spool.number} {spool.color?.name ?? "Unknown color"} · {pickedDetail(spool)}
+                  <option key={spool.code} value={spool.code}>
+                    {spool.code} {spool.color?.name ?? "Unknown color"} · {pickedDetail(spool)}
                   </option>
                 ))}
               </select>

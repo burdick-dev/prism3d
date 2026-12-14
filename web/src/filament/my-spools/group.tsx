@@ -29,15 +29,15 @@ export function SpoolGroup({ group }: { group: Group }) {
   );
 }
 
-/** A spool on a list: its color, number and place, and how much is left. */
+/** A spool on a list: its color, code and place, and how much is left. */
 export function SpoolRow({ spool }: { spool: ListedSpool }) {
   const color = spool.color?.name ?? "Unknown color";
-  const detail = [`#${spool.number}`, spool.place?.path].filter(Boolean).join(" · ");
+  const detail = [spool.code, spool.place?.path].filter(Boolean).join(" · ");
   return (
     <li>
       <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />
       <div className="spool-name">
-        <Link href={`/filament/spools/${spool.number}`}>{color}</Link>
+        <Link href={`/filament/spools/${spool.code}`}>{color}</Link>
         <p>{detail}</p>
       </div>
       <div className="spool-left">

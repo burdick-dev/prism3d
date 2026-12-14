@@ -1,10 +1,10 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Banner } from "../../ui";
 import { useArrivalFocus } from "../data/location";
 import { type Climate, usePlaceClimate } from "../data/place-climate";
 import { type Chip, getPlaces, type PlaceCard, type Places as PlacesAnswer } from "../data/places";
 import { type Layout, layout } from "../data/printer-places";
-import { useLoad } from "../data/use-catalog";
+import { keys, refresh, useRead } from "../data/query";
 import { useNarrow } from "../data/use-narrow";
 import { unreadSpools } from "../data/use-spools";
 import { RecordDrying } from "../drying/record-drying";
@@ -27,11 +27,8 @@ export const PLACES = "/filament/places";
  * Places, read again after a change; the last answer stays on screen while the next one loads.
  */
 function usePlaces() {
-  const [version, setVersion] = useState(0);
-  const { value, error } = useLoad<PlacesAnswer>(`places ${version}`, getPlaces);
-  const last = useRef<PlacesAnswer | null>(null);
-  if (value) last.current = value;
-  return { places: last.current, error: error ? unreadSpools : null, reload: () => setVersion((v) => v + 1) };
+  const { value, error } = useRead<PlacesAnswer>(keys.places, getPlaces);
+  return { places: value, error: error ? unreadSpools : null, reload: () => void refresh(keys.places) };
 }
 
 type Open =

@@ -2,10 +2,10 @@ import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
 import { amount } from "../add-spool/form";
 import { grams } from "../data/format";
+import { keys, useRead } from "../data/query";
 import { addReusableSpool, getReusableSpools, putOnSpool, type ReusableSpool } from "../data/spool-changes";
 import { nameOf } from "../data/spool-names";
 import type { Spool } from "../data/spools";
-import { useLoad } from "../data/use-catalog";
 import { SpoolDialog } from "./dialog";
 
 const boughtAs = { spool: "bought as a spool", cardboard: "bought on cardboard", refill: "bought as a refill" };
@@ -23,7 +23,7 @@ export function PutOn({
   onChanged: (spool: Spool) => void;
   onClose: () => void;
 }) {
-  const { value: loaded, error: unread } = useLoad<ReusableSpool[]>("reusable spools", getReusableSpools);
+  const { value: loaded, error: unread } = useRead<ReusableSpool[]>(keys.reusableSpools, getReusableSpools);
   const [added, setAdded] = useState<ReusableSpool[]>([]);
   const current = spool.holder?.kind === "reusable" ? spool.holder.id : null;
   const [chosen, setChosen] = useState<string | null>(null);

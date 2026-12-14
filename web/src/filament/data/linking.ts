@@ -2,6 +2,7 @@
 // differ, and the link a person confirms. Nothing here renders.
 
 import { read } from "./catalog";
+import { keys, useRead } from "./query";
 import { send } from "./spool-changes";
 import type { FilamentName, Spool, SpoolColor } from "./spools";
 import { useLoad } from "./use-catalog";
@@ -43,11 +44,11 @@ export const colorText = (suggestion: Suggestion) =>
   `${suggestion.filament.brand} ${suggestion.filament.name} · ${suggestion.color.name}`;
 
 /**
- * The custom spools you have that the catalog now has, for My spools; read again when `revision`
- * changes. A suggestion that cannot be read is not shown: nothing is lost by not suggesting.
+ * The custom spools you have that the catalog now has, for My spools. A suggestion that cannot be
+ * read is not shown: nothing is lost by not suggesting.
  */
-export function useSuggestions(revision: number) {
-  return useLoad<Suggestion[]>(`links ${revision}`, () => getSuggestions().catch(() => [])).value ?? [];
+export function useSuggestions() {
+  return useRead<Suggestion[]>(keys.suggestions, () => getSuggestions().catch(() => [])).value ?? [];
 }
 
 /** The suggestion for a custom spool, read again when it changes; null for a linked spool. */

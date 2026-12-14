@@ -57,9 +57,9 @@ export function StartFrom({
   );
 }
 
-/** Your spools to start from. */
+/** Your spools to start from. When they could not be read again, it says so: the list may be old. */
 function SpoolChoice({ chosen, onStart }: { chosen: string; onStart: (start: Start) => void }) {
-  const { shelf } = useShelf();
+  const { shelf, error } = useShelf();
   const spools = (shelf?.groups ?? []).flatMap((group) =>
     group.spools.map((spool) => ({
       code: spool.code,
@@ -72,18 +72,25 @@ function SpoolChoice({ chosen, onStart }: { chosen: string; onStart: (start: Sta
     })),
   );
   return (
-    <label className="spool-field wide">
-      <span>Your spool</span>
-      <select value={chosen || ""} onChange={(event) => onStart({ kind: "spool", code: event.target.value })}>
-        <option value="" disabled>
-          Choose a spool
-        </option>
-        {spools.map((spool) => (
-          <option key={spool.code} value={spool.code}>
-            {spool.name}
+    <>
+      <label className="spool-field wide">
+        <span>Your spool</span>
+        <select value={chosen || ""} onChange={(event) => onStart({ kind: "spool", code: event.target.value })}>
+          <option value="" disabled>
+            Choose a spool
           </option>
-        ))}
-      </select>
-    </label>
+          {spools.map((spool) => (
+            <option key={spool.code} value={spool.code}>
+              {spool.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error ? (
+        <p className="quiet wide" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </>
   );
 }

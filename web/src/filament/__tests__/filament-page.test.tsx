@@ -390,7 +390,7 @@ describe("an address that names no filament", () => {
     expect(await screen.findByText("Loading…")).toBeTruthy();
     expect(screen.getByRole("link", { name: "← Catalog" })).toBeTruthy();
     await act(async () => arrive({ body: polyterra }));
-    expect(screen.getByRole("heading", { level: 1, name: "PolyTerra PLA" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" })).toBeTruthy();
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 });

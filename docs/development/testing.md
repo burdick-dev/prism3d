@@ -62,7 +62,9 @@ Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
 
 [Repowise runtime evidence](../../.github/workflows/repowise-evidence.yml) profiles the release build of `filament-service check-catalog` on pushes to `main` and on manual runs of `main`. It uses the same pinned catalog and command as the image build, and needs no database or workshop connection. The profile measures opening and validating the catalog, not serving HTTP requests or running the test suite.
 
-The workflow sends the CPU profile to Repowise using GitHub OIDC and names the `collapsed` input format, so stacks that begin with `[unknown]` are still read as a profile. Upload failures warn without failing CI, so a green run does not prove evidence arrived. Check the upload step for `"status":"accepted"`, then open **Code Health → Performance** in [Prism3D on Repowise](https://repowise.dev/repo/burdick-dev/prism3d) to see the run.
+The workflow profiles ten catalog checks and logs the sample count and uploaded file size. Pushes to `main` send collapsed stacks. To compare formats, manually run the workflow on `main` with `profile_format: speedscope`. That re-encodes the same Rust workload's folded stacks as Speedscope JSON, preserving their sample weights and source positions.
+
+The workflow sends the CPU profile and its explicit format to Repowise using GitHub OIDC. The standalone evidence workflow fails unless Repowise returns HTTP 202 with `"status":"accepted"`; it does not affect the repository's required test checks. A refused upload logs the HTTP status and response, including a request ID when provided. For an upstream 502 or 503, rerun the evidence workflow on `main` after service recovers. Accepted runs appear under **Code Health → Performance** in [Prism3D on Repowise](https://repowise.dev/repo/burdick-dev/prism3d).
 
 ## Trophy
 

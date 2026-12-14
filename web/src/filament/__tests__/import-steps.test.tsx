@@ -52,7 +52,8 @@ async function choosePlaces(user: User) {
   expect(within(places).getByText(/^1 spool · Printer: H3C · Prism3D never puts/)).toBeTruthy();
   expect(select("Place for spools on a printer").value).toBe("11111111-1111-4111-8111-111111111111");
   await user.selectOptions(select("Place for Cabinet"), "PETG cabinet");
-  await user.click(screen.getByRole("checkbox", { name: "Create Attic" }));
+  expect(select("Place for Attic").value).toBe("new");
+  await user.selectOptions(select("Place for Attic"), "Not placed");
   await user.click(button("Rename Garage"));
   await user.type(screen.getByRole("textbox", { name: "New name for Garage" }), "Garage shelf");
   await user.selectOptions(await screen.findByRole("combobox", { name: "Place for spools on a printer" }), "Dryer");
@@ -131,7 +132,7 @@ describe("importing spools: Back and Import", () => {
     await user.click(button("Next: filaments"));
     await user.click(button("Next: places"));
     expect(select("Place for Cabinet").value).toBe(PETG_CABINET);
-    expect(screen.getByRole("checkbox", { name: "Create Attic" })).toHaveProperty("checked", false);
+    expect(select("Place for Attic").value).toBe("");
 
     await checkTheImport(user);
     await user.click(button("Import 11 spools"));
@@ -349,5 +350,35 @@ describe("importing spools: reusable spool types", () => {
 
     await screen.findByRole("heading", { level: 1, name: "Filament" });
     expect(sentImport(api)).toMatchObject({ refills: [{ empty_grams: 165, reusable_spool_id: "type-sunlu-2" }] });
+  });
+});
+
+describe("importing spools: a new place", () => {
+  test("a new location can go to one of your places instead, and is then not renamed", async () => {
+    const user = userEvent.setup();
+    const api = openImport();
+    await toFilaments(user);
+    await user.click(button("Next: places"));
+    expect(
+      screen.getByText(
+        "A place that matches one of yours is used as it is. For each new place, create it or pick one of yours.",
+      ),
+    ).toBeTruthy();
+    expect([...select("Place for Garage").options].map((option) => option.text)).toEqual([
+      "A new place, Garage",
+      "Not placed",
+      "Rack A",
+      "PLA cabinet",
+      "PETG cabinet",
+      "Dryer",
+    ]);
+
+    await user.selectOptions(select("Place for Garage"), "Dryer");
+    expect(screen.queryByRole("button", { name: "Rename Garage" })).toBeNull();
+    await user.click(button("Next: check"));
+    await user.click(button(/^Import \d+ spools$/));
+
+    await screen.findByRole("heading", { level: 1, name: "Filament" });
+    expect(sentImport(api)).toMatchObject({ places: { Garage: { place_id: DRYER }, Attic: { create: true } } });
   });
 });

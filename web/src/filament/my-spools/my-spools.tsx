@@ -3,16 +3,8 @@ import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { counted } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
-import {
-  type Counts,
-  filtered,
-  groupKey,
-  materialsOf,
-  type Shelf,
-  type SpoolFilters,
-  spoolFiltersFrom,
-  spoolSearchOf,
-} from "../data/spools";
+import { filtered, materialsOf, type SpoolFilters, spoolFiltersFrom, spoolSearchOf } from "../data/spool-filters";
+import { type Counts, groupKey, type Shelf } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useShelf } from "../data/use-spools";
 import { Attribution, Sections } from "../frame";

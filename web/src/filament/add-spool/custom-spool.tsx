@@ -38,7 +38,8 @@ const keyOf = (start: Start) =>
  * Add another like this) in the address choose where it starts.
  */
 export function CustomSpool({ params }: { params: URLSearchParams }) {
-  const like = params.get("like") || null;
+  // Codes are kept in capitals, so a code typed in lower case still names the spool it started from.
+  const like = params.get("like")?.toUpperCase() || null;
   const [start, setStart] = useState<Start>(() => {
     if (like !== null) return { kind: "spool", code: like };
     const filament = params.get("filament");

@@ -64,6 +64,7 @@ export const preview: Preview = {
     spools: 14,
     filaments: 9,
     used_up: 2,
+    used_up_ids: ["old1", "e11"],
     prices: { priced: 8, without_currency: 3, currency: null },
   },
   filaments: [

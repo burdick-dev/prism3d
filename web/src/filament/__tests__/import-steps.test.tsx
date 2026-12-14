@@ -124,7 +124,7 @@ describe("importing spools: Back and Import", () => {
     expect(screen.getByRole("checkbox", { name: "Create Attic" })).toHaveProperty("checked", false);
 
     await checkTheImport(user);
-    await user.click(button("Import 10 spools"));
+    await user.click(button("Import 11 spools"));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Filament" })).toBeTruthy();
     expect(window.location.pathname).toBe("/filament/spools");
@@ -190,6 +190,7 @@ describe("importing spools: nothing to ask", () => {
         spools: 2,
         filaments: 1,
         used_up: 0,
+        used_up_ids: [],
         prices: { priced: 0, without_currency: 0, currency: null },
       },
       filaments: [red],

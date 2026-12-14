@@ -42,6 +42,7 @@ pub use choices::RefillChoice;
 use super::ImportedSpool;
 use super::plan::Preview;
 use super::plan::Yours;
+use super::plan::finished;
 use super::plan::tag_key;
 use crate::catalog::Catalog;
 use crate::catalog::Error;
@@ -137,14 +138,6 @@ pub fn commit(
 /// The words a refusal shows.
 fn refused(words: impl Into<String>) -> Error {
     Error::Refused(words.into())
-}
-
-/// Whether the file marks the spool used up, or says it has nothing left.
-fn finished(spool: &ImportedSpool) -> bool {
-    spool.used_up
-        || spool
-            .remaining_grams
-            .is_some_and(|left| left <= Decimal::ZERO)
 }
 
 /// The spools to add: not already here, not unticked, and not used up when the person leaves

@@ -2,10 +2,10 @@
 // here renders.
 
 import { loginPath } from "../../sign-in/flow";
+import type { Erratum, Measurement } from "./errata";
 import type { FilamentType } from "./filament-type";
-import type { Erratum, Measurement } from "./sheet-values";
 
-export type { Erratum, Measurement } from "./sheet-values";
+export type { Erratum, Measurement } from "./errata";
 
 export type Family = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "black" | "white" | "gray";
 

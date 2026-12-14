@@ -288,6 +288,32 @@ describe("values held back from a filament's sheets", () => {
     ).toBe(sheet);
   });
 
+  test("a value held back along Z is marked beside an undirected result the catalog kept", async () => {
+    const [, modulus] = errata;
+    const kept = {
+      property: "tensile_modulus",
+      direction: null,
+      value: 2000,
+      plus_minus: null,
+      unit: "MPa",
+      standard: null,
+      source: "maker" as const,
+    };
+    const filament = { ...polyterra.filament, datasheet: [kept], errata: [modulus as Erratum] };
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: { body: { ...polyterra, filament } }, [SHELF]: { body: shelf } });
+    render(<FilamentApp />);
+
+    const datasheet = await screen.findByRole("region", { name: "Datasheet" });
+    const row = within(datasheet).getByRole("rowheader", { name: "Tensile modulus" }).closest("tr") as HTMLElement;
+    const value = within(row).getByRole("cell");
+    expect(value.textContent).toStartWith("2000 MPa1");
+    expect(within(value).getByRole("link", { name: "1" }).getAttribute("href")).toBe("#erratum-1");
+    expect(within(datasheet).queryByRole("columnheader", { name: "X-Y" })).toBeNull();
+  });
+});
+
+describe("the notes of values held back from a filament's sheets", () => {
   test("the list shows only the part it has: placed notes, or statements not placed", async () => {
     const [placed, , unplaced] = errata;
     for (const [only, items] of [

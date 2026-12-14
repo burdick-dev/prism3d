@@ -29,7 +29,7 @@ const place = (kind: PlaceKind, name: string): SpoolPlace => ({
 // one. Overture is a custom spool's own brand; the last spool has no filament, so no brand. Sunlu
 // comes first, so the order of the brands is not the order of the list.
 const groups: Group[] = [
-  { filament: filament("Sunlu", "PLA"), spools: [listed(12, "Yellow"), listed(14, "Ivory")] },
+  { filament: filament("Sunlu", "PLA"), spools: [listed(12, "Yellow", { seller: "Amazon" }), listed(14, "Ivory")] },
   {
     filament: filament("Anycubic", "PLA"),
     spools: [listed(3, "Grey", { place: place("dryer", "Sunlu S4") }), listed(15, "Cobalt")],
@@ -37,7 +37,7 @@ const groups: Group[] = [
   {
     filament: filament("Bambu Lab", "PLA Basic"),
     spools: [
-      listed(1, "Jade White", { place: place("ams", "H2C AMS A") }),
+      listed(1, "Jade White", { place: place("ams", "H2C AMS A"), seller: "Amazon" }),
       listed(2, "Cyan", { place: place("external", "H2C external") }),
     ],
   },
@@ -49,7 +49,7 @@ const groups: Group[] = [
     spools: [
       listed(7, "Aqua Blue", { place: place("shelf", "Shelf A") }),
       listed(8, "Black", { remaining_grams: 210, running_low: true }),
-      listed(9, "Sakura Pink"),
+      listed(9, "Sakura Pink", { order_number: "112-4471" }),
     ],
   },
   { filament: filament("Prusament", "PETG", "PETG"), spools: [listed(10, "Orange"), listed(11, "Galaxy Black")] },
@@ -306,5 +306,22 @@ describe("My spools' chips, staying usable", () => {
     expect(await screen.findByRole("region", { name: "Used up" })).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Brand" })).toBeNull();
     expect(screen.queryByRole("group", { name: "Material" })).toBeNull();
+  });
+});
+
+describe("My spools' search", () => {
+  test("finds spools by where they were purchased from and by purchase order number", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+    const search = await screen.findByRole("searchbox", { name: "Find a spool" });
+
+    await user.type(search, "amazon");
+
+    expect(shown()).toEqual(["Yellow", "Jade White"]);
+
+    await user.clear(search);
+    await user.type(search, "112-4471");
+
+    expect(shown()).toEqual(["Sakura Pink"]);
   });
 });

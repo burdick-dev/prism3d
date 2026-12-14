@@ -4,10 +4,9 @@
 
 mod support;
 
-use std::time::Duration;
-
 use serde_json::Value;
 use serde_json::json;
+use sqlx::PgConnection;
 use support::BASIC_RED;
 use support::Service;
 use support::kinds;
@@ -188,7 +187,7 @@ async fn linking_keeps_the_chosen_values_and_those_only_the_spool_has() {
 }
 
 #[tokio::test]
-async fn all_linked_spools_are_answered_from_the_same_snapshot() {
+async fn all_linked_spools_are_answered_from_the_same_snapshot() -> sqlx::Result<()> {
     let service = service().await;
     let first = service.add(red(60.0)).await;
     let second = service.add(red(55.0)).await;
@@ -200,27 +199,21 @@ async fn all_linked_spools_are_answered_from_the_same_snapshot() {
 
     // Pause the response while it reads recent prints, after the link commits and the response
     // has taken its snapshot. A concurrent edit can still commit while the reader waits.
-    let mut lock = service.pool.begin().await.expect("begin lock");
+    let mut lock = service.pool.begin().await?;
     sqlx::query("lock table spool_prints in access exclusive mode")
         .execute(&mut *lock)
-        .await
-        .expect("lock prints");
-    let blocker = sqlx::query_scalar::<_, i32>("select pg_backend_pid()")
-        .fetch_one(&mut *lock)
-        .await
-        .expect("lock pid");
+        .await?;
     let response = service.post("/api/filament/spools/link", form);
     tokio::pin!(response);
     tokio::select! {
         reply = &mut response => panic!("link finished while prints were locked: {reply:?}"),
-        () = wait_for_print_read(&service, blocker) => (),
+        waiting = wait_for_print_read(&mut lock) => waiting?,
     }
     let update =
         sqlx::query("update spools set notes = 'Written after the read began' where number = $1")
             .bind(second)
             .execute(&mut *lock)
-            .await
-            .expect("edit second spool");
+            .await?;
     assert_eq!(update.rows_affected(), 1);
     sqlx::query(
         "with job as (insert into jobs (id, name) values (gen_random_uuid(), 'Late print') \
@@ -230,9 +223,8 @@ async fn all_linked_spools_are_answered_from_the_same_snapshot() {
     )
     .bind(second)
     .execute(&mut *lock)
-    .await
-    .expect("add print after the read began");
-    lock.commit().await.expect("release prints");
+    .await?;
+    lock.commit().await?;
 
     let (status, body) = response.await;
     assert_eq!(status, 200, "{body}");
@@ -243,39 +235,43 @@ async fn all_linked_spools_are_answered_from_the_same_snapshot() {
     let later = service.get(&format!("/api/filament/spools/{second}")).await;
     assert_eq!(later["notes"], "Written after the read began");
     assert_eq!(values(&later, "prints", "name"), ["Late print"]);
+    Ok(())
 }
 
-async fn wait_for_print_read(service: &Service, blocker: i32) {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let waiting: bool = sqlx::query_scalar(
-                "select exists (select 1 from pg_stat_activity where wait_event_type = 'Lock' \
-                 and $1 = any(pg_blocking_pids(pid)) and query like '%spool_prints%' \
-                 and query like '%job_events%')",
-            )
-            .bind(blocker)
-            .fetch_one(&service.pool)
-            .await
-            .expect("inspect print read");
-            if waiting {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("link response waiting to read recent prints");
+/// Waits on the connection holding the table lock, without repeated client round trips.
+async fn wait_for_print_read(lock: &mut PgConnection) -> sqlx::Result<()> {
+    sqlx::query(
+        "do $wait$
+         declare deadline timestamptz := clock_timestamp() + interval '5 seconds';
+         begin
+             loop
+                 perform pg_stat_clear_snapshot();
+                 if exists (select 1 from pg_stat_activity where wait_event_type = 'Lock'
+                            and pg_backend_pid() = any(pg_blocking_pids(pid))
+                            and query like '%spool_prints%' and query like '%job_events%') then
+                     return;
+                 end if;
+                 if clock_timestamp() >= deadline then
+                     raise exception 'link response did not wait to read recent prints';
+                 end if;
+                 perform pg_sleep(0.01);
+             end loop;
+         end; $wait$",
+    )
+    .execute(lock)
+    .await?;
+    Ok(())
 }
 
 #[tokio::test]
-async fn each_linked_spool_has_its_own_tags_runs_history_and_four_most_recent_prints() {
+async fn linked_spools_keep_their_own_tags_runs_history_and_recent_prints() -> sqlx::Result<()> {
     let service = service().await;
     let first = service.add(red(60.0)).await;
     let second = service.add(red(55.0)).await;
     let other = service.add(moss()).await;
     service.tag(first, "FIRST").await;
     service.tag(second, "SECOND").await;
-    seed_prints(&service, first, second).await;
+    seed_prints(&service, first, second).await?;
     record_drying(&service, &[second, other, first], "Shared", "2024-12-07").await;
     record_drying(&service, &[first], "Just the first", "2024-12-08").await;
 
@@ -311,6 +307,7 @@ async fn each_linked_spool_has_its_own_tags_runs_history_and_four_most_recent_pr
     assert_eq!(first_spool["prints"][0]["grams"], 15.0);
     assert_eq!(values(second_spool, "prints", "name"), ["Part 1"]);
     assert_eq!(second_spool["prints"][0]["grams"], 20.0);
+    Ok(())
 }
 
 fn values(spool: &Value, list: &str, field: &str) -> Vec<Value> {
@@ -333,15 +330,14 @@ async fn record_drying(service: &Service, numbers: &[i64], notes: &str, day: &st
     assert_eq!(status, 201, "{body}");
 }
 
-async fn seed_prints(service: &Service, first: i64, second: i64) {
+async fn seed_prints(service: &Service, first: i64, second: i64) -> sqlx::Result<()> {
     sqlx::query(
         "insert into jobs (id, name, printer_name, started_at) \
          select gen_random_uuid(), 'Part ' || n, 'Workshop', now() - (6 - n) * interval '1 day' \
          from generate_series(1, 5) n",
     )
     .execute(&service.pool)
-    .await
-    .expect("jobs");
+    .await?;
     sqlx::query(
         "insert into spool_prints (job_id, holder, position, spool_id, grams) \
          select j.id, 'ams:0', slot.position, s.id, slot.grams from jobs j \
@@ -351,8 +347,8 @@ async fn seed_prints(service: &Service, first: i64, second: i64) {
     .bind(first)
     .bind(second)
     .execute(&service.pool)
-    .await
-    .expect("per-spool print history");
+    .await?;
+    Ok(())
 }
 
 #[tokio::test]

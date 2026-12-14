@@ -1,0 +1,179 @@
+//! The change stream (ADR 0020): a committed change is announced to an open stream, a rolled-back
+//! one never is, and a listener that lost its connection tells every stream to read everything
+//! again.
+
+mod support;
+
+use std::time::Duration;
+
+use serde_json::Value;
+use serde_json::json;
+use support::BASIC_RED;
+use support::Service;
+use support::service;
+
+/// An open `GET /api/filament/events`, read an event at a time.
+struct Stream {
+    response: reqwest::Response,
+    buffered: String,
+}
+
+impl Stream {
+    async fn open(service: &Service) -> Self {
+        let response = service.fetch("/api/filament/events").await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.headers()["content-type"].to_str().expect("type"),
+            "text/event-stream"
+        );
+        Self {
+            response,
+            buffered: String::new(),
+        }
+    }
+
+    /// The next event's name and data, skipping comments.
+    async fn next(&mut self) -> (String, Value) {
+        loop {
+            let Some(block) = self.take_block() else {
+                self.read_more().await;
+                continue;
+            };
+            if let Some(event) = parsed(&block) {
+                return event;
+            }
+        }
+    }
+
+    /// The first whole event block read, taken from what is read.
+    fn take_block(&mut self) -> Option<String> {
+        let end = self.buffered.find("\n\n")?;
+        Some(self.buffered.drain(..end + 2).collect())
+    }
+
+    async fn read_more(&mut self) {
+        let chunk = tokio::time::timeout(Duration::from_secs(10), self.response.chunk())
+            .await
+            .expect("an event within 10 seconds")
+            .expect("chunk")
+            .expect("the stream stays open");
+        self.buffered
+            .push_str(std::str::from_utf8(&chunk).expect("text"));
+    }
+
+    /// The next event of `kind`, skipping any other, such as the `reset` sent when the listener
+    /// first connects.
+    async fn next_of(&mut self, kind: &str) -> Value {
+        loop {
+            let (name, data) = self.next().await;
+            if name == kind {
+                return data;
+            }
+        }
+    }
+}
+
+/// An event block's name and data; `None` for a comment.
+fn parsed(block: &str) -> Option<(String, Value)> {
+    let mut name = None;
+    let mut data = None;
+    for line in block.lines() {
+        if let Some(value) = line.strip_prefix("event: ") {
+            name = Some(value.to_string());
+        } else if let Some(value) = line.strip_prefix("data: ") {
+            data = Some(serde_json::from_str(value).expect("json"));
+        }
+    }
+    Some((name?, data?))
+}
+
+fn ids(data: &Value) -> Vec<&str> {
+    data["ids"]
+        .as_array()
+        .expect("ids")
+        .iter()
+        .map(|id| id.as_str().expect("id"))
+        .collect()
+}
+
+async fn add_spool(service: &Service) -> String {
+    service
+        .add(json!({
+            "color_id": BASIC_RED,
+            "starting_weight_grams": 1000,
+            "bought_as": "refill",
+        }))
+        .await
+}
+
+async fn add_shelf(service: &Service, name: &str) -> String {
+    let (status, body) = service
+        .post(
+            "/api/filament/places",
+            json!({ "name": name, "kind": "shelf" }),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+    body["id"].as_str().expect("id").to_string()
+}
+
+#[tokio::test]
+async fn a_new_spool_is_announced_by_its_code() {
+    let service = service().await;
+    let mut stream = Stream::open(&service).await;
+
+    let code = add_spool(&service).await;
+
+    let data = stream.next_of("spools").await;
+    assert_eq!(ids(&data), [code.as_str()]);
+}
+
+#[tokio::test]
+async fn a_change_rolled_back_is_never_announced() {
+    let service = service().await;
+    let mut stream = Stream::open(&service).await;
+    let code = add_spool(&service).await;
+    stream.next_of("spools").await;
+
+    let mut change = service.pool.begin().await.expect("begin");
+    sqlx::query("update spools set seller = 'Store B' where code = $1")
+        .bind(&code)
+        .execute(&mut *change)
+        .await
+        .expect("update");
+    change.rollback().await.expect("rollback");
+    let shelf = add_shelf(&service, "Shelf A").await;
+
+    // The next event is the shelf's: the spool's change was never sent.
+    let (kind, data) = loop {
+        let (kind, data) = stream.next().await;
+        if kind != "reset" {
+            break (kind, data);
+        }
+    };
+    assert_eq!(kind, "places");
+    assert_eq!(ids(&data), [shelf.as_str()]);
+}
+
+#[tokio::test]
+async fn a_listener_that_lost_its_connection_tells_every_stream_to_read_again() {
+    let service = service().await;
+    let mut stream = Stream::open(&service).await;
+    // The listener is up once a change reaches the stream.
+    add_shelf(&service, "Shelf A").await;
+    stream.next_of("places").await;
+
+    let ended: Vec<bool> = sqlx::query_scalar(
+        "select pg_terminate_backend(pid) from pg_stat_activity \
+         where query ilike 'listen%filament_changes%' and pid <> pg_backend_pid()",
+    )
+    .fetch_all(&service.pool)
+    .await
+    .expect("terminate");
+    assert_eq!(ended, [true]);
+
+    assert_eq!(stream.next_of("reset").await, json!({}));
+    // And it listens again.
+    let shelf = add_shelf(&service, "Shelf B").await;
+    assert_eq!(ids(&stream.next_of("places").await), [shelf.as_str()]);
+}

@@ -123,6 +123,8 @@ impl Service {
         (response.status().as_u16(), location)
     }
 
+    /// Every test but the change stream's reads answers with it.
+    #[allow(dead_code)]
     pub async fn get(&self, path: &str) -> Value {
         self.send(reqwest::Method::GET, path, None).await.1
     }
@@ -203,6 +205,7 @@ impl Service {
     }
 }
 
+#[allow(dead_code)]
 pub fn kinds(spool: &Value) -> Vec<String> {
     spool["history"]
         .as_array()

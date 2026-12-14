@@ -1493,6 +1493,7 @@ dependencies = [
  "axum 0.8.9",
  "chrono",
  "filament",
+ "futures-util",
  "reqwest",
  "resvg 0.50.0",
  "rqrr",

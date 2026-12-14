@@ -443,7 +443,6 @@ async fn an_ams_and_an_external_holder_can_each_bind_external_climate() {
     let service = connected_service().await;
     let printer = Uuid::new_v4();
     let ams = Uuid::new_v4();
-    let holder = Uuid::new_v4();
     sqlx::query("insert into printers (id, name) values ($1, 'Workshop printer')")
         .bind(printer)
         .execute(&service.pool)
@@ -458,13 +457,15 @@ async fn an_ams_and_an_external_holder_can_each_bind_external_climate() {
     .execute(&service.pool)
     .await
     .unwrap();
-    sqlx::query(
+    // The service's own sync may add the printer's external holder first.
+    let holder: Uuid = sqlx::query_scalar(
         "insert into places (id, kind, name, printer_id, holder, label) \
-         values ($1, 'external', 'External', $2, 'external', 'External')",
+         values (gen_random_uuid(), 'external', 'External', $1, 'external', 'External') \
+         on conflict (printer_id, holder) where kind = 'external' \
+         do update set label = excluded.label returning id",
     )
-    .bind(holder)
     .bind(printer)
-    .execute(&service.pool)
+    .fetch_one(&service.pool)
     .await
     .unwrap();
     for id in [ams, holder] {

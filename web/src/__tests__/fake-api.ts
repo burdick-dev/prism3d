@@ -8,6 +8,35 @@ type Reply = { status?: number; body?: unknown };
 type Route = Reply | ((sent: Sent) => Reply | Promise<Reply>);
 
 const realFetch = globalThis.fetch;
+
+/**
+ * The browser's side of a Server-Sent Events stream, which the test opens, sends events on and
+ * drops. Installed only when a test asks for the change stream, so other tests run without one.
+ */
+class FakeEventSource extends EventTarget {
+  static opened: FakeEventSource[] = [];
+  readonly url: string;
+  closed = false;
+
+  constructor(url: string) {
+    super();
+    this.url = url;
+    FakeEventSource.opened.push(this);
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
+/** The streams the page has open now. */
+const openStreams = () => FakeEventSource.opened.filter((source) => !source.closed);
+
+function emit(type: string, data?: unknown) {
+  for (const source of openStreams()) {
+    source.dispatchEvent(data === undefined ? new Event(type) : new MessageEvent(type, { data: JSON.stringify(data) }));
+  }
+}
 let routes = new Map<string, Route>();
 let sent: Sent[] = [];
 let navigations: string[] = [];
@@ -39,11 +68,23 @@ export function fakeApi(initial: Record<string, Route> = {}) {
     sent: (method: string, path: string) =>
       sent.filter((request) => request.method === method && request.path === path),
     navigations: () => navigations,
+    /** Gives the page a change stream at `path`, which the test opens, sends on and drops. */
+    stream(path: string) {
+      (globalThis as { EventSource?: unknown }).EventSource = FakeEventSource;
+      return {
+        opened: () => openStreams().filter((source) => source.url === path).length,
+        open: () => emit("open"),
+        send: (kind: string, data: unknown) => emit(kind, data),
+        drop: () => emit("error"),
+      };
+    },
   };
 }
 
 export function resetFakeApi() {
   globalThis.fetch = realFetch;
+  delete (globalThis as { EventSource?: unknown }).EventSource;
+  FakeEventSource.opened = [];
   routes = new Map();
   sent = [];
   navigations = [];

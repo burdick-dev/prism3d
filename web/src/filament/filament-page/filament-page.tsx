@@ -9,6 +9,7 @@ import { Link } from "../link";
 import { Colors } from "./colors";
 import { Datasheet } from "./datasheet";
 import { materialTiles, printTiles, Sizes, Tiles } from "./settings";
+import { typeNote } from "./typed";
 import { YourSpools } from "./your-spools";
 import "./filament-page.css";
 
@@ -62,7 +63,10 @@ export function FilamentPage({ id, search = "" }: { id: string; search?: string 
           <h1 ref={heading} tabIndex={-1}>
             {filament.name}
           </h1>
-          <p>{summary(filament.material, filament.diameters, filament.colors.length, filament.diameter_tolerance)}</p>
+          <p>
+            {summary(filament.material, filament.diameters, filament.colors.length, filament.diameter_tolerance)}
+            {typeNote(filament)}
+          </p>
         </div>
         {first ? (
           // The form starts on the first color; its Change link comes back here to pick another.

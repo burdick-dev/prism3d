@@ -165,6 +165,28 @@
   font: var(--type-secondary);
 }
 
+.setting-tiles .source a {
+  color: var(--accent);
+}
+
+/* A value filled in from the filament's type (Figma 337:3078). */
+.setting-tiles .from-type {
+  outline: 1px dashed var(--line);
+  outline-offset: -1px;
+}
+
+/* A maker's value outside its type's usual range. */
+.setting-tiles .unusual {
+  outline: 1.5px solid var(--status-paused);
+  outline-offset: -1.5px;
+}
+
+.setting-tiles .warning {
+  color: var(--status-paused);
+  font: var(--type-secondary);
+  font-weight: 600;
+}
+
 .filament-panel .more,
 .filament-panel .buy {
   color: var(--accent);

@@ -15,6 +15,7 @@ use axum::routing::post;
 use axum::routing::put;
 use filament::details::Details;
 use filament::details::Edits;
+use filament::import::plan::tag_key;
 use filament::place::check_position;
 use filament::spool::BoughtAs;
 use filament::spool::Checked;
@@ -237,13 +238,17 @@ async fn insert(
 }
 
 /// Links the tag `tag` of `kind` (`nfc`, or an RFID kind such as `bambu_rfid`) to `spool`, or
-/// refuses it while another spool has it.
+/// refuses it while another spool has it. An NFC tag is the same tag however it is written, so
+/// `04:a1:b2` is refused while `04A1B2` is on a spool.
 pub async fn link_tag(
     transaction: &mut Transaction<'_, Postgres>,
     spool: Uuid,
     kind: &str,
     tag: &str,
 ) -> Result<(), Failure> {
+    if nfc_taken(transaction, kind, tag).await? {
+        return Err(taken(kind));
+    }
     let linked =
         sqlx::query("insert into spool_tags (id, spool_id, kind, value) values ($1, $2, $3, $4)")
             .bind(Uuid::new_v4())
@@ -252,13 +257,41 @@ pub async fn link_tag(
             .bind(tag)
             .execute(&mut **transaction)
             .await;
-    let named = if kind == "nfc" { "NFC" } else { "RFID" };
     match linked {
-        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Err(Failure::Conflict(
-            format!("That {named} tag is already on another spool."),
-        )),
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Err(taken(kind)),
         other => other.map(|_| ()).map_err(Failure::from),
     }
+}
+
+/// The refusal of a tag of `kind` another spool has.
+fn taken(kind: &str) -> Failure {
+    let named = if kind == "nfc" { "NFC" } else { "RFID" };
+    Failure::Conflict(format!("That {named} tag is already on another spool."))
+}
+
+/// Whether an NFC tag `tag` is on a spool, compared by its letters and digits in upper case
+/// ([`tag_key`]), as the import compares tags. It first waits for any other change linking a tag
+/// written with the same letters and digits, so two at once cannot both find it free.
+async fn nfc_taken(
+    transaction: &mut Transaction<'_, Postgres>,
+    kind: &str,
+    tag: &str,
+) -> Result<bool, sqlx::Error> {
+    if kind != "nfc" {
+        return Ok(false);
+    }
+    let key = tag_key(tag);
+    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: nfc tag'), hashtext($1))")
+        .bind(&key)
+        .execute(&mut **transaction)
+        .await?;
+    sqlx::query_scalar(
+        "select exists (select 1 from spool_tags where kind = 'nfc' and released_at is null \
+         and upper(regexp_replace(value, '[^A-Za-z0-9]', '', 'g')) = $1)",
+    )
+    .bind(&key)
+    .fetch_one(&mut **transaction)
+    .await
 }
 
 /// What the history records when a spool is added.

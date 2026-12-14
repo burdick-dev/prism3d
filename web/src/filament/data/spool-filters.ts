@@ -1,6 +1,7 @@
 // My spools' search and filters, as the page's address keeps them, and how they narrow your spools.
 // Nothing here renders.
 
+import { sameBrand } from "./spool-brands";
 import type { Group, ListedSpool, PlaceKind } from "./spools";
 
 /** Spools in a printer (an AMS slot or an external holder), or in a dryer: `?in=printers`, `?in=drying`. */
@@ -56,19 +57,9 @@ export function materialsOf(groups: Group[]): string[] {
   return [...seen];
 }
 
-/** The brands of the spools you have, most spools first, then by name. Spools with no brand have none. */
-export function brandsOf(groups: Group[]): string[] {
-  const spools = new Map<string, number>();
-  for (const group of groups) {
-    const brand = group.filament?.brand;
-    if (brand) spools.set(brand, (spools.get(brand) ?? 0) + group.spools.length);
-  }
-  return [...spools].sort(([a, m], [b, n]) => n - m || a.localeCompare(b)).map(([brand]) => brand);
-}
-
 const groupMatches = (group: Group, filters: SpoolFilters) =>
   (!filters.material || group.filament?.material === filters.material) &&
-  (!filters.brand || group.filament?.brand === filters.brand);
+  (!filters.brand || sameBrand(group.filament?.brand, filters.brand));
 
 const held = (spool: ListedSpool, holding: Holding | null) =>
   !holding || holdingKinds[holding].some((kind) => kind === spool.place?.kind);

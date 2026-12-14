@@ -62,9 +62,9 @@ const shelf: Shelf = {
   groups,
 };
 
-function open(path: string) {
+function open(path: string, body: Shelf = shelf) {
   window.history.replaceState(null, "", path);
-  fakeApi({ "GET /api/filament/spools": { body: shelf } });
+  fakeApi({ "GET /api/filament/spools": { body } });
   render(<FilamentApp />);
 }
 
@@ -167,6 +167,17 @@ describe("My spools' count tiles", () => {
   });
 });
 
+// ELEGOO in the catalog and Elegoo on a custom spool, one spool each.
+const elegoo: Shelf = {
+  attribution: null,
+  counts: { spools: 3, in_printers: 0, drying: 0, running_low: 0, used_up: 0 },
+  groups: [
+    { filament: filament("Anycubic", "PLA"), spools: [listed(3, "Grey")] },
+    { filament: filament("ELEGOO", "Rapid PETG", "PETG"), spools: [listed(4, "Red")] },
+    { filament: { ...filament("Elegoo ", "PLA"), id: "" }, spools: [listed(16, "Lime")] },
+  ],
+};
+
 describe("My spools' brands", () => {
   test("the five brands with the most spools, ties by name, and the rest under More brands", async () => {
     const user = userEvent.setup();
@@ -227,5 +238,26 @@ describe("My spools' brands", () => {
 
     expect(shown()).toHaveLength(16);
     expect(screen.getByRole("button", { name: "More brands ▾" })).toBeTruthy();
+  });
+
+  test("brands that differ only by letter case are one brand, by the catalog's spelling on a tie", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools", elegoo);
+
+    expect(await screen.findByRole("group", { name: "Brand" })).toBeTruthy();
+    expect(chips("Brand")).toEqual(["All brands", "ELEGOO", "Anycubic"]);
+
+    await user.click(screen.getByRole("button", { name: "ELEGOO" }));
+
+    expect(shown()).toEqual(["Red", "Lime"]);
+    expect(window.location.search).toBe("?brand=ELEGOO");
+  });
+
+  test("the brand in the address matches ignoring letter case", async () => {
+    open("/filament/spools?brand=elegoo", elegoo);
+
+    expect(await screen.findByRole("link", { name: "Red" })).toBeTruthy();
+    expect(shown()).toEqual(["Red", "Lime"]);
+    expect(pressed("ELEGOO")).toBe("true");
   });
 });

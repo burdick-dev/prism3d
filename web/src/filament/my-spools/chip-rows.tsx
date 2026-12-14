@@ -1,5 +1,6 @@
 import { Chip } from "../catalog/filters";
-import { brandsOf, materialsOf, type SpoolFilters } from "../data/spool-filters";
+import { brandsOf, sameBrand } from "../data/spool-brands";
+import { materialsOf, type SpoolFilters } from "../data/spool-filters";
 import type { Shelf } from "../data/spools";
 import { Menu } from "../menu";
 import type { Change } from "./counts";
@@ -48,7 +49,11 @@ function Brands({ shelf, filters, change }: RowProps) {
         All brands
       </Chip>
       {brands.slice(0, SHOWN_BRANDS).map((brand) => (
-        <Chip key={brand} on={filters.brand === brand} onClick={() => change({ brand })}>
+        <Chip
+          key={brand}
+          on={filters.brand !== null && sameBrand(brand, filters.brand)}
+          onClick={() => change({ brand })}
+        >
           {brand}
         </Chip>
       ))}
@@ -60,7 +65,7 @@ function Brands({ shelf, filters, change }: RowProps) {
 /** The other brands by name; the chip reads the brand chosen from them, while it is chosen. */
 function MoreBrands({ rest, brand, change }: { rest: string[]; brand: string | null; change: Change }) {
   if (rest.length === 0) return null;
-  const chosen = rest.find((name) => name === brand);
+  const chosen = brand === null ? undefined : rest.find((name) => sameBrand(name, brand));
   return (
     <Menu
       trigger={`${chosen ?? "More brands"} ▾`}

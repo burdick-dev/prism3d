@@ -452,6 +452,13 @@ describe("My spools' Show row", () => {
     await waitFor(() => expect(chips("Show")).toEqual(["Used up · 1"]));
   });
 
+  test("an empty brand or material in the address narrows nothing, so the tile stays chosen", async () => {
+    openWithUsedUp("/filament/spools?brand=&material=");
+
+    await screen.findByRole("link", { name: "Jade White" });
+    expect(pressed("Spools 16")).toBe("true");
+  });
+
   test("a tile starts over: it clears the search, material and brand before its own filter", async () => {
     const user = userEvent.setup();
     openWithUsedUp("/filament/spools?q=jade&material=PLA&brand=Bambu+Lab");

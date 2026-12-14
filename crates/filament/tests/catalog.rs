@@ -810,6 +810,32 @@ fn a_catalog_whose_rows_name_a_source_it_does_not_list_is_refused() {
 }
 
 #[test]
+fn a_catalog_with_an_erratum_the_page_could_not_read_is_refused_when_opened() {
+    let broken = [
+        (
+            "petg-tds.pdf', 'bed', NULL, 160.0,",
+            "petg-tds.pdf', 'bed', NULL, 'hot',",
+            "errata.value",
+        ),
+        (
+            "petg-tds.pdf', 'bed', NULL,",
+            "petg-tds.pdf', X'07', NULL,",
+            "errata.property",
+        ),
+    ];
+    for (at, (from, to, column)) in broken.into_iter().enumerate() {
+        let folder = written(
+            &format!("errata-type-{at}"),
+            test_support::CATALOG_SCHEMA,
+            &rows_with(from, to),
+        );
+        let refused = Catalog::open(&folder).expect_err(column).to_string();
+        assert!(refused.contains(column), "{column}: {refused}");
+        assert!(refused.contains("prusa-petg 0"), "{column}: {refused}");
+    }
+}
+
+#[test]
 fn a_catalog_with_an_erratum_of_a_kind_prism3d_does_not_know_is_refused() {
     let rows = rows_with("'doubted');", "'guessed');");
     let folder = written("errata-kind", test_support::CATALOG_SCHEMA, &rows);

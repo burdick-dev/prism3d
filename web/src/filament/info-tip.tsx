@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type PointerEvent, useEffect, useState } from "react";
 import "./info-tip.css";
 
 /**
@@ -9,12 +9,7 @@ import "./info-tip.css";
 export function InfoTip({ label, text, id }: { label: string; text: string; id: string }) {
   const tip = useTip();
   return (
-    // Only a mouse hovers: a tap also enters the tip, and is handled as a tap.
-    <span
-      className="info-tip"
-      onPointerEnter={(event) => event.pointerType === "mouse" && tip.hover(true)}
-      onPointerLeave={(event) => event.pointerType === "mouse" && tip.hover(false)}
-    >
+    <span className="info-tip" onPointerEnter={tip.enter} onPointerLeave={tip.leave}>
       <button
         type="button"
         className="info-tip-button"
@@ -56,7 +51,12 @@ function useTip() {
     setFocused(on);
     if (!on) setTapped(false);
   };
+  // Only a mouse hovers: a tap also enters the tip, and is handled as a tap.
+  const hover = (on: boolean) => (event: PointerEvent) => {
+    if (event.pointerType === "mouse") setHovered(on);
+  };
   // A tap focuses the button before it clicks, so a first tap opens the tip and a second closes it,
   // even though the button keeps focus.
-  return { open, hover: setHovered, focus, tap: () => (tapped ? close() : setTapped(true)) };
+  const tap = () => (tapped ? close() : setTapped(true));
+  return { open, enter: hover(true), leave: hover(false), focus, tap };
 }

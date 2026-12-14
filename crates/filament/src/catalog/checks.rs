@@ -213,6 +213,19 @@ fn aliases(db: &Connection) -> Result<(), Unreadable> {
 /// the sheet's reader doubts it, or a rule leaves it out.
 const ERRATA_KINDS: [&str; 3] = ["failed_check", "doubted", "excluded_by_rule"];
 
+/// Each erratum column the filament page reads, with the storage classes it reads it from: text,
+/// a number, or either of those or null.
+const ERRATA_COLUMNS: [(&str, &str); 8] = [
+    ("url", "'text'"),
+    ("reason", "'text'"),
+    ("property", "'text', 'null'"),
+    ("direction", "'text', 'null'"),
+    ("unit", "'text', 'null'"),
+    ("quote", "'text', 'null'"),
+    ("value", "'real', 'integer', 'null'"),
+    ("plus_minus", "'real', 'integer', 'null'"),
+];
+
 /// Refuses a catalog with an erratum of a kind this Prism3D does not know.
 fn errata(db: &Connection) -> Result<(), Unreadable> {
     none(
@@ -223,6 +236,23 @@ fn errata(db: &Connection) -> Result<(), Unreadable> {
         ),
         "errata.kind names kinds this Prism3D does not know",
     )
+}
+
+/// Refuses a catalog with an erratum column the filament page could not read as what it holds.
+/// Only the image build's check runs this: a running service skips such an erratum instead, as a
+/// footnote is never worth refusing a catalog for once it is in place.
+pub(super) fn errata_columns(db: &Connection) -> Result<(), Unreadable> {
+    for (column, classes) in ERRATA_COLUMNS {
+        none(
+            db,
+            &format!(
+                "select distinct filament_id || ' ' || position from errata \
+                 where typeof({column}) not in ({classes})"
+            ),
+            &format!("errata.{column} holds a value of the wrong type"),
+        )?;
+    }
+    Ok(())
 }
 
 /// `'a', 'b'`: `names` quoted as a list for SQL's `in`. Only for names this code holds.

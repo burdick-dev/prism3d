@@ -178,12 +178,17 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
     Ok((listener, router))
 }
 
-/// Opens the catalog in `folder` as startup does, and refuses a missing one. The image build runs
+/// Opens the catalog in `folder` as startup does, and refuses a missing one, or one with an
+/// erratum the filament page could not read, which startup would skip. The image build runs
 /// it, so an image never carries a catalog the service would refuse. Answers what it holds.
 pub fn check_catalog(folder: &Path) -> Result<String, String> {
     let catalog = Catalog::open(folder)
         .map_err(|error| format!("filament catalog unreadable: {error}"))?
         .ok_or_else(|| format!("no filament catalog in {}", folder.display()))?;
+    // A running service skips an erratum it could not read; an image never carries one.
+    catalog
+        .check_errata()
+        .map_err(|error| format!("filament catalog unreadable: {error}"))?;
     let overview = catalog
         .overview()
         .map_err(|error| format!("filament catalog unreadable: {error}"))?;

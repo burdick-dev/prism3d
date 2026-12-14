@@ -78,7 +78,7 @@ export function WeighRow({
     const checked = weighingOf(scaleKnown ? scale : "", narrow && scaleKnown ? "" : left);
     if (!checked.ok) return setError(checked.error);
     setBusy(true);
-    const saved = await weighSpool(spool.number, checked.weighing);
+    const saved = await weighSpool(spool.code, checked.weighing);
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
     setError(null);

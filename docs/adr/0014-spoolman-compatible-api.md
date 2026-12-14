@@ -45,7 +45,7 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 - A Spoolman **filament** is a filament and color in one size, as the spools' own values describe it. It carries density, diameter, net weight, empty spool weight, color and temperatures from the spools' copies of the catalog, with the values edited on them.
 - There are no separate own vendors or filaments: a spool the catalog lacks is a custom spool, with its own copy and no catalog link (ADR 0018). How creating, changing and deleting a vendor or filament maps onto custom spools is decided when that part of the API is built. The catalog is never changed through it.
 - A Spoolman **spool** is a spool. Its `location` is the name of its place, and its archived state is a spool that is used up.
-- Spools, filaments and vendors each get a short integer number. That number is the Spoolman id, and the spool's number is the one printed on its label. A number is never reused.
+- Spools, filaments and vendors each get a short integer number. That number is the Spoolman id and is never reused. People never see a spool's number: its label, its page's address and every list show its code, five random letters and digits such as `K7Q2M`. A code always has a letter, so an address of only digits is an old number, and a deleted spool's code is never given to another spool.
 - A spool keeps its starting weight, so the used weight can be reported.
 - Spoolman's `extra` fields are kept for each record as Spoolman expects. They carry nothing Prism3D reads.
 

@@ -36,7 +36,7 @@ use crate::reported::Reported;
 #[derive(Debug, Serialize)]
 pub struct Chip {
     id: Uuid,
-    number: i64,
+    code: String,
     color: Option<ColorName>,
     filament: Option<FilamentName>,
     remaining_grams: f64,
@@ -122,7 +122,7 @@ fn chip(row: &Row) -> Chip {
     let found = entry(&row.details);
     Chip {
         id: row.id,
-        number: row.number,
+        code: row.code.clone(),
         color: found.as_ref().map(|entry| ColorName::from(&entry.color)),
         filament: found
             .as_ref()

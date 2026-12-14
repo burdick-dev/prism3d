@@ -11,7 +11,7 @@ const going: DryingRun = {
   updated_at: "2026-12-12T09:00:00Z",
   from_ams: true,
   unit: "AMS 3H",
-  spools: [{ number: 12, color: "Aqua Blue" }],
+  spools: [{ code: "K7Q2M", color: "Aqua Blue" }],
 };
 
 describe("a run an AMS records", () => {

@@ -6,7 +6,6 @@ import { FROM_PRINTERS, navigate, useArrivalFocus } from "../data/location";
 import { withFrom } from "../data/printer-slot";
 import { tagOfSlot } from "../data/rfid-tags";
 import { useNarrow } from "../data/use-narrow";
-import { useNextNumber } from "../data/use-spools";
 import { LinkRfidTag } from "../spool-page/link-rfid-tag";
 import { FilamentCard, SizeCard, TagsCard, ThisSpoolCard } from "./cards";
 import { amount, blank, type Form, request } from "./form";
@@ -39,7 +38,6 @@ type AddingProps = {
 /** The Add a spool form for one catalog color, blank or filled in from a printer's slot. */
 export function Adding({ filament, color, back, from, held = false, notice, initial }: AddingProps) {
   const narrow = useNarrow();
-  const next = useNextNumber();
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const [form, setForm] = useState<Form>(() => from?.form ?? initial ?? blank(color));
   const [failure, setFailure] = useState<string | null>(null);
@@ -54,13 +52,13 @@ export function Adding({ filament, color, back, from, held = false, notice, init
     setSaving(true);
     try {
       const added = await addSpools(checked.body);
-      const [first] = added.ok ? added.numbers : [];
+      const [first] = added.ok ? added.codes : [];
       showLabel(tab, first);
       if (!added.ok) return setFailure(added.error);
       // A spool added from a printer's slot keeps the way back to Printers.
       const back = from ? `?${FROM_PRINTERS}` : "";
       navigate(
-        added.numbers.length === 1 && first !== undefined ? `/filament/spools/${first}${back}` : "/filament/spools",
+        added.codes.length === 1 && first !== undefined ? `/filament/spools/${first}${back}` : "/filament/spools",
       );
     } finally {
       setSaving(false);
@@ -94,7 +92,6 @@ export function Adding({ filament, color, back, from, held = false, notice, init
         </div>
         <div className="add-side">
           <NewLabel of={{ color: color.id, like: form.like }} grams={amount(form.starting, "g")} place={form.placeId} />
-          {next !== null ? <NumberNote next={next} narrow={narrow} tagged={from !== undefined} /> : null}
           {notice}
           {failure ? <Banner>{failure}</Banner> : null}
           <SaveButtons saving={saving} held={held} onPrint={() => void save(true)} />
@@ -132,13 +129,3 @@ const changeFor = (filament: Filament, from: FromSlot) =>
 
 /** Where a spool from a slot goes: "H2D Workshop A › Position 3", or "H2D Workshop External right". */
 const placeOf = (from: FromSlot) => [from.printer, from.slot].filter(Boolean).join(" › ");
-
-function NumberNote({ next, narrow, tagged }: { next: number; narrow: boolean; tagged: boolean }) {
-  let more = ` Adding more than one numbers them from #${next} up.`;
-  if (tagged) more = " Its RFID tag links it to the slot.";
-  return (
-    <p className="number-note">
-      This spool becomes #{next}.{narrow ? null : more}
-    </p>
-  );
-}

@@ -24,8 +24,8 @@ pub fn source_name(source: Source) -> &'static str {
 /// Read on `connection`, so the import reads it in the transaction it stores in. A file's tags are
 /// NFC tags, so only your NFC tags are compared with them: an RFID tag is never the same tag.
 pub async fn yours(connection: &mut PgConnection, source: Source) -> Result<Yours, sqlx::Error> {
-    let tags: Vec<(String, i64)> = sqlx::query_as(
-        "select t.value, s.number from spool_tags t join spools s on s.id = t.spool_id \
+    let tags: Vec<(String, String)> = sqlx::query_as(
+        "select t.value, s.code from spool_tags t join spools s on s.id = t.spool_id \
          where t.released_at is null and t.kind = 'nfc' order by s.number",
     )
     .fetch_all(&mut *connection)
@@ -36,7 +36,7 @@ pub async fn yours(connection: &mut PgConnection, source: Source) -> Result<Your
             .fetch_all(&mut *connection)
             .await?,
         imported: sqlx::query_as(
-            "select i.source_id, s.number from spool_imports i join spools s on s.id = i.spool_id \
+            "select i.source_id, s.code from spool_imports i join spools s on s.id = i.spool_id \
              where i.source = $1",
         )
         .bind(source_name(source))
@@ -46,7 +46,7 @@ pub async fn yours(connection: &mut PgConnection, source: Source) -> Result<Your
         .collect(),
         tags: tags
             .into_iter()
-            .map(|(uid, number)| (tag_key(&uid), number))
+            .map(|(uid, code)| (tag_key(&uid), code))
             .collect::<HashMap<_, _>>(),
         hand_added: hand_added(connection).await?,
         reusable_spools: reusable_spools(connection).await?,
@@ -85,7 +85,7 @@ async fn places(connection: &mut PgConnection) -> Result<Vec<YourPlace>, sqlx::E
 
 #[derive(sqlx::FromRow)]
 struct HandAddedRow {
-    number: i64,
+    code: String,
     color_id: String,
     starting: Decimal,
     remaining: Decimal,
@@ -94,7 +94,7 @@ struct HandAddedRow {
 /// Spools in stock linked to a catalog color that no import added.
 async fn hand_added(connection: &mut PgConnection) -> Result<Vec<HandAdded>, sqlx::Error> {
     let rows: Vec<HandAddedRow> = sqlx::query_as(
-        "select s.number, s.catalog_id::text as color_id, s.starting_weight_grams as starting, \
+        "select s.code, s.catalog_id::text as color_id, s.starting_weight_grams as starting, \
          s.remaining_weight_grams as remaining from spools s \
          where s.archived_at is null and s.catalog_id is not null \
          and not exists (select 1 from spool_imports i where i.spool_id = s.id) order by s.number",
@@ -104,7 +104,7 @@ async fn hand_added(connection: &mut PgConnection) -> Result<Vec<HandAdded>, sql
     Ok(rows
         .into_iter()
         .map(|row| HandAdded {
-            number: row.number,
+            code: row.code,
             color_id: row.color_id,
             starting_grams: row.starting,
             remaining_grams: row.remaining,

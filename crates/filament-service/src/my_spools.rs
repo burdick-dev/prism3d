@@ -33,7 +33,7 @@ const RUNNING_LOW: f64 = 0.25;
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Row {
     pub id: Uuid,
-    pub number: i64,
+    pub code: String,
     /// Its copy of the catalog and the values edited on it.
     pub details: sqlx::types::Json<Stored>,
     pub remaining_grams: f64,
@@ -96,7 +96,7 @@ impl From<&ColorEntry> for ColorName {
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Spool {
     pub id: Uuid,
-    pub number: i64,
+    pub code: String,
     /// `None` while it has no copy of a catalog color.
     pub color: Option<ColorName>,
     pub place: Option<Place>,
@@ -160,8 +160,8 @@ pub fn running_low(remaining: f64, starting: f64) -> bool {
     starting > 0.0 && remaining < starting * RUNNING_LOW
 }
 
-/// Groups `rows` by filament, in the order brand then name, with each group's spools by number.
-/// Spools without a copy come last. The credit is the catalog's.
+/// Groups `rows` by filament, in the order brand then name, with each group's spools in the order
+/// of `rows`. Spools without a copy come last. The credit is the catalog's.
 pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
     let mut counts = Counts::default();
     let mut known: BTreeMap<(String, String, String), Group> = BTreeMap::new();
@@ -202,9 +202,6 @@ pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
             spools: unknown,
         });
     }
-    for group in &mut groups {
-        group.spools.sort_by_key(|spool| spool.number);
-    }
     Shelf {
         attribution: catalog.attribution().map(str::to_string),
         counts,
@@ -233,7 +230,7 @@ fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
     };
     Spool {
         id: row.id,
-        number: row.number,
+        code: row.code.clone(),
         color,
         place,
         remaining_grams: row.remaining_grams,
@@ -244,10 +241,10 @@ fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
     }
 }
 
-/// The spools you have, archived spools left out.
+/// The spools you have, archived spools left out, in the order they were added.
 pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(concat!(
-        "select s.id, s.number, ",
+        "select s.id, s.code, ",
         stored!(),
         " as details, s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \

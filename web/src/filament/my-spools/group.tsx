@@ -1,6 +1,7 @@
 import { counted, grams } from "../data/format";
 import type { Group, ListedSpool } from "../data/spools";
 import { Link } from "../link";
+import { ListedCode } from "../listed-code";
 import { Meter } from "../meter";
 import { Swatch } from "../swatch";
 
@@ -29,16 +30,18 @@ export function SpoolGroup({ group }: { group: Group }) {
   );
 }
 
-/** A spool on a list: its color, number and place, and how much is left. */
+/** A spool on a list: its color, code and place, and how much is left. */
 export function SpoolRow({ spool }: { spool: ListedSpool }) {
   const color = spool.color?.name ?? "Unknown color";
-  const detail = [`#${spool.number}`, spool.place?.path].filter(Boolean).join(" · ");
   return (
     <li>
       <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={20} />
       <div className="spool-name">
-        <Link href={`/filament/spools/${spool.number}`}>{color}</Link>
-        <p>{detail}</p>
+        <p className="spool-title">
+          <Link href={`/filament/spools/${spool.code}`}>{color}</Link>
+          <ListedCode code={spool.code} />
+        </p>
+        {spool.place ? <p>{spool.place.path}</p> : null}
       </div>
       <div className="spool-left">
         <p>{grams(spool.remaining_grams)} left</p>

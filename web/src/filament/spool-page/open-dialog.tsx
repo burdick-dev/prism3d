@@ -58,7 +58,7 @@ export function OpenDialog({
       return (
         <LinkRfidTag
           onLink={async (slot) => {
-            const linked = await linkRfidTag(spool.number, tagOfSlot(slot));
+            const linked = await linkRfidTag(spool.code, tagOfSlot(slot));
             if (!linked.ok) return linked.error;
             onChanged(linked.value);
             onClose();

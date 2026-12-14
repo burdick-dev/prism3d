@@ -25,7 +25,9 @@ describe("linking a custom spool the catalog now has", () => {
     ]);
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     expect(within(dialog).getByText("ELEGOO PLA Sparkle · Dark Gray, now in the catalog")).toBeTruthy();
     expect(
       within(dialog)
@@ -42,7 +44,7 @@ describe("linking a custom spool the catalog now has", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.sent("POST", "/api/filament/spools/link")[0]?.body).toEqual({
       color_id: darkGray.color.id,
-      spools: [4],
+      spools: ["D4GKR"],
       choices: [
         { key: "color.hex", spool: "#4A4A4A", catalog: "#555759", keep: "catalog" },
         { key: "filament.bed", spool: { min: 60, max: 60 }, catalog: { min: 50, max: 60 }, keep: "spool" },
@@ -63,7 +65,9 @@ describe("linking a custom spool the catalog now has", () => {
       },
     });
     await user.click(await screen.findByRole("button", { name: "Review and link" }));
-    const dialog = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     await user.click(within(dialog).getByRole("button", { name: "Link" }));
     expect(
       await within(dialog).findByText("These spools changed since you looked. Review the values again."),
@@ -75,7 +79,7 @@ describe("linking a custom spool no catalog color matched", () => {
   test("a custom spool no color matched finds one, and links to it with the values chosen (Figma 321:3152)", async () => {
     const user = userEvent.setup();
     const api = openSpool(custom4, {
-      "GET /api/filament/spools/4/link": ({ query }) => ({
+      "GET /api/filament/spools/D4GKR/link": ({ query }) => ({
         body: query === `?color=${darkGray.color.id}` ? darkGray : null,
       }),
       "GET /api/filament/catalog/filaments": { body: { total: 1, filaments: [sparkleCard], attribution: null } },
@@ -86,7 +90,9 @@ describe("linking a custom spool no catalog color matched", () => {
     await user.click(screen.getByRole("button", { name: "More ▾" }));
     await user.click(screen.getByRole("menuitem", { name: "Link to the catalog" }));
 
-    const search = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
+    const search = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     expect(within(search).getByText("ELEGOO PLA Sparkle · Dark Gray · custom spool")).toBeTruthy();
     const next = within(search).getByRole("button", { name: "Next" }) as HTMLButtonElement;
     expect(next.disabled).toBe(true);
@@ -104,26 +110,28 @@ describe("linking a custom spool no catalog color matched", () => {
     expect(next.disabled).toBe(false);
     await user.click(next);
 
-    const dialog = await screen.findByRole("dialog", { name: "Link #4 Dark Gray to the catalog" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link spool D4GKR (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     await user.click(radio(dialog, "Bed", "60 °C"));
     await user.click(within(dialog).getByRole("button", { name: "Link" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.sent("POST", "/api/filament/spools/link")[0]?.body).toMatchObject({
       color_id: darkGray.color.id,
-      spools: [4],
+      spools: ["D4GKR"],
       choices: [{ keep: "catalog" }, { keep: "spool" }, { keep: "catalog" }, { keep: "catalog" }],
     });
     expect(screen.queryByRole("button", { name: "Edit filament" })).toBeNull();
   });
 });
 
-/** Custom spools #57, #58 and #61, whose beds differ from each other's. */
+/** Custom spools N5RKA, Q5DMX and T6WAE, whose beds differ from each other's. */
 const batch: Suggestion = {
   ...darkGray,
-  spools: [57, 58, 61],
+  spools: ["N5RKA", "Q5DMX", "T6WAE"],
   rows: [
-    { key: "filament.bed", spool: { min: 60, max: 60 }, catalog: { min: 50, max: 60 }, spools: [57, 58] },
-    { key: "filament.bed", spool: { min: 55, max: 55 }, catalog: { min: 50, max: 60 }, spools: [61] },
+    { key: "filament.bed", spool: { min: 60, max: 60 }, catalog: { min: 50, max: 60 }, spools: ["N5RKA", "Q5DMX"] },
+    { key: "filament.bed", spool: { min: 55, max: 55 }, catalog: { min: 50, max: 60 }, spools: ["T6WAE"] },
   ],
 };
 
@@ -145,20 +153,22 @@ describe("My spools' custom spools the catalog now has", () => {
     render(<FilamentApp />);
 
     const strip = await screen.findByRole("region", { name: "3 custom spools are now in the catalog" });
-    expect(within(strip).getByText("#57, #58 and #61, ELEGOO PLA Sparkle · Dark Gray")).toBeTruthy();
+    expect(within(strip).getByText("N5RKA, Q5DMX and T6WAE, ELEGOO PLA Sparkle · Dark Gray")).toBeTruthy();
     await user.click(within(strip).getByRole("button", { name: "Review and link" }));
-    const dialog = await screen.findByRole("dialog", { name: "Link #57, #58 and #61 Dark Gray to the catalog" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link spools N5RKA, Q5DMX and T6WAE (ELEGOO PLA Sparkle Dark Gray) to the catalog",
+    });
     const beds = within(dialog).getAllByRole("radiogroup", { name: "Bed" });
     expect(beds).toHaveLength(2);
     expect(within(beds[0] as HTMLElement).getByRole("radio", { name: "50–60 °C" })).toBeTruthy();
-    expect(within(beds[1] as HTMLElement).getByRole("radio", { name: "55 °C on #61" })).toBeTruthy();
+    expect(within(beds[1] as HTMLElement).getByRole("radio", { name: "55 °C on T6WAE" })).toBeTruthy();
     expect(within(dialog).getByText("These spools")).toBeTruthy();
-    await user.click(within(beds[0] as HTMLElement).getByRole("radio", { name: "60 °C on #57, #58" }));
+    await user.click(within(beds[0] as HTMLElement).getByRole("radio", { name: "60 °C on N5RKA, Q5DMX" }));
     await user.click(within(dialog).getByRole("button", { name: "Link" }));
 
     await waitFor(() => expect(screen.queryByRole("region", { name: /now in the catalog/ })).toBeNull());
     expect(api.sent("POST", "/api/filament/spools/link")[0]?.body).toMatchObject({
-      spools: [57, 58, 61],
+      spools: ["N5RKA", "Q5DMX", "T6WAE"],
       choices: [{ keep: "spool" }, { keep: "catalog" }],
     });
     expect(await screen.findByRole("button", { name: "Spools · 4" })).toBeTruthy();

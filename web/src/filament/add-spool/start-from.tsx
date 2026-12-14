@@ -1,3 +1,4 @@
+import { listedText } from "../data/spool-names";
 import { useShelf } from "../data/use-spools";
 import type { Start } from "./custom-form";
 import { FilamentCombobox } from "./filament-combobox";
@@ -29,7 +30,7 @@ export function StartFrom({
 }) {
   const choose = (kind: Start["kind"]) => {
     if (kind === start.kind) return;
-    onStart(kind === "filament" ? { kind, id: "" } : kind === "spool" ? { kind, number: 0 } : { kind });
+    onStart(kind === "filament" ? { kind, id: "" } : kind === "spool" ? { kind, code: "" } : { kind });
   };
   return (
     <section className="add-card start-from" aria-labelledby="start-title">
@@ -51,18 +52,21 @@ export function StartFrom({
         ))}
       </div>
       {start.kind === "filament" ? <FilamentCombobox chosen={start.id} name={name} onStart={onStart} /> : null}
-      {start.kind === "spool" ? <SpoolChoice chosen={start.number} onStart={onStart} /> : null}
+      {start.kind === "spool" ? <SpoolChoice chosen={start.code} onStart={onStart} /> : null}
     </section>
   );
 }
 
-/** Your spools to start from, by number. */
-function SpoolChoice({ chosen, onStart }: { chosen: number; onStart: (start: Start) => void }) {
+/** Your spools to start from. */
+function SpoolChoice({ chosen, onStart }: { chosen: string; onStart: (start: Start) => void }) {
   const { shelf } = useShelf();
   const spools = (shelf?.groups ?? []).flatMap((group) =>
     group.spools.map((spool) => ({
-      number: spool.number,
-      name: [`#${spool.number}`, spool.color?.name, group.filament && `${group.filament.brand} ${group.filament.name}`]
+      code: spool.code,
+      name: [
+        listedText(spool.color?.name, spool.code),
+        group.filament && `${group.filament.brand} ${group.filament.name}`,
+      ]
         .filter(Boolean)
         .join(" · "),
     })),
@@ -70,12 +74,12 @@ function SpoolChoice({ chosen, onStart }: { chosen: number; onStart: (start: Sta
   return (
     <label className="spool-field wide">
       <span>Your spool</span>
-      <select value={chosen || ""} onChange={(event) => onStart({ kind: "spool", number: Number(event.target.value) })}>
+      <select value={chosen || ""} onChange={(event) => onStart({ kind: "spool", code: event.target.value })}>
         <option value="" disabled>
           Choose a spool
         </option>
         {spools.map((spool) => (
-          <option key={spool.number} value={spool.number}>
+          <option key={spool.code} value={spool.code}>
             {spool.name}
           </option>
         ))}

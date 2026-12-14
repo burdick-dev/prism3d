@@ -82,7 +82,7 @@ describe("importing spools: going back while Import runs", () => {
     openImport("/filament/import", {
       [IMPORT]: () =>
         new Promise((resolve) => {
-          answer = () => resolve({ status: 201, body: { spools: 12, numbers: [40] } });
+          answer = () => resolve({ status: 201, body: { spools: 12, codes: ["F4JTZ"] } });
         }),
     });
     await user.click(screen.getByRole("radio", { name: /^3D Filament Profiles/ }));
@@ -114,7 +114,7 @@ describe("importing spools: leaving while Import runs", () => {
     openImport("/filament/import", {
       [IMPORT]: () =>
         new Promise((resolve) => {
-          answer = () => resolve({ status: 201, body: { spools: 12, numbers: [40] } });
+          answer = () => resolve({ status: 201, body: { spools: 12, codes: ["F4JTZ"] } });
         }),
     });
     await user.click(screen.getByRole("radio", { name: /^3D Filament Profiles/ }));

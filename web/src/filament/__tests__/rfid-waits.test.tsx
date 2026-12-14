@@ -39,8 +39,8 @@ const slot: UnlinkedSlot = {
 const refused = { status: 409, body: { error: "The printer does not read that RFID tag in that slot now." } };
 
 async function openSpool(routes: Parameters<typeof fakeApi>[0]) {
-  window.history.replaceState(null, "", "/filament/spools/12");
-  fakeApi({ "GET /api/filament/spools/12": { body: nfcOnly }, ...routes });
+  window.history.replaceState(null, "", "/filament/spools/K7Q2M");
+  fakeApi({ "GET /api/filament/spools/K7Q2M": { body: nfcOnly }, ...routes });
   render(<FilamentApp />);
   await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
   const user = userEvent.setup();
@@ -68,7 +68,7 @@ describe("Link an RFID tag, while it waits", () => {
     const link = later();
     const { user, dialog } = await openSpool({
       "GET /api/filament/rfid-tags/unlinked": { body: { slots: [slot] } },
-      "POST /api/filament/spools/12/rfid-tag": link.reply,
+      "POST /api/filament/spools/K7Q2M/rfid-tag": link.reply,
     });
 
     await user.click(await within(dialog).findByRole("button", { name: "Link h3c A · Position 3" }));
@@ -100,7 +100,7 @@ const MATCHED: PrinterSlot = {
   place: { id: "place-h2d", name: "h3c A", position: 3 },
 };
 const seven: UntaggedSpool = {
-  number: 7,
+  code: "G7QXA",
   color_id: "polyterra-black",
   name: "Charcoal Black PolyTerra PLA",
   place: null,
@@ -112,7 +112,6 @@ function openSlot(routes: Parameters<typeof fakeApi>[0]) {
   fakeApi({
     "GET /api/filament/printer-slot": { body: MATCHED },
     "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { body: polyterra },
-    "GET /api/filament/spools/next-number": { body: { number: 32 } },
     ...routes,
   });
   render(<FilamentApp />);
@@ -147,12 +146,12 @@ describe("Add this spool, while your untagged spools are read", () => {
     const link = later();
     const user = openSlot({
       "GET /api/filament/spools/untagged": { body: { spools: [seven] } },
-      "POST /api/filament/spools/7/rfid-tag": link.reply,
+      "POST /api/filament/spools/G7QXA/rfid-tag": link.reply,
     });
     const dialog = await screen.findByRole("dialog", { name: "Which of your spools is this?" });
     expect((await save()).disabled).toBe(true);
 
-    await user.click(within(dialog).getByRole("button", { name: "This one, #7 · Charcoal Black PolyTerra PLA" }));
+    await user.click(within(dialog).getByRole("button", { name: "This one, spool G7QXA" }));
     const fresh = within(dialog).getByRole("button", { name: "Add as a new spool" }) as HTMLButtonElement;
     expect(fresh.disabled).toBe(true);
 

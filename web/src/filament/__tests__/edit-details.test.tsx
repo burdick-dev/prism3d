@@ -9,12 +9,12 @@ import { polyterra } from "./fixtures";
 import { spool12 } from "./spool-fixtures";
 
 function open(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
-  window.history.replaceState(null, "", `/filament/spools/${spool.number}`);
+  window.history.replaceState(null, "", `/filament/spools/${spool.code}`);
   const api = fakeApi({
-    "GET /api/filament/spools/12": { body: spool12 },
-    "GET /api/filament/spools/12/details": { body: values12 },
-    "GET /api/filament/spools/4": { body: custom4 },
-    "GET /api/filament/spools/4/details": { body: values4 },
+    "GET /api/filament/spools/K7Q2M": { body: spool12 },
+    "GET /api/filament/spools/K7Q2M/details": { body: values12 },
+    "GET /api/filament/spools/D4GKR": { body: custom4 },
+    "GET /api/filament/spools/D4GKR/details": { body: values4 },
     "GET /api/filament/catalog/filaments/polymaker-polyterra-pla": { body: polyterra },
     ...routes,
   });
@@ -58,7 +58,7 @@ describe("a custom spool's own values", () => {
       values: { ...values4.values, filament: { ...values4.values.filament, datasheet } },
       yours: ["brand", "filament.bed"],
     };
-    open(custom4, { "GET /api/filament/spools/4/details": { body: edited } });
+    open(custom4, { "GET /api/filament/spools/D4GKR/details": { body: edited } });
 
     await user.click(await screen.findByRole("button", { name: "Edit filament" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit filament · Dark Gray" });
@@ -75,7 +75,7 @@ describe("a custom spool's own values", () => {
   test("Edit filament shows a value of the spool's own beside the catalog's, and puts it back", async () => {
     const user = userEvent.setup();
     const api = open(spool12, {
-      "PATCH /api/filament/spools/12/details": {
+      "PATCH /api/filament/spools/K7Q2M/details": {
         body: { ...spool12, history: [...spool12.history, spool12.history[0]] },
       },
     });
@@ -103,7 +103,7 @@ describe("a custom spool's own values", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(api.sent("PATCH", "/api/filament/spools/12/details")[0]?.body).toEqual({
+    expect(api.sent("PATCH", "/api/filament/spools/K7Q2M/details")[0]?.body).toEqual({
       "filament.nozzle": { min: 200, max: 220 },
       "filament.bed": null,
     });
@@ -114,7 +114,7 @@ describe("Edit filament refusals and the More menu", () => {
   test("Edit filament shows the service's refusal and what cannot be read", async () => {
     const user = userEvent.setup();
     const api = open(spool12, {
-      "PATCH /api/filament/spools/12/details": { status: 422, body: { error: "A spool needs a brand." } },
+      "PATCH /api/filament/spools/K7Q2M/details": { status: 422, body: { error: "A spool needs a brand." } },
     });
     await more(user, "Edit filament");
     const dialog = await screen.findByRole("dialog", { name: "Edit filament · Aqua Blue" });
@@ -123,7 +123,7 @@ describe("Edit filament refusals and the More menu", () => {
     await user.type(hex, "gray");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(within(dialog).getByText("Hex: type six digits, such as #4A4A4A.")).toBeTruthy();
-    expect(api.sent("PATCH", "/api/filament/spools/12/details")).toEqual([]);
+    expect(api.sent("PATCH", "/api/filament/spools/K7Q2M/details")).toEqual([]);
 
     await user.clear(hex);
     await user.type(hex, "8a3b2b");
@@ -136,7 +136,7 @@ describe("Edit filament refusals and the More menu", () => {
   test("Edit filament says when the spool has no values to edit", async () => {
     const user = userEvent.setup();
     open(spool12, {
-      "GET /api/filament/spools/12/details": { status: 409, body: { error: "No values of its own yet." } },
+      "GET /api/filament/spools/K7Q2M/details": { status: 409, body: { error: "No values of its own yet." } },
     });
     await more(user, "Edit filament");
     expect(await screen.findByText("No values of its own yet.")).toBeTruthy();
@@ -155,6 +155,6 @@ describe("Edit filament refusals and the More menu", () => {
     expect(screen.queryByRole("menu")).toBeNull();
 
     await more(user, "Add another like this");
-    expect(window.location.pathname + window.location.search).toBe("/filament/spools/new?like=12");
+    expect(window.location.pathname + window.location.search).toBe("/filament/spools/new?like=K7Q2M");
   });
 });

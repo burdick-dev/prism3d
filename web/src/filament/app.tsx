@@ -46,8 +46,8 @@ function pageAt(path: string, search: string): { key: string; view: ReactNode } 
   if (path === PLACES) return { key: "", view: <Places /> };
   const place = placeId(path);
   if (place) return { key: path, view: <OnePlace key={place} id={place} search={search} /> };
-  const number = spoolNumber(path);
-  if (number !== null) return { key: path, view: <SpoolPage key={number} number={number} search={search} /> };
+  const code = spoolCode(path);
+  if (code !== null) return { key: path, view: <SpoolPage key={code} code={code} search={search} /> };
   const color = idAfter(path, COLORS);
   if (color) return { key: path, view: <ColorPage key={color} id={color} search={search} /> };
   const id = idAfter(path, CATALOG);
@@ -55,16 +55,20 @@ function pageAt(path: string, search: string): { key: string; view: ReactNode } 
   return { key: path, view: <Lost /> };
 }
 
-/** The number in a spool page's address, such as /filament/spools/12. */
-function spoolNumber(path: string): number | null {
-  const match = /^\/filament\/spools\/(\d{1,15})$/.exec(path);
-  return match ? Number(match[1]) : null;
+/** A spool's code, five letters and digits without 0, O, 1, I and L, in either case. */
+const CODE = "([A-HJKMNP-Z2-9]{5})";
+
+/** The code in a spool page's address, such as /filament/spools/K7Q2M, in capitals. */
+function spoolCode(path: string): string | null {
+  return new RegExp(`^/filament/spools/${CODE}$`, "i").exec(path)?.[1].toUpperCase() ?? null;
 }
 
-/** The number in a library label's short QR link, /filament/s/12, which opens that spool's page (ADR 0017). */
-function scannedSpool(path: string): number | null {
-  const match = /^\/filament\/s\/(\d{1,15})$/.exec(path);
-  return match ? Number(match[1]) : null;
+/**
+ * The code in a library label's short QR link, /filament/s/K7Q2M, which opens that spool's page
+ * (ADR 0017). The service sends a link with a number from before codes on to the code's page.
+ */
+function scannedSpool(path: string): string | null {
+  return new RegExp(`^/filament/s/${CODE}$`, "i").exec(path)?.[1].toUpperCase() ?? null;
 }
 
 /** The place id in a place's address, such as /filament/places/0f6c…. */

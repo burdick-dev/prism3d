@@ -9,8 +9,9 @@ use uuid::Uuid;
 
 use crate::details::Edits;
 use crate::details::SizeKey;
+use crate::spool_code::SpoolCode;
 
-/// The most spools one Add a spool makes. Each gets its own number and label.
+/// The most spools one Add a spool makes. Each gets its own code and label.
 pub const MOST_AT_ONCE: u32 = 50;
 
 /// How the filament was bought. It is set when the spool is added and never changes.
@@ -44,7 +45,7 @@ pub struct NewSpools {
     /// Add another like this: the spool whose own values the new spools of a catalog color keep.
     /// A custom spool starts from that spool instead.
     #[serde(default)]
-    pub like: Option<i64>,
+    pub like: Option<SpoolCode>,
     /// How many identical spools to add. Signed, so a count below 1 reaches `check` and is
     /// refused in words rather than by the JSON parser.
     #[serde(default = "one")]
@@ -82,12 +83,12 @@ pub struct NewSpools {
 }
 
 /// What a custom spool's values start from: a catalog filament by its id, or one of your spools
-/// by its number. Without one they start blank.
+/// by its code. Without one they start blank.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Start {
     Filament(String),
-    Spool(i64),
+    Spool(SpoolCode),
 }
 
 /// A custom spool as Add a custom spool sends it: where its values start from, and the values
@@ -191,7 +192,7 @@ pub struct Checked {
     pub remaining_weight_grams: Decimal,
     pub size: Option<SizeKey>,
     /// The spool whose own values the new spools keep.
-    pub like: Option<i64>,
+    pub like: Option<SpoolCode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

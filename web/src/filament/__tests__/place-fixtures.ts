@@ -21,10 +21,10 @@ const jayo: FilamentName = {
   drying: { temperature: 65, hours: 6 },
 };
 
-export function chip(number: number, color: string, more: Partial<Chip> = {}): Chip {
+export function chip(code: string, color: string, more: Partial<Chip> = {}): Chip {
   return {
-    id: `spool-${number}`,
-    number,
+    id: `spool-${code}`,
+    code,
     color: { id: color.toLowerCase(), name: color, hex: "336699", hexes: [], transmission_distance: null },
     filament: panchroma,
     remaining_grams: 1000,
@@ -94,7 +94,7 @@ const holder = (id: string, label: string, more: Partial<PlaceCard> = {}) =>
 
 /** Thirteen spools, one more than a card lists one by one. */
 const crowd = Array.from({ length: 13 }, (_, index) =>
-  chip(100 + index, `Color ${index}`, index < 4 ? { filament: jayo, running_low: true } : {}),
+  chip(`CRWD${"ABCDEFGHJKMNP"[index]}`, `Color ${index}`, index < 4 ? { filament: jayo, running_low: true } : {}),
 );
 
 /**
@@ -108,10 +108,10 @@ export const places: Places = {
       columns: 3,
       rows: 2,
       spools: [
-        chip(4, "Black", { remaining_grams: 95, running_low: true, ...at(1, 1) }),
-        chip(13, "Azure Blue", at(2, 1)),
-        chip(5, "Jade White", at(2, 2)),
-        chip(33, "Galaxy Black"),
+        chip("D4GKR", "Black", { remaining_grams: 95, running_low: true, ...at(1, 1) }),
+        chip("B3XR9", "Azure Blue", at(2, 1)),
+        chip("E5NHT", "Jade White", at(2, 2)),
+        chip("X3CPV", "Galaxy Black"),
       ],
     }),
     place(CABINET, "Dry cabinet", {
@@ -119,20 +119,20 @@ export const places: Places = {
       columns: 1,
       rows: 2,
       dehumidifier: true,
-      spools: [chip(15, "Charcoal", { filament: jayo, ...at(1, 1) })],
+      spools: [chip("P5TGH", "Charcoal", { filament: jayo, ...at(1, 1) })],
     }),
     place(RACK_C, "Rack C", { columns: 4, rows: 6, spools: crowd }),
-    place(DRYER, "Sunlu dryer", { kind: "dryer", columns: null, rows: null, spools: [chip(21, "Cherry Red")] }),
+    place(DRYER, "Sunlu dryer", { kind: "dryer", columns: null, rows: null, spools: [chip("M2FZC", "Cherry Red")] }),
     ams(AMS, "H2D Workshop A", {
-      spools: [chip(12, "Aqua Blue", { position: 2 }), chip(3, "Bambu Green", { position: 1 })],
+      spools: [chip("K7Q2M", "Aqua Blue", { position: 2 }), chip("C3MWP", "Bambu Green", { position: 1 })],
     }),
     holder(LEFT, "External left"),
-    holder(RIGHT, "External right", { spools: [chip(27, "White")] }),
+    holder(RIGHT, "External right", { spools: [chip("R7YDQ", "White")] }),
     ams(DETACHED, "H2D Workshop B", {
       unit_model: "AMS HT",
       positions: 1,
       attached: false,
-      spools: [chip(40, "Orange", { position: 1 })],
+      spools: [chip("F4JTZ", "Orange", { position: 1 })],
     }),
   ],
   not_placed: [],

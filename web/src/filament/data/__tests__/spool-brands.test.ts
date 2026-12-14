@@ -6,7 +6,7 @@ import type { Group } from "../spools";
 /** A group of `spools` spools of `brand`; a custom spool's filament has no catalog id. */
 const group = (brand: string, spools: number, custom = false): Group => ({
   filament: { id: custom ? "" : brand, brand, name: "PLA", material: "PLA", diameters: [1.75], drying: null },
-  spools: Array.from({ length: spools }, (_, index) => listed(index + 1, "Black")),
+  spools: Array.from({ length: spools }, (_, index) => listed(`B${index + 2}ACK`, "Black")),
 });
 
 describe("the brands of your spools", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { numbersText } from "../../data/linking";
+import { codesText } from "../../data/spool-names";
 import { labelOf, valueText } from "../link-values";
 
 describe("how Link to the catalog names and shows values", () => {
@@ -28,9 +28,9 @@ describe("how Link to the catalog names and shows values", () => {
     expect(valueText("datasheet.impact_strength.-", { value: 4.2, unit: "kJ/m2" })).toBe("4.2 kJ/m²");
   });
 
-  test("spools are listed by number", () => {
-    expect(numbersText([57])).toBe("#57");
-    expect(numbersText([57, 58])).toBe("#57 and #58");
-    expect(numbersText([57, 58, 61])).toBe("#57, #58 and #61");
+  test("spools are listed by code", () => {
+    expect(codesText(["N5RKA"])).toBe("N5RKA");
+    expect(codesText(["N5RKA", "Q5DMX"])).toBe("N5RKA and Q5DMX");
+    expect(codesText(["N5RKA", "Q5DMX", "T6WAE"])).toBe("N5RKA, Q5DMX and T6WAE");
   });
 });

@@ -46,13 +46,13 @@ function BackLink({ printers }: { printers: boolean }) {
 function NotLoaded({
   back,
   heading,
-  number,
+  code,
   missing,
   error,
 }: {
   back: ReactNode;
   heading: RefObject<HTMLHeadingElement | null>;
-  number: number;
+  code: string;
   missing: boolean;
   error: string | null;
 }) {
@@ -65,7 +65,7 @@ function NotLoaded({
           <h1 ref={heading} tabIndex={-1}>
             Spool not found
           </h1>
-          <p>No spool has the number {number}.</p>
+          <p>No spool has the code {code}.</p>
         </div>
       ) : null}
       {!missing && !error ? (
@@ -77,7 +77,7 @@ function NotLoaded({
   );
 }
 
-/** The spool's swatch, number, color, details and the actions on it. */
+/** The spool's swatch, code, color, details and the actions on it. */
 function SpoolTitle({
   spool,
   heading,
@@ -97,8 +97,8 @@ function SpoolTitle({
     <header className="spool-title">
       <Swatch hex={spool.color?.hex ?? null} hexes={spool.color?.hexes} size={narrow ? 52 : 64} />
       <div>
-        <p className="spool-number">
-          Spool #{spool.number}
+        <p className="spool-code">
+          Spool {spool.code}
           <Status spool={spool} />
         </p>
         <h1 ref={heading} tabIndex={-1}>
@@ -121,19 +121,19 @@ function SpoolTitle({
   );
 }
 
-/** One spool, opened by the number on its label (#123 steps 5.2 and 5.3). */
-export function SpoolPage({ number, search = "" }: { number: number; search?: string }) {
-  const { spool, missing, error, replace } = useSpool(number);
+/** One spool, opened by the code on its label (#123 steps 5.2 and 5.3). */
+export function SpoolPage({ code, search = "" }: { code: string; search?: string }) {
+  const { spool, missing, error, replace } = useSpool(code);
   const [open, setOpen] = useState<Open>(null);
   const [linking, setLinking] = useState(false);
   const suggestion = useSuggestion(spool);
-  const moves = useMoves(number, replace);
-  const drying = useDryingReread(number, replace);
+  const moves = useMoves(code, replace);
+  const drying = useDryingReread(code, replace);
   const heading = useArrivalFocus<HTMLHeadingElement>(spool !== null || missing);
   const narrow = useNarrow();
   const printers = search.replace(/^\?/, "").split("&").includes(FROM_PRINTERS);
   const back = <BackLink printers={printers} />;
-  if (!spool) return <NotLoaded back={back} heading={heading} number={number} missing={missing} error={error} />;
+  if (!spool) return <NotLoaded back={back} heading={heading} code={code} missing={missing} error={error} />;
   return (
     <>
       {back}
@@ -184,7 +184,7 @@ export function SpoolPage({ number, search = "" }: { number: number; search?: st
             onEdit={setOpen}
           />
           {/* The service records every change to the spool, though the page does not list them, so the preview follows their count. */}
-          <LabelCard of={{ spool: spool.number }} revision={spool.history.length} />
+          <LabelCard of={{ spool: spool.code }} revision={spool.history.length} />
         </div>
       </div>
       <OpenDialog

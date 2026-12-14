@@ -103,6 +103,26 @@ impl Service {
             .expect("request")
     }
 
+    /// The answer to `path` as a browser first gets it, without following a redirect: its status,
+    /// and where it sends the browser. Only the spool code tests use it.
+    #[allow(dead_code)]
+    pub async fn visit(&self, path: &str) -> (u16, Option<String>) {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("client");
+        let response = client
+            .get(format!("http://{}{path}", self.address))
+            .send()
+            .await
+            .expect("request");
+        let location = response
+            .headers()
+            .get("location")
+            .map(|value| value.to_str().expect("location").to_string());
+        (response.status().as_u16(), location)
+    }
+
     pub async fn get(&self, path: &str) -> Value {
         self.send(reqwest::Method::GET, path, None).await.1
     }
@@ -111,16 +131,16 @@ impl Service {
         self.send(reqwest::Method::POST, path, Some(body)).await
     }
 
-    /// Links the RFID tag `tag` to spool `number` as a fixture, for the tests of what a printer
+    /// Links the RFID tag `tag` to spool `code` as a fixture, for the tests of what a printer
     /// reports about a spool already tagged. Linking through the API needs the printer to read
     /// the tag in a slot at that moment (`rfid_tags` tests).
     #[allow(dead_code)]
-    pub async fn tag(&self, number: i64, tag: &str) {
+    pub async fn tag(&self, code: &str, tag: &str) {
         sqlx::query(
             "insert into spool_tags (id, spool_id, kind, value) \
-             select gen_random_uuid(), id, 'bambu_rfid', $2 from spools where number = $1",
+             select gen_random_uuid(), id, 'bambu_rfid', $2 from spools where code = $1",
         )
-        .bind(number)
+        .bind(code)
         .bind(tag)
         .execute(&self.pool)
         .await
@@ -162,11 +182,24 @@ impl Service {
         .expect("position");
     }
 
-    /// Adds one spool and answers its number.
-    pub async fn add(&self, form: Value) -> i64 {
+    /// The code of the spool added `nth`, from 1, for tests that add several in turn.
+    #[allow(dead_code)]
+    pub async fn code(&self, nth: i64) -> String {
+        sqlx::query_scalar("select code from spools where number = $1")
+            .bind(nth)
+            .fetch_one(&self.pool)
+            .await
+            .expect("code")
+    }
+
+    /// Adds one spool and answers its code.
+    pub async fn add(&self, form: Value) -> String {
         let (status, body) = self.post("/api/filament/spools", form).await;
         assert_eq!(status, 201, "{body}");
-        body["spools"][0]["number"].as_i64().expect("number")
+        body["spools"][0]["code"]
+            .as_str()
+            .expect("code")
+            .to_string()
     }
 }
 

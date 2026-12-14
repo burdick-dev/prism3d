@@ -1,5 +1,5 @@
 // A spool's own values (#123, custom spools): what it shows, the copied values they replace, and
-// which are yours, as /api/filament/spools/{number}/details answers. Nothing here renders.
+// which are yours, as /api/filament/spools/{code}/details answers. Nothing here renders.
 
 import type { Drying, Measurement, Range } from "./catalog";
 import { send } from "./spool-changes";
@@ -38,14 +38,13 @@ export type SpoolValues = { custom: boolean; values: Values; copy: Values; yours
 /** Changes by key, such as `filament.bed`; null goes back to the copied value. */
 export type DetailChanges = Record<string, unknown>;
 
-const detailsPath = (number: number) => `/api/filament/spools/${number}/details`;
+const detailsPath = (code: string) => `/api/filament/spools/${code}/details`;
 
-export const getSpoolValues = (number: number) => send<SpoolValues>("GET", detailsPath(number));
+export const getSpoolValues = (code: string) => send<SpoolValues>("GET", detailsPath(code));
 
-export const editDetails = (number: number, changes: DetailChanges) =>
-  send<Spool>("PATCH", detailsPath(number), changes);
+export const editDetails = (code: string, changes: DetailChanges) => send<Spool>("PATCH", detailsPath(code), changes);
 
 /** Add a custom spool's link, or Add a spool's when it is filled from spool `like`. */
 export const CUSTOM_SPOOL = "/filament/spools/new?custom";
 
-export const likeHref = (number: number) => `/filament/spools/new?like=${number}`;
+export const likeHref = (code: string) => `/filament/spools/new?like=${code}`;

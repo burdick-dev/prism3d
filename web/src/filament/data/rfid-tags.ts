@@ -38,7 +38,7 @@ export type UnlinkedSlot = {
 
 /** One of your spools without an RFID tag, which a slot's tag could be linked to. */
 export type UntaggedSpool = {
-  number: number;
+  code: string;
   color_id: string | null;
   /** "Orange PLA Basic"; `null` once its color has left the catalog. */
   name: string | null;
@@ -53,8 +53,8 @@ export const getUnlinkedSlots = async () =>
 export const getUntaggedSpools = async () =>
   (await read<{ spools: UntaggedSpool[] }>("/api/filament/spools/untagged")).spools;
 
-export const linkRfidTag = (number: number, tag: RfidTag) =>
-  send<Spool>("POST", `/api/filament/spools/${number}/rfid-tag`, tag);
+export const linkRfidTag = (code: string, tag: RfidTag) =>
+  send<Spool>("POST", `/api/filament/spools/${code}/rfid-tag`, tag);
 
 /** The tag a listed slot reads, with the slot it reads it in. */
 export function tagOfSlot(slot: UnlinkedSlot): RfidTag {

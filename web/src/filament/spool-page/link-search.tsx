@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { FilamentCombobox } from "../add-spool/filament-combobox";
 import type { Color } from "../data/catalog";
 import { getChosenLink, type Suggestion } from "../data/linking";
+import { nameOf } from "../data/spool-names";
 import type { Spool } from "../data/spools";
 import { useFilament } from "../data/use-catalog";
 import { Swatch } from "../swatch";
@@ -48,7 +49,7 @@ export function LinkSearch({
     if (!color) return;
     const mine = ++attempt.current;
     setBusy(true);
-    const found = await getChosenLink(spool.number, color);
+    const found = await getChosenLink(spool.code, color);
     if (mine !== attempt.current) return;
     setBusy(false);
     if (!found.ok) return setError(found.error);
@@ -56,7 +57,7 @@ export function LinkSearch({
   };
   return (
     <SpoolDialog
-      title={`Link #${spool.number} ${colorName} to the catalog`}
+      title={`Link spool ${nameOf(spool)} to the catalog`}
       detail={detail}
       className="link-dialog"
       onClose={onClose}

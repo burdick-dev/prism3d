@@ -4,6 +4,7 @@ import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { grams } from "../data/format";
 import { type ArchiveReason, archiveSpool, type Changed, deleteSpool, useUpSpool } from "../data/spool-changes";
+import { nameOf } from "../data/spool-names";
 import type { Spool } from "../data/spools";
 
 const reasons: [ArchiveReason, string][] = [
@@ -42,11 +43,11 @@ export function FinishedWithIt({
   };
   const archive = () => {
     if (!reason) return setError("Choose why it is leaving: given away, damaged or other.");
-    return finish(() => archiveSpool(spool.number, reason));
+    return finish(() => archiveSpool(spool.code, reason));
   };
   const remove = async () => {
     setBusy(true);
-    const deleted = await deleteSpool(spool.number);
+    const deleted = await deleteSpool(spool.code);
     setBusy(false);
     if (!deleted.ok) return setDeleteError(deleted.error);
     onDeleted();
@@ -65,7 +66,7 @@ export function FinishedWithIt({
             type="button"
             className="pill secondary"
             disabled={busy}
-            onClick={() => finish(() => useUpSpool(spool.number))}
+            onClick={() => finish(() => useUpSpool(spool.code))}
           >
             Mark as used up
           </button>
@@ -95,10 +96,7 @@ export function FinishedWithIt({
       <div className="spool-finish-row">
         <div>
           <h4 className="danger">Delete</h4>
-          <p>
-            Only for a mistake, such as a spool added twice. Removes it for good; #{spool.number} is not given to
-            another spool.
-          </p>
+          <p>Only for a mistake, such as a spool added twice. Removes it for good.</p>
         </div>
         <button type="button" className="pill secondary danger" onClick={() => setConfirming(true)}>
           Delete…
@@ -106,7 +104,7 @@ export function FinishedWithIt({
       </div>
       {confirming ? (
         <ConfirmDialog
-          title={`Delete #${spool.number}?`}
+          title={`Delete spool ${nameOf(spool)}?`}
           confirm="Delete spool"
           busyConfirm="Deleting…"
           notice={deleteError}

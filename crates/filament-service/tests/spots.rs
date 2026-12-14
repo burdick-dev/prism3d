@@ -18,7 +18,7 @@ async fn place(service: &Service, form: Value) -> String {
     body["id"].as_str().expect("id").to_string()
 }
 
-async fn spool_at(service: &Service, place: &str) -> i64 {
+async fn spool_at(service: &Service, place: &str) -> String {
     service
         .add(json!({
             "color_id": BASIC_RED,
@@ -29,11 +29,11 @@ async fn spool_at(service: &Service, place: &str) -> i64 {
         .await
 }
 
-async fn move_to(service: &Service, number: i64, to: Value) -> (u16, Value) {
+async fn move_to(service: &Service, code: &str, to: Value) -> (u16, Value) {
     service
         .send(
             Method::PUT,
-            &format!("/api/filament/spools/{number}/place"),
+            &format!("/api/filament/spools/{code}/place"),
             Some(to),
         )
         .await
@@ -112,8 +112,8 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
     )
     .await;
     let dryer = place(&service, json!({ "name": "Sunlu", "kind": "dryer" })).await;
-    let number = spool_at(&service, &cube).await;
-    let path = format!("/api/filament/spools/{number}");
+    let code = spool_at(&service, &cube).await;
+    let path = format!("/api/filament/spools/{code}");
     assert_eq!(
         service.get(&path).await["place"]["path"],
         "Cube shelf",
@@ -131,13 +131,13 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
         ),
         (json!({ "place_id": dryer, "row": 1 }), "a row in a dryer"),
     ] {
-        let (status, body) = move_to(&service, number, to).await;
+        let (status, body) = move_to(&service, &code, to).await;
         assert_eq!(status, 422, "{why}: {body}");
     }
 
     let (status, body) = move_to(
         &service,
-        number,
+        &code,
         json!({ "place_id": cube, "column": 3, "row": 1 }),
     )
     .await;
@@ -152,12 +152,12 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
     let chip = &named(&places, "Cube shelf")["spools"][0];
     assert_eq!((&chip["column"], &chip["row"]), (&json!(3), &json!(1)));
 
-    let (status, _) = move_to(&service, number, json!({ "place_id": dryer })).await;
+    let (status, _) = move_to(&service, &code, json!({ "place_id": dryer })).await;
     assert_eq!(status, 200);
     let home = &service.get(&path).await["home"];
     assert_eq!(home["path"], "Cube shelf, column 3, row 1");
     assert_eq!((&home["column"], &home["row"]), (&json!(3), &json!(1)));
-    let (status, _) = move_to(&service, number, json!({ "place_id": null })).await;
+    let (status, _) = move_to(&service, &code, json!({ "place_id": null })).await;
     assert_eq!(status, 200);
     let places = service.get("/api/filament/places").await;
     assert_eq!(
@@ -171,7 +171,7 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
         "Cube shelf, column 3, row 1"
     );
 
-    let (status, _) = move_to(&service, number, json!({ "place_id": bookcase, "row": 2 })).await;
+    let (status, _) = move_to(&service, &code, json!({ "place_id": bookcase, "row": 2 })).await;
     assert_eq!(status, 200, "a place with one column needs only the row");
     let spool = service.get(&path).await;
     assert_eq!(spool["place"]["path"], "Bookshelf, row 2");
@@ -195,14 +195,14 @@ async fn a_shelf_is_not_made_smaller_past_a_spool_or_its_home() {
     )
     .await;
     let dryer = place(&service, json!({ "name": "Sunlu", "kind": "dryer" })).await;
-    let number = spool_at(&service, &cube).await;
+    let code = spool_at(&service, &cube).await;
     move_to(
         &service,
-        number,
+        &code,
         json!({ "place_id": cube, "column": 3, "row": 1 }),
     )
     .await;
-    move_to(&service, number, json!({ "place_id": dryer })).await;
+    move_to(&service, &code, json!({ "place_id": dryer })).await;
     let edit = format!("/api/filament/places/{cube}");
 
     let (status, refused) = service
@@ -216,7 +216,7 @@ async fn a_shelf_is_not_made_smaller_past_a_spool_or_its_home() {
     assert_eq!(
         refused["error"],
         format!(
-            "Move #{number} first. A spool sits in, or has its home in, a column or row this \
+            "Move spool {code} (Bambu Lab PLA Basic Red) first. A spool sits in, or has its home in, a column or row this \
              would remove."
         )
     );
@@ -244,14 +244,14 @@ async fn a_used_up_spool_put_back_loses_a_spot_its_shelf_no_longer_has() {
         json!({ "name": "Cube shelf", "kind": "shelf", "columns": 3, "rows": 2 }),
     )
     .await;
-    let number = spool_at(&service, &cube).await;
+    let code = spool_at(&service, &cube).await;
     move_to(
         &service,
-        number,
+        &code,
         json!({ "place_id": cube, "column": 3, "row": 2 }),
     )
     .await;
-    let path = format!("/api/filament/spools/{number}");
+    let path = format!("/api/filament/spools/{code}");
     let (status, body) = service.post(&format!("{path}/used-up"), json!({})).await;
     assert_eq!(status, 200, "{body}");
     let (status, body) = service

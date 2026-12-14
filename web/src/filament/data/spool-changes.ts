@@ -27,7 +27,7 @@ export type Weighing = { scale_grams: number } | { remaining_grams: number };
 
 export type UsedUpSpool = {
   id: string;
-  number: number;
+  code: string;
   color: SpoolColor | null;
   filament: FilamentName | null;
   remaining_grams: number;
@@ -65,30 +65,30 @@ export async function send<T>(method: string, path: string, body?: unknown): Pro
   return { ok: false, error: refused && answer?.error ? answer.error : unsaved };
 }
 
-const spoolPath = (number: number) => `/api/filament/spools/${number}`;
+const spoolPath = (code: string) => `/api/filament/spools/${code}`;
 
-export const editSpool = (number: number, edit: SpoolEdit) => send<Spool>("PATCH", spoolPath(number), edit);
+export const editSpool = (code: string, edit: SpoolEdit) => send<Spool>("PATCH", spoolPath(code), edit);
 
-export const weighSpool = (number: number, weighing: Weighing) =>
-  send<Spool>("POST", `${spoolPath(number)}/weight`, weighing);
+export const weighSpool = (code: string, weighing: Weighing) =>
+  send<Spool>("POST", `${spoolPath(code)}/weight`, weighing);
 
-export const useUpSpool = (number: number) => send<Spool>("POST", `${spoolPath(number)}/used-up`, {});
+export const useUpSpool = (code: string) => send<Spool>("POST", `${spoolPath(code)}/used-up`, {});
 
-export const archiveSpool = (number: number, reason: ArchiveReason) =>
-  send<Spool>("POST", `${spoolPath(number)}/archive`, { reason });
+export const archiveSpool = (code: string, reason: ArchiveReason) =>
+  send<Spool>("POST", `${spoolPath(code)}/archive`, { reason });
 
-export const restoreSpool = (number: number, weighing: Weighing) =>
-  send<Spool>("POST", `${spoolPath(number)}/restore`, weighing);
+export const restoreSpool = (code: string, weighing: Weighing) =>
+  send<Spool>("POST", `${spoolPath(code)}/restore`, weighing);
 
-export const deleteSpool = (number: number) => send<null>("DELETE", spoolPath(number));
+export const deleteSpool = (code: string) => send<null>("DELETE", spoolPath(code));
 
-export const putOnSpool = (number: number, reusableSpoolId: string) =>
-  send<Spool>("PUT", `${spoolPath(number)}/holder`, { reusable_spool_id: reusableSpoolId });
+export const putOnSpool = (code: string, reusableSpoolId: string) =>
+  send<Spool>("PUT", `${spoolPath(code)}/holder`, { reusable_spool_id: reusableSpoolId });
 
-export const addTag = (number: number, value: string) => send<Spool>("POST", `${spoolPath(number)}/tags`, { value });
+export const addTag = (code: string, value: string) => send<Spool>("POST", `${spoolPath(code)}/tags`, { value });
 
-export const removeTag = (number: number, id: string) =>
-  send<Spool>("DELETE", `${spoolPath(number)}/tags/${encodeURIComponent(id)}`);
+export const removeTag = (code: string, id: string) =>
+  send<Spool>("DELETE", `${spoolPath(code)}/tags/${encodeURIComponent(id)}`);
 
 export const getReusableSpools = async () =>
   (await read<{ reusable_spools: ReusableSpool[] }>("/api/filament/reusable-spools")).reusable_spools;

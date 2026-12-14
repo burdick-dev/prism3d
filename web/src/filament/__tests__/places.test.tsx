@@ -51,14 +51,14 @@ describe("Places", () => {
 
     const shelf = card("Shelf A");
     expect(within(shelf).getByText("Shelf · 3 columns × 2 rows · 4 spools")).toBeTruthy();
-    const black = within(spot("Shelf A", "Column 1, row 1")).getByRole("link", { name: /#4 Black/ });
-    expect(black.getAttribute("href")).toBe("/filament/spools/4");
+    const black = within(spot("Shelf A", "Column 1, row 1")).getByRole("link", { name: /Black · D4GKR/ });
+    expect(black.getAttribute("href")).toBe("/filament/spools/D4GKR");
     expect(black.textContent).toContain("Panchroma Basic PLA · 95 g · running low");
     expect(within(spot("Shelf A", "Column 1, row 1")).getByText("Col 1 · Row 1")).toBeTruthy();
-    expect(within(spot("Shelf A", "Column 2, row 2")).getByRole("link", { name: /#5 Jade White/ })).toBeTruthy();
+    expect(within(spot("Shelf A", "Column 2, row 2")).getByRole("link", { name: /Jade White · E5NHT/ })).toBeTruthy();
     expect(within(spot("Shelf A", "Column 3, row 1")).getByText("Empty")).toBeTruthy();
     expect(within(spot("Shelf A", "Column 3, row 2")).getByText("Empty")).toBeTruthy();
-    expect(within(spot("Shelf A", "No spot yet")).getByRole("link", { name: /#33 Galaxy Black/ })).toBeTruthy();
+    expect(within(spot("Shelf A", "No spot yet")).getByRole("link", { name: /Galaxy Black · X3CPV/ })).toBeTruthy();
   });
 
   test("a cabinet with one column names its rows and describes the dehumidifier without claiming a live state", async () => {
@@ -67,17 +67,19 @@ describe("Places", () => {
     const cabinet = card("Dry cabinet");
     expect(within(cabinet).getByText("Cabinet · 2 rows · has a dehumidifier · 1 spool")).toBeTruthy();
     expect(within(spot("Dry cabinet", "Row 1")).getByText("Row 1")).toBeTruthy();
-    expect(within(spot("Dry cabinet", "Row 1")).getByRole("link", { name: /#15 Charcoal/ })).toBeTruthy();
+    expect(within(spot("Dry cabinet", "Row 1")).getByRole("link", { name: /Charcoal · P5TGH/ })).toBeTruthy();
     expect(within(spot("Dry cabinet", "Row 2")).getByText("Empty")).toBeTruthy();
     expect(within(cabinet).queryByRole("region", { name: "No spot yet" })).toBeNull();
   });
 
   test("a place with one spot shows only its spools", async () => {
-    await open(changed(SHELF_A, { columns: 1, rows: 1, spools: [chip(4, "Black", at(1, 1)), chip(33, "Galaxy")] }));
+    await open(
+      changed(SHELF_A, { columns: 1, rows: 1, spools: [chip("D4GKR", "Black", at(1, 1)), chip("X3CPV", "Galaxy")] }),
+    );
 
     const shelf = card("Shelf A");
     expect(within(shelf).getByText("Shelf · 2 spools")).toBeTruthy();
-    expect(within(shelf).getAllByRole("link", { name: /^#/ })).toHaveLength(2);
+    expect(within(shelf).getAllByRole("link", { name: / · [A-Z2-9]{5}/ })).toHaveLength(2);
     expect(within(shelf).queryByRole("region")).toBeNull();
   });
 
@@ -86,7 +88,7 @@ describe("Places", () => {
 
     const rack = card("Rack C");
     expect(within(rack).getByText("Shelf · 4 columns × 6 rows · 13 spools · 4 running low")).toBeTruthy();
-    expect(within(rack).queryByRole("link", { name: /#100/ })).toBeNull();
+    expect(within(rack).queryByRole("link", { name: /CRWDA/ })).toBeNull();
     const rows = within(rack)
       .getAllByRole("listitem")
       .map((row) => row.textContent);
@@ -146,13 +148,13 @@ describe("Printers on Places", () => {
       `/filament/places/${AMS}`,
     );
     const position = (n: number) => within(ams).getByRole("region", { name: `H2D Workshop A, position ${n}` });
-    expect(within(position(1)).getByText("#3 Bambu Green")).toBeTruthy();
-    expect(within(position(2)).getByText("#12 Aqua Blue")).toBeTruthy();
+    expect(within(position(1)).getByText("Bambu Green").textContent).toBe("Bambu Green · C3MWP");
+    expect(within(position(2)).getByText("Aqua Blue").textContent).toBe("Aqua Blue · K7Q2M");
     expect(within(position(3)).getByText("Empty")).toBeTruthy();
     expect(within(position(4)).getByText("Empty")).toBeTruthy();
     const holder = (label: string) => within(printer).getByRole("region", { name: `H2D Workshop ${label}` });
     expect(within(holder("External left")).getByText("Empty")).toBeTruthy();
-    expect(within(holder("External right")).getByText("#27 White")).toBeTruthy();
+    expect(within(holder("External right")).getByText("White").textContent).toBe("White · R7YDQ");
     const opens = within(holder("External left")).getByRole("link", { name: "External left" });
     expect(opens.getAttribute("href")).toMatch(/^\/filament\/places\/.+/);
   });
@@ -301,7 +303,7 @@ describe("What adding or editing a place refuses", () => {
   });
 
   test("making a shelf smaller past its spools is refused, and the dialog says which", async () => {
-    const refusal = "Move #5 first. A spool sits in, or has its home in, a column or row this would remove.";
+    const refusal = "Move E5NHT first. A spool sits in, or has its home in, a column or row this would remove.";
     const { api, user } = await open(places, {
       [`PATCH ${PLACES}/${SHELF_A}`]: { status: 409, body: { error: refusal } },
     });
@@ -331,13 +333,13 @@ describe("What adding or editing a place refuses", () => {
 
 describe("Not placed", () => {
   test("a spool with a home says where it is and Return puts it back", async () => {
-    const out = chip(11, "Charcoal", { home: "Shelf A, column 3, row 1" });
-    const loose = chip(12, "Aqua Blue");
+    const out = chip("K2BWN", "Charcoal", { home: "Shelf A, column 3, row 1" });
+    const loose = chip("K7Q2M", "Aqua Blue");
     const before: Places = { ...places, not_placed: [out, loose] };
     let returned = false;
     const { api, user } = await open(before, {
       [`GET ${PLACES}`]: () => ({ body: returned ? { ...places, not_placed: [loose] } : before }),
-      "POST /api/filament/spools/11/return": () => {
+      "POST /api/filament/spools/K2BWN/return": () => {
         returned = true;
         return { body: {} };
       },
@@ -346,9 +348,9 @@ describe("Not placed", () => {
     const notPlaced = card("Not placed");
     expect(within(notPlaced).getByText("Its home is Shelf A, column 3, row 1.")).toBeTruthy();
     expect(within(notPlaced).getAllByRole("button", { name: /^Return/ })).toHaveLength(1);
-    await user.click(within(notPlaced).getByRole("button", { name: "Return #11 to Shelf A, column 3, row 1" }));
+    await user.click(within(notPlaced).getByRole("button", { name: "Return spool K2BWN to Shelf A, column 3, row 1" }));
 
-    expect(api.sent("POST", "/api/filament/spools/11/return")).toHaveLength(1);
+    expect(api.sent("POST", "/api/filament/spools/K2BWN/return")).toHaveLength(1);
     expect(await within(card("Not placed")).findByText("1 spool")).toBeTruthy();
     expect(within(card("Not placed")).queryByText(/Its home is/)).toBeNull();
   });
@@ -356,11 +358,11 @@ describe("Not placed", () => {
   test("a Return that is refused says why", async () => {
     const refusal = "It has no storage place to go back to. Use Move.";
     const { user } = await open(
-      { ...places, not_placed: [chip(11, "Charcoal", { home: "Shelf A" })] },
-      { "POST /api/filament/spools/11/return": { status: 409, body: { error: refusal } } },
+      { ...places, not_placed: [chip("K2BWN", "Charcoal", { home: "Shelf A" })] },
+      { "POST /api/filament/spools/K2BWN/return": { status: 409, body: { error: refusal } } },
     );
 
-    await user.click(within(card("Not placed")).getByRole("button", { name: "Return #11 to Shelf A" }));
+    await user.click(within(card("Not placed")).getByRole("button", { name: "Return spool K2BWN to Shelf A" }));
 
     expect((await within(card("Not placed")).findByRole("alert")).textContent).toBe(refusal);
   });

@@ -36,12 +36,12 @@ describe("Drying from Places", () => {
 
     await user.click(within(dryer).getByRole("button", { name: "Record drying in Sunlu dryer" }));
     const dialog = await screen.findByRole("dialog", { name: "Record drying" });
-    expect(within(dialog).getByText("#21 Cherry Red")).toBeTruthy();
+    expect(within(dialog).getByText("Cherry Red").textContent).toBe("Cherry Red · M2FZC");
     expect(within(dialog).getByText("Panchroma Basic PLA · catalog 50 °C for 6 h")).toBeTruthy();
     await within(dialog).findByRole("option", { name: "Sunlu dryer" });
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
 
-    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER, spools: [21] });
+    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER, spools: ["M2FZC"] });
     expect(
       await within(screen.getByRole("region", { name: "Sunlu dryer" })).findByText(
         "Dryer · 1 spool · last dried Dec 8",
@@ -100,7 +100,10 @@ describe("Drying from One place", () => {
     await within(dialog).findByRole("option", { name: "Sunlu dryer" });
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
 
-    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER, spools: [12, 13, 21] });
+    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({
+      place_id: DRYER,
+      spools: ["K7Q2M", "B3XR9", "M2FZC"],
+    });
     expect(await screen.findByText("Dryer · 3 spools · last dried Dec 8")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "Sunlu dryer" })).toBeTruthy();
   });

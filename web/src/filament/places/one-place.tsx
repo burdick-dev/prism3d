@@ -102,7 +102,7 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
         <RecordDrying
           placeId={place.id}
           spools={shelf.groups.flatMap((group) =>
-            group.spools.map((spool) => ({ number: spool.number, color: spool.color, filament: group.filament })),
+            group.spools.map((spool) => ({ code: spool.code, color: spool.color, filament: group.filament })),
           )}
           onSaved={reload}
           onClose={() => setDrying(false)}

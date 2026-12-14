@@ -83,7 +83,7 @@ export function EditSpool({
     const checked = editOf(form, spool);
     if (!checked.ok) return setError(checked.error);
     setBusy(true);
-    const saved = await editSpool(spool.number, checked.edit);
+    const saved = await editSpool(spool.code, checked.edit);
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
     onChanged(saved.value);

@@ -92,7 +92,7 @@ fn names(places: &[Value], kind: &str) -> Vec<String> {
         .collect()
 }
 
-async fn spool_in(service: &Service, place: &Value, position: Option<i32>) -> i64 {
+async fn spool_in(service: &Service, place: &Value, position: Option<i32>) -> String {
     service
         .add(json!({
             "color_id": BASIC_RED,
@@ -104,11 +104,11 @@ async fn spool_in(service: &Service, place: &Value, position: Option<i32>) -> i6
         .await
 }
 
-async fn move_to(service: &Service, number: i64, to: Value) -> (u16, Value) {
+async fn move_to(service: &Service, code: &str, to: Value) -> (u16, Value) {
     service
         .send(
             Method::PUT,
-            &format!("/api/filament/spools/{number}/place"),
+            &format!("/api/filament/spools/{code}/place"),
             Some(to),
         )
         .await
@@ -159,8 +159,8 @@ async fn an_ams_with_a_serial_moves_to_another_printer_with_its_spools_and_its_n
     ams(&service, X1C, 0, Some("OTHER"), 4).await;
     ams(&service, H2D, 0, Some("19C06A510600123"), 4).await;
     let before = places(&service).await;
-    let number = spool_in(&service, named(&before, "H2D A"), Some(3)).await;
-    let path = format!("/api/filament/spools/{number}");
+    let code = spool_in(&service, named(&before, "H2D A"), Some(3)).await;
+    let path = format!("/api/filament/spools/{code}");
     assert_eq!(
         service.get(&path).await["place"]["path"],
         "H2D A, position 3"
@@ -174,7 +174,7 @@ async fn an_ams_with_a_serial_moves_to_another_printer_with_its_spools_and_its_n
         detached["printer"]["name"], "H2D",
         "a detached AMS names the printer it was last on"
     );
-    assert_eq!(detached["spools"][0]["number"], number);
+    assert_eq!(detached["spools"][0]["code"], code);
 
     ams(&service, X1C, 1, Some("19C06A510600123"), 4).await;
     // The X1C reports the spool, without a tag, where it was.
@@ -238,7 +238,7 @@ async fn a_spool_moves_into_an_ams_position_or_onto_a_holder_and_keeps_its_home(
     let places = places(&service).await;
     let ams = named(&places, "H2D A")["id"].clone();
     let holder = named(&places, "H2D External right")["id"].clone();
-    let number = service
+    let code = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
@@ -248,7 +248,7 @@ async fn a_spool_moves_into_an_ams_position_or_onto_a_holder_and_keeps_its_home(
         .await;
     move_to(
         &service,
-        number,
+        &code,
         json!({ "place_id": shelf["id"], "row": 2 }),
     )
     .await;
@@ -268,19 +268,18 @@ async fn a_spool_moves_into_an_ams_position_or_onto_a_holder_and_keeps_its_home(
             "a position on a shelf",
         ),
     ] {
-        let (status, body) = move_to(&service, number, to).await;
+        let (status, body) = move_to(&service, &code, to).await;
         assert_eq!(status, 422, "{why}: {body}");
     }
 
-    let (status, spool) =
-        move_to(&service, number, json!({ "place_id": ams, "position": 3 })).await;
+    let (status, spool) = move_to(&service, &code, json!({ "place_id": ams, "position": 3 })).await;
     assert_eq!(status, 200, "{spool}");
-    let path = format!("/api/filament/spools/{number}");
+    let path = format!("/api/filament/spools/{code}");
     let spool = service.get(&path).await;
     assert_eq!(spool["place"]["path"], "H2D A, position 3");
     assert_eq!(spool["place"]["position"], 3);
     assert_eq!(spool["home"]["path"], "Rack, row 2", "an AMS is not a home");
-    let (status, _) = move_to(&service, number, json!({ "place_id": holder })).await;
+    let (status, _) = move_to(&service, &code, json!({ "place_id": holder })).await;
     assert_eq!(status, 200);
     let spool = service.get(&path).await;
     assert_eq!(spool["place"]["path"], "H2D External right");

@@ -29,31 +29,37 @@ const place = (kind: PlaceKind, name: string): SpoolPlace => ({
 // one. Overture is a custom spool's own brand; the last spool has no filament, so no brand. Sunlu
 // comes first, so the order of the brands is not the order of the list.
 const groups: Group[] = [
-  { filament: filament("Sunlu", "PLA"), spools: [listed(12, "Yellow", { seller: "Amazon" }), listed(14, "Ivory")] },
+  {
+    filament: filament("Sunlu", "PLA"),
+    spools: [listed("K7Q2M", "Yellow", { seller: "Amazon" }), listed("C4ZNQ", "Ivory")],
+  },
   {
     filament: filament("Anycubic", "PLA"),
-    spools: [listed(3, "Grey", { place: place("dryer", "Sunlu S4") }), listed(15, "Cobalt")],
+    spools: [listed("C3MWP", "Grey", { place: place("dryer", "Sunlu S4") }), listed("P5TGH", "Cobalt")],
   },
   {
     filament: filament("Bambu Lab", "PLA Basic"),
     spools: [
-      listed(1, "Jade White", { place: place("ams", "H2C AMS A"), seller: "Amazon" }),
-      listed(2, "Cyan", { place: place("external", "H2C external") }),
+      listed("A2XKN", "Jade White", { place: place("ams", "H2C AMS A"), seller: "Amazon" }),
+      listed("B2RTK", "Cyan", { place: place("external", "H2C external") }),
     ],
   },
-  { filament: filament("Elegoo", "Rapid PETG", "PETG"), spools: [listed(4, "Red"), listed(16, "Lime")] },
-  { filament: filament("eSun", "PLA+"), spools: [listed(5, "Pine Green")] },
-  { filament: { ...filament("Overture", "Matte PLA"), id: "" }, spools: [listed(6, "Rock")] },
+  { filament: filament("Elegoo", "Rapid PETG", "PETG"), spools: [listed("D4GKR", "Red"), listed("G6YHT", "Lime")] },
+  { filament: filament("eSun", "PLA+"), spools: [listed("E5NHT", "Pine Green")] },
+  { filament: { ...filament("Overture", "Matte PLA"), id: "" }, spools: [listed("F6WQB", "Rock")] },
   {
     filament: filament("Polymaker", "PolyTerra PLA"),
     spools: [
-      listed(7, "Aqua Blue", { place: place("shelf", "Shelf A") }),
-      listed(8, "Black", { remaining_grams: 210, running_low: true }),
-      listed(9, "Sakura Pink", { order_number: "112-4471" }),
+      listed("G7QXA", "Aqua Blue", { place: place("shelf", "Shelf A") }),
+      listed("H8VPM", "Black", { remaining_grams: 210, running_low: true }),
+      listed("J9KDS", "Sakura Pink", { order_number: "112-4471" }),
     ],
   },
-  { filament: filament("Prusament", "PETG", "PETG"), spools: [listed(10, "Orange"), listed(11, "Galaxy Black")] },
-  { filament: null, spools: [listed(13, "Lost")] },
+  {
+    filament: filament("Prusament", "PETG", "PETG"),
+    spools: [listed("A7MRC", "Orange"), listed("K2BWN", "Galaxy Black")],
+  },
+  { filament: null, spools: [listed("B3XR9", "Lost")] },
 ];
 
 const shelf: Shelf = {
@@ -172,9 +178,9 @@ const elegoo: Shelf = {
   attribution: null,
   counts: { spools: 3, in_printers: 0, drying: 0, running_low: 0, used_up: 0 },
   groups: [
-    { filament: filament("Anycubic", "PLA"), spools: [listed(3, "Grey")] },
-    { filament: filament("ELEGOO", "Rapid PETG", "PETG"), spools: [listed(4, "Red")] },
-    { filament: { ...filament("Elegoo ", "PLA"), id: "" }, spools: [listed(16, "Lime")] },
+    { filament: filament("Anycubic", "PLA"), spools: [listed("C3MWP", "Grey")] },
+    { filament: filament("ELEGOO", "Rapid PETG", "PETG"), spools: [listed("D4GKR", "Red")] },
+    { filament: { ...filament("Elegoo ", "PLA"), id: "" }, spools: [listed("G6YHT", "Lime")] },
   ],
 };
 
@@ -323,5 +329,56 @@ describe("My spools' search", () => {
     await user.type(search, "112-4471");
 
     expect(shown()).toEqual(["Sakura Pink"]);
+  });
+
+  test("finds spools by filament and by code in lower case, and no longer by a number", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+    const search = await screen.findByRole("searchbox", { name: "Find a spool" });
+
+    await user.type(search, "rapid petg");
+    expect(shown()).toEqual(["Red", "Lime"]);
+
+    await user.clear(search);
+    await user.type(search, "j9kds");
+    expect(shown()).toEqual(["Sakura Pink"]);
+
+    await user.clear(search);
+    await user.type(search, "#9");
+    expect(screen.getByText("No spool matches. Try another search.")).toBeTruthy();
+  });
+
+  test("says what it searches by in an ⓘ tip, shown on focus and hidden by Escape", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+    const search = await screen.findByRole("searchbox", { name: "Find a spool" });
+    const words = "Search by color, brand, filament, place, code, store or purchase order number.";
+
+    expect(search.getAttribute("placeholder")).toBe("Find a spool");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.click(search);
+    await user.tab();
+    const info = screen.getByRole("button", { name: "What you can search by" });
+    expect(document.activeElement).toBe(info);
+    const tip = screen.getByRole("tooltip");
+    expect(tip.textContent).toBe(words);
+    expect(search.getAttribute("aria-describedby")).toBe(tip.id);
+    expect(info.getAttribute("aria-describedby")).toBe(tip.id);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(document.activeElement).toBe(info);
+  });
+
+  test("on a touch screen a tap opens the search tip and a second tap closes it", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+    const info = await screen.findByRole("button", { name: "What you can search by" });
+
+    await user.pointer({ keys: "[TouchA]", target: info });
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+
+    await user.pointer({ keys: "[TouchA]", target: info });
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 });

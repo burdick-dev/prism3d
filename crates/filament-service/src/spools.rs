@@ -53,48 +53,41 @@ use crate::used_up;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/spools", get(my_spools::list).post(add))
-        .route("/api/filament/spools/next-number", get(next_number))
         .route("/api/filament/spools/used-up", get(used_up::list))
         .route("/api/filament/spools/links", get(link_suggest::list))
         .route("/api/filament/spools/link", post(linking::link))
         .route(
-            "/api/filament/spools/{number}",
+            "/api/filament/spools/{code}",
             get(one_spool::one)
                 .patch(edit::edit)
                 .delete(finishing::delete),
         )
         .route(
-            "/api/filament/spools/{number}/details",
+            "/api/filament/spools/{code}/details",
             get(details_edit::values).patch(details_edit::edit),
         )
-        .route("/api/filament/spools/{number}/link", get(link_suggest::one))
+        .route("/api/filament/spools/{code}/link", get(link_suggest::one))
+        .route("/api/filament/spools/{code}/weight", post(finishing::weigh))
         .route(
-            "/api/filament/spools/{number}/weight",
-            post(finishing::weigh),
-        )
-        .route(
-            "/api/filament/spools/{number}/used-up",
+            "/api/filament/spools/{code}/used-up",
             post(finishing::used_up),
         )
         .route(
-            "/api/filament/spools/{number}/archive",
+            "/api/filament/spools/{code}/archive",
             post(finishing::archive),
         )
         .route(
-            "/api/filament/spools/{number}/restore",
+            "/api/filament/spools/{code}/restore",
             post(finishing::restore),
         )
-        .route("/api/filament/spools/{number}/holder", put(holders::put_on))
-        .route("/api/filament/spools/{number}/place", put(moving::put))
-        .route("/api/filament/spools/{number}/tags", post(tags::add))
+        .route("/api/filament/spools/{code}/holder", put(holders::put_on))
+        .route("/api/filament/spools/{code}/place", put(moving::put))
+        .route("/api/filament/spools/{code}/tags", post(tags::add))
         .route(
-            "/api/filament/spools/{number}/tags/{id}",
+            "/api/filament/spools/{code}/tags/{id}",
             delete(tags::remove),
         )
-        .route(
-            "/api/filament/spools/{number}/return",
-            post(moving::put_back),
-        )
+        .route("/api/filament/spools/{code}/return", post(moving::put_back))
         .route(
             "/api/filament/places",
             get(places::overview).post(place_edit::add),
@@ -117,12 +110,12 @@ pub fn routes() -> Router<AppState> {
 #[derive(Debug, Serialize)]
 struct Added {
     id: Uuid,
-    number: i64,
+    code: String,
 }
 
 /// Adds one or more identical spools, each with its own copy of its values: what the catalog has
 /// for its color in the size bought, or a custom spool's values, linked to no color. Each gets
-/// the next number, so adding several numbers them in a row.
+/// its own code.
 async fn add(
     State(state): State<AppState>,
     form: Result<Json<NewSpools>, JsonRejection>,
@@ -143,8 +136,8 @@ async fn add(
                 refill,
             )?
             .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
-            let edits = match spools.like {
-                Some(number) => details_edit::kept(&state, number, &copy).await?,
+            let edits = match &spools.like {
+                Some(code) => details_edit::kept(&state, code, &copy).await?,
                 None => Edits::default(),
             };
             (Some(*color), copy, edits)
@@ -200,12 +193,12 @@ async fn insert(
         Some(price) => (Some(price.amount), Some(price.currency.as_str())),
         None => (None, None),
     };
-    let number: i64 = sqlx::query_scalar(
+    let code: String = sqlx::query_scalar(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
          bought_on, lot, position, details, details_edited, order_number) values ($1, $2, $3, \
          (select id from places where id = $3 and kind = any($16)), \
-         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17) returning number",
+         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17) returning code",
     )
     .bind(id)
     .bind(link)
@@ -235,7 +228,7 @@ async fn insert(
         spools.seller.as_deref(),
     );
     history::record(transaction, id, "added", detail).await?;
-    Ok(Added { id, number })
+    Ok(Added { id, code })
 }
 
 /// Links the tag `tag` of `kind` (`nfc`, or an RFID kind such as `bambu_rfid`) to `spool`, or
@@ -363,18 +356,5 @@ pub(crate) fn too_large(error: sqlx::Error) -> Failure {
     }
 }
 
-/// The number the next spool will get, for "This spool becomes #32". Another person adding a
-/// spool first can take it.
 /// The kinds of place a spool added to one makes its home, the place it lives and goes back to.
 pub(crate) const HOME_KINDS: [&str; 2] = ["shelf", "cabinet"];
-
-/// SQL for the number the next spool will get.
-pub(crate) const NEXT_NUMBER: &str = "select coalesce(pg_sequence_last_value(\
-    pg_get_serial_sequence('spools', 'number')::regclass), 0) + 1";
-
-async fn next_number(State(state): State<AppState>) -> Result<Response, Failure> {
-    let number: i64 = sqlx::query_scalar(NEXT_NUMBER)
-        .fetch_one(&state.pool)
-        .await?;
-    Ok(Json(json!({ "number": number })).into_response())
-}

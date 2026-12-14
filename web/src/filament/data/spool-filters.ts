@@ -65,8 +65,8 @@ const held = (spool: ListedSpool, holding: Holding | null) =>
   !holding || holdingKinds[holding].some((kind) => kind === spool.place?.kind);
 
 /**
- * The search matches a spool's color, its filament's brand and name, its place, its number with or
- * without "#", where it was purchased from, or its purchase order number.
+ * The search matches a spool's color, its filament's brand and name, its place, its code in any case,
+ * where it was purchased from, or its purchase order number.
  */
 function searchMatches(group: Group, spool: ListedSpool, words: string[]) {
   const text = [
@@ -74,7 +74,7 @@ function searchMatches(group: Group, spool: ListedSpool, words: string[]) {
     group.filament?.name,
     spool.color?.name,
     spool.place?.path,
-    `#${spool.number}`,
+    spool.code,
     spool.seller,
     spool.order_number,
   ]

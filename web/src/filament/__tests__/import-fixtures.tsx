@@ -160,16 +160,16 @@ export const preview: Preview = {
     not_placed: 2,
   },
   already_here: [
-    { source_id: "old1", number: 3, reason: "imported" },
-    { source_id: "old2", number: 4, reason: "imported" },
+    { source_id: "old1", code: "C3MWP", reason: "imported" },
+    { source_id: "old2", code: "D4GKR", reason: "imported" },
   ],
   likely_duplicates: [
-    { source_id: "red1", yours: [{ number: 57, grams: 1000 }] },
+    { source_id: "red1", yours: [{ code: "N5RKA", grams: 1000 }] },
     {
       source_id: "R2",
       yours: [
-        { number: 57, grams: 1000 },
-        { number: 58, grams: 1000 },
+        { code: "N5RKA", grams: 1000 },
+        { code: "Q5DMX", grams: 1000 },
       ],
     },
   ],
@@ -206,7 +206,7 @@ export function openImport(path = "/filament/import", routes: Parameters<typeof 
     [PREVIEW]: { body: preview },
     [IMPORT]: {
       status: 201,
-      body: { spools: 12, numbers: [40], places_created: 2, reusable_spools_created: 1, skipped: 2 },
+      body: { spools: 12, codes: ["F4JTZ"], places_created: 2, reusable_spools_created: 1, skipped: 2 },
     },
     "GET /api/filament/places": { body: places },
     "GET /api/filament/spools": { body: shelf },

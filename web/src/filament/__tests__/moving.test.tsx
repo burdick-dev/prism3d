@@ -7,10 +7,10 @@ import type { Spool, SpoolPlace } from "../data/spools";
 import { AMS, CABINET, DRYER, places, RIGHT, SHELF_A } from "./place-fixtures";
 import { spool12 } from "./spool-fixtures";
 
-const PATH = "/api/filament/spools/12";
+const PATH = "/api/filament/spools/K7Q2M";
 
 async function openSpool(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
-  window.history.replaceState(null, "", "/filament/spools/12");
+  window.history.replaceState(null, "", "/filament/spools/K7Q2M");
   const api = fakeApi({ [`GET ${PATH}`]: { body: spool }, "GET /api/filament/places": { body: places }, ...routes });
   render(<FilamentApp />);
   await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
@@ -36,7 +36,7 @@ const homed: Spool = { ...spool12, home: { id: SHELF_A, path: "Shelf A, column 3
 async function openMove(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
   const opened = await openSpool(spool, routes);
   await opened.user.click(within(where()).getByRole("button", { name: "Move" }));
-  const dialog = screen.getByRole("dialog", { name: "Move #12 Aqua Blue" });
+  const dialog = screen.getByRole("dialog", { name: "Move spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue)" });
   await within(dialog).findByRole("radio", { name: /^Shelf A/ });
   return { ...opened, dialog };
 }

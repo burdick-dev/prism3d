@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { grams } from "../data/format";
 import { getPlaces, moveSpool, type PlaceCard, type Places, returnSpool, type SpotChoice } from "../data/places";
 import { layout, moveDetail as printerDetail } from "../data/printer-places";
+import { nameOf } from "../data/spool-names";
 import type { Spool } from "../data/spools";
 import { type Grid, gridOf, kindParts } from "../data/spots";
 import { useLoad } from "../data/use-catalog";
@@ -45,12 +46,12 @@ function moveDetail(spool: Spool): string {
  * Return and Move for one spool page: while a Return is on its way nothing else moves the spool,
  * and a move that lands clears an earlier Return error.
  */
-export function useMoves(number: number, replace: (spool: Spool) => void) {
+export function useMoves(code: string, replace: (spool: Spool) => void) {
   const [returning, setReturning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const goHome = async () => {
     setReturning(true);
-    const back = await returnSpool(number);
+    const back = await returnSpool(code);
     setReturning(false);
     if (!back.ok) return setError(back.error);
     setError(null);
@@ -95,11 +96,11 @@ export function Move({
     event.preventDefault();
     if (choice.unchanged) return onClose();
     setBusy(true);
-    finish(await moveSpool(spool.number, choice.chosen, spotOf(target, grid, choice)));
+    finish(await moveSpool(spool.code, choice.chosen, spotOf(target, grid, choice)));
   };
   const goHome = async () => {
     setBusy(true);
-    finish(await returnSpool(spool.number));
+    finish(await returnSpool(spool.code));
   };
   // A move on its way finishes in this dialog, so it cannot close a dialog opened after it.
   const close = () => {
@@ -123,7 +124,7 @@ export function Move({
   const home = spool.home && spool.home.path !== spool.place?.path ? spool.home : null;
   return (
     <SpoolDialog
-      title={`Move #${spool.number} ${spool.color?.name ?? "Unknown color"}`}
+      title={`Move spool ${nameOf(spool)}`}
       detail={moveDetail(spool)}
       className="put-on move-spool"
       onClose={close}

@@ -13,6 +13,7 @@ use filament::details::Difference;
 use filament::details::Edits;
 use filament::details::differences;
 use filament::details::kept;
+use filament::spool_code::SpoolCode;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -28,6 +29,7 @@ use crate::history::Change;
 use crate::link_suggest::Custom;
 use crate::link_suggest::catalog_copy;
 use crate::one_spool;
+use crate::spool_name::spool_name;
 
 /// The most spools one link takes, as Add a spool adds at most.
 const MOST: usize = 50;
@@ -53,7 +55,7 @@ struct Choice {
 #[serde(deny_unknown_fields)]
 pub struct Form {
     color_id: Uuid,
-    spools: Vec<i64>,
+    spools: Vec<SpoolCode>,
     #[serde(default)]
     choices: Vec<Choice>,
 }
@@ -61,7 +63,7 @@ pub struct Form {
 #[derive(sqlx::FromRow)]
 struct Locked {
     id: Uuid,
-    number: i64,
+    code: String,
     details: StoredJson<details::Stored>,
     linked: bool,
     starting: f64,
@@ -96,13 +98,13 @@ struct Link {
 fn prepare_link(state: &AppState, spool: &Locked, form: &Form) -> Result<Link, Failure> {
     if spool.linked {
         return Err(Failure::Conflict(format!(
-            "#{} is already linked to the catalog.",
-            spool.number
+            "Spool {} is already linked to the catalog.",
+            spool_name(&spool.code, &spool.details.0)
         )));
     }
     let shown = spool.details.0.shown().ok_or_else(changed_since)?;
     let custom = Custom {
-        number: spool.number,
+        code: spool.code.clone(),
         shown,
         starting: spool.starting,
         refill: spool.bought_as == "refill",
@@ -163,24 +165,25 @@ pub async fn link(
             "Choose 1 to {MOST} spools to link."
         )));
     }
+    let codes: Vec<&str> = form.spools.iter().map(|code| code.as_str()).collect();
     let mut change = state.pool.begin().await?;
     let locked: Vec<Locked> = sqlx::query_as(concat!(
-        "select s.id, s.number, ",
+        "select s.id, s.code, ",
         stored!(),
         " as details, s.catalog_id is not null as linked, \
          s.starting_weight_grams::float8 as starting, s.bought_as from spools s \
-         where s.number = any($1) order by s.number for update"
+         where s.code = any($1) order by s.number for update"
     ))
-    .bind(&form.spools)
+    .bind(&codes)
     .fetch_all(&mut *change)
     .await?;
     if let Some(missing) = form
         .spools
         .iter()
-        .find(|number| !locked.iter().any(|spool| spool.number == **number))
+        .find(|code| !locked.iter().any(|spool| spool.code == code.as_str()))
     {
         return Err(Failure::NotFound(format!(
-            "No spool has the number {missing}."
+            "No spool has the code {missing}."
         )));
     }
     let links = locked
@@ -189,6 +192,6 @@ pub async fn link(
         .collect::<Result<Vec<_>, _>>()?;
     store_links(&mut change, form.color_id, &links).await?;
     change.commit().await?;
-    let spools = one_spool::load_many(&state.pool, &form.spools).await?;
+    let spools = one_spool::load_many(&state.pool, &codes).await?;
     Ok(Json(json!({ "spools": spools })).into_response())
 }

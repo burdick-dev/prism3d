@@ -3,6 +3,7 @@ import { Banner } from "../../ui";
 import { amount } from "../add-spool/form";
 import { grams } from "../data/format";
 import { addReusableSpool, getReusableSpools, putOnSpool, type ReusableSpool } from "../data/spool-changes";
+import { nameOf } from "../data/spool-names";
 import type { Spool } from "../data/spools";
 import { useLoad } from "../data/use-catalog";
 import { SpoolDialog } from "./dialog";
@@ -37,7 +38,7 @@ export function PutOn({
     event.preventDefault();
     if (!pick) return setError("Choose a reusable spool.");
     setBusy(true);
-    const saved = await putOnSpool(spool.number, pick.id);
+    const saved = await putOnSpool(spool.code, pick.id);
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
     onChanged(saved.value);
@@ -45,7 +46,7 @@ export function PutOn({
   };
   return (
     <SpoolDialog
-      title={moving ? `Move #${spool.number} to another spool` : `Put #${spool.number} on a reusable spool`}
+      title={moving ? `Move spool ${nameOf(spool)} to another spool` : `Put spool ${nameOf(spool)} on a reusable spool`}
       detail={`${filament}${name} · ${boughtAs[spool.bought_as]} · ${grams(spool.remaining_grams)} of filament`}
       className="put-on"
       onClose={onClose}

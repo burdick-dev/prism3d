@@ -81,13 +81,17 @@ impl Service {
     }
 }
 
+/// Five capital letters and digits, without 0, O, 1, I and L.
+fn is_code(code: &str) -> bool {
+    code.len() == 5
+        && code
+            .chars()
+            .all(|c| "ABCDEFGHJKMNPQRSTUVWXYZ23456789".contains(c))
+}
+
 #[tokio::test]
 async fn a_person_adds_a_spool_from_the_catalog_and_then_owns_it() {
     let service = service().await;
-    assert_eq!(
-        service.get("/api/filament/spools/next-number").await["number"],
-        1
-    );
     let shelf = service.place("Shelf A").await;
 
     let (status, body) = service
@@ -106,10 +110,15 @@ async fn a_person_adds_a_spool_from_the_catalog_and_then_owns_it() {
         }))
         .await;
     assert_eq!(status, 201, "{body}");
-    assert_eq!(body["spools"][0]["number"], 1);
+    let code = body["spools"][0]["code"].as_str().expect("code");
+    assert!(is_code(code), "{code}");
+    // Typed in lower case, the code still finds the spool.
+    let found = service
+        .get(&format!("/api/filament/spools/{}", code.to_lowercase()))
+        .await;
     assert_eq!(
-        service.get("/api/filament/spools/1").await["order_number"],
-        "112-4471"
+        (found["code"].as_str(), found["order_number"].as_str()),
+        (Some(code), Some("112-4471"))
     );
 
     let stored: (
@@ -156,14 +165,10 @@ async fn a_person_adds_a_spool_from_the_catalog_and_then_owns_it() {
         .get("/api/filament/catalog/filaments/bambu-pla-basic")
         .await;
     assert_eq!(detail["owned"], json!({ BASIC_RED: 1 }));
-    assert_eq!(
-        service.get("/api/filament/spools/next-number").await["number"],
-        2
-    );
 }
 
 #[tokio::test]
-async fn adding_several_numbers_them_in_a_row_and_a_refill_has_no_spool_of_its_own() {
+async fn adding_several_gives_each_its_own_code_and_a_refill_has_no_spool_of_its_own() {
     let service = service().await;
     let (status, body) = service
         .add(json!({
@@ -174,13 +179,18 @@ async fn adding_several_numbers_them_in_a_row_and_a_refill_has_no_spool_of_its_o
         }))
         .await;
     assert_eq!(status, 201, "{body}");
-    let numbers: Vec<i64> = body["spools"]
+    let codes: Vec<String> = body["spools"]
         .as_array()
         .expect("spools")
         .iter()
-        .map(|spool| spool["number"].as_i64().expect("number"))
+        .map(|spool| spool["code"].as_str().expect("code").to_string())
         .collect();
-    assert_eq!(numbers, [1, 2, 3]);
+    assert_eq!(codes.len(), 3);
+    assert!(codes.iter().all(|code| is_code(code)), "{codes:?}");
+    assert!(
+        codes[0] != codes[1] && codes[1] != codes[2] && codes[0] != codes[2],
+        "{codes:?}"
+    );
     let without_holder: i64 = sqlx::query_scalar(
         "select count(*) from spools where bought_as = 'refill' \
          and own_spool_weight_grams is null and reusable_spool_type_id is null",
@@ -308,9 +318,4 @@ async fn the_database_keeps_the_spool_rules_and_an_archived_spool_is_no_longer_o
         .get("/api/filament/catalog/filaments?owned=true")
         .await;
     assert_eq!(page["total"], 0);
-    // Numbers are never given out again.
-    assert_eq!(
-        service.get("/api/filament/spools/next-number").await["number"],
-        2
-    );
 }

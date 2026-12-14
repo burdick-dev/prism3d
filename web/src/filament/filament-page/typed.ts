@@ -8,10 +8,11 @@ import { counted, dryingOf, NONE, rangeOf } from "../data/format";
 
 /** Where a value filled in from the type came from: "Default for PLA · 54 filaments", or
  * "Default for PLA" with the page of the catalog's table that states it. */
-export type FromType = { text: string; url: string | null };
+export type FromType = { text: string; url: string | null; part?: string };
 
-/** A tile's value, and what its type says about it. */
-export type Typed = { value: string; fromType?: FromType; unusual?: string };
+/** A tile's value, and what its type says about it: where the parts filled in from the type came
+ * from, and whether the rest is the filament's own (`mixed`), naming its catalog too. */
+export type Typed = { value: string; fromType?: FromType[]; mixed?: boolean; unusual?: string };
 
 /** How a value filled in from `value`'s type names where it came from. */
 export function fromTypeOf(value: TypeValue): FromType {
@@ -49,28 +50,50 @@ export function typed(
     return isUnusual(raw, typeValue) ? { value: own, unusual: unusualOf(typeValue, show) } : { value: own };
   }
   if (typeValue.default === null) {
-    return notNeeded ? { value: notNeeded, fromType: fromTypeOf(typeValue) } : { value: own };
+    return notNeeded ? { value: notNeeded, fromType: [fromTypeOf(typeValue)] } : { value: own };
   }
-  return { value: show(typeValue.default), fromType: fromTypeOf(typeValue) };
+  return { value: show(typeValue.default), fromType: [fromTypeOf(typeValue)] };
+}
+
+type Half = { value: number | null; fromType?: FromType; unusual?: string };
+
+/** One half of drying: the filament's own, marked when unusual, or else its type's default. */
+function dryingHalf(typeValue: TypeValue | undefined, own: number | null, unit: string): Half {
+  if (own !== null) {
+    const unusual = typeValue && isUnusual(own, typeValue) ? unusualOf(typeValue, (r) => rangeOf(r, unit)) : undefined;
+    return unusual ? { value: own, unusual } : { value: own };
+  }
+  const filled = typeValue ? one(typeValue.default) : null;
+  return filled !== null && typeValue ? { value: filled, fromType: fromTypeOf(typeValue) } : { value: null };
+}
+
+/** Where the halves filled in from the type came from. Each is named by its half when the other
+ * half is the filament's own, or when the two came from different places. */
+function dryingSources(halves: [string, Half][]): FromType[] {
+  const filled = halves.filter(([, half]) => half.fromType);
+  const own = halves.some(([, half]) => half.value !== null && !half.fromType);
+  const texts = new Set(filled.map(([, half]) => `${half.fromType?.text} ${half.fromType?.url}`));
+  if (!own && texts.size <= 1) return filled.slice(0, 1).map(([, half]) => half.fromType as FromType);
+  return filled.map(([part, half]) => ({ ...(half.fromType as FromType), part }));
 }
 
 /** Drying, its temperature and hours each from the filament or else from its type. */
 export function typedDrying(type: FilamentType | null, drying: Drying): Typed {
-  const parts = [
-    { property: "drying_temp" as const, own: drying?.temperature ?? null, unit: "°C" },
-    { property: "drying_hours" as const, own: drying?.hours ?? null, unit: "h" },
-  ].map(({ property, own, unit }) => {
-    const typeValue = type?.values[property];
-    if (own !== null) {
-      const usual = (range: Range) => rangeOf(range, unit);
-      return { value: own, unusual: isUnusual(own, typeValue) && typeValue ? unusualOf(typeValue, usual) : undefined };
-    }
-    const filled = typeValue ? one(typeValue.default) : null;
-    return { value: filled, fromType: filled !== null && typeValue ? fromTypeOf(typeValue) : undefined };
-  });
-  const [temperature, hours] = parts;
-  const value = dryingOf({ temperature: temperature.value, hours: hours.value });
-  const fromType = temperature.fromType ?? hours.fromType;
-  const unusual = [temperature.unusual, hours.unusual].filter(Boolean).join(" · ") || undefined;
-  return { value, ...(fromType ? { fromType } : {}), ...(unusual ? { unusual } : {}) };
+  const temperature = dryingHalf(type?.values.drying_temp, drying?.temperature ?? null, "°C");
+  const hours = dryingHalf(type?.values.drying_hours, drying?.hours ?? null, "h");
+  const halves: [string, Half][] = [
+    ["Temperature", temperature],
+    ["Hours", hours],
+  ];
+  const fromType = dryingSources(halves);
+  const unusual = [temperature.unusual, hours.unusual].filter(Boolean).join(" · ");
+  return {
+    value: dryingOf({ temperature: temperature.value, hours: hours.value }),
+    ...(fromType.length ? { fromType, mixed: halves.some(([, half]) => half.value !== null && !half.fromType) } : {}),
+    ...(unusual ? { unusual } : {}),
+  };
 }
+
+/** " · type PLA" after a filament's summary, when its type is not just its material. */
+export const typeNote = (filament: { material: string; type: FilamentType | null }) =>
+  filament.type && filament.type.name !== filament.material ? ` · type ${filament.type.name}` : "";

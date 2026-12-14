@@ -9,6 +9,7 @@ import { Link } from "../link";
 import { Colors } from "./colors";
 import { Datasheet } from "./datasheet";
 import { materialTiles, printTiles, Sizes, Tiles } from "./settings";
+import { typeNote } from "./typed";
 import { YourSpools } from "./your-spools";
 import "./filament-page.css";
 
@@ -64,7 +65,7 @@ export function FilamentPage({ id, search = "" }: { id: string; search?: string 
           </h1>
           <p>
             {summary(filament.material, filament.diameters, filament.colors.length, filament.diameter_tolerance)}
-            {filament.type && filament.type.name !== filament.material ? ` · type ${filament.type.name}` : ""}
+            {typeNote(filament)}
           </p>
         </div>
         {first ? (

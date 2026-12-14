@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Range } from "../../data/catalog";
 import type { FilamentType, TypeValue } from "../../data/filament-type";
 import { rangeOf } from "../../data/format";
-import { fromTypeOf, typed, typedDrying } from "../typed";
+import { fromTypeOf, typed, typedDrying, typeNote } from "../typed";
 
 const value = (fields: Partial<TypeValue>): TypeValue => ({
   default: { min: 190, max: 220 },
@@ -36,7 +36,7 @@ describe("a setting with its type's say", () => {
   test("a missing value takes the type's default, naming the type it was taken for", () => {
     expect(nozzle(null, { nozzle: value({ from_type: { id: "pla", name: "PLA" } }) })).toEqual({
       value: "190–220 °C",
-      fromType: { text: "Default for PLA", url: "https://example.com/pla" },
+      fromType: [{ text: "Default for PLA", url: "https://example.com/pla" }],
     });
   });
 
@@ -64,21 +64,46 @@ describe("drying with its type's say", () => {
     drying_hours: value({ default: { min: 8, max: 8 }, usual: { min: 4, max: 12 }, source: "catalog", count: 3 }),
   };
 
-  test("each half comes from the filament, or else from the type", () => {
+  test("a half filled in from the type is named beside the filament's own", () => {
     expect(typedDrying(type(values), { temperature: 55, hours: null })).toEqual({
       value: "55 °C · 8 h",
-      fromType: { text: "Default for PLA · 3 filaments", url: null },
-    });
-    expect(typedDrying(type(values), null)).toEqual({
-      value: "50 °C · 8 h",
-      fromType: { text: "Default for PLA", url: "https://example.com/pla" },
+      fromType: [{ text: "Default for PLA · 3 filaments", url: null, part: "Hours" }],
+      mixed: true,
     });
   });
 
-  test("an unusual temperature is marked", () => {
+  test("both halves from the type name each source, or one when they share it", () => {
+    expect(typedDrying(type(values), null)).toEqual({
+      value: "50 °C · 8 h",
+      fromType: [
+        { text: "Default for PLA", url: "https://example.com/pla", part: "Temperature" },
+        { text: "Default for PLA · 3 filaments", url: null, part: "Hours" },
+      ],
+      mixed: false,
+    });
+    const shared = { ...values, drying_hours: value({ default: { min: 8, max: 8 } }) };
+    expect(typedDrying(type(shared), null)).toEqual({
+      value: "50 °C · 8 h",
+      fromType: [{ text: "Default for PLA", url: "https://example.com/pla" }],
+      mixed: false,
+    });
+  });
+
+  test("an unusual temperature is marked, beside an hours default", () => {
     expect(typedDrying(type(values), { temperature: 80, hours: 6 })).toEqual({
       value: "80 °C · 6 h",
       unusual: "Unusual for PLA: usually 40–60 °C",
     });
+    expect(typedDrying(type(values), { temperature: 80, hours: null }).unusual).toBe(
+      "Unusual for PLA: usually 40–60 °C",
+    );
+  });
+});
+
+describe("the type in the header", () => {
+  test("is named only when it is not just the material", () => {
+    expect(typeNote({ material: "PLA", type: type({}) })).toBe(" · type PLA-CF");
+    expect(typeNote({ material: "PLA-CF", type: type({}) })).toBe("");
+    expect(typeNote({ material: "PLA", type: null })).toBe("");
   });
 });

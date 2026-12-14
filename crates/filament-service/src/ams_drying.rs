@@ -18,9 +18,11 @@
 
 use chrono::DateTime;
 use chrono::Utc;
+use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::Postgres;
 use sqlx::Transaction;
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::print_usage;
@@ -69,16 +71,10 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
     ))
     .fetch_all(&mut *tx)
     .await?;
-    let mut changed = 0;
-    for spot in &spots {
-        match spot.entry_id {
-            Some(entry) => update(&mut tx, entry, spot).await?,
-            None => record(&mut tx, spot).await?,
-        }
-        changed += 1;
-    }
+    let entries = prepare_entries(&mut tx, spots).await?;
+    write_entries(&mut tx, &entries).await?;
     tx.commit().await?;
-    Ok(changed)
+    Ok(u64::try_from(entries.len()).unwrap_or(u64::MAX))
 }
 
 /// The entry's length so far: none while the spool is still there, else at least a second.
@@ -90,51 +86,78 @@ fn seconds(spot: &Spot) -> Option<i64> {
     Some((micros.saturating_add(999_999) / 1_000_000).max(1))
 }
 
-async fn record(tx: &mut Transaction<'_, Postgres>, spot: &Spot) -> Result<(), sqlx::Error> {
-    let tagged = print_usage::tagged(tx, spot.tag_kind.as_deref(), spot.tag.as_deref()).await?;
-    let spool = match tagged {
-        Some(spool) => Some(spool),
-        None => print_usage::in_spot(tx, spot.place_id, Some("ams"), spot.position).await?,
-    };
-    let id: Uuid = sqlx::query_scalar(
-        "insert into drying_entries (id, place_id, place_kind, started_at, temperature_celsius, \
-         duration_seconds, ams_spot_id) values (gen_random_uuid(), $1, 'ams', $2, $3, $4, $5) \
-         returning id",
-    )
-    .bind(spot.place_id)
-    .bind(spot.present_from)
-    .bind(spot.temperature_celsius)
-    .bind(seconds(spot))
-    .bind(spot.spot_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    if let Some(spool) = spool {
-        sqlx::query("insert into drying_entry_spools (drying_entry_id, spool_id) values ($1, $2)")
-            .bind(id)
-            .bind(spool.id)
-            .execute(&mut **tx)
-            .await?;
-    }
-    Ok(())
+#[derive(Serialize)]
+struct EntryWrite {
+    entry_id: Option<Uuid>,
+    spot_id: Uuid,
+    spool_id: Option<Uuid>,
+    place_id: Option<Uuid>,
+    started_at: DateTime<Utc>,
+    temperature_celsius: Option<i32>,
+    duration_seconds: Option<i64>,
 }
 
-async fn update(
+/// Finds and locks the spool for each new spot in report order. Existing entries keep their spool.
+async fn prepare_entries(
     tx: &mut Transaction<'_, Postgres>,
-    entry: Uuid,
-    spot: &Spot,
+    spots: Vec<Spot>,
+) -> Result<Vec<EntryWrite>, sqlx::Error> {
+    let mut entries = Vec::with_capacity(spots.len());
+    for spot in spots {
+        let spool = if spot.entry_id.is_none() {
+            let tagged =
+                print_usage::tagged(tx, spot.tag_kind.as_deref(), spot.tag.as_deref()).await?;
+            match tagged {
+                Some(spool) => Some(spool),
+                None => print_usage::in_spot(tx, spot.place_id, Some("ams"), spot.position).await?,
+            }
+        } else {
+            None
+        };
+        entries.push(EntryWrite {
+            entry_id: spot.entry_id,
+            spot_id: spot.spot_id,
+            spool_id: spool.map(|spool| spool.id),
+            place_id: spot.place_id,
+            started_at: spot.present_from,
+            temperature_celsius: spot.temperature_celsius,
+            duration_seconds: seconds(&spot),
+        });
+    }
+    Ok(entries)
+}
+
+async fn write_entries(
+    tx: &mut Transaction<'_, Postgres>,
+    entries: &[EntryWrite],
 ) -> Result<(), sqlx::Error> {
+    if entries.is_empty() {
+        return Ok(());
+    }
     sqlx::query(
         // An entry that has ended keeps its temperature and length; only its place is filled in.
-        "update drying_entries set \
-         temperature_celsius = case when duration_seconds is null then $2 \
-           else temperature_celsius end, \
-         duration_seconds = coalesce(duration_seconds, $3), \
-         place_id = coalesce(place_id, $4), updated_at = clock_timestamp() where id = $1",
+        "with changes as ( \
+             select * from jsonb_to_recordset($1) as c(entry_id uuid, spot_id uuid, spool_id uuid, \
+                 place_id uuid, started_at timestamptz, temperature_celsius int, duration_seconds bigint) \
+         ), updated as ( \
+             update drying_entries e set \
+                 temperature_celsius = case when e.duration_seconds is null then c.temperature_celsius \
+                     else e.temperature_celsius end, \
+                 duration_seconds = coalesce(e.duration_seconds, c.duration_seconds), \
+                 place_id = coalesce(e.place_id, c.place_id), updated_at = clock_timestamp() \
+             from changes c where e.id = c.entry_id \
+         ), added as ( \
+             insert into drying_entries (id, place_id, place_kind, started_at, temperature_celsius, \
+                 duration_seconds, ams_spot_id) \
+             select gen_random_uuid(), place_id, 'ams', started_at, temperature_celsius, \
+                 duration_seconds, spot_id from changes where entry_id is null \
+             returning id, ams_spot_id \
+         ) \
+         insert into drying_entry_spools (drying_entry_id, spool_id) \
+         select a.id, c.spool_id from added a join changes c on c.spot_id = a.ams_spot_id \
+         where c.spool_id is not null",
     )
-    .bind(entry)
-    .bind(spot.temperature_celsius)
-    .bind(seconds(spot))
-    .bind(spot.place_id)
+    .bind(Json(entries))
     .execute(&mut **tx)
     .await?;
     Ok(())

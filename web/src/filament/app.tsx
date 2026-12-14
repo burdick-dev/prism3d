@@ -4,6 +4,7 @@ import { ADD_SPOOL, AddSpool } from "./add-spool/add-spool";
 import { Catalog } from "./catalog/catalog";
 import { ColorPage } from "./color-page/color-page";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
+import { mySpoolsAddress } from "./data/my-spools-address";
 import { FilamentPage } from "./filament-page/filament-page";
 import { IMPORT_SPOOLS, ImportSpools } from "./import/import";
 import { Link } from "./link";
@@ -22,7 +23,7 @@ export function FilamentApp() {
   const root = path === "/filament";
   const scanned = scannedSpool(path);
   useEffect(() => {
-    if (root) navigate(MY_SPOOLS + search, true);
+    if (root) navigate(search ? MY_SPOOLS + search : mySpoolsAddress(), true);
     else if (scanned !== null) navigate(`/filament/spools/${scanned}`, true);
   }, [root, scanned, search]);
   const page = pageAt(path, search);

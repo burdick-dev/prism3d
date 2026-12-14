@@ -4,6 +4,7 @@ import { counted } from "../data/format";
 import { introOf } from "../data/import-intro";
 import { importing } from "../data/import-tally";
 import { navigate, useArrivalFocus } from "../data/location";
+import { mySpoolsAddress } from "../data/my-spools-address";
 import { useImport } from "../data/use-import";
 import { Link } from "../link";
 import { MY_SPOOLS } from "../my-spools/my-spools";
@@ -41,7 +42,7 @@ export function ImportSpools() {
 
   return (
     <div className="import-spools">
-      <Link className="back" href={MY_SPOOLS}>
+      <Link className="back" href={mySpoolsAddress()}>
         ← My spools
       </Link>
       <header className="filament-header">

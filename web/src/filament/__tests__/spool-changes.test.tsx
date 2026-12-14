@@ -72,7 +72,9 @@ describe("editing and finishing with a spool", () => {
     const edited = { ...spool12, seller: "Bambu Lab store", order_number: "W-998" };
     const { api, user } = await open(spool12, { [`PATCH ${PATH}`]: { body: edited } });
 
-    await user.click(within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }));
+    await user.click(
+      within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
+    );
     const dialog = screen.getByRole("dialog", { name: "Edit purchase · Aqua Blue" });
     expect(within(dialog).getByText("Bought as").textContent).toBe("Bought as Spool");
     expect(within(dialog).queryByRole("button", { name: "Refill" })).toBeNull();
@@ -102,7 +104,9 @@ describe("editing and finishing with a spool", () => {
     const archived = { ...spool12, archived_at: "2026-12-11T09:00:00Z", archive_reason: "damaged" };
     const { api, user } = await open(spool12, { [`POST ${PATH}/archive`]: { body: archived } });
 
-    await user.click(within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }));
+    await user.click(
+      within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
+    );
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Archive" }));
     expect(within(dialog).getByRole("alert").textContent).toContain("Choose why it is leaving");
@@ -132,7 +136,9 @@ describe("editing and finishing with a spool", () => {
       "GET /api/filament/spools": { body: { attribution: null, counts: {}, groups: [] } },
     });
 
-    await user.click(within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }));
+    await user.click(
+      within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
+    );
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete…" }));
     expect(api.sent("DELETE", PATH)).toEqual([]);
     await user.click(
@@ -159,7 +165,9 @@ describe("a spool whose empty weight is not known", () => {
     await user.click(within(screen.getByRole("form", { name: "Update weight" })).getByRole("button", { name: "Save" }));
     expect(api.sent("POST", `${PATH}/weight`)[0]?.body).toEqual({ remaining_grams: 500 });
 
-    await user.click(within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }));
+    await user.click(
+      within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
+    );
     expect(within(screen.getByRole("dialog")).getByLabelText("Empty spool")).toBeTruthy();
   });
 });

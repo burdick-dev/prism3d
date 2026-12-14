@@ -189,9 +189,6 @@ pub async fn link(
         .collect::<Result<Vec<_>, _>>()?;
     store_links(&mut change, form.color_id, &links).await?;
     change.commit().await?;
-    let mut spools = Vec::new();
-    for spool in locked {
-        spools.extend(one_spool::load(&state.pool, spool.number).await?);
-    }
+    let spools = one_spool::load_many(&state.pool, &form.spools).await?;
     Ok(Json(json!({ "spools": spools })).into_response())
 }

@@ -166,3 +166,66 @@ describe("My spools' count tiles", () => {
     expect(screen.queryByRole("group", { name: "Brand" })).toBeNull();
   });
 });
+
+describe("My spools' brands", () => {
+  test("the five brands with the most spools, ties by name, and the rest under More brands", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+
+    expect(await screen.findByRole("group", { name: "Brand" })).toBeTruthy();
+    expect(chips("Brand")).toEqual([
+      "All brands",
+      "Polymaker",
+      "Anycubic",
+      "Bambu Lab",
+      "Elegoo",
+      "Prusament",
+      "More brands ▾",
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "More brands ▾" }));
+
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["eSun", "Overture", "Sunlu"]);
+  });
+
+  test("a brand and a material narrow the list together, kept in the address", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+
+    await user.click(await screen.findByRole("button", { name: "Bambu Lab" }));
+
+    expect(shown()).toEqual(["Jade White", "Cyan"]);
+    expect(window.location.search).toBe("?brand=Bambu+Lab");
+    expect(pressed("Bambu Lab")).toBe("true");
+    expect(pressed("All brands")).toBe("false");
+
+    await user.click(screen.getByRole("button", { name: "Prusament" }));
+    await user.click(screen.getByRole("button", { name: "PLA" }));
+
+    expect(shown()).toEqual([]);
+    expect(screen.getByText("No spool matches. Try another search.")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "PETG" }));
+
+    expect(shown()).toEqual(["Orange", "Galaxy Black"]);
+    expect(window.location.search).toBe("?material=PETG&brand=Prusament");
+  });
+
+  test("a brand from More brands shows on its chip while chosen", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools");
+
+    await user.click(await screen.findByRole("button", { name: "More brands ▾" }));
+    await user.click(screen.getByRole("menuitem", { name: "Overture" }));
+
+    expect(shown()).toEqual(["Rock"]);
+    expect(window.location.search).toBe("?brand=Overture");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("button", { name: "Overture ▾" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "All brands" }));
+
+    expect(shown()).toHaveLength(16);
+    expect(screen.getByRole("button", { name: "More brands ▾" })).toBeTruthy();
+  });
+});

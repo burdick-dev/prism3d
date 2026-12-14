@@ -85,6 +85,16 @@
   width: min(380px, 100%);
 }
 
+/* The brands row sits under the materials row, and its More brands list opens to the right. */
+.spool-brands {
+  flex-basis: 100%;
+}
+
+.spool-brands .more-menu-list {
+  right: auto;
+  left: 0;
+}
+
 .spool-view > span {
   color: var(--muted);
   font: var(--type-secondary);

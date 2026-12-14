@@ -79,9 +79,11 @@ function openedOf(view: PlaceView, groups: Group[], grid: Grid | null) {
     const row = filamentRows(groups.filter((group) => groupKey(group) === view.filament))[0];
     return { name: row?.name ?? "A filament no longer here", back: { filament: null, show: "filaments" as Show } };
   }
-  const [column, row] = (view.spot ?? "").split("-").map(Number);
-  if (!view.spot || !grid || !column || !row) return null;
-  return { name: spotWords(grid, column, row), back: { spot: null, show: "spots" as Show } };
+  if (!view.spot || !grid) return null;
+  const back = { spot: null, show: "spots" as Show };
+  if (view.spot === "none") return { name: "No spot yet", back };
+  const [column, row] = view.spot.split("-").map(Number);
+  return column && row ? { name: spotWords(grid, column, row), back } : null;
 }
 
 /** The filament or spot the list is narrowed to, so it is plain why only those spools show. */

@@ -105,6 +105,16 @@ describe("Places", () => {
     expect(within(rack).getByRole("link", { name: "Open Rack C →" })).toBeTruthy();
   });
 
+  test("Other opens the place's spools with no filament, not a material called Other", async () => {
+    const unknown = { filament: null };
+    await open(
+      changed(SHELF_A, { columns: 4, spools: [chip("OTHRA", "Gray", unknown), chip("OTHRB", "Red", unknown)] }),
+    );
+
+    const other = within(card("Shelf A")).getByRole("link", { name: "Other in Shelf A: 2" });
+    expect(other.getAttribute("href")).toEndWith("?view=every&filament=unknown");
+  });
+
   test("a place wider than three columns is shown by material", async () => {
     await open(changed(SHELF_A, { columns: 4 }));
 

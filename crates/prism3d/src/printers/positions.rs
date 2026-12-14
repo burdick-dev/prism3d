@@ -6,11 +6,15 @@
 //! `printer_positions` when it commits, with the printer's id, so the filament service applies the
 //! moves it reports at once.
 
+use std::collections::HashMap;
+
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::status::Filament;
 use super::status::Position;
 use super::status::PrinterStatus;
+use super::status::SlotTag;
 
 /// What one session last wrote, so an unchanged report writes nothing.
 #[derive(Default)]
@@ -49,6 +53,112 @@ impl Positions {
     }
 }
 
+/// The filament and tag a position reports, only while something is loaded in it.
+fn held_filament(position: &Position) -> Option<&Filament> {
+    position
+        .slot
+        .filament
+        .as_ref()
+        .filter(|_| position.slot.loaded)
+}
+
+fn held_tag(position: &Position) -> Option<&SlotTag> {
+    position.slot.tag.as_ref().filter(|_| position.slot.loaded)
+}
+
+/// A statement cannot change a row twice, so a position reported twice counts once, as its last
+/// report.
+fn last_of_each(reported: &[Position]) -> Vec<&Position> {
+    let mut last: HashMap<(&str, i32), &Position> = HashMap::new();
+    for position in reported {
+        last.insert((position.holder.as_str(), position.position), position);
+    }
+    reported
+        .iter()
+        .filter(|position| {
+            last.get(&(position.holder.as_str(), position.position))
+                .is_some_and(|last| std::ptr::eq(*last, *position))
+        })
+        .collect()
+}
+
+/// Upserts the reported positions in one statement.
+async fn upsert(
+    tx: &mut sqlx::PgConnection,
+    printer: Uuid,
+    reported: &[Position],
+) -> Result<(), sqlx::Error> {
+    let sent = last_of_each(reported);
+    sqlx::query(
+        "insert into printer_positions (printer_id, holder, unit_id, unit_serial, unit_model, \
+         label, position, attached, loaded, material, color, brand, product, tag_kind, tag) \
+         select $1, * from unnest($2::text[], $3::int[], $4::text[], $5::text[], $6::text[], \
+         $7::int[], $8::bool[], $9::bool[], $10::text[], $11::text[], $12::text[], $13::text[], \
+         $14::text[], $15::text[]) \
+         on conflict (printer_id, holder, position) do update set \
+         unit_id = excluded.unit_id, unit_serial = excluded.unit_serial, \
+         unit_model = excluded.unit_model, label = excluded.label, attached = true, \
+         loaded = excluded.loaded, material = excluded.material, color = excluded.color, \
+         brand = excluded.brand, product = excluded.product, tag_kind = excluded.tag_kind, \
+         tag = excluded.tag, seen_at = case when \
+         (printer_positions.loaded, printer_positions.material, printer_positions.color, \
+          printer_positions.brand, printer_positions.product, printer_positions.tag_kind, \
+          printer_positions.tag) is distinct from (excluded.loaded, excluded.material, \
+          excluded.color, excluded.brand, excluded.product, excluded.tag_kind, excluded.tag) \
+         then now() else printer_positions.seen_at end",
+    )
+    .bind(printer)
+    .bind(sent.iter().map(|p| p.holder.as_str()).collect::<Vec<_>>())
+    .bind(sent.iter().map(|p| p.unit_id).collect::<Vec<_>>())
+    .bind(
+        sent.iter()
+            .map(|p| p.unit_serial.as_deref())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        sent.iter()
+            .map(|p| p.unit_model.as_deref())
+            .collect::<Vec<_>>(),
+    )
+    .bind(sent.iter().map(|p| p.label.as_deref()).collect::<Vec<_>>())
+    .bind(sent.iter().map(|p| p.position).collect::<Vec<_>>())
+    .bind(vec![true; sent.len()])
+    .bind(sent.iter().map(|p| p.slot.loaded).collect::<Vec<_>>())
+    .bind(
+        sent.iter()
+            .map(|p| p.slot.material.as_deref().filter(|_| p.slot.loaded))
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        sent.iter()
+            .map(|p| p.slot.color.as_deref().filter(|_| p.slot.loaded))
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        sent.iter()
+            .map(|p| held_filament(p).and_then(|f| f.brand.as_deref()))
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        sent.iter()
+            .map(|p| held_filament(p).and_then(|f| f.name.as_deref()))
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        sent.iter()
+            .map(|p| held_tag(p).map(|t| t.kind.as_str()))
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        sent.iter()
+            .map(|p| held_tag(p).map(|t| t.value.as_str()))
+            .collect::<Vec<_>>(),
+    )
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
 /// Writes every reported position, and marks the printer's others as not attached. `seen_at`
 /// moves only for a position whose content changed.
 pub(super) async fn write(
@@ -57,43 +167,7 @@ pub(super) async fn write(
     reported: &[Position],
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    for position in reported {
-        let slot = &position.slot;
-        let filament = slot.filament.as_ref().filter(|_| slot.loaded);
-        let tag = slot.tag.as_ref().filter(|_| slot.loaded);
-        sqlx::query(
-            "insert into printer_positions (printer_id, holder, unit_id, unit_serial, unit_model, \
-             label, position, attached, loaded, material, color, brand, product, tag_kind, tag) \
-             values ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10, $11, $12, $13, $14) \
-             on conflict (printer_id, holder, position) do update set \
-             unit_id = excluded.unit_id, unit_serial = excluded.unit_serial, \
-             unit_model = excluded.unit_model, label = excluded.label, attached = true, \
-             loaded = excluded.loaded, material = excluded.material, color = excluded.color, \
-             brand = excluded.brand, product = excluded.product, tag_kind = excluded.tag_kind, \
-             tag = excluded.tag, seen_at = case when \
-             (printer_positions.loaded, printer_positions.material, printer_positions.color, \
-              printer_positions.brand, printer_positions.product, printer_positions.tag_kind, \
-              printer_positions.tag) is distinct from (excluded.loaded, excluded.material, \
-              excluded.color, excluded.brand, excluded.product, excluded.tag_kind, excluded.tag) \
-             then now() else printer_positions.seen_at end",
-        )
-        .bind(printer)
-        .bind(&position.holder)
-        .bind(position.unit_id)
-        .bind(&position.unit_serial)
-        .bind(&position.unit_model)
-        .bind(&position.label)
-        .bind(position.position)
-        .bind(slot.loaded)
-        .bind(slot.material.as_ref().filter(|_| slot.loaded))
-        .bind(slot.color.as_ref().filter(|_| slot.loaded))
-        .bind(filament.and_then(|filament| filament.brand.as_ref()))
-        .bind(filament.and_then(|filament| filament.name.as_ref()))
-        .bind(tag.map(|tag| &tag.kind))
-        .bind(tag.map(|tag| &tag.value))
-        .execute(&mut *tx)
-        .await?;
-    }
+    upsert(&mut tx, printer, reported).await?;
     // An AMS is in one printer at a time: one this printer reports by its serial is no longer
     // attached to a printer that last reported it before going offline.
     let serials: Vec<&str> = reported

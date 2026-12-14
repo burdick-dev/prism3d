@@ -1,0 +1,62 @@
+name: Upload runtime evidence to Repowise
+description: Send one measurement from the default branch using GitHub OIDC.
+inputs:
+  evidence:
+    description: Path to the measurement file.
+    required: true
+  workload:
+    description: What was measured.
+    required: true
+  class:
+    description: Repowise workload class.
+    required: true
+  input-format:
+    description: Repowise input format.
+    required: true
+  value-kind:
+    description: Clock for a profile that does not state its clock; omit for benchmarks.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Send evidence and check acceptance
+      shell: bash
+      env:
+        EVIDENCE: ${{ inputs.evidence }}
+        WORKLOAD: ${{ inputs.workload }}
+        CLASS: ${{ inputs.class }}
+        INPUT_FORMAT: ${{ inputs.input-format }}
+        VALUE_KIND: ${{ inputs.value-kind }}
+      run: |
+        if [ ! -s "$EVIDENCE" ]; then
+          echo "::error::Repowise: no evidence file found at: $EVIDENCE"
+          exit 1
+        fi
+        token=$(curl -fsS --max-time 15 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=repowise" | jq -r '.value // empty') || token=
+        if [ -z "$token" ]; then
+          echo "::error::Repowise: could not obtain a GitHub OIDC token."
+          exit 1
+        fi
+        clock=()
+        if [ -n "$VALUE_KIND" ]; then
+          clock=(-F "value_kind=$VALUE_KIND")
+        fi
+        response="$RUNNER_TEMP/repowise-evidence-response.json"
+        if ! http_status=$(curl -sS --max-time 120 --output "$response" --write-out '%{http_code}' \
+          -H "Authorization: Bearer $token" \
+          -F "evidence=@$EVIDENCE" -F "input_format=$INPUT_FORMAT" "${clock[@]}" \
+          -F "repository=$GITHUB_REPOSITORY" -F "commit=$GITHUB_SHA" \
+          -F "workload=$WORKLOAD" -F "class=$CLASS" -F "environment=linux-ci" \
+          -F "checkout_root=$GITHUB_WORKSPACE" \
+          https://api.repowise.dev/ci/evidence); then
+          echo "::error::Repowise: evidence request failed (HTTP ${http_status:-unknown})."
+          exit 1
+        fi
+        if [ "$http_status" != 202 ] || ! jq -es 'length == 1 and .[0].status == "accepted"' "$response" >/dev/null; then
+          echo "::error::Repowise: evidence was not accepted (HTTP $http_status)."
+          # Keep the response and request ID in the log as data, not workflow commands.
+          jq -Rs . "$response"
+          exit 1
+        fi
+        jq -c '{status, details_url}' "$response"

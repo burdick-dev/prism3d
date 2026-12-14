@@ -1,0 +1,63 @@
+name: My Spools browser benchmark
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    # Repowise accepts runtime evidence only from the default branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      COMPOSE_PROJECT_NAME: prism3d-benchmark
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: Start the benchmark sandbox
+        run: docker compose -f compose.yaml -f e2e/compose.yaml -f e2e/benchmark.compose.yaml up --build -d --wait
+      - name: Measure My Spools search
+        working-directory: e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/my-spools-playwright.json"
+          bunx playwright test --config playwright.benchmark.config.ts --reporter=line,json
+          results="$RUNNER_TEMP/my-spools-benchmark"
+          mkdir -p "$results"
+          for name in repowise-benchmark benchmark-samples; do
+            jq -er --arg name "$name" \
+              '[.. | objects | select(.name == $name and (.body | type) == "string") | .body]
+                | select(length == 1) | .[0] | @base64d' \
+              "$PLAYWRIGHT_JSON_OUTPUT_FILE" > "$results/$name.json"
+          done
+      - name: Save benchmark samples and summary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: my-spools-benchmark
+          path: ${{ runner.temp }}/my-spools-benchmark
+          if-no-files-found: error
+      - name: Upload benchmark to Repowise
+        id: repowise
+        continue-on-error: true
+        uses: ./.github/actions/upload-runtime-evidence
+        with:
+          evidence: ${{ runner.temp }}/my-spools-benchmark/repowise-benchmark.json
+          input-format: repowise-evidence-v1
+          workload: My Spools browser search
+          class: benchmark
+      - name: Report an unaccepted upload
+        if: steps.repowise.outcome == 'failure'
+        run: echo "::warning::Repowise did not accept the benchmark. Download the my-spools-benchmark artifact for the results."
+      - name: Remove the benchmark sandbox
+        if: always()
+        run: docker compose -f compose.yaml -f e2e/compose.yaml -f e2e/benchmark.compose.yaml down -v

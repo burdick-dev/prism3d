@@ -110,8 +110,14 @@ describe("editing and finishing with a spool", () => {
       within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
     );
     const dialog = screen.getByRole("dialog");
+    const finished = within(dialog).getByText("Finished with it");
+    expect(finished.closest("details")?.open).toBe(false);
+    await user.click(finished);
+    expect(finished.closest("details")?.open).toBe(true);
     await user.click(within(dialog).getByRole("button", { name: "Archive" }));
     expect(within(dialog).getByRole("alert").textContent).toContain("Choose why it is leaving");
+    // Outside the fold, so it stays in sight if Finished with it is folded again.
+    expect(within(dialog).getByRole("alert").closest("details")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Damaged" }));
     await user.click(within(dialog).getByRole("button", { name: "Archive" }));
 
@@ -142,6 +148,7 @@ describe("editing and finishing with a spool", () => {
       within(screen.getByRole("region", { name: "Purchase details" })).getByRole("button", { name: "Edit" }),
     );
     const edit = screen.getByRole("dialog");
+    await user.click(within(edit).getByText("Finished with it"));
     expect(
       within(edit).getByText("Only for a mistake, such as a spool added twice. Removes it for good."),
     ).toBeTruthy();

@@ -178,6 +178,7 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   await expect(left).toHaveText("640 g");
 
   await page.getByRole("region", { name: "Purchase details" }).getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("dialog").getByText("Finished with it").click();
   await page.getByRole("dialog").getByRole("button", { name: "Mark as used up" }).click();
   await expect(page.getByText(/^Used up on /)).toBeVisible();
 

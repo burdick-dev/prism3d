@@ -36,6 +36,9 @@ export type UsedUpSpool = {
   currency: string | null;
   archived_at: string;
   reason: ArchiveReason | null;
+  /** Where and in which order it was purchased, which My spools' search also looks in. */
+  seller: string | null;
+  order_number: string | null;
 };
 
 export type Changed<T> = { ok: true; value: T } | { ok: false; error: string };

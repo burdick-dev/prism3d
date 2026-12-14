@@ -2,7 +2,8 @@
 // Nothing here renders.
 
 import { sameBrand } from "./spool-brands";
-import type { Group, ListedSpool, PlaceKind } from "./spools";
+import type { UsedUpSpool } from "./spool-changes";
+import type { Counts, FilamentName, Group, ListedSpool, PlaceKind } from "./spools";
 
 /** Spools in a printer (an AMS slot or an external holder), or in a dryer: `?in=printers`, `?in=drying`. */
 export type Holding = "printers" | "drying";
@@ -57,9 +58,19 @@ export function materialsOf(groups: Group[]): string[] {
   return [...seen];
 }
 
-const groupMatches = (group: Group, filters: SpoolFilters) =>
-  (!filters.material || group.filament?.material === filters.material) &&
-  (!filters.brand || sameBrand(group.filament?.brand, filters.brand));
+const filamentMatches = (filament: FilamentName | null, filters: SpoolFilters) =>
+  (!filters.material || filament?.material === filters.material) &&
+  (!filters.brand || sameBrand(filament?.brand, filters.brand));
+
+const groupMatches = (group: Group, filters: SpoolFilters) => filamentMatches(group.filament, filters);
+
+const wordsOf = (filters: SpoolFilters) => filters.q.toLowerCase().split(/\s+/).filter(Boolean);
+
+/** Whether every word searched for is in one of `parts`. */
+const hasWords = (parts: (string | null | undefined)[], words: string[]) => {
+  const text = parts.filter(Boolean).join(" ").toLowerCase();
+  return words.every((word) => text.includes(word));
+};
 
 const held = (spool: ListedSpool, holding: Holding | null) =>
   !holding || holdingKinds[holding].some((kind) => kind === spool.place?.kind);
@@ -69,19 +80,19 @@ const held = (spool: ListedSpool, holding: Holding | null) =>
  * where it was purchased from, or its purchase order number.
  */
 function searchMatches(group: Group, spool: ListedSpool, words: string[]) {
-  const text = [
-    group.filament?.brand,
-    group.filament?.name,
-    spool.color?.name,
-    spool.place?.path,
-    spool.code,
-    spool.seller,
-    spool.order_number,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  return words.every((word) => text.includes(word));
+  const filament = group.filament;
+  return hasWords(
+    [
+      filament?.brand,
+      filament?.name,
+      spool.color?.name,
+      spool.place?.path,
+      spool.code,
+      spool.seller,
+      spool.order_number,
+    ],
+    words,
+  );
 }
 
 const spoolMatches = (group: Group, spool: ListedSpool, filters: SpoolFilters, words: string[]) =>
@@ -89,9 +100,35 @@ const spoolMatches = (group: Group, spool: ListedSpool, filters: SpoolFilters, w
 
 /** Each group cut to the spools that match, without groups left empty. */
 export function filtered(groups: Group[], filters: SpoolFilters): Group[] {
-  const words = filters.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = wordsOf(filters);
   return groups
     .filter((group) => groupMatches(group, filters))
     .map((group) => ({ ...group, spools: group.spools.filter((spool) => spoolMatches(group, spool, filters, words)) }))
     .filter((group) => group.spools.length > 0);
+}
+
+/** The used-up spools the search, material and brand let through, searched as the others are. */
+export function usedUpFiltered(spools: UsedUpSpool[], filters: SpoolFilters): UsedUpSpool[] {
+  const words = wordsOf(filters);
+  return spools.filter(
+    (spool) =>
+      filamentMatches(spool.filament, filters) &&
+      hasWords(
+        [spool.filament?.brand, spool.filament?.name, spool.color?.name, spool.code, spool.seller, spool.order_number],
+        words,
+      ),
+  );
+}
+
+/** How many spools each Show chip has within the search, material and brand. */
+export function viewCounts(groups: Group[], usedUp: UsedUpSpool[], filters: SpoolFilters): Counts {
+  const narrowed = filtered(groups, { ...filters, in: null, low: false, used: false }).flatMap((group) => group.spools);
+  const count = (keep: (spool: ListedSpool) => boolean) => narrowed.filter(keep).length;
+  return {
+    spools: narrowed.length,
+    in_printers: count((spool) => held(spool, "printers")),
+    drying: count((spool) => held(spool, "drying")),
+    running_low: count((spool) => spool.running_low),
+    used_up: usedUpFiltered(usedUp, filters).length,
+  };
 }

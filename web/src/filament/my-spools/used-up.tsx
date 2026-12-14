@@ -1,7 +1,7 @@
 import { Banner } from "../../ui";
 import { day, money } from "../data/format";
-import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
-import { useLoad } from "../data/use-catalog";
+import type { UsedUpSpool } from "../data/spool-changes";
+import { type SpoolFilters, usedUpFiltered } from "../data/spool-filters";
 import { unreadSpools } from "../data/use-spools";
 import { Link } from "../link";
 import { ListedCode } from "../listed-code";
@@ -22,24 +22,30 @@ export function usedUpLine(spool: UsedUpSpool, narrow: boolean): string {
   return parts.join(" · ");
 }
 
-/** Used up and archived spools, newest first (Figma 155:2520, phone 161:3002). */
-export function UsedUp({ narrow }: { narrow: boolean }) {
-  const { value: spools, error } = useLoad<UsedUpSpool[]>("used up", getUsedUp);
+type Props = { narrow: boolean; spools: UsedUpSpool[] | null; error: string | null; filters: SpoolFilters };
+
+/**
+ * Used up and archived spools, newest first, that the search, material and brand let through
+ * (Figma 155:2520, phone 161:3002).
+ */
+export function UsedUp({ narrow, spools: all, error, filters }: Props) {
   if (error) return <Banner>{unreadSpools}</Banner>;
-  if (!spools) {
+  if (!all) {
     return (
       <p className="quiet" aria-live="polite">
         Loading…
       </p>
     );
   }
+  const spools = usedUpFiltered(all, filters);
   return (
     <section className="used-up" aria-labelledby="used-up-title">
       <header>
         <h2 id="used-up-title">Used up</h2>
         {narrow ? null : <p>Archived spools, newest first</p>}
       </header>
-      {spools.length === 0 ? <p className="quiet">No spool is used up yet.</p> : null}
+      {all.length === 0 ? <p className="quiet">No spool is used up yet.</p> : null}
+      {all.length > 0 && spools.length === 0 ? <p className="quiet">No spool matches. Try another search.</p> : null}
       <ul>
         {spools.map((spool) => (
           <li key={spool.id}>

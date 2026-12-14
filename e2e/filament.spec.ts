@@ -467,3 +467,81 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
+
+// My spools packs filament cards into as many columns as the list's width allows, each card under
+// the shortest column, so a long card leaves no gap beside the short ones.
+test("filament cards pack into the columns the list's width allows", async ({ page }) => {
+  await signIn(page);
+  const tag = `Masonry${Date.now()}`;
+  const filaments = [
+    ["ABS", "Basic", 6],
+    ["ASA", "Basic", 1],
+    ["PC", "FR", 1],
+    ["PETG", "HF", 1],
+    ["PLA", "Matte", 2],
+  ] as const;
+  const rows = filaments.flatMap(([material, type, count]) =>
+    Array.from(
+      { length: count },
+      (_, n) => `${tag}-${material}-${n},Bambu Lab,${material},${type},${tag} ${n + 1},,800,200,Plastic`,
+    ),
+  );
+  const file = [
+    "short_code,brand,material,material_type,color,location,remaining_grams,empty_spool_weight,spool_spool_type",
+    ...rows,
+  ].join("\n");
+  await page.goto("/filament/spools");
+  const status = await page.evaluate(
+    async (body) => {
+      const answer = await fetch("/api/filament/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return answer.status;
+    },
+    { source: "filament_profiles", file: `${file}\n`, currency: "USD", refills: [] },
+  );
+  expect(status).toBe(201);
+  await page.reload();
+  await page.getByRole("searchbox", { name: "Find a spool" }).fill(tag);
+  await expect(page.getByRole("region", { name: /^Bambu Lab / })).toHaveCount(filaments.length);
+
+  const cards = page.getByRole("region", { name: /^Bambu Lab / });
+  const layout = () =>
+    cards.evaluateAll((sections) => {
+      const boxes = sections.map((section) => section.getBoundingClientRect());
+      const lefts = [...new Set(boxes.map((box) => Math.round(box.left)))];
+      // The space above each card: to the card above it in its column, or to the top of the list.
+      const top = Math.min(...boxes.map((box) => box.top));
+      const gaps = boxes.map((box) => {
+        const above = boxes.filter(
+          (other) => Math.round(other.left) === Math.round(box.left) && other.bottom <= box.top,
+        );
+        return box.top - Math.max(top, ...above.map((other) => other.bottom));
+      });
+      const overlap = boxes.some((a, i) =>
+        boxes.some(
+          (b, j) =>
+            i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1,
+        ),
+      );
+      return { columns: lefts.length, widestGap: Math.max(...gaps), overlap };
+    });
+
+  for (const [width, columns] of [
+    [1900, 4],
+    [1600, 3],
+    [1280, 2],
+    [600, 1],
+  ] as const) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(async () => {
+      const now = await layout();
+      expect(now.columns).toBe(columns);
+      expect(now.overlap).toBe(false);
+      // The list's 20px gap and no more: a short card never waits under a long one's row.
+      expect(now.widestGap).toBeLessThanOrEqual(21);
+    }).toPass();
+  }
+});

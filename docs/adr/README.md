@@ -37,3 +37,4 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0017 The filament service draws catalog and library labels](0017-filament-labels.md)
 - [0018 Build the filament catalog apart from Prism3D and bundle it into the image](0018-published-filament-catalog.md)
 - [0019 Place spools where they physically are, and let printers record the moves they see](0019-physical-places.md)
+- [0020 Keep server data in TanStack Query and refresh it from a change stream](0020-server-data-and-change-stream.md)

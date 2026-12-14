@@ -26,8 +26,7 @@ const chosen = (tile: Tile, filters: SpoolFilters) =>
 export const showsEverySpool = (filters: SpoolFilters) => chosen(tiles[0], filters);
 
 /** Whether a search, material or brand narrows the list, which the tiles' counts take no account of. */
-const narrowed = (filters: SpoolFilters) =>
-  filters.q.trim() !== "" || filters.material !== null || filters.brand !== null;
+const narrowed = (filters: SpoolFilters) => filters.q.trim() !== "" || !!filters.material || !!filters.brand;
 
 /**
  * The counts of every spool you have, each a filter of the list below that clears the search,

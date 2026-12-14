@@ -56,59 +56,62 @@ export function FinishedWithIt({
   };
   const inUse = spool.archived_at === null;
   return (
-    <details className="spool-finished">
-      <summary>
-        Finished with it
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d="M4 6l4 4 4-4" />
-        </svg>
-      </summary>
-      {inUse ? (
+    <>
+      <details className="spool-finished">
+        <summary>
+          Finished with it
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </summary>
+        {inUse ? (
+          <div className="spool-finish-row">
+            <div>
+              <h4>Mark as used up</h4>
+              <p>Sets it to 0 g and archives it, whatever the scale says. Its NFC and RFID tags are released.</p>
+            </div>
+            <button
+              type="button"
+              className="pill secondary"
+              disabled={busy}
+              onClick={() => finish(() => useUpSpool(spool.code))}
+            >
+              Mark as used up
+            </button>
+          </div>
+        ) : null}
+        {inUse && spool.remaining_grams > 0 ? (
+          <div className="spool-finish-row archive">
+            <div>
+              <h4>Archive with {grams(spool.remaining_grams)} left</h4>
+              <p>For a spool that leaves while it still has filament. It is kept, like a used-up spool.</p>
+            </div>
+            <button type="button" className="pill secondary" disabled={busy} onClick={archive}>
+              Archive
+            </button>
+            {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row. */}
+            <div className="spool-reason" role="group" aria-label="Why">
+              <span>Why</span>
+              {reasons.map(([value, label]) => (
+                <Chip key={value} on={reason === value} onClick={() => setReason(value)}>
+                  {label}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <div className="spool-finish-row">
           <div>
-            <h4>Mark as used up</h4>
-            <p>Sets it to 0 g and archives it, whatever the scale says. Its NFC and RFID tags are released.</p>
+            <h4 className="danger">Delete</h4>
+            <p>Only for a mistake, such as a spool added twice. Removes it for good.</p>
           </div>
-          <button
-            type="button"
-            className="pill secondary"
-            disabled={busy}
-            onClick={() => finish(() => useUpSpool(spool.code))}
-          >
-            Mark as used up
+          <button type="button" className="pill secondary danger" onClick={() => setConfirming(true)}>
+            Delete…
           </button>
         </div>
-      ) : null}
-      {inUse && spool.remaining_grams > 0 ? (
-        <div className="spool-finish-row archive">
-          <div>
-            <h4>Archive with {grams(spool.remaining_grams)} left</h4>
-            <p>For a spool that leaves while it still has filament. It is kept, like a used-up spool.</p>
-          </div>
-          <button type="button" className="pill secondary" disabled={busy} onClick={archive}>
-            Archive
-          </button>
-          {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend cannot sit beside its controls in a row. */}
-          <div className="spool-reason" role="group" aria-label="Why">
-            <span>Why</span>
-            {reasons.map(([value, label]) => (
-              <Chip key={value} on={reason === value} onClick={() => setReason(value)}>
-                {label}
-              </Chip>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      </details>
+      {/* Outside the fold, so an outcome stays in sight even if it was folded while waiting. */}
       {error ? <Banner>{error}</Banner> : null}
-      <div className="spool-finish-row">
-        <div>
-          <h4 className="danger">Delete</h4>
-          <p>Only for a mistake, such as a spool added twice. Removes it for good.</p>
-        </div>
-        <button type="button" className="pill secondary danger" onClick={() => setConfirming(true)}>
-          Delete…
-        </button>
-      </div>
       {confirming ? (
         <ConfirmDialog
           title={`Delete spool ${nameOf(spool)}?`}
@@ -125,6 +128,6 @@ export function FinishedWithIt({
           It is removed for good. If it was used, archive it instead.
         </ConfirmDialog>
       ) : null}
-    </details>
+    </>
   );
 }

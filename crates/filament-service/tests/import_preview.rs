@@ -141,7 +141,10 @@ async fn the_preview_compares_the_file_with_what_you_have_and_stores_nothing() {
     assert_eq!(red["match"]["color"]["id"], BASIC_RED);
     assert_eq!(
         preview["likely_duplicates"],
-        json!([{ "source_id": "n1", "numbers": [1, 2], "grams": 1000.0 }]),
+        json!([{ "source_id": "n1", "yours": [
+            { "number": 1, "grams": 1000.0 },
+            { "number": 2, "grams": 1000.0 },
+        ] }]),
         "#3 and #4 came from imports, so they are not hand-added"
     );
     assert_eq!(preview["refills"][0]["empty_grams"], 240.0);

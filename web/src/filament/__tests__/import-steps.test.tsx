@@ -273,4 +273,22 @@ describe("importing spools: likely duplicates", () => {
     await screen.findByRole("heading", { level: 1, name: "Filament" });
     expect(sentImport(api)).toMatchObject({ skip: ["R2"] });
   });
+
+  test("spools of yours that share different weights each show their own", async () => {
+    const user = userEvent.setup();
+    const yours = [
+      { number: 57, grams: 1000 },
+      { number: 58, grams: 640 },
+    ];
+    openImport("/filament/import", {
+      [PREVIEW]: { body: { ...preview, likely_duplicates: [{ source_id: "R2", yours }] } },
+    });
+    await toFilaments(user);
+    await user.click(button("Next: places"));
+    await user.click(button("Next: check"));
+
+    expect(
+      within(region("Likely duplicates")).getByText("Looks like your #57 (1000 g), #58 (640 g): same color"),
+    ).toBeTruthy();
+  });
 });

@@ -436,7 +436,10 @@ async fn an_unticked_likely_duplicate_is_left_out() {
          "color": "Red (10200)", "remaining_grams": 1000}
     ]"##;
     let shown = preview(&service, file).await;
-    assert_eq!(shown["likely_duplicates"][0]["numbers"], json!([number]));
+    assert_eq!(
+        shown["likely_duplicates"][0]["yours"][0]["number"],
+        json!(number)
+    );
 
     let (status, added) = import(&service, file, json!({ "skip": ["d1"] })).await;
     assert_eq!(status, 201, "{added}");

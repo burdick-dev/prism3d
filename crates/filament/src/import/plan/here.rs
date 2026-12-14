@@ -34,10 +34,16 @@ pub enum Reason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Duplicate {
     pub source_id: String,
-    /// Your spools it looks like, by number.
-    pub numbers: Vec<i64>,
-    /// The weight they share: the file's net weight when your first lookalike started with it,
-    /// else what is left of both.
+    /// Your spools it looks like, in your order, each with the weight it shares.
+    pub yours: Vec<Lookalike>,
+}
+
+/// One of your spools a file spool looks like.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Lookalike {
+    pub number: i64,
+    /// The weight they share: the file's net weight when your spool started with it, else what
+    /// is left of both.
     pub grams: Decimal,
 }
 
@@ -115,15 +121,18 @@ fn same_color<'a>(yours: &'a Yours, color_id: &str) -> Vec<&'a HandAdded> {
 
 /// `spool` as a duplicate of the spools in `same` it looks like, or `None` when it looks like none.
 fn lookalike(spool: &ImportedSpool, same: &[&HandAdded]) -> Option<Duplicate> {
-    let shared: Vec<(i64, Decimal)> = same
+    let yours: Vec<Lookalike> = same
         .iter()
-        .filter_map(|yours| Some((yours.number, shared_grams(spool, yours)?)))
+        .filter_map(|yours| {
+            Some(Lookalike {
+                number: yours.number,
+                grams: shared_grams(spool, yours)?.normalize(),
+            })
+        })
         .collect();
-    let (_, grams) = shared.first()?;
-    Some(Duplicate {
+    (!yours.is_empty()).then(|| Duplicate {
         source_id: spool.source_id.clone(),
-        numbers: shared.iter().map(|(number, _)| *number).collect(),
-        grams: grams.normalize(),
+        yours,
     })
 }
 

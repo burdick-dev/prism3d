@@ -164,8 +164,14 @@ export const preview: Preview = {
     { source_id: "old2", number: 4, reason: "imported" },
   ],
   likely_duplicates: [
-    { source_id: "red1", numbers: [57], grams: 1000 },
-    { source_id: "R2", numbers: [57, 58], grams: 1000 },
+    { source_id: "red1", yours: [{ number: 57, grams: 1000 }] },
+    {
+      source_id: "R2",
+      yours: [
+        { number: 57, grams: 1000 },
+        { number: 58, grams: 1000 },
+      ],
+    },
   ],
   summary: {
     matched_filaments: 1,

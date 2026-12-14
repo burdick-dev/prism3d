@@ -476,3 +476,41 @@ describe("My spools' Show row", () => {
     expect(shown()).toEqual(["Grey"]);
   });
 });
+
+describe("My spools remembers its search and filters", () => {
+  test("← My spools on a spool returns to the search, material and brand it was opened from", async () => {
+    const user = userEvent.setup();
+    openWithUsedUp("/filament/spools?q=jade&brand=Bambu+Lab");
+
+    await user.click(await screen.findByRole("link", { name: "Jade White" }));
+    await user.click(await screen.findByRole("link", { name: "← My spools" }));
+
+    expect(window.location.search).toBe("?q=jade&brand=Bambu+Lab");
+    expect((screen.getByRole("searchbox", { name: "Find a spool" }) as HTMLInputElement).value).toBe("jade");
+    expect(pressed("Bambu Lab")).toBe("true");
+  });
+
+  test("the My spools section and the filament app's own address return to them too", async () => {
+    const user = userEvent.setup();
+    openWithUsedUp("/filament/spools?in=drying");
+
+    await user.click(await screen.findByRole("link", { name: "Places" }));
+    await user.click(await screen.findByRole("link", { name: "My spools" }));
+    expect(window.location.search).toBe("?in=drying");
+
+    act(() => window.history.pushState(null, "", "/filament"));
+    act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+    await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/filament/spools?in=drying"));
+  });
+
+  test("showing every spool again is remembered as well", async () => {
+    const user = userEvent.setup();
+    openWithUsedUp("/filament/spools?brand=Bambu+Lab");
+
+    await user.click(await screen.findByRole("button", { name: "All brands" }));
+    await user.click(screen.getByRole("link", { name: "Jade White" }));
+    await user.click(await screen.findByRole("link", { name: "← My spools" }));
+
+    expect(window.location.search).toBe("");
+  });
+});

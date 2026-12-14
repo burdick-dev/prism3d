@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
 import { navigate, useArrivalFocus } from "../data/location";
+import { MY_SPOOLS, rememberSpoolSearch } from "../data/my-spools-address";
 import { getUsedUp, type UsedUpSpool } from "../data/spool-changes";
 import { filtered, type SpoolFilters, spoolFiltersFrom, spoolSearchOf, viewCounts } from "../data/spool-filters";
 import { groupKey, type Shelf } from "../data/spools";
@@ -19,7 +20,7 @@ import { Suggested } from "./suggested";
 import { UsedUp } from "./used-up";
 import "./my-spools.css";
 
-export const MY_SPOOLS = "/filament/spools";
+export { MY_SPOOLS } from "../data/my-spools-address";
 
 /** What the search matches, as its ⓘ says. */
 const SEARCHES = "Search by color, brand, filament, place, code, store or purchase order number.";
@@ -33,6 +34,7 @@ export function MySpools({ search }: { search: string }) {
   const usedUp = useLoad<UsedUpSpool[]>("used up", getUsedUp);
   const heading = useArrivalFocus<HTMLHeadingElement>();
   const tip = useId();
+  useEffect(() => rememberSpoolSearch(search), [search]);
   const change = (next: Partial<SpoolFilters>, replace = false) =>
     navigate(MY_SPOOLS + spoolSearchOf({ ...filters, ...next }), replace);
   return (

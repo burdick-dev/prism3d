@@ -1,7 +1,8 @@
+import { mySpoolsAddress } from "./data/my-spools-address";
 import { Link } from "./link";
 
-const sections = [
-  { label: "My spools", href: "/filament/spools" },
+const sections = () => [
+  { label: "My spools", href: mySpoolsAddress() },
   { label: "Catalog", href: "/filament/catalog" },
   { label: "Places", href: "/filament/places" },
 ];
@@ -10,7 +11,7 @@ const sections = [
 export function Sections({ current }: { current: string }) {
   return (
     <nav className="sections" aria-label="Filament">
-      {sections.map((section) => (
+      {sections().map((section) => (
         <Link
           key={section.label}
           className={section.label === current ? "chip on" : "chip"}

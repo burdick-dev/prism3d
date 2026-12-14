@@ -2,12 +2,12 @@ import { type ReactNode, type RefObject, useState } from "react";
 import { Banner } from "../../ui";
 import { useSuggestion } from "../data/linking";
 import { FROM_PRINTERS, useArrivalFocus } from "../data/location";
+import { mySpoolsAddress } from "../data/my-spools-address";
 import type { Spool as SpoolType } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";
 import { LabelCard } from "../label-card";
 import { Link } from "../link";
-import { MY_SPOOLS } from "../my-spools/my-spools";
 import { Swatch } from "../swatch";
 import { Details, WhereItIs } from "./details";
 import { DryingCard, useDryingReread } from "./drying-card";
@@ -36,7 +36,7 @@ function BackLink({ printers }: { printers: boolean }) {
     );
   }
   return (
-    <Link className="back" href={MY_SPOOLS}>
+    <Link className="back" href={mySpoolsAddress()}>
       ← My spools
     </Link>
   );

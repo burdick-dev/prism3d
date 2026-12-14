@@ -1,10 +1,10 @@
 import type { DryingRun } from "../data/drying";
 import { navigate } from "../data/location";
+import { mySpoolsAddress } from "../data/my-spools-address";
 import { linkRfidTag, tagOfSlot } from "../data/rfid-tags";
 import type { Spool } from "../data/spools";
 import { EditDrying } from "../drying/edit-drying";
 import { RecordDrying } from "../drying/record-drying";
-import { MY_SPOOLS } from "../my-spools/my-spools";
 import { EditDetails } from "./edit-details";
 import { EditSpool } from "./edit-spool";
 import { LinkRfidTag } from "./link-rfid-tag";
@@ -42,7 +42,7 @@ export function OpenDialog({
           spool={spool}
           subtitle={subtitle}
           onChanged={onChanged}
-          onDeleted={() => navigate(MY_SPOOLS)}
+          onDeleted={() => navigate(mySpoolsAddress())}
           onClose={onClose}
         />
       );

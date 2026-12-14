@@ -256,12 +256,13 @@ describe("importing spools: nothing to ask", () => {
 });
 
 describe("importing spools: likely duplicates", () => {
-  test("a used-up one is left out of the card while used-up spools are", async () => {
+  test("a used-up one is left out of the card when used-up spools are left out", async () => {
     const user = userEvent.setup();
     const file = { ...preview.file, used_up_ids: ["R2"] };
     openImport("/filament/import", { [PREVIEW]: { body: { ...preview, file } } });
     await user.click(screen.getByRole("radio", { name: /^3D Filament Profiles/ }));
     await user.upload(screen.getByLabelText("Choose a file"), new File([FILE], "spools.csv"));
+    // Used-up spools come in unless this is unticked.
     await user.click(await screen.findByRole("checkbox", { name: /used-up spools too/ }));
     await user.click(button("Next: filaments"));
     await user.click(button("Next: places"));

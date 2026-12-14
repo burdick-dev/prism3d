@@ -1,6 +1,7 @@
 import { Chip } from "../catalog/filters";
 import { groupKey, type PlaceView, placeGroups, type Show, shownOf } from "../data/place-view";
-import { type Group, materialsOf } from "../data/spools";
+import { materialsOf } from "../data/spool-filters";
+import type { Group } from "../data/spools";
 import type { Grid } from "../data/spots";
 import { useNarrow } from "../data/use-narrow";
 import { SpoolGroup } from "../my-spools/group";

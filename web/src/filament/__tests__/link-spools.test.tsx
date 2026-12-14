@@ -161,6 +161,6 @@ describe("My spools' custom spools the catalog now has", () => {
       spools: [57, 58, 61],
       choices: [{ keep: "spool" }, { keep: "catalog" }],
     });
-    expect(await screen.findByRole("button", { name: "In stock · 4" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Spools · 4" })).toBeTruthy();
   });
 });

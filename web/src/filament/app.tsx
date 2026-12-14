@@ -4,7 +4,7 @@ import { ADD_SPOOL, AddSpool } from "./add-spool/add-spool";
 import { Catalog } from "./catalog/catalog";
 import { ColorPage } from "./color-page/color-page";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
-import { mySpoolsAddress } from "./data/my-spools-address";
+import { CATALOG, mySpoolsAddress } from "./data/remembered-search";
 import { FilamentPage } from "./filament-page/filament-page";
 import { IMPORT_SPOOLS, ImportSpools } from "./import/import";
 import { Link } from "./link";
@@ -13,7 +13,8 @@ import { OnePlace } from "./places/one-place";
 import { PLACES, Places } from "./places/places";
 import { SpoolPage } from "./spool-page/spool-page";
 
-export const CATALOG = "/filament/catalog";
+export { CATALOG };
+
 const COLORS = `${CATALOG}/colors`;
 
 /** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */

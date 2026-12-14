@@ -2,7 +2,7 @@ import { type ReactNode, type RefObject, useState } from "react";
 import { Banner } from "../../ui";
 import { useSuggestion } from "../data/linking";
 import { FROM_PRINTERS, useArrivalFocus } from "../data/location";
-import { mySpoolsAddress } from "../data/my-spools-address";
+import { mySpoolsAddress } from "../data/remembered-search";
 import type { Spool as SpoolType } from "../data/spools";
 import { useNarrow } from "../data/use-narrow";
 import { useSpool } from "../data/use-spools";

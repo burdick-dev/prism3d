@@ -1,6 +1,6 @@
 import type { DryingRun } from "../data/drying";
 import { navigate } from "../data/location";
-import { mySpoolsAddress } from "../data/my-spools-address";
+import { mySpoolsAddress } from "../data/remembered-search";
 import { linkRfidTag, tagOfSlot } from "../data/rfid-tags";
 import type { Spool } from "../data/spools";
 import { EditDrying } from "../drying/edit-drying";

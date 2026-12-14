@@ -157,3 +157,19 @@ describe("when the catalog has nothing to show", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("the catalog remembers its search and filters", () => {
+  test("← Catalog on a filament and the Catalog section return to what was shown", async () => {
+    const user = userEvent.setup();
+    open("/filament/catalog?q=terra&material=PLA", () => ({ body: page([card("pla", "PolyTerra PLA")]) }));
+
+    await user.click(await screen.findByRole("link", { name: "PolyTerra PLA" }));
+    await user.click(await screen.findByRole("link", { name: "← Catalog" }));
+    expect(window.location.search).toBe("?q=terra&material=PLA");
+    expect((screen.getByRole("searchbox", { name: "Search the catalog" }) as HTMLInputElement).value).toBe("terra");
+
+    await user.click(screen.getByRole("link", { name: "My spools" }));
+    await user.click(await screen.findByRole("link", { name: "Catalog" }));
+    expect(window.location.search).toBe("?q=terra&material=PLA");
+  });
+});

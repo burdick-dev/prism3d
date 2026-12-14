@@ -4,7 +4,7 @@ import { counted } from "../data/format";
 import { introOf } from "../data/import-intro";
 import { importing } from "../data/import-tally";
 import { navigate, useArrivalFocus } from "../data/location";
-import { mySpoolsAddress } from "../data/my-spools-address";
+import { mySpoolsAddress } from "../data/remembered-search";
 import { useImport } from "../data/use-import";
 import { Link } from "../link";
 import { MY_SPOOLS } from "../my-spools/my-spools";

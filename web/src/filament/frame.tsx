@@ -1,9 +1,9 @@
-import { mySpoolsAddress } from "./data/my-spools-address";
+import { catalogAddress, mySpoolsAddress } from "./data/remembered-search";
 import { Link } from "./link";
 
 const sections = () => [
   { label: "My spools", href: mySpoolsAddress() },
-  { label: "Catalog", href: "/filament/catalog" },
+  { label: "Catalog", href: catalogAddress() },
   { label: "Places", href: "/filament/places" },
 ];
 

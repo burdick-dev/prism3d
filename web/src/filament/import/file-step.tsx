@@ -1,7 +1,7 @@
 import type { ChangeEvent } from "react";
 import { counted } from "../data/format";
 import { type Draft, type ImportSource, type Preview, sourceNames } from "../data/import";
-import type { useImport } from "../data/use-import";
+import type { PickedFile, useImport } from "../data/use-import";
 
 const kinds: { source: ImportSource; title: string; detail: string }[] = [
   {
@@ -74,7 +74,11 @@ function FileBox({ flow }: { flow: Flow }) {
 function fileDetail({ source, file, preview, busy }: Flow): string {
   if (!file) return "The CSV or JSON file you exported.";
   if (!source) return "Choose which kind of file it is.";
-  if (busy) return "Reading the file…";
+  return busy ? "Reading the file…" : readDetail(source, file, preview);
+}
+
+/** "3D Filament Profiles CSV · 14 spools · 9 filaments", once the file is previewed. */
+function readDetail(source: ImportSource, file: PickedFile, preview: Preview | null): string {
   if (!preview) return "";
   const format = /^\s*[[{]/.test(file.text) ? "JSON" : "CSV";
   const spools = counted(preview.file.spools, "spool", "spools");
@@ -109,18 +113,17 @@ function HowItComesIn({ preview, draft, change }: { preview: Preview; draft: Dra
           <Prices without={prices.without_currency} priced={prices.priced} draft={draft} change={change} />
         ) : null}
       </dl>
-      {usedUp > 0 ? (
-        <label className="import-check">
-          <input
-            type="checkbox"
-            checked={draft.usedUp}
-            onChange={(event) => change({ usedUp: event.target.checked })}
-          />
-          Bring in the {usedUp} used-up {usedUp === 1 ? "spool" : "spools"} too, as empty, so what you paid and when is
-          kept
-        </label>
-      ) : null}
+      {usedUp > 0 ? <UsedUp count={usedUp} draft={draft} change={change} /> : null}
     </section>
+  );
+}
+
+function UsedUp({ count, draft, change }: { count: number; draft: Draft; change: Change }) {
+  return (
+    <label className="import-check">
+      <input type="checkbox" checked={draft.usedUp} onChange={(event) => change({ usedUp: event.target.checked })} />
+      Bring in the {count} used-up {count === 1 ? "spool" : "spools"} too, as empty, so what you paid and when is kept
+    </label>
   );
 }
 

@@ -40,10 +40,14 @@ export function FilamentsStep({ preview, draft, change }: Props) {
   );
 }
 
+/** The filaments asked about for `kind` of reason, or all of them. */
+const ofKind = (asked: ImportFilament[], kind: Asked | null) =>
+  asked.filter((filament) => kind === null || filament.match.kind === kind);
+
 function ToCheck({ asked, draft, change }: { asked: ImportFilament[]; draft: Draft; change: Change }) {
   const [kind, setKind] = useState<Asked | null>(null);
   const [all, setAll] = useState(false);
-  const shown = asked.filter((filament) => kind === null || filament.match.kind === kind);
+  const shown = ofKind(asked, kind);
   const spools = asked.reduce((sum, filament) => sum + filament.spools, 0);
   const choose = (key: string, choice: string) => change({ filaments: put(draft.filaments, key, choice) });
   return (
@@ -89,12 +93,15 @@ function why(match: Match): string {
   return "not in the catalog";
 }
 
+/** The catalog's close matches to choose from, if any. */
+const colorsOf = (match: Match) => (match.kind === "choose" ? match.colors : []);
+
 type RowProps = { filament: ImportFilament; chosen: string | undefined; choose: (key: string, choice: string) => void };
 
 function FilamentRow({ filament, chosen, choose }: RowProps) {
   const name = filamentName(filament);
-  const colors = filament.match.kind === "choose" ? filament.match.colors : [];
-  const placeholder = colors.length > 0 ? "Choose a match" : null;
+  const colors = colorsOf(filament.match);
+  const asking = colors.length > 0;
   return (
     <li className="import-row">
       <Swatch hex={null} hexes={filament.hexes} size={20} />
@@ -106,12 +113,12 @@ function FilamentRow({ filament, chosen, choose }: RowProps) {
       </div>
       <select
         aria-label={`Choice for ${name}`}
-        value={chosen ?? (placeholder ? "" : "custom")}
+        value={chosen ?? (asking ? "" : "custom")}
         onChange={(event) => choose(filament.key, event.target.value)}
       >
-        {placeholder ? (
+        {asking ? (
           <option value="" disabled>
-            {placeholder}
+            Choose a match
           </option>
         ) : null}
         {colors.map((color) => (

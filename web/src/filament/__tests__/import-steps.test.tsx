@@ -256,6 +256,23 @@ describe("importing spools: nothing to ask", () => {
 });
 
 describe("importing spools: likely duplicates", () => {
+  test("a used-up one is left out of the card while used-up spools are", async () => {
+    const user = userEvent.setup();
+    const file = { ...preview.file, used_up_ids: ["R2"] };
+    openImport("/filament/import", { [PREVIEW]: { body: { ...preview, file } } });
+    await user.click(screen.getByRole("radio", { name: /^3D Filament Profiles/ }));
+    await user.upload(screen.getByLabelText("Choose a file"), new File([FILE], "spools.csv"));
+    await user.click(await screen.findByRole("checkbox", { name: /used-up spools too/ }));
+    await user.click(button("Next: filaments"));
+    await user.click(button("Next: places"));
+    await user.click(button("Next: check"));
+
+    const card = region("Likely duplicates");
+    expect(within(card).getByText("1 spool · ticked to import")).toBeTruthy();
+    expect(within(card).queryByText("Acme PLA · Red · code R2")).toBeNull();
+    expect(within(card).getByText("Acme PLA · Red · code red1")).toBeTruthy();
+  });
+
   test("each is ticked to import; an unticked one is skipped and leaves the count", async () => {
     const user = userEvent.setup();
     const api = openImport();

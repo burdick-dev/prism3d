@@ -1,15 +1,18 @@
 import { counted } from "../data/format";
 import { type Draft, type Duplicate, filamentName, type Preview } from "../data/import";
+import { duplicatesShown } from "../data/import-tally";
 import { Tick } from "./tick";
 
 type Change = (next: Partial<Draft>) => void;
 
 /**
  * Likely duplicates (Figma 336:3163): spools in the file like ones you added by hand, the same
- * color and weight. Each is ticked to import; an unticked one is skipped.
+ * color and weight. Each is ticked to import; an unticked one is skipped. A used-up one is left out
+ * while used-up spools are.
  */
 export function Duplicates({ preview, draft, change }: { preview: Preview; draft: Draft; change: Change }) {
-  const duplicates = preview.likely_duplicates;
+  const duplicates = duplicatesShown(preview, draft);
+  if (duplicates.length === 0) return null;
   const ticked = duplicates.filter((duplicate) => !draft.skip.includes(duplicate.source_id)).length;
   const tick = (id: string, on: boolean) =>
     change({ skip: on ? draft.skip.filter((skipped) => skipped !== id) : [...draft.skip, id] });

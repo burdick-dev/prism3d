@@ -49,7 +49,7 @@ export function CheckStep({
         ))}
       </dl>
       {preview.already_here.length > 0 ? <AlreadyHere here={preview.already_here} /> : null}
-      {preview.likely_duplicates.length > 0 ? <Duplicates preview={preview} draft={draft} change={change} /> : null}
+      <Duplicates preview={preview} draft={draft} change={change} />
       <section className="import-card" aria-labelledby="import-over">
         <h2 id="import-over">What comes over</h2>
         <dl className="import-over">

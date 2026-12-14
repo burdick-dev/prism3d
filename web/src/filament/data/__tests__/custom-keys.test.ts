@@ -12,6 +12,8 @@ const spool = (number: number, color: typeof gray) => ({
   remaining_grams: 1000,
   starting_grams: 1000,
   running_low: false,
+  seller: null,
+  order_number: null,
 });
 const elegoo = { id: "", brand: "ELEGOO", name: "PLA Sparkle", material: "PLA", diameters: [1.75], drying: null };
 const custom: Group = { filament: elegoo, spools: [spool(4, gray), spool(5, moss)] };

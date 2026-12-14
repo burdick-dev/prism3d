@@ -39,6 +39,19 @@ export async function refresh(key: QueryKey) {
 
 export const unread = "The filament catalog could not be read. Reload the page to try again.";
 
+type ReadOptions<T> = { merge?: (old: T, next: T) => T; fresh?: boolean };
+
+/** A fresh read's own key and short life, so no other visit shares it. */
+const freshOptions = (key: QueryKey, visit: string) => ({ queryKey: [...key, visit], gcTime: 0 });
+
+/** Keeps `merge`'s choice of two answers; the first answer is kept as it is. */
+const mergeOptions = <T>(merge: (old: T, next: T) => T) => ({
+  structuralSharing: (old: unknown, next: unknown) => (old === undefined ? next : merge(old as T, next as T)),
+});
+
+/** The words for a failed read; none when you are signed out. */
+const errorOf = (error: Error | null) => (error && !(error instanceof SignedOut) ? unread : null);
+
 /**
  * The answer under `key`, read with `read`. `value` is the last answer, kept while a newer one is
  * read and when reading it again fails; `error` is set when the latest read failed. A read that
@@ -48,24 +61,17 @@ export const unread = "The filament catalog could not be read. Reload the page t
  * that read answers, and when it fails. It is for a form whose fields start from the answer, which
  * must start neither from an old answer nor from a read an earlier visit began.
  */
-export function useRead<T>(
-  key: QueryKey,
-  read: () => Promise<T>,
-  options: { merge?: (old: T, next: T) => T; fresh?: boolean } = {},
-) {
+export function useRead<T>(key: QueryKey, read: () => Promise<T>, options: ReadOptions<T> = {}) {
   const visit = useId();
   const query = useQuery<T>(
     {
-      queryKey: options.fresh ? [...key, visit] : key,
+      queryKey: key,
       queryFn: read,
-      ...(options.fresh ? { gcTime: 0 } : {}),
-      ...(options.merge
-        ? { structuralSharing: (old, next) => (old === undefined ? next : options.merge?.(old as T, next as T)) }
-        : {}),
+      ...(options.fresh ? freshOptions(key, visit) : {}),
+      ...(options.merge ? mergeOptions(options.merge) : {}),
     },
     queryClient,
   );
-  const error = query.error && !(query.error instanceof SignedOut) ? unread : null;
   const shown = !options.fresh || query.isSuccess;
-  return { value: shown ? (query.data ?? null) : null, error };
+  return { value: shown ? (query.data ?? null) : null, error: errorOf(query.error) };
 }

@@ -185,24 +185,19 @@ async fn insert(
     .map_err(too_large)
 }
 
-/// Records the app and the spool's id there. A file that lists one id twice is refused.
+/// Records the app and the spool's id there. The reader refuses a file that repeats an id, and
+/// the preview skips an id recorded before, so each is recorded once.
 async fn imported(
     change: &mut Change<'_>,
     source: Source,
     source_id: &str,
     spool: Uuid,
-) -> Result<(), Failure> {
-    let recorded =
-        sqlx::query("insert into spool_imports (source, source_id, spool_id) values ($1, $2, $3)")
-            .bind(source_name(source))
-            .bind(source_id)
-            .bind(spool)
-            .execute(&mut **change)
-            .await;
-    match recorded {
-        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Err(Failure::Refused(
-            format!("The file lists spool {source_id} more than once."),
-        )),
-        other => other.map(|_| ()).map_err(Failure::from),
-    }
+) -> Result<(), sqlx::Error> {
+    sqlx::query("insert into spool_imports (source, source_id, spool_id) values ($1, $2, $3)")
+        .bind(source_name(source))
+        .bind(source_id)
+        .bind(spool)
+        .execute(&mut **change)
+        .await?;
+    Ok(())
 }

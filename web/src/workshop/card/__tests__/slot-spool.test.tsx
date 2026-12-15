@@ -93,8 +93,9 @@ describe("the spool in a slot", () => {
   test("names the slot's AMS and position once the filament service has that place", async () => {
     const api = fakeApi({
       "GET /api/filament/printer-slot": {
-        body: { spool: null, color: null, place: { id: "place-a", name: "H2D Workshop A", position: 3 } },
+        body: { spool: null, placed: null, color: null, place: { id: "place-a", name: "H2D Workshop A", position: 3 } },
       },
+      "GET /api/filament/spools": { body: { groups: [] } },
     });
     const shown = await open({ ...orange, tag: undefined }, 0);
     expect(await shown.findByText("Position 3 · H2D Workshop A")).toBeTruthy();
@@ -104,7 +105,7 @@ describe("the spool in a slot", () => {
       unit_id: "0",
       slot: "3",
     });
-    expect(shown.getByText("No RFID tag, so this slot can't be matched to a spool yet.")).toBeTruthy();
+    expect(await shown.findByText("No RFID tag, and none of your spools is free to put here.")).toBeTruthy();
   });
 
   test("names an untagged external holder by its place, asking only by its holder", async () => {

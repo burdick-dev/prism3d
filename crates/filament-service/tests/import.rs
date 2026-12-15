@@ -17,6 +17,38 @@ const IMPORT: &str = "/api/filament/import";
 const PREVIEW: &str = "/api/filament/import/preview";
 const JADE_WHITE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 
+#[tokio::test]
+async fn a_filament_chosen_not_to_import_leaves_all_its_spools_out() {
+    let service = service().await;
+    let file = r##"[
+        {"short_code": "w1", "brand": "Acme", "material": "PLA", "material_type": "Silk",
+         "color": "White", "rgb": "#FAFAFA"},
+        {"short_code": "w2", "brand": "Acme", "material": "PLA", "material_type": "Silk",
+         "color": "White", "rgb": "#FAFAFA"},
+        {"short_code": "g1", "brand": "Acme", "material": "PLA", "material_type": "Matte",
+         "color": "Grey", "rgb": "#808080"}
+    ]"##;
+    let shown = preview(&service, file).await;
+    let white = key(&shown, "w1");
+
+    let choices = json!({ "filaments": { white.clone(): { "skip": true } } });
+    let (status, added) = import(&service, file, choices).await;
+    assert_eq!(status, 201, "{added}");
+    assert_eq!(
+        (&added["codes"], &added["skipped"]),
+        (&json!([service.code(1).await]), &json!(2))
+    );
+    assert_eq!(spools(&service).await[0]["source_id"], "g1");
+
+    let (status, body) = import(
+        &service,
+        file,
+        json!({ "filaments": { white: { "skip": false } } }),
+    )
+    .await;
+    assert_eq!(status, 422, "{body}");
+}
+
 /// A 3D Filament Profiles export: Basic Red on Rack A, tagged, and used up; Acme Moss on a new
 /// shelf and as a refill in an AMS, the two disagreeing on TD; an Acme white the catalog lacks;
 /// and a Prusament PETG color the catalog lacks, of a filament it has.

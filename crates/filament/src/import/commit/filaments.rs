@@ -21,7 +21,7 @@ pub(super) enum Of {
     Custom(Option<String>),
 }
 
-/// What each spool is, by its id in the file. Refuses a choice for a filament the preview does
+/// What each spool is, by its id in the file; a filament not imported has none. Refuses a choice for a filament the preview does
 /// not have, and a color the catalog does not have.
 pub(super) fn chosen(
     preview: &Preview,
@@ -34,7 +34,11 @@ pub(super) fn chosen(
     })?;
     let mut of = HashMap::new();
     for filament in &preview.filaments {
-        let made = made(filament, chosen.get(&filament.key), catalog)?;
+        let choice = chosen.get(&filament.key);
+        if matches!(choice, Some(FilamentChoice::Skip { .. })) {
+            continue;
+        }
+        let made = made(filament, choice, catalog)?;
         for source_id in &filament.source_ids {
             of.insert(source_id.clone(), made.clone());
         }
@@ -49,7 +53,9 @@ fn made(
 ) -> Result<Of, Error> {
     match choice {
         Some(FilamentChoice::Color { color_id }) => color(catalog, color_id),
-        Some(FilamentChoice::Custom { .. }) => Ok(custom(&filament.found)),
+        Some(FilamentChoice::Custom { .. } | FilamentChoice::Skip { .. }) => {
+            Ok(custom(&filament.found))
+        }
         None => Ok(preset(&filament.found)),
     }
 }

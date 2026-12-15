@@ -119,6 +119,24 @@ describe("invite codes on screen", () => {
     await waitFor(() => expect(screen.queryByText("7KQM-2RX9-TB4H")).toBeNull());
   });
 
+  test("a withdrawn invite and its code go even when the list cannot be read again", async () => {
+    const api = workshop({ you: "ada", people: [ada], invites: [] });
+    api.route("POST /api/people/invites", () => {
+      api.route("GET /api/people", { body: { you: "ada", people: [ada], invites: [invite] } });
+      return { status: 201, body: { ...invite, code: "7KQM-2RX9-TB4H" } };
+    });
+    api.route("DELETE /api/people/invites/i1", () => {
+      api.route("GET /api/people", { status: 500 });
+      return { status: 204 };
+    });
+    render(<People />);
+    fireEvent.click(await screen.findByRole("button", { name: "Create invite code" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(unread);
+    expect(screen.queryByText("7KQM-2RX9-TB4H")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+  });
+
   test("says when an invite was made but its code could not be read, and lists the invite", async () => {
     const api = workshop({ you: "ada", people: [ada], invites: [] });
     api.route("POST /api/people/invites", () => {

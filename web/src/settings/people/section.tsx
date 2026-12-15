@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
-import { type NewInvite, type People as PeopleList, type Person, signInFirst, stillOpen } from "./people";
+import { type NewInvite, type People as PeopleList, type Person, signInFirst, stillOpen, without } from "./people";
 import "./people.css";
 import { invite, load, remove as removeAt, type Screen } from "./requests";
 import { CreatedCode, Rows } from "./rows";
@@ -24,6 +24,10 @@ export function People() {
       setError,
       setNotice,
       setCreated,
+      forget: (id) => {
+        setList((shown) => shown && without(shown, id));
+        setCreated((shown) => (shown?.id === id ? null : shown));
+      },
     }),
     [],
   );

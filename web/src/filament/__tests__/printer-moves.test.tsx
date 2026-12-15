@@ -80,4 +80,14 @@ describe("relativeDay", () => {
     expect(relativeDay(new Date(2026, 11, 11, 23, 50).toISOString(), now)).toBe("yesterday");
     expect(relativeDay(new Date(2026, 11, 8, 12, 0).toISOString(), now)).toBe("on Dec 8");
   });
+
+  test("a position's note says what the printer's report cannot settle about it", async () => {
+    await open(changedPlaces({ notes: [{ position: 1, note: "may_be_on_external_holder" }] }, {}));
+
+    const ams = region("H2D Workshop A");
+    expect(
+      within(region("H2D Workshop A, position 1", ams)).getByText("Its spool may be on the external holder."),
+    ).toBeTruthy();
+    expect(within(region("H2D Workshop A, position 2", ams)).queryByText(/external holder/)).toBeNull();
+  });
 });

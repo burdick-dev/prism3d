@@ -287,3 +287,44 @@ async fn a_spools_new_color_is_announced_to_the_spools_dried_with_it() {
     // The other spool's run lists the edited spool's color, so its answer changed too.
     stream.naming("drying", &other).await;
 }
+
+#[tokio::test]
+async fn a_position_note_that_appears_or_goes_with_its_unit_is_announced_and_a_repeat_is_not() {
+    let service = service().await;
+    let printer = uuid::Uuid::from_u128(1);
+    sqlx::query("insert into printers (id, name, model) values ($1, 'H3C', 'H2C')")
+        .bind(printer)
+        .execute(&service.pool)
+        .await
+        .expect("printer");
+    let mut stream = Stream::open(&service).await;
+    let write = |attached: bool| {
+        let pool = service.pool.clone();
+        async move {
+            sqlx::query(
+                "insert into printer_positions (printer_id, holder, unit_id, unit_model, \
+                 position, note, attached) values ($1, 'ams:32', 32, 'AMS 3H', 1, \
+                 'may_be_on_external_holder', $2) on conflict (printer_id, holder, position) \
+                 do update set attached = $2, seen_at = now()",
+            )
+            .bind(printer)
+            .bind(attached)
+            .execute(&pool)
+            .await
+            .expect("position");
+        }
+    };
+
+    write(true).await;
+    stream.next_of("places").await;
+    // A report that changes nothing, then the unit unplugged: only the unplug is announced.
+    write(true).await;
+    write(false).await;
+    stream.next_of("places").await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), stream.next())
+            .await
+            .is_err(),
+        "an unchanged report was announced"
+    );
+}

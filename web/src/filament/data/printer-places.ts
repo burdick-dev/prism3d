@@ -56,6 +56,16 @@ export const reportedAt = (place: PlaceCard, position: number | null) =>
 /** "Reported Orange PETG here" (Figma 232:2159). */
 export const reportedLine = (filament: string) => `Reported ${filament} here`;
 
+const noteWords: Record<string, string> = {
+  may_be_on_external_holder: "Its spool may be on the external holder.",
+};
+
+/** What the printer's report cannot settle about `position` (null on an external holder), in words. */
+export const noteAt = (place: PlaceCard, position: number | null): string | null => {
+  const found = place.notes.find((note) => note.position === position);
+  return found ? (noteWords[found.note] ?? null) : null;
+};
+
 export type Position = { position: number; spools: Chip[] };
 
 /** An AMS's positions, 1 first, with the spools in each; `all` false keeps only those holding one. */

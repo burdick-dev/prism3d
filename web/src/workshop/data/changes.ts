@@ -14,15 +14,28 @@ export function withPrinter(list: Printer[], printer: Printer): Printer[] {
 
 const readAgain = () => refresh([]);
 
+/**
+ * Applies a change to the list. A read of the list on its way may have been answered before the
+ * change, and would put the old list back: it is read again instead, as it is when there is no list
+ * to change yet.
+ */
+function change(apply: (list: Printer[]) => Printer[]) {
+  const list = workshopClient.getQueryData<Printer[]>(keys.printers);
+  if (!list || workshopClient.isFetching({ queryKey: keys.printers }) > 0) {
+    void refresh(keys.printers);
+    return;
+  }
+  workshopClient.setQueryData<Printer[]>(keys.printers, apply(list));
+}
+
 function onPrinter(event: Event) {
   const printer = JSON.parse((event as MessageEvent<string>).data) as Printer;
-  // Before the list's first answer there is nothing to change: that answer is current.
-  workshopClient.setQueryData<Printer[]>(keys.printers, (list) => list && withPrinter(list, printer));
+  change((list) => withPrinter(list, printer));
 }
 
 function onRemoved(event: Event) {
   const { id } = JSON.parse((event as MessageEvent<string>).data) as { id: string };
-  workshopClient.setQueryData<Printer[]>(keys.printers, (list) => list?.filter((known) => known.id !== id));
+  change((list) => list.filter((known) => known.id !== id));
 }
 
 function onSampled(event: Event) {

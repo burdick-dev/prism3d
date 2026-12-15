@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import { keys, pollEvery, workshopClient } from "./query";
 import type { Reading } from "./readings";
 
@@ -60,7 +61,10 @@ export function useHistory(printerId: string, series: string, range: Range) {
     },
     workshopClient,
   );
-  return query.data ?? null;
+  // The last answer read, shown in place of a range that could not be read.
+  const last = useRef<History | null>(null);
+  if (query.isSuccess) last.current = query.data;
+  return query.data ?? last.current;
 }
 
 /**

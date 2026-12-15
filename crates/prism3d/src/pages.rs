@@ -134,6 +134,14 @@ pub fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str)
     let message = match error {
         Some("denied") => "<p class=\"error\">The provider did not sign you in.</p>",
         Some("unavailable") => "<p class=\"error\">The provider could not be reached.</p>",
+        Some("unknown") => {
+            "<p class=\"error\">That account is not part of this workshop. Ask someone in it for an \
+             invite code, and enter it in the web app.</p>"
+        }
+        Some("setup") => {
+            "<p class=\"error\">No one has signed in yet. Setting the workshop up with its setup \
+             code needs the web app, and this server was started without it.</p>"
+        }
         _ => "",
     };
     let links = if providers.is_empty() {

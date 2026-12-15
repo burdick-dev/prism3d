@@ -4,8 +4,8 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { signInError } from "../flow";
 import { SignIn } from "../sign-in";
 
-function choices(list: { id: string; name: string }[]) {
-  return fakeApi({ "GET /api/sign-in": { body: list } });
+function choices(providers: { id: string; name: string }[], setup = false) {
+  return fakeApi({ "GET /api/sign-in": { body: { providers, setup } } });
 }
 
 describe("the sign-in page", () => {
@@ -26,8 +26,9 @@ describe("the sign-in page", () => {
     const google = await screen.findByRole("link", { name: "Continue with Google" });
     expect(google.getAttribute("href")).toBe("/login/start?provider=google&next=%2Fsettings");
     expect(screen.getByRole("link", { name: "Continue with Workshop" })).toBeTruthy();
-    expect(screen.queryByRole("textbox")).toBeNull();
     expect(document.querySelector('input[type="password"]')).toBeNull();
+    // The invite form stays folded away until someone opens it.
+    expect(screen.getByText("Have an invite code?").closest("details")?.open).toBe(false);
   });
 
   test("after a failed sign-in, explains it and lists the provider instead of retrying", async () => {
@@ -49,5 +50,33 @@ describe("the sign-in page", () => {
     fakeApi({ "GET /api/sign-in": { status: 500 } });
     render(<SignIn />);
     expect((await screen.findByRole("alert")).textContent).toBe("The sign-in providers could not be read.");
+  });
+
+  test("asks the first person for the setup code and a name, and joins with the provider pressed", async () => {
+    window.history.replaceState(null, "", "/login?next=/settings");
+    const api = choices([{ id: "p1", name: "Workshop" }], true);
+    render(<SignIn />);
+    expect(await screen.findByRole("heading", { name: "Set up this workshop" })).toBeTruthy();
+    expect(api.navigations()).toEqual([]);
+    expect(screen.queryByRole("link", { name: "Continue with Workshop" })).toBeNull();
+    const code = screen.getByRole("textbox", { name: "Setup code" }) as HTMLInputElement;
+    const form = code.form as HTMLFormElement;
+    expect(form.method).toBe("post");
+    expect(form.getAttribute("action")).toBe("/login/join");
+    expect((form.elements.namedItem("next") as HTMLInputElement).value).toBe("/settings");
+    expect(screen.getByRole("textbox", { name: "Your name" })).toBeTruthy();
+    const join = screen.getByRole("button", { name: "Set up with Workshop" }) as HTMLButtonElement;
+    expect([join.name, join.value]).toEqual(["provider", "p1"]);
+  });
+
+  test("after an account the workshop does not know, explains it and opens the invite form", async () => {
+    window.history.replaceState(null, "", "/login?error=unknown");
+    const api = choices([{ id: "p1", name: "Workshop" }]);
+    render(<SignIn />);
+    const join = await screen.findByRole("button", { name: "Join with Workshop" });
+    expect(join.closest("details")?.open).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe(signInError("unknown") ?? "");
+    expect(screen.getByRole("textbox", { name: "Invite code" })).toBeTruthy();
+    expect(api.navigations()).toEqual([]);
   });
 });

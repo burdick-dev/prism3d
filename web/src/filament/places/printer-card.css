@@ -47,6 +47,13 @@
   letter-spacing: 0.06em;
 }
 
+/* What a printer's report cannot settle about a spot, in the muted secondary type. */
+.place-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
 /* Positions and holders two side by side, 1 and 2 on the first row (Figma 230:2580). */
 .printer-cells {
   display: grid;

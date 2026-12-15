@@ -58,6 +58,7 @@ export function place(id: string, name: string, more: Partial<PlaceCard> = {}): 
     attached: false,
     last_dried: null,
     reported: [],
+    notes: [],
     spools: [],
     ...more,
   };

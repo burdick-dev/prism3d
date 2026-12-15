@@ -42,6 +42,13 @@ export type Reported = {
   filament: string;
 };
 
+/** What a printer's report cannot settle about a spot, as a code the app words. */
+export type PositionNote = {
+  /** The AMS position, or null on an external holder. */
+  position: number | null;
+  note: string;
+};
+
 export type PlaceCard = {
   id: string;
   name: string;
@@ -65,6 +72,8 @@ export type PlaceCard = {
   last_dried: string | null;
   /** For an AMS or external holder, the spots whose report differs from the spool placed there. */
   reported: Reported[];
+  /** For an AMS or external holder, what its printer's report cannot settle about a spot. */
+  notes: PositionNote[];
   spools: Chip[];
 };
 

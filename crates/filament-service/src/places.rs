@@ -26,6 +26,8 @@ use crate::my_spools::Row;
 use crate::my_spools::rows;
 use crate::my_spools::running_low;
 use crate::my_spools::shelf;
+use crate::position_notes;
+use crate::position_notes::Note;
 use crate::printer_moves;
 use crate::printer_places::attached;
 use crate::printer_places::shown_holder;
@@ -115,6 +117,8 @@ pub struct PlaceCard {
     /// For an AMS or external holder, the spots whose printer reports something other than the
     /// spool without a tag placed there.
     reported: Vec<Reported>,
+    /// For an AMS or external holder, what its printer's report cannot settle about a spot.
+    notes: Vec<Note>,
     spools: Vec<Chip>,
 }
 
@@ -167,6 +171,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
     printer_moves::apply(&state.pool).await?;
     let places = place_rows(&state.pool).await?;
     let mut reported = reported::by_place(&state.pool, &state.catalog).await?;
+    let mut notes = position_notes::by_place(&state.pool).await?;
     let last_dried = drying::last_dried(&state.pool).await?;
     let mut by_place: HashMap<Uuid, Vec<Chip>> = HashMap::new();
     let mut not_placed = Vec::new();
@@ -183,6 +188,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
             spools: by_place.remove(&place.id).unwrap_or_default(),
             last_dried: last_dried.get(&place.id).copied(),
             reported: reported.remove(&place.id).unwrap_or_default(),
+            notes: notes.remove(&place.id).unwrap_or_default(),
             printer: printer(&place),
             id: place.id,
             name: place.name,

@@ -1,3 +1,4 @@
+import { materialName } from "../../material";
 import type { Slot } from "../data/printers";
 import { addFromSlotHref, type SlotPlace, type SlotSpool, type SlotUnit, type TaggedSpool } from "../data/slot-spool";
 
@@ -65,7 +66,9 @@ function Found({
   return (
     <div className="spool">
       <p>
-        <span className="spool-color">{spool.color_name ?? slot.material ?? "Spool"}</span>
+        <span className="spool-color">
+          {spool.color_name ?? (slot.material ? materialName(slot.material) : "Spool")}
+        </span>
         <span className="spool-code"> · {spool.code}</span> · {Math.round(spool.remaining_weight_grams)} g left
       </p>
       <a href={`/filament/spools/${spool.code}`}>Open spool →</a>

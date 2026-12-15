@@ -1,3 +1,4 @@
+import { materialName } from "../../material";
 import "./assign-dialog.css";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -10,8 +11,9 @@ import { useAssign } from "../data/use-assign";
 
 /** What the slot reports, as the filter names it: "PLA in this color", "this color", or "this filament". */
 function reportedWords(slot: Slot): string {
-  if (slot.material && slot.color) return `${slot.material} in a close color`;
-  return slot.material ? `${slot.material}` : slot.color ? "a close color" : "this slot";
+  const material = slot.material ? materialName(slot.material) : null;
+  if (material && slot.color) return `${material} in a close color`;
+  return material ?? (slot.color ? "a close color" : "this slot");
 }
 
 /**
@@ -103,7 +105,8 @@ function Reported({ slot }: { slot: Slot }) {
   return (
     <p className="assign-reported">
       {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
-      The slot reports {[slot.material, slot.color].filter(Boolean).join(" · ") || "no filament"}.
+      The slot reports{" "}
+      {[slot.material ? materialName(slot.material) : null, slot.color].filter(Boolean).join(" · ") || "no filament"}.
     </p>
   );
 }

@@ -10,6 +10,8 @@ use filament::catalog::CLOSE;
 use filament::catalog::Catalog;
 use filament::catalog::Family;
 use filament::catalog::distance;
+use filament::catalog::is_support;
+use filament::catalog::material_name;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -120,8 +122,12 @@ fn matches_one(row: &Row) -> bool {
 }
 
 /// Materials are the same when one's words begin the other's, so "PETG" is "PETG-HF" and "PLA"
-/// is "PLA Matte", but "PLA" is not "PETG", nor "PC" "PCTG".
+/// is "PLA Matte", but "PLA" is not "PETG", nor "PC" "PCTG". A support's code is only itself:
+/// "PLA-S" is not "PLA".
 fn same_material(a: &str, b: &str) -> bool {
+    if is_support(a) || is_support(b) {
+        return a.trim().eq_ignore_ascii_case(b.trim());
+    }
     let words = |text: &str| -> Vec<String> {
         text.split(|c: char| !c.is_ascii_alphanumeric())
             .filter(|word| !word.is_empty())
@@ -150,7 +156,8 @@ fn filament(catalog: &Catalog, row: &Row) -> Result<Option<String>, filament::ca
     let material = row
         .material
         .clone()
-        .or_else(|| matched.map(|entry| entry.filament.material));
+        .or_else(|| matched.map(|entry| entry.filament.material))
+        .map(|material| material_name(&material));
     let words: Vec<String> = color.into_iter().chain(material).collect();
     Ok((!words.is_empty()).then(|| words.join(" ")))
 }
@@ -170,5 +177,11 @@ mod tests {
             "a word, not its first letters"
         );
         assert!(same_material("PLA-CF", "PLA CF"));
+        assert!(same_material("PLA-S", "pla-s"));
+        assert!(
+            !same_material("PLA", "PLA-S"),
+            "a support is not the material it supports"
+        );
+        assert!(!same_material("PLA-S", "PA-S"));
     }
 }

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { materialName } from "../data/format";
+import { materialName } from "../../material";
 import type { Climate } from "../data/place-climate";
 import { byMaterial, type Chip, type PlaceCard, placeSummary } from "../data/places";
 import { colorKey } from "../data/spools";

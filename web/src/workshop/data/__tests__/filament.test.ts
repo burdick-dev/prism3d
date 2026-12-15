@@ -43,6 +43,13 @@ describe("filament details", () => {
     expect(filamentTitle(cobalt)).toBe("Cobalt Blue");
   });
 
+  test("name a support by the material it supports", () => {
+    const support: Slot = { index: 3, loaded: true, material: "PLA-S", color: null };
+    expect(filamentRows(support)).toEqual([["Material", "PLA Support"]]);
+    expect(filamentTitle(support)).toBe("PLA Support");
+    expect(filamentSummary(support)).toBe("PLA Support");
+  });
+
   test("put light text on dark colors and dark text on light ones", () => {
     expect(textOn("#0056B8")).toBe("light");
     expect(textOn("#F2F2F2")).toBe("dark");

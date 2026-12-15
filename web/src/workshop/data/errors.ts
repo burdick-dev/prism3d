@@ -1,3 +1,4 @@
+import { materialName } from "../../material";
 import { slotPlace } from "./panel-text";
 import type { Printer, Reach, Slot } from "./printers";
 import { enclosureReadings, toolheadReadings } from "./readings";
@@ -73,7 +74,8 @@ export function ranOutSlot(printer: Printer): Slot | null {
 export function errorDetail(printer: Printer, error: PrinterError) {
   const slot = error.message === RAN_OUT ? ranOutSlot(printer) : null;
   if (!slot) return error.detail;
-  const filament = [slot.material, slot.filament?.color_name].filter(Boolean).join(" ");
+  const material = slot.material ? materialName(slot.material) : null;
+  const filament = [material, slot.filament?.color_name].filter(Boolean).join(" ");
   return `${[slotPlace(printer, slot), filament].filter(Boolean).join(" · ")}. ${error.detail}`;
 }
 

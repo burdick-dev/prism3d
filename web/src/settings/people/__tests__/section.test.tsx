@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { lastProfile, signInFirst, unconfirmed, unread, unreadCode } from "../people";
 import { People } from "../section";
@@ -60,7 +60,7 @@ describe("the people section", () => {
     });
     render(<People />);
     fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull());
+    await waitForElementToBeRemoved(() => screen.queryByRole("button", { name: "Withdraw" }));
     expect(api.sent("DELETE", "/api/people/invites/i1")).toHaveLength(1);
   });
 
@@ -77,7 +77,7 @@ describe("the people section", () => {
     expect(dialog.textContent).toContain("new invite code");
     expect(api.sent("DELETE", "/api/people/grace")).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(screen.queryByText("Grace")).toBeNull());
+    await waitForElementToBeRemoved(() => screen.queryByText("Grace"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -116,7 +116,7 @@ describe("invite codes on screen", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create invite code" }));
     expect(await screen.findByText("7KQM-2RX9-TB4H")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
-    await waitFor(() => expect(screen.queryByText("7KQM-2RX9-TB4H")).toBeNull());
+    await waitForElementToBeRemoved(() => screen.queryByText("7KQM-2RX9-TB4H"));
   });
 
   test("a withdrawn invite and its code go even when the list cannot be read again", async () => {
@@ -158,7 +158,8 @@ describe("invite codes on screen", () => {
     render(<People />);
     fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
     expect((await screen.findByRole("alert")).textContent).toBe(unconfirmed);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull());
+    // A count, not the element: a failed check would print the whole element on every retry.
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: "Withdraw" }).length).toBe(0));
   });
 
   test("stops showing a code once the list no longer has its invite, even when the withdrawal's answer was lost", async () => {
@@ -175,6 +176,6 @@ describe("invite codes on screen", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create invite code" }));
     expect(await screen.findByText("7KQM-2RX9-TB4H")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
-    await waitFor(() => expect(screen.queryByText("7KQM-2RX9-TB4H")).toBeNull());
+    await waitForElementToBeRemoved(() => screen.queryByText("7KQM-2RX9-TB4H"));
   });
 });

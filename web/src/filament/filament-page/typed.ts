@@ -4,7 +4,7 @@
 
 import type { Drying, Range } from "../data/catalog";
 import { type FilamentType, isUnusual, type TypeProperty, type TypeValue } from "../data/filament-type";
-import { counted, dryingOf, NONE, rangeOf } from "../data/format";
+import { counted, dryingOf, materialName, NONE, rangeOf } from "../data/format";
 
 /** Where a value filled in from the type came from: "Default for PLA · 54 filaments", or
  * "Default for PLA" with the page of the catalog's table that states it. */
@@ -94,9 +94,15 @@ export function typedDrying(type: FilamentType | null, drying: Drying): Typed {
   };
 }
 
-/** " · type PLA" after a filament's summary, when its type is not just its material. */
-export const typeNote = (filament: { material: string; type: FilamentType | null }) =>
-  filament.type && filament.type.name !== filament.material ? ` · type ${filament.type.name}` : "";
+/** " · type PLA" after a filament's summary, when its type is not just its material, and
+ * " · made of HIPS" when the maker's sheet says what it is made of and that is not its material,
+ * as a support for ABS made of HIPS. */
+export function typeNote(filament: { material: string; type: FilamentType | null; made_of?: string | null }): string {
+  const name = materialName(filament.material);
+  const type = filament.type && filament.type.name !== filament.material && filament.type.name !== name;
+  const madeOf = filament.made_of && filament.made_of !== filament.material;
+  return `${type ? ` · type ${filament.type?.name}` : ""}${madeOf ? ` · made of ${filament.made_of}` : ""}`;
+}
 
 /** The sources a tile names, in order: the filament's own catalog, written `own`, unless every
  * part of the value came from the type; then each place a part filled in from the type came from. */

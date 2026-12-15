@@ -1,4 +1,5 @@
 import { colorHref } from "../data/catalog";
+import { materialName } from "../data/format";
 import type { Spool } from "../data/spools";
 import { toLabel } from "../label-card";
 import { Link } from "../link";
@@ -103,7 +104,7 @@ function metaParts(spool: Spool, narrow: boolean): string[] {
   if (!filament) return ["Its color has left the Open Filament Database."];
   const parts = [...(spool.custom ? ["Custom spool"] : []), `${filament.brand} ${filament.name}`];
   if (!narrow) {
-    parts.push(filament.material);
+    parts.push(materialName(filament.material));
     if (filament.diameters.length) parts.push(`${filament.diameters.join(" / ")} mm`);
   }
   const hex = spool.color?.hex;

@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { type Card, filtersFrom, searchFilaments } from "../data/catalog";
+import { materialName } from "../data/format";
 import type { Start } from "./custom-form";
 import "./add-spool.css";
 import "./custom-spool.css";
@@ -103,7 +104,7 @@ export function FilamentCombobox({
               onClick={() => pick(card)}
               onKeyDown={() => undefined}
             >
-              {card.brand} {card.name} <small>{card.material}</small>
+              {card.brand} {card.name} <small>{materialName(card.material)}</small>
             </div>
           ))}
         </div>

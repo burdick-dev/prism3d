@@ -1,4 +1,5 @@
 import { Chip } from "../catalog/filters";
+import { materialName } from "../data/format";
 import { brandsOf, sameBrand } from "../data/spool-brands";
 import { materialsOf, type SpoolFilters } from "../data/spool-filters";
 import type { Shelf } from "../data/spools";
@@ -31,7 +32,7 @@ function Materials({ shelf, filters, change }: RowProps) {
       </Chip>
       {materials.map((material) => (
         <Chip key={material} on={filters.material === material} onClick={() => change({ material })}>
-          {material}
+          {materialName(material)}
         </Chip>
       ))}
     </div>

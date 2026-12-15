@@ -152,6 +152,7 @@ export const polyterra: FilamentPage = {
     enclosure: "not_needed",
     min_nozzle: 0.4,
     shore_hardness: null,
+    made_of: null,
     data_sheet_url: "https://example.com/polyterra.pdf",
     safety_sheet_url: "https://example.com/polyterra-sds.pdf",
     errata: [],

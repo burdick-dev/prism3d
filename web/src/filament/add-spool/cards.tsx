@@ -1,7 +1,7 @@
 import type { Dispatch, InputHTMLAttributes, SetStateAction } from "react";
 import { Chip } from "../catalog/filters";
 import type { Color, Filament } from "../data/catalog";
-import { weight } from "../data/format";
+import { materialName, weight } from "../data/format";
 import type { BoughtAs } from "../data/spools";
 import { Link } from "../link";
 import { Swatch } from "../swatch";
@@ -21,7 +21,7 @@ function Field({ label, wide, ...props }: { label: string; wide?: boolean } & In
 
 /** The color being added, and a way back to choose another. */
 export function FilamentCard({ filament, color, change }: { filament: Filament; color: Color; change?: string }) {
-  const meta = [`${filament.brand.name} ${filament.name}`, filament.material];
+  const meta = [`${filament.brand.name} ${filament.name}`, materialName(filament.material)];
   if (filament.diameters.length) meta.push(`${filament.diameters.join(" / ")} mm`);
   return (
     <section className="add-card add-filament" aria-label="Filament">

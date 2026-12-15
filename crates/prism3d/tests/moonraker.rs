@@ -177,7 +177,7 @@ async fn signed_in_app(db: &Database) -> (App, String) {
         .unwrap();
     (
         common::serve(&db.pool).await,
-        common::session_cookie(provider),
+        common::session_cookie(&db.pool, provider).await,
     )
 }
 
@@ -480,7 +480,7 @@ async fn a_failed_printer_query_is_not_an_empty_workshop() {
     .await;
     let page = common::client()
         .get(format!("{}/api/printers", app.url))
-        .header("cookie", common::session_cookie(provider))
+        .header("cookie", common::session_cookie(&db.pool, provider).await)
         .send()
         .await
         .unwrap();

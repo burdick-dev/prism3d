@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loginPath, shouldSkipSignIn, signInError, signInStart } from "../flow";
+import { joinError, loginPath, shouldSkipSignIn, signInError, signInStart } from "../flow";
 
 describe("sign-in", () => {
   test("sends the person to the provider and keeps the return path", () => {
@@ -7,18 +7,28 @@ describe("sign-in", () => {
     expect(loginPath("/settings")).toBe("/login?next=%2Fsettings");
   });
 
-  test("uses one failure message and ignores an unknown error", () => {
+  test("uses one failure message, explains a refused join, and ignores an unknown error", () => {
     expect(signInError("denied")).toBe(signInError("unavailable"));
+    expect(signInError("unknown")).toContain("invite code");
+    expect(signInError("code")).toContain("does not work");
     expect(signInError("nope")).toBeNull();
+    expect(signInError("__proto__")).toBeNull();
+    expect(signInError("toString")).toBeNull();
     expect(signInError(null)).toBeNull();
+    expect(joinError("unknown") && joinError("code") && joinError("name")).toBe(true);
+    expect(joinError("denied") || joinError(null)).toBe(false);
   });
 
   test("skips the page only when one provider can be used immediately", () => {
-    expect(shouldSkipSignIn(1, null, false)).toBe(true);
-    expect(shouldSkipSignIn(1, "denied", false)).toBe(false);
-    expect(shouldSkipSignIn(1, "nope", false)).toBe(false);
-    expect(shouldSkipSignIn(1, null, true)).toBe(false);
-    expect(shouldSkipSignIn(2, null, false)).toBe(false);
-    expect(shouldSkipSignIn(0, null, false)).toBe(false);
+    const one = { providers: [{ id: "a", name: "A" }], setup: false };
+    expect(shouldSkipSignIn(one, null, false)).toBe(true);
+    expect(shouldSkipSignIn({ ...one, setup: true }, null, false)).toBe(false);
+    expect(shouldSkipSignIn(one, "denied", false)).toBe(false);
+    expect(shouldSkipSignIn(one, "nope", false)).toBe(false);
+    expect(shouldSkipSignIn(one, null, true)).toBe(false);
+    expect(shouldSkipSignIn({ providers: [...one.providers, { id: "b", name: "B" }], setup: false }, null, false)).toBe(
+      false,
+    );
+    expect(shouldSkipSignIn({ providers: [], setup: false }, null, false)).toBe(false);
   });
 });

@@ -18,12 +18,17 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::cookie::Join;
+use super::cookie::LoginState;
 use super::cookie::login_state;
 use super::cookie::open_login_state;
 use super::cookie::random_token;
 use super::cookie::safe_next;
 use super::cookie::session_cookie;
 use super::flow;
+use super::profiles;
+use super::profiles::Admission;
+use super::profiles::Arrival;
 use super::provider::consume_login_state;
 use super::provider::enabled_providers;
 use super::provider::provider;
@@ -44,6 +49,7 @@ pub fn routes() -> Router<AppState> {
         .route("/login", get(login))
         .route("/login/return/{*page}", get(return_to))
         .route("/login/start", get(start))
+        .route("/login/join", post(join))
         .route("/login/callback", get(callback_query).post(callback_form))
         .route("/logout", post(logout))
         .route("/api/sign-in", get(sign_in_choices))
@@ -71,23 +77,55 @@ async fn login(
         Ok(providers) => providers,
         Err(error) => return internal("provider list")(error).into_response(),
     };
+    let setup = match profiles::nobody(&state.pool).await {
+        Ok(setup) => setup,
+        Err(error) => return internal("profiles")(error).into_response(),
+    };
     let next = safe_next(query.next.as_deref());
-    if providers.len() == 1 && query.error.is_none() && query.stay.is_none() {
-        let start = format!(
-            "/login/start?provider={}&next={}",
-            providers[0].id,
-            urlencoding::encode(&next)
-        );
+    if let Some(start) = straight_to(&providers, &query, setup, &next) {
         return see_other(&start, None);
     }
     if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
     }
+    Html(plain_login(providers, query.error.as_deref(), setup, &next)).into_response()
+}
+
+/// The only provider's start, when there is nothing to show first: no error, no "stay", and no
+/// setup code to enter.
+fn straight_to(
+    providers: &[super::provider::Provider],
+    query: &LoginQuery,
+    setup: bool,
+    next: &str,
+) -> Option<String> {
+    let quiet = query.error.is_none() && query.stay.is_none();
+    match providers {
+        [only] if quiet && !setup => Some(format!(
+            "/login/start?provider={}&next={}",
+            only.id,
+            urlencoding::encode(next)
+        )),
+        _ => None,
+    }
+}
+
+/// The page served without the web app. It has no form for a code, so while setup is due it says
+/// setup needs the web app and offers no provider, whose sign-in could only be refused.
+fn plain_login(
+    providers: Vec<super::provider::Provider>,
+    error: Option<&str>,
+    setup: bool,
+    next: &str,
+) -> String {
+    if setup {
+        return login_page(&[], Some("setup"), next);
+    }
     let names: Vec<(Uuid, String)> = providers
         .into_iter()
         .map(|provider| (provider.id, provider.name))
         .collect();
-    Html(login_page(&names, query.error.as_deref(), &next)).into_response()
+    login_page(&names, error, next)
 }
 
 /// The proxy sends a browser here when it opens a page of another frontend, such as the filament
@@ -105,23 +143,33 @@ async fn return_to(Path(page): Path<String>, RawQuery(query): RawQuery) -> Respo
 }
 
 #[derive(Serialize)]
+struct SignInChoices {
+    providers: Vec<SignInChoice>,
+    /// True while no profile exists: the first person enters the setup code from the log.
+    setup: bool,
+}
+
+#[derive(Serialize)]
 struct SignInChoice {
     id: Uuid,
     name: String,
 }
 
-async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<Vec<SignInChoice>>> {
+async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignInChoices>> {
     let providers = enabled_providers(&state.pool)
         .await
         .map_err(internal("provider list"))?;
-    let choices = providers
+    let setup = profiles::nobody(&state.pool)
+        .await
+        .map_err(internal("profiles"))?;
+    let providers = providers
         .into_iter()
         .map(|provider| SignInChoice {
             id: provider.id,
             name: provider.name,
         })
         .collect();
-    Ok(Json(choices))
+    Ok(Json(SignInChoices { providers, setup }))
 }
 
 #[derive(Deserialize)]
@@ -130,10 +178,38 @@ struct StartQuery {
     next: Option<String>,
 }
 
-/// Sends the browser to the provider with a fresh state, nonce, and PKCE verifier.
 async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -> Response {
     let next = safe_next(query.next.as_deref());
-    let Some(provider) = provider(&state.pool, query.provider).await.ok().flatten() else {
+    begin(&state, query.provider, &next, None).await
+}
+
+#[derive(Deserialize)]
+struct JoinForm {
+    code: String,
+    name: String,
+    provider: Uuid,
+    next: Option<String>,
+}
+
+/// Someone new enters a code and the name they chose, then signs in with a provider. The code is
+/// checked now and used up when the provider answers.
+async fn join(State(state): State<AppState>, Form(form): Form<JoinForm>) -> Response {
+    let next = safe_next(form.next.as_deref());
+    let Some(name) = profiles::profile_name(&form.name) else {
+        return see_other(&login_error("name", &next), None);
+    };
+    let code = match profiles::good_code(&state.pool, &form.code).await {
+        Ok(Some(code)) => code,
+        Ok(None) => return see_other(&login_error("code", &next), None),
+        Err(error) => return internal("join code")(error).into_response(),
+    };
+    begin(&state, form.provider, &next, Some(Join { code, name })).await
+}
+
+/// Sends the browser to the provider with a fresh state, nonce, and PKCE verifier.
+async fn begin(state: &AppState, provider_id: Uuid, next: &str, join: Option<Join>) -> Response {
+    let next = next.to_string();
+    let Some(provider) = provider(&state.pool, provider_id).await.ok().flatten() else {
         return see_other(&login_error("unavailable", &next), None);
     };
     if !provider.enabled {
@@ -142,14 +218,8 @@ async fn start(State(state): State<AppState>, Query(query): Query<StartQuery>) -
     let verifier = random_token();
     let nonce = random_token();
     let bind = random_token();
-    let state_value = login_state(
-        &state.session_key,
-        provider.id,
-        &verifier,
-        &nonce,
-        &next,
-        &bind,
-    );
+    let login = LoginState::new(provider.id, &verifier, &nonce, &next, &bind, join);
+    let state_value = login_state(&state.session_key, &login);
     let redirect = flow::authorize_redirect(
         &state.http,
         &provider,
@@ -227,13 +297,39 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
     let Ok(identity) = flow::exchange(&state.http, &provider, &grant, &login.nonce).await else {
         return denied();
     };
-    let cookie = session_cookie(
-        &state.session_key,
-        provider.id,
-        &identity.subject,
-        &identity.name,
-    );
+    let profile = match profile_for(&state, &provider, &identity.subject, login.join.as_ref()).await
+    {
+        Ok(profile) => profile,
+        Err(kind) => return see_other(&login_error(kind, &login.next), None),
+    };
+    let cookie = session_cookie(&state.session_key, provider.id, profile);
     see_other(&login.next, Some(set_session(&cookie, &state.public_url)))
+}
+
+/// The profile an identity is linked to, or a new one made with the code it brought. An identity
+/// already linked signs in as itself and leaves the code unused.
+async fn profile_for(
+    state: &AppState,
+    provider: &super::provider::Provider,
+    subject: &str,
+    join: Option<&Join>,
+) -> Result<Uuid, &'static str> {
+    let arrival = Arrival {
+        issuer: provider.issuer(),
+        subject,
+        provider_name: &provider.name,
+        code: join.map(|join| join.code),
+        name: join.map_or("", |join| join.name.as_str()),
+    };
+    match profiles::admit(&state.pool, &arrival).await {
+        Ok(Admission::Linked(profile) | Admission::Joined(profile)) => Ok(profile),
+        Ok(Admission::Unknown) => Err("unknown"),
+        Ok(Admission::CodeGone) => Err("code"),
+        Err(error) => {
+            tracing::warn!(?error, "sign-in lookup failed");
+            Err("unavailable")
+        }
+    }
 }
 
 async fn logout(State(state): State<AppState>) -> Response {

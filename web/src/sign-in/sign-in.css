@@ -1,0 +1,26 @@
+.join summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.join[open] summary {
+  margin-bottom: 0.8rem;
+}
+
+.join-form {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.join-form label {
+  display: grid;
+  gap: 0.3rem;
+}
+
+button.continue {
+  width: 100%;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

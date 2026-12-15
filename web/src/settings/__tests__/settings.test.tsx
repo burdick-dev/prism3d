@@ -48,6 +48,7 @@ function settings({ required = false, providers = [workshop] } = {}) {
     "GET /api/sign-in-policy": { body: { required } },
     "GET /api/identity-providers": { body: providers },
     "GET /api/identity-presets": { body: [google, github] },
+    "GET /api/people": { body: { you: null, people: [], invites: [] } },
     "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
   });
 }
@@ -102,6 +103,7 @@ describe("the sign-in settings", () => {
   test("say when the providers cannot be read", async () => {
     fakeApi({
       "GET /api/sign-in-policy": { status: 500 },
+      "GET /api/people": { body: { you: null, people: [], invites: [] } },
       "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
     });
     render(<Settings />);

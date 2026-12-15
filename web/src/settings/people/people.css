@@ -1,0 +1,25 @@
+.people .you {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.invite-code {
+  margin-top: 0.8rem;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  padding: 0.9rem 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.invite-code code {
+  font-size: 1.3rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.people .actions {
+  margin-top: 0.8rem;
+}

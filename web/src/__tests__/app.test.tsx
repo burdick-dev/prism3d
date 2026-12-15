@@ -27,7 +27,7 @@ describe("the app", () => {
 
   test("shows the sign-in page at /login, outside the shell", async () => {
     window.history.replaceState(null, "", "/login?stay=1");
-    fakeApi({ "GET /api/sign-in": { body: [] } });
+    fakeApi({ "GET /api/sign-in": { body: { providers: [], setup: false } } });
     render(<App />);
     expect(await screen.findByText("No identity providers are enabled.")).toBeTruthy();
     expect(screen.queryByRole("navigation")).toBeNull();

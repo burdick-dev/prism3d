@@ -210,8 +210,16 @@ fn aliases(db: &Connection) -> Result<(), Unreadable> {
 }
 
 /// Why the catalog holds a value back from a maker's sheet: it failed one of the catalog's checks,
-/// the sheet's reader doubts it, or a rule leaves it out.
-const ERRATA_KINDS: [&str; 3] = ["failed_check", "doubted", "excluded_by_rule"];
+/// the sheet's reader doubts it, or a rule leaves it out; or what befell a whole sheet: held back,
+/// or not fetched or read when last checked.
+const ERRATA_KINDS: [&str; 6] = [
+    "failed_check",
+    "doubted",
+    "excluded_by_rule",
+    "sheet_held_back",
+    "not_fetched",
+    "not_read",
+];
 
 /// Each erratum column the filament page reads, with the storage classes it reads it from: text,
 /// a number, or either of those or null.

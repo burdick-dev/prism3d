@@ -21,7 +21,6 @@ pub enum SignInError {
 #[derive(Debug)]
 pub struct Identity {
     pub subject: String,
-    pub name: String,
 }
 
 pub async fn authorize_redirect(
@@ -45,7 +44,7 @@ pub async fn authorize_redirect(
                     provider
                         .scope
                         .clone()
-                        .unwrap_or_else(|| "openid profile email".to_string()),
+                        .unwrap_or_else(|| "openid".to_string()),
                 ),
             )
         }
@@ -158,14 +157,8 @@ async fn exchange_oidc(
     if data.claims.nonce.as_deref() != Some(nonce) {
         return Err(SignInError::Rejected);
     }
-    let name = data
-        .claims
-        .name
-        .or(data.claims.email)
-        .unwrap_or_else(|| data.claims.sub.clone());
     Ok(Identity {
         subject: data.claims.sub,
-        name,
     })
 }
 
@@ -205,8 +198,7 @@ async fn exchange_oauth(
             _ => None,
         })
         .ok_or(SignInError::Rejected)?;
-    let name = user.name.or(user.login).unwrap_or_else(|| subject.clone());
-    Ok(Identity { subject, name })
+    Ok(Identity { subject })
 }
 
 async fn token_response(
@@ -314,14 +306,10 @@ struct TokenResponse {
 struct IdClaims {
     sub: String,
     nonce: Option<String>,
-    name: Option<String>,
-    email: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct UserInfo {
     sub: Option<String>,
     id: Option<serde_json::Value>,
-    name: Option<String>,
-    login: Option<String>,
 }

@@ -3,11 +3,29 @@ export type SignInChoice = {
   name: string;
 };
 
+/** What the sign-in page offers: the enabled providers, and whether the workshop still needs setting up. */
+export type SignInChoices = {
+  providers: SignInChoice[];
+  setup: boolean;
+};
+
 const failed = "Sign-in did not finish. Nothing was saved. Try again.";
 
+const messages: Record<string, string> = {
+  denied: failed,
+  unavailable: failed,
+  unknown: "That account is not part of this workshop yet. Enter an invite code from someone in it.",
+  code: "That code does not work. It may have been used, ended, or been withdrawn.",
+  name: "Enter a name of up to 60 characters.",
+};
+
 export function signInError(error: string | null): string | null {
-  if (error === "denied" || error === "unavailable") return failed;
-  return null;
+  return error && Object.hasOwn(messages, error) ? messages[error] : null;
+}
+
+/** True when an error is about joining, so the code form opens with it. */
+export function joinError(error: string | null): boolean {
+  return error === "unknown" || error === "code" || error === "name";
 }
 
 export function signInStart(id: string, next: string): string {
@@ -19,6 +37,6 @@ export function loginPath(next: string): string {
   return `/login?next=${encodeURIComponent(next)}`;
 }
 
-export function shouldSkipSignIn(count: number, error: string | null, stay: boolean): boolean {
-  return count === 1 && error === null && !stay;
+export function shouldSkipSignIn(choices: SignInChoices, error: string | null, stay: boolean): boolean {
+  return choices.providers.length === 1 && !choices.setup && error === null && !stay;
 }

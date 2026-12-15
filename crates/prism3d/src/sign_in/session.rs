@@ -4,7 +4,10 @@ use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::header;
 
+use uuid::Uuid;
+
 use super::cookie::open_session;
+use super::profiles::profile_exists;
 use super::provider::provider;
 use crate::app::AppState;
 
@@ -12,25 +15,28 @@ pub const SESSION_COOKIE: &str = "prism3d_session";
 pub const LOGIN_COOKIE: &str = "prism3d_login";
 const SESSION_MAX_AGE: u64 = 14 * 24 * 60 * 60;
 
-/// True when sign-in is off, or the caller has a session from a provider that is still enabled.
+/// True when sign-in is off, or the caller has a session for a profile that still exists, from a
+/// provider that is still enabled.
 pub async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, StatusCode> {
     let required = super::policy::required(&state.pool)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(!required || signed_in(state, headers).await)
+    Ok(!required || current_profile(state, headers).await.is_some())
 }
 
-async fn signed_in(state: &AppState, headers: &HeaderMap) -> bool {
-    let Some(value) = named_cookie(headers, SESSION_COOKIE) else {
-        return false;
-    };
-    let Some(session) = open_session(&state.session_key, &value) else {
-        return false;
-    };
-    match provider(&state.pool, session.provider_id).await {
-        Ok(Some(provider)) => provider.enabled,
-        _ => false,
-    }
+/// The caller's profile: its session's, while that profile exists and its provider is enabled.
+/// Removing a profile ends its sessions.
+pub async fn current_profile(state: &AppState, headers: &HeaderMap) -> Option<Uuid> {
+    let value = named_cookie(headers, SESSION_COOKIE)?;
+    let session = open_session(&state.session_key, &value)?;
+    let enabled = matches!(
+        provider(&state.pool, session.provider_id).await,
+        Ok(Some(provider)) if provider.enabled
+    );
+    let exists = profile_exists(&state.pool, session.profile_id)
+        .await
+        .unwrap_or(false);
+    (enabled && exists).then_some(session.profile_id)
 }
 
 pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {

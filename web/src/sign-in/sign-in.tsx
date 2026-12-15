@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Banner } from "../ui";
-import { type SignInChoice, shouldSkipSignIn, signInError, signInStart } from "./flow";
+import { type SignInChoice, type SignInChoices, joinError, shouldSkipSignIn, signInError, signInStart } from "./flow";
+import "./sign-in.css";
 
 export function SignIn() {
   const params = new URLSearchParams(window.location.search);
@@ -8,7 +9,7 @@ export function SignIn() {
   const queryError = params.get("error");
   const error = signInError(queryError);
   const stay = params.has("stay");
-  const [providers, setProviders] = useState<SignInChoice[] | null>(null);
+  const [choices, setChoices] = useState<SignInChoices | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -16,61 +17,104 @@ export function SignIn() {
     void readChoices().then((body) => {
       if (stop) return;
       if (!body) return setFailed(true);
-      if (shouldSkipSignIn(body.length, queryError, stay)) {
-        window.location.assign(signInStart(body[0].id, next));
+      if (shouldSkipSignIn(body, queryError, stay)) {
+        window.location.assign(signInStart(body.providers[0].id, next));
         return;
       }
-      setProviders(body);
+      setChoices(body);
     });
     return () => {
       stop = true;
     };
   }, [queryError, next, stay]);
 
-  return <SignInCard providers={providers} error={error} failed={failed} next={next} />;
+  return (
+    <SignInCard choices={choices} error={error} joining={joinError(queryError)} failed={failed} next={next} />
+  );
 }
 
-/** The enabled providers, or `null` when they could not be read. */
-async function readChoices(): Promise<SignInChoice[] | null> {
+/** The enabled providers and whether setup is due, or `null` when they could not be read. */
+async function readChoices(): Promise<SignInChoices | null> {
   try {
     const response = await fetch("/api/sign-in", { credentials: "same-origin" });
-    return response.ok ? ((await response.json()) as SignInChoice[]) : null;
+    return response.ok ? ((await response.json()) as SignInChoices) : null;
   } catch {
     return null;
   }
 }
 
 export function SignInCard({
-  providers,
+  choices,
   error,
+  joining,
   failed,
   next,
 }: {
-  providers: SignInChoice[] | null;
+  choices: SignInChoices | null;
   error: string | null;
+  joining: boolean;
   failed: boolean;
   next: string;
 }) {
+  const providers = choices?.providers ?? null;
+  const setup = choices?.setup ?? false;
   return (
     <div className="gate">
       <main className="gate-card">
         <p className="brand-name">Prism3D</p>
-        <h1>Sign in</h1>
+        <h1>{setup ? "Set up this workshop" : "Sign in"}</h1>
         <p>
-          Use an account this workshop already accepts. Prism3D does not keep a password. A new account is created at
-          that provider.
+          {setup
+            ? "Enter the setup code printed in the server's log, choose the name people here will see, and sign in with an account you have. Prism3D does not keep a password."
+            : "Use an account this workshop already accepts. Prism3D does not keep a password."}
         </p>
         {error ? <Banner>{error}</Banner> : null}
         {failed ? <Banner>The sign-in providers could not be read.</Banner> : null}
         {providers?.length === 0 ? <p>No identity providers are enabled.</p> : null}
-        <div className="continues">
-          {providers?.map((provider) => (
-            <a key={provider.id} className="continue" href={signInStart(provider.id, next)}>
-              Continue with {provider.name}
-            </a>
-          ))}
-        </div>
+        {providers && !setup ? (
+          <div className="continues">
+            {providers.map((provider) => (
+              <a key={provider.id} className="continue" href={signInStart(provider.id, next)}>
+                Continue with {provider.name}
+              </a>
+            ))}
+          </div>
+        ) : null}
+        {providers?.length ? (
+          setup ? (
+            <JoinForm providers={providers} next={next} setup />
+          ) : (
+            <details className="join" open={joining}>
+              <summary>Have an invite code?</summary>
+              <JoinForm providers={providers} next={next} setup={false} />
+            </details>
+          )
+        ) : null}
       </main>
     </div>
+  );
+}
+
+/** A code and a chosen name, sent with the provider whose button was pressed. */
+function JoinForm({ providers, next, setup }: { providers: SignInChoice[]; next: string; setup: boolean }) {
+  return (
+    <form className="join-form" method="post" action="/login/join">
+      <input type="hidden" name="next" value={next} />
+      <label>
+        {setup ? "Setup code" : "Invite code"}
+        <input name="code" required autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX" />
+      </label>
+      <label>
+        Your name
+        <input name="name" required maxLength={60} autoComplete="nickname" />
+      </label>
+      <div className="continues">
+        {providers.map((provider) => (
+          <button key={provider.id} type="submit" className="continue" name="provider" value={provider.id}>
+            {setup ? "Set up" : "Join"} with {provider.name}
+          </button>
+        ))}
+      </div>
+    </form>
   );
 }

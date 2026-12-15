@@ -13,9 +13,15 @@ const LOGIN_SECONDS: u64 = 5 * 60;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     pub provider_id: Uuid,
-    pub subject: String,
-    pub name: String,
+    pub profile_id: Uuid,
     pub exp: u64,
+}
+
+/// A code someone entered to make their profile, and the name they chose.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Join {
+    pub code: Uuid,
+    pub name: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -25,14 +31,14 @@ pub struct LoginState {
     pub nonce: String,
     pub next: String,
     pub bind: String,
+    pub join: Option<Join>,
     pub exp: u64,
 }
 
-pub fn session_cookie(key: &[u8], provider_id: Uuid, subject: &str, name: &str) -> String {
+pub fn session_cookie(key: &[u8], provider_id: Uuid, profile_id: Uuid) -> String {
     let session = Session {
         provider_id,
-        subject: subject.to_string(),
-        name: name.to_string(),
+        profile_id,
         exp: now() + SESSION_SECONDS,
     };
     seal(key, &session)
@@ -46,23 +52,30 @@ pub fn open_session(key: &[u8], value: &str) -> Option<Session> {
     Some(session)
 }
 
-pub fn login_state(
-    key: &[u8],
-    provider_id: Uuid,
-    verifier: &str,
-    nonce: &str,
-    next: &str,
-    bind: &str,
-) -> String {
-    let state = LoginState {
-        provider_id,
-        verifier: verifier.to_string(),
-        nonce: nonce.to_string(),
-        next: next.to_string(),
-        bind: bind.to_string(),
-        exp: now() + LOGIN_SECONDS,
-    };
-    seal(key, &state)
+impl LoginState {
+    /// A login that ends five minutes from now.
+    pub fn new(
+        provider_id: Uuid,
+        verifier: &str,
+        nonce: &str,
+        next: &str,
+        bind: &str,
+        join: Option<Join>,
+    ) -> Self {
+        LoginState {
+            provider_id,
+            verifier: verifier.to_string(),
+            nonce: nonce.to_string(),
+            next: next.to_string(),
+            bind: bind.to_string(),
+            join,
+            exp: now() + LOGIN_SECONDS,
+        }
+    }
+}
+
+pub fn login_state(key: &[u8], state: &LoginState) -> String {
+    seal(key, state)
 }
 
 pub fn open_login_state(key: &[u8], value: &str) -> Option<LoginState> {
@@ -134,6 +147,7 @@ fn now() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::LoginState;
     use super::code_challenge;
     use super::login_state;
     use super::open_login_state;
@@ -147,18 +161,16 @@ mod tests {
     }
 
     #[test]
-    fn session_round_trip_hides_the_client_secret() {
-        let secret = "super-secret-value";
-        let cookie = session_cookie(&key(), Uuid::nil(), "subject", "Ada");
-        assert!(!cookie.contains(secret));
+    fn session_round_trip_names_its_profile() {
+        let profile = Uuid::from_u128(7);
+        let cookie = session_cookie(&key(), Uuid::nil(), profile);
         let session = open_session(&key(), &cookie).expect("session");
-        assert_eq!(session.subject, "subject");
-        assert_eq!(session.name, "Ada");
+        assert_eq!(session.profile_id, profile);
     }
 
     #[test]
     fn tampered_session_is_rejected() {
-        let cookie = session_cookie(&key(), Uuid::nil(), "subject", "Ada");
+        let cookie = session_cookie(&key(), Uuid::nil(), Uuid::nil());
         let mut chars: Vec<u8> = cookie.into_bytes();
         chars[0] ^= 0x1;
         let tampered = String::from_utf8_lossy(&chars);
@@ -168,7 +180,8 @@ mod tests {
     #[test]
     fn login_state_round_trips_the_verifier() {
         let verifier = "pkce-verifier-not-in-the-url";
-        let sealed = login_state(&key(), Uuid::nil(), verifier, "nonce", "/printers", "bind");
+        let state = LoginState::new(Uuid::nil(), verifier, "nonce", "/printers", "bind", None);
+        let sealed = login_state(&key(), &state);
         assert!(!sealed.contains(verifier));
         let state = open_login_state(&key(), &sealed).expect("state");
         assert_eq!(state.verifier, verifier);

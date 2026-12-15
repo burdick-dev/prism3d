@@ -125,4 +125,28 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     expect(await details.findByText(/YEL01/)).toBeTruthy();
     expect(details.getByRole("button", { name: "Assign a different spool" })).toBeTruthy();
   });
+
+  test("still shows the spool when the dialog was closed before the assignment finished", async () => {
+    let finish: () => void = () => {};
+    const slow = new Promise<{ body: object }>((resolve) => {
+      finish = () => resolve({ body: {} });
+    });
+    const { api, user, dialog } = await open({ "PUT /api/filament/spools/YEL01/place": () => slow });
+    await user.click(await dialog.findByRole("radio"));
+    await user.click(dialog.getByRole("button", { name: "Assign" }));
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    api.route("GET /api/filament/printer-slot", {
+      body: {
+        spool: null,
+        placed: { code: "YEL01", color_name: "Yellow", remaining_weight_grams: 800 },
+        color: null,
+        place,
+      },
+    });
+    finish();
+    // The details are read again, so they are looked up again rather than kept from before.
+    expect(await screen.findByText(/YEL01/)).toBeTruthy();
+  });
 });

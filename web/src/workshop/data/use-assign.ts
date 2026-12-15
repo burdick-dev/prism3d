@@ -3,10 +3,11 @@ import { assignSpool } from "./slot-assign";
 import type { SlotPlace } from "./slot-spool";
 
 /**
- * Puts a spool in a slot's place and says how that went. When the dialog that asked has closed
- * meanwhile, the answer changes nothing, so it cannot close a dialog opened after it.
+ * Puts a spool in a slot's place and says how that went. `assigned` is told of every success, so
+ * the slot shows it; `close` only while the dialog that asked is still open, so a late answer
+ * cannot close a dialog opened after it.
  */
-export function useAssign(place: SlotPlace, done: () => void) {
+export function useAssign(place: SlotPlace, then: { assigned: () => void; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const open = useRef(true);
@@ -19,10 +20,11 @@ export function useAssign(place: SlotPlace, done: () => void) {
   const assign = async (code: string) => {
     setBusy(true);
     const refused = await assignSpool(code, place);
+    if (!refused) then.assigned();
     if (!open.current) return;
     setBusy(false);
     setRefusal(refused);
-    if (!refused) done();
+    if (!refused) then.close();
   };
   return { busy, refusal, assign };
 }

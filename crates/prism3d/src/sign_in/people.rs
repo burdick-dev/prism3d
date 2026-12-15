@@ -102,27 +102,26 @@ async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
 }
 
-/// Holds the sign-in policy, then the caller's profile and provider, until `change` ends, and says
-/// whether the caller may still change who is in. Removing the caller, disabling their provider or
-/// turning sign-in off waits for the change, or the change sees it, so none slips between the
-/// first check and the write. Every writer takes the policy before a provider, and the profiles
-/// before the policy, so no two wait on each other.
+/// Holds the caller's profile, then the sign-in policy, then the caller's provider, until `change`
+/// ends, and says whether the caller may still change who is in. Removing the caller, disabling
+/// their provider or turning sign-in off waits for the change, or the change sees it, so none slips
+/// between the first check and the write. Every writer takes profiles first, then the policy, then
+/// providers, so no two wait on each other.
 async fn still_in(change: &mut PgConnection, caller: &Session) -> Result<bool, sqlx::Error> {
+    let profile: Option<Uuid> =
+        sqlx::query_scalar("select id from profiles where id = $1 for share")
+            .bind(caller.profile_id)
+            .fetch_optional(&mut *change)
+            .await?;
     let required: bool = sqlx::query_scalar("select required from sign_in_policy for share")
         .fetch_one(&mut *change)
         .await?;
-    if !required {
-        return Ok(false);
-    }
-    let held: Option<Uuid> = sqlx::query_scalar(
-        "select p.id from profiles p join identity_providers i on i.id = $2 and i.enabled \
-         where p.id = $1 for share",
-    )
-    .bind(caller.profile_id)
-    .bind(caller.provider_id)
-    .fetch_optional(change)
-    .await?;
-    Ok(held.is_some())
+    let provider: Option<Uuid> =
+        sqlx::query_scalar("select id from identity_providers where id = $1 and enabled for share")
+            .bind(caller.provider_id)
+            .fetch_optional(&mut *change)
+            .await?;
+    Ok(profile.is_some() && required && provider.is_some())
 }
 
 const GONE: ApiError = ApiError::Status(StatusCode::FORBIDDEN);
@@ -223,7 +222,7 @@ enum Removal {
 /// can. The caller must still be in, with sign-in still required, once every profile is held.
 async fn remove(pool: &PgPool, caller: &Session, id: Uuid) -> Result<Removal, sqlx::Error> {
     let mut change = pool.begin().await?;
-    let everyone: Vec<Uuid> = sqlx::query_scalar("select id from profiles for update")
+    let everyone: Vec<Uuid> = sqlx::query_scalar("select id from profiles order by id for update")
         .fetch_all(&mut *change)
         .await?;
     if !still_in(&mut change, caller).await? {

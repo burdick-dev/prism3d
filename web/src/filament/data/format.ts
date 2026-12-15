@@ -59,11 +59,12 @@ const sourceNames: Record<Source, string> = {
   maker: "Maker's data sheet",
   ofdb: "Open Filament DB",
   openprinttag: "OpenPrintTag",
-  filamentcolors: "FilamentColors.xyz",
 };
 
-/** A catalog's short name, as a value's source line shows it. */
-export const sourceName = (source: Source) => sourceNames[source];
+/** A catalog's short name, as a value's source line shows it. A spool's copy taken from an older
+ * catalog can name a source this one no longer has, such as the retired FilamentColors.xyz: that
+ * shows as the id it was copied with. */
+export const sourceName = (source: string) => sourceNames[source as Source] ?? source;
 
 /** Where a value came from: the catalog's name, or that no catalog has it. */
 export function sourceLine(sources: Sources, field: string): string {

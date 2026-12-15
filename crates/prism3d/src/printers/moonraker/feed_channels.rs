@@ -42,6 +42,7 @@ pub(super) fn parse_slots(config: &Value) -> Vec<Slot> {
                 material,
                 color,
                 holder: Some(format!("external:{}", index + 1)),
+                external: true,
                 ..Slot::default()
             }
         })

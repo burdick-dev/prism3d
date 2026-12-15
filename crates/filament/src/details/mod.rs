@@ -99,9 +99,6 @@ pub struct ColorDetails {
     pub ral: Option<String>,
     pub pantone: Option<String>,
     pub traits: Vec<String>,
-    /// A measured swatch's color and transmission distance, without its photos or page.
-    pub measured_hex: Option<String>,
-    pub measured_transmission_distance: Option<f64>,
     pub discontinued: bool,
     pub sources: SourceIds,
 }

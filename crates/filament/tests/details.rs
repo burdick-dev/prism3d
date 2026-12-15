@@ -57,7 +57,6 @@ fn a_copy_holds_what_the_catalog_has_for_the_color_and_its_filament() {
     assert_eq!(red.color.hex.as_deref(), Some("#C12E1F"));
     assert_eq!(red.color.lab, Some([45.1, 58.2, 41.7]));
     assert_eq!(red.color.ral.as_deref(), Some("RAL 3020"));
-    assert_eq!(red.color.measured_hex.as_deref(), Some("#C3301F"));
     assert_eq!(
         red.color.sources.get("hex").map(String::as_str),
         Some("ofdb")
@@ -124,12 +123,12 @@ fn a_copys_credit_names_only_the_catalogs_its_values_came_from() {
         .expect("query")
         .expect("credit");
     assert!(credit.contains("Open Filament Database"), "{credit}");
-    assert!(!credit.contains("FilamentColors"), "{credit}");
+    assert!(!credit.contains("OpenPrintTag"), "{credit}");
     let red = catalog
         .credit(&copy(RED).sources())
         .expect("query")
         .expect("credit");
-    assert!(red.contains("FilamentColors"), "{red}");
+    assert!(red.contains("OpenPrintTag"), "{red}");
 }
 
 #[test]

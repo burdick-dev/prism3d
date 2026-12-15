@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { filtersFrom, searchOf } from "../catalog";
+import { filtersFrom, type Sources, searchOf } from "../catalog";
 import {
   counted,
   day,
@@ -9,6 +9,7 @@ import {
   grams,
   meters,
   money,
+  sourceLine,
   span,
   summary,
   swatchFill,
@@ -44,6 +45,13 @@ describe("a catalog value as the page reads it", () => {
     expect(swatchFill("ff0000")).toBe("#ff0000");
     expect(swatchFill("#ff0000", ["#ff0000", "#0000ff"])).toBe("conic-gradient(#ff0000, #0000ff)");
     expect(swatchFill(null)).toBeUndefined();
+  });
+
+  test("a source names its catalog; one a spool copied from an older catalog keeps its id", () => {
+    expect(sourceLine({ hex: "openprinttag" }, "hex")).toBe("OpenPrintTag");
+    expect(sourceLine({}, "hex")).toBe("No catalog has it");
+    // FilamentColors.xyz was retired; a spool's copy taken before can still name it.
+    expect(sourceLine({ hex: "filamentcolors" } as unknown as Sources, "hex")).toBe("filamentcolors");
   });
 });
 

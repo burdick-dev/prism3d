@@ -308,25 +308,11 @@ pub struct Color {
     pub pantone: Option<String>,
     /// The traits set on this color, such as `silk`, in the catalog's own words.
     pub traits: Vec<String>,
-    /// A printed swatch of this color, measured and photographed at FilamentColors.xyz.
-    pub measured: Option<Measured>,
     pub discontinued: bool,
     /// How this color is sold, and where.
     pub sizes: Vec<Size>,
     /// Where each value above came from, by its field name.
     pub sources: Sources,
-}
-
-/// A FilamentColors.xyz swatch. Its photos are linked, not copied (ADR 0016).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Measured {
-    /// `#RRGGBB`.
-    pub hex: Option<String>,
-    pub transmission_distance: Option<f64>,
-    pub front_photo: Option<String>,
-    pub back_photo: Option<String>,
-    /// The swatch's page.
-    pub url: String,
 }
 
 /// A way a color is sold.

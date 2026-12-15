@@ -19,7 +19,7 @@ use crate::details::Stored;
 use crate::details::stored;
 use crate::printer_moves::report_place;
 
-/// A spot whose report differs from the spool placed there.
+/// A spot whose report differs from the spool placed there, or that has none.
 #[derive(Debug, Serialize)]
 pub struct Reported {
     /// The AMS position, or `null` on an external holder.
@@ -39,10 +39,13 @@ struct Row {
     product: Option<String>,
     /// The spools without a printer's tag placed in the spot, each with its values.
     spools: Vec<sqlx::types::Json<Stored>>,
+    /// Whether a spool with a printer's tag is placed in the spot, which the printer's report
+    /// not naming that tag does not doubt.
+    tagged_here: bool,
 }
 
 /// Each AMS or external holder's spots whose report differs from every untagged spool placed
-/// there, by place.
+/// there or with none, by place.
 pub async fn by_place(
     pool: &PgPool,
     catalog: &Catalog,
@@ -58,7 +61,11 @@ pub async fn by_place(
              and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
              and not exists (select 1 from spool_tags t where t.spool_id = s.id \
                  and t.released_at is null and t.kind <> 'nfc') \
-             order by s.number) as spools \
+             order by s.number) as spools, \
+         exists (select 1 from spools s join spool_tags t on t.spool_id = s.id \
+             where s.place_id = p.id and s.archived_at is null \
+             and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
+             and t.released_at is null and t.kind <> 'nfc') as tagged_here \
          from printer_positions pp ",
         report_place!(),
         " where pp.attached and pp.loaded and not exists (select 1 from spool_tags t \
@@ -71,7 +78,7 @@ pub async fn by_place(
     .await?;
     let mut found: HashMap<Uuid, Vec<Reported>> = HashMap::new();
     for row in rows {
-        if row.spools.is_empty() || matches_one(&row) {
+        if (row.spools.is_empty() && row.tagged_here) || matches_one(&row) {
             continue;
         }
         let Some(filament) = filament(catalog, &row)? else {

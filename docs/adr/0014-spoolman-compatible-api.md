@@ -32,47 +32,57 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 **Where it lives:**
 - The filament service serves Spoolman's `/api/v1` routes and websockets under `/spoolman` on the workshop origin (ADR 0008).
 - A client's server URL is `https://<prism3d>/spoolman`.
-- Prism3D's own filament API stays separate. The Spoolman shape is a view over the same rows, never a second store.
+- `/spoolman` is a translation over the public filament API's operations ([ADR 0021](0021-public-filament-api.md)). It adds no behaviour of its own, and anything it can do, the public API can do. The Spoolman shape is a view over the same rows, never a second store.
 
 **Who may call it:**
 - `/spoolman` does not use OIDC sign-in.
 - Every request and websocket is checked against a client-IP allowlist. The list holds addresses and CIDR ranges.
 - The filament service stores the allowlist as its own setting (ADR 0011). It starts empty, so nothing can reach `/spoolman` until someone adds an address.
 - The allowlist uses the client address reported by the ingress, and trusts no other forwarding header.
+- The setup guide names the addresses of the printers and of Home Assistant, not a whole network.
+- `/spoolman` sends no CORS headers. Fluidd opens its live spool websocket from the browser rather than from Moonraker, so with the recommended allowlist Fluidd lists spools through Moonraker's proxy but gets no live updates. A browser whose address someone does add still gets them, since a websocket is not subject to CORS.
 
 **How Prism3D's records appear:**
 - A Spoolman **vendor** is a brand, as the spools' own values name it.
 - A Spoolman **filament** is a filament and color in one size, as the spools' own values describe it. It carries density, diameter, net weight, empty spool weight, color and temperatures from the spools' copies of the catalog, with the values edited on them.
-- There are no separate own vendors or filaments: a spool the catalog lacks is a custom spool, with its own copy and no catalog link (ADR 0018). How creating, changing and deleting a vendor or filament maps onto custom spools is decided when that part of the API is built. The catalog is never changed through it.
+- There are no separate own vendors or filaments: a spool the catalog lacks is a custom spool, with its own copy and no catalog link (ADR 0018). The catalog is never changed through `/spoolman`.
 - A Spoolman **spool** is a spool. Its `location` is the name of its place, and its archived state is a spool that is used up.
-- Spools, filaments and vendors each get a short integer number. That number is the Spoolman id and is never reused. People never see a spool's number: its label, its page's address and every list show its code, five random letters and digits such as `K7Q2M`. A code always has a letter, so an address of only digits is an old number, and a deleted spool's code is never given to another spool.
+- The Spoolman id must be an integer: Moonraker, OctoPrint-Spoolman and Home Assistant all convert it to one. A spool's id is its `spools.number`, which is never reused. Filaments and vendors get numbers of their own, kept in a table keyed by brand, and by filament, color and size. An edit that changes a spool's key moves it to that key's filament.
+- People never see a spool's number in the app, with one exception: while the allowlist holds at least one address, the spool page's Purchase details shows "Spoolman id 57", for a slicer profile or a Klipper macro such as `SET_ACTIVE_SPOOL ID=57`. A spool's label, its page's address and every list show its code, five random letters and digits such as `K7Q2M`. A code always has a letter, so an address of only digits is an old number, and a deleted spool's code is never given to another spool.
 - A spool keeps its starting weight, so the used weight can be reported.
-- Spoolman's `extra` fields are kept for each record as Spoolman expects. They carry nothing Prism3D reads.
+- Answers follow Spoolman: a missing value is left out, times end in `Z`, a color is hex without `#`, and each `extra` value is a JSON-encoded string. A spool's `extra` carries its code as `code`, which Home Assistant shows; Mainsail and Fluidd do not show `extra`, and tell spools of one filament apart by remaining weight and location, as with Spoolman.
 
 **Usage and weights:**
 - `use` with `use_weight` subtracts grams.
 - `use` with `use_length` converts millimeters to grams using the filament's density and diameter.
 - `measure` takes the gross weight and subtracts the empty spool weight.
-- Each of these changes the spool through the same filament-service path as a filament-used event from the printer service.
+- Each of these is the public API's usage report or weighing, with no print and no report id, so it reaches the spool through the same path as a filament-used event from the printer service.
 - The remaining weight never goes below zero.
+- `use` answers quickly: OctoPrint-Spoolman gives up after one second and sends it again, and Spoolman's requests carry nothing that would let a repeat be recognized.
+- A printer whose filament use Prism3D records from its own jobs never also reports through `/spoolman`. Its Moonraker `[spoolman]` section stays off. Prism3D records the Snapmaker U1's use itself, for each of its feed channels, because Moonraker charges every extruder to a single active spool.
+
+**Changes through `/spoolman`:**
+- `PATCH /spool/{id}` accepts `location`, which must name one of your places and moves the spool as a person would, and `remaining_weight` and `used_weight`, recorded as a weighing. It also accepts `initial_weight`, `spool_weight`, `price`, `lot_nr` and `comment`, as the same edits a person makes, and `archived`, which marks the spool used up or restores it.
+- It refuses `filament_id`, because linking a spool to another filament is confirmed value by value in the app (#212), and `first_used` and `last_used`, which Prism3D sets from usage. A refused key or an unknown place answers 400 with a `message`.
+- `POST /spool` adds a spool of an existing filament id: linked to that filament's catalog color, or a copy of its custom details. An unknown filament id answers 400.
+- Creating, changing or deleting a vendor or a filament is refused.
+- Deleting a spool follows the public API's rule for deleting a mistake.
 
 **Tags:**
 - A spool can have any number of tags. A tag is a UID with an optional format: a QR code, an NFC tag, or a Bambu RFID tray UUID.
-- The tag endpoints (`/spool/{id}/tag`) read and write the same tags the app shows.
+- Where the Spoolman release followed has tag endpoints (`/spool/{id}/tag`), they read and write the same tags the app shows.
 - The filament service links a Bambu tray UUID that the printer service reports (#12).
 
 **Change feed:**
-- The websockets send `added`, `updated` and `deleted` events in Spoolman's shape for every change the filament service makes, whatever caused it.
+- The websockets at `/api/v1/`, `/api/v1/spool`, `/api/v1/spool/{id}`, and those for filaments and vendors, send `added`, `updated` and `deleted` events in Spoolman's shape for every change the filament service makes, whatever caused it. They answer pings, and answer any text with `{"status":"healthy"}`.
+- Moonraker reports usage only while its websocket to `/api/v1/spool` is open.
 
-**Scope:**
-1. **First:** `/info`, `/health`, listing and reading spools, `use`, `measure`, and the spool websockets. This is what Moonraker and OctoPrint call.
-2. **Then:**
-   - creating, changing and deleting vendors, filaments and spools;
-   - `/location`, `/material`, `/field` and `/setting`;
-   - tags;
-   - the vendor and filament websockets.
-
-   This is what Mainsail, Fluidd and Home Assistant use.
+**What is served:**
+- `/info`, and `/health` answering `{"status":"healthy"}`.
+- Spools: list (archived left out unless `allow_archived` is true, in either spelling, `true` or `True`), read, add, change, delete, `use` and `measure`.
+- Filaments and vendors: list and read.
+- `/location`, `/field/spool` and `/setting/{key}`. A setting Prism3D does not have, such as `currency`, answers as not set.
+- The websockets above.
 
 **Not served:** `/backup`, `/export`, the SpoolmanDB lookup (`/external`), and the tag-scan relay for readers.
 
@@ -84,13 +94,15 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 - Bad, because `/spoolman` is open to any address on the allowlist with no further check, as Spoolman itself is.
 - Bad, because Prism3D follows Spoolman's API as clients use it, and a Spoolman release can change it.
 - Bad, because the records need integer numbers alongside their UUIDs.
+- Bad, because Fluidd's live spool updates do not work with the recommended allowlist.
 
 ### Confirmation
 
-- Only the filament service serves `/spoolman`, and it writes through the same code as its own API.
+- Only the filament service serves `/spoolman`, and it writes through the same code as the public API.
 - A request or websocket from an address that is not on the allowlist is refused. An empty allowlist refuses every request.
-- Tests drive the API with the calls Moonraker and OctoPrint make, from recorded requests, and check the spool in Prism3D's own API afterwards (ADR 0005).
-- Review rejects a second spool store, Spoolman as a dependency, a token in the path, and OIDC on `/spoolman`.
+- Tests drive the API with contracts written for each client from its source and recorded requests: Moonraker, OctoPrint-Spoolman, Home Assistant, Mainsail and Fluidd. Each contract lists the calls the client makes and the fields it reads, and the tests check the spool in the public API afterwards (ADR 0005).
+- `/spoolman`'s description of each route it serves is compared with Spoolman's own OpenAPI for the release followed. Every difference is one this record lists, such as a refused change or the absent CORS headers.
+- Review rejects a second spool store, Spoolman as a dependency, a token in the path, OIDC on `/spoolman`, and a printer charged both from its jobs and through `/spoolman`.
 
 ## Pros and Cons of the Options
 
@@ -121,7 +133,8 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 
 - #123 sets out the filament app and this API. #10, #11 and #12 are its parts.
 - ADR 0004, ADR 0008, ADR 0010 and ADR 0011 set sign-in, the origin, the filament service and its settings.
-- The routes and payloads follow Spoolman 0.27.1. Moonraker's `spoolman` component and OctoPrint-Spoolman's connector were read to find the calls they make.
+- The routes and payloads follow Spoolman 0.27.1. Moonraker's `spoolman` component, OctoPrint-Spoolman's connector, the Home Assistant integration, and Mainsail's and Fluidd's Spoolman code were read on 2026-12-15 to find the calls they make and the fields they read.
+- [ADR 0021](0021-public-filament-api.md) is the public API this translates.
 - Look at this again if a client needs a route outside the scope above, or if Spoolman adds sign-in.
 
 ## Amendments

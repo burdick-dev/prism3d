@@ -1,0 +1,161 @@
+# Offer a versioned public filament API, and serve Spoolman's API over it
+
+- Status: proposed
+- Deciders: coffeehorn
+- Date: 2026-12-15
+
+## Context and Problem Statement
+
+The filament service's API (`/api/filament`) was built as the filament app's own backend. Several of its routes are shaped for one screen, such as `spools/untagged` and `places/order`, and it changes whenever the app does. [ADR 0014](0014-spoolman-compatible-api.md) plans a Spoolman-compatible API so Moonraker, OctoPrint and Home Assistant can use the spool library. Designing that API first would make Spoolman's shapes Prism3D's only public contract.
+
+Scripts, scales, slicer plugins, dryers and other integrations need a contract that does not change under them: what can a client read and change in the spool library, how does it prove it may, and how is Spoolman compatibility kept without becoming the design?
+
+## Decision Drivers
+
+- A client builds against the contract and relies on it. Within a version it does not change.
+- The filament service is the only writer of spools and places ([ADR 0010](0010-running-services.md)). A public API is another way in, not another writer.
+- Spool codes are permanent and are what a person sees and a label carries. Spool numbers are internal ([ADR 0014](0014-spoolman-compatible-api.md)).
+- Sign-in is OIDC, and the app stores no passwords ([ADR 0004](0004-oidc-sign-in.md)).
+- The web app is being regionalized. The API gets the same units a person can choose.
+- Spoolman's clients cannot be changed and send no credentials.
+
+## Considered Options
+
+- A public API at `/api/filament/v1`, separate from the app's own API, with Spoolman's API as a translation over it
+- One API: `/api/filament` becomes public, and the app is its first client
+- Spoolman's API as the only public API
+
+## Decision Outcome
+
+Chosen option: "A public API at `/api/filament/v1`, separate from the app's own API, with Spoolman's API as a translation over it", because the app's API can keep changing with its screens while the public contract changes only by version, and Spoolman compatibility is a view of Prism3D's operations rather than their design.
+
+**Two APIs over one service:**
+- The public API is `/api/filament/v1`. The app's API stays at `/api/filament`, may change with the app, and is promised to no one.
+- Both call the same filament-service code. An operation exists once; each API is a way to reach it.
+- `/spoolman` (ADR 0014) is a translation over the public API's operations. Anything it can do, the public API can do. It adds no behaviour of its own.
+
+**Who may call it:**
+- A client sends an OIDC access token from the client-credentials grant in `Authorization: Bearer`. Each integration is a client registered with the identity provider. A token in a URL is refused.
+- The token's scopes say what the client may do. Each area has its own read and write scope:
+
+  | Scope | Allows |
+  |---|---|
+  | `spools:read`, `spools:write` | spools and their tags: add, edit purchase and filament, mark used up, restore, delete a mistake, add and remove tags |
+  | `places:read`, `places:write` | places and their spots; moving a spool and returning it home |
+  | `condition:read`, `condition:write` | what is observed about a spool: filament used, weighings, drying runs |
+  | `catalog:read` | the published catalog's filaments and colors, and how many of each you own |
+  | `labels:read` | spool, color and place labels as PNG, SVG or PDF |
+
+- Marking a spool used up is `spools:write`: it is a person's judgement, not an observation.
+- With no identity provider enabled, the public API refuses every request. It is never open, whatever the sign-in switch says.
+- The change stream ([ADR 0020](0020-server-data-and-change-stream.md)) is not part of the public API. It stays the app's. It is added under the read scopes when a client needs it: a client would receive only events for areas it can read.
+- An MCP server for assistants is not part of this decision. If one is built, it calls this API with the same scopes.
+
+**Identifiers:**
+- A spool is its code: `/api/filament/v1/spools/K7Q2M`.
+- A place gets a code too: three characters from the spool codes' alphabet (capitals and digits without 0, O, 1, I and L), such as `R7K`. The length alone tells a place code from a spool code. A place code is never given to another place, a deleted place's included. A place's label, page address and API path use it; an old `/filament/places/{uuid}` address redirects, so printed place labels keep working.
+- A catalog filament or color is the catalog's own id.
+- Anything else with no code, such as a drying run, is its UUID. Internal keys stay UUIDv4.
+
+**Conventions:**
+- Errors are `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)), with `errors` for each field on a 422.
+- A list answers `{"items": [...], "next": "<cursor>"}` and takes `limit` and `cursor`. There are no page numbers.
+- Filters are query parameters named after fields. There is no query language.
+- A value that can be missing is sent as `null`, never left out. Every property is always present.
+- Times are RFC 3339 in UTC. A date without a time, such as a purchase date, is `YYYY-MM-DD`.
+- Edits are `PATCH` with JSON Merge Patch ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)). An action with its own meaning is a `POST` to it, such as `/spools/{code}/usage`, `/weighings`, `/move` or `/used-up`.
+- Each resource carries an `ETag`. A `PATCH` may send `If-Match`, and a resource changed since then answers 412.
+- Names are snake_case.
+
+**Amounts:**
+- Every amount is an object with its unit, in requests and answers: `{"value": 812.4, "unit": "g"}`. That covers weights, lengths, temperatures and durations.
+- The units are: weight `g`, `kg`, `oz`, `lb`; length `mm`, `m`, `ft`; temperature `C`, `F`; duration `min`, `h`.
+- A request may send any of them. Prism3D converts.
+- A client may ask for its units for each kind of quantity, such as `?units=weight:oz,temperature:F`. Anything it does not name, and every answer when it names none, is in `g`, `mm`, `C` and `min`. That default is fixed for the version; it is not a workshop setting. What regional settings mean for this API is looked at again when Prism3D is localized.
+
+**A spool** is grouped the way its page is:
+- `code`, and `state`: `in_stock` or `used_up`.
+- `filament`: its catalog color (or `null` for a custom spool), brand, name, material, color with a list of hex values, diameter, density, nozzle and bed temperature ranges, and `edited`, the values a person changed over the catalog's.
+- `amount`: `starting`, `remaining` and `empty_spool`. Used is starting less remaining and is not sent.
+- `place` and `home`: each a place's code and name with its spot, or `null`.
+- `purchase`: `price`, `seller`, `order_number`, `purchase_date`, `lot` and `purchased_as`.
+- `tags`, `last_drying` (its id, start, duration, temperature and place, or `null`), `notes`, `created_at` and `updated_at`.
+
+**Usage:**
+- A usage report carries an amount, by weight or by length, and optionally the print it belongs to and a report id.
+- A print is the client's id for it, its name, its printer and its outcome. Reports with the same print id add up to one entry in the spool's Recent prints, so a client can report as it goes and end with the outcome.
+- A report repeating a report id already counted is answered as the first was and is not counted again.
+- A length is converted to grams with the spool's diameter and density. The remaining weight never goes below zero.
+
+**Versions:**
+- `v1` stays compatible: fields and endpoints may be added. Removing or renaming anything, adding a required input, narrowing a type, or changing a unit or a meaning makes `v2`.
+
+**The contract:**
+- The OpenAPI document for `v1` is written by hand, not generated from the code. It is the contract, and it lives in the repository with each release.
+- It is served only to a signed-in person, from the Developers page. It is not open without sign-in.
+
+**Testing the contract:**
+- The provider's tests check every request and answer against the document, and a schema-driven fuzzer drives the running service from it.
+- The document is linted against a ruleset written from these conventions: problem errors, cursor lists, amount objects, every property present, snake_case, a scope, examples and error answers on every operation. A document that breaks them fails the build.
+- Every example in the document is validated against its schema.
+- Each change is compared with the last published `v1`. A breaking change, as listed under Versions, fails the build.
+- A client generated only from the document runs scenarios against the real service: add a spool, move it, report usage with a report id, weigh it, mark it used up. A task that needs knowledge of the code means the document is incomplete.
+- For Spoolman, see [ADR 0014](0014-spoolman-compatible-api.md).
+
+**The Developers page:**
+- Each person can turn on "Show developer tools" in their own settings. The filament service stores the setting.
+- With it on, the filament app shows a Developers page: the API reference drawn from the document, the document to download, the scopes, how to register a client with the identity provider, and the `/spoolman` setup (the server address, the allowlist, and where a spool's Spoolman id is shown).
+- The `/spoolman` allowlist stays one setting for the workshop. The page shows it, and changes it for whoever may change settings.
+
+### Consequences
+
+- Good, because integrations get a contract that does not change under them, and the app keeps changing freely.
+- Good, because a scale or printer integration can be granted `condition:write` and can never rename or delete a spool.
+- Good, because Spoolman's clients and Prism3D's own clients reach the same operations, so a spool reads the same whichever way it changed.
+- Good, because a retried usage report does not take grams off a real spool twice.
+- Good, because the document is checked for soundness and compatibility, not only for being met.
+- Bad, because two route sets reach the same operations, and both have to be kept right.
+- Bad, because every integration needs a client registered with the identity provider.
+- Bad, because amount objects are more to read for a client than a number with its unit in the name.
+- Bad, because places need codes, a migration and redirects for their old addresses.
+
+### Confirmation
+
+- `/api/filament/v1` and `/api/filament` call the same operations. Review rejects a public route that writes through code of its own.
+- A request without a valid token, with a token in the URL, or with a scope that does not allow it is refused.
+- The build fails on a lint error, an invalid example, a breaking change from the last published `v1`, or an answer that does not match the document.
+- No property is ever left out of an answer.
+- A usage report sent twice with one report id takes its grams off once.
+
+## Pros and Cons of the Options
+
+### A public API at `/api/filament/v1`, separate from the app's own API
+
+- Good, because the public contract changes only by version while the app changes with its screens.
+- Good, because screen-shaped reads stay private.
+- Bad, because there are two route sets over one set of operations.
+
+### One API: `/api/filament` becomes public
+
+- Good, because one set of endpoints is kept right, and the app proves it.
+- Bad, because every app change becomes a public API change to keep compatible.
+
+### Spoolman's API as the only public API
+
+- Good, because existing clients would already speak it.
+- Bad, because integer ids, a flat spool, a free-text location and no units would become Prism3D's contract.
+- Bad, because there would be no scopes, no report ids and no place for what Spoolman lacks, such as drying runs.
+
+## More Information
+
+- [ADR 0014](0014-spoolman-compatible-api.md) is the Spoolman translation over this API.
+- [ADR 0022](0022-filament-product.md) makes the filament app a product of its own; this API is the same bundled or standalone.
+- [ADR 0004](0004-oidc-sign-in.md) is sign-in. [ADR 0011](0011-settings.md) puts each setting in the service that acts on it.
+- #123 step 6 becomes this API, then Spoolman over it.
+- Look at this again when Prism3D is localized, or when a client needs the change stream.
+
+## Amendments
+
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
+
+None.

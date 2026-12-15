@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Facet, Family, Filters, Overview } from "../data/catalog";
+import { materialName } from "../data/format";
 
 export type Change = (next: Partial<Filters>) => void;
 
@@ -44,7 +45,7 @@ export function FilterRows({ overview, filters, change }: { overview: Overview; 
         label="Material"
         any="Any material"
         more="More materials"
-        facets={overview.materials}
+        facets={materialFacets(overview.materials)}
         shown={SHOWN_MATERIALS}
         value={filters.material}
         pick={(material) => change({ material })}
@@ -140,12 +141,20 @@ function FacetRow({ label, any, more, facets, shown, value, pick }: FacetRowProp
   );
 }
 
+/** The material facets, each named as the page names its material; the id stays the catalog's. */
+const materialFacets = (facets: Facet[]) => facets.map((facet) => ({ ...facet, name: materialName(facet.name) }));
+
 /** The filters on a phone: one list each for material, brand, color and trait. */
 export function FilterLists({ overview, filters, change }: { overview: Overview; filters: Filters; change: Change }) {
   const pairs = (facets: Facet[]): [string, string][] => facets.map((facet) => [facet.id, facet.name]);
   return (
     <div className="filter-lists">
-      <List label="Material" any="Material: any" options={pairs(overview.materials)} value={filters.material}>
+      <List
+        label="Material"
+        any="Material: any"
+        options={pairs(materialFacets(overview.materials))}
+        value={filters.material}
+      >
         {(material) => change({ material })}
       </List>
       <List label="Brand" any="Brand: any" options={pairs(overview.brands)} value={filters.brand}>

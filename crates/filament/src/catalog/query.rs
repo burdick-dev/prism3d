@@ -1,6 +1,6 @@
 //! Searching the catalog: the overview its page opens with, and a page of filament cards that
-//! match a search and filters. Catalog search finds a filament by brand, material, name and color
-//! (ADR 0018).
+//! match a search and filters. Catalog search finds a filament by brand, material, name and color,
+//! and by what its maker's sheet says it is made of (ADR 0018).
 
 use rusqlite::Connection;
 use rusqlite::Row;
@@ -54,7 +54,8 @@ pub struct Facet {
 /// A search and its filters. Every one given must match.
 #[derive(Debug, Default, Deserialize)]
 pub struct Query {
-    /// Words that must each appear in the brand, name, material or a color's name.
+    /// Words that must each appear in the brand, name, material, what it is made of or a color's
+    /// name.
     pub q: Option<String>,
     /// A material's name, in any case.
     pub material: Option<String>,
@@ -223,14 +224,17 @@ fn filters(query: &Query) -> Result<(String, Vec<String>), Error> {
     let words = words(query)?;
     if !words.is_empty() {
         // Every word, bound as one JSON array, must be in the brand, name or material, or in the
-        // name of one of its colors.
+        // name of one of its colors. A support's material, such as PLA-S, also reads as "support",
+        // as the page names it, and what the maker's sheet says it is made of counts as its
+        // material: a search for HIPS finds a support for ABS made of it.
         let at = bind(
             &mut values,
             serde_json::to_string(&words).unwrap_or_else(|_| "[]".into()),
         );
         sql.push_str(&format!(
             " and not exists (select 1 from json_each(?{at}) w where not ( \
-               instr(fold(b.name || ' ' || f.name || ' ' || coalesce(f.material, '')), w.value) > 0 \
+               instr(fold(b.name || ' ' || f.name || ' ' || coalesce(f.material, '') || ' ' || coalesce(f.made_of, '') \
+                          || iif(f.material like '%_-S', ' support', '')), w.value) > 0 \
                or exists (select 1 from colors c where c.filament_id = f.id \
                           and instr(fold(c.name), w.value) > 0)))"
         ));

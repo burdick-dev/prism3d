@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { materialName } from "../data/format";
 import type { Climate } from "../data/place-climate";
 import { byMaterial, type Chip, type PlaceCard, placeSummary } from "../data/places";
 import { colorKey } from "../data/spools";
@@ -53,9 +54,9 @@ function Materials({ place, note }: { place: PlaceCard; note: string }) {
           <li key={row.material ?? ""}>
             <Link
               href={placeHref(place.id) + materialSearch(row.material)}
-              aria-label={`${row.material ?? OTHER} in ${place.name}: ${row.count}`}
+              aria-label={`${row.material ? materialName(row.material) : OTHER} in ${place.name}: ${row.count}`}
             >
-              <strong>{row.material ?? OTHER}</strong>
+              <strong>{row.material ? materialName(row.material) : OTHER}</strong>
               <span>{row.count}</span>
               <span className="place-swatches" aria-hidden="true">
                 {row.colors.map((color) => (

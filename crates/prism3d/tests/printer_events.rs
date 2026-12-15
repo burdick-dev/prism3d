@@ -150,6 +150,26 @@ async fn a_printer_added_is_sent_as_the_list_shows_it() {
     assert_eq!(printer["address"], format!("http://{address}"));
 }
 
+// The card shows some fields for a minute only, such as how long a printer was gone once it
+// answers again: the list works them out as it is read. A printer that answers is sent again on
+// each poll, since each poll saves when it was seen, so those fields leave the card on time.
+#[tokio::test]
+async fn a_printer_that_answers_is_sent_again_on_each_poll() {
+    let db = database().await;
+    let address = common::serve_fake(moonraker()).await;
+    let app = common::serve(&db.pool).await;
+    let mut stream = Stream::open(&app).await;
+    let id = add(&app, &address).await;
+
+    let first = stream.next_where("printer", names(&id)).await;
+    let later = stream
+        .next_where("printer", |data| {
+            data["id"] == id && data["status"] == first["status"]
+        })
+        .await;
+    assert_eq!(later["name"], "Voron");
+}
+
 #[tokio::test]
 async fn a_printer_removed_is_sent_as_removed() {
     let db = database().await;

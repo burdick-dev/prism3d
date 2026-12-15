@@ -42,6 +42,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 **The address:**
 - Sign-in can be required only at an address where browsers offer passkeys: HTTPS at a domain name, or `localhost`. A bare IP address, `127.0.0.1` included, is not one.
 - Prism3D does not make or install certificates.
+- A passkey works only at the domain name it was made at. A workshop that moves to a new domain name keeps answering at the old one until each person has added a passkey at the new one, with an "Add a device" code made at the old one.
 - Whether sign-in is required is one workshop setting, not one for each address. A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.
 - The switch that requires sign-in can be turned on only from settings opened at an address where browsers offer passkeys. Opened at any other address, settings shows the switch as it is stored, does not let it be turned on, says why, and links the guide to giving the workshop such an address: a reverse proxy with a certificate, a Tailscale HTTPS name, or the Home Assistant add-on's address.
 - Once sign-in is required, it is required at every address the workshop answers on. At an address where browsers offer no passkeys, the login screen offers only the configured providers and says where passkeys work.
@@ -61,7 +62,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - A signed-in person can create a recovery code for someone else's profile, for when that person has lost every passkey. Entering it makes a new passkey on that profile, so their name and history stay. A recovery code works once and ends after one day.
 - Removing a profile withdraws the invite and recovery codes it made, and any code made for it.
 - Only a hash of each code is kept.
-- How a workshop recovers when no one can sign in any more is a later decision.
+- How a workshop recovers when no one can sign in any more, for instance after its old domain name was retired before anyone added a passkey at the new one, is a later decision.
 
 **Who may do what:**
 - Every profile may operate the workshop, invite people, issue recovery codes and remove any profile. There is no role split yet. Roles, such as one that can watch prints but not start them, come in a later decision.
@@ -81,6 +82,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - Good, because a deployment that already has an identity server can still use it.
 - Bad, because sign-in needs HTTPS at a domain name, which a workshop opened at a bare local address does not have.
 - Bad, because a new person needs a code from someone already in, and a person who loses every passkey needs a recovery code from someone else.
+- Bad, because moving the workshop to a new domain name means everyone adds a passkey there before the old name is retired.
 - Bad, because, until roles exist, anyone signed in can remove anyone else or take over their profile with a recovery code.
 
 ### Confirmation

@@ -13,7 +13,7 @@ Where does workshop configuration live when more than one service acts on it?
 - Settings is one of the main screens.
 - Notification providers and Home Assistant are configuration. They are not services.
 - A service should not read another service's private configuration to do its own work.
-- The database, the first identity provider, and object storage are deployment configuration.
+- The database, the identity providers, and object storage are deployment configuration.
 
 ## Considered Options
 
@@ -31,7 +31,7 @@ The printer service stores notification providers and templates, the Home Assist
 
 The workflow stores its queue rules. The slicer stores its address. Projects stores model-site credentials. Those sections appear when the service is configured. They are not a second settings screen.
 
-Helm and Compose hold the database, object storage, OpenTelemetry, and the first identity provider. The app stores no passwords.
+Helm and Compose hold the database, object storage, OpenTelemetry, and the identity providers ([ADR 0004](0004-oidc-sign-in.md)). The app stores no passwords.
 
 ### Consequences
 

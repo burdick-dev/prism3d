@@ -31,19 +31,22 @@ pub(super) fn filament(print: &Value) -> (Vec<Unit>, Option<Vec<Slot>>) {
         .iter()
         .enumerate()
         .flat_map(|(place, unit)| {
-            unit.get("tray")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .enumerate()
-                .map(move |(position, tray)| {
-                    let number = tray_number(tray).unwrap_or(position + 1);
-                    Slot {
+            let trays = trays_of(unit);
+            let numbers: Vec<usize> = (0..trays.len()).map(|at| number_at(trays, at)).collect();
+            let listed = trays.iter().zip(&numbers).map(|(tray, number)| Slot {
+                index: *number,
+                unit: Some(place),
+                ..tray_slot(print, unit, *number, tray)
+            });
+            let unlisted =
+                bypass_only(print, unit, &numbers)
+                    .into_iter()
+                    .map(move |(number, spool)| Slot {
                         index: number,
                         unit: Some(place),
-                        ..tray_slot(print, unit, number, tray)
-                    }
-                })
+                        ..spool
+                    });
+            listed.chain(unlisted).collect::<Vec<_>>()
         })
         .collect();
     slots.extend(external(print));
@@ -145,17 +148,48 @@ fn external(print: &Value) -> Vec<Slot> {
         .collect()
 }
 
-/// One tray of a unit, `number` from 1: the spool in it, or in its bypass, for the AMS 3H on an
-/// H3C whose tool for that slot is fed from the bypass. Only the first AMS 3H is a tool changer's.
-pub(super) fn tray_slot(print: &Value, unit: &Value, number: usize, tray: &Value) -> Slot {
-    let first = print
+/// A unit's trays as the report lists them.
+pub(super) fn trays_of(unit: &Value) -> &[Value] {
+    unit.get("tray")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// The slot number of the tray at `at` in `trays`: its own id, or its place in the list.
+pub(super) fn number_at(trays: &[Value], at: usize) -> usize {
+    tray_number(&trays[at]).unwrap_or(at + 1)
+}
+
+/// Whether `unit` is the AMS 3H of an H3C, the one whose slot N feeds PrintTool N: the first AMS
+/// 3H in the report.
+pub(super) fn is_first_ams_3h(print: &Value, unit: &Value) -> bool {
+    print
         .pointer("/ams/ams")
         .and_then(Value::as_array)
-        .and_then(|units| units.iter().find(|other| kind(other) == "AMS 3H"));
-    let bypassed = first
-        .filter(|first| std::ptr::eq(*first, unit))
-        .and_then(|_| bypass::spool_in_bypass(print, number));
+        .and_then(|units| units.iter().find(|other| kind(other) == "AMS 3H"))
+        .is_some_and(|first| std::ptr::eq(first, unit))
+}
+
+/// One tray of a unit, `number` from 1: the spool in it, or in its bypass, for the AMS 3H on an
+/// H3C whose tool for that slot is fed from the bypass.
+pub(super) fn tray_slot(print: &Value, unit: &Value, number: usize, tray: &Value) -> Slot {
+    let bypassed = is_first_ams_3h(print, unit)
+        .then(|| bypass::spool_in_bypass(print, number))
+        .flatten();
     bypassed.unwrap_or_else(|| slot(tray))
+}
+
+/// The spools in an H3C's bypasses whose slot the AMS 3H lists no tray for, as a report may
+/// leave a tray out, with the slot numbers they are in.
+pub(super) fn bypass_only(print: &Value, unit: &Value, listed: &[usize]) -> Vec<(usize, Slot)> {
+    if !is_first_ams_3h(print, unit) {
+        return Vec::new();
+    }
+    (1..=9)
+        .filter(|number| !listed.contains(number))
+        .filter_map(|number| Some((number, bypass::spool_in_bypass(print, number)?)))
+        .collect()
 }
 
 /// One tray or spool. `remain` is a percentage; outside 1 to 100 it is unknown.

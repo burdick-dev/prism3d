@@ -24,6 +24,16 @@ const PRINTERS_NOTE =
 
 type PlaceClimates = ReadonlyMap<string, Climate>;
 
+/** What the printer says about a spot beyond its spool: what it reports there, and its note. */
+function SpotNotes({ reported, note }: { reported?: string | null; note?: string | null }) {
+  return (
+    <>
+      {reported ? <p className="place-reported">{reportedLine(reported)}</p> : null}
+      {note ? <p className="place-note">{note}</p> : null}
+    </>
+  );
+}
+
 /**
  * One spot under a printer: an AMS position, or an external holder, which opens its place page.
  * Shows its spools or Empty, and what the printer reports there when that differs from its spool.
@@ -50,8 +60,7 @@ function Cell({
       <h4 className="place-spot-label">{href ? <Link href={href}>{label}</Link> : label}</h4>
       <PlaceClimate climate={climate} />
       {spools.length ? <Chips spools={spools} /> : <p className="place-empty">Empty</p>}
-      {reported ? <p className="place-reported">{reportedLine(reported)}</p> : null}
-      {note ? <p className="place-note">{note}</p> : null}
+      <SpotNotes reported={reported} note={note} />
     </section>
   );
 }

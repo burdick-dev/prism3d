@@ -46,7 +46,7 @@ export function CardFilament({
         />
       ))}
       {external.length ? (
-        <section className="external" aria-label="External">
+        <section className={external.length > 1 ? "external many" : "external"} aria-label="External">
           <Slots printerId={printerId} slots={external} />
           <p>{external.length === 1 ? "External spool" : "External spools"}</p>
         </section>

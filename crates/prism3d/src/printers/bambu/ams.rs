@@ -180,15 +180,19 @@ pub(super) fn tray_slot(print: &Value, unit: &Value, number: usize, tray: &Value
     bypassed.unwrap_or_else(|| slot(tray))
 }
 
-/// The spools in an H3C's bypasses whose slot the AMS 3H lists no tray for, as a report may
-/// leave a tray out, with the slot numbers they are in.
+/// The slots of an H3C's AMS 3H that it lists no tray for, as a report may leave a tray out,
+/// with the slot numbers they are in: the spool in that slot's bypass, or an empty slot, so the
+/// nine positions are all there.
 pub(super) fn bypass_only(print: &Value, unit: &Value, listed: &[usize]) -> Vec<(usize, Slot)> {
-    if !is_first_ams_3h(print, unit) {
+    if !bypass::has_bypass_feeds(print) || !is_first_ams_3h(print, unit) {
         return Vec::new();
     }
     (1..=9)
         .filter(|number| !listed.contains(number))
-        .filter_map(|number| Some((number, bypass::spool_in_bypass(print, number)?)))
+        .map(|number| {
+            let spool = bypass::spool_in_bypass(print, number);
+            (number, spool.unwrap_or_default())
+        })
         .collect()
 }
 

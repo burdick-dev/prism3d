@@ -217,10 +217,12 @@ mod tests {
         print["ams"]["ams"][0]["tray"].as_array_mut().unwrap().pop();
         // Tool 8 is fed from its bypass, and the AMS lists no tray 8 or 9.
         let slots = filament(&print).1.unwrap();
-        assert_eq!(slots.len(), 8);
+        assert_eq!(slots.len(), 9);
         assert!(slots[7].loaded && slots[7].index == 8);
+        assert!(!slots[8].loaded && slots[8].index == 9);
         let positions = positions(&print);
-        assert_eq!(positions.len(), 8);
+        assert_eq!(positions.len(), 9);
         assert!(positions[7].slot.loaded && positions[7].position == 8);
+        assert!(!positions[8].slot.loaded && positions[8].position == 9);
     }
 }

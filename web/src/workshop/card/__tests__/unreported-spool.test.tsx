@@ -39,18 +39,25 @@ describe("a printer that cannot say whether its external holder has filament", (
     expect(await screen.findByRole("button", { name: /PLA/ })).toBeTruthy();
   });
 
-  test("stays a plain empty holder while the filament service has no place for it", async () => {
+  test("goes back to a plain empty holder when the filament service no longer has a place for it", async () => {
     const api = fakeApi({
-      "GET /api/filament/printer-slot": { body: { spool: null, placed: null, color: null, place: null } },
+      "GET /api/filament/printer-slot": { body: { spool: null, placed: null, color: null, place } },
     });
-    render(<PrinterCard printer={printer({ slots: [prusa] })} />);
-    await waitFor(() => expect(api.sent("GET", "/api/filament/printer-slot").length).toBe(1));
-    // The answer has been read and the card has had its turn to show it.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect(screen.queryByRole("button", { name: /Empty/ })).toBeNull();
-    expect(screen.getByText("Empty").closest("p")?.className).toBe("slot empty-slot");
+    jest.useFakeTimers();
+    try {
+      render(<PrinterCard printer={printer({ slots: [prusa] })} />);
+      expect(await screen.findByRole("button", { name: /Empty/ })).toBeTruthy();
+      api.route("GET /api/filament/printer-slot", {
+        body: { spool: null, placed: null, color: null, place: null },
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(31_000);
+      });
+      await waitFor(() => expect(screen.queryByRole("button", { name: /Empty/ })).toBeNull());
+      expect(screen.getByText("Empty").closest("p")?.className).toBe("slot empty-slot");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("says nothing of a spool it could not look for, and tries again when asked", async () => {

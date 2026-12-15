@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { STREAM } from "../data/changes";
 import { noDetails } from "../data/details";
+import { keys, workshopClient } from "../data/query";
 import { WorkshopScreen } from "../screen";
 import { history, printer, u1Model } from "./fixtures";
 
@@ -111,5 +112,23 @@ describe("the workshop's change stream", () => {
     await act(async () => stream.send("sampled", { ids: ["1"] }));
 
     await waitFor(() => expect(graph()).toBe(before + 1));
+  });
+
+  test("a printer removed while the list is on its way stays removed when the older list comes", async () => {
+    const { api, stream, reads } = await open();
+    await opened(stream, reads);
+    let answer: (reply: { body: unknown }) => void = () => undefined;
+    api.route(`GET ${LIST}`, () => new Promise((resolve) => (answer = resolve)));
+    const before = reads();
+    await act(async () => stream.send("reset", {}));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // The read that reset started took the list before the printer was removed.
+    api.route(`GET ${LIST}`, { body: [] });
+
+    await act(async () => stream.send("removed", { id: "1" }));
+    await act(async () => answer({ body: [u1] }));
+
+    await waitFor(() => expect(workshopClient.isFetching({ queryKey: keys.printers })).toBe(0));
+    expect(screen.queryByRole("heading", { name: "U1" })).toBeNull();
   });
 });

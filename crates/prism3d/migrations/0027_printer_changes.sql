@@ -55,3 +55,17 @@ $$;
 create trigger readings_sampled after insert on readings
     referencing new table as added
     for each statement execute function printer_sampled();
+
+-- Readings deleted change a graph too: an edit that points a printer at another machine clears
+-- what the last one read, and the oldest are pruned as each sample is kept.
+create function printer_readings_removed() returns trigger
+language plpgsql as $$
+begin
+    perform notify_printer_change('sampled', printer_id) from (select distinct printer_id from removed) printers;
+    return null;
+end
+$$;
+
+create trigger readings_removed after delete on readings
+    referencing old table as removed
+    for each statement execute function printer_readings_removed();

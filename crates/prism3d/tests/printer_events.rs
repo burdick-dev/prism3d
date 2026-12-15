@@ -213,6 +213,45 @@ async fn a_new_sample_is_announced_by_its_printer() {
 }
 
 #[tokio::test]
+async fn a_printers_cleared_history_is_announced_as_a_sample() {
+    let db = database().await;
+    let app = common::serve(&db.pool).await;
+    // A printer with no session, so nothing but this test adds or clears its readings.
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "insert into printers (id, name, protocol, address, status) \
+         values ($1::uuid, 'Voron', 'moonraker', 'http://127.0.0.1:9', 'unavailable')",
+    )
+    .bind(&id)
+    .execute(&db.pool)
+    .await
+    .expect("printer");
+    let mut stream = Stream::open(&app).await;
+    sqlx::query(
+        "insert into readings (printer_id, at, series, value) \
+         values ($1::uuid, now() + interval '1 hour', 'bed', 23)",
+    )
+    .bind(&id)
+    .execute(&db.pool)
+    .await
+    .expect("sample");
+    stream
+        .next_where("sampled", |data| data["ids"] == json!([id]))
+        .await;
+
+    // An edit that points the printer at another machine clears what the last one read.
+    sqlx::query("delete from readings where printer_id = $1::uuid")
+        .bind(&id)
+        .execute(&db.pool)
+        .await
+        .expect("clear");
+
+    stream
+        .next_where("sampled", |data| data["ids"] == json!([id]))
+        .await;
+}
+
+#[tokio::test]
 async fn a_listener_that_lost_its_connection_tells_every_stream_to_read_again() {
     let db = database().await;
     let app = common::serve(&db.pool).await;

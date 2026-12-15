@@ -170,6 +170,23 @@ describe("the range switch", () => {
     expect(panel.getAllByRole("definition")[0].textContent).toBe("30°");
   });
 
+  test("a range that cannot be read keeps the graph that was shown", async () => {
+    fakeApi({
+      "GET /api/printers/1/history": (sent) =>
+        new URLSearchParams(sent.query).get("range") === "24h" ? { status: 500 } : { body: history() },
+    });
+    render(<PrinterCard printer={printer({ job_state: "printing", bed_temp: 60 })} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Bed/ }));
+    const panel = within(screen.getByRole("dialog", { name: "Bed" }));
+    await panel.findByRole("table", { name: "Bed history" });
+
+    await userEvent.setup().click(panel.getByRole("button", { name: "24 h" }));
+    await waitFor(() => expect(panel.getByRole("button", { name: "24 h" }).getAttribute("aria-pressed")).toBe("true"));
+    await act(async () => {});
+
+    expect(panel.getByRole("table", { name: "Bed history" })).toBeTruthy();
+  });
+
   test("with no current job, This print isn't offered and 24 h is chosen", async () => {
     card(() => history({ job_started: null }), { job_state: "standby" });
     const panel = await open(/^Bed/, "Bed");

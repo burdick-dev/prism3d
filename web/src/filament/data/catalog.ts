@@ -16,7 +16,7 @@ export type Temperatures = Range;
 export type Drying = { temperature: number | null; hours: number | null } | null;
 
 /** A catalog the merged catalog takes values from (ADR 0016). "maker" is the maker's own data sheet. */
-export type Source = "maker" | "ofdb" | "openprinttag" | "filamentcolors";
+export type Source = "maker" | "ofdb" | "openprinttag";
 
 /** Which catalog each value came from, by the value's field name. */
 export type Sources = Partial<Record<string, Source>>;
@@ -69,16 +69,6 @@ export type Size = {
   sources: Sources;
 };
 
-/** A printed swatch of the color, measured and photographed at FilamentColors.xyz. */
-export type Measured = {
-  hex: string | null;
-  transmission_distance: number | null;
-  front_photo: string | null;
-  back_photo: string | null;
-  /** The swatch's page. */
-  url: string;
-};
-
 export type Color = {
   id: string;
   origin: Source;
@@ -91,7 +81,6 @@ export type Color = {
   ral: string | null;
   pantone: string | null;
   traits: string[];
-  measured: Measured | null;
   discontinued: boolean;
   sizes: Size[];
   sources: Sources;

@@ -394,3 +394,51 @@ async fn an_edit_that_no_longer_fits_its_copy_is_left_out_and_the_copy_shown() {
     assert_eq!(spool["color"]["name"], "Red");
     assert_eq!(spool["color"]["hex"], "#C12E1F");
 }
+
+#[tokio::test]
+async fn a_copy_taken_before_keeps_no_swatch_and_neither_does_a_change_made_to_it() {
+    let postgres = test_support::migrated_by_prism3d().await;
+    let mut before = sqlx::migrate!("./migrations");
+    before.dangerous_set_table_name(MIGRATION_HISTORY);
+    before
+        .run_to(18, &postgres.pool)
+        .await
+        .expect("migrations to 0018");
+    // A spool of a color the catalog no longer has, so no catalog refreshes its copy.
+    let details = json!({
+        "schema": 1,
+        "brand": "Bambu Lab",
+        "filament": { "name": "PLA" },
+        "color": {
+            "name": "Jade White",
+            "hex": "#ECEADE",
+            "measured_hex": "#EAE8DC",
+            "measured_transmission_distance": 1.2,
+            "sources": { "hex": "filamentcolors" }
+        },
+        "sizes": []
+    });
+    let edited = json!({ "color.measured_hex": "#FFFFFF", "color.name": "Jade" });
+    sqlx::query(
+        "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
+         bought_as, details, details_edited) \
+         values (gen_random_uuid(), $1::uuid, 1000, 1000, 'spool', $2, $3)",
+    )
+    .bind(GONE)
+    .bind(&details)
+    .bind(&edited)
+    .execute(&postgres.pool)
+    .await
+    .expect("spool");
+    let service = service_on(postgres).await;
+
+    let (color, edits): (Value, Value) =
+        sqlx::query_as("select details -> 'color', details_edited from spools")
+            .fetch_one(&service.pool)
+            .await
+            .expect("spool");
+    assert_eq!(color.get("measured_hex"), None, "{color}");
+    assert_eq!(color.get("measured_transmission_distance"), None, "{color}");
+    assert_eq!(color["hex"], "#ECEADE");
+    assert_eq!(edits, json!({ "color.name": "Jade" }));
+}

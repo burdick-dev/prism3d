@@ -98,9 +98,8 @@ export function ColorPage({ id, search = "" }: { id: string; search?: string }) 
   );
 }
 
-/** The catalog's color beside the measured swatch and its photos, then the color's codes. */
+/** The catalog's color, then the color's codes. */
 function ColorCard({ color }: { color: Color }) {
-  const measured = color.measured;
   const catalogSource = color.sources.hex;
   return (
     <section className="filament-panel color-card" aria-labelledby="color-title">
@@ -116,21 +115,6 @@ function ColorCard({ color }: { color: Color }) {
             {[color.hex ?? NONE, catalogSource ? sourceName(catalogSource) : null].filter(Boolean).join(" · ")}
           </p>
         </li>
-        {measured?.hex ? (
-          <li>
-            <span className="color-block" style={{ background: swatchFill(measured.hex) }} />
-            <p className="name">Measured</p>
-            <p className="notes">
-              {measured.hex} · <Credit url={measured.url} />
-            </p>
-          </li>
-        ) : null}
-        {measured?.front_photo ? (
-          <Photo src={measured.front_photo} label="Swatch, front" url={measured.url} name={color.name} />
-        ) : null}
-        {measured?.back_photo ? (
-          <Photo src={measured.back_photo} label="Swatch, back" url={measured.url} name={color.name} />
-        ) : null}
       </ul>
       <dl className="color-values">
         {colorValues(color).map((value) => (
@@ -144,28 +128,6 @@ function ColorCard({ color }: { color: Color }) {
         ))}
       </dl>
     </section>
-  );
-}
-
-/** A link to the swatch's page at FilamentColors.xyz, which its license asks for. */
-function Credit({ url }: { url: string }) {
-  return (
-    <a href={url} rel="noreferrer" target="_blank">
-      {sourceName("filamentcolors")}
-    </a>
-  );
-}
-
-/** A photo of the printed swatch, linked from FilamentColors.xyz, not copied (ADR 0016). */
-function Photo({ src, label, url, name }: { src: string; label: string; url: string; name: string }) {
-  return (
-    <li>
-      <img className="color-block" src={src} alt={`${label} of ${name}`} loading="lazy" />
-      <p className="name">{label}</p>
-      <p className="notes">
-        Photo · <Credit url={url} />
-      </p>
-    </li>
   );
 }
 

@@ -69,11 +69,11 @@ describe("a filament's data sheet", () => {
 describe("a color", () => {
   const color = charcoalPage.color;
 
-  test("its codes each name their catalog, and a measured TD is noted beside the catalog's", () => {
+  test("its codes each name their catalog", () => {
     expect(colorValues(color)).toEqual([
       { label: "RGB", value: "27, 27, 27", source: "From the catalog hex" },
       { label: "Lab", value: "10.2, −0.4, 0.3", source: "OpenPrintTag" },
-      { label: "TD", value: "1.5", source: "Open Filament DB · 1.4 measured at FilamentColors.xyz" },
+      { label: "TD", value: "1.5", source: "Open Filament DB" },
       { label: "RAL", value: "9004 Signal black", source: "OpenPrintTag" },
       { label: "Pantone", value: "—", source: "No catalog has it" },
       { label: "Traits", value: "Matte", source: "Open Filament DB" },

@@ -20,11 +20,11 @@ fn catalog() -> Catalog {
          NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, '{{}}', NULL, \
          'pla');\n\
          insert into colors values ('{DARK_GRAY}', 'elegoo-pla-sparkle', 'Dark Gray', '#555759', \
-         NULL, 'ofdb', '[]', '[\"gray\"]', NULL, NULL, NULL, NULL, NULL, NULL, '[]', NULL, NULL, \
-         NULL, NULL, NULL, 0, '{{\"hex\":\"ofdb\"}}');\n\
+         NULL, 'ofdb', '[]', '[\"gray\"]', NULL, NULL, NULL, NULL, NULL, NULL, '[]', 0, \
+         '{{\"hex\":\"ofdb\"}}');\n\
          insert into colors values ('{MINTY}', 'bambu-pla-basic', 'Minty', '#A5DAC4', NULL, 'ofdb', \
-         '[]', '[\"green\"]', NULL, NULL, NULL, NULL, NULL, NULL, '[]', NULL, NULL, NULL, NULL, \
-         NULL, 0, '{{\"hex\":\"ofdb\"}}');\n",
+         '[]', '[\"green\"]', NULL, NULL, NULL, NULL, NULL, NULL, '[]', 0, \
+         '{{\"hex\":\"ofdb\"}}');\n",
         test_support::CATALOG_ROWS
     );
     let folder = std::env::temp_dir().join(format!(

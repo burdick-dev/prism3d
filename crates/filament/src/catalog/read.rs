@@ -15,7 +15,6 @@ use super::ErratumKind;
 use super::Error;
 use super::Filament;
 use super::Hardness;
-use super::Measured;
 use super::Measurement;
 use super::Range;
 use super::Size;
@@ -247,25 +246,11 @@ fn colors(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Color>> {
                 ral: row.get("ral")?,
                 pantone: row.get("pantone")?,
                 traits: list(row, "traits")?,
-                measured: measured(row)?,
                 discontinued: flag(row, "discontinued")?,
                 sources: sources(row)?,
             })
         })?
         .collect()
-}
-
-fn measured(row: &Row) -> rusqlite::Result<Option<Measured>> {
-    let Some(url) = row.get("measured_url")? else {
-        return Ok(None);
-    };
-    Ok(Some(Measured {
-        hex: row.get("measured_hex")?,
-        transmission_distance: row.get("measured_transmission_distance")?,
-        front_photo: row.get("measured_front_photo")?,
-        back_photo: row.get("measured_back_photo")?,
-        url,
-    }))
 }
 
 /// The sizes of every color of a filament, by color, each with its store links.

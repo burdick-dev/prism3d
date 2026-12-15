@@ -9,8 +9,8 @@ import { notices } from "./requests";
 /** A read that found you signed out; the sign-in page is on its way. */
 class SignedOut extends Error {}
 
-async function readPrinters(): Promise<Printer[]> {
-  const response = await fetch("/api/printers", { credentials: "same-origin" });
+async function readPrinters(signal: AbortSignal): Promise<Printer[]> {
+  const response = await fetch("/api/printers", { credentials: "same-origin", signal });
   if (response.status === 401) {
     window.location.assign(loginPath("/"));
     throw new SignedOut();
@@ -26,7 +26,11 @@ async function readPrinters(): Promise<Printer[]> {
  */
 export function usePrinters(every = 2000) {
   const query = useQuery(
-    { queryKey: keys.printers, queryFn: () => readCurrent(readPrinters), refetchInterval: pollEvery(every) },
+    {
+      queryKey: keys.printers,
+      queryFn: ({ signal }) => readCurrent(() => readPrinters(signal)),
+      refetchInterval: pollEvery(every),
+    },
     workshopClient,
   );
   const reload = useCallback(() => refresh(keys.printers), []);

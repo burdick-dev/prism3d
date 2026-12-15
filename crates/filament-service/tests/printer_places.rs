@@ -115,6 +115,22 @@ async fn move_to(service: &Service, code: &str, to: Value) -> (u16, Value) {
 }
 
 #[tokio::test]
+async fn a_printer_that_reports_ams_positions_and_no_holder_has_no_external_holder() {
+    let service = service().await;
+    printer(&service, H2D, "H3C", "H2C").await;
+    printer(&service, CORE_ONE, "Core One", "Core One").await;
+    ams(&service, H2D, 32, Some("19C06A510600456"), 9).await;
+
+    let places = places(&service).await;
+    assert_eq!(names(&places, "ams"), ["H3C A"]);
+    assert_eq!(
+        names(&places, "external"),
+        ["Core One External"],
+        "only the printer that reports nothing has the generic holder"
+    );
+}
+
+#[tokio::test]
 async fn each_ams_and_external_holder_a_printer_reports_is_a_place() {
     let service = service().await;
     printer(&service, H2D, "H2D", "H2D").await;
@@ -301,6 +317,7 @@ async fn an_ams_is_renamed_but_not_reshaped_and_a_holder_is_not_renamed() {
     let service = service().await;
     printer(&service, H2D, "H2D", "H2D").await;
     ams(&service, H2D, 0, None, 4).await;
+    external(&service, H2D, "external:255", "External right").await;
     let places = places(&service).await;
     let ams = format!(
         "/api/filament/places/{}",
@@ -308,7 +325,7 @@ async fn an_ams_is_renamed_but_not_reshaped_and_a_holder_is_not_renamed() {
     );
     let holder = format!(
         "/api/filament/places/{}",
-        named(&places, "H2D External")["id"].as_str().unwrap()
+        named(&places, "H2D External right")["id"].as_str().unwrap()
     );
 
     let (status, body) = service

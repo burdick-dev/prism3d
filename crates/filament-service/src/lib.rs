@@ -12,6 +12,7 @@ mod changes;
 mod custom;
 mod details;
 mod details_edit;
+mod displace;
 mod drying;
 mod edit;
 mod failure;

@@ -32,9 +32,8 @@ export function SlotWithDetails({
   // Counts the spools assigned here, so the details read their answer again.
   const [assigned, setAssigned] = useState(0);
   const wrap = useRef<HTMLSpanElement>(null);
-  const close = (done?: boolean) => {
+  const close = () => {
     setAssigning(null);
-    if (done) setAssigned((count) => count + 1);
     // The details closed when focus moved into the dialog; focus goes back to the slot.
     queueMicrotask(() => wrap.current?.querySelector<HTMLButtonElement>("button.slot")?.focus());
   };
@@ -62,6 +61,7 @@ export function SlotWithDetails({
           slot={slot}
           place={assigning}
           title={`Assign a spool to ${slotPlace(slot, unit.name)}`}
+          onAssigned={() => setAssigned((count) => count + 1)}
           onClose={close}
         />
       ) : null}

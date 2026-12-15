@@ -23,13 +23,14 @@ export function AssignDialog({
   slot,
   place,
   title,
+  onAssigned,
   onClose,
 }: {
   slot: Slot;
   place: SlotPlace;
   title: string;
-  /** `assigned` is set when a spool was put in the slot. */
-  onClose: (assigned?: boolean) => void;
+  onAssigned: () => void;
+  onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -54,19 +55,29 @@ export function AssignDialog({
     >
       <div className="assign-body">
         <h2 id={titleId}>{title}</h2>
-        <Choosing slot={slot} place={place} onClose={onClose} />
+        <Choosing slot={slot} place={place} onAssigned={onAssigned} onClose={onClose} />
       </div>
     </dialog>,
     document.body,
   );
 }
 
-function Choosing({ slot, place, onClose }: { slot: Slot; place: SlotPlace; onClose: (assigned?: boolean) => void }) {
+function Choosing({
+  slot,
+  place,
+  onAssigned,
+  onClose,
+}: {
+  slot: Slot;
+  place: SlotPlace;
+  onAssigned: () => void;
+  onClose: () => void;
+}) {
   const { found, retry } = useCandidates({ material: slot.material, color: slot.color });
   const [query, setQuery] = useState("");
   const [only, setOnly] = useState(true);
   const [code, setCode] = useState("");
-  const { busy, refusal, assign } = useAssign(place, () => onClose(true));
+  const { busy, refusal, assign } = useAssign(place, { assigned: onAssigned, close: onClose });
   const spools = Array.isArray(found) ? found : [];
   const shown = spools.filter((spool) => (!only || matches(spool)) && searched(query, spool.name, spool.code));
   // Only a spool the list shows can be assigned: a search or the switch may have hidden the one chosen.

@@ -177,3 +177,52 @@ async fn a_listener_that_lost_its_connection_tells_every_stream_to_read_again() 
     let shelf = add_shelf(&service, "Shelf B").await;
     assert_eq!(ids(&stream.next_of("places").await), [shelf.as_str()]);
 }
+
+#[tokio::test]
+async fn a_drying_run_moved_to_another_dryer_is_announced_on_both() {
+    let service = service().await;
+    let mut stream = Stream::open(&service).await;
+    let first = add_dryer(&service, "Dryer A").await;
+    let second = add_dryer(&service, "Dryer B").await;
+    let code = add_spool(&service).await;
+    let (status, body) = service
+        .post(
+            "/api/filament/drying",
+            json!({
+                "place_id": first,
+                "spools": [code],
+                "temperature_celsius": 50,
+                "hours": 8,
+                "started_at": "2026-12-08T14:00:00Z",
+            }),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+    while !ids(&stream.next_of("places").await).contains(&first.as_str()) {}
+
+    sqlx::query("update drying_entries set place_id = $1::uuid")
+        .bind(&second)
+        .execute(&service.pool)
+        .await
+        .expect("move");
+
+    // The event naming the new dryer names the old one too, so neither page keeps the old answer.
+    let moved = loop {
+        let data = stream.next_of("places").await;
+        if ids(&data).contains(&second.as_str()) {
+            break data;
+        }
+    };
+    assert!(ids(&moved).contains(&first.as_str()), "{moved}");
+}
+
+async fn add_dryer(service: &Service, name: &str) -> String {
+    let (status, body) = service
+        .post(
+            "/api/filament/places",
+            json!({ "name": name, "kind": "dryer" }),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+    body["id"].as_str().expect("id").to_string()
+}

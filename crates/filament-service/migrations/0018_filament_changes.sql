@@ -19,12 +19,15 @@ language sql stable as $$
     select code from spools where id = spool;
 $$;
 
+-- An update announces the row as it was and as it is, so a row moved to another spool, place or
+-- dryer is announced on both. A notice named twice is sent once.
 create function spools_changed() returns trigger
 language plpgsql as $$
 begin
-    if tg_op = 'DELETE' then
+    if tg_op <> 'INSERT' then
         perform notify_filament_change('spools', old.code);
-    else
+    end if;
+    if tg_op <> 'DELETE' then
         perform notify_filament_change('spools', new.code);
     end if;
     return null;
@@ -38,9 +41,10 @@ create trigger spools_changed after insert or update or delete on spools
 create function spool_part_changed() returns trigger
 language plpgsql as $$
 begin
-    if tg_op = 'DELETE' then
+    if tg_op <> 'INSERT' then
         perform notify_filament_change('spools', changed_spool_code(old.spool_id));
-    else
+    end if;
+    if tg_op <> 'DELETE' then
         perform notify_filament_change('spools', changed_spool_code(new.spool_id));
     end if;
     return null;
@@ -57,9 +61,10 @@ create trigger spool_prints_changed after insert or update or delete on spool_pr
 create function place_changed() returns trigger
 language plpgsql as $$
 begin
-    if tg_op = 'DELETE' then
+    if tg_op <> 'INSERT' then
         perform notify_filament_change('places', old.id::text);
-    else
+    end if;
+    if tg_op <> 'DELETE' then
         perform notify_filament_change('places', new.id::text);
     end if;
     return null;
@@ -72,9 +77,10 @@ create trigger places_changed after insert or update or delete on places
 create function place_part_changed() returns trigger
 language plpgsql as $$
 begin
-    if tg_op = 'DELETE' then
+    if tg_op <> 'INSERT' then
         perform notify_filament_change('places', old.place_id::text);
-    else
+    end if;
+    if tg_op <> 'DELETE' then
         perform notify_filament_change('places', new.place_id::text);
     end if;
     return null;
@@ -90,18 +96,21 @@ create trigger place_climate_bindings_changed
 create function drying_entry_changed() returns trigger
 language plpgsql as $$
 declare
-    entry drying_entries;
+    entry uuid;
 begin
     if tg_op = 'DELETE' then
-        entry := old;
+        entry := old.id;
     else
-        entry := new;
+        entry := new.id;
     end if;
     perform notify_filament_change('drying', s.code)
         from drying_entry_spools d join spools s on s.id = d.spool_id
-        where d.drying_entry_id = entry.id;
-    if entry.place_id is not null then
-        perform notify_filament_change('places', entry.place_id::text);
+        where d.drying_entry_id = entry;
+    if tg_op <> 'INSERT' and old.place_id is not null then
+        perform notify_filament_change('places', old.place_id::text);
+    end if;
+    if tg_op <> 'DELETE' and new.place_id is not null then
+        perform notify_filament_change('places', new.place_id::text);
     end if;
     return null;
 end
@@ -113,9 +122,10 @@ create trigger drying_entries_changed after insert or update or delete on drying
 create function drying_spool_changed() returns trigger
 language plpgsql as $$
 begin
-    if tg_op = 'DELETE' then
+    if tg_op <> 'INSERT' then
         perform notify_filament_change('drying', changed_spool_code(old.spool_id));
-    else
+    end if;
+    if tg_op <> 'DELETE' then
         perform notify_filament_change('drying', changed_spool_code(new.spool_id));
     end if;
     return null;

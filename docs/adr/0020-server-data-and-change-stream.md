@@ -8,7 +8,7 @@
 
 The filament app reads its data with a small hand-written hook, `useLoad`. Each page reads again every time it opens and shows nothing until the answer comes. Coming back to My spools from a spool showed a near-blank page (#269). Fixes have been added one page at a time:
 
-- a remembered last answer (`useKept`, #269);
+- a hook that remembered the last answer (#269);
 - a `revision` counter to read again after linking;
 - a `useRef` holding One place's last answer.
 

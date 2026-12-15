@@ -37,12 +37,14 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - The passkey belongs to the workshop's address. Signing in asks for no name: the browser offers the passkeys it holds for that address.
 - A person who wants a passkey on another device relies first on their platform: Apple and Google sync passkeys across a person's devices, and browsers can sign in with a phone nearby by showing a QR code.
 - Otherwise, a signed-in person makes an "Add a device" code for their own profile. Entering it on another device makes a new passkey on the same profile. The code works once and ends after ten minutes.
-- A profile may hold several passkeys. A person can rename or remove their own. People settings lists each profile's passkeys, so anyone in the workshop can remove a lost one. A profile's last passkey cannot be removed; remove the profile instead.
+- A profile may hold several passkeys. A person can rename or remove their own. People settings lists each profile's passkeys, so anyone in the workshop can remove a lost one. A profile's last passkey cannot be removed; remove the profile instead, which someone else who can still sign in has to do.
 
 **The address:**
-- Sign-in can be required only at an address where browsers offer passkeys: HTTPS at a domain name, or `localhost`. At any other address, the switch that requires sign-in stays off, and settings says why and links the guide to giving the workshop such an address: a reverse proxy with a certificate, a Tailscale HTTPS name, or the Home Assistant add-on's address.
+- Sign-in can be required only at an address where browsers offer passkeys: HTTPS at a domain name, or `localhost`. A bare IP address, `127.0.0.1` included, is not one.
 - Prism3D does not make or install certificates.
-- Whether sign-in is required is a workshop setting. A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.
+- Whether sign-in is required is one workshop setting, not one for each address. A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.
+- The switch that requires sign-in can be turned on only from settings opened at an address where browsers offer passkeys. Opened at any other address, settings shows the switch as it is stored, does not let it be turned on, says why, and links the guide to giving the workshop such an address: a reverse proxy with a certificate, a Tailscale HTTPS name, or the Home Assistant add-on's address.
+- Once sign-in is required, it is required at every address the workshop answers on. At an address where browsers offer no passkeys, the login screen offers only the configured providers and says where passkeys work.
 
 **Providers, optional:**
 - A deployment may also list identity providers in its configuration: Helm values or the Compose environment. They are never edited in settings. An OIDC provider is an issuer URL, a client id and a client secret. Any issuer works, and the code names no brand. GitHub's sign-in is OAuth 2.0, so it is a provider of that kind. Configuration may name Google, Apple or GitHub as presets that fill the protocol fields.
@@ -51,6 +53,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 **Profiles:**
 - A person is a local profile: an opaque id and a name the person chooses. It holds no email address, real name or picture.
 - A profile's ways in are its passkeys and its linked provider sign-ins.
+- A signed-in person links a configured provider to their own profile by signing in with it, and can unlink one while the profile keeps another way in.
 
 **Codes:**
 - While no profile exists, the service prints a setup code in its log at start, such as `Setup code: 7KQ-M2R-X9T`. The first person enters it with the name they chose and makes a passkey, or signs in with a configured provider. That makes the first profile. The code works once, and never after a profile exists.
@@ -61,7 +64,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 
 **Who may do what:**
 - Every profile may operate the workshop, invite people, issue recovery codes and remove any profile. There is no role split yet. Roles, such as one that can watch prints but not start them, come in a later decision.
-- Removing a profile ends its sessions and removes its passkeys and linked sign-ins.
+- Removing a profile ends its sessions and removes its passkeys and linked sign-ins. A profile cannot be removed while no other profile could sign in, so a workshop is never left with no one who can.
 - A shared device, such as a tablet by the printers, is just another device: each person signs in on it. A device that stays signed in as the workshop rather than a person is a later decision.
 
 **Across the bundle:**
@@ -73,7 +76,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - Good, because a workshop owner registers nothing anywhere: passkeys work as soon as the workshop has a proper address.
 - Good, because there is no password to steal or reset, and a passkey only works at the address it was made for.
 - Good, because a stolen browser session is not the same thing as a slicer talking to a printer.
-- Good, because Prism3D holds no name, email address or picture.
+- Good, because Prism3D holds no email address, real name or picture, only the name each person chose for their profile.
 - Good, because a deployment that already has an identity server can still use it.
 - Bad, because sign-in needs HTTPS at a domain name, which a workshop opened at a bare local address does not have.
 - Bad, because a new person needs a code from someone already in, and a person who loses every passkey needs a recovery code from someone else.
@@ -88,13 +91,13 @@ Review rejects:
 - while sign-in is required, an API route that reads or changes a printer without a signed-in profile;
 - a change that makes the printer protocol itself wait on that sign-in.
 
-Tests show that a passkey is made only with a valid setup, invite, "Add a device" or recovery code; that each code works once, for what it was made for, and not after it ends or is withdrawn; that a profile's last passkey cannot be removed; that sign-in cannot be required at an address where browsers offer no passkeys; and that a provider identity with no linked profile and no code is refused.
+Tests show that a passkey is made only with a valid setup, invite, "Add a device" or recovery code; that each code works once, for what it was made for, and not after it ends or is withdrawn; that a profile's last passkey cannot be removed; that a provider sign-in is unlinked only while the profile keeps another way in; that a profile is not removed while no other profile could sign in; that sign-in cannot be turned on from an address where browsers offer no passkeys, and once on is required at every address; and that a provider identity with no linked profile and no code is refused.
 
 ## Pros and Cons of the Options
 
 ### Passkeys on local profiles, joined with a one-time code, with providers optional in deployment configuration
 
-- Good, because nothing has to be registered with an outside service, and Prism3D stores no name, email address, picture or password.
+- Good, because nothing has to be registered with an outside service, and Prism3D stores no email address, real name, picture or password.
 - Bad, because it needs a proper HTTPS address, and there are codes, profiles and passkeys to build and keep.
 
 ### Local profiles linked only to provider sign-ins, joined with a one-time code

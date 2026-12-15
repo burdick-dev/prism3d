@@ -2,9 +2,10 @@
 // the filament is filled in from its type and says so, and a maker's value outside the type's
 // usual range is marked. Nothing here renders.
 
+import { materialName } from "../../material";
 import type { Drying, Range } from "../data/catalog";
 import { type FilamentType, isUnusual, type TypeProperty, type TypeValue } from "../data/filament-type";
-import { counted, dryingOf, materialName, NONE, rangeOf } from "../data/format";
+import { counted, dryingOf, NONE, rangeOf } from "../data/format";
 
 /** Where a value filled in from the type came from: "Default for PLA · 54 filaments", or
  * "Default for PLA" with the page of the catalog's table that states it. */

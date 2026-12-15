@@ -1,5 +1,5 @@
+import { materialName } from "../../material";
 import { Chip } from "../catalog/filters";
-import { materialName } from "../data/format";
 import { brandsOf, sameBrand } from "../data/spool-brands";
 import { materialsOf, type SpoolFilters } from "../data/spool-filters";
 import type { Shelf } from "../data/spools";

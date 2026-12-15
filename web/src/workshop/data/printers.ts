@@ -1,3 +1,4 @@
+import { materialName } from "../../material";
 import type { Details, NozzleInfo } from "./details";
 import { needsPerson, type PrinterError } from "./errors";
 
@@ -181,7 +182,7 @@ export function formatLeft(seconds: number) {
 
 export function slotLabel(slot: Slot) {
   if (!slot.loaded) return "Empty";
-  return slot.material ?? "Loaded";
+  return slot.material ? materialName(slot.material) : "Loaded";
 }
 
 export type Control = "pause" | "resume" | "stop" | "light_on" | "light_off";

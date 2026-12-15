@@ -1,7 +1,8 @@
 import type { Dispatch, InputHTMLAttributes, SetStateAction } from "react";
+import { materialName } from "../../material";
 import { Chip } from "../catalog/filters";
 import type { Color, Filament } from "../data/catalog";
-import { materialName, weight } from "../data/format";
+import { weight } from "../data/format";
 import type { BoughtAs } from "../data/spools";
 import { Link } from "../link";
 import { Swatch } from "../swatch";

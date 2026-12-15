@@ -1,10 +1,11 @@
+import { materialName } from "../../material";
 import type { Slot } from "./printers";
 
 /** What the filament details say about a slot, row by row. A value the slot lacks is left out. */
 export function filamentRows(slot: Slot): [string, string][] {
   const filament = slot.filament;
   const rows: [string, string | null][] = [
-    ["Material", filament?.name ?? slot.material],
+    ["Material", filament?.name ?? named(slot)],
     ["Color", slot.color],
     ["Nozzle", span(filament?.nozzle_min, filament?.nozzle_max, "°")],
     ["Bed", span(filament?.bed_min, filament?.bed_max, "°")],
@@ -19,10 +20,13 @@ function span(low: number | null | undefined, high: number | null | undefined, u
   return low === high ? `${low}${unit}` : `${low}–${high}${unit}`;
 }
 
+/** The slot's material as screens name it: "PLA Support" for "PLA-S". */
+const named = (slot: Slot) => (slot.material ? materialName(slot.material) : null);
+
 /** The heading: the color's name when known, else the material. */
 export function filamentTitle(slot: Slot) {
   if (!slot.loaded) return "Empty";
-  return slot.filament?.color_name ?? slot.filament?.name ?? slot.material ?? "Filament";
+  return slot.filament?.color_name ?? slot.filament?.name ?? named(slot) ?? "Filament";
 }
 
 /** Light text on a dark color band, dark text on a light one: whichever contrasts more. */
@@ -51,7 +55,7 @@ function luminance(hex: string | null) {
 export function filamentSummary(slot: Slot) {
   if (!slot.loaded) return "Empty";
   const title = filamentTitle(slot);
-  const product = slot.filament?.name ?? slot.material;
+  const product = slot.filament?.name ?? named(slot);
   const parts = [title, product === title ? null : product, slot.filament?.brand ?? null];
   if (slot.remaining != null) parts.push(`${Math.round(slot.remaining)}% left`);
   return parts.filter(Boolean).join(", ");

@@ -232,6 +232,12 @@ pub enum ErratumKind {
     Doubted,
     /// A catalog rule leaves it out, such as a result measured on molded pieces.
     ExcludedByRule,
+    /// The whole sheet is held back: no value was read from it.
+    SheetHeldBack,
+    /// The sheet could not be fetched when last checked; the values read from it before are kept.
+    NotFetched,
+    /// The sheet's reader failed on it when last checked; the values read from it before are kept.
+    NotRead,
 }
 
 impl ErratumKind {
@@ -242,6 +248,9 @@ impl ErratumKind {
             "failed_check" => Some(Self::FailedCheck),
             "doubted" => Some(Self::Doubted),
             "excluded_by_rule" => Some(Self::ExcludedByRule),
+            "sheet_held_back" => Some(Self::SheetHeldBack),
+            "not_fetched" => Some(Self::NotFetched),
+            "not_read" => Some(Self::NotRead),
             _ => None,
         }
     }

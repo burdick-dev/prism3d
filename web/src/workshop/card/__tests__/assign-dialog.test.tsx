@@ -1,50 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { fakeApi } from "../../../__tests__/fake-api";
-import { printer } from "../../__tests__/fixtures";
-import { noDetails } from "../../data/details";
-import type { Slot } from "../../data/printers";
-import { PrinterCard } from "../printer-card";
-
-const slot: Slot = { index: 3, loaded: true, material: "PLA", color: "#F8F81C", unit: 0 };
-const place = { id: "place-a", name: "H2D Workshop A", position: 3 };
-
-const listed = (code: string, name: string, hex: string, material = "PLA") => ({
-  filament: { brand: "Bambu Lab", name, material },
-  spools: [{ code, color: { name: "Color", hex, hexes: [] }, place: { kind: "shelf" }, remaining_grams: 800 }],
-});
-
-const spools = {
-  groups: [
-    listed("YEL01", "PLA Basic", "#F5F020"),
-    listed("BLU01", "PLA Basic", "#1F4FBF"),
-    listed("PET01", "PETG HF", "#F8F81C", "PETG"),
-  ],
-};
-
-async function open(routes: Parameters<typeof fakeApi>[0] = {}) {
-  const api = fakeApi({
-    "GET /api/filament/printer-slot": { body: { spool: null, placed: null, color: null, place } },
-    "GET /api/filament/spools": { body: spools },
-    "PUT /api/filament/spools/YEL01/place": { body: {} },
-    ...routes,
-  });
-  const user = userEvent.setup();
-  render(
-    <PrinterCard
-      printer={printer({
-        id: "printer-1",
-        slots: [slot],
-        details: { ...noDetails, units: [{ name: "AMS 1", humidity: null, temperature: null, id: 0 }] },
-      })}
-    />,
-  );
-  await user.click(screen.getByRole("button", { name: /PLA/ }));
-  const details = within(screen.getByRole("region", { name: "Filament in Slot 3 · AMS 1" }));
-  await user.click(await details.findByRole("button", { name: "Assign a spool…" }));
-  return { api, user, dialog: within(await screen.findByRole("dialog")) };
-}
+import { screen, within } from "@testing-library/react";
+import { listed, open, place, spools } from "./assign-dialog-open";
 
 describe("assigning a spool to a slot without an RFID tag", () => {
   test("starts with the spools of the slot's material in a close color, and a search and one switch reach the rest", async () => {

@@ -84,10 +84,7 @@ function Choosing({
   const chosen = shown.find((spool) => spool.code === code);
   return (
     <>
-      <p className="assign-reported">
-        {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
-        The slot reports {[slot.material, slot.color].filter(Boolean).join(" · ") || "no filament"}.
-      </p>
+      <Reported slot={slot} />
       <Filters slot={slot} query={query} setQuery={setQuery} only={only} setOnly={setOnly} />
       <Spools found={found} shown={shown} code={code} choose={setCode} retry={retry} only={only} />
       {refusal ? <p role="alert">{refusal}</p> : null}
@@ -95,11 +92,35 @@ function Choosing({
         <Button type="button" variant="secondary" onClick={() => onClose()}>
           Cancel
         </Button>
-        <Button type="button" disabled={!chosen || busy} onClick={() => chosen && assign(chosen.code)}>
-          {busy ? "Assigning…" : "Assign"}
-        </Button>
+        <AssignButton chosen={chosen} busy={busy} assign={assign} />
       </div>
     </>
+  );
+}
+
+/** What the slot reports, so the spools can be told from it. */
+function Reported({ slot }: { slot: Slot }) {
+  return (
+    <p className="assign-reported">
+      {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
+      The slot reports {[slot.material, slot.color].filter(Boolean).join(" · ") || "no filament"}.
+    </p>
+  );
+}
+
+function AssignButton({
+  chosen,
+  busy,
+  assign,
+}: {
+  chosen: Candidate | undefined;
+  busy: boolean;
+  assign: (code: string) => void;
+}) {
+  return (
+    <Button type="button" disabled={!chosen || busy} onClick={() => chosen && assign(chosen.code)}>
+      {busy ? "Assigning…" : "Assign"}
+    </Button>
   );
 }
 

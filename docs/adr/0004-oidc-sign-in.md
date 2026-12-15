@@ -15,7 +15,7 @@ Who must sign in before using the Prism3D web app, where do those identities com
 - Aurora already uses Kanidm at `idm.aurora.burdick.io` as the OIDC issuer for other services.
 - Apple, Google, X, and GitHub are identities a person already has. They are not five login implementations this app needs on day one.
 - A public provider such as Google accepts anyone. Being able to sign in there does not make a person part of the workshop.
-- Prism3D stores no personal information: no email address, no real name, no picture.
+- Prism3D stores no email address, real name or picture.
 
 ## Considered Options
 
@@ -58,7 +58,7 @@ Chosen option: "Local profiles, each linked to provider sign-ins, joined with a 
 
 - Good, because a stolen browser session is not the same thing as a slicer talking to a printer.
 - Good, because a public provider can be offered without letting in everyone who has an account there.
-- Good, because Prism3D holds nothing that identifies a person outside it.
+- Good, because Prism3D holds no name, email address or picture. It keeps only each provider's account id, which the provider can tie to an account: a GitHub account id, for one, is public.
 - Good, because a person keeps one profile whichever of their accounts they sign in with.
 - Bad, because the web app is unusable when every provider a person has linked is down.
 - Bad, because a new person needs a code from someone already in before they can sign in.
@@ -79,7 +79,7 @@ Tests show that a provider identity with no linked profile and no code is refuse
 
 ### Local profiles, each linked to provider sign-ins, joined with a one-time code
 
-- Good, because any provider can be offered safely, and Prism3D stores no personal information.
+- Good, because any provider can be offered safely, and Prism3D stores no name, email address or picture.
 - Bad, because there are codes, profiles and linked sign-ins to build and keep.
 
 ### One configured OIDC issuer, and anyone it accepts may operate the workshop

@@ -40,7 +40,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - A client belongs to the workshop, not to the person who registered it. It records no profile, anyone who can change settings can revoke it, and removing a profile ([ADR 0004](0004-oidc-sign-in.md)) leaves every client working.
 - Where a deployment runs without sign-in ([ADR 0004](0004-oidc-sign-in.md)), the public API is not available: there is no Developers page, no client can be registered or listed in settings, and every request to `/api/filament/v1`, the token endpoint included, is refused. Clients registered before keep their registrations and work again once sign-in is back.
 - A client gets a short-lived access token from `POST /api/filament/v1/token` with the OAuth client-credentials grant, and sends it in `Authorization: Bearer`. A token in a URL is refused.
-- The token request and every request carrying a token travel over HTTPS. The bundled proxy speaks plain HTTP, so a deployment that serves the API beyond its own host puts TLS in front of it, as the cluster's ingress does.
+- The token request and every request carrying a token travel over HTTPS as far as the deployment's proxy or ingress. The bundled proxy speaks plain HTTP, so a deployment that serves the API beyond its own host puts TLS in front of it, as the cluster's ingress does. From the proxy to the filament service the request is plain HTTP on the deployment's internal network, where the filament service's port is not published ([ADR 0015](0015-filament-service-process.md)).
 - The token's scopes say what the client may do. Each area has its own read and write scope:
 
   | Scope | Allows |

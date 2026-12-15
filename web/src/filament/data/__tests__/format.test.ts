@@ -9,9 +9,9 @@ import {
   grams,
   meters,
   money,
+  sourceLine,
   span,
   summary,
-  sourceLine,
   swatchFill,
   weight,
 } from "../format";

@@ -94,7 +94,9 @@ describe("the change stream", () => {
 
     expect(await tile(7)).toBeTruthy();
   });
+});
 
+describe("a reusable spool type added while the stream runs", () => {
   test("a reusable spool type added here shows once after the stream reads the list again", async () => {
     const { api, stream } = await open();
     await act(async () => stream.open());

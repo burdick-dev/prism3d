@@ -255,3 +255,55 @@ async fn a_position_reported_twice_is_stored_once_as_its_last_report() {
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[0].material.as_deref(), Some("PETG"));
 }
+
+/// An H3C's report: an AMS 3H, and the nine bypass feeds `vir_slot` names, all empty.
+fn h3c_report() -> serde_json::Value {
+    let bypasses: Vec<_> = (247..=255)
+        .map(|id| json!({"id": id.to_string(), "tray_type": ""}))
+        .collect();
+    json!({"print": {
+        "ams": {"ams": [{"id": "32", "sn": "19C06A510600456", "tray": [
+            {"id": "0", "tray_type": "PLA"}, {"id": "1", "tray_type": ""}
+        ]}]},
+        "vir_slot": bypasses
+    }})
+}
+
+#[tokio::test]
+async fn an_h3c_tool_ones_position_carries_a_note_that_its_spool_may_be_on_the_external_holder() {
+    let (postgres, printer) = database().await;
+    let mut positions = Positions::default();
+    positions
+        .after_poll(&postgres.pool, printer, &poll(&h3c_report()))
+        .await;
+    let notes: Vec<(String, i32, Option<String>)> = sqlx::query_as(
+        "select holder, position, note from printer_positions order by holder, position",
+    )
+    .fetch_all(&postgres.pool)
+    .await
+    .expect("notes");
+    assert_eq!(
+        notes,
+        [(
+            "ams:32".to_string(),
+            1,
+            Some("may_be_on_external_holder".to_string())
+        ),]
+        .into_iter()
+        .chain((2..=9).map(|position| ("ams:32".to_string(), position, None)))
+        .collect::<Vec<_>>(),
+        "an H3C has no external holders, and only its first position has a note"
+    );
+    positions
+        .after_poll(&postgres.pool, printer, &poll(&report("PLA")))
+        .await;
+    let left: Vec<Option<String>> =
+        sqlx::query_scalar("select note from printer_positions where holder = 'ams:0'")
+            .fetch_all(&postgres.pool)
+            .await
+            .expect("left");
+    assert!(
+        left.iter().all(Option::is_none),
+        "an H2D's positions have none"
+    );
+}

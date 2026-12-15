@@ -94,4 +94,35 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     });
     expect(await dialog.findByText(/None of your spools match/)).toBeTruthy();
   });
+
+  test("assigns only a spool the list still shows", async () => {
+    const { api, user, dialog } = await open();
+    await user.click(await dialog.findByRole("radio"));
+    expect(dialog.getByRole("button", { name: "Assign" })).toHaveProperty("disabled", false);
+    await user.type(dialog.getByRole("searchbox", { name: "Search your spools" }), "zzz");
+    expect(dialog.getByRole("button", { name: "Assign" })).toHaveProperty("disabled", true);
+    await user.clear(dialog.getByRole("searchbox", { name: "Search your spools" }));
+    await user.click(dialog.getByRole("checkbox"));
+    await user.type(dialog.getByRole("searchbox", { name: "Search your spools" }), "petg");
+    expect(dialog.getByRole("button", { name: "Assign" })).toHaveProperty("disabled", true);
+    expect(api.sent("PUT", "/api/filament/spools/YEL01/place")).toEqual([]);
+  });
+
+  test("shows the spool it assigned once the dialog closes, with focus back on the slot", async () => {
+    const { api, user, dialog } = await open();
+    await user.click(await dialog.findByRole("radio"));
+    api.route("GET /api/filament/printer-slot", {
+      body: {
+        spool: null,
+        placed: { code: "YEL01", color_name: "Yellow", remaining_weight_grams: 800 },
+        color: null,
+        place,
+      },
+    });
+    await user.click(dialog.getByRole("button", { name: "Assign" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const details = within(await screen.findByRole("region", { name: "Filament in Slot 3 · AMS 1" }));
+    expect(await details.findByText(/YEL01/)).toBeTruthy();
+    expect(details.getByRole("button", { name: "Assign a different spool" })).toBeTruthy();
+  });
 });

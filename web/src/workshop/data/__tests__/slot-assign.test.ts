@@ -46,9 +46,14 @@ describe("the spools that can go in a slot", () => {
     expect(found.find((candidate) => candidate.code === "ODD01")).toMatchObject({ name: "Spool", grams: 120 });
   });
 
-  test("match every spool of a material when the slot reports no color, and all when it reports nothing", () => {
+  test("match every spool of a material when the slot reports no color, and every spool with a material when it reports none", () => {
     expect(candidatesOf(groups, { material: "PLA", color: null }).filter(matches)).toHaveLength(2);
-    expect(candidatesOf(groups, { material: null, color: null }).filter(matches)).toHaveLength(4);
+    expect(
+      candidatesOf(groups, { material: null, color: null })
+        .filter(matches)
+        .map((candidate) => candidate.code)
+        .sort(),
+    ).toEqual(["FAR01", "NEAR1", "PETG1"]);
   });
 });
 

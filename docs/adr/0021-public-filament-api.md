@@ -37,6 +37,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 **Who may call it:**
 - The filament service issues the API's tokens itself: it is a small OAuth authorization server for this API, whichever provider people sign in with, bundled or on its own.
 - A signed-in person registers a client on the Developers page, with a name, such as "Home Assistant", and the scopes it may have. The client's secret is shown once and stored hashed. A client can be revoked.
+- Where a deployment runs without sign-in ([ADR 0004](0004-oidc-sign-in.md)), the Developers page, and registering and revoking clients, are as open as the rest of the app: anyone who can open it can do them. The API itself still needs a client's token.
 - A client gets a short-lived access token from `POST /api/filament/v1/token` with the OAuth client-credentials grant, and sends it in `Authorization: Bearer`. A token in a URL is refused.
 - The token's scopes say what the client may do. Each area has its own read and write scope:
 
@@ -49,7 +50,8 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
   | `labels:read` | spool, color and place labels as PNG, SVG or PDF |
 
 - Marking a spool used up is `spools:write`: it is a person's judgement, not an observation.
-- The public API always needs a client's token, even where a deployment runs the app without sign-in.
+- Deleting a mistake is refused for a spool that has any print or drying run recorded, through this API, `/spoolman` and the app alike; such a spool is marked used up instead. A deleted spool's prints are never removed, so a print already charged cannot be charged again to whichever spool is in that spot later.
+- Every operation needs a client's token, even where a deployment runs the app without sign-in. The token endpoint is the exception: it takes the client's id and secret instead, and refuses wrong or revoked ones.
 - The change stream ([ADR 0020](0020-server-data-and-change-stream.md)) is not part of the public API. It stays the app's. It is added under the read scopes when a client needs it: a client would receive only events for areas it can read.
 - An MCP server for assistants is not part of this decision. If one is built, it calls this API with the same scopes, authorized by the same authorization server.
 
@@ -85,8 +87,9 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 
 **Usage:**
 - A usage report carries an amount, by weight or by length, and optionally the print it belongs to and a report id.
-- A print is the client's id for it, its name, its printer and its outcome. Reports with the same print id add up to one entry in the spool's Recent prints, so a client can report as it goes and end with the outcome.
-- A report repeating a report id already counted is answered as the first was and is not counted again.
+- A print is the client's id for it, its name, its printer and its outcome. Reports from one client with the same print id add up to one entry in the spool's Recent prints, so a client can report as it goes and end with the outcome.
+- Print ids and report ids belong to the client that sends them: they are scoped to its registration, so two clients may use the same ids without their prints merging or their reports being taken for each other's.
+- A report from the same client repeating a report id, for the same spool with the same amount and print, is answered as the first was and is not counted again. The same report id with a different spool, amount or print answers 409 and changes nothing.
 - A length is converted to grams with the spool's diameter and density. The remaining weight never goes below zero.
 
 **Versions:**
@@ -94,7 +97,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 
 **The contract:**
 - The OpenAPI document for `v1` is written by hand, not generated from the code. It is the contract, and it lives in the repository with each release.
-- It is served only to a signed-in person, from the Developers page. It is not open without sign-in.
+- It is served only from the Developers page, to whoever may open that page. It is not served at an address of its own.
 
 **Testing the contract:**
 - The provider's tests check every request and answer against the document, and a schema-driven fuzzer drives the running service from it.
@@ -114,7 +117,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - Good, because integrations get a contract that does not change under them, and the app keeps changing freely.
 - Good, because a scale or printer integration can be granted `condition:write` and can never rename or delete a spool.
 - Good, because Spoolman's clients and Prism3D's own clients reach the same operations, so a spool reads the same whichever way it changed.
-- Good, because a retried usage report does not take grams off a real spool twice.
+- Good, because a usage report retried with its report id does not take grams off a real spool twice. A report sent without an id is counted each time it arrives, so a client that retries sends one.
 - Good, because the document is checked for soundness and compatibility, not only for being met.
 - Bad, because two route sets reach the same operations, and both have to be kept right.
 - Bad, because the filament service keeps client registrations and issues tokens: an authorization server to keep secure.
@@ -124,10 +127,11 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 ### Confirmation
 
 - `/api/filament/v1` and `/api/filament` call the same operations. Review rejects a public route that writes through code of its own.
-- A request without a valid token, with a token in the URL, with a revoked client's token, or with a scope that does not allow it is refused.
+- A token request with a wrong or revoked client id or secret is refused. Any other request without a valid token, with a token in the URL, with a revoked client's token, or with a scope that does not allow it is refused.
 - The build fails on a lint error, an invalid example, a breaking change from the last published `v1`, or an answer that does not match the document.
 - No property is ever left out of an answer.
-- A usage report sent twice with one report id takes its grams off once.
+- A usage report sent twice by one client with one report id takes its grams off once; a second client's report with the same id is counted on its own; a report id reused for a different report answers 409.
+- Deleting a spool that has a print or a drying run recorded is refused.
 
 ## Pros and Cons of the Options
 

@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use super::ams;
+use super::bypass;
 use crate::printers::status::Position;
 
 /// An external holder as the report names it.
@@ -15,8 +16,12 @@ pub(super) struct External<'a> {
 }
 
 /// The external holders. The H2 printers send each as `vir_slot`, 255 feeding the right
-/// extruder and 254 the left; the others send one `vt_tray`.
+/// extruder and 254 the left; the others send one `vt_tray`. An H3C has none, for its `vir_slot`
+/// entries are its AMS slots' bypass feeds, which `bypass` places in those slots.
 pub(super) fn externals(print: &Value) -> Vec<External<'_>> {
+    if bypass::has_bypass_feeds(print) {
+        return Vec::new();
+    }
     let Some(list) = print.get("vir_slot").and_then(Value::as_array) else {
         return print
             .get("vt_tray")
@@ -57,7 +62,10 @@ pub(super) fn positions(print: &Value) -> Vec<Position> {
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let mut positions: Vec<Position> = units.iter().flat_map(unit_positions).collect();
+    let mut positions: Vec<Position> = units
+        .iter()
+        .flat_map(|unit| unit_positions(print, unit))
+        .collect();
     positions.extend(externals(print).into_iter().map(|holder| Position {
         holder: holder.key,
         label: Some(holder.label),
@@ -69,26 +77,32 @@ pub(super) fn positions(print: &Value) -> Vec<Position> {
 }
 
 /// One AMS unit's trays. A unit without an id cannot be told apart, so it has none.
-fn unit_positions(unit: &Value) -> Vec<Position> {
+fn unit_positions(print: &Value, unit: &Value) -> Vec<Position> {
     let Some(id) = ams::unit_id(unit) else {
         return Vec::new();
     };
     let serial = ams::serial(unit);
-    let trays = unit.get("tray").and_then(Value::as_array);
-    trays
+    let trays = ams::trays_of(unit);
+    let numbers: Vec<usize> = (0..trays.len())
+        .map(|at| ams::number_at(trays, at))
+        .collect();
+    let position = |number: usize, slot| Position {
+        holder: format!("ams:{id}"),
+        unit_id: Some(id),
+        unit_serial: serial.clone(),
+        unit_model: Some(ams::kind(unit).to_string()),
+        label: None,
+        position: i32::try_from(number).unwrap_or(1),
+        slot,
+    };
+    let listed = trays
+        .iter()
+        .zip(&numbers)
+        .map(|(tray, number)| position(*number, ams::tray_slot(print, unit, *number, tray)));
+    let unlisted = ams::bypass_only(print, unit, &numbers)
         .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(index, tray)| Position {
-            holder: format!("ams:{id}"),
-            unit_id: Some(id),
-            unit_serial: serial.clone(),
-            unit_model: Some(ams::kind(unit).to_string()),
-            label: None,
-            position: i32::try_from(ams::tray_number(tray).unwrap_or(index + 1)).unwrap_or(1),
-            slot: ams::slot(tray),
-        })
-        .collect()
+        .map(|(number, spool)| position(number, spool));
+    listed.chain(unlisted).collect()
 }
 
 #[cfg(test)]

@@ -1,0 +1,171 @@
+import "./assign-dialog.css";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Button } from "../../ui";
+import type { Slot } from "../data/printers";
+import { assignSpool, type Candidate, useCandidates } from "../data/slot-assign";
+import { matches, searched } from "../data/slot-match";
+import type { SlotPlace } from "../data/slot-spool";
+
+/** What the slot reports, as the filter names it: "PLA in this color", "this color", or "this filament". */
+function reportedWords(slot: Slot): string {
+  if (slot.material && slot.color) return `${slot.material} in a close color`;
+  return slot.material ? `${slot.material}` : slot.color ? "a close color" : "this slot";
+}
+
+/**
+ * Choose which of your spools is in a slot whose filament has no RFID tag. It starts with the
+ * spools that match what the slot reports, the material and a close color, and a search and one
+ * switch reach the rest. A native modal dialog: Escape or a click outside closes it.
+ */
+export function AssignDialog({
+  slot,
+  place,
+  title,
+  onClose,
+}: {
+  slot: Slot;
+  place: SlotPlace;
+  title: string;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const node = dialog.current;
+    if (node && !node.open) node.showModal();
+    return () => {
+      if (node?.open) node.close();
+    };
+  }, []);
+  return createPortal(
+    // biome-ignore lint/a11y/useKeyWithClickEvents: a click on the backdrop closes it; Escape closes it through onCancel.
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      className="assign-dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <div className="assign-body">
+        <h2 id={titleId}>{title}</h2>
+        <Choosing slot={slot} place={place} onClose={onClose} />
+      </div>
+    </dialog>,
+    document.body,
+  );
+}
+
+function Choosing({ slot, place, onClose }: { slot: Slot; place: SlotPlace; onClose: () => void }) {
+  const { found, retry } = useCandidates({ material: slot.material, color: slot.color });
+  const [query, setQuery] = useState("");
+  const [only, setOnly] = useState(true);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const assign = async () => {
+    setBusy(true);
+    const refused = await assignSpool(code, place);
+    setBusy(false);
+    setRefusal(refused);
+    if (!refused) onClose();
+  };
+  const spools = Array.isArray(found) ? found : [];
+  const shown = spools.filter((spool) => (!only || matches(spool)) && searched(query, spool.name, spool.code));
+  return (
+    <>
+      <p className="assign-reported">
+        {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
+        The slot reports {[slot.material, slot.color].filter(Boolean).join(" · ") || "no filament"}.
+      </p>
+      <input
+        type="search"
+        aria-label="Search your spools"
+        placeholder="Search by name, color or code"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <label className="assign-only">
+        <input type="checkbox" checked={only} onChange={(event) => setOnly(event.target.checked)} />
+        Only {reportedWords(slot)}
+      </label>
+      <Spools found={found} shown={shown} code={code} choose={setCode} retry={retry} only={only} />
+      {refusal ? <p role="alert">{refusal}</p> : null}
+      <div className="actions">
+        <Button type="button" variant="secondary" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="button" disabled={!code || busy} onClick={assign}>
+          {busy ? "Assigning…" : "Assign"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function Spools({
+  found,
+  shown,
+  code,
+  choose,
+  retry,
+  only,
+}: {
+  found: Candidate[] | "unread" | null;
+  shown: Candidate[];
+  code: string;
+  choose: (code: string) => void;
+  retry: () => void;
+  only: boolean;
+}) {
+  if (found === "unread") {
+    return (
+      <p className="assign-note">
+        Your spools can't be read right now.{" "}
+        <button type="button" className="text-link" onClick={retry}>
+          Try again
+        </button>
+      </p>
+    );
+  }
+  if (found === null) {
+    return (
+      <p className="assign-note" aria-live="polite">
+        Looking for your spools…
+      </p>
+    );
+  }
+  if (shown.length === 0) {
+    return (
+      <p className="assign-note">
+        {only ? "None of your spools match. Switch off the filter above to see them all." : "None of your spools fit."}
+      </p>
+    );
+  }
+  return (
+    <fieldset className="assign-list">
+      <legend className="visually-hidden">Your spools</legend>
+      {shown.map((spool) => (
+        <label key={spool.code} className="assign-row">
+          <input
+            type="radio"
+            name="spool"
+            value={spool.code}
+            checked={code === spool.code}
+            onChange={() => choose(spool.code)}
+          />
+          <i style={{ background: spool.hex ?? "transparent" }} aria-hidden="true" />
+          <span>
+            <strong>{spool.name}</strong>
+            <small>
+              {spool.code} · {spool.grams} g
+            </small>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}

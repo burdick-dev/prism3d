@@ -89,7 +89,7 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 ### Built apart, bundled at build time
 
 - Good, because it is cheap to host, and Prism3D fetches nothing while running.
-- Good, because the collection runs on the repository's own Actions token, with no credential to keep.
+- Good, because collecting needs nothing from Prism3D or a workshop: no credential of theirs, and no service of theirs running.
 - Bad, because the catalog is only as current as the image.
 
 ### Built apart, fetched while running

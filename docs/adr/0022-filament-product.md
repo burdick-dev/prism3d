@@ -40,7 +40,7 @@ Chosen option: "One repository, two products: the filament app bundled with Pris
 - Filament settings, such as the `/spoolman` allowlist and "Show developer tools", are stored by the filament service and shown in Prism3D's settings screen.
 
 **On its own:**
-- The filament product signs people in itself, with OIDC providers from its own deployment configuration, as [ADR 0004](0004-oidc-sign-in.md) describes for Prism3D, and no local passwords.
+- The filament product signs people in itself, with providers from its own deployment configuration and its own profiles, setup code and invites, as [ADR 0004](0004-oidc-sign-in.md) describes for Prism3D, and no local passwords.
 - Its sign-in is the same code as Prism3D's, kept in one library both programs use. Bundled, the filament service leaves sign-in to the bundle; on its own, it runs that code.
 - The filament product answers its own session check, and its ingress uses it the way Prism3D's proxy uses `prism3d`'s. As bundled, `/spoolman/` and `/api/filament/v1/`, the token endpoint included, skip the session check: the filament service checks the allowlist and its own client tokens there ([ADR 0015](0015-filament-service-process.md)).
 - Its settings screen shows the filament settings.
@@ -64,7 +64,7 @@ Chosen option: "One repository, two products: the filament app bundled with Pris
 ### Confirmation
 
 - The filament product starts and passes its tests with no printer service and none of `prism3d`'s tables.
-- Bundled, the filament service has no sign-in of its own, and a signed-in person is never asked again on `/filament`. Standalone, it signs people in with OIDC only, through the shared sign-in library, with no local passwords.
+- Bundled, the filament service has no sign-in of its own, and a signed-in person is never asked again on `/filament`. Standalone, it signs people in with the provider kinds [ADR 0004](0004-oidc-sign-in.md) allows, through the shared sign-in library, with no local passwords.
 - Review rejects a filament-service migration that depends on a `prism3d` migration, and a printer feature that fails rather than being absent without the printer service.
 
 ## Pros and Cons of the Options

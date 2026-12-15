@@ -39,6 +39,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - A signed-in person registers a client on the Developers page, with a name, such as "Home Assistant", and the scopes it may have. The client's secret is shown once and stored hashed. A client can be revoked.
 - Where a deployment runs without sign-in ([ADR 0004](0004-oidc-sign-in.md)), the public API is not available: there is no Developers page, no client can be registered, and every request to `/api/filament/v1`, the token endpoint included, is refused. Clients registered before keep their registrations and work again once sign-in is back.
 - A client gets a short-lived access token from `POST /api/filament/v1/token` with the OAuth client-credentials grant, and sends it in `Authorization: Bearer`. A token in a URL is refused.
+- The token request and every request carrying a token travel over HTTPS. The bundled proxy speaks plain HTTP, so a deployment that serves the API beyond its own host puts TLS in front of it, as the cluster's ingress does.
 - The token's scopes say what the client may do. Each area has its own read and write scope:
 
   | Scope | Allows |
@@ -111,7 +112,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - For Spoolman, see [ADR 0014](0014-spoolman-compatible-api.md).
 
 **The Developers page:**
-- Each person can turn on "Show developer tools" in their own settings. The filament service stores the setting.
+- Each person can turn on "Show developer tools" in their own settings, kept with their profile ([ADR 0004](0004-oidc-sign-in.md)). The filament service stores the setting.
 - With it on, the filament app shows a Developers page: the API reference drawn from the document, the document to download, the scopes, registering and revoking clients, and the `/spoolman` setup (the server address, the allowlist, and where a spool's Spoolman id is shown).
 - The `/spoolman` allowlist stays one setting for the workshop. The page shows it, and changes it for whoever may change settings.
 

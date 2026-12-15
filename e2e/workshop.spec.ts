@@ -316,6 +316,9 @@ test("desktop search and controls share a row without shifting the printer count
     light_on: null,
   }));
   await page.route("**/api/printers", (route) => route.fulfill({ json: printers }));
+  // The list here is made up, so the stack's change stream must not add the printers other tests
+  // save to it: without the stream, the workshop reads this list on its timer.
+  await page.route("**/api/printers/events", (route) => route.abort());
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page);
 
@@ -410,4 +413,38 @@ test("appearance follows the system or a saved theme across Prism3D", async ({ p
   await expect(body).toHaveCSS("background-color", light);
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(body).toHaveCSS("background-color", dark);
+});
+
+// The change stream (ADR 0020): a printer added in another tab shows in the workshop without a
+// reload, and without the list being read again: the stream carries the printer itself.
+test("a printer added in another tab shows in the workshop without reading the list again", async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  let reads = 0;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && new URL(request.url()).pathname === "/api/printers") reads += 1;
+  });
+  const stream = page.waitForResponse("**/api/printers/events");
+  await page.goto("/");
+  expect((await stream).headers()["content-type"]).toBe("text/event-stream");
+  // The list is read as the page opens and again as the stream opens.
+  await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
+  const settled = reads;
+
+  const other = await context.newPage();
+  await other.goto("/");
+  const status = await other.evaluate(async () => {
+    const answer = await fetch("/api/printers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Streamed", address: "127.0.0.1:9090", token: "sandbox-token" }),
+    });
+    return answer.status;
+  });
+  expect(status).toBeLessThan(300);
+
+  await expect(page.getByRole("heading", { name: "Streamed" })).toBeVisible();
+  expect(reads).toBe(settled);
 });

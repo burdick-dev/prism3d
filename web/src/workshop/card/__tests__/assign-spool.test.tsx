@@ -76,8 +76,21 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     });
     const { user, shown } = await open();
     expect(await shown.findByText("Your spools can't be read right now.")).toBeTruthy();
+    api.route("GET /api/filament/spools", {
+      body: {
+        groups: [
+          {
+            filament: { brand: "Bambu Lab", name: "PLA Basic", material: "PLA" },
+            spools: [{ code: "PLA01", color: { name: "Orange" }, place: null, remaining_grams: 800 }],
+          },
+        ],
+      },
+    });
     await user.click(shown.getByRole("button", { name: "Try again" }));
-    expect(api.sent("GET", "/api/filament/spools").length).toBe(2);
+    const choice = (await shown.findByRole("combobox", { name: "Spool in this slot" })) as HTMLSelectElement;
+    expect([...choice.options].map((option) => option.textContent)).toContain(
+      "Bambu Lab PLA Basic Orange · PLA01 · 800 g",
+    );
   });
 
   test("shows why a spool is refused and keeps the slot as it was", async () => {

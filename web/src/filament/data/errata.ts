@@ -35,8 +35,17 @@ export type Erratum = {
   quote: string | null;
   /** Why it was held back, in the catalog's words. */
   reason: string;
-  kind: "failed_check" | "doubted" | "excluded_by_rule";
+  kind: "failed_check" | "doubted" | "excluded_by_rule" | SheetKind;
 };
+
+/** What befell a whole sheet: held back, or not fetched or read when last checked. Such an erratum
+ * names no property. */
+export type SheetKind = "sheet_held_back" | "not_fetched" | "not_read";
+
+const sheetKinds: ReadonlySet<string> = new Set<SheetKind>(["sheet_held_back", "not_fetched", "not_read"]);
+
+/** Whether the erratum is about the whole sheet rather than one value from it. */
+export const ofSheet = (erratum: Erratum) => sheetKinds.has(erratum.kind);
 
 /** A held-back value placed on a property, with its footnote's number. */
 export type Note = { number: number; erratum: Erratum };
@@ -109,7 +118,14 @@ const kinds: Record<Erratum["kind"], string> = {
   failed_check: "It failed one of the catalog's checks",
   doubted: "The catalog doubts it",
   excluded_by_rule: "A catalog rule leaves it out",
+  sheet_held_back: "The catalog holds back the whole sheet",
+  not_fetched: "The catalog could not fetch the sheet",
+  not_read: "The catalog could not read the sheet",
 };
 
+/** The catalog's reason for a sheet it could not fetch or read begins by saying so; the kind says it. */
+const said = /^not (fetched|read): /;
+
 /** Why the value was held back: "The catalog doubts it: it depends on its test piece…". */
-export const why = (erratum: Erratum) => `${kinds[erratum.kind]}: ${erratum.reason}.`;
+export const why = (erratum: Erratum) =>
+  `${kinds[erratum.kind]}: ${ofSheet(erratum) ? erratum.reason.replace(said, "") : erratum.reason}.`;

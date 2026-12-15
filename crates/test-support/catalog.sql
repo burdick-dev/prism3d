@@ -45,6 +45,7 @@ insert into sizes values ('0f6c2f6e-0001-4000-8000-000000000005', 1.75, 0, 1000.
 insert into errata values ('prusa-petg', 0, 'maker', 'https://example.test/maker/prusament-petg-tds.pdf', 'bed', NULL, 160.0, NULL, '°C', NULL, '160 is outside 0 to 150', 'failed_check');
 insert into errata values ('prusa-petg', 1, 'maker', 'https://example.test/maker/prusament-petg-tds.pdf', 'tensile_modulus', 'Z', 1230.0, 1430.0, 'MPa', 'Tensile modulus (Z) ISO 527 1230 ± 1430 MPa', 'it depends on its test piece, and its reader doubts the sheet''s word that they were printed: at 205 °C, outside the 230–250 °C it recommends', 'doubted');
 insert into errata values ('prusa-petg', 2, 'maker', 'https://example.test/maker/prusament-petg-tds.pdf', 'elongation_at_break', NULL, NULL, NULL, NULL, 'Elongation at break ISO 527 > 650 %', 'a bound, not one exact result', 'excluded_by_rule');
+insert into errata values ('prusa-petg', 3, 'maker', 'https://example.test/maker/prusament-petg-tds.pdf', NULL, NULL, NULL, NULL, NULL, NULL, 'not fetched: HTTP 404; the values read from https://example.test/maker/prusament-petg-tds.pdf on 2026-12-01 are kept', 'not_fetched');
 insert into types values ('pla', 'PLA', 'PLA', NULL);
 insert into types values ('silk-pla', 'Silk PLA', 'PLA', 'Silk');
 insert into types values ('petg', 'PETG', 'PETG', NULL);

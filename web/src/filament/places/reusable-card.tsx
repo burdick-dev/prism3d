@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Banner } from "../../ui";
 import { grams } from "../data/format";
 import { keys, useRead } from "../data/query";
@@ -8,8 +7,7 @@ import { AddType } from "../spool-page/put-on";
 /** The reusable spool types a refill can go on (Figma 146:2253, phone 149:2811). */
 export function ReusableCard() {
   const { value, error } = useRead<ReusableSpool[]>(keys.reusableSpools, getReusableSpools);
-  const [added, setAdded] = useState<ReusableSpool[]>([]);
-  const types = [...(value ?? []), ...added];
+  const types = value ?? [];
   return (
     <section className="place-card reusable-card" aria-label="Reusable spools">
       <header className="place-head">
@@ -18,11 +16,7 @@ export function ReusableCard() {
           <p>Empty spools a refill can go on</p>
         </div>
       </header>
-      <AddType
-        label="+ Type"
-        className="text-link reusable-type"
-        onAdded={(type) => setAdded((list) => [...list, type])}
-      />
+      <AddType label="+ Type" className="text-link reusable-type" />
       {error ? <Banner>The reusable spools could not be read. Reload the page to try again.</Banner> : null}
       <ul>
         {types.map((type) => (

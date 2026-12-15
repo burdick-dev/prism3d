@@ -123,6 +123,7 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     const details = within(await screen.findByRole("region", { name: "Filament in Slot 3 · AMS 1" }));
     expect(await details.findByText(/YEL01/)).toBeTruthy();
+    expect(document.activeElement?.className).toContain("slot");
     expect(details.getByRole("button", { name: "Assign a different spool" })).toBeTruthy();
   });
 

@@ -18,8 +18,9 @@ use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
+use super::cookie::Session;
 use super::profiles::new_code;
-use super::session::signed_in_profile;
+use super::session::signed_in_session;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -77,7 +78,9 @@ async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<
     .await
     .map_err(internal("invites"))?;
     Ok(Json(People {
-        you: signed_in_profile(&state, &headers).await,
+        you: signed_in_session(&state, &headers)
+            .await
+            .map(|session| session.profile_id),
         people,
         invites,
     }))
@@ -93,21 +96,30 @@ struct NewInvite {
 
 /// The caller's profile. Without one, sign-in is off and anyone who can reach the workshop could
 /// let someone in or put them out, so these changes are refused.
-async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Uuid> {
-    signed_in_profile(state, headers)
+async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
+    signed_in_session(state, headers)
         .await
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
 }
 
-/// Holds the caller's profile and the sign-in policy until `change` ends, and says whether the
-/// caller may still change who is in. Removing the caller or turning sign-in off waits for the
-/// change, or the change sees it, so neither slips between the first check and the write.
-async fn still_in(change: &mut PgConnection, caller: Uuid) -> Result<bool, sqlx::Error> {
+/// Holds the sign-in policy, then the caller's profile and provider, until `change` ends, and says
+/// whether the caller may still change who is in. Removing the caller, disabling their provider or
+/// turning sign-in off waits for the change, or the change sees it, so none slips between the
+/// first check and the write. Every writer takes the policy before a provider, and the profiles
+/// before the policy, so no two wait on each other.
+async fn still_in(change: &mut PgConnection, caller: &Session) -> Result<bool, sqlx::Error> {
+    let required: bool = sqlx::query_scalar("select required from sign_in_policy for share")
+        .fetch_one(&mut *change)
+        .await?;
+    if !required {
+        return Ok(false);
+    }
     let held: Option<Uuid> = sqlx::query_scalar(
-        "select p.id from profiles p cross join sign_in_policy s \
-         where p.id = $1 and s.required for share",
+        "select p.id from profiles p join identity_providers i on i.id = $2 and i.enabled \
+         where p.id = $1 for share",
     )
-    .bind(caller)
+    .bind(caller.profile_id)
+    .bind(caller.provider_id)
     .fetch_optional(change)
     .await?;
     Ok(held.is_some())
@@ -121,7 +133,7 @@ async fn create_invite(
 ) -> ApiResult<(StatusCode, Json<NewInvite>)> {
     let caller = someone(&state, &headers).await?;
     let mut change = state.pool.begin().await.map_err(internal("invite"))?;
-    if !still_in(&mut change, caller)
+    if !still_in(&mut change, &caller)
         .await
         .map_err(internal("invite"))?
     {
@@ -161,7 +173,7 @@ async fn withdraw_invite(
         .begin()
         .await
         .map_err(internal("withdraw invite"))?;
-    if !still_in(&mut change, caller)
+    if !still_in(&mut change, &caller)
         .await
         .map_err(internal("withdraw invite"))?
     {
@@ -185,7 +197,7 @@ async fn remove_profile(
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     let caller = someone(&state, &headers).await?;
-    match remove(&state.pool, caller, id)
+    match remove(&state.pool, &caller, id)
         .await
         .map_err(internal("remove profile"))?
     {
@@ -209,7 +221,7 @@ enum Removal {
 /// Removes a profile and its linked sign-ins, which ends its sessions. A profile stays while no
 /// other profile can sign in with an enabled provider, so a workshop is never left with no one who
 /// can. The caller must still be in, with sign-in still required, once every profile is held.
-async fn remove(pool: &PgPool, caller: Uuid, id: Uuid) -> Result<Removal, sqlx::Error> {
+async fn remove(pool: &PgPool, caller: &Session, id: Uuid) -> Result<Removal, sqlx::Error> {
     let mut change = pool.begin().await?;
     let everyone: Vec<Uuid> = sqlx::query_scalar("select id from profiles for update")
         .fetch_all(&mut *change)

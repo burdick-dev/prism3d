@@ -6,6 +6,7 @@ use axum::http::header;
 
 use uuid::Uuid;
 
+use super::cookie::Session;
 use super::cookie::open_session;
 use super::profiles::profile_exists;
 use super::provider::provider;
@@ -27,6 +28,13 @@ pub async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, Sta
 /// The caller's profile: its session's, while that profile exists and its provider is enabled.
 /// Removing a profile ends its sessions.
 pub async fn current_profile(state: &AppState, headers: &HeaderMap) -> Option<Uuid> {
+    current_session(state, headers)
+        .await
+        .map(|session| session.profile_id)
+}
+
+/// The caller's session, while its profile exists and its provider is enabled.
+pub async fn current_session(state: &AppState, headers: &HeaderMap) -> Option<Session> {
     let value = named_cookie(headers, SESSION_COOKIE)?;
     let session = open_session(&state.session_key, &value)?;
     let enabled = matches!(
@@ -36,15 +44,15 @@ pub async fn current_profile(state: &AppState, headers: &HeaderMap) -> Option<Uu
     let exists = profile_exists(&state.pool, session.profile_id)
         .await
         .unwrap_or(false);
-    (enabled && exists).then_some(session.profile_id)
+    (enabled && exists).then_some(session)
 }
 
-/// The caller's profile while sign-in is required. Once it is off, a session left from before
+/// The caller's session while sign-in is required. Once it is off, a session left from before
 /// stands for no one, since anyone who reaches the workshop is let in alongside it.
-pub async fn signed_in_profile(state: &AppState, headers: &HeaderMap) -> Option<Uuid> {
+pub async fn signed_in_session(state: &AppState, headers: &HeaderMap) -> Option<Session> {
     let required = super::policy::required(&state.pool).await.unwrap_or(false);
     if required {
-        current_profile(state, headers).await
+        current_session(state, headers).await
     } else {
         None
     }

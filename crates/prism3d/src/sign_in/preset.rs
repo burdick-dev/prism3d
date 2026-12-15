@@ -20,7 +20,8 @@ pub fn presets() -> &'static [Preset] {
             authorize_url: None,
             token_url: None,
             user_url: None,
-            scope: Some("openid"),
+            // Google refuses `openid` alone. The name it then sends is not kept.
+            scope: Some("openid profile"),
             response_mode: "query",
         },
         Preset {

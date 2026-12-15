@@ -1,5 +1,5 @@
 import "./filament-details.css";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PrinterError } from "../data/errors";
 import { filamentRows, filamentSummary, filamentTitle, slotPlace, textOn } from "../data/filament";
 import type { Slot } from "../data/printers";
@@ -32,11 +32,17 @@ export function SlotWithDetails({
   // Counts the spools assigned here, so the details read their answer again.
   const [assigned, setAssigned] = useState(0);
   const wrap = useRef<HTMLSpanElement>(null);
-  const close = () => {
-    setAssigning(null);
-    // The details closed when focus moved into the dialog; focus goes back to the slot.
-    queueMicrotask(() => wrap.current?.querySelector<HTMLButtonElement>("button.slot")?.focus());
-  };
+  // The details closed when focus moved into the dialog; focus goes back to the slot once the
+  // dialog is gone, however it closed, since a modal dialog keeps the slot inert until then.
+  const was = useRef(false);
+  useEffect(() => {
+    if (assigning) was.current = true;
+    else if (was.current) {
+      was.current = false;
+      wrap.current?.querySelector<HTMLButtonElement>("button.slot")?.focus();
+    }
+  }, [assigning]);
+  const close = () => setAssigning(null);
   return (
     <span ref={wrap} className="slot-with-details">
       <HoverDetails

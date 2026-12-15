@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { printer } from "../../__tests__/fixtures";
 import type { Slot } from "../../data/printers";
@@ -39,8 +40,31 @@ describe("a printer that cannot say whether its external holder has filament", (
   });
 
   test("stays a plain empty holder while the filament service has no place for it", async () => {
-    fakeApi({ "GET /api/filament/printer-slot": { body: { spool: null, placed: null, color: null, place: null } } });
+    const api = fakeApi({
+      "GET /api/filament/printer-slot": { body: { spool: null, placed: null, color: null, place: null } },
+    });
     render(<PrinterCard printer={printer({ slots: [prusa] })} />);
-    expect((await screen.findByText("Empty")).closest("button")).toBeNull();
+    await waitFor(() => expect(api.sent("GET", "/api/filament/printer-slot").length).toBe(1));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Empty/ })).toBeNull());
+    expect(screen.getByText("Empty")).toBeTruthy();
+  });
+
+  test("says nothing of a spool it could not look for, and tries again when asked", async () => {
+    const user = userEvent.setup();
+    const placed = {
+      code: "YEL01",
+      color_name: "Yellow",
+      material: "PLA",
+      hex: "#F5F020",
+      remaining_weight_grams: 800,
+    };
+    let calls = 0;
+    fakeApi({
+      "GET /api/filament/printer-slot": () =>
+        ++calls === 1 ? { status: 503, body: {} } : { body: { spool: null, placed, color: null, place } },
+    });
+    render(<PrinterCard printer={printer({ slots: [prusa] })} />);
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /PLA/ })).toBeTruthy();
   });
 });

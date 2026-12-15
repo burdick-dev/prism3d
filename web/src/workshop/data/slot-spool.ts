@@ -75,13 +75,13 @@ export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit, agai
   const [answer, setAnswer] = useState<SlotAnswer>({ spool: { state: "reading" }, place: null });
   const asked = askedOf(slot, printerId, unit);
   const tagged = Boolean(slot.tag);
+  // Asking about another slot starts over; asking again about this one keeps the answer shown.
   useEffect(() => {
-    if (!asked) {
-      setAnswer({ spool: { state: "none" }, place: null });
-      return;
-    }
+    setAnswer(asked ? { spool: { state: "reading" }, place: null } : { spool: { state: "none" }, place: null });
+  }, [asked, tagged]);
+  useEffect(() => {
+    if (!asked) return;
     let current = true;
-    setAnswer({ spool: { state: "reading" }, place: null });
     fetch(`/api/filament/printer-slot?${asked}`, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
@@ -98,7 +98,8 @@ export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit, agai
         if (current) setAnswer({ spool, place: body.place ?? null });
       })
       .catch(() => {
-        if (current) setAnswer({ spool: { state: "unread" }, place: null });
+        if (current)
+          setAnswer((was) => (was.spool.state === "reading" ? { spool: { state: "unread" }, place: null } : was));
       });
     return () => {
       current = false;

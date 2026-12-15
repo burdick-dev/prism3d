@@ -71,7 +71,9 @@ describe("a printer that cannot say whether its external holder has filament", (
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("button", { name: /PLA/ })).toBeTruthy();
   });
+});
 
+describe("a printer that cannot say what is in its external holder, read again", () => {
   test("shows in its open details the spool another tab put there, once read again", async () => {
     const spool = (code: string) => ({
       code,

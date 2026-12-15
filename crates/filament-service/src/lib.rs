@@ -8,6 +8,7 @@
 
 mod ams_drying;
 mod catalog;
+mod changes;
 mod custom;
 mod details;
 mod details_edit;
@@ -65,6 +66,8 @@ pub struct AppState {
     /// Prism3D's address as people reach it, such as `https://prism3d.example`, for the links
     /// that labels' QR codes open (ADR 0017).
     pub public_url: Arc<str>,
+    /// The change streams open on this process (ADR 0020).
+    pub changes: changes::Changes,
 }
 
 /// This service's migration history. `prism3d` records its own in `_sqlx_migrations`.
@@ -175,7 +178,18 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
     tokio::spawn(printer_moves::watch(pool.clone()));
-    let router = router(pool, catalog, &settings.web_root, &settings.public_url);
+    let changes = changes::Changes::default();
+    let listening = changes::listen(&pool)
+        .await
+        .map_err(|error| format!("listening for changes failed: {error}"))?;
+    tokio::spawn(changes::watch(pool.clone(), changes.clone(), listening));
+    let router = app(
+        pool,
+        catalog,
+        &settings.web_root,
+        &settings.public_url,
+        changes,
+    );
     Ok((listener, router))
 }
 
@@ -215,15 +229,34 @@ pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> 
         .map_err(|error| format!("server failed: {error}"))
 }
 
+/// The service's routes, with a change stream that nothing feeds: for a test of the routes alone.
 pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str) -> Router {
+    app(
+        pool,
+        catalog,
+        web_root,
+        public_url,
+        changes::Changes::default(),
+    )
+}
+
+fn app(
+    pool: PgPool,
+    catalog: Catalog,
+    web_root: &Path,
+    public_url: &str,
+    changes: changes::Changes,
+) -> Router {
     let state = AppState {
         pool,
         catalog: Arc::new(catalog),
         public_url: public_url.into(),
+        changes,
     };
     Router::new()
         .route("/api/filament/health", get(health))
         .merge(catalog::routes())
+        .merge(changes::routes())
         .merge(import_commit::routes())
         .merge(import_preview::routes())
         .merge(labels::routes())

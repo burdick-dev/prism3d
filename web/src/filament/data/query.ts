@@ -6,12 +6,23 @@ import { SignedOut } from "./catalog";
  * The filament app's one store of server answers (ADR 0020). Every read goes through it, so coming
  * back to a page draws its last answer at once while a fresh one is read.
  *
- * Until the change stream is built, no answer counts as fresh: each page reads again when it opens,
- * as it did before, and the cached answer only fills the wait. A failed read is not tried again.
+ * While the change stream is open (`changes.ts`), an answer stays fresh for five minutes, or until
+ * the stream says it changed: coming back to a page reads nothing. While the stream is down no
+ * answer is fresh, so each page reads again when it opens and the cached answer only fills the
+ * wait. A failed read is not tried again.
  */
+let streaming = false;
+
+/** Says whether the change stream is open now; `changes.ts` keeps it. */
+export const streamIs = (open: boolean) => {
+  streaming = open;
+};
+
+const FRESH_WHILE_STREAMING = 5 * 60_000;
+
 export const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: false, staleTime: 0, gcTime: 30 * 60_000 },
+    queries: { retry: false, staleTime: () => (streaming ? FRESH_WHILE_STREAMING : 0), gcTime: 30 * 60_000 },
   },
 });
 

@@ -185,6 +185,24 @@ describe("a list that could not be read while the stream is open", () => {
     expect(await screen.findByRole("heading", { name: "U1" })).toBeTruthy();
   });
 
+  test("a list read stopped as the stream opens does not keep an event from reading the list", async () => {
+    let calls = 0;
+    const api = fakeApi({
+      [`GET ${LIST}`]: () => (calls++ === 0 ? new Promise(() => undefined) : { status: 500 }),
+      "GET /api/printer-models": { body: [u1Model] },
+    });
+    const stream = api.stream(STREAM);
+    render(<WorkshopScreen />);
+    await waitFor(() => expect(calls).toBe(1));
+    await act(async () => stream.open());
+    await screen.findByText(notices.unread);
+
+    api.route(`GET ${LIST}`, { body: [u1] });
+    await act(async () => stream.send("printer", u1));
+
+    expect(await screen.findByRole("heading", { name: "U1" })).toBeTruthy();
+  });
+
   test("an event does not hide that the list could not be read", async () => {
     const { api, stream, reads } = await open();
     await opened(stream, reads);

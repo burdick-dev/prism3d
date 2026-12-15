@@ -9,6 +9,11 @@ type Route = Reply | ((sent: Sent) => Reply | Promise<Reply>);
 
 const realFetch = globalThis.fetch;
 
+/** Fails when `signal` aborts, with its reason, as the browser's fetch does. */
+function stopped(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+}
+
 /**
  * The browser's side of a Server-Sent Events stream, which the test opens, sends events on and
  * drops. Installed only when a test asks for the change stream, so other tests run without one.
@@ -53,7 +58,11 @@ export function fakeApi(initial: Record<string, Route> = {}) {
     const request = { method, path: url.pathname, body, query: url.search };
     sent.push(request);
     const route = routes.get(`${method} ${url.pathname}`);
-    const reply = await (typeof route === "function" ? route(request) : (route ?? { status: 404 }));
+    const answer = typeof route === "function" ? route(request) : (route ?? { status: 404 });
+    // As in the browser, a read the page stops fails at once, however long its answer takes.
+    const signal = init?.signal;
+    signal?.throwIfAborted();
+    const reply = await (signal ? Promise.race([answer, stopped(signal)]) : answer);
     const status = reply.status ?? 200;
     const text = reply.body === undefined ? null : JSON.stringify(reply.body);
     return new Response(status === 204 ? null : text, { status });

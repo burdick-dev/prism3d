@@ -129,4 +129,34 @@ Look at this again if a hosted catalog service is built, if DoltLite does not ho
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+~~It starts from OFDB and adds makers' data sheets, makers' stores, OpenPrintTag and FilamentColors.xyz.~~
+
+~~What has been collected lives in `catalog.db`, a [DoltLite](https://github.com/dolthub/doltlite) file committed in the repository: SQLite with Dolt's commits, branches and diffs.~~
+
+~~Every change to it is a Dolt commit, so its history answers what was known and when.~~
+
+~~It records when each source was last checked, so a run fetches only what is stale.~~
+
+~~Raw sheets are not in it; they are cached by their hash.~~
+
+~~A scheduled workflow fetches what is stale, writes it to `catalog.db` as a Dolt commit, and opens a pull request with the run's own token. It opens none while an earlier one is still open.~~
+
+~~The pull request's checks are the repository's tests, the automated value checks, and a guard. The guard fails a change that does not descend from main's Dolt commit, or that removes a brand, filament or color, and writes what changed to the run's summary. A collector refuses a source's snapshot that drops more than a small share of what it listed before.~~
+
+~~The pull request merges itself when every check passes. Main accepts changes only by pull request with those checks.~~
+
+~~The repository's code, readers, curated inputs and tests are in git beside `catalog.db`. The repository can stay private.~~
+
+~~Bad, because `catalog.db` is a binary file in git. Its diffs are read with SQL, not on GitHub, and the repository grows with every change in the world. A day's changes to 6% of OFDB's colors added about 50 KB packed in the proof.~~
+
+~~Bad, because DoltLite is in beta.~~
+
+~~The data repository's guard job and collector tests cover keeping entries and refusing broken snapshots.~~
+
+~~Look at this again if a hosted catalog service is built, if DoltLite does not hold up, or if discontinued states go stale between images often enough to matter.~~
+
+This ADR decides only what Prism3D relies on: the catalog is built outside Prism3D, in [burdick-dev/prism3d-filament-catalog](https://github.com/burdick-dev/prism3d-filament-catalog); it is published as a versioned OCI artifact whose `catalog.sqlite` Prism3D reads with an exact schema; and Prism3D bundles one version at build time and never writes to it. Which sources the catalog uses, how it collects, stores and versions its data, and how its changes are checked and merged are that repository's decisions, documented in its README, and can change without amending this ADR.
+
+Look at this again if a hosted catalog service is built, or if discontinued states go stale between images often enough to matter.

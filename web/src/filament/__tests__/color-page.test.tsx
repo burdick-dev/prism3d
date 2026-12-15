@@ -39,13 +39,8 @@ describe("a color's page", () => {
 
     const card = screen.getByRole("region", { name: "Color" });
     expect(within(card).getByText("Lab").nextElementSibling?.textContent).toBe("10.2, −0.4, 0.3OpenPrintTag");
-    expect(within(card).getByRole("img", { name: "Swatch, front of Charcoal Black" }).getAttribute("src")).toBe(
-      "https://filamentcolors.xyz/media/front.jpg",
-    );
-    expect(within(card).queryByText("Swatch, back")).toBeNull();
-    expect(within(card).getAllByRole("link", { name: "FilamentColors.xyz" })[0]?.getAttribute("href")).toBe(
-      "https://filamentcolors.xyz/swatch/42/",
-    );
+    // FilamentColors.xyz's swatches and their photos are no longer in the catalog.
+    expect(within(card).queryByRole("img")).toBeNull();
   });
 
   test("shows each size's codes, your spools of the color, and its nozzle and bed", async () => {

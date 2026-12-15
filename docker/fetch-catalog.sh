@@ -24,7 +24,7 @@ if [ -z "$reference" ]; then
   echo "$pin has no FROM line, and FILAMENT_CATALOG_REFERENCE is not set" >&2
   exit 1
 fi
-artifact_type=application/vnd.burdick-dev.filament-catalog.v5
+artifact_type=application/vnd.burdick-dev.filament-catalog.v6
 
 repository=${reference%%@*}
 digest=

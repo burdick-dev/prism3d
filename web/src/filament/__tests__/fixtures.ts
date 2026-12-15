@@ -55,13 +55,6 @@ const charcoal: Color = {
   ral: "9004 Signal black",
   pantone: null,
   traits: ["matte"],
-  measured: {
-    hex: "#1E1E1E",
-    transmission_distance: 1.4,
-    front_photo: "https://filamentcolors.xyz/media/front.jpg",
-    back_photo: null,
-    url: "https://filamentcolors.xyz/swatch/42/",
-  },
   discontinued: false,
   sizes: [
     {
@@ -93,7 +86,6 @@ const charcoal: Color = {
     lab: "openprinttag",
     ral: "openprinttag",
     traits: "ofdb",
-    measured: "filamentcolors",
   },
 };
 
@@ -109,7 +101,6 @@ export const cotton: Color = {
   ral: null,
   pantone: null,
   traits: [],
-  measured: null,
   discontinued: false,
   sizes: [],
   sources: { hex: "ofdb" },

@@ -37,11 +37,6 @@ export function colorValues(color: Color): Value[] {
     color.transmission_distance !== null ? String(color.transmission_distance) : null,
     "transmission_distance",
   );
-  const measured = color.measured?.transmission_distance;
-  if (measured != null) {
-    const note = `${measured} measured at ${sourceName("filamentcolors")}`;
-    td.source = td.value === NONE ? note : `${td.source} · ${note}`;
-  }
   return [
     rgb ? { label: "RGB", value: rgb, source: "From the catalog hex" } : known("RGB", null, "hex"),
     known("Lab", color.lab ? color.lab.map(signed).join(", ") : null, "lab"),

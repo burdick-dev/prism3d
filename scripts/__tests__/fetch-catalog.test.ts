@@ -143,7 +143,7 @@ describe("fetch-catalog.sh", () => {
     const run = fetchCatalog(`${repository}:4@${digests["4"]}`);
     expect(run.code).not.toBe(0);
     expect(run.stderr).toContain(
-      `${repository}:4@${digests["4"]} is application/vnd.burdick-dev.filament-catalog.v4, not ${artifactType}; this Prism3D reads only version 6 of the catalog`,
+      `${repository}:4@${digests["4"]} is application/vnd.burdick-dev.filament-catalog.v4, not ${artifactType}; this Prism3D reads only version 7 of the catalog`,
     );
     expect(existsSync(run.out)).toBe(false);
   });

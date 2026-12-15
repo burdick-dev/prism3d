@@ -385,6 +385,30 @@ async fn a_slot_without_a_tag_names_the_spool_a_person_put_in_its_place() {
 }
 
 #[tokio::test]
+async fn a_spool_put_in_a_slot_takes_the_place_of_the_one_there() {
+    let service = service().await;
+    printer(&service, H2D, "H2D", "H2D").await;
+    external(&service, H2D, "external:254", "External left").await;
+    let url = format!("/api/filament/printer-slot?printer={H2D}&holder=external:254");
+    let holder = service.get(&url).await["place"]["id"].clone();
+    let first = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    let second = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    for code in [&first, &second] {
+        let (status, moved) = move_to(&service, code, json!({ "place_id": holder })).await;
+        assert_eq!(status, 200, "{moved}");
+    }
+    let slot = service.get(&url).await;
+    assert_eq!(slot["placed"]["code"], json!(second));
+    let left = service.get(&format!("/api/filament/spools/{first}")).await;
+    assert_eq!(left["place"], Value::Null, "the one before is not placed");
+    assert_eq!(left["history"].as_array().expect("history").len(), 3);
+}
+
+#[tokio::test]
 async fn a_printer_place_becomes_its_printers_external_holder_with_its_spools() {
     let postgres = test_support::migrated_by_prism3d().await;
     let mut before = sqlx::migrate!("./migrations");

@@ -133,6 +133,53 @@ pub(crate) async fn seen(
     history::record(change, spool, "moved", detail).await
 }
 
+/// A printer's AMS position or external holder holds one spool: the spool that was there goes to
+/// Not placed, as it does when the printer reads another tag in that spot.
+async fn displace(
+    change: &mut Change<'_>,
+    place: Uuid,
+    kind: &str,
+    position: Option<i32>,
+    keep: Uuid,
+) -> Result<(), sqlx::Error> {
+    if kind != "external" && !(kind == "ams" && position.is_some()) {
+        return Ok(());
+    }
+    let others: Vec<Uuid> = sqlx::query_scalar(
+        "select id from spools where place_id = $1 and position is not distinct from $2 \
+         and id <> $3 and archived_at is null",
+    )
+    .bind(place)
+    .bind(position)
+    .bind(keep)
+    .fetch_all(&mut **change)
+    .await?;
+    for other in others {
+        let from: Where = sqlx::query_as(
+            "select place_id, spot_column, spot_row, position from spools where id = $1",
+        )
+        .bind(other)
+        .fetch_one(&mut **change)
+        .await?;
+        sqlx::query(
+            "update spools set place_id = null, spot_column = null, spot_row = null, \
+             position = null, placed_at = clock_timestamp() where id = $1",
+        )
+        .bind(other)
+        .execute(&mut **change)
+        .await?;
+        let from_text = from_text(change, &from).await?;
+        history::record(
+            change,
+            other,
+            "moved",
+            json!({ "from": from_text, "to": null }),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// Moves the spool with `code` to `to`, and records where it came from.
 async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Result<(), Failure> {
     let spool = history::current(change, code).await?;
@@ -179,6 +226,9 @@ async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Resul
     .bind(position)
     .execute(&mut **change)
     .await?;
+    if let (Some(id), Some(place)) = (to.place_id, place.as_ref()) {
+        displace(change, id, &place.kind, position, spool.id).await?;
+    }
     let from_text = from_text(change, &from).await?;
     let to_text = match to.place_id {
         Some(id) => spot_text(change, id, spot, position).await?,

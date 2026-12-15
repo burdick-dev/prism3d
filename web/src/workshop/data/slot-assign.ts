@@ -42,7 +42,7 @@ export function candidatesOf(groups: Group[], slot: Reported): Candidate[] {
             grams: Math.round(spool.remaining_grams),
             material,
             hex,
-            sameMaterial: wanted === "" || family(material) === wanted,
+            sameMaterial: family(material) !== "" && (wanted === "" || family(material) === wanted),
             distance: colorDistance(hex, slot.color),
           };
         }),

@@ -3,9 +3,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../ui";
 import type { Slot } from "../data/printers";
-import { assignSpool, type Candidate, useCandidates } from "../data/slot-assign";
+import { type Candidate, useCandidates } from "../data/slot-assign";
 import { matches, searched } from "../data/slot-match";
 import type { SlotPlace } from "../data/slot-spool";
+import { useAssign } from "../data/use-assign";
 
 /** What the slot reports, as the filter names it: "PLA in this color", "this color", or "this filament". */
 function reportedWords(slot: Slot): string {
@@ -27,7 +28,8 @@ export function AssignDialog({
   slot: Slot;
   place: SlotPlace;
   title: string;
-  onClose: () => void;
+  /** `assigned` is set when a spool was put in the slot. */
+  onClose: (assigned?: boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -59,28 +61,52 @@ export function AssignDialog({
   );
 }
 
-function Choosing({ slot, place, onClose }: { slot: Slot; place: SlotPlace; onClose: () => void }) {
+function Choosing({ slot, place, onClose }: { slot: Slot; place: SlotPlace; onClose: (assigned?: boolean) => void }) {
   const { found, retry } = useCandidates({ material: slot.material, color: slot.color });
   const [query, setQuery] = useState("");
   const [only, setOnly] = useState(true);
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const assign = async () => {
-    setBusy(true);
-    const refused = await assignSpool(code, place);
-    setBusy(false);
-    setRefusal(refused);
-    if (!refused) onClose();
-  };
+  const { busy, refusal, assign } = useAssign(place, () => onClose(true));
   const spools = Array.isArray(found) ? found : [];
   const shown = spools.filter((spool) => (!only || matches(spool)) && searched(query, spool.name, spool.code));
+  // Only a spool the list shows can be assigned: a search or the switch may have hidden the one chosen.
+  const chosen = shown.find((spool) => spool.code === code);
   return (
     <>
       <p className="assign-reported">
         {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
         The slot reports {[slot.material, slot.color].filter(Boolean).join(" · ") || "no filament"}.
       </p>
+      <Filters slot={slot} query={query} setQuery={setQuery} only={only} setOnly={setOnly} />
+      <Spools found={found} shown={shown} code={code} choose={setCode} retry={retry} only={only} />
+      {refusal ? <p role="alert">{refusal}</p> : null}
+      <div className="actions">
+        <Button type="button" variant="secondary" onClick={() => onClose()}>
+          Cancel
+        </Button>
+        <Button type="button" disabled={!chosen || busy} onClick={() => chosen && assign(chosen.code)}>
+          {busy ? "Assigning…" : "Assign"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function Filters({
+  slot,
+  query,
+  setQuery,
+  only,
+  setOnly,
+}: {
+  slot: Slot;
+  query: string;
+  setQuery: (query: string) => void;
+  only: boolean;
+  setOnly: (only: boolean) => void;
+}) {
+  return (
+    <>
       <input
         type="search"
         aria-label="Search your spools"
@@ -92,16 +118,6 @@ function Choosing({ slot, place, onClose }: { slot: Slot; place: SlotPlace; onCl
         <input type="checkbox" checked={only} onChange={(event) => setOnly(event.target.checked)} />
         Only {reportedWords(slot)}
       </label>
-      <Spools found={found} shown={shown} code={code} choose={setCode} retry={retry} only={only} />
-      {refusal ? <p role="alert">{refusal}</p> : null}
-      <div className="actions">
-        <Button type="button" variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="button" disabled={!code || busy} onClick={assign}>
-          {busy ? "Assigning…" : "Assign"}
-        </Button>
-      </div>
     </>
   );
 }

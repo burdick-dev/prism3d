@@ -179,10 +179,14 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
         .map_err(|error| format!("bind failed: {error}"))?;
     tokio::spawn(printer_moves::watch(pool.clone()));
     let changes = changes::Changes::default();
-    let listening = changes::listen(&pool)
+    // The listener's own pool, so the service's pool can close while it holds its connection.
+    let listener_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_lazy_with((*pool.connect_options()).clone());
+    let listening = changes::listen(&listener_pool)
         .await
         .map_err(|error| format!("listening for changes failed: {error}"))?;
-    tokio::spawn(changes::watch(pool.clone(), changes.clone(), listening));
+    tokio::spawn(changes::watch(listener_pool, changes.clone(), listening));
     let router = app(
         pool,
         catalog,

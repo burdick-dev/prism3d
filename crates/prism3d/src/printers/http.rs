@@ -20,6 +20,7 @@ use super::Model;
 use super::ProbeError;
 use super::camera;
 use super::controls;
+use super::events;
 use super::finish_photo;
 use super::history;
 use super::inputs;
@@ -42,6 +43,7 @@ use crate::error::internal;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/printers", get(list).post(connect))
+        .route("/api/printers/events", get(events::stream))
         .route("/api/printers/{id}", post(edit).delete(remove))
         .route("/api/printers/{id}/controls", post(controls::send))
         .route("/api/printers/{id}/history", get(history))
@@ -85,15 +87,7 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PrinterView>>
     Ok(Json(
         printers
             .into_iter()
-            .map(|printer| {
-                let id = printer.id;
-                let mut view = PrinterView::new(printer, &state.filaments);
-                let images = state.sessions.plate_images();
-                view.plate_image = images.shown(id, view.job_name.as_deref());
-                let photos = state.sessions.finish_photos();
-                view.finish_photo = photos.shown(id, view.job_name.as_deref());
-                view
-            })
+            .map(|printer| PrinterView::shown(printer, &state.filaments, &state.sessions))
             .collect(),
     ))
 }

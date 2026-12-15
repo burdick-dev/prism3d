@@ -12,6 +12,7 @@ pub use app::router;
 pub use app::web_root;
 pub use printers::Cameras;
 pub use printers::Catalog;
+pub use printers::Changes;
 pub use printers::Sessions;
 pub use printers::resume;
 pub use sign_in::NewProvider;

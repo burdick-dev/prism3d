@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
+import { keys, pollEvery, workshopClient } from "./query";
 import type { Reading } from "./readings";
 
 /** "This print" runs from the current job's start; the others reach back that far from now. */
@@ -25,7 +27,7 @@ export type History = {
   stats: { now: number; avg: number; min: number; max: number } | null;
 };
 
-/** How often an open graph fetches again: as often as the service samples a printer. */
+/** How often an open graph fetches again while the stream is down: as often as a printer is sampled. */
 export const REFRESH_MS = 60_000;
 
 /** The series a temperature tile's graph shows: its heater, or `nozzle` on a printer with one unnamed toolhead. */
@@ -37,36 +39,33 @@ export function fanSeries(label: string) {
   return `fan:${label}`;
 }
 
+async function readHistory(url: string): Promise<History> {
+  const response = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`history ${response.status}`);
+  return (await response.json()) as History;
+}
+
 /**
- * Fetches one series while its panel is open, and again every minute. Keeps the last answer
- * while the next is on its way, so the graph does not blink. `null` until the first answer.
+ * Fetches one series while its panel is open, and again whenever its printer has a new sample: the
+ * change stream says so, or, while it is down, every minute. Keeps the series' last answer while
+ * the next is on its way, and when it fails, so the graph does not blink; a range that cannot be
+ * read keeps the range shown before, as it always has. Another printer or series never shows the
+ * last one's graph. `null` until the first answer.
  */
 export function useHistory(printerId: string, series: string, range: Range) {
-  const [history, setHistory] = useState<History | null>(null);
-  useEffect(() => {
-    let live = true;
-    /** The newest request; an older answer that arrives after it, or after a range change, is dropped. */
-    let latest = 0;
-    const url = `/api/printers/${encodeURIComponent(printerId)}/history?series=${encodeURIComponent(series)}&range=${range}`;
-    async function load() {
-      const request = ++latest;
-      try {
-        const response = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
-        if (!response.ok) return;
-        const answer = (await response.json()) as History;
-        if (live && request === latest) setHistory(answer);
-      } catch {
-        // The next refresh tries again; the graph keeps what it showed.
-      }
-    }
-    void load();
-    const timer = window.setInterval(() => void load(), REFRESH_MS);
-    return () => {
-      live = false;
-      window.clearInterval(timer);
-    };
-  }, [printerId, series, range]);
-  return history;
+  const url = `/api/printers/${encodeURIComponent(printerId)}/history?series=${encodeURIComponent(series)}&range=${range}`;
+  const query = useQuery(
+    {
+      queryKey: [...keys.history(printerId), series, range],
+      queryFn: () => readHistory(url),
+      refetchInterval: pollEvery(REFRESH_MS),
+    },
+    workshopClient,
+  );
+  const of = `${printerId}\n${series}`;
+  const last = useRef<{ of: string; history: History } | null>(null);
+  if (query.data) last.current = { of, history: query.data };
+  return last.current?.of === of ? last.current.history : null;
 }
 
 /**

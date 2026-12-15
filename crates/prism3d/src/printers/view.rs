@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::Catalog;
 use super::Model;
+use super::Sessions;
 use super::camera;
 use super::errors;
 use super::models;
@@ -77,6 +78,16 @@ fn shown(model: &Model, details: Details) -> Details {
 }
 
 impl PrinterView {
+    /// The printer as the card shows it, with the plate image and finish photo its session keeps.
+    pub(super) fn shown(printer: store::Printer, filaments: &Catalog, sessions: &Sessions) -> Self {
+        let id = printer.id;
+        let mut view = Self::new(printer, filaments);
+        let job = view.job_name.as_deref();
+        view.plate_image = sessions.plate_images().shown(id, job);
+        view.finish_photo = sessions.finish_photos().shown(id, job);
+        view
+    }
+
     /// The printer as the card shows it, with its slots described from the filament catalog.
     pub(super) fn new(printer: store::Printer, filaments: &Catalog) -> Self {
         let model = models::resolve(printer.model.as_deref());

@@ -152,6 +152,7 @@ mod tests {
     use super::login_state;
     use super::open_login_state;
     use super::open_session;
+    use super::random_token;
     use super::safe_next;
     use super::session_cookie;
     use uuid::Uuid;
@@ -180,7 +181,8 @@ mod tests {
     #[test]
     fn login_state_round_trips_the_verifier() {
         let verifier = "pkce-verifier-not-in-the-url";
-        let state = LoginState::new(Uuid::nil(), verifier, "nonce", "/printers", "bind", None);
+        let nonce = random_token();
+        let state = LoginState::new(Uuid::nil(), verifier, &nonce, "/printers", "bind", None);
         let sealed = login_state(&key(), &state);
         assert!(!sealed.contains(verifier));
         let state = open_login_state(&key(), &sealed).expect("state");

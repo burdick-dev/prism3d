@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Banner } from "../ui";
-import { type SignInChoice, type SignInChoices, joinError, shouldSkipSignIn, signInError, signInStart } from "./flow";
+import { joinError, type SignInChoice, type SignInChoices, shouldSkipSignIn, signInError, signInStart } from "./flow";
 import "./sign-in.css";
 
 export function SignIn() {
@@ -28,9 +28,7 @@ export function SignIn() {
     };
   }, [queryError, next, stay]);
 
-  return (
-    <SignInCard choices={choices} error={error} joining={joinError(queryError)} failed={failed} next={next} />
-  );
+  return <SignInCard choices={choices} error={error} joining={joinError(queryError)} failed={failed} next={next} />;
 }
 
 /** The enabled providers and whether setup is due, or `null` when they could not be read. */
@@ -61,37 +59,57 @@ export function SignInCard({
   return (
     <div className="gate">
       <main className="gate-card">
-        <p className="brand-name">Prism3D</p>
-        <h1>{setup ? "Set up this workshop" : "Sign in"}</h1>
-        <p>
-          {setup
-            ? "Enter the setup code printed in the server's log, choose the name people here will see, and sign in with an account you have. Prism3D does not keep a password."
-            : "Use an account this workshop already accepts. Prism3D does not keep a password."}
-        </p>
+        <Intro setup={setup} />
         {error ? <Banner>{error}</Banner> : null}
         {failed ? <Banner>The sign-in providers could not be read.</Banner> : null}
-        {providers?.length === 0 ? <p>No identity providers are enabled.</p> : null}
-        {providers && !setup ? (
-          <div className="continues">
-            {providers.map((provider) => (
-              <a key={provider.id} className="continue" href={signInStart(provider.id, next)}>
-                Continue with {provider.name}
-              </a>
-            ))}
-          </div>
-        ) : null}
-        {providers?.length ? (
-          setup ? (
-            <JoinForm providers={providers} next={next} setup />
-          ) : (
-            <details className="join" open={joining}>
-              <summary>Have an invite code?</summary>
-              <JoinForm providers={providers} next={next} setup={false} />
-            </details>
-          )
-        ) : null}
+        {providers ? <Choices providers={providers} setup={setup} joining={joining} next={next} /> : null}
       </main>
     </div>
+  );
+}
+
+function Intro({ setup }: { setup: boolean }) {
+  return (
+    <>
+      <p className="brand-name">Prism3D</p>
+      <h1>{setup ? "Set up this workshop" : "Sign in"}</h1>
+      <p>
+        {setup
+          ? "Enter the setup code printed in the server's log, choose the name people here will see, and sign in with an account you have. Prism3D does not keep a password."
+          : "Use an account this workshop already accepts. Prism3D does not keep a password."}
+      </p>
+    </>
+  );
+}
+
+/** While setup is due, only the setup form: an account with no profile could only be refused. */
+function Choices({
+  providers,
+  setup,
+  joining,
+  next,
+}: {
+  providers: SignInChoice[];
+  setup: boolean;
+  joining: boolean;
+  next: string;
+}) {
+  if (providers.length === 0) return <p>No identity providers are enabled.</p>;
+  if (setup) return <JoinForm providers={providers} next={next} setup />;
+  return (
+    <>
+      <div className="continues">
+        {providers.map((provider) => (
+          <a key={provider.id} className="continue" href={signInStart(provider.id, next)}>
+            Continue with {provider.name}
+          </a>
+        ))}
+      </div>
+      <details className="join" open={joining}>
+        <summary>Have an invite code?</summary>
+        <JoinForm providers={providers} next={next} setup={false} />
+      </details>
+    </>
   );
 }
 

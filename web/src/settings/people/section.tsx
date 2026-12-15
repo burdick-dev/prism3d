@@ -3,20 +3,19 @@ import { ConfirmDialog } from "../../confirm-dialog";
 import { loginPath } from "../../sign-in/flow";
 import { Banner, Button } from "../../ui";
 import {
-  day,
-  inviteLine,
   lastProfile,
   type NewInvite,
+  outcome,
   type People as PeopleList,
   type Person,
-  outcome,
-  signsInWith,
+  signInFirst,
   unchanged,
   unconfirmed,
   unread,
   unreadCode,
 } from "./people";
 import "./people.css";
+import { CreatedCode, Rows } from "./rows";
 
 const signIn = () => window.location.assign(loginPath("/settings"));
 
@@ -27,6 +26,7 @@ export function People() {
   const [created, setCreated] = useState<NewInvite | null>(null);
   const [removing, setRemoving] = useState<Person | null>(null);
   const [busy, setBusy] = useState(false);
+  const signedIn = Boolean(list?.you);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/people", { credentials: "same-origin" });
@@ -89,56 +89,31 @@ export function People() {
     <section className="people">
       <div className="section-head">
         <h2>People</h2>
-        <p>Everyone here can run the workshop, invite people and remove anyone. Prism3D keeps only the name each person chose.</p>
+        <p>
+          Everyone here can run the workshop, invite people and remove anyone. Prism3D keeps only the name each person
+          chose.
+        </p>
       </div>
       {error ? <Banner>{error}</Banner> : null}
       {notice && !removing ? <Banner>{notice}</Banner> : null}
-      <div className="providers">
-        {list?.people.map((person) => (
-          <article key={person.id} className="provider">
-            <div>
-              <p className="provider-name">
-                {person.name}
-                {person.id === list.you ? <span className="you"> · You</span> : null}
-              </p>
-              <p>{signsInWith(person)}</p>
-            </div>
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => setRemoving(person)}>
-              Remove
-            </Button>
-          </article>
-        ))}
-        {list?.invites.map((open) => (
-          <article key={open.id} className="provider">
-            <div>
-              <p className="provider-name">Invite code</p>
-              <p>{inviteLine(open)}</p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => void write(async () => void (await remove(`/api/people/invites/${open.id}`)))}
-            >
-              Withdraw
-            </Button>
-          </article>
-        ))}
-      </div>
-      {created ? (
-        <div className="invite-code" role="status">
-          <p>
-            Give this code to the person you are inviting. It works once, until {day(created.expires_at)}, and is not
-            shown again.
-          </p>
-          <code>{created.code}</code>
+      {list ? (
+        <Rows
+          list={list}
+          busy={busy}
+          signedIn={signedIn}
+          onRemove={setRemoving}
+          onWithdraw={(id) => void write(async () => void (await remove(`/api/people/invites/${id}`)))}
+        />
+      ) : null}
+      {created ? <CreatedCode created={created} /> : null}
+      {signedIn ? (
+        <div className="actions">
+          <Button type="button" disabled={busy} onClick={() => void write(invite)}>
+            Create invite code
+          </Button>
         </div>
       ) : null}
-      <div className="actions">
-        <Button type="button" disabled={busy || !list} onClick={() => void write(invite)}>
-          Create invite code
-        </Button>
-      </div>
+      {list && !signedIn ? <p className="hint">{signInFirst}</p> : null}
       {removing ? (
         <ConfirmDialog
           title={`Remove ${removing.name}?`}

@@ -37,7 +37,7 @@ Chosen option: "One repository, two products: the filament app bundled with Pris
 **Bundled with Prism3D:**
 - The bundle is one sign-in. A person signs in once with one of Prism3D's providers, and moving from the workshop to filament never asks again. The filament app trusts the bundle's session: the proxy checks it with `prism3d`, as [ADR 0015](0015-filament-service-process.md) describes.
 - The filament app uses Prism3D's settings screen.
-- Filament settings, such as the `/spoolman` allowlist and "Show developer tools", are stored by the filament service and shown in Prism3D's settings screen.
+- Filament settings, such as the `/spoolman` allowlist, API clients and "Show developer tools", are stored by the filament service and shown in Prism3D's settings screen.
 
 **On its own:**
 - The filament product signs people in itself, with providers from its own deployment configuration and its own profiles, setup code and invites, as [ADR 0004](0004-oidc-sign-in.md) describes for Prism3D, and no local passwords.

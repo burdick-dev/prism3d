@@ -130,7 +130,8 @@ async fn free_name(tx: &mut Transaction<'_, Postgres>, name: &str) -> Result<Str
 }
 
 /// A place for each external holder a printer reports, and an "External" one for a printer that
-/// reports none. Each is named after its printer as it is named now.
+/// reports no position at all. A printer that reports AMS positions and no holder, an H3C, has
+/// none. Each is named after its printer as it is named now.
 async fn externals(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "insert into places (id, kind, name, printer_id, holder, label) \
@@ -150,7 +151,7 @@ async fn externals(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error
          select gen_random_uuid(), 'external', pr.name || ' External', pr.id, 'external', \
          'External' from printers pr \
          where not exists (select 1 from printer_positions pp \
-                           where pp.printer_id = pr.id and pp.unit_id is null and pp.attached) \
+                           where pp.printer_id = pr.id and pp.attached) \
          on conflict (printer_id, holder) where kind = 'external' do nothing",
     )
     .execute(&mut **tx)
@@ -180,8 +181,8 @@ macro_rules! attached {
 pub(crate) use attached;
 
 /// SQL for whether the external holder `p` (joined to its printer as `pr`) is shown: it holds
-/// spools, or its printer reports it, or it is the "External" holder of a printer that reports
-/// none.
+/// spools, or its printer reports it, or it is the "External" holder of a printer that reports no
+/// position at all.
 macro_rules! shown_holder {
     () => {
         "(exists (select 1 from spools s \
@@ -189,7 +190,7 @@ macro_rules! shown_holder {
      or (pr.id is not null and (exists (select 1 from printer_positions pp \
              where pp.printer_id = p.printer_id and pp.holder = p.holder and pp.attached) \
          or (p.holder = 'external' and not exists (select 1 from printer_positions pp \
-             where pp.printer_id = p.printer_id and pp.unit_id is null and pp.attached)))))"
+             where pp.printer_id = p.printer_id and pp.attached)))))"
     };
 }
 pub(crate) use shown_holder;

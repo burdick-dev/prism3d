@@ -37,21 +37,24 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 **Who may call it:**
 - The filament service issues the API's tokens itself: it is a small OAuth authorization server for this API, whichever provider people sign in with, bundled or on its own.
 - A signed-in person registers a client on the Developers page, with a name, such as "Home Assistant", and the scopes it may have. The client's secret is shown once and stored hashed. A client can be revoked.
-- Where a deployment runs without sign-in ([ADR 0004](0004-oidc-sign-in.md)), the Developers page, and registering and revoking clients, are as open as the rest of the app: anyone who can open it can do them. The API itself still needs a client's token.
+- Where a deployment runs without sign-in ([ADR 0004](0004-oidc-sign-in.md)), the public API is not available: there is no Developers page, no client can be registered, and every request to `/api/filament/v1`, the token endpoint included, is refused. Clients registered before keep their registrations and work again once sign-in is back.
 - A client gets a short-lived access token from `POST /api/filament/v1/token` with the OAuth client-credentials grant, and sends it in `Authorization: Bearer`. A token in a URL is refused.
 - The token's scopes say what the client may do. Each area has its own read and write scope:
 
   | Scope | Allows |
   |---|---|
-  | `spools:read`, `spools:write` | spools and their tags: add, edit purchase and filament, mark used up, restore, delete a mistake, add and remove tags |
+  | `spools:read`, `spools:write` | spools and their tags: add, edit purchase and filament, mark used up and restore, remove a used-up spool and bring it back, delete a mistake, add and remove tags |
   | `places:read`, `places:write` | places and their spots; moving a spool and returning it home |
   | `condition:read`, `condition:write` | what is observed about a spool: filament used, weighings, drying runs |
   | `catalog:read` | the published catalog's filaments and colors, and how many of each you own |
   | `labels:read` | spool, color and place labels as PNG, SVG or PDF |
 
 - Marking a spool used up is `spools:write`: it is a person's judgement, not an observation.
-- Deleting a mistake is refused for a spool that has any print or drying run recorded, through this API, `/spoolman` and the app alike; such a spool is marked used up instead. A deleted spool's prints are never removed, so a print already charged cannot be charged again to whichever spool is in that spot later.
-- Every operation needs a client's token, even where a deployment runs the app without sign-in. The token endpoint is the exception: it takes the client's id and secret instead, and refuses wrong or revoked ones.
+- Deleting a mistake removes a spool for good. A spool with nothing recorded is simply deleted.
+- A spool with a print or a drying run recorded can be deleted only by naming a replacement spool, through this API and the app alike. Its prints and drying runs move to the replacement, and so do its tags, unless the replacement already has a tag of that kind. The request says whether the grams its prints took off are taken off the replacement too. The app's delete dialog shows what moves, such as "3 prints, 140 g", and a "Take the 140 g off R4T9X too" checkbox, ticked by default. A delete without a replacement is refused with 409.
+- A print is never removed with its spool, so a print already charged cannot be charged again to whichever spool is in that spot later. A change to one of those prints after the delete applies to the replacement.
+- A used-up spool can be removed, so it no longer clutters the app. A removed spool leaves My spools, Used up, search and every spool picker. A print and a printer's history still name it and link to its page, which opens with a "Removed" note and a Restore button. Restoring brings it back as used up. Through this API, lists leave removed spools out unless asked with `?removed=true`, and reading one by its code still works. Only a used-up spool can be removed.
+- Every operation needs a client's token. The token endpoint is the exception: it takes the client's id and secret instead, and refuses wrong or revoked ones.
 - The change stream ([ADR 0020](0020-server-data-and-change-stream.md)) is not part of the public API. It stays the app's. It is added under the read scopes when a client needs it: a client would receive only events for areas it can read.
 - An MCP server for assistants is not part of this decision. If one is built, it calls this API with the same scopes, authorized by the same authorization server.
 
@@ -72,10 +75,10 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - Names are snake_case.
 
 **Amounts:**
-- Every amount is an object with its unit, in requests and answers: `{"value": 812.4, "unit": "g"}`. That covers weights, lengths, temperatures and durations.
-- The units are: weight `g`, `kg`, `oz`, `lb`; length `mm`, `m`, `ft`; temperature `C`, `F`; duration `min`, `h`.
+- Every amount is an object with its unit, in requests and answers: `{"value": 812.4, "unit": "g"}`. That covers weights, lengths, temperatures, durations and density.
+- The units are: weight `g`, `kg`, `oz`, `lb`; length `mm`, `m`, `ft`; temperature `C`, `F`; duration `min`, `h`; density `g/cm3` only.
 - A request may send any of them. Prism3D converts.
-- A client may ask for its units for each kind of quantity, such as `?units=weight:oz,temperature:F`. Anything it does not name, and every answer when it names none, is in `g`, `mm`, `C` and `min`. That default is fixed for the version; it is not a workshop setting. What regional settings mean for this API is looked at again when Prism3D is localized.
+- A client may ask for its units for each kind of quantity, such as `?units=weight:oz,temperature:F`. Anything it does not name, and every answer when it names none, is in `g`, `mm`, `C`, `min` and `g/cm3`. That default is fixed for the version; it is not a workshop setting. What regional settings mean for this API is looked at again when Prism3D is localized.
 
 **A spool** is grouped the way its page is:
 - `code`, and `state`: `in_stock` or `used_up`.
@@ -119,6 +122,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - Good, because Spoolman's clients and Prism3D's own clients reach the same operations, so a spool reads the same whichever way it changed.
 - Good, because a usage report retried with its report id does not take grams off a real spool twice. A report sent without an id is counted each time it arrives, so a client that retries sends one.
 - Good, because the document is checked for soundness and compatibility, not only for being met.
+- Good, because a spool added by mistake can be deleted without losing what its prints used, and an old used-up spool can be hidden without leaving a print naming a spool nobody can find.
 - Bad, because two route sets reach the same operations, and both have to be kept right.
 - Bad, because the filament service keeps client registrations and issues tokens: an authorization server to keep secure.
 - Bad, because amount objects are more to read for a client than a number with its unit in the name.
@@ -127,11 +131,12 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 ### Confirmation
 
 - `/api/filament/v1` and `/api/filament` call the same operations. Review rejects a public route that writes through code of its own.
-- A token request with a wrong or revoked client id or secret is refused. Any other request without a valid token, with a token in the URL, with a revoked client's token, or with a scope that does not allow it is refused.
+- Every request is refused while the deployment runs without sign-in. A token request with a wrong or revoked client id or secret is refused. Any other request without a valid token, with a token in the URL, with a revoked client's token, or with a scope that does not allow it is refused.
 - The build fails on a lint error, an invalid example, a breaking change from the last published `v1`, or an answer that does not match the document.
 - No property is ever left out of an answer.
 - A usage report sent twice by one client with one report id takes its grams off once; a second client's report with the same id is counted on its own; a report id reused for a different report answers 409.
-- Deleting a spool that has a print or a drying run recorded is refused.
+- Deleting a spool that has a print or a drying run recorded is refused without a replacement. With one, every print and drying run names the replacement afterwards, the replacement loses the grams only when the request asked for it, and no print is removed.
+- A removed spool is left out of every list unless asked for, still opens by its code, and comes back as used up when restored. Removing a spool that is not used up is refused.
 
 ## Pros and Cons of the Options
 

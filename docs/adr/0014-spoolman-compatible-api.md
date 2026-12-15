@@ -66,7 +66,8 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 - It refuses `filament_id`, because linking a spool to another filament is confirmed value by value in the app (#212), and `first_used` and `last_used`, which Prism3D sets from usage. A refused key or an unknown place answers 400 with a `message`.
 - `POST /spool` adds a spool of an existing filament id: linked to that filament's catalog color, or a copy of its custom details. An unknown filament id answers 400.
 - Creating, changing or deleting a vendor or a filament is refused.
-- Deleting a spool follows the public API's rule for deleting a mistake.
+- Deleting a spool follows the public API's rule for deleting a mistake. Spoolman has no way to name a replacement, so deleting a spool with a print or a drying run recorded is refused.
+- A removed spool ([ADR 0021](0021-public-filament-api.md)) is left out of every list, with `allow_archived` too, and still reads by its id.
 
 **Tags:**
 - A spool can have any number of tags. A tag is a UID with an optional format: a QR code, an NFC tag, or a Bambu RFID tray UUID.

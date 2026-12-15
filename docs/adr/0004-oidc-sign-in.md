@@ -48,7 +48,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 
 **Providers, optional:**
 - A deployment may also list identity providers in its configuration: Helm values or the Compose environment. They are never edited in settings. An OIDC provider is an issuer URL, a client id and a client secret. Any issuer works, and the code names no brand. GitHub's sign-in is OAuth 2.0, so it is a provider of that kind. Configuration may name Google, Apple or GitHub as presets that fill the protocol fields.
-- The login screen offers each configured provider beside passkeys. A provider sign-in is linked to one profile by the provider's issuer and its subject, the opaque account id it gives. Prism3D asks the provider for no name, email address or picture. A provider identity linked to no profile is refused, unless it brings a valid code.
+- The login screen offers each configured provider beside passkeys. A provider sign-in is linked to one profile by the provider's issuer and its subject, the opaque account id it gives. Prism3D asks the provider for no name, email address or picture. A provider identity linked to no profile is refused, unless it brings a valid code, or a signed-in person is linking it to their own profile. Then it is linked to that profile only.
 
 **Profiles:**
 - A person is a local profile: an opaque id and a name the person chooses. It holds no email address, real name or picture.
@@ -57,8 +57,9 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 
 **Codes:**
 - While no profile exists, the service prints a setup code in its log at start, such as `Setup code: 7KQ-M2R-X9T`. The first person enters it with the name they chose and makes a passkey, or signs in with a configured provider. That makes the first profile. The code works once, and never after a profile exists.
-- A signed-in person can create an invite code. Whoever enters it gets a new profile the same way. An invite code works once, ends after seven days, and can be withdrawn before then. Removing a profile withdraws the invite codes it made.
+- A signed-in person can create an invite code. Whoever enters it gets a new profile the same way. An invite code works once, ends after seven days, and can be withdrawn before then.
 - A signed-in person can create a recovery code for someone else's profile, for when that person has lost every passkey. Entering it makes a new passkey on that profile, so their name and history stay. A recovery code works once and ends after one day.
+- Removing a profile withdraws the invite and recovery codes it made, and any code made for it.
 - Only a hash of each code is kept.
 - How a workshop recovers when no one can sign in any more is a later decision.
 
@@ -91,7 +92,7 @@ Review rejects:
 - while sign-in is required, an API route that reads or changes a printer without a signed-in profile;
 - a change that makes the printer protocol itself wait on that sign-in.
 
-Tests show that a passkey is made only with a valid setup, invite, "Add a device" or recovery code; that each code works once, for what it was made for, and not after it ends or is withdrawn; that a profile's last passkey cannot be removed; that a provider sign-in is unlinked only while the profile keeps another way in; that a profile is not removed while no other profile could sign in; that sign-in cannot be turned on from an address where browsers offer no passkeys, and once on is required at every address; and that a provider identity with no linked profile and no code is refused.
+Tests show that a passkey is made only with a valid setup, invite, "Add a device" or recovery code; that each code works once, for what it was made for, and not after it ends or is withdrawn; that a profile's last passkey cannot be removed; that a provider sign-in is unlinked only while the profile keeps another way in; that a profile is not removed while no other profile could sign in; that sign-in cannot be turned on from an address where browsers offer no passkeys, and once on is required at every address; that a provider identity with no linked profile and no code is refused, while one a signed-in person links is linked to their profile only; and that removing a profile withdraws the codes it made and the codes made for it.
 
 ## Pros and Cons of the Options
 

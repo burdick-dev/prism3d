@@ -18,7 +18,7 @@ use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
 use super::profiles::new_code;
-use super::session::current_profile;
+use super::session::signed_in_profile;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -36,7 +36,7 @@ pub fn routes() -> Router<AppState> {
 
 #[derive(Serialize)]
 struct People {
-    /// The caller's own profile, or `None` while sign-in is off.
+    /// The caller's own profile, or `None` while sign-in is off, even with a session from before.
     you: Option<Uuid>,
     people: Vec<Person>,
     invites: Vec<Invite>,
@@ -76,7 +76,7 @@ async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<
     .await
     .map_err(internal("invites"))?;
     Ok(Json(People {
-        you: current_profile(&state, &headers).await,
+        you: signed_in_profile(&state, &headers).await,
         people,
         invites,
     }))
@@ -93,7 +93,7 @@ struct NewInvite {
 /// The caller's profile. Without one, sign-in is off and anyone who can reach the workshop could
 /// let someone in or put them out, so these changes are refused.
 async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Uuid> {
-    current_profile(state, headers)
+    signed_in_profile(state, headers)
         .await
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
 }

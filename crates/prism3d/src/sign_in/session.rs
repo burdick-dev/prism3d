@@ -39,6 +39,17 @@ pub async fn current_profile(state: &AppState, headers: &HeaderMap) -> Option<Uu
     (enabled && exists).then_some(session.profile_id)
 }
 
+/// The caller's profile while sign-in is required. Once it is off, a session left from before
+/// stands for no one, since anyone who reaches the workshop is let in alongside it.
+pub async fn signed_in_profile(state: &AppState, headers: &HeaderMap) -> Option<Uuid> {
+    let required = super::policy::required(&state.pool).await.unwrap_or(false);
+    if required {
+        current_profile(state, headers).await
+    } else {
+        None
+    }
+}
+
 pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
     for value in headers.get_all(header::COOKIE) {
         let Ok(header) = value.to_str() else {

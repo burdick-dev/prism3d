@@ -60,3 +60,12 @@ export function outcome(status: number | null): Outcome {
 export function stillOpen(shown: NewInvite | null, list: People): NewInvite | null {
   return shown && list.invites.some((open) => open.id === shown.id) ? shown : null;
 }
+
+/** The list without the person or invite `id`. */
+export function without(list: People, id: string): People {
+  return {
+    ...list,
+    people: list.people.filter((person) => person.id !== id),
+    invites: list.invites.filter((open) => open.id !== id),
+  };
+}

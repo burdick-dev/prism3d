@@ -1136,6 +1136,7 @@ async fn removing_a_profile_ends_its_sessions_and_someone_who_can_sign_in_stays(
 async fn a_profile_is_not_removed_when_everyone_left_signs_in_with_a_disabled_provider() {
     let db = common::database().await;
     let workshop = workshop_with(&db, Options::default()).await;
+    require_sign_in(&db.pool).await;
     let app = &workshop.app;
     let (you, mine) = signed_in_as(&workshop, &db.pool, "ada").await;
     sqlx::query(
@@ -1251,4 +1252,24 @@ async fn while_sign_in_is_off_no_one_can_invite_or_remove_people() {
     let listed = people(&app, None).await;
     assert_eq!(listed["people"].as_array().unwrap().len(), 1);
     assert_eq!(listed["invites"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_session_from_before_sign_in_was_turned_off_cannot_invite() {
+    let db = common::database().await;
+    let workshop = signed_in_workshop(&db).await;
+    let cookie = common::session_cookie(&db.pool, workshop.provider).await;
+    sqlx::query("update sign_in_policy set required = false")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    let invited = send_json(
+        format!("{}/api/people/invites", workshop.app.url),
+        Some(&cookie),
+        &json!({}),
+    )
+    .await;
+    assert_eq!(invited.status(), 403);
+    assert!(people(&workshop.app, Some(&cookie)).await["you"].is_null());
 }

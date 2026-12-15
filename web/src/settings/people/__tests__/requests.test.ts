@@ -14,6 +14,7 @@ function screen() {
     setError: () => {},
     setNotice: (notice) => notices.push(notice),
     setCreated: () => {},
+    forget: () => {},
   };
   return { target, shown, notices };
 }

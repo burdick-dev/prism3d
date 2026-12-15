@@ -19,6 +19,8 @@ export type Screen = {
   setError: (error: string | null) => void;
   setNotice: (notice: string) => void;
   setCreated: (created: NewInvite) => void;
+  /** Takes away a row the server confirmed is gone, before the list is read again. */
+  forget: (id: string) => void;
 };
 
 /** Reads the list into the screen, or says it could not be read. */
@@ -52,7 +54,7 @@ const notices: Partial<Record<Outcome, string>> = {
   unconfirmed,
 };
 
-/** Removes a profile or withdraws an invite. True once it is gone. */
+/** Removes a profile or withdraws an invite, by its id at `path`. True once it is gone. */
 export async function remove(path: string, screen: Screen): Promise<boolean> {
   const status = await fetch(path, { method: "DELETE", credentials: "same-origin" }).then(
     (response) => response.status,
@@ -62,6 +64,7 @@ export async function remove(path: string, screen: Screen): Promise<boolean> {
   if (result === "unauthorized") signIn();
   const notice = notices[result];
   if (notice) screen.setNotice(notice);
+  if (result === "done") screen.forget(path.slice(path.lastIndexOf("/") + 1));
   if (result === "done" || result === "unconfirmed") await load(screen);
   return result === "done";
 }

@@ -64,6 +64,16 @@ describe("values held back from a sheet", () => {
     expect(why(modulus)).toBe("The catalog doubts it: its reader doubts the pieces were printed.");
     expect(why(bed)).toBe("It failed one of the catalog's checks: 160 is outside 0 to 150.");
     expect(why(unplaced)).toBe("A catalog rule leaves it out: a bound, not one exact result.");
+    const sheet = { property: null, direction: null, value: null, plus_minus: null, unit: null, quote: null };
+    expect(why(erratum({ ...sheet, kind: "not_fetched", reason: "not fetched: HTTP 404; the values are kept" }))).toBe(
+      "The catalog could not fetch the sheet: HTTP 404; the values are kept.",
+    );
+    expect(why(erratum({ ...sheet, kind: "not_read", reason: "not read: no table" }))).toBe(
+      "The catalog could not read the sheet: no table.",
+    );
+    expect(why(erratum({ ...sheet, kind: "sheet_held_back", reason: "its columns are not one material" }))).toBe(
+      "The catalog holds back the whole sheet: its columns are not one material.",
+    );
   });
 
   test("a property with only held-back values gets a row in its group, marked where it was stated", () => {

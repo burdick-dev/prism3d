@@ -207,7 +207,7 @@ describe("a filament's type", () => {
 
 const sheet = "https://example.com/polyterra.pdf";
 /** A value of each kind held back from PolyTerra's sheet: a print setting, a data sheet result, and
- * a statement the catalog could not place. */
+ * a statement the catalog could not place; and the sheet itself, not fetched when last checked. */
 const errata: Erratum[] = [
   {
     source: "maker",
@@ -245,6 +245,18 @@ const errata: Erratum[] = [
     reason: "a bound, not one exact result",
     kind: "excluded_by_rule",
   },
+  {
+    source: "maker",
+    url: sheet,
+    property: null,
+    direction: null,
+    value: null,
+    plus_minus: null,
+    unit: null,
+    quote: null,
+    reason: "not fetched: HTTP 404; the values read from it on 2026-12-01 are kept",
+    kind: "not_fetched",
+  },
 ];
 
 describe("values held back from a filament's sheets", () => {
@@ -278,6 +290,7 @@ describe("values held back from a filament's sheets", () => {
       "Bed 160 °C: It failed one of the catalog's checks: 160 is outside 0 to 150. Open the sheet ↗",
       "Tensile modulus (Z) 1230 ± 1430 MPa: The sheet says “Tensile modulus (Z) ISO 527 1230 ± 1430 MPa”. The catalog doubts it: its reader doubts the pieces were printed. Open the sheet ↗",
       "Not placed: The sheet says “Elongation at break ISO 527 > 650 %”. A catalog rule leaves it out: a bound, not one exact result. Open the sheet ↗",
+      "The catalog could not fetch the sheet: HTTP 404; the values read from it on 2026-12-01 are kept. Open the sheet ↗",
     ]);
     expect(notes[1]?.id).toBe("erratum-2");
     expect(

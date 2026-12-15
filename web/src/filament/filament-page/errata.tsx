@@ -1,5 +1,5 @@
 import type { Erratum } from "../data/catalog";
-import { type HeldBack, type Note, stated, why } from "../data/errata";
+import { type HeldBack, type Note, ofSheet, stated, why } from "../data/errata";
 import "./errata.css";
 
 type Name = (property: string) => string;
@@ -62,7 +62,8 @@ export function HeldBackList({ held, name }: { held: HeldBack; name: Name }) {
         <ul>
           {held.unplaced.map((erratum, index) => (
             <li key={index}>
-              Not placed: {says(erratum)}
+              {ofSheet(erratum) ? null : "Not placed: "}
+              {says(erratum)}
               {why(erratum)} <OpenSheet url={erratum.url} />
             </li>
           ))}

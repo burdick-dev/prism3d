@@ -73,6 +73,27 @@ describe("a nozzle's rows", () => {
     ]);
   });
 
+  test("name a loaded support by the material it supports, and a slot of no material Loaded", () => {
+    // Fed by the slot whose filament id the nozzle reports, which names no color.
+    const fedWith = (material: string | null) =>
+      printer({
+        toolheads: [{ label: "Left", temperature: 220, target: 220, active: true, nozzle }],
+        slots: [
+          {
+            index: 1,
+            unit: 0,
+            loaded: true,
+            material,
+            color: "#00AE42",
+            filament: { name: null, color_name: null, id: "GFA00", nozzle_min: null, nozzle_max: null, k: null },
+          },
+        ],
+        details: { ...noDetails, units: [{ name: "AMS 1", humidity: null, temperature: null }] },
+      });
+    expect(nozzleRows(fedWith("PLA-S"), "Left", nozzle)[2]).toMatchObject({ name: "Loaded", value: "PLA Support" });
+    expect(nozzleRows(fedWith(null), "Left", nozzle)[2]).toMatchObject({ name: "Loaded", value: "Loaded" });
+  });
+
   test("say Standard flow, and fall back to the filament the nozzle reports when no slot holds it", () => {
     const plain = { ...nozzle, flow: "Standard", filament_id: "GFX99" };
     expect(nozzleRows(printer(), "Left", plain).slice(1)).toEqual([

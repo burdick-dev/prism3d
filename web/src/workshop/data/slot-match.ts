@@ -1,6 +1,8 @@
 // Which of your spools could be the one a slot reports: the same material and a close color.
 // Nothing here renders.
 
+import { isSupport } from "../../material";
+
 /** How far apart two colors may be, of the most they can be, and still be told alike. */
 const CLOSE = 0.22;
 
@@ -17,12 +19,10 @@ export function colorDistance(a: string | null | undefined, b: string | null | u
   return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) / Math.hypot(255, 255, 255);
 }
 
-/** The first word of a material, so "PLA" and "PLA Matte" are alike and "PETG" is not "PLA". */
+/** The first word of a material, so "PLA" and "PLA Matte" are alike and "PETG" is not "PLA". A
+ * support's code is its own: "PLA-S" is not "PLA". */
 export const family = (material: string | null | undefined) =>
-  material
-    ?.trim()
-    .split(/[\s-]+/)[0]
-    ?.toUpperCase() ?? "";
+  (material && isSupport(material) ? material.trim() : material?.trim().split(/[\s-]+/)[0])?.toUpperCase() ?? "";
 
 export type Match = { sameMaterial: boolean; distance: number | null };
 

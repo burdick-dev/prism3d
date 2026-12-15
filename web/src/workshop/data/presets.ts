@@ -1,3 +1,4 @@
+import { materialName } from "../../material";
 import type { Printer, Slot } from "./printers";
 
 /** A quick choice in a setter: the loaded filament, Off, a material, or a fixed value. */
@@ -110,7 +111,8 @@ function heaterName(heater: string) {
 /** The chip for the loaded filament's temperature, held to the heater's limit when it wants more. */
 function loadedChip(found: Loaded, limit: number): Chip {
   const value = Math.min(found.value, limit);
-  const name = found.slot.material ?? found.slot.filament?.name ?? "Loaded";
+  const material = found.slot.material ? materialName(found.slot.material) : null;
+  const name = material ?? found.slot.filament?.name ?? "Loaded";
   return { label: `${name} · ${value}°`, value, color: found.slot.color };
 }
 

@@ -1,12 +1,9 @@
 // How catalog values read on the page. Missing values read as an em dash.
 
+import { materialName } from "../../material";
 import type { Drying, Filament, Range, Source, Sources, Temperatures } from "./catalog";
 
 export const NONE = "—";
-
-/** A material as the page names it. The catalog names a support filament by the material it
- * supports and "-S", as its maker does: "PLA-S" reads "PLA Support". */
-export const materialName = (material: string) => material.replace(/^(.+)-S$/, "$1 Support");
 
 /** `2285` → "2,285". */
 export const thousands = (value: number) => value.toLocaleString("en");

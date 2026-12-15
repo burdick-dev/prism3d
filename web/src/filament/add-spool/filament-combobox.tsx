@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
+import { materialName } from "../../material";
 import { type Card, filtersFrom, searchFilaments } from "../data/catalog";
-import { materialName } from "../data/format";
 import type { Start } from "./custom-form";
 import "./add-spool.css";
 import "./custom-spool.css";

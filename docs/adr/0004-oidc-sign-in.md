@@ -26,17 +26,17 @@ Who must sign in before using the Prism3D web app, and where do those identities
 
 Chosen option: "One configured OIDC issuer, with no local passwords", because the estate already has an issuer and the app should not collect passwords.
 
-Sign-in is a list of identity providers, edited in settings. An OIDC provider is an issuer URL, a client id, and a client secret. Any issuer works. The code does not name Kanidm or any other brand.
+Sign-in is a list of identity providers, set in deployment configuration: Helm values or the Compose environment. It is not edited in settings. An OIDC provider is an issuer URL, a client id, and a client secret. Any issuer works. The code does not name Kanidm or any other brand.
 
-Apple and Google speak OIDC, so they are providers of that kind. GitHub's sign-in is OAuth 2.0, not OIDC, so it is a provider of that kind. The settings screen may offer those three as presets that fill the protocol fields. A preset is not a separate login implementation. The login screen shows the providers that are enabled.
+Apple and Google speak OIDC, so they are providers of that kind. GitHub's sign-in is OAuth 2.0, not OIDC, so it is a provider of that kind. Deployment configuration may name those three as presets that fill the protocol fields. A preset is not a separate login implementation. The login screen shows each configured provider.
 
-The app stores no password. A signed-in user from an enabled provider may operate the workshop. There is no role split.
+The app stores no password. A signed-in user from a configured provider may operate the workshop. There is no role split.
 
-Sign-in is a switch stored by the printer service. It starts off. Providers can be saved while it is off, and the workshop stays open. Turning it on is refused until at least one provider is enabled. Turning it off leaves those providers in place and stops enforcing sign-in. While it is on, the last enabled provider cannot be turned off, and an unsigned request cannot read or change a printer.
+With at least one provider configured, sign-in is required: an unsigned request cannot read or change a printer. With none configured, the service refuses to start, unless its deployment configuration explicitly turns sign-in off. Only then does it run open, and its screens say so. Running open is a choice written in the deployment, never a default.
 
-The first provider may be supplied by deployment configuration so the instance can start. It does not turn the switch on. Providers added after that are settings.
+One sign-in covers everything Prism3D serves on its origin, the bundled filament app included: moving from the workshop to filament never asks again ([ADR 0022](0022-filament-product.md)). The filament app run on its own signs people in with the same code and its own configuration.
 
-Sign-in protects the web app and its API. It does not decide whether a desktop slicer can reach a printer. The server still owns the printer connection.
+Sign-in protects the web app and its API. It does not decide whether a desktop slicer can reach a printer. The server still owns the printer connection. Integrations that call the public filament API do not sign in as people; they use client credentials the filament service issues ([ADR 0021](0021-public-filament-api.md)).
 
 ### Consequences
 
@@ -45,7 +45,7 @@ Sign-in protects the web app and its API. It does not decide whether a desktop s
 
 ### Confirmation
 
-Review rejects a local password store, a login implementation special-cased to one brand, and, while sign-in is required, an API route that reads or changes a printer without a signed-in user. Review also rejects a change that makes the printer protocol itself wait on that sign-in.
+Review rejects a local password store, a login implementation special-cased to one brand, providers edited in settings, a service that runs open without its deployment saying so, and, while sign-in is required, an API route that reads or changes a printer without a signed-in user. Review also rejects a change that makes the printer protocol itself wait on that sign-in.
 
 ## Pros and Cons of the Options
 
@@ -71,7 +71,7 @@ Review rejects a local password store, a login implementation special-cased to o
 
 ## More Information
 
-[ADR 0011](0011-settings.md) records where settings are stored.
+[ADR 0011](0011-settings.md) records where settings are stored. Sign-in is deployment configuration, not a setting.
 
 ## Amendments
 

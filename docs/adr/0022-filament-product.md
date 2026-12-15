@@ -14,7 +14,7 @@ A spool library is useful without printers connected to Prism3D, for instance as
 
 - One repository. A second product must not mean a second codebase.
 - One sign-in system to keep secure. The app stores no passwords ([ADR 0004](0004-oidc-sign-in.md)).
-- The public filament API ([ADR 0021](0021-public-filament-api.md)) needs an OIDC issuer for its client tokens.
+- The public filament API ([ADR 0021](0021-public-filament-api.md)) works the same in both, with tokens the filament service issues.
 - Bundled, a person signs in once and finds settings in one place.
 - Each setting is stored by the service that acts on it ([ADR 0011](0011-settings.md)).
 
@@ -35,14 +35,15 @@ Chosen option: "One repository, two products: the filament app bundled with Pris
 - Both come from this repository and the same crates and build.
 
 **Bundled with Prism3D:**
-- The filament app uses Prism3D's sign-in and settings. Nothing changes from [ADR 0015](0015-filament-service-process.md): the proxy checks the session with `prism3d`.
-- Prism3D's session check also accepts a client-credentials token for `/api/filament/v1`, so the public API's tokens come from the providers Prism3D already has ([ADR 0021](0021-public-filament-api.md)). The filament service still checks the token's scopes.
+- The bundle is one sign-in. A person signs in once with one of Prism3D's providers, and moving from the workshop to filament never asks again. The filament app trusts the bundle's session: the proxy checks it with `prism3d`, as [ADR 0015](0015-filament-service-process.md) describes.
+- The filament app uses Prism3D's settings screen.
 - Filament settings, such as the `/spoolman` allowlist and "Show developer tools", are stored by the filament service and shown in Prism3D's settings screen.
 
 **On its own:**
-- Sign-in is OIDC, configured on the filament product: an issuer, a client id and a client secret, with no local passwords. It is the same code path as Prism3D's.
+- The filament product signs people in itself, with OIDC providers from its own deployment configuration, as [ADR 0004](0004-oidc-sign-in.md) describes for Prism3D, and no local passwords.
+- Its sign-in is the same code as Prism3D's, kept in one library both programs use. Bundled, the filament service leaves sign-in to the bundle; on its own, it runs that code.
 - The filament product answers its own session check, and its ingress uses it the way Prism3D's proxy uses `prism3d`'s.
-- Its settings screen shows the filament settings and its own sign-in providers.
+- Its settings screen shows the filament settings.
 - The printer features are absent: AMS updates, usage from Prism3D's jobs, and printers as places. The public API and `/spoolman` work the same, so usage still comes from Klipper, OctoPrint, Home Assistant and other clients.
 
 **What both must keep true:**
@@ -55,14 +56,15 @@ Chosen option: "One repository, two products: the filament app bundled with Pris
 - Good, because a spool library, Spoolman-compatible, can run without Prism3D.
 - Good, because bundled users see no difference: one sign-in, one settings screen.
 - Good, because there is still one codebase, one sign-in implementation and one public API.
-- Bad, because the filament product needs its own session check, sign-in settings and settings screen.
+- Good, because bundled users sign in once for the workshop and filament.
+- Bad, because the filament product needs its own session check and settings screen, and the sign-in code has to live in a library both programs use.
 - Bad, because a standalone user needs an identity provider before they can sign in.
 - Bad, because each filament feature that uses printers has to work, or be hidden, without them.
 
 ### Confirmation
 
 - The filament product starts and passes its tests with no printer service and none of `prism3d`'s tables.
-- Bundled, the filament service has no sign-in of its own. Standalone, it has OIDC only, with no local passwords.
+- Bundled, the filament service has no sign-in of its own, and a signed-in person is never asked again on `/filament`. Standalone, it signs people in with OIDC only, through the shared sign-in library, with no local passwords.
 - Review rejects a filament-service migration that depends on a `prism3d` migration, and a printer feature that fails rather than being absent without the printer service.
 
 ## Pros and Cons of the Options

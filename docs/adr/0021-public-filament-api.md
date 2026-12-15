@@ -15,7 +15,7 @@ Scripts, scales, slicer plugins, dryers and other integrations need a contract t
 - A client builds against the contract and relies on it. Within a version it does not change.
 - The filament service is the only writer of spools and places ([ADR 0010](0010-running-services.md)). A public API is another way in, not another writer.
 - Spool codes are permanent and are what a person sees and a label carries. Spool numbers are internal ([ADR 0014](0014-spoolman-compatible-api.md)).
-- Sign-in is OIDC, and the app stores no passwords ([ADR 0004](0004-oidc-sign-in.md)).
+- People sign in with OIDC providers such as Google and Apple, and the app stores no passwords ([ADR 0004](0004-oidc-sign-in.md)). Those providers sign people in; they issue no tokens for another app's API.
 - The web app is being regionalized. The API gets the same units a person can choose.
 - Spoolman's clients cannot be changed and send no credentials.
 
@@ -35,7 +35,9 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - `/spoolman` (ADR 0014) is a translation over the public API's operations. Anything it can do, the public API can do. It adds no behaviour of its own.
 
 **Who may call it:**
-- A client sends an OIDC access token from the client-credentials grant in `Authorization: Bearer`. Each integration is a client registered with the identity provider. A token in a URL is refused.
+- The filament service issues the API's tokens itself: it is a small OAuth authorization server for this API, whichever provider people sign in with, bundled or on its own.
+- A signed-in person registers a client on the Developers page, with a name, such as "Home Assistant", and the scopes it may have. The client's secret is shown once and stored hashed. A client can be revoked.
+- A client gets a short-lived access token from `POST /api/filament/v1/token` with the OAuth client-credentials grant, and sends it in `Authorization: Bearer`. A token in a URL is refused.
 - The token's scopes say what the client may do. Each area has its own read and write scope:
 
   | Scope | Allows |
@@ -47,9 +49,9 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
   | `labels:read` | spool, color and place labels as PNG, SVG or PDF |
 
 - Marking a spool used up is `spools:write`: it is a person's judgement, not an observation.
-- With no identity provider enabled, the public API refuses every request. It is never open, whatever the sign-in switch says.
+- The public API always needs a client's token, even where a deployment runs the app without sign-in.
 - The change stream ([ADR 0020](0020-server-data-and-change-stream.md)) is not part of the public API. It stays the app's. It is added under the read scopes when a client needs it: a client would receive only events for areas it can read.
-- An MCP server for assistants is not part of this decision. If one is built, it calls this API with the same scopes.
+- An MCP server for assistants is not part of this decision. If one is built, it calls this API with the same scopes, authorized by the same authorization server.
 
 **Identifiers:**
 - A spool is its code: `/api/filament/v1/spools/K7Q2M`.
@@ -104,7 +106,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 
 **The Developers page:**
 - Each person can turn on "Show developer tools" in their own settings. The filament service stores the setting.
-- With it on, the filament app shows a Developers page: the API reference drawn from the document, the document to download, the scopes, how to register a client with the identity provider, and the `/spoolman` setup (the server address, the allowlist, and where a spool's Spoolman id is shown).
+- With it on, the filament app shows a Developers page: the API reference drawn from the document, the document to download, the scopes, registering and revoking clients, and the `/spoolman` setup (the server address, the allowlist, and where a spool's Spoolman id is shown).
 - The `/spoolman` allowlist stays one setting for the workshop. The page shows it, and changes it for whoever may change settings.
 
 ### Consequences
@@ -115,14 +117,14 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - Good, because a retried usage report does not take grams off a real spool twice.
 - Good, because the document is checked for soundness and compatibility, not only for being met.
 - Bad, because two route sets reach the same operations, and both have to be kept right.
-- Bad, because every integration needs a client registered with the identity provider.
+- Bad, because the filament service keeps client registrations and issues tokens: an authorization server to keep secure.
 - Bad, because amount objects are more to read for a client than a number with its unit in the name.
 - Bad, because places need codes, a migration and redirects for their old addresses.
 
 ### Confirmation
 
 - `/api/filament/v1` and `/api/filament` call the same operations. Review rejects a public route that writes through code of its own.
-- A request without a valid token, with a token in the URL, or with a scope that does not allow it is refused.
+- A request without a valid token, with a token in the URL, with a revoked client's token, or with a scope that does not allow it is refused.
 - The build fails on a lint error, an invalid example, a breaking change from the last published `v1`, or an answer that does not match the document.
 - No property is ever left out of an answer.
 - A usage report sent twice with one report id takes its grams off once.

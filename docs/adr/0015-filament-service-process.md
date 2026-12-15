@@ -48,8 +48,9 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 **Sign-in:**
 - `prism3d` answers one session check: `GET /api/session/check` returns 204 when the caller is let in, the same rule as its own API, and 401 when not.
 - For every request to `/filament` and `/api/filament/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.
-- The filament service has no sign-in, identity provider or session key of its own.
+- Bundled with Prism3D, the filament service has no sign-in, identity provider or session key of its own. Run on its own, it signs people in itself ([ADR 0022](0022-filament-product.md)).
 - `/spoolman/` skips the session check. The filament service checks its client-IP allowlist there, using the client address the proxy reports (ADR 0014).
+- `/api/filament/v1/` skips the session check too. Its clients are integrations, not people: the filament service checks the client-credentials tokens it issued itself ([ADR 0021](0021-public-filament-api.md)).
 
 ### Consequences
 

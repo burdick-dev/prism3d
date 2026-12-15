@@ -20,15 +20,30 @@ language sql stable as $$
 $$;
 
 -- An update announces the row as it was and as it is, so a row moved to another spool, place or
--- dryer is announced on both. A notice named twice is sent once.
+-- dryer is announced on both. A notice named twice is sent once. An update that leaves the row as
+-- it was is no change and is never announced: the printers' place sync rewrites rows each time a
+-- page reads them, and announcing that would have the page read again, forever.
 create function spools_changed() returns trigger
 language plpgsql as $$
 begin
+    if tg_op = 'UPDATE' and old is not distinct from new then
+        return null;
+    end if;
     if tg_op <> 'INSERT' then
         perform notify_filament_change('spools', old.code);
     end if;
     if tg_op <> 'DELETE' then
         perform notify_filament_change('spools', new.code);
+    end if;
+    -- A drying run lists each of its spools' colors, so a new color changes the other spools'
+    -- runs too.
+    if tg_op = 'UPDATE' and (old.details, old.details_edited)
+        is distinct from (new.details, new.details_edited) then
+        perform notify_filament_change('drying', s.code)
+            from drying_entry_spools mine
+            join drying_entry_spools other on other.drying_entry_id = mine.drying_entry_id
+            join spools s on s.id = other.spool_id
+            where mine.spool_id = new.id and other.spool_id <> new.id;
     end if;
     return null;
 end
@@ -41,6 +56,9 @@ create trigger spools_changed after insert or update or delete on spools
 create function spool_part_changed() returns trigger
 language plpgsql as $$
 begin
+    if tg_op = 'UPDATE' and old is not distinct from new then
+        return null;
+    end if;
     if tg_op <> 'INSERT' then
         perform notify_filament_change('spools', changed_spool_code(old.spool_id));
     end if;
@@ -61,6 +79,9 @@ create trigger spool_prints_changed after insert or update or delete on spool_pr
 create function place_changed() returns trigger
 language plpgsql as $$
 begin
+    if tg_op = 'UPDATE' and old is not distinct from new then
+        return null;
+    end if;
     if tg_op <> 'INSERT' then
         perform notify_filament_change('places', old.id::text);
     end if;
@@ -77,6 +98,9 @@ create trigger places_changed after insert or update or delete on places
 create function place_part_changed() returns trigger
 language plpgsql as $$
 begin
+    if tg_op = 'UPDATE' and old is not distinct from new then
+        return null;
+    end if;
     if tg_op <> 'INSERT' then
         perform notify_filament_change('places', old.place_id::text);
     end if;
@@ -98,6 +122,9 @@ language plpgsql as $$
 declare
     entry uuid;
 begin
+    if tg_op = 'UPDATE' and old is not distinct from new then
+        return null;
+    end if;
     if tg_op = 'DELETE' then
         entry := old.id;
     else
@@ -122,6 +149,9 @@ create trigger drying_entries_changed after insert or update or delete on drying
 create function drying_spool_changed() returns trigger
 language plpgsql as $$
 begin
+    if tg_op = 'UPDATE' and old is not distinct from new then
+        return null;
+    end if;
     if tg_op <> 'INSERT' then
         perform notify_filament_change('drying', changed_spool_code(old.spool_id));
     end if;

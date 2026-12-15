@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import { STREAM } from "../data/changes";
@@ -91,5 +92,29 @@ describe("the change stream", () => {
     await act(async () => stream.send("reset", {}));
 
     expect(await tile(7)).toBeTruthy();
+  });
+
+  test("a reusable spool type added here shows once after the stream reads the list again", async () => {
+    const { api, stream } = await open();
+    await act(async () => stream.open());
+    await go("/filament/places");
+    const card = await screen.findByRole("region", { name: "Reusable spools" });
+    const added = { id: "sunlu", name: "Sunlu reusable spool", empty_grams: 180 };
+    api.route("POST /api/filament/reusable-spools", { status: 201, body: added });
+    const user = userEvent.setup();
+
+    await user.click(within(card).getByRole("button", { name: "+ Type" }));
+    await user.type(within(card).getByLabelText("Name"), added.name);
+    await user.type(within(card).getByLabelText("Empty weight"), "180");
+    await user.click(within(card).getByRole("button", { name: "Add" }));
+    await within(card).findByText(added.name);
+    const READ = "/api/filament/reusable-spools";
+    const before = api.sent("GET", READ).length;
+    api.route(`GET ${READ}`, { body: { reusable_spools: [added] } });
+    await act(async () => stream.send("reusable", {}));
+
+    await waitFor(() => expect(api.sent("GET", READ).length).toBeGreaterThan(before));
+    await act(async () => {});
+    expect(within(card).getAllByText(added.name)).toHaveLength(1);
   });
 });

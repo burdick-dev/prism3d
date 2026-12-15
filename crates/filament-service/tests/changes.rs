@@ -198,6 +198,8 @@ async fn a_drying_run_moved_to_another_dryer_is_announced_on_both() {
         )
         .await;
     assert_eq!(status, 201, "{body}");
+    // The run's own notices come after both dryers': wait for its spool, then its dryer.
+    while !ids(&stream.next_of("drying").await).contains(&code.as_str()) {}
     while !ids(&stream.next_of("places").await).contains(&first.as_str()) {}
 
     sqlx::query("update drying_entries set place_id = $1::uuid")
@@ -225,4 +227,58 @@ async fn add_dryer(service: &Service, name: &str) -> String {
         .await;
     assert_eq!(status, 201, "{body}");
     body["id"].as_str().expect("id").to_string()
+}
+
+#[tokio::test]
+async fn an_update_that_changes_nothing_is_never_announced() {
+    let service = service().await;
+    let mut stream = Stream::open(&service).await;
+    let first = add_shelf(&service, "Shelf A").await;
+    while !ids(&stream.next_of("places").await).contains(&first.as_str()) {}
+
+    sqlx::query("update places set name = name where id = $1::uuid")
+        .bind(&first)
+        .execute(&service.pool)
+        .await
+        .expect("update");
+    let second = add_shelf(&service, "Shelf B").await;
+
+    // The next places event is the new shelf's alone: rewriting a row as it was is no change.
+    let data = stream.next_of("places").await;
+    assert_eq!(ids(&data), [second.as_str()]);
+}
+
+#[tokio::test]
+async fn a_spools_new_color_is_announced_to_the_spools_dried_with_it() {
+    let service = service().await;
+    let mut stream = Stream::open(&service).await;
+    let dryer = add_dryer(&service, "Dryer A").await;
+    let edited = add_spool(&service).await;
+    let other = add_spool(&service).await;
+    let (status, body) = service
+        .post(
+            "/api/filament/drying",
+            json!({
+                "place_id": dryer,
+                "spools": [edited, other],
+                "temperature_celsius": 50,
+                "hours": 8,
+                "started_at": "2026-12-08T14:00:00Z",
+            }),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+    while !ids(&stream.next_of("drying").await).contains(&other.as_str()) {}
+
+    sqlx::query(
+        "update spools set details_edited = details_edited || '{\"color\": \"Teal\"}' \
+         where code = $1",
+    )
+    .bind(&edited)
+    .execute(&service.pool)
+    .await
+    .expect("color");
+
+    // The other spool's run lists the edited spool's color, so its answer changed too.
+    while !ids(&stream.next_of("drying").await).contains(&other.as_str()) {}
 }

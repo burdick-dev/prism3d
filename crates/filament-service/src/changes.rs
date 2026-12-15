@@ -140,9 +140,12 @@ async fn listen_again(pool: &PgPool) -> PgListener {
     }
 }
 
-/// A connection listening on `filament_changes`.
+/// A connection listening on `filament_changes`. It does not reconnect by itself: a reconnect cut
+/// short by the gather deadline would otherwise lose the news that notices were missed, and no
+/// stream would hear `reset`. `watch` listens again instead.
 pub async fn listen(pool: &PgPool) -> Result<PgListener, sqlx::Error> {
     let mut listener = PgListener::connect_with(pool).await?;
+    listener.eager_reconnect(false);
     listener.listen(CHANNEL).await?;
     Ok(listener)
 }
@@ -183,15 +186,7 @@ async fn events(
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let receiver = state.changes.sender.subscribe();
     let end = Instant::now() + LIFETIME;
-    let messages = stream::unfold(receiver, move |mut receiver| async move {
-        let message = match tokio::time::timeout_at(end, receiver.recv()).await {
-            Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => return None,
-            Ok(Err(broadcast::error::RecvError::Lagged(_))) => Message::Reset,
-            Ok(Ok(message)) => message,
-        };
-        Some((message, receiver))
-    });
-    let events = messages.flat_map(|message| {
+    let events = messages(receiver, end).flat_map(|message| {
         let events = match message {
             Message::Changed(changed) => changed.events(),
             Message::Reset => vec![Event::default().event("reset").data("{}")],
@@ -203,10 +198,42 @@ async fn events(
     Sse::new(opened.chain(events)).keep_alive(KeepAlive::new().interval(HEARTBEAT))
 }
 
+/// The messages for one stream until `end`. Nothing more is sent once `end` has passed, even with
+/// messages waiting: the stream ends so the browser opens another, and passes the sign-in check
+/// again.
+fn messages(receiver: broadcast::Receiver<Message>, end: Instant) -> impl Stream<Item = Message> {
+    stream::unfold(receiver, move |mut receiver| async move {
+        // A message already waiting would otherwise be taken before the deadline is checked.
+        if Instant::now() >= end {
+            return None;
+        }
+        let message = match tokio::time::timeout_at(end, receiver.recv()).await {
+            Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => return None,
+            Ok(Err(broadcast::error::RecvError::Lagged(_))) => Message::Reset,
+            Ok(Ok(message)) => message,
+        };
+        Some((message, receiver))
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use futures_util::StreamExt;
+    use tokio::sync::broadcast;
+    use tokio::time::Instant;
+
     use super::Changed;
     use super::MOST_IDS;
+    use super::Message;
+    use super::messages;
+
+    #[tokio::test]
+    async fn a_stream_past_its_end_sends_nothing_more_though_messages_wait() {
+        let (sender, receiver) = broadcast::channel(4);
+        sender.send(Message::Reset).expect("send");
+        let sent: Vec<Message> = messages(receiver, Instant::now()).collect().await;
+        assert_eq!(sent.len(), 0);
+    }
 
     fn changed(notices: &[&str]) -> Changed {
         let mut changed = Changed::default();

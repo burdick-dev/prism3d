@@ -67,9 +67,25 @@ function askedOf(slot: Slot, printerId: string, unit: SlotUnit): string | null {
   return params.toString();
 }
 
+/** What the filament service says about a slot: its spool, by tag or as put in its place, and its place. */
+async function readAnswer(asked: string, tagged: boolean): Promise<SlotAnswer> {
+  const response = await fetch(`/api/filament/printer-slot?${asked}`, {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  const body = (await response.json()) as {
+    spool: TaggedSpool | null;
+    placed: TaggedSpool | null;
+    place: SlotPlace | null;
+  };
+  const known = tagged ? body.spool : body.placed;
+  return { spool: known ? { state: "found", spool: known } : { state: "none" }, place: body.place ?? null };
+}
+
 /**
  * The spool with the slot's tag, or for a slot with none the spool you put in its place, and the
- * place the slot is, read when the slot's details open.
+ * place the slot is, read when the slot's details open, and again when `again` changes.
  */
 export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit, again = 0): SlotAnswer {
   const [answer, setAnswer] = useState<SlotAnswer>({ spool: { state: "reading" }, place: null });
@@ -77,30 +93,18 @@ export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit, agai
   const tagged = Boolean(slot.tag);
   // Asking about another slot starts over; asking again about this one keeps the answer shown.
   useEffect(() => {
-    setAnswer(asked ? { spool: { state: "reading" }, place: null } : { spool: { state: "none" }, place: null });
+    setAnswer({ spool: { state: asked ? "reading" : "none" }, place: null });
   }, [asked, tagged]);
   useEffect(() => {
     if (!asked) return;
     let current = true;
-    fetch(`/api/filament/printer-slot?${asked}`, {
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(String(response.status));
-        const body = (await response.json()) as {
-          spool: TaggedSpool | null;
-          placed: TaggedSpool | null;
-          place: SlotPlace | null;
-        };
-        const known = tagged ? body.spool : body.placed;
-        const spool: SlotSpool = known ? { state: "found", spool: known } : { state: "none" };
-        if (current) setAnswer({ spool, place: body.place ?? null });
-      })
-      .catch(() => {
-        if (current)
-          setAnswer((was) => (was.spool.state === "reading" ? { spool: { state: "unread" }, place: null } : was));
-      });
+    readAnswer(asked, tagged)
+      .then((read) => current && setAnswer(read))
+      .catch(
+        () =>
+          current &&
+          setAnswer((was) => (was.spool.state === "reading" ? { spool: { state: "unread" }, place: null } : was)),
+      );
     return () => {
       current = false;
     };

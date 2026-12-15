@@ -1,9 +1,9 @@
 import "./detail.css";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Unit } from "../data/details";
 import { aboutSlot, aboutUnit, type PrinterError } from "../data/errors";
 import { type Slot, slotLabel } from "../data/printers";
-import { type SlotUnit, useSlotSpool } from "../data/slot-spool";
+import { type SlotAnswer, type SlotUnit, useSlotSpool } from "../data/slot-spool";
 import { SlotWithDetails } from "./filament-details";
 import { CautionMark, PlaceMessage } from "./place-message";
 import { CardSection } from "./section";
@@ -136,6 +136,18 @@ function Slots({
   );
 }
 
+function RanOut({ slot }: { slot: Slot }) {
+  return (
+    <p className="slot empty-slot ran-out">
+      <span>{slot.index}</span>
+      <strong>
+        <i aria-hidden="true" />
+        Empty<span className="visually-hidden">, ran out</span>
+      </strong>
+    </p>
+  );
+}
+
 function OneSlot({
   slot,
   printerId,
@@ -149,17 +161,7 @@ function OneSlot({
   ranOut: boolean;
   message: PrinterError | null;
 }) {
-  if (ranOut) {
-    return (
-      <p className="slot empty-slot ran-out">
-        <span>{slot.index}</span>
-        <strong>
-          <i aria-hidden="true" />
-          Empty<span className="visually-hidden">, ran out</span>
-        </strong>
-      </p>
-    );
-  }
+  if (ranOut) return <RanOut slot={slot} />;
   if (slot.unreported && slot.holder && !slot.loaded) {
     return <HeldSlot slot={slot} printerId={printerId} unit={unit} message={message} />;
   }
@@ -190,16 +192,9 @@ function HeldSlot({
   unit?: SlotUnit;
   message: PrinterError | null;
 }) {
-  const [again, setAgain] = useState(0);
-  const refresh = () => setAgain((n) => n + 1);
-  // Another tab or device may put a spool there, so what the card shows is read again now and then.
-  useEffect(() => {
-    const timer = setInterval(refresh, REREAD_MS);
-    return () => clearInterval(timer);
-  }, []);
+  const [again, refresh] = useReread();
   const answer = useSlotSpool(slot, printerId, unit ?? {}, again);
-  const held = answer.spool.state === "found" ? answer.spool.spool : null;
-  const shown: Slot = held ? { ...slot, loaded: true, material: held.material ?? null, color: held.hex ?? null } : slot;
+  const shown = heldAs(slot, answer);
   const content = <SlotContent slot={shown} message={message} />;
   if (answer.spool.state === "unread") {
     return (
@@ -211,12 +206,40 @@ function HeldSlot({
       </p>
     );
   }
-  if (!held && !answer.place) return <p className="slot empty-slot">{content}</p>;
+  if (!shown.loaded && !answer.place) return <p className="slot empty-slot">{content}</p>;
   return (
-    <SlotWithDetails slot={shown} printerId={printerId} unit={unit} message={message} onAssigned={refresh}>
+    <SlotWithDetails
+      slot={shown}
+      printerId={printerId}
+      unit={unit}
+      message={message}
+      onAssigned={refresh}
+      reread={again}
+    >
       {content}
     </SlotWithDetails>
   );
+}
+
+/**
+ * A count that goes up when the slot's spool should be read again: on `refresh`, and every so
+ * often, as another tab or device may put a spool there.
+ */
+function useReread(): [number, () => void] {
+  const [again, setAgain] = useState(0);
+  const refresh = useCallback(() => setAgain((n) => n + 1), []);
+  useEffect(() => {
+    const timer = setInterval(refresh, REREAD_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
+  return [again, refresh];
+}
+
+/** The slot as the card shows it: loaded with the spool put in its place, by its material and color. */
+function heldAs(slot: Slot, answer: SlotAnswer): Slot {
+  if (answer.spool.state !== "found") return slot;
+  const { material, hex } = answer.spool.spool;
+  return { ...slot, loaded: true, material: material ?? null, color: hex ?? null };
 }
 
 function SlotContent({ slot, message }: { slot: Slot; message: PrinterError | null }) {

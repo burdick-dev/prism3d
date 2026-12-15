@@ -21,6 +21,7 @@ export function SlotWithDetails({
   unit = {},
   message = null,
   onAssigned,
+  reread = 0,
   children,
 }: {
   slot: Slot;
@@ -29,6 +30,8 @@ export function SlotWithDetails({
   message?: PrinterError | null;
   /** Told each time a spool is assigned, for a slot the card shows from its spool. */
   onAssigned?: () => void;
+  /** Changes when the card has read the slot's spool again, so the details do too. */
+  reread?: number;
   children: ReactNode;
 }) {
   // The dialog is kept here, not in the details, which close when focus moves into it.
@@ -47,6 +50,7 @@ export function SlotWithDetails({
             unit={unit}
             message={message}
             onAssign={setAssigning}
+            again={reread}
           />
         )}
       >
@@ -90,6 +94,7 @@ function FilamentDetails({
   unit,
   message,
   onAssign,
+  again,
 }: {
   id: string;
   slot: Slot;
@@ -97,8 +102,9 @@ function FilamentDetails({
   unit: SlotUnit;
   message: PrinterError | null;
   onAssign: (place: SlotPlace) => void;
+  again: number;
 }) {
-  const answer = useSlotSpool(slot, printerId, unit);
+  const answer = useSlotSpool(slot, printerId, unit, again);
   return (
     <section
       id={id}

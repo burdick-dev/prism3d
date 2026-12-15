@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, jest, test } from "bun:test";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { printer } from "../../__tests__/fixtures";
@@ -66,5 +66,34 @@ describe("a printer that cannot say whether its external holder has filament", (
     render(<PrinterCard printer={printer({ slots: [prusa] })} />);
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("button", { name: /PLA/ })).toBeTruthy();
+  });
+
+  test("shows in its open details the spool another tab put there, once read again", async () => {
+    const spool = (code: string) => ({
+      code,
+      color_name: "Yellow",
+      material: "PLA",
+      hex: "#F5F020",
+      remaining_weight_grams: 800,
+    });
+    const api = fakeApi({
+      "GET /api/filament/printer-slot": { body: { spool: null, placed: spool("YEL01"), color: null, place } },
+    });
+    jest.useFakeTimers();
+    try {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      render(<PrinterCard printer={printer({ slots: [prusa] })} />);
+      await user.click(await screen.findByRole("button", { name: /PLA/ }));
+      expect(await screen.findByText(/YEL01/)).toBeTruthy();
+      api.route("GET /api/filament/printer-slot", {
+        body: { spool: null, placed: spool("YEL02"), color: null, place },
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(31_000);
+      });
+      expect(await screen.findByText(/YEL02/)).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

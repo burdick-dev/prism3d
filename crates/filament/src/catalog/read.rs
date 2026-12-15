@@ -148,6 +148,7 @@ fn filament(row: &Row) -> rusqlite::Result<Filament> {
             .get::<_, Option<String>>("material")?
             .unwrap_or_default(),
         filament_type: None,
+        made_of: row.get("made_of")?,
         diameters: list(row, "diameters")?,
         diameter_tolerance: row.get("diameter_tolerance")?,
         density: row.get("density")?,

@@ -122,6 +122,8 @@ export type Filament = {
   /** The smallest nozzle, millimeters. */
   min_nozzle: number | null;
   shore_hardness: { scale: "A" | "D"; value: number } | null;
+  /** What the maker's sheet says it is made of, when it says: a support for ABS is made of HIPS. */
+  made_of: string | null;
   data_sheet_url: string | null;
   safety_sheet_url: string | null;
   datasheet: Measurement[];

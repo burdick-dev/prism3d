@@ -4,6 +4,10 @@ import type { Drying, Filament, Range, Source, Sources, Temperatures } from "./c
 
 export const NONE = "—";
 
+/** A material as the page names it. The catalog names a support filament by the material it
+ * supports and "-S", as its maker does: "PLA-S" reads "PLA Support". */
+export const materialName = (material: string) => material.replace(/^(.+)-S$/, "$1 Support");
+
 /** `2285` → "2,285". */
 export const thousands = (value: number) => value.toLocaleString("en");
 
@@ -49,7 +53,7 @@ export function summary(
   colors: number,
   tolerance: number | null = null,
 ): string {
-  const parts = [material];
+  const parts = [materialName(material)];
   if (diameters.length) parts.push(`${diameters.join(" / ")} mm${tolerance !== null ? ` ± ${tolerance}` : ""}`);
   parts.push(counted(colors, "color", "colors"));
   return parts.join(" · ");

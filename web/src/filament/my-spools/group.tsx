@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { useMasonry } from "../../masonry";
-import { counted, grams } from "../data/format";
+import { counted, grams, materialName } from "../data/format";
 import { type Group, groupKey, type ListedSpool } from "../data/spools";
 import { Link } from "../link";
 import { ListedCode } from "../listed-code";
@@ -31,7 +31,10 @@ export function SpoolGroup({ group }: { group: Group }) {
   const filament = group.filament;
   const name = filament ? `${filament.brand} ${filament.name}` : "Not in the catalog";
   const meta = filament
-    ? [filament.material, ...(filament.diameters.length ? [`${filament.diameters.join(" / ")} mm`] : [])].join(" · ")
+    ? [
+        materialName(filament.material),
+        ...(filament.diameters.length ? [`${filament.diameters.join(" / ")} mm`] : []),
+      ].join(" · ")
     : "Their color has left the Open Filament Database";
   return (
     <section className="spool-group" aria-label={name}>

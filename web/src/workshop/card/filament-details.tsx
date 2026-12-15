@@ -1,9 +1,10 @@
 import "./filament-details.css";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { PrinterError } from "../data/errors";
 import { filamentRows, filamentSummary, filamentTitle, slotPlace, textOn } from "../data/filament";
 import type { Slot } from "../data/printers";
-import { type SlotAnswer, type SlotUnit, useSlotSpool } from "../data/slot-spool";
+import { type SlotAnswer, type SlotPlace, type SlotUnit, useSlotSpool } from "../data/slot-spool";
+import { AssignDialog } from "./assign-dialog";
 import { HoverDetails } from "./hover-details";
 import { PlaceMessage } from "./place-message";
 import { SlotSpoolBox } from "./slot-spool";
@@ -26,14 +27,35 @@ export function SlotWithDetails({
   message?: PrinterError | null;
   children: ReactNode;
 }) {
+  // The dialog is kept here, not in the details, which close when focus moves into it.
+  const [assigning, setAssigning] = useState<SlotPlace | null>(null);
   return (
-    <HoverDetails
-      className={message ? `slot loaded flagged ${message.level}` : "slot loaded"}
-      summary={filamentSummary(slot)}
-      details={(id) => <FilamentDetails id={id} slot={slot} printerId={printerId} unit={unit} message={message} />}
-    >
-      {children}
-    </HoverDetails>
+    <>
+      <HoverDetails
+        className={message ? `slot loaded flagged ${message.level}` : "slot loaded"}
+        summary={filamentSummary(slot)}
+        details={(id) => (
+          <FilamentDetails
+            id={id}
+            slot={slot}
+            printerId={printerId}
+            unit={unit}
+            message={message}
+            onAssign={setAssigning}
+          />
+        )}
+      >
+        {children}
+      </HoverDetails>
+      {assigning ? (
+        <AssignDialog
+          slot={slot}
+          place={assigning}
+          title={`Assign a spool to ${slotPlace(slot, unit.name)}`}
+          onClose={() => setAssigning(null)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -53,12 +75,14 @@ function FilamentDetails({
   printerId,
   unit,
   message,
+  onAssign,
 }: {
   id: string;
   slot: Slot;
   printerId: string;
   unit: SlotUnit;
   message: PrinterError | null;
+  onAssign: (place: SlotPlace) => void;
 }) {
   const filament = slot.filament;
   const answer = useSlotSpool(slot, printerId, unit);
@@ -109,7 +133,7 @@ function FilamentDetails({
         unit={unit}
         answer={answer.spool}
         place={answer.place}
-        assigned={answer.assigned}
+        onAssign={onAssign}
       />
     </section>
   );

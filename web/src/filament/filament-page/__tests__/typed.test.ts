@@ -106,6 +106,13 @@ describe("the type in the header", () => {
     expect(typeNote({ material: "PLA-CF", type: type({}) })).toBe("");
     expect(typeNote({ material: "PLA", type: null })).toBe("");
   });
+
+  test("a support's type is its material's name, and what it is made of follows", () => {
+    const support = { ...type({}), id: "abs-support", name: "ABS Support", base: "ABS", trait: "Support" };
+    expect(typeNote({ material: "ABS-S", type: support, made_of: "HIPS" })).toBe(" · made of HIPS");
+    expect(typeNote({ material: "ABS-S", type: support, made_of: null })).toBe("");
+    expect(typeNote({ material: "PLA", type: null, made_of: "PLA" })).toBe("");
+  });
 });
 
 describe("the sources a tile names", () => {

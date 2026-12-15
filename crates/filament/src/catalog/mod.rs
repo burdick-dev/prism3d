@@ -126,6 +126,9 @@ pub struct Filament {
     /// ranges. `None` when the catalog gives it none.
     #[serde(rename = "type")]
     pub filament_type: Option<FilamentType>,
+    /// What the maker's sheet says it is made of, when it says: a support for ABS (material
+    /// ABS-S) is made of HIPS.
+    pub made_of: Option<String>,
     /// Millimeters, from its sizes, smallest first.
     pub diameters: Vec<f64>,
     /// Millimeters, plus or minus.

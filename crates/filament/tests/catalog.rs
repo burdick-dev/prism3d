@@ -875,8 +875,8 @@ fn a_catalog_with_an_erratum_of_a_kind_prism3d_does_not_know_is_refused() {
 fn a_catalog_whose_filament_types_cannot_be_read_is_refused() {
     let broken = [
         (
-            "NULL, 1, '{\"density\":\"ofdb\"}', NULL, 'silk-pla');",
-            "NULL, 1, '{\"density\":\"ofdb\"}', NULL, 'glitter-pla');",
+            "NULL, 1, '{\"density\":\"ofdb\"}', NULL, 'silk-pla', NULL);",
+            "NULL, 1, '{\"density\":\"ofdb\"}', NULL, 'glitter-pla', NULL);",
             "filaments.type_id",
             "glitter-pla",
         ),

@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
  * reference it is asked for, so each test sees which manifest the script chose and what it wrote.
  */
 const script = resolve(import.meta.dir, "../../docker/fetch-catalog.sh");
-const artifactType = "application/vnd.burdick-dev.filament-catalog.v6";
+const artifactType = "application/vnd.burdick-dev.filament-catalog.v7";
 
 const sha256 = (data: string) => createHash("sha256").update(data).digest("hex");
 

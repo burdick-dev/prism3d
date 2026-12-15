@@ -1,6 +1,7 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Banner } from "../ui";
 import { CameraViewsContext, useCameraViews } from "./data/camera-views";
+import { startChanges } from "./data/changes";
 import { initialFleetView } from "./data/fleet";
 import {
   addPrinter,
@@ -31,6 +32,7 @@ type Confirming = { kind: "remove" | "stop"; printer: Printer };
 /** The workshop: the printer list, the add and edit forms, and the remove and stop dialogs. */
 export function WorkshopScreen() {
   const { printers, error, reload } = usePrinters();
+  useEffect(() => startChanges(), []);
   const models = useModels();
   const { busy, run } = useOneAtATime();
   const [view, setView] = useState<View>({ kind: "workshop" });

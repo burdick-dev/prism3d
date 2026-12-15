@@ -12,6 +12,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use bytes::Bytes;
 use serde::Deserialize;
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 /// The most a plate image may be. A slicer's thumbnail is a few tens of kilobytes.
@@ -83,15 +84,38 @@ struct Kept {
     image: Image,
 }
 
-/// One picture per printer, such as its job's plate image or finish photo.
-#[derive(Clone, Default)]
-pub(crate) struct Pictures(Arc<Mutex<HashMap<Uuid, Kept>>>);
+/// One picture per printer, such as its job's plate image or finish photo. A picture kept or
+/// forgotten is announced on `nudges`, since the card shows it and no table holds it (ADR 0020).
+#[derive(Clone)]
+pub(crate) struct Pictures {
+    kept: Arc<Mutex<HashMap<Uuid, Kept>>>,
+    nudges: broadcast::Sender<Uuid>,
+}
+
+impl Default for Pictures {
+    /// Pictures that announce to no one.
+    fn default() -> Self {
+        Self::announcing(broadcast::channel(1).0)
+    }
+}
 
 impl Pictures {
+    pub(crate) fn announcing(nudges: broadcast::Sender<Uuid>) -> Self {
+        Self {
+            kept: Arc::default(),
+            nudges,
+        }
+    }
+
+    fn nudge(&self, printer: Uuid) {
+        // No one listening is not a failure.
+        let _ = self.nudges.send(printer);
+    }
+
     /// The image's key, when the printer has an image for `job`, the job the card shows.
     pub(crate) fn shown(&self, printer: Uuid, job: Option<&str>) -> Option<String> {
         let job = job.map(str::trim)?;
-        let images = self.0.lock().expect("pictures");
+        let images = self.kept.lock().expect("pictures");
         images
             .get(&printer)
             .filter(|kept| kept.job == job)
@@ -100,7 +124,7 @@ impl Pictures {
 
     /// The image whose key is `key`, so an address never gets a later image than its own.
     pub(super) fn image(&self, printer: Uuid, key: &str) -> Option<Image> {
-        let images = self.0.lock().expect("pictures");
+        let images = self.kept.lock().expect("pictures");
         images
             .get(&printer)
             .filter(|kept| kept.key == key)
@@ -111,11 +135,20 @@ impl Pictures {
     pub(super) fn keep(&self, printer: Uuid, job: String, image: Image) {
         let key = Uuid::new_v4().simple().to_string();
         let kept = Kept { job, key, image };
-        self.0.lock().expect("pictures").insert(printer, kept);
+        self.kept.lock().expect("pictures").insert(printer, kept);
+        self.nudge(printer);
     }
 
     pub(crate) fn forget(&self, printer: Uuid) {
-        self.0.lock().expect("pictures").remove(&printer);
+        if self
+            .kept
+            .lock()
+            .expect("pictures")
+            .remove(&printer)
+            .is_some()
+        {
+            self.nudge(printer);
+        }
     }
 }
 
@@ -149,6 +182,22 @@ mod tests {
     use super::*;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n rest";
+
+    #[test]
+    fn a_picture_kept_or_forgotten_is_announced_by_its_printer() {
+        let (nudges, mut heard) = broadcast::channel(4);
+        let pictures = Pictures::announcing(nudges);
+        let printer = Uuid::from_u128(7);
+        let image = Image::new(Bytes::from_static(PNG)).unwrap();
+
+        pictures.keep(printer, "bracket".to_string(), image);
+        assert_eq!(heard.try_recv(), Ok(printer));
+        pictures.forget(printer);
+        assert_eq!(heard.try_recv(), Ok(printer));
+        // Forgetting what was never kept changes nothing the card shows.
+        pictures.forget(printer);
+        assert!(heard.try_recv().is_err());
+    }
 
     #[test]
     fn only_a_png_or_jpeg_of_a_sensible_size_is_an_image() {

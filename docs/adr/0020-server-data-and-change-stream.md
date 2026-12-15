@@ -45,7 +45,7 @@ Chosen option: "TanStack Query, refreshed by a Server-Sent Events change stream 
 ### Reading and writing
 
 - Every read from a service goes through TanStack Query, in a hook per resource. A component never calls `fetch` itself.
-- Each app has one query client: the filament app at `/filament`, and later the workshop shell.
+- Each app has one query client: the filament app at `/filament`, and the workshop at `/`.
 - A query's key names what it reads, so a change can name what it makes old:
   - `["shelf"]` and `["used up"]` for My spools;
   - `["spool", code]` for one spool;
@@ -61,13 +61,24 @@ Chosen option: "TanStack Query, refreshed by a Server-Sent Events change stream 
 - `GET /api/filament/events` is a Server-Sent Events stream (`text/event-stream`), behind the same proxy and sign-in check as the rest of `/api/filament`.
 - An event names what changed, never its content: `spools` with spool codes, `places` with place ids, `drying` with spool codes. The browser reads the content through the normal API, so what it may see is decided in one place. When there are too many ids for one notice, the event names only the kind, and the browser marks every query of that kind as old.
 - The filament service is the only writer of these tables. Every write it commits sends `NOTIFY filament_changes` in the same transaction: a person's edit through its API, a printer report it applies, used filament, and AMS drying. Row triggers on the tables send the notice, so no write path can forget it. A notice is sent only when the write commits.
-- Each filament service process listens on `filament_changes` before it serves, and sends each notice to the streams open on it. Several copies of the service each hear every notice, so no broker is needed.
+- Each filament service process listens on `filament_changes` before it serves, and sends each notice to the streams open on it. Several copies of the service each hear every notice, so no broker is needed. The listener holds its own connection, outside the service's pool, so the pool can close while it listens.
 - When a process's listener loses its database connection and listens again, notices may have been missed in between. The process then sends every stream open on it a `reset` event, and the browser marks every query old, as after a reconnect.
 - The stream sends a comment every 25 seconds, so the proxy and the browser keep it open. The service ends a stream after 15 minutes. The browser reconnects by itself, and the proxy checks the sign-in again on each reconnect. A stream never outlives a session by more than 15 minutes.
 - Each time the stream opens, the first time included, the browser marks old every query whose read started before it opened, since a change could have been committed while no stream was listening. On the first open, that is only what the page read while the stream was connecting. After a reconnect, it is every query.
 - Whenever an event, a `reset` or the stream opening marks a query old, a read of it still on its way is started again, whether or not the query has an answer yet. That read may have been answered before the change committed. Marking it old alone does not restart it: TanStack Query lets an in-flight read with no cached answer run on.
 - When the stream drops, the browser marks every query old, and until it is back no answer counts as fresh. So while the stream is down, coming back to the window or to a page reads again, as it does today.
-- The workshop shell can use the same pattern for prism3d's own data, such as printers and print history, in place of its polling. That stream is prism3d's, and it is decided when that polling is replaced.
+
+### The workshop's stream
+
+The workshop's printer list and its history graphs follow the same pattern, from Prism3D's own stream. It differs in one way: an event carries the printer itself.
+
+- `GET /api/printers/events` is Prism3D's stream, behind its sign-in like the rest of its API. It has the same heartbeat, 15-minute end and `reset` as the filament stream.
+- A `printer` event carries a changed printer as one entry of `GET /api/printers` shows it, and the browser puts it in place in the list. A `removed` event names a printer no longer saved. A `sampled` event names the printers with a new history sample, and the browser reads again only the open graphs of those printers.
+- The event carries the printer because, while it prints, a printer's status changes about every two seconds. A notice that only named it would have the browser read the whole list about as often as it polled. What a caller may see is still decided in one place: the stream sends the same view the list answers.
+- Row triggers on `printers` and `jobs` send `NOTIFY printer_changes` with the printer's id, in the same transaction as the write. A statement trigger on `readings` sends one `sampled` notice per printer in a sample. An update that leaves a row as it was is not announced, so a poll that finds nothing new sends nothing.
+- A printer's plate image and finish photo are kept in the printer service's memory, not in a table. Its session announces a picture kept or forgotten itself.
+- The printer service runs as one replica ([ADR 0010](0010-running-services.md)). Its listener reads each changed printer once and sends it to every stream open on it. Like the filament service's, it holds its own connection outside the pool.
+- When the stream opens, drops or sends `reset`, the browser reads the list and the open graphs again. While the stream is down, the list is read every two seconds and an open graph every minute, as before the stream.
 
 ### Consequences
 
@@ -85,15 +96,15 @@ Chosen option: "TanStack Query, refreshed by a Server-Sent Events change stream 
 Review rejects:
 
 - a component that calls `fetch` for service data outside a query hook;
-- a timer that re-reads filament data;
+- a timer that re-reads filament data, or printers while the workshop's stream is open;
 - a second client state library;
-- an event that carries a spool's or place's content;
+- an event that carries a spool's or place's content, or a printer in any shape other than the list's;
 - a `NOTIFY filament_changes` sent outside the transaction of the write it reports;
 - a stream without its heartbeat, its 15-minute end, or its `reset` after the listener reconnects;
 - a mutation answer written into a query whose shape it does not have;
 - a page that hides its last answer when a read fails.
 
-The service's stream is tested against real Postgres. A committed write sends its event; a rolled-back write sends none; a listener that reconnects sends `reset`. The web tests fake the API and the event source, and they check that an event reads again only the queries it names.
+Each service's stream is tested against real Postgres. A committed write sends its event; a rolled-back write sends none; a listener that reconnects sends `reset`. The web tests fake the API and the event source, and they check that an event reads again only the queries it names. For the workshop, they check that a `printer` event changes the list without reading it, and that the list is read on a timer only while the stream is down.
 
 ## Pros and Cons of the Options
 

@@ -2,9 +2,11 @@
 
 mod bambu;
 mod camera;
+mod changes;
 mod controls;
 mod drying;
 mod errors;
+mod events;
 mod fans;
 mod filaments;
 mod finish_photo;
@@ -31,6 +33,7 @@ mod usage;
 mod view;
 
 pub use camera::Cameras;
+pub use changes::Changes;
 pub use filaments::Catalog;
 pub use http::routes;
 pub use models::Model;

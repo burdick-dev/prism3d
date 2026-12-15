@@ -5,8 +5,10 @@ use serde_json::Value;
 use crate::printers::errors::Raised;
 use crate::printers::status::Details;
 use crate::printers::status::NozzleInfo;
+use crate::printers::status::Position;
 use crate::printers::status::PrinterStatus;
 use crate::printers::status::Readings;
+use crate::printers::status::Slot;
 use crate::printers::status::Toolhead;
 
 /// PrusaLink's printer states, in the job-state words the rest of Prism3D uses.
@@ -31,6 +33,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             .and_then(Value::as_f64)
     };
     let nozzle = number(Some(printer), "temp_nozzle");
+    let external = external_spool();
     PrinterStatus {
         state: "connected".to_string(),
         errors: errors(printer.get("state").and_then(Value::as_str)),
@@ -59,13 +62,32 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
                 active: false,
                 nozzle: None,
             }],
-            slots: None,
-            positions: None,
+            slots: Some(vec![external.clone()]),
+            positions: Some(vec![Position {
+                holder: "external".to_string(),
+                label: Some("External".to_string()),
+                position: 1,
+                slot: external,
+                ..Position::default()
+            }]),
             feeds: Vec::new(),
             drying: Vec::new(),
             light: None,
             details: Details::default(),
         }),
+    }
+}
+
+/// A Prusa printer is fed from a spool outside it, and PrusaLink does not say which filament, or
+/// whether any: the holder is empty until you assign a spool to it.
+fn external_spool() -> Slot {
+    Slot {
+        index: 1,
+        loaded: false,
+        holder: Some("external".to_string()),
+        external: true,
+        unreported: true,
+        ..Slot::default()
     }
 }
 
@@ -120,7 +142,14 @@ mod tests {
         assert_eq!(readings.bed, Some(59.5));
         assert_eq!(readings.toolheads.len(), 1);
         assert_eq!(readings.light, None);
-        assert_eq!(readings.slots, None);
+        let slots = readings.slots.unwrap();
+        assert_eq!(slots.len(), 1);
+        assert!(slots[0].external && !slots[0].loaded && slots[0].material.is_none());
+        assert!(slots[0].unreported);
+        assert_eq!(slots[0].holder.as_deref(), Some("external"));
+        let positions = readings.positions.unwrap();
+        assert_eq!(positions.len(), 1);
+        assert_eq!(positions[0].label.as_deref(), Some("External"));
     }
 
     #[test]

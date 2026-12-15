@@ -296,6 +296,8 @@ pub struct Position {
     pub position: i32,
     /// What the printer reports in it.
     pub slot: Slot,
+    /// A code for what the report cannot settle about it, such as `may_be_on_external_holder`.
+    pub note: Option<String>,
 }
 
 /// A position that feeds the printer's current job, keyed as `Position` keys it, and the grams the

@@ -117,7 +117,6 @@ pub(super) fn filament_details(filament: &Filament) -> FilamentDetails {
 }
 
 fn color_details(color: &Color) -> ColorDetails {
-    let measured = color.measured.as_ref();
     ColorDetails {
         id: Some(color.id.clone()),
         name: color.name.clone(),
@@ -128,8 +127,6 @@ fn color_details(color: &Color) -> ColorDetails {
         ral: color.ral.clone(),
         pantone: color.pantone.clone(),
         traits: color.traits.clone(),
-        measured_hex: measured.and_then(|measured| measured.hex.clone()),
-        measured_transmission_distance: measured.and_then(|m| m.transmission_distance),
         discontinued: color.discontinued,
         sources: color.sources.ids(),
     }

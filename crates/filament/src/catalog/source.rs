@@ -17,17 +17,14 @@ pub enum Source {
     OpenFilamentDatabase,
     #[serde(rename = "openprinttag")]
     OpenPrintTag,
-    #[serde(rename = "filamentcolors")]
-    FilamentColors,
 }
 
 impl Source {
     /// Every source, in the order they win.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 3] = [
         Self::MakerDataSheet,
         Self::OpenFilamentDatabase,
         Self::OpenPrintTag,
-        Self::FilamentColors,
     ];
 
     /// The id the catalog names this source by.
@@ -36,7 +33,6 @@ impl Source {
             Self::MakerDataSheet => "maker",
             Self::OpenFilamentDatabase => "ofdb",
             Self::OpenPrintTag => "openprinttag",
-            Self::FilamentColors => "filamentcolors",
         }
     }
 

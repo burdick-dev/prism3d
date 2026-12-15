@@ -52,7 +52,8 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     assert_eq!(overview["colors"][0], "red");
     let credit = overview["attribution"].as_str().expect("credit");
     assert!(credit.contains("Open Filament Database"), "{credit}");
-    assert!(credit.contains("FilamentColors.xyz"), "{credit}");
+    assert!(credit.contains("OpenPrintTag"), "{credit}");
+    assert!(!credit.contains("FilamentColors"), "{credit}");
 
     let (status, page) = get(
         &address,
@@ -100,11 +101,9 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     assert_eq!(page["attribution"], credit);
     assert_eq!(page["filament"]["id"], "bambu-pla-basic");
     assert_eq!(page["color"]["name"], "Red");
-    assert_eq!(page["color"]["sources"]["pantone"], "filamentcolors");
-    assert_eq!(
-        page["color"]["measured"]["url"],
-        "https://filamentcolors.xyz/swatch/101/"
-    );
+    assert_eq!(page["color"]["sources"]["pantone"], "openprinttag");
+    // FilamentColors.xyz's swatches are no longer in the catalog, so a color carries none.
+    assert!(page["color"].get("measured").is_none());
     assert_eq!(page["owned"], 0);
     let (status, _) = get(&address, "/api/filament/catalog/colors/unknown").await;
     assert_eq!(status, 404);

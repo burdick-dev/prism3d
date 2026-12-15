@@ -7,13 +7,16 @@ import type { Draft, ImportFilament, Preview } from "./import";
 export type Tile = { label: string; count: number; detail: string };
 
 /**
- * Spools the import adds: the file's, less those already here, likely duplicates unticked and,
- * when left out, the used-up ones, each spool left out once.
+ * Spools the import adds: the file's, less those already here, likely duplicates unticked, those
+ * of filaments chosen not to import and, when left out, the used-up ones, each spool left out once.
  */
-export function importing(preview: Preview, draft: Pick<Draft, "usedUp" | "skip">): number {
+export function importing(preview: Preview, draft: Pick<Draft, "usedUp" | "skip" | "filaments">): number {
   const here = preview.already_here.map((spool) => spool.source_id);
   const usedUp = draft.usedUp ? [] : preview.file.used_up_ids;
-  return preview.file.spools - new Set([...here, ...draft.skip, ...usedUp]).size;
+  const unwanted = preview.filaments
+    .filter((filament) => draft.filaments[filament.key] === "skip")
+    .flatMap((filament) => filament.source_ids);
+  return preview.file.spools - new Set([...here, ...draft.skip, ...usedUp, ...unwanted]).size;
 }
 
 /** The likely duplicates the import would add: used-up ones only when used-up spools come in. */
@@ -32,8 +35,9 @@ const spools = (filaments: ImportFilament[]) => filaments.reduce((sum, filament)
 
 /** Step 4's tiles: filaments matched and to match, places, and spools already here. */
 export function tiles(preview: Preview, draft: Draft): Tile[] {
-  const catalog = preview.filaments.filter((filament) => matched(filament, draft));
-  const other = preview.filaments.filter((filament) => !matched(filament, draft));
+  const wanted = preview.filaments.filter((filament) => draft.filaments[filament.key] !== "skip");
+  const catalog = wanted.filter((filament) => matched(filament, draft));
+  const other = wanted.filter((filament) => !matched(filament, draft));
   const places = preview.places.locations.filter((location) => location.kind !== "on_printer").length;
   const creating = Object.values(draft.places).filter((choice) => "create" in choice).length;
   const here = preview.summary.already_here;

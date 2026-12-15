@@ -2,7 +2,7 @@
 // tag, and the place the slot is: its AMS and position, or its external holder (#12, ADR 0019,
 // Figma 222:1219). Also where Add a spool opens filled in from a slot no spool has.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Slot } from "./printers";
 
 /** A spool as the filament service names it for a slot. */
@@ -60,13 +60,27 @@ function askedOf(slot: Slot, printerId: string, unit: SlotUnit): string | null {
   return params.toString();
 }
 
-/** The spool with the slot's tag and the place the slot is, read when the slot's details open. */
-export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit): SlotAnswer {
+/**
+ * The spool with the slot's tag, or for a slot with none the spool you put in its place, and the
+ * place the slot is, read when the slot's details open. `assigned` shows a spool just put there.
+ */
+export function useSlotSpool(
+  slot: Slot,
+  printerId: string,
+  unit: SlotUnit,
+): SlotAnswer & { assigned: (spool: TaggedSpool) => void } {
   const [answer, setAnswer] = useState<SlotAnswer>({ spool: { state: "reading" }, place: null });
   const asked = askedOf(slot, printerId, unit);
   const tagged = Boolean(slot.tag);
+  const latest = useRef({ asked, tagged });
   useEffect(() => {
-    if (!asked) return;
+    latest.current = { asked, tagged };
+  }, [asked, tagged]);
+  useEffect(() => {
+    if (!asked) {
+      setAnswer({ spool: { state: "none" }, place: null });
+      return;
+    }
     let current = true;
     setAnswer({ spool: { state: "reading" }, place: null });
     fetch(`/api/filament/printer-slot?${asked}`, {
@@ -75,9 +89,14 @@ export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit): Slo
     })
       .then(async (response) => {
         if (!response.ok) throw new Error(String(response.status));
-        const body = (await response.json()) as { spool: TaggedSpool | null; place: SlotPlace | null };
-        const spool: SlotSpool = body.spool ? { state: "found", spool: body.spool } : { state: "none" };
-        if (current) setAnswer({ spool: tagged ? spool : { state: "none" }, place: body.place ?? null });
+        const body = (await response.json()) as {
+          spool: TaggedSpool | null;
+          placed: TaggedSpool | null;
+          place: SlotPlace | null;
+        };
+        const known = tagged ? body.spool : body.placed;
+        const spool: SlotSpool = known ? { state: "found", spool: known } : { state: "none" };
+        if (current) setAnswer({ spool, place: body.place ?? null });
       })
       .catch(() => {
         if (current) setAnswer({ spool: { state: "unread" }, place: null });
@@ -86,5 +105,10 @@ export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit): Slo
       current = false;
     };
   }, [asked, tagged]);
-  return answer;
+  // An assignment that finishes after the slot's tag or place changed answers an older question.
+  const assigned = (spool: TaggedSpool) => {
+    if (latest.current.tagged || latest.current.asked !== asked) return;
+    setAnswer((now) => ({ ...now, spool: { state: "found", spool } }));
+  };
+  return { ...answer, assigned };
 }

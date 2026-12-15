@@ -124,7 +124,7 @@ pub(super) fn tray_number(tray: &Value) -> Option<usize> {
     (0.0..64.0).contains(&id).then(|| id as usize + 1)
 }
 
-/// The external spools that hold filament, each with the holder it is on.
+/// The external spools, empty ones included as Places lists them, each with the holder it is on.
 fn external(print: &Value) -> Vec<Slot> {
     externals(print)
         .into_iter()
@@ -132,7 +132,6 @@ fn external(print: &Value) -> Vec<Slot> {
             holder: Some(holder.key),
             ..slot(holder.spool)
         })
-        .filter(|slot| slot.loaded)
         .enumerate()
         .map(|(position, slot)| Slot {
             index: position + 1,
@@ -237,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn only_loaded_external_spools_are_listed_and_vir_slot_wins() {
+    fn every_external_spool_is_listed_empty_or_not_and_vir_slot_wins() {
         let print = json!({
             "vt_tray": {"id": "254", "tray_type": "TPU"},
             "vir_slot": [{"id": "255", "tray_type": ""}, {"id": "254", "tray_type": "PETG", "tray_color": "00AE42FF"}]
@@ -245,13 +244,25 @@ mod tests {
         let (units, slots) = filament(&print);
         assert!(units.is_empty());
         let slots = slots.unwrap();
-        assert_eq!(slots.len(), 1);
-        assert!(slots[0].external && slots[0].unit.is_none());
-        assert_eq!(
-            (slots[0].index, slots[0].material.as_deref()),
-            (1, Some("PETG"))
+        assert_eq!(slots.len(), 2);
+        assert!(
+            slots
+                .iter()
+                .all(|slot| slot.external && slot.unit.is_none())
         );
-        assert_eq!(filament(&json!({"vt_tray": {"tray_type": ""}})).1, None);
+        assert_eq!(
+            (slots[0].index, slots[0].loaded, slots[0].holder.as_deref()),
+            (1, false, Some("external:255"))
+        );
+        assert_eq!(
+            (slots[1].index, slots[1].material.as_deref()),
+            (2, Some("PETG"))
+        );
+        let empty = filament(&json!({"vt_tray": {"tray_type": ""}})).1.unwrap();
+        assert_eq!(
+            (empty.len(), empty[0].loaded, empty[0].holder.as_deref()),
+            (1, false, Some("external"))
+        );
     }
 
     #[test]

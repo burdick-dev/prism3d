@@ -56,11 +56,10 @@ fn the_overview_counts_what_can_be_shown_and_carries_the_credit() {
         "{credit}"
     );
     assert!(
-        credit.contains(
-            "OpenPrintTag (Prusa Research, MIT, https://openprinttag.org) and FilamentColors.xyz"
-        ),
+        credit.contains("OpenPrintTag (Prusa Research, MIT, https://openprinttag.org)"),
         "{credit}"
     );
+    assert!(!credit.contains("FilamentColors"), "{credit}");
     assert_eq!(overview.filament_count, 5);
     assert_eq!(overview.brand_count, 4);
     let materials: Vec<(&str, usize)> = overview
@@ -342,10 +341,9 @@ fn a_filament_shows_its_settings_and_colors_with_where_each_value_came_from() {
     assert_eq!(red.lab, Some([45.1, 58.2, 41.7]));
     assert_eq!(red.traits, ["matte"]);
     assert_eq!(red.pantone.as_deref(), Some("7626 C"));
-    assert_eq!(red.sources.get("pantone"), Some(Source::FilamentColors));
-    let measured = red.measured.as_ref().expect("measured");
-    assert_eq!(measured.hex.as_deref(), Some("#C3301F"));
-    assert_eq!(measured.url, "https://filamentcolors.xyz/swatch/101/");
+    assert_eq!(red.sources.get("pantone"), Some(Source::OpenPrintTag));
+    // FilamentColors.xyz was retired, its rows removed: Prism3D knows it no more.
+    assert_eq!(Source::from_id("filamentcolors"), None);
     assert_eq!(basic.colors[0].origin, Source::OpenPrintTag);
 }
 
@@ -793,7 +791,7 @@ fn a_catalog_whose_json_columns_do_not_parse_is_refused() {
 fn a_catalog_whose_rows_name_a_source_it_does_not_list_is_refused() {
     let broken = [
         (
-            "'Sky Blue', '#7EC8E3', NULL, 'filamentcolors'",
+            "'Sky Blue', '#7EC8E3', NULL, 'openprinttag'",
             "'Sky Blue', '#7EC8E3', NULL, NULL",
             "colors.origin",
         ),

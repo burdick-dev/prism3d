@@ -80,7 +80,10 @@ async fn a_tag_already_on_a_spool_is_refused_for_another() {
 async fn a_slot_without_a_tag_or_a_known_product_matches_nothing() {
     let service = service().await;
     let bare = service.get("/api/filament/printer-slot").await;
-    assert_eq!(bare, json!({ "spool": null, "color": null, "place": null }));
+    assert_eq!(
+        bare,
+        json!({ "spool": null, "placed": null, "color": null, "place": null })
+    );
     let unknown = service
         .get("/api/filament/printer-slot?brand=Bambu%20Lab&product=PLA%20Galaxy&color=%23C42F22")
         .await;

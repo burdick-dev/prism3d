@@ -103,7 +103,14 @@ function FilamentDetails({
           .
         </p>
       ) : null}
-      <SlotSpoolBox slot={slot} printerId={printerId} unit={unit} answer={answer.spool} />
+      <SlotSpoolBox
+        slot={slot}
+        printerId={printerId}
+        unit={unit}
+        answer={answer.spool}
+        place={answer.place}
+        assigned={answer.assigned}
+      />
     </section>
   );
 }

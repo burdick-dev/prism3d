@@ -284,14 +284,14 @@ async fn an_h3c_tool_ones_position_carries_a_note_that_its_spool_may_be_on_the_e
     .expect("notes");
     assert_eq!(
         notes,
-        [
-            (
-                "ams:32".to_string(),
-                1,
-                Some("may_be_on_external_holder".to_string())
-            ),
-            ("ams:32".to_string(), 2, None),
-        ],
+        [(
+            "ams:32".to_string(),
+            1,
+            Some("may_be_on_external_holder".to_string())
+        ),]
+        .into_iter()
+        .chain((2..=9).map(|position| ("ams:32".to_string(), position, None)))
+        .collect::<Vec<_>>(),
         "an H3C has no external holders, and only its first position has a note"
     );
     positions

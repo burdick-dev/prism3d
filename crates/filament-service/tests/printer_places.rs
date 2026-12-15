@@ -381,6 +381,10 @@ async fn a_slot_without_a_tag_names_the_spool_a_person_put_in_its_place() {
     assert_eq!(status, 200, "{moved}");
     let slot = service.get(&url).await;
     assert_eq!(slot["placed"]["code"], json!(code));
+    assert!(
+        slot["placed"]["material"].is_string() && slot["placed"]["hex"].is_string(),
+        "the card shows it by its material and color: {slot}"
+    );
     assert_eq!(slot["spool"], Value::Null, "no tag found it");
 }
 

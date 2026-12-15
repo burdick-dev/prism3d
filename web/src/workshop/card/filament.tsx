@@ -1,11 +1,13 @@
 import "./detail.css";
 import type { Unit } from "../data/details";
 import { aboutSlot, aboutUnit, type PrinterError } from "../data/errors";
-import { type Slot, slotLabel } from "../data/printers";
+import type { Slot } from "../data/printers";
 import type { SlotUnit } from "../data/slot-spool";
 import { SlotWithDetails } from "./filament-details";
+import { HeldSlot } from "./held-slot";
 import { CautionMark, PlaceMessage } from "./place-message";
 import { CardSection } from "./section";
+import { SlotContent } from "./slot-content";
 
 /**
  * The loaded filament. A printer with units, such as Bambu AMS units, shows each unit with its
@@ -119,61 +121,56 @@ function Slots({
 }) {
   return (
     <div className="slots">
-      {slots.map((slot) => {
-        const message = slot.external || slot.unit == null ? null : messages.find(aboutSlot(slot.unit, slot.index));
-        const key = `${slot.unit ?? "-"}-${slot.external ? "x" : ""}${slot.index}`;
-        if (slot === ranOut) {
-          return (
-            <p key={key} className="slot empty-slot ran-out">
-              <span>{slot.index}</span>
-              <strong>
-                <i aria-hidden="true" />
-                Empty<span className="visually-hidden">, ran out</span>
-              </strong>
-            </p>
-          );
-        }
-        const content = <SlotContent slot={slot} message={message ?? null} />;
-        if (!slot.loaded) {
-          return (
-            <p key={key} className="slot empty-slot">
-              {content}
-            </p>
-          );
-        }
-        return (
-          <SlotWithDetails key={key} slot={slot} printerId={printerId} unit={unit} message={message ?? null}>
-            {content}
-          </SlotWithDetails>
-        );
-      })}
+      {slots.map((slot) => (
+        <OneSlot
+          key={`${slot.unit ?? "-"}-${slot.external ? "x" : ""}${slot.index}`}
+          slot={slot}
+          printerId={printerId}
+          unit={unit}
+          ranOut={slot === ranOut}
+          message={
+            slot.external || slot.unit == null ? null : (messages.find(aboutSlot(slot.unit, slot.index)) ?? null)
+          }
+        />
+      ))}
     </div>
   );
 }
 
-function SlotContent({ slot, message }: { slot: Slot; message: PrinterError | null }) {
+function RanOut({ slot }: { slot: Slot }) {
   return (
-    <>
-      <span>
-        {slot.color ? <i style={{ background: slot.color }} aria-hidden="true" /> : null}
-        {slot.external ? `Ext ${slot.index}` : slot.index}
-        {message ? <CautionMark error={message} /> : null}
-      </span>
-      <strong title={slotLabel(slot)}>{slotLabel(slot)}</strong>
-      {slot.remaining != null ? <Remaining percent={slot.remaining} color={slot.color} /> : null}
-    </>
+    <p className="slot empty-slot ran-out">
+      <span>{slot.index}</span>
+      <strong>
+        <i aria-hidden="true" />
+        Empty<span className="visually-hidden">, ran out</span>
+      </strong>
+    </p>
   );
 }
 
-/** How much is left, as a bar in the filament's own color and a percentage. */
-function Remaining({ percent, color }: { percent: number; color: string | null }) {
-  const rounded = Math.round(percent);
+function OneSlot({
+  slot,
+  printerId,
+  unit,
+  ranOut,
+  message,
+}: {
+  slot: Slot;
+  printerId: string;
+  unit?: SlotUnit;
+  ranOut: boolean;
+  message: PrinterError | null;
+}) {
+  if (ranOut) return <RanOut slot={slot} />;
+  if (slot.unreported && slot.holder && !slot.loaded) {
+    return <HeldSlot slot={slot} printerId={printerId} unit={unit} message={message} />;
+  }
+  const content = <SlotContent slot={slot} message={message} />;
+  if (!slot.loaded) return <p className="slot empty-slot">{content}</p>;
   return (
-    <small className="remaining">
-      <b aria-hidden="true">
-        <b style={{ width: `${rounded}%`, background: color ?? undefined }} />
-      </b>
-      {rounded}%<span className="visually-hidden"> left</span>
-    </small>
+    <SlotWithDetails slot={slot} printerId={printerId} unit={unit} message={message}>
+      {content}
+    </SlotWithDetails>
   );
 }

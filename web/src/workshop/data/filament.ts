@@ -21,6 +21,7 @@ function span(low: number | null | undefined, high: number | null | undefined, u
 
 /** The heading: the color's name when known, else the material. */
 export function filamentTitle(slot: Slot) {
+  if (!slot.loaded) return "Empty";
   return slot.filament?.color_name ?? slot.filament?.name ?? slot.material ?? "Filament";
 }
 
@@ -48,6 +49,7 @@ function luminance(hex: string | null) {
 
 /** What a screen reader hears when the details open: "Cobalt Blue, PLA Basic, Bambu Lab, 94% left". */
 export function filamentSummary(slot: Slot) {
+  if (!slot.loaded) return "Empty";
   const title = filamentTitle(slot);
   const product = slot.filament?.name ?? slot.material;
   const parts = [title, product === title ? null : product, slot.filament?.brand ?? null];

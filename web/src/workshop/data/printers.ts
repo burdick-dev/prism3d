@@ -31,6 +31,8 @@ export type Slot = {
   unit?: number;
   /** A spool fed from outside any unit. */
   external?: boolean;
+  /** The printer cannot say whether it holds filament (a Prusa printer): empty until a spool is assigned. */
+  unreported?: boolean;
   /** How much filament is left, in percent, when the printer knows. */
   remaining?: number;
   filament?: Filament;

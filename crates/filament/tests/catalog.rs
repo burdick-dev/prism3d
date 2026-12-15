@@ -547,6 +547,7 @@ fn a_filament_carries_the_values_its_sheets_state_that_the_catalog_held_back() {
                 None,
                 ErratumKind::ExcludedByRule
             ),
+            (None, None, None, ErratumKind::NotFetched),
         ]
     );
     let doubted = &petg.errata[1];
@@ -566,6 +567,15 @@ fn a_filament_carries_the_values_its_sheets_state_that_the_catalog_held_back() {
         .expect("filament");
     assert!(none.errata.is_empty());
     assert_eq!(ErratumKind::of("doubted"), Some(ErratumKind::Doubted));
+    assert_eq!(
+        ErratumKind::of("sheet_held_back"),
+        Some(ErratumKind::SheetHeldBack)
+    );
+    assert_eq!(
+        ErratumKind::of("not_fetched"),
+        Some(ErratumKind::NotFetched)
+    );
+    assert_eq!(ErratumKind::of("not_read"), Some(ErratumKind::NotRead));
     assert_eq!(ErratumKind::of("misread"), None);
 }
 
@@ -840,7 +850,10 @@ fn an_erratum_the_page_could_not_read_is_skipped_but_fails_the_build_check() {
             .iter()
             .map(|erratum| erratum.property.as_deref())
             .collect();
-        assert_eq!(kept, [Some("tensile_modulus"), Some("elongation_at_break")]);
+        assert_eq!(
+            kept,
+            [Some("tensile_modulus"), Some("elongation_at_break"), None]
+        );
         // The image build's check refuses it, naming the column and the erratum.
         let refused = catalog.check_errata().expect_err(column).to_string();
         assert!(refused.contains(column), "{column}: {refused}");

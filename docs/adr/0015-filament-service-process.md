@@ -48,6 +48,7 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 **Sign-in:**
 - `prism3d` answers one session check: `GET /api/session/check` returns 204 when the caller is let in, the same rule as its own API, and 401 when not.
 - For every request to `/filament` and `/api/filament/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.
+- The check's 204 carries the signed-in profile's id in `X-Prism3D-Profile` ([ADR 0004](0004-oidc-sign-in.md)). The proxy removes any `X-Prism3D-Profile` the caller sent and forwards the check's, so the filament service knows whose settings to use, such as "Show developer tools". The filament service trusts that header only because it is reachable only through the proxy.
 - Bundled with Prism3D, the filament service has no sign-in, identity provider or session key of its own. Run on its own, it signs people in itself ([ADR 0022](0022-filament-product.md)).
 - `/spoolman/` skips the session check. The filament service checks its client-IP allowlist there, using the client address the proxy reports (ADR 0014).
 - `/api/filament/v1/` skips the session check too. Its clients are integrations, not people: the filament service checks the client-credentials tokens it issued itself ([ADR 0021](0021-public-filament-api.md)).
@@ -64,7 +65,7 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 ### Confirmation
 
 - Compose publishes only the proxy's port.
-- An end-to-end test signs in through the proxy, reaches the filament API, and is refused without a session. A test shows `/spoolman/` refusing an address that is not on the allowlist.
+- An end-to-end test signs in through the proxy, reaches the filament API, and is refused without a session. A test shows `/spoolman/` refusing an address that is not on the allowlist, and one shows an `X-Prism3D-Profile` sent by the caller never reaching the filament service.
 - Review rejects a sign-in, session key or identity table read in the filament service when it runs bundled with Prism3D (on its own, it signs people in, as [ADR 0022](0022-filament-product.md) describes), a `prism3d` migration that changes a filament table, a filament migration recorded in `_sqlx_migrations`, and a new foreign key between the two programs' tables.
 
 ## Pros and Cons of the Options

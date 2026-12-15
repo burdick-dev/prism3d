@@ -14,18 +14,41 @@ export function withPrinter(list: Printer[], printer: Printer): Printer[] {
 
 const readAgain = () => refresh([]);
 
+type Change = (list: Printer[]) => Printer[];
+
+/** How many list reads have started, and how many are still on their way. */
+let started = 0;
+let reading = 0;
+/** The changes heard while a read was on its way, each with how many reads had started by then. */
+let heard: { after: number; apply: Change }[] = [];
+
 /**
- * Applies a change to the list. A read of the list on its way may have been answered before the
- * change, and would put the old list back: it is read again instead, as it is when there is no list
- * to change yet.
+ * Reads the list with `read`, then applies over the answer each change heard while it was on its
+ * way: the answer may have been taken before them. A change heard before the read started is in
+ * the answer already. An event does not stop the read, so a busy stream cannot keep the list from
+ * being read.
  */
-function change(apply: (list: Printer[]) => Printer[]) {
-  const list = workshopClient.getQueryData<Printer[]>(keys.printers);
-  if (!list || workshopClient.isFetching({ queryKey: keys.printers }) > 0) {
-    void refresh(keys.printers);
-    return;
+export async function readCurrent(read: () => Promise<Printer[]>): Promise<Printer[]> {
+  const mine = ++started;
+  reading += 1;
+  try {
+    const list = await read();
+    const since = heard.filter((change) => change.after >= mine);
+    return since.reduce((current, change) => change.apply(current), list);
+  } finally {
+    reading -= 1;
+    heard = reading === 0 ? [] : heard.filter((change) => change.after >= mine);
   }
-  workshopClient.setQueryData<Printer[]>(keys.printers, apply(list));
+}
+
+/**
+ * Applies a change to the list now, and keeps it for any read on its way, so an older answer
+ * cannot put back what it changed, whether that read succeeds or fails.
+ */
+function change(apply: Change) {
+  if (reading > 0) heard.push({ after: started, apply });
+  const list = workshopClient.getQueryData<Printer[]>(keys.printers);
+  if (list) workshopClient.setQueryData<Printer[]>(keys.printers, apply(list));
 }
 
 function onPrinter(event: Event) {

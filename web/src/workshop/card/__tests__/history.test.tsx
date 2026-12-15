@@ -6,6 +6,7 @@ import { history, printer } from "../../__tests__/fixtures";
 import { noDetails } from "../../data/details";
 import type { History } from "../../data/history";
 import type { Printer } from "../../data/printers";
+import { PanelHistory } from "../history";
 import { PrinterCard } from "../printer-card";
 
 /** A printer with a bed Prism3D can set and a part fan, whose history answers with `answer`. */
@@ -185,6 +186,20 @@ describe("the range switch", () => {
     await act(async () => {});
 
     expect(panel.getByRole("table", { name: "Bed history" })).toBeTruthy();
+  });
+
+  test("another printer's graph that cannot be read shows no graph, not the last printer's", async () => {
+    fakeApi({
+      "GET /api/printers/1/history": { body: history() },
+      "GET /api/printers/2/history": { status: 500 },
+    });
+    const shown = render(<PanelHistory printerId="1" series="bed" name="Bed" unit="°" />);
+    await screen.findByRole("table", { name: "Bed history" });
+
+    shown.rerender(<PanelHistory printerId="2" series="bed" name="Bed" unit="°" />);
+    await act(async () => {});
+
+    await waitFor(() => expect(screen.queryByRole("table", { name: "Bed history" })).toBeNull());
   });
 
   test("with no current job, This print isn't offered and 24 h is chosen", async () => {

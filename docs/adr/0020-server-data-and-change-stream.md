@@ -78,6 +78,8 @@ The workshop's printer list and its history graphs follow the same pattern, from
 - Row triggers on `printers` and `jobs` send `NOTIFY printer_changes` with the printer's id, in the same transaction as the write. A statement trigger on `readings` sends one `sampled` notice per printer in a sample. An update that leaves a row as it was is not announced, so a poll that finds nothing new sends nothing.
 - A printer's plate image and finish photo are kept in the printer service's memory, not in a table. Its session announces a picture kept or forgotten itself.
 - The printer service runs as one replica ([ADR 0010](0010-running-services.md)). Its listener reads each changed printer once and sends it to every stream open on it. Like the filament service's, it holds its own connection outside the pool.
+- An event that arrives while the list is being read is not lost to that read, and does not restart it. The browser applies the event to the list it has, and again, in order, over the read's answer, which may have been taken before the event. A read is never stopped for an event, so a stream busy with polls cannot keep the list from being read. A read that fails leaves the list as the events left it.
+- A statement trigger on deleted `readings` sends `sampled` too, so an open graph reads again when a printer's history is cleared.
 - When the stream opens, drops or sends `reset`, the browser reads the list and the open graphs again. While the stream is down, the list is read every two seconds and an open graph every minute, as before the stream.
 
 ### Consequences

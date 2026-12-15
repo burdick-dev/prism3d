@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { loginPath } from "../../sign-in/flow";
+import { readCurrent } from "./changes";
 import type { Printer } from "./printers";
 import { keys, pollEvery, refresh, workshopClient } from "./query";
 import { notices } from "./requests";
@@ -25,7 +26,7 @@ async function readPrinters(): Promise<Printer[]> {
  */
 export function usePrinters(every = 2000) {
   const query = useQuery(
-    { queryKey: keys.printers, queryFn: readPrinters, refetchInterval: pollEvery(every) },
+    { queryKey: keys.printers, queryFn: () => readCurrent(readPrinters), refetchInterval: pollEvery(every) },
     workshopClient,
   );
   const reload = useCallback(() => refresh(keys.printers), []);

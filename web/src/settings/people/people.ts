@@ -55,3 +55,8 @@ export function outcome(status: number | null): Outcome {
   if (status === 409) return "last";
   return "failed";
 }
+
+/** A new code stays on screen only while its invite is still open. */
+export function stillOpen(shown: NewInvite | null, list: People): NewInvite | null {
+  return shown && list.invites.some((open) => open.id === shown.id) ? shown : null;
+}

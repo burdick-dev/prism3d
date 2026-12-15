@@ -1,6 +1,6 @@
 -- The tables and indexes of catalog.sqlite as burdick-dev/prism3d-filament-catalog publishes it, as
 -- application/vnd.burdick-dev.filament-catalog.v7 (ADR 0018), copied from one written at its
--- commit COMMIT (catalog 10). The filament service refuses a catalog whose schema differs in any
+-- commit f53849e (catalog 10). The filament service refuses a catalog whose schema differs in any
 -- way, and the image build checks the catalog it bundles. To take a new schema, replace this file with
 -- `sqlite3 catalog.sqlite .schema` and update crates/test-support/catalog.sql to match.
 CREATE TABLE brands(id text primary key, name text not null, origin text, missing_since text);

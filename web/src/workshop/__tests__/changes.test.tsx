@@ -1,0 +1,115 @@
+import { describe, expect, jest, test } from "bun:test";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../__tests__/fake-api";
+import { STREAM } from "../data/changes";
+import { noDetails } from "../data/details";
+import { WorkshopScreen } from "../screen";
+import { history, printer, u1Model } from "./fixtures";
+
+const LIST = "/api/printers";
+const u1 = printer({ id: "1", name: "U1" });
+
+/** The workshop open, with its change stream given to it but not open yet. */
+async function open(printers = [u1]) {
+  const api = fakeApi({
+    [`GET ${LIST}`]: { body: printers },
+    "GET /api/printer-models": { body: [u1Model] },
+    "GET /api/printers/1/history": { body: history() },
+    "GET /api/printers/2/history": { body: history() },
+  });
+  const stream = api.stream(STREAM);
+  render(<WorkshopScreen />);
+  await screen.findByRole("heading", { name: printers[0]?.name ?? "" });
+  expect(stream.opened()).toBe(1);
+  const reads = () => api.sent("GET", LIST).length;
+  return { api, stream, reads };
+}
+
+/** Opens the stream, and waits for the list it reads again as it opens. */
+async function opened(stream: { open: () => void }, reads: () => number) {
+  const before = reads();
+  await act(async () => stream.open());
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+}
+
+describe("the workshop's change stream", () => {
+  test("a printer changed elsewhere shows at once, without reading the list again", async () => {
+    const { stream, reads } = await open();
+    await opened(stream, reads);
+    const before = reads();
+
+    await act(async () => stream.send("printer", { ...u1, name: "U1 by the window" }));
+
+    expect(await screen.findByRole("heading", { name: "U1 by the window" })).toBeTruthy();
+    expect(reads()).toBe(before);
+  });
+
+  test("a printer added elsewhere joins the list, and one removed leaves it", async () => {
+    const { stream, reads } = await open();
+    await opened(stream, reads);
+
+    await act(async () => stream.send("printer", printer({ id: "2", name: "Bench" })));
+    expect(await screen.findByRole("heading", { name: "Bench" })).toBeTruthy();
+    await act(async () => stream.send("removed", { id: "1" }));
+
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "U1" })).toBeNull());
+    expect(screen.getByRole("heading", { name: "Bench" })).toBeTruthy();
+  });
+
+  test("a reset reads the list again: the service may have missed a change", async () => {
+    const { api, stream, reads } = await open();
+    await opened(stream, reads);
+
+    api.route(`GET ${LIST}`, { body: [{ ...u1, name: "U1 renamed" }] });
+    await act(async () => stream.send("reset", {}));
+
+    expect(await screen.findByRole("heading", { name: "U1 renamed" })).toBeTruthy();
+  });
+
+  test("while it is open the list is not read on a timer; once it drops, it is again", async () => {
+    // The list is read again every two seconds while the stream is down, so the clock is the test's.
+    jest.useFakeTimers();
+    try {
+      const { stream, reads } = await open();
+      await act(async () => stream.open());
+      await act(async () => {});
+      const quiet = reads();
+      await act(async () => jest.advanceTimersByTime(10_000));
+      expect(reads()).toBe(quiet);
+
+      await act(async () => stream.drop());
+      await act(async () => {});
+      const dropped = reads();
+      expect(dropped).toBeGreaterThan(quiet);
+      await act(async () => jest.advanceTimersByTime(2_000));
+      expect(reads()).toBeGreaterThan(dropped);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a new sample reads again only the open graphs of the printer it names", async () => {
+    const shown = printer({
+      id: "1",
+      name: "U1",
+      job_state: "printing",
+      bed_temp: 60.1,
+      settable: ["bed"],
+      details: noDetails,
+    });
+    const { api, stream, reads } = await open([shown]);
+    await opened(stream, reads);
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Bed/ }));
+    await within(screen.getByRole("dialog", { name: "Bed" })).findByRole("table");
+    const graph = () => api.sent("GET", "/api/printers/1/history").length;
+    const before = graph();
+
+    await act(async () => stream.send("sampled", { ids: ["2"] }));
+    await act(async () => {});
+    expect(graph()).toBe(before);
+    await act(async () => stream.send("sampled", { ids: ["1"] }));
+
+    await waitFor(() => expect(graph()).toBe(before + 1));
+  });
+});

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
+use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -42,6 +43,8 @@ pub struct Sessions {
     cameras: Option<Cameras>,
     photo_every: Duration,
     bambu_files: Option<u16>,
+    /// Where a printer whose plate image or finish photo changed is announced.
+    nudges: broadcast::Sender<Uuid>,
 }
 
 impl Default for Sessions {
@@ -52,16 +55,23 @@ impl Default for Sessions {
 
 impl Sessions {
     pub fn new(every: Duration) -> Self {
+        let nudges = broadcast::channel(64).0;
         Self {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             every,
             history: History::default(),
-            plate_images: Pictures::default(),
-            finish_photos: Pictures::default(),
+            plate_images: Pictures::announcing(nudges.clone()),
+            finish_photos: Pictures::announcing(nudges.clone()),
             cameras: None,
             photo_every: finish_photo::EVERY,
             bambu_files: None,
+            nudges,
         }
+    }
+
+    /// The printers whose plate image or finish photo changes, as they change.
+    pub(crate) fn nudges(&self) -> broadcast::Receiver<Uuid> {
+        self.nudges.subscribe()
     }
 
     /// These sessions, taking finish photos through `cameras`. Without, they take none.

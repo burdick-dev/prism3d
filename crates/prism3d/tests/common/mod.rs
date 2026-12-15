@@ -72,16 +72,22 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         "http://127.0.0.1:{}",
         listener.local_addr().expect("addr").port()
     );
+    let sessions = options.sessions.seeing(options.cameras.clone());
+    let changes =
+        prism3d::Changes::start(pool.clone(), options.filaments.clone(), sessions.clone())
+            .await
+            .expect("listen for printer changes");
     let state = AppState {
         pool: pool.clone(),
         session_key: Arc::new(session_key().to_vec()),
         public_url: url.clone(),
         http: reqwest::Client::new(),
-        sessions: options.sessions.seeing(options.cameras.clone()),
+        sessions,
         workshop_index: options.workshop_index,
         web_root: options.web_root,
         filaments: options.filaments,
         cameras: options.cameras,
+        changes,
     };
     let router = prism3d::router(state.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });

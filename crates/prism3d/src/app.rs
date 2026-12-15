@@ -31,6 +31,8 @@ pub struct AppState {
     pub web_root: std::path::PathBuf,
     pub filaments: Arc<printers::Catalog>,
     pub cameras: printers::Cameras,
+    /// The workshop's change streams open on this process (ADR 0020).
+    pub changes: printers::Changes,
 }
 
 pub fn web_root() -> std::path::PathBuf {

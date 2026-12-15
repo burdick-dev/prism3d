@@ -6,7 +6,13 @@ GlobalRegistrator.register({ url: "http://localhost/" });
 
 const { cleanup } = await import("@testing-library/react");
 const { resetFakeApi } = await import("./fake-api");
+const { notifyManager } = await import("@tanstack/react-query");
+// TanStack Query batches its updates on a zero timeout. A test that runs the app's clock on fake
+// timers would hold that batch, and every update after it, until it moved the clock; batching on
+// a microtask leaves the app's timers the test's alone.
+notifyManager.setScheduler(queueMicrotask);
 const { queryClient } = await import("../filament/data/query");
+const { workshopClient } = await import("../workshop/data/query");
 
 afterEach(() => {
   cleanup();
@@ -14,4 +20,5 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
   sessionStorage.clear();
   queryClient.clear();
+  workshopClient.clear();
 });

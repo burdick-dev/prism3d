@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 import { keys, pollEvery, workshopClient } from "./query";
 import type { Reading } from "./readings";
@@ -47,8 +47,10 @@ async function readHistory(url: string): Promise<History> {
 
 /**
  * Fetches one series while its panel is open, and again whenever its printer has a new sample: the
- * change stream says so, or, while it is down, every minute. Keeps the last answer while the next
- * is on its way, and when it fails, so the graph does not blink. `null` until the first answer.
+ * change stream says so, or, while it is down, every minute. Keeps the series' last answer while
+ * the next is on its way, and when it fails, so the graph does not blink; a range that cannot be
+ * read keeps the range shown before, as it always has. Another printer or series never shows the
+ * last one's graph. `null` until the first answer.
  */
 export function useHistory(printerId: string, series: string, range: Range) {
   const url = `/api/printers/${encodeURIComponent(printerId)}/history?series=${encodeURIComponent(series)}&range=${range}`;
@@ -57,14 +59,13 @@ export function useHistory(printerId: string, series: string, range: Range) {
       queryKey: [...keys.history(printerId), series, range],
       queryFn: () => readHistory(url),
       refetchInterval: pollEvery(REFRESH_MS),
-      placeholderData: keepPreviousData,
     },
     workshopClient,
   );
-  // The last answer read, shown in place of a range that could not be read.
-  const last = useRef<History | null>(null);
-  if (query.isSuccess) last.current = query.data;
-  return query.data ?? last.current;
+  const of = `${printerId}\n${series}`;
+  const last = useRef<{ of: string; history: History } | null>(null);
+  if (query.data) last.current = { of, history: query.data };
+  return last.current?.of === of ? last.current.history : null;
 }
 
 /**

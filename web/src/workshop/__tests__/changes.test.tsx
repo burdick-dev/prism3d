@@ -113,7 +113,9 @@ describe("the workshop's change stream", () => {
 
     await waitFor(() => expect(graph()).toBe(before + 1));
   });
+});
 
+describe("a list read on its way while the stream is open", () => {
   test("a printer removed while the list is on its way stays removed when the older list comes", async () => {
     const { api, stream, reads } = await open();
     await opened(stream, reads);
@@ -127,6 +129,37 @@ describe("the workshop's change stream", () => {
 
     await act(async () => stream.send("removed", { id: "1" }));
     await act(async () => answer({ body: [u1] }));
+
+    await waitFor(() => expect(workshopClient.isFetching({ queryKey: keys.printers })).toBe(0));
+    expect(screen.queryByRole("heading", { name: "U1" })).toBeNull();
+  });
+
+  test("a list read still lands while printer events keep coming", async () => {
+    const { api, stream, reads } = await open();
+    await opened(stream, reads);
+    const answers: ((reply: { body: unknown }) => void)[] = [];
+    api.route(`GET ${LIST}`, () => new Promise((resolve) => answers.push(resolve)));
+    await act(async () => stream.send("reset", {}));
+    await waitFor(() => expect(answers.length).toBe(1));
+
+    for (let poll = 0; poll < 3; poll++) await act(async () => stream.send("printer", u1));
+    await act(async () => answers[0]?.({ body: [printer({ id: "2", name: "Bench" }), u1] }));
+
+    expect(await screen.findByRole("heading", { name: "Bench" })).toBeTruthy();
+  });
+
+  test("a printer removed while the list is on its way stays removed when that read fails", async () => {
+    const { api, stream, reads } = await open();
+    await opened(stream, reads);
+    let answer: (reply: { status: number }) => void = () => undefined;
+    api.route(`GET ${LIST}`, () => new Promise((resolve) => (answer = resolve)));
+    const before = reads();
+    await act(async () => stream.send("reset", {}));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    api.route(`GET ${LIST}`, { status: 500 });
+
+    await act(async () => stream.send("removed", { id: "1" }));
+    await act(async () => answer({ status: 500 }));
 
     await waitFor(() => expect(workshopClient.isFetching({ queryKey: keys.printers })).toBe(0));
     expect(screen.queryByRole("heading", { name: "U1" })).toBeNull();

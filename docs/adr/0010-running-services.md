@@ -36,7 +36,7 @@ The print workflow consumes a committed sliced-file event and asks the printer s
 
 The slicer runs a slice. Projects owns the plan and the model-site connectors. CAD saves a model from the browser kernel and does not slice or print. Object storage is RustFS. The event carries the object key. These four, and the workflow, are profiles. The deployment can omit a profile. The printer service and the filament service are not profiles.
 
-Settings, notification delivery, and power readings are not processes. Identity is the configured providers from [ADR 0004](0004-oidc-sign-in.md), not a process this repository runs. Obico stays an external service.
+Settings, notification delivery, and power readings are not processes. Sign-in is part of `prism3d` ([ADR 0004](0004-oidc-sign-in.md)), and an identity provider a deployment configures is not a process this repository runs. Obico stays an external service.
 
 ### Consequences
 

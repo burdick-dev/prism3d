@@ -14,7 +14,7 @@ Spoolman has no sign-in, and these clients send no credentials. Its ids are inte
 
 - The filament service is the only writer of places and spools (ADR 0010).
 - Unchanged clients must work. Moonraker takes a server URL and adds `/api`. It reports usage only while its websocket to `/api/v1/spool` is open.
-- The web app signs in through OIDC (ADR 0004). These clients can't.
+- People sign in to the web app (ADR 0004). These clients can't.
 - The catalog is the published filament catalog ([ADR 0018](0018-published-filament-catalog.md), [ADR 0016](0016-merged-filament-catalog.md)). It is published and read-only to Prism3D.
 - A spool can be identified by its QR label, an NFC tag, or a Bambu RFID tray UUID (#123).
 
@@ -22,7 +22,7 @@ Spoolman has no sign-in, and these clients send no credentials. Its ids are inte
 
 - Serve a Spoolman-compatible API from the filament service at `/spoolman`, limited by a client-IP allowlist
 - The same API, with a token for each integration in the path
-- The same API, behind OIDC sign-in
+- The same API, behind the web app's sign-in
 - Run a real Spoolman and sync Prism3D's spools into it
 
 ## Decision Outcome
@@ -35,7 +35,7 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 - `/spoolman` is a translation over the public filament API's operations ([ADR 0021](0021-public-filament-api.md)). It adds no behaviour of its own, and anything it can do, the public API can do. The Spoolman shape is a view over the same rows, never a second store.
 
 **Who may call it:**
-- `/spoolman` does not use OIDC sign-in.
+- `/spoolman` does not use the web app's sign-in.
 - Every request and websocket is checked against a client-IP allowlist. The list holds addresses and CIDR ranges.
 - The filament service stores the allowlist as its own setting (ADR 0011). It starts empty, so nothing can reach `/spoolman` until someone adds an address.
 - The allowlist uses the client address reported by the ingress, and trusts no other forwarding header.
@@ -104,7 +104,7 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 - A request or websocket from an address that is not on the allowlist is refused, and so is any request or websocket upgrade with an `Origin` header. An empty allowlist refuses every request.
 - Tests drive the API with contracts written for each client from its source and recorded requests: Moonraker, OctoPrint-Spoolman, Home Assistant, Mainsail and Fluidd. Each contract lists the calls the client makes and the fields it reads, and the tests check the spool in the public API afterwards (ADR 0005).
 - `/spoolman`'s description of each route it serves is compared with Spoolman's own OpenAPI for the release followed. Every difference is one this record lists, such as a refused change or the absent CORS headers.
-- Review rejects a second spool store, Spoolman as a dependency, a token in the path, OIDC on `/spoolman`, and a printer charged both from its jobs and through `/spoolman`.
+- Review rejects a second spool store, Spoolman as a dependency, a token in the path, the web app's sign-in on `/spoolman`, and a printer charged both from its jobs and through `/spoolman`.
 
 ## Pros and Cons of the Options
 
@@ -120,7 +120,7 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 - Bad, because the token sits in a URL that clients log and show.
 - Bad, because no other Spoolman-compatible server does this, so guides and client defaults don't match.
 
-### The same API, behind OIDC sign-in
+### The same API, behind the web app's sign-in
 
 - Good, because there would be only one way in.
 - Bad, because Moonraker, OctoPrint and Home Assistant can't sign in, so none of them would work.

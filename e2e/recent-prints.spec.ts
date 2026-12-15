@@ -30,15 +30,21 @@ async function withPrints(page: Page) {
     grams,
   });
   await page.route(/\/api\/filament\/spools\/[A-HJKMNP-Z2-9]{5}$/, async (route) => {
-    const response = await route.fetch();
-    const spool = await response.json();
-    spool.prints = [
-      print(LONG, "printing", 42),
-      print("Bracket", "finished", 118),
-      print("Benchy", "failed", 6),
-      print("Swatch", "stopped", 23),
-    ];
-    await route.fulfill({ response, json: spool });
+    // The page stops a read still on its way when its change stream opens, and reads again, so
+    // the answer to a stopped read may be gone before it is changed. The next read is.
+    try {
+      const response = await route.fetch();
+      const spool = await response.json();
+      spool.prints = [
+        print(LONG, "printing", 42),
+        print("Bracket", "finished", 118),
+        print("Benchy", "failed", 6),
+        print("Swatch", "stopped", 23),
+      ];
+      await route.fulfill({ response, json: spool });
+    } catch (error) {
+      if (!String(error).includes("disposed")) throw error;
+    }
   });
 }
 

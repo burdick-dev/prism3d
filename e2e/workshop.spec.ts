@@ -316,6 +316,9 @@ test("desktop search and controls share a row without shifting the printer count
     light_on: null,
   }));
   await page.route("**/api/printers", (route) => route.fulfill({ json: printers }));
+  // The list here is made up, so the stack's change stream must not add the printers other tests
+  // save to it: without the stream, the workshop reads this list on its timer.
+  await page.route("**/api/printers/events", (route) => route.abort());
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page);
 

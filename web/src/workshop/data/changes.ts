@@ -16,9 +16,9 @@ const readAgain = () => refresh([]);
 
 type Change = (list: Printer[]) => Printer[];
 
-/** How many list reads have started, and how many are still on their way. */
+/** How many list reads have started, and when each one still on its way started. */
 let started = 0;
-let reading = 0;
+const reading = new Set<number>();
 /** The changes heard while a read was on its way, each with how many reads had started by then. */
 let heard: { after: number; apply: Change }[] = [];
 
@@ -30,25 +30,33 @@ let heard: { after: number; apply: Change }[] = [];
  */
 export async function readCurrent(read: () => Promise<Printer[]>): Promise<Printer[]> {
   const mine = ++started;
-  reading += 1;
+  reading.add(mine);
   try {
     const list = await read();
     const since = heard.filter((change) => change.after >= mine);
     return since.reduce((current, change) => change.apply(current), list);
   } finally {
-    reading -= 1;
-    heard = reading === 0 ? [] : heard.filter((change) => change.after >= mine);
+    reading.delete(mine);
+    // What the oldest read still on its way needs is kept for it.
+    const oldest = Math.min(...reading);
+    heard = heard.filter((change) => change.after >= oldest);
   }
 }
 
 /**
  * Applies a change to the list now, and keeps it for any read on its way, so an older answer
- * cannot put back what it changed, whether that read succeeds or fails.
+ * cannot put back what it changed, whether that read succeeds or fails. With no list yet, or one
+ * whose last read failed, one change cannot make it whole: the list is read, unless a read is on
+ * its way already, and that read is never stopped for it.
  */
 function change(apply: Change) {
-  if (reading > 0) heard.push({ after: started, apply });
-  const list = workshopClient.getQueryData<Printer[]>(keys.printers);
-  if (list) workshopClient.setQueryData<Printer[]>(keys.printers, apply(list));
+  if (reading.size > 0) heard.push({ after: started, apply });
+  const state = workshopClient.getQueryState<Printer[]>(keys.printers);
+  if (state?.data && state.status === "success") {
+    workshopClient.setQueryData<Printer[]>(keys.printers, apply(state.data));
+  } else if (reading.size === 0) {
+    void workshopClient.invalidateQueries({ queryKey: keys.printers }, { cancelRefetch: false });
+  }
 }
 
 function onPrinter(event: Event) {

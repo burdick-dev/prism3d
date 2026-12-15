@@ -2,9 +2,11 @@ import { describe, expect, jest, test } from "bun:test";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
-import { STREAM } from "../data/changes";
+import { readCurrent, STREAM, startChanges } from "../data/changes";
 import { noDetails } from "../data/details";
+import type { Printer } from "../data/printers";
 import { keys, workshopClient } from "../data/query";
+import { notices } from "../data/requests";
 import { WorkshopScreen } from "../screen";
 import { history, printer, u1Model } from "./fixtures";
 
@@ -163,5 +165,57 @@ describe("a list read on its way while the stream is open", () => {
 
     await waitFor(() => expect(workshopClient.isFetching({ queryKey: keys.printers })).toBe(0));
     expect(screen.queryByRole("heading", { name: "U1" })).toBeNull();
+  });
+});
+
+describe("a list that could not be read while the stream is open", () => {
+  test("a list whose first read failed is read when an event comes", async () => {
+    const api = fakeApi({
+      [`GET ${LIST}`]: { status: 500 },
+      "GET /api/printer-models": { body: [u1Model] },
+    });
+    const stream = api.stream(STREAM);
+    render(<WorkshopScreen />);
+    await act(async () => stream.open());
+    await screen.findByText(notices.unread);
+
+    api.route(`GET ${LIST}`, { body: [u1] });
+    await act(async () => stream.send("printer", u1));
+
+    expect(await screen.findByRole("heading", { name: "U1" })).toBeTruthy();
+  });
+
+  test("an event does not hide that the list could not be read", async () => {
+    const { api, stream, reads } = await open();
+    await opened(stream, reads);
+    api.route(`GET ${LIST}`, { status: 500 });
+    await act(async () => stream.send("reset", {}));
+    await screen.findByText(notices.unread);
+
+    await act(async () => stream.send("printer", { ...u1, name: "U1 by the window" }));
+    await waitFor(() => expect(workshopClient.isFetching({ queryKey: keys.printers })).toBe(0));
+
+    expect(screen.getByText(notices.unread)).toBeTruthy();
+  });
+
+  test("a read that started before another keeps the changes it missed when the other ends first", async () => {
+    const api = fakeApi({});
+    const stream = api.stream(STREAM);
+    const stop = startChanges();
+    try {
+      let answerOlder: (list: Printer[]) => void = () => undefined;
+      let answerNewer: (list: Printer[]) => void = () => undefined;
+      const older = readCurrent(() => new Promise((resolve) => (answerOlder = resolve)));
+      stream.send("removed", { id: "1" });
+      const newer = readCurrent(() => new Promise((resolve) => (answerNewer = resolve)));
+
+      answerNewer([]);
+      await newer;
+      answerOlder([u1]);
+
+      expect(await older).toEqual([]);
+    } finally {
+      stop();
+    }
   });
 });

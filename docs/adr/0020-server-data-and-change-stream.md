@@ -8,7 +8,7 @@
 
 The filament app reads its data with a small hand-written hook, `useLoad`. Each page reads again every time it opens and shows nothing until the answer comes. Coming back to My spools from a spool showed a near-blank page (#269). Fixes have been added one page at a time:
 
-- a remembered last answer (`useKept`, #269);
+- a hook that remembered the last answer (#269);
 - a `revision` counter to read again after linking;
 - a `useRef` holding One place's last answer.
 
@@ -60,8 +60,8 @@ Chosen option: "TanStack Query, refreshed by a Server-Sent Events change stream 
 
 - `GET /api/filament/events` is a Server-Sent Events stream (`text/event-stream`), behind the same proxy and sign-in check as the rest of `/api/filament`.
 - An event names what changed, never its content: `spools` with spool codes, `places` with place ids, `drying` with spool codes. The browser reads the content through the normal API, so what it may see is decided in one place. When there are too many ids for one notice, the event names only the kind, and the browser marks every query of that kind as old.
-- The filament service is the only writer of these tables. Every write it commits sends `NOTIFY filament_changes` in the same transaction: a person's edit through its API, a printer report it applies, used filament, and AMS drying. A notice is sent only when the write commits.
-- Each filament service process listens on `filament_changes` and sends each notice to the streams open on it. Several copies of the service each hear every notice, so no broker is needed.
+- The filament service is the only writer of these tables. Every write it commits sends `NOTIFY filament_changes` in the same transaction: a person's edit through its API, a printer report it applies, used filament, and AMS drying. Row triggers on the tables send the notice, so no write path can forget it. A notice is sent only when the write commits.
+- Each filament service process listens on `filament_changes` before it serves, and sends each notice to the streams open on it. Several copies of the service each hear every notice, so no broker is needed.
 - When a process's listener loses its database connection and listens again, notices may have been missed in between. The process then sends every stream open on it a `reset` event, and the browser marks every query old, as after a reconnect.
 - The stream sends a comment every 25 seconds, so the proxy and the browser keep it open. The service ends a stream after 15 minutes. The browser reconnects by itself, and the proxy checks the sign-in again on each reconnect. A stream never outlives a session by more than 15 minutes.
 - Each time the stream opens, the first time included, the browser marks old every query whose read started before it opened, since a change could have been committed while no stream was listening. On the first open, that is only what the page read while the stream was connecting. After a reconnect, it is every query.

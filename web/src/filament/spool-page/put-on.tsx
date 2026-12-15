@@ -24,12 +24,11 @@ export function PutOn({
   onClose: () => void;
 }) {
   const { value: loaded, error: unread } = useRead<ReusableSpool[]>(keys.reusableSpools, getReusableSpools);
-  const [added, setAdded] = useState<ReusableSpool[]>([]);
   const current = spool.holder?.kind === "reusable" ? spool.holder.id : null;
   const [chosen, setChosen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const types = [...(loaded ?? []), ...added];
+  const types = loaded ?? [];
   const pick = types.find((type) => type.id === (chosen ?? current)) ?? null;
   const moving = spool.holder !== null;
   const name = spool.color?.name ?? "Unknown color";
@@ -69,12 +68,7 @@ export function PutOn({
               </span>
             </label>
           ))}
-          <AddType
-            onAdded={(type) => {
-              setAdded((list) => [...list, type]);
-              setChosen(type.id);
-            }}
-          />
+          <AddType onAdded={(type) => setChosen(type.id)} />
         </fieldset>
         {unread ? <Banner>The reusable spools could not be read. Reload the page to try again.</Banner> : null}
         {pick ? (
@@ -107,7 +101,7 @@ export function AddType({
   label = "+ Add a reusable spool type",
   className = "reusable-add",
 }: {
-  onAdded: (type: ReusableSpool) => void;
+  onAdded?: (type: ReusableSpool) => void;
   label?: string;
   className?: string;
 }) {
@@ -128,7 +122,7 @@ export function AddType({
     if (weight === null || Number.isNaN(weight)) return setError("Enter its empty weight in grams.");
     const saved = await addReusableSpool(name.trim(), weight);
     if (!saved.ok) return setError(saved.error);
-    onAdded(saved.value);
+    onAdded?.(saved.value);
     setOpen(false);
     setName("");
     setEmpty("");

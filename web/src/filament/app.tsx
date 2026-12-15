@@ -3,6 +3,7 @@ import { Shell } from "../shell";
 import { ADD_SPOOL, AddSpool } from "./add-spool/add-spool";
 import { Catalog } from "./catalog/catalog";
 import { ColorPage } from "./color-page/color-page";
+import { startChanges } from "./data/changes";
 import { navigate, useArrivalFocus, useArrivals, usePlace, useTopOn } from "./data/location";
 import { CATALOG, mySpoolsAddress } from "./data/remembered-search";
 import { FilamentPage } from "./filament-page/filament-page";
@@ -29,6 +30,7 @@ export function FilamentApp() {
   }, [root, scanned, search]);
   const page = pageAt(path, search);
   useTopOn(page.key);
+  useEffect(() => startChanges(), []);
   return (
     <Shell current="Filament">
       <div className="filament">{root || scanned !== null ? null : page.view}</div>

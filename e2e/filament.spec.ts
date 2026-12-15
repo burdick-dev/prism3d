@@ -491,6 +491,26 @@ const overlaps = (a: Box, b: Box) =>
 
 const anyOverlap = (boxes: Box[]) => boxes.some((a, i) => boxes.slice(i + 1).some((b) => overlaps(a, b)));
 
+/** Imports invented spools from `rows` of a Filament Profiles export, through the page's own session. */
+async function importRows(page: Page, rows: string[]) {
+  const file = [
+    "short_code,brand,material,material_type,color,location,remaining_grams,empty_spool_weight,spool_spool_type",
+    ...rows,
+  ].join("\n");
+  const status = await page.evaluate(
+    async (body) => {
+      const answer = await fetch("/api/filament/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return answer.status;
+    },
+    { source: "filament_profiles", file: `${file}\n`, currency: "USD", refills: [] },
+  );
+  expect(status).toBe(201);
+}
+
 // My spools packs filament cards into as many columns as the list's width allows, each card under
 // the shortest column, so a long card leaves no gap beside the short ones.
 test("filament cards pack into the columns the list's width allows", async ({ page }) => {
@@ -509,23 +529,8 @@ test("filament cards pack into the columns the list's width allows", async ({ pa
       (_, n) => `${tag}-${material}-${n},Bambu Lab,${material},${type},${tag} ${n + 1},,800,200,Plastic`,
     ),
   );
-  const file = [
-    "short_code,brand,material,material_type,color,location,remaining_grams,empty_spool_weight,spool_spool_type",
-    ...rows,
-  ].join("\n");
   await page.goto("/filament/spools");
-  const status = await page.evaluate(
-    async (body) => {
-      const answer = await fetch("/api/filament/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      return answer.status;
-    },
-    { source: "filament_profiles", file: `${file}\n`, currency: "USD", refills: [] },
-  );
-  expect(status).toBe(201);
+  await importRows(page, rows);
   await page.reload();
   await page.getByRole("searchbox", { name: "Find a spool" }).fill(tag);
   await expect(page.getByRole("region", { name: /^Bambu Lab / })).toHaveCount(filaments.length);
@@ -556,4 +561,20 @@ test("filament cards pack into the columns the list's width allows", async ({ pa
       expect(now.widestGap).toBeLessThanOrEqual(21);
     }).toPass();
   }
+});
+
+// The change stream (ADR 0020): a spool added in another tab shows on My spools without a reload,
+// through the proxy and its sign-in check.
+test("a spool added in another tab shows on my spools without a reload", async ({ page, context }) => {
+  await signIn(page);
+  const stream = page.waitForResponse("**/api/filament/events");
+  await page.goto("/filament/spools");
+  expect((await stream).headers()["content-type"]).toBe("text/event-stream");
+
+  const tag = `Stream${Date.now()}`;
+  const other = await context.newPage();
+  await other.goto("/filament/spools");
+  await importRows(other, [`${tag}-1,Bambu Lab,PLA,Matte,${tag} 1,,800,200,Plastic`]);
+
+  await expect(page.getByRole("link", { name: `${tag} 1` })).toBeVisible();
 });

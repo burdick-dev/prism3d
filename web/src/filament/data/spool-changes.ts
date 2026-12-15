@@ -3,6 +3,7 @@
 
 import { loginPath } from "../../sign-in/flow";
 import { read, SignedOut } from "./catalog";
+import { keys, queryClient } from "./query";
 import type { FilamentName, Spool, SpoolColor } from "./spools";
 
 export type ReusableSpool = { id: string; name: string; empty_grams: number };
@@ -96,7 +97,26 @@ export const removeTag = (code: string, id: string) =>
 export const getReusableSpools = async () =>
   (await read<{ reusable_spools: ReusableSpool[] }>("/api/filament/reusable-spools")).reusable_spools;
 
-export const addReusableSpool = (name: string, emptyWeightGrams: number) =>
-  send<ReusableSpool>("POST", "/api/filament/reusable-spools", { name, empty_weight_grams: emptyWeightGrams });
+/**
+ * Adds a reusable spool type and puts it in the list every page reads, so it shows at once and
+ * only once, whether or not the list is read again.
+ */
+export async function addReusableSpool(name: string, emptyWeightGrams: number) {
+  const saved = await send<ReusableSpool>("POST", "/api/filament/reusable-spools", {
+    name,
+    empty_weight_grams: emptyWeightGrams,
+  });
+  if (saved.ok) {
+    const type = saved.value;
+    // A read on its way may have been answered before the type was added: stop it, so it cannot
+    // put the old list back, and read the list again after.
+    await queryClient.cancelQueries({ queryKey: keys.reusableSpools });
+    queryClient.setQueryData<ReusableSpool[]>(keys.reusableSpools, (list = []) =>
+      list.some((known) => known.id === type.id) ? list : [...list, type],
+    );
+    void queryClient.invalidateQueries({ queryKey: keys.reusableSpools });
+  }
+  return saved;
+}
 
 export const getUsedUp = async () => (await read<{ spools: UsedUpSpool[] }>("/api/filament/spools/used-up")).spools;

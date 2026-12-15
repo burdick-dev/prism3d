@@ -72,6 +72,19 @@ impl IntoResponse for Failure {
                     "The filament service could not read its catalog.".to_string(),
                 )
             }
+            // Postgres ended one of two changes that waited on each other (deadlock_detected,
+            // serialization_failure): nothing was stored, so the person tries again.
+            Self::Database(error)
+                if error
+                    .as_database_error()
+                    .and_then(|error| error.code())
+                    .is_some_and(|code| code == "40P01" || code == "40001") =>
+            {
+                (
+                    StatusCode::CONFLICT,
+                    "Another change to the same spools was happening. Try again.".to_string(),
+                )
+            }
             Self::Database(error) => {
                 tracing::error!(%error, "database request failed");
                 (

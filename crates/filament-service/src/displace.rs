@@ -20,6 +20,11 @@ pub(crate) async fn displace(
     if kind != "external" && !(kind == "ams" && position.is_some()) {
         return Ok(());
     }
+    // Placements into one spot wait for each other, so each sees the one before it.
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+        .bind(place)
+        .execute(&mut **change)
+        .await?;
     let from = spot_text(change, place, None, position).await?;
     sqlx::query(
         "with gone as (update spools set place_id = null, spot_column = null, spot_row = null, \

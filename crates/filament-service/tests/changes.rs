@@ -61,6 +61,16 @@ impl Stream {
             .push_str(std::str::from_utf8(&chunk).expect("text"));
     }
 
+    /// The next event of `kind` that names `id`, skipping any other.
+    async fn naming(&mut self, kind: &str, id: &str) -> Value {
+        loop {
+            let data = self.next_of(kind).await;
+            if ids(&data).contains(&id) {
+                return data;
+            }
+        }
+    }
+
     /// The next event of `kind`, skipping any other, such as the `reset` sent when the listener
     /// first connects.
     async fn next_of(&mut self, kind: &str) -> Value {
@@ -199,8 +209,8 @@ async fn a_drying_run_moved_to_another_dryer_is_announced_on_both() {
         .await;
     assert_eq!(status, 201, "{body}");
     // The run's own notices come after both dryers': wait for its spool, then its dryer.
-    while !ids(&stream.next_of("drying").await).contains(&code.as_str()) {}
-    while !ids(&stream.next_of("places").await).contains(&first.as_str()) {}
+    stream.naming("drying", &code).await;
+    stream.naming("places", &first).await;
 
     sqlx::query("update drying_entries set place_id = $1::uuid")
         .bind(&second)
@@ -209,12 +219,7 @@ async fn a_drying_run_moved_to_another_dryer_is_announced_on_both() {
         .expect("move");
 
     // The event naming the new dryer names the old one too, so neither page keeps the old answer.
-    let moved = loop {
-        let data = stream.next_of("places").await;
-        if ids(&data).contains(&second.as_str()) {
-            break data;
-        }
-    };
+    let moved = stream.naming("places", &second).await;
     assert!(ids(&moved).contains(&first.as_str()), "{moved}");
 }
 
@@ -234,7 +239,7 @@ async fn an_update_that_changes_nothing_is_never_announced() {
     let service = service().await;
     let mut stream = Stream::open(&service).await;
     let first = add_shelf(&service, "Shelf A").await;
-    while !ids(&stream.next_of("places").await).contains(&first.as_str()) {}
+    stream.naming("places", &first).await;
 
     sqlx::query("update places set name = name where id = $1::uuid")
         .bind(&first)
@@ -268,7 +273,7 @@ async fn a_spools_new_color_is_announced_to_the_spools_dried_with_it() {
         )
         .await;
     assert_eq!(status, 201, "{body}");
-    while !ids(&stream.next_of("drying").await).contains(&other.as_str()) {}
+    stream.naming("drying", &other).await;
 
     sqlx::query(
         "update spools set details_edited = details_edited || '{\"color\": \"Teal\"}' \
@@ -280,5 +285,5 @@ async fn a_spools_new_color_is_announced_to_the_spools_dried_with_it() {
     .expect("color");
 
     // The other spool's run lists the edited spool's color, so its answer changed too.
-    while !ids(&stream.next_of("drying").await).contains(&other.as_str()) {}
+    stream.naming("drying", &other).await;
 }

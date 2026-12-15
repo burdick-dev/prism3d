@@ -4,47 +4,54 @@
 -- when its transaction commits, and never one from a rolled-back transaction.
 --
 -- A notice is `kind:id`, naming what changed and never its content: `spools:` with a spool's code,
--- `places:` with a place's id, `drying:` with a spool's code, and `reusable:` with no id. An empty
--- id means any of that kind, as when a spool's row is gone before its history is.
+-- `places:` with a place's id, `drying:` with a spool's code, and `reusable:` with no id, which
+-- means any of that kind.
+--
+-- An update announces the row as it was and as it is, so a row moved to another spool, place or
+-- dryer is announced on both. An update that leaves the row as it was is no change and is never
+-- announced: the printers' place sync rewrites rows each time a page reads them, and announcing
+-- that would have the page read again, forever. In a row trigger, `old` is null for an insert and
+-- `new` is null for a delete.
 
 create function notify_filament_change(kind text, id text) returns void
 language sql volatile as $$
     select pg_notify('filament_changes', kind || ':' || coalesce(id, ''));
 $$;
 
+-- Announces `was` and `now`, each once, leaving out either that is null.
+create function announce_filament_change(kind text, was text, now text) returns void
+language sql volatile as $$
+    select notify_filament_change(kind, id)
+        from (select distinct id from unnest(array[was, now]) as id where id is not null) ids;
+$$;
+
 -- A spool's code, or null when its row is already gone, as when a spool's history is deleted
--- with it.
+-- with it: the spool's own delete was announced.
 create function changed_spool_code(spool uuid) returns text
 language sql stable as $$
     select code from spools where id = spool;
 $$;
 
--- An update announces the row as it was and as it is, so a row moved to another spool, place or
--- dryer is announced on both. A notice named twice is sent once. An update that leaves the row as
--- it was is no change and is never announced: the printers' place sync rewrites rows each time a
--- page reads them, and announcing that would have the page read again, forever.
+-- A drying run lists each of its spools' colors, so a spool's new color changes the runs of the
+-- spools dried with it.
+create function announce_dried_with(was spools, now spools) returns void
+language sql volatile as $$
+    select notify_filament_change('drying', s.code)
+        from drying_entry_spools mine
+        join drying_entry_spools other on other.drying_entry_id = mine.drying_entry_id
+        join spools s on s.id = other.spool_id
+        where mine.spool_id = now.id and other.spool_id <> now.id
+            and (was.details, was.details_edited) is distinct from (now.details, now.details_edited);
+$$;
+
 create function spools_changed() returns trigger
 language plpgsql as $$
 begin
     if tg_op = 'UPDATE' and old is not distinct from new then
         return null;
     end if;
-    if tg_op <> 'INSERT' then
-        perform notify_filament_change('spools', old.code);
-    end if;
-    if tg_op <> 'DELETE' then
-        perform notify_filament_change('spools', new.code);
-    end if;
-    -- A drying run lists each of its spools' colors, so a new color changes the other spools'
-    -- runs too.
-    if tg_op = 'UPDATE' and (old.details, old.details_edited)
-        is distinct from (new.details, new.details_edited) then
-        perform notify_filament_change('drying', s.code)
-            from drying_entry_spools mine
-            join drying_entry_spools other on other.drying_entry_id = mine.drying_entry_id
-            join spools s on s.id = other.spool_id
-            where mine.spool_id = new.id and other.spool_id <> new.id;
-    end if;
+    perform announce_filament_change('spools', old.code, new.code);
+    perform announce_dried_with(old, new);
     return null;
 end
 $$;
@@ -59,12 +66,8 @@ begin
     if tg_op = 'UPDATE' and old is not distinct from new then
         return null;
     end if;
-    if tg_op <> 'INSERT' then
-        perform notify_filament_change('spools', changed_spool_code(old.spool_id));
-    end if;
-    if tg_op <> 'DELETE' then
-        perform notify_filament_change('spools', changed_spool_code(new.spool_id));
-    end if;
+    perform announce_filament_change(
+        'spools', changed_spool_code(old.spool_id), changed_spool_code(new.spool_id));
     return null;
 end
 $$;
@@ -82,12 +85,7 @@ begin
     if tg_op = 'UPDATE' and old is not distinct from new then
         return null;
     end if;
-    if tg_op <> 'INSERT' then
-        perform notify_filament_change('places', old.id::text);
-    end if;
-    if tg_op <> 'DELETE' then
-        perform notify_filament_change('places', new.id::text);
-    end if;
+    perform announce_filament_change('places', old.id::text, new.id::text);
     return null;
 end
 $$;
@@ -101,12 +99,7 @@ begin
     if tg_op = 'UPDATE' and old is not distinct from new then
         return null;
     end if;
-    if tg_op <> 'INSERT' then
-        perform notify_filament_change('places', old.place_id::text);
-    end if;
-    if tg_op <> 'DELETE' then
-        perform notify_filament_change('places', new.place_id::text);
-    end if;
+    perform announce_filament_change('places', old.place_id::text, new.place_id::text);
     return null;
 end
 $$;
@@ -119,26 +112,14 @@ create trigger place_climate_bindings_changed
 -- in its own row, and its spools are listed in `drying_entry_spools`.
 create function drying_entry_changed() returns trigger
 language plpgsql as $$
-declare
-    entry uuid;
 begin
     if tg_op = 'UPDATE' and old is not distinct from new then
         return null;
     end if;
-    if tg_op = 'DELETE' then
-        entry := old.id;
-    else
-        entry := new.id;
-    end if;
     perform notify_filament_change('drying', s.code)
         from drying_entry_spools d join spools s on s.id = d.spool_id
-        where d.drying_entry_id = entry;
-    if tg_op <> 'INSERT' and old.place_id is not null then
-        perform notify_filament_change('places', old.place_id::text);
-    end if;
-    if tg_op <> 'DELETE' and new.place_id is not null then
-        perform notify_filament_change('places', new.place_id::text);
-    end if;
+        where d.drying_entry_id = coalesce(new.id, old.id);
+    perform announce_filament_change('places', old.place_id::text, new.place_id::text);
     return null;
 end
 $$;
@@ -152,12 +133,8 @@ begin
     if tg_op = 'UPDATE' and old is not distinct from new then
         return null;
     end if;
-    if tg_op <> 'INSERT' then
-        perform notify_filament_change('drying', changed_spool_code(old.spool_id));
-    end if;
-    if tg_op <> 'DELETE' then
-        perform notify_filament_change('drying', changed_spool_code(new.spool_id));
-    end if;
+    perform announce_filament_change(
+        'drying', changed_spool_code(old.spool_id), changed_spool_code(new.spool_id));
     return null;
 end
 $$;

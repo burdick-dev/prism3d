@@ -2,6 +2,7 @@
 //! 222:1219 and 223:3426): the spool that has the slot's RFID tag, the catalog color the printer's
 //! description matches, and the place the slot is, an AMS and its position or an external holder,
 //! so the printer card can name it and the slot can be added as a spool when no spool has it.
+//! A slot with no tag shows the spool a person put in its place, `placed`.
 
 use axum::Json;
 use axum::Router;
@@ -48,13 +49,26 @@ struct Slot {
     holder: Option<String>,
 }
 
+/// The place a slot is, and its position in it, if an AMS.
+struct SlotPlace {
+    id: uuid::Uuid,
+    name: String,
+    position: Option<i32>,
+}
+
+impl SlotPlace {
+    fn json(&self) -> serde_json::Value {
+        json!({ "id": self.id, "name": self.name, "position": self.position })
+    }
+}
+
 /// The place a slot is: the AMS it is in, with its position, or the external holder it is on.
 /// A slot that names neither is on its printer's "External" holder.
 async fn slot_place(
     pool: &sqlx::PgPool,
     printer: uuid::Uuid,
     slot: &Slot,
-) -> Result<Option<serde_json::Value>, sqlx::Error> {
+) -> Result<Option<SlotPlace>, sqlx::Error> {
     printer_places::sync(pool).await?;
     if let Some(unit) = slot.unit_id {
         // An AMS that was unplugged keeps its printer and unit id, so the one attached wins.
@@ -68,7 +82,11 @@ async fn slot_place(
         .bind(unit)
         .fetch_optional(pool)
         .await?;
-        return Ok(ams.map(|(id, name)| json!({ "id": id, "name": name, "position": slot.slot })));
+        return Ok(ams.map(|(id, name)| SlotPlace {
+            id,
+            name,
+            position: slot.slot,
+        }));
     }
     let holder: Option<(uuid::Uuid, String)> = sqlx::query_as(
         "select p.id, place_name(p.name, p.label, pr.name) from places p \
@@ -79,7 +97,37 @@ async fn slot_place(
     .bind(&slot.holder)
     .fetch_optional(pool)
     .await?;
-    Ok(holder.map(|(id, name)| json!({ "id": id, "name": name, "position": null })))
+    Ok(holder.map(|(id, name)| SlotPlace {
+        id,
+        name,
+        position: None,
+    }))
+}
+
+/// The spool a person put in the slot's place, for a slot whose tag names none: the one placed
+/// there most recently.
+async fn placed(pool: &sqlx::PgPool, place: &SlotPlace) -> Result<Option<Tagged>, sqlx::Error> {
+    sqlx::query_as::<_, Tagged>(concat!(
+        "select s.code, ",
+        stored!(),
+        " as details, s.remaining_weight_grams from spools s where s.place_id = $1 \
+         and s.position is not distinct from $2 and s.archived_at is null \
+         order by s.placed_at desc nulls last, s.number limit 1",
+    ))
+    .bind(place.id)
+    .bind(place.position)
+    .fetch_optional(pool)
+    .await
+}
+
+/// A spool as the printer card names it.
+fn named(spool: Tagged) -> serde_json::Value {
+    let color = entry(&spool.details).map(|entry| entry.color.name);
+    json!({
+        "code": spool.code,
+        "color_name": color,
+        "remaining_weight_grams": spool.remaining_weight_grams,
+    })
 }
 
 #[derive(sqlx::FromRow)]
@@ -111,17 +159,7 @@ async fn slot(
         }
         _ => None,
     };
-    let spool = match tagged {
-        Some(spool) => {
-            let color = entry(&spool.details).map(|entry| entry.color.name);
-            Some(json!({
-                "code": spool.code,
-                "color_name": color,
-                "remaining_weight_grams": spool.remaining_weight_grams,
-            }))
-        }
-        None => None,
-    };
+    let spool = tagged.map(named);
     let matched = match (&slot.brand, &slot.product, &slot.color) {
         (Some(brand), Some(product), Some(hex)) => state.catalog.slot_color(brand, product, hex)?,
         _ => None,
@@ -132,5 +170,15 @@ async fn slot(
         Some(printer) => slot_place(&state.pool, printer, &slot).await?,
         None => None,
     };
-    Ok(Json(json!({ "spool": spool, "color": color, "place": place })).into_response())
+    let placed = match (&spool, &place) {
+        (None, Some(place)) => placed(&state.pool, place).await?.map(named),
+        _ => None,
+    };
+    Ok(Json(json!({
+        "spool": spool,
+        "placed": placed,
+        "color": color,
+        "place": place.map(|place| place.json()),
+    }))
+    .into_response())
 }

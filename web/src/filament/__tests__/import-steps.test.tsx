@@ -167,20 +167,20 @@ describe("importing spools: a refusal", () => {
       [IMPORT]: { status: 422, body: { error: "No refill in the file weighs 240 g empty." } },
     });
     await toFilaments(user);
-    await user.selectOptions(select("Choice for Acme PLA Matte · Moss"), "Keep as a custom spool");
+    await user.selectOptions(select("Choice for Acme PLA Matte · Moss"), "Don’t import");
     await user.click(button("Next: places"));
     await user.selectOptions(select("Place for Cabinet"), "A new place, Cabinet");
     await user.selectOptions(select("Place for spools on a printer"), "Not placed");
     await user.click(button("Next: check"));
-    await user.click(button("Import 12 spools"));
+    await user.click(button("Import 11 spools"));
 
     expect((await screen.findByRole("alert")).textContent).toBe("No refill in the file weighs 240 g empty.");
     expect(screen.getByRole("listitem", { current: "step" }).textContent).toBe("4Check and import");
-    expect(button("Import 12 spools")).toHaveProperty("disabled", false);
+    expect(button("Import 11 spools")).toHaveProperty("disabled", false);
     expect(sentImport(api)).toMatchObject({
       currency: "USD",
       used_up: true,
-      filaments: { moss: { custom: true } },
+      filaments: { moss: { skip: true } },
       differences: {},
       refills: [{ empty_grams: 165, reusable_spool_id: "type-sunlu" }],
       places: { Garage: { create: true }, Attic: { create: true }, Cabinet: { create: true } },

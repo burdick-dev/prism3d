@@ -365,6 +365,26 @@ async fn a_slot_names_its_ams_and_position_for_the_printer_card() {
 }
 
 #[tokio::test]
+async fn a_slot_without_a_tag_names_the_spool_a_person_put_in_its_place() {
+    let service = service().await;
+    printer(&service, H2D, "H2D", "H2D").await;
+    external(&service, H2D, "external:254", "External left").await;
+    let url = format!("/api/filament/printer-slot?printer={H2D}&holder=external:254");
+    let slot = service.get(&url).await;
+    assert_eq!(slot["placed"], Value::Null, "nothing is there yet");
+
+    let code = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    let (status, moved) =
+        move_to(&service, &code, json!({ "place_id": slot["place"]["id"] })).await;
+    assert_eq!(status, 200, "{moved}");
+    let slot = service.get(&url).await;
+    assert_eq!(slot["placed"]["code"], json!(code));
+    assert_eq!(slot["spool"], Value::Null, "no tag found it");
+}
+
+#[tokio::test]
 async fn a_printer_place_becomes_its_printers_external_holder_with_its_spools() {
     let postgres = test_support::migrated_by_prism3d().await;
     let mut before = sqlx::migrate!("./migrations");

@@ -19,8 +19,8 @@ pub struct Choices {
     /// Step 1: whether spools the file marks used up come in, used up. Yes when left out.
     #[serde(default = "yes")]
     pub used_up: bool,
-    /// Step 2, by the filament's `key`: a catalog color, or a custom spool. Left out, a matched
-    /// filament takes its match and any other comes in as a custom spool.
+    /// Step 2, by the filament's `key`: a catalog color, a custom spool, or not imported. Left
+    /// out, a matched filament takes its match and any other comes in as a custom spool.
     #[serde(default)]
     pub filaments: BTreeMap<String, FilamentChoice>,
     /// Step 2's Values that differ, by the filament's `key` and then the value's `field`: the
@@ -57,6 +57,8 @@ pub enum FilamentChoice {
     /// A custom spool: from the catalog filament when the preview found only that, else from the
     /// file's values.
     Custom { custom: Yes },
+    /// Leave the filament's spools out of the import.
+    Skip { skip: Yes },
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

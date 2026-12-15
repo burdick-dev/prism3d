@@ -293,6 +293,23 @@ async fn a_spot_reported_empty_leaves_its_spool_not_placed_with_its_return() {
 }
 
 #[tokio::test]
+async fn a_spot_loaded_with_no_spool_placed_in_it_shows_what_the_printer_reports() {
+    let (service, _) = h2d().await;
+    let pla = Content {
+        material: Some("PLA"),
+        color: Some("#FFFFFF"),
+        brand: Some("Generic"),
+        ..Content::default()
+    };
+    report(&service, H2D, (None, 1), pla, None).await;
+    assert_eq!(
+        place(&places(&service).await, "H2D A")["reported"],
+        json!([{ "position": 1, "filament": "White PLA" }]),
+        "Places does not call a loaded spot Empty"
+    );
+}
+
+#[tokio::test]
 async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_the_mismatch() {
     let (service, ams) = h2d().await;
     let code = spool(&service, &ams, Some(1), None).await;

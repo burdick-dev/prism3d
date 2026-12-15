@@ -102,7 +102,7 @@ export type PlaceChoice = { place_id: string } | { create: true; name?: string }
 export type Draft = {
   currency: string;
   usedUp: boolean;
-  /** By filament key: a catalog color's id, or "custom". */
+  /** By filament key: a catalog color's id, "custom", or "skip" to leave its spools out. */
   filaments: Record<string, string>;
   /** By filament key and field: the index of the chosen value. */
   differences: Record<string, Record<string, number>>;
@@ -172,9 +172,13 @@ export function importBody(source: ImportSource, file: string, preview: Preview,
 }
 
 function filamentChoices(chosen: Record<string, string>) {
-  return Object.fromEntries(
-    Object.entries(chosen).map(([key, choice]) => [key, choice === "custom" ? { custom: true } : { color_id: choice }]),
-  );
+  return Object.fromEntries(Object.entries(chosen).map(([key, choice]) => [key, choiceBody(choice)]));
+}
+
+function choiceBody(choice: string) {
+  if (choice === "custom") return { custom: true };
+  if (choice === "skip") return { skip: true };
+  return { color_id: choice };
 }
 
 function chosenValues(preview: Preview, chosen: Draft["differences"]) {

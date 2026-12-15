@@ -19,7 +19,7 @@ use crate::details::Stored;
 use crate::details::stored;
 use crate::printer_moves::report_place;
 
-/// A spot whose report differs from the spool placed there.
+/// A spot whose report differs from the spool placed there, or that has none.
 #[derive(Debug, Serialize)]
 pub struct Reported {
     /// The AMS position, or `null` on an external holder.
@@ -42,7 +42,7 @@ struct Row {
 }
 
 /// Each AMS or external holder's spots whose report differs from every untagged spool placed
-/// there, by place.
+/// there or with none, by place.
 pub async fn by_place(
     pool: &PgPool,
     catalog: &Catalog,
@@ -71,7 +71,7 @@ pub async fn by_place(
     .await?;
     let mut found: HashMap<Uuid, Vec<Reported>> = HashMap::new();
     for row in rows {
-        if row.spools.is_empty() || matches_one(&row) {
+        if matches_one(&row) {
             continue;
         }
         let Some(filament) = filament(catalog, &row)? else {

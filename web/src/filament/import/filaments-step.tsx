@@ -128,6 +128,7 @@ function FilamentRow({ filament, chosen, choose }: RowProps) {
           </option>
         ))}
         <option value="custom">Keep as a custom spool</option>
+        <option value="skip">Don’t import</option>
       </select>
     </li>
   );

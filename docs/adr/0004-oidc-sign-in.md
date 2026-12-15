@@ -1,54 +1,68 @@
-# The web app signs in through providers linked to local profiles
+# The web app signs in with passkeys on local profiles
 
 - Status: proposed
 - Deciders: coffeehorn
-- Date: 2026-12-06
+- Date: 2026-12-15
 
 ## Context and Problem Statement
 
-Who must sign in before using the Prism3D web app, where do those identities come from, and how does a deployment know who belongs to it?
+Who must sign in before using the Prism3D web app, how do they prove who they are, and how does a workshop know who belongs to it?
 
 ## Decision Drivers
 
 - A desktop slicer can reach a printer without Prism3D. The web app cannot be left open on that account.
 - The workshop does not need its own password database.
-- Aurora already uses Kanidm at `idm.aurora.burdick.io` as the OIDC issuer for other services.
-- Apple, Google, X, and GitHub are identities a person already has. They are not five login implementations this app needs on day one.
+- Signing in with Google, Apple or GitHub needs each workshop to register itself with that provider: a client id, a secret and its exact return address. A self-hosted workshop at its own address cannot share one registration. That is more setup than a workshop owner should face.
+- Some deployments already run an identity server. Aurora uses Kanidm at `idm.aurora.burdick.io` for other services.
 - A public provider such as Google accepts anyone. Being able to sign in there does not make a person part of the workshop.
 - Prism3D stores no email address, real name or picture.
+- Browsers offer passkeys only on HTTPS at a domain name, or on `localhost`. Many workshops are opened at a bare address such as `http://192.168.1.20:8080`.
 
 ## Considered Options
 
-- Local profiles, each linked to provider sign-ins, joined with a one-time code
+- Passkeys on local profiles, joined with a one-time code, with providers optional in deployment configuration
+- Local profiles linked only to provider sign-ins, joined with a one-time code
 - One configured OIDC issuer, and anyone it accepts may operate the workshop
 - An allow list of email addresses or domains for each provider
-- Local usernames and passwords
-- A separate social-login integration for each of Apple, Google, X, and GitHub
+- Local usernames and passwords, or a PIN for each profile
+- A sign-in service run by the project, registered once with each provider for every workshop
 - No sign-in, relying on the private network
 
 ## Decision Outcome
 
-Chosen option: "Local profiles, each linked to provider sign-ins, joined with a one-time code", because a provider proves who someone is without Prism3D keeping a password, and only a code from someone already in decides that they belong.
+Chosen option: "Passkeys on local profiles, joined with a one-time code, with providers optional in deployment configuration", because a passkey proves who someone is with nothing to register and no password to keep, and only a code from someone already in decides that they belong.
 
-**Providers:**
-- Sign-in is a list of identity providers, set in deployment configuration: Helm values or the Compose environment. It is not edited in settings. An OIDC provider is an issuer URL, a client id, and a client secret. Any issuer works. The code does not name Kanidm or any other brand.
-- Apple and Google speak OIDC, so they are providers of that kind. GitHub's sign-in is OAuth 2.0, not OIDC, so it is a provider of that kind. Deployment configuration may name those three as presets that fill the protocol fields. A preset is not a separate login implementation. The login screen shows each configured provider.
-- With at least one provider configured, sign-in is required: an unsigned request cannot read or change a printer. With none configured, the service refuses to start, unless its deployment configuration explicitly turns sign-in off. Only then does it run open, and its screens say so. Running open is a choice written in the deployment, never a default.
+**Passkeys:**
+- A person signs in with a passkey: a key pair their device or password manager keeps. Prism3D stores the credential id and public key, and a label the person chose for it, such as "Ada's phone". It stores nothing else about the device or the person.
+- The passkey belongs to the workshop's address. Signing in asks for no name: the browser offers the passkeys it holds for that address.
+- A person who wants a passkey on another device relies first on their platform: Apple and Google sync passkeys across a person's devices, and browsers can sign in with a phone nearby by showing a QR code.
+- Otherwise, a signed-in person makes an "Add a device" code for their own profile. Entering it on another device makes a new passkey on the same profile. The code works once and ends after ten minutes.
+- A profile may hold several passkeys. A person can rename or remove their own. People settings lists each profile's passkeys, so anyone in the workshop can remove a lost one. A profile's last passkey cannot be removed; remove the profile instead.
+
+**The address:**
+- Sign-in can be required only at an address where browsers offer passkeys: HTTPS at a domain name, or `localhost`. At any other address, the switch that requires sign-in stays off, and settings says why and links the guide to giving the workshop such an address: a reverse proxy with a certificate, a Tailscale HTTPS name, or the Home Assistant add-on's address.
+- Prism3D does not make or install certificates.
+- Whether sign-in is required is a workshop setting. A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.
+
+**Providers, optional:**
+- A deployment may also list identity providers in its configuration: Helm values or the Compose environment. They are never edited in settings. An OIDC provider is an issuer URL, a client id and a client secret. Any issuer works, and the code names no brand. GitHub's sign-in is OAuth 2.0, so it is a provider of that kind. Configuration may name Google, Apple or GitHub as presets that fill the protocol fields.
+- The login screen offers each configured provider beside passkeys. A provider sign-in is linked to one profile by the provider's issuer and its subject, the opaque account id it gives. Prism3D asks the provider for no name, email address or picture. A provider identity linked to no profile is refused, unless it brings a valid code.
 
 **Profiles:**
-- A person is a local profile: an opaque id and a name the person chooses. It holds no email address, real name or picture, and Prism3D asks the provider for none.
-- A profile has one or more linked sign-ins. A linked sign-in is a provider's issuer and its subject, the opaque account id the provider gives. Signing in finds the linked sign-in, and through it the profile.
-- A signed-in person can link another provider to their profile by signing in with it, and can unlink one while another remains.
-- A provider identity linked to no profile is refused, unless it brings a valid code.
+- A person is a local profile: an opaque id and a name the person chooses. It holds no email address, real name or picture.
+- A profile's ways in are its passkeys and its linked provider sign-ins.
 
 **Codes:**
-- While no profile exists, the service prints a setup code in its log at start, such as `Setup code: 7KQ-M2R-X9T`. The first person signs in with any configured provider and enters it, and that makes the first profile. The code works once, and never after a profile exists.
-- A signed-in person can create an invite code. Whoever signs in with any configured provider and enters it gets a new profile. An invite code works once, ends after seven days, and can be withdrawn before then.
-- How a deployment recovers when no one can sign in any more is a later decision.
+- While no profile exists, the service prints a setup code in its log at start, such as `Setup code: 7KQ-M2R-X9T`. The first person enters it with the name they chose and makes a passkey, or signs in with a configured provider. That makes the first profile. The code works once, and never after a profile exists.
+- A signed-in person can create an invite code. Whoever enters it gets a new profile the same way. An invite code works once, ends after seven days, and can be withdrawn before then. Removing a profile withdraws the invite codes it made.
+- A signed-in person can create a recovery code for someone else's profile, for when that person has lost every passkey. Entering it makes a new passkey on that profile, so their name and history stay. A recovery code works once and ends after one day.
+- Only a hash of each code is kept.
+- How a workshop recovers when no one can sign in any more is a later decision.
 
 **Who may do what:**
-- Every profile may operate the workshop, invite people and remove any profile. There is no role split yet. Roles, such as one that can watch prints but not start them, come in a later decision.
-- Removing a profile ends its sessions and removes its linked sign-ins.
+- Every profile may operate the workshop, invite people, issue recovery codes and remove any profile. There is no role split yet. Roles, such as one that can watch prints but not start them, come in a later decision.
+- Removing a profile ends its sessions and removes its passkeys and linked sign-ins.
+- A shared device, such as a tablet by the printers, is just another device: each person signs in on it. A device that stays signed in as the workshop rather than a person is a later decision.
 
 **Across the bundle:**
 - One sign-in covers everything Prism3D serves on its origin, the bundled filament app included: moving from the workshop to filament never asks again ([ADR 0022](0022-filament-product.md)). Bundled, the profiles are Prism3D's. The filament app run on its own keeps its own profiles, with the same code and its own configuration.
@@ -56,31 +70,37 @@ Chosen option: "Local profiles, each linked to provider sign-ins, joined with a 
 
 ### Consequences
 
+- Good, because a workshop owner registers nothing anywhere: passkeys work as soon as the workshop has a proper address.
+- Good, because there is no password to steal or reset, and a passkey only works at the address it was made for.
 - Good, because a stolen browser session is not the same thing as a slicer talking to a printer.
-- Good, because a public provider can be offered without letting in everyone who has an account there.
-- Good, because Prism3D holds no name, email address or picture. It keeps only each provider's account id, which the provider can tie to an account: a GitHub account id, for one, is public.
-- Good, because a person keeps one profile whichever of their accounts they sign in with.
-- Bad, because the web app is unusable when every provider a person has linked is down.
-- Bad, because a new person needs a code from someone already in before they can sign in.
-- Bad, because, until roles exist, anyone signed in can remove anyone else.
+- Good, because Prism3D holds no name, email address or picture.
+- Good, because a deployment that already has an identity server can still use it.
+- Bad, because sign-in needs HTTPS at a domain name, which a workshop opened at a bare local address does not have.
+- Bad, because a new person needs a code from someone already in, and a person who loses every passkey needs a recovery code from someone else.
+- Bad, because, until roles exist, anyone signed in can remove anyone else or take over their profile with a recovery code.
 
 ### Confirmation
 
 Review rejects:
-- a local password store, a login implementation special-cased to one brand, and providers edited in settings;
-- storing an email address, real name or picture from a provider, or asking the provider for them;
-- a service that runs open without its deployment saying so;
+- a password or PIN store, a login implementation special-cased to one brand, and providers edited in settings;
+- storing an email address, real name or picture, or asking a provider for them;
+- certificates made or installed by Prism3D;
 - while sign-in is required, an API route that reads or changes a printer without a signed-in profile;
 - a change that makes the printer protocol itself wait on that sign-in.
 
-Tests show that a provider identity with no linked profile and no code is refused, that a setup code works once and only while no profile exists, and that an invite code works once and not after it ends or is withdrawn.
+Tests show that a passkey is made only with a valid setup, invite, "Add a device" or recovery code; that each code works once, for what it was made for, and not after it ends or is withdrawn; that a profile's last passkey cannot be removed; that sign-in cannot be required at an address where browsers offer no passkeys; and that a provider identity with no linked profile and no code is refused.
 
 ## Pros and Cons of the Options
 
-### Local profiles, each linked to provider sign-ins, joined with a one-time code
+### Passkeys on local profiles, joined with a one-time code, with providers optional in deployment configuration
 
-- Good, because any provider can be offered safely, and Prism3D stores no name, email address or picture.
-- Bad, because there are codes, profiles and linked sign-ins to build and keep.
+- Good, because nothing has to be registered with an outside service, and Prism3D stores no name, email address, picture or password.
+- Bad, because it needs a proper HTTPS address, and there are codes, profiles and passkeys to build and keep.
+
+### Local profiles linked only to provider sign-ins, joined with a one-time code
+
+- Good, because any provider can be offered safely.
+- Bad, because every workshop has to register itself with a provider before anyone can sign in.
 
 ### One configured OIDC issuer, and anyone it accepts may operate the workshop
 
@@ -92,15 +112,15 @@ Tests show that a provider identity with no linked profile and no code is refuse
 - Good, because only the people listed could sign in.
 - Bad, because the deployment would hold personal information, and a list of email addresses at that.
 
-### Local usernames and passwords
+### Local usernames and passwords, or a PIN for each profile
 
-- Good, because the app would sign in with the issuer stopped.
-- Bad, because Prism3D would then store and reset passwords.
+- Good, because it would work at any address.
+- Bad, because Prism3D would then store and reset secrets, and a PIN sent over plain HTTP is weak.
 
-### A separate social-login integration for each of Apple, Google, X, and GitHub
+### A sign-in service run by the project, registered once with each provider for every workshop
 
-- Good, because a person could use an account they already have, directly.
-- Bad, because each provider is a different protocol, consent screen, and outage, inside an app that only needed one issuer.
+- Good, because "Sign in with Google" would need no setup.
+- Bad, because every workshop would depend on a central service that sees every sign-in.
 
 ### No sign-in, relying on the private network
 
@@ -109,7 +129,7 @@ Tests show that a provider identity with no linked profile and no code is refuse
 
 ## More Information
 
-[ADR 0011](0011-settings.md) records where settings are stored. Providers are deployment configuration, not a setting. Profiles, linked sign-ins and codes are the service's own data.
+[ADR 0011](0011-settings.md) records where settings are stored. Providers are deployment configuration, not a setting. Whether sign-in is required is a setting. Profiles, passkeys, linked sign-ins and codes are the service's own data.
 
 ## Amendments
 

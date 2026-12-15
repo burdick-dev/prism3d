@@ -3,6 +3,7 @@
 
 mod ams;
 mod archive;
+mod bypass;
 mod device;
 mod drying;
 mod errors;

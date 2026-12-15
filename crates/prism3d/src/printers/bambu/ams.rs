@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use super::bypass;
 use super::device::hex_color;
 use super::device::number;
 use super::positions::externals;
@@ -35,10 +36,13 @@ pub(super) fn filament(print: &Value) -> (Vec<Unit>, Option<Vec<Slot>>) {
                 .into_iter()
                 .flatten()
                 .enumerate()
-                .map(move |(position, tray)| Slot {
-                    index: tray_number(tray).unwrap_or(position + 1),
-                    unit: Some(place),
-                    ..slot(tray)
+                .map(move |(position, tray)| {
+                    let number = tray_number(tray).unwrap_or(position + 1);
+                    Slot {
+                        index: number,
+                        unit: Some(place),
+                        ..tray_slot(print, unit, number, tray)
+                    }
                 })
         })
         .collect();
@@ -139,6 +143,19 @@ fn external(print: &Value) -> Vec<Slot> {
             ..slot
         })
         .collect()
+}
+
+/// One tray of a unit, `number` from 1: the spool in it, or in its bypass, for the AMS 3H on an
+/// H3C whose tool for that slot is fed from the bypass. Only the first AMS 3H is a tool changer's.
+pub(super) fn tray_slot(print: &Value, unit: &Value, number: usize, tray: &Value) -> Slot {
+    let first = print
+        .pointer("/ams/ams")
+        .and_then(Value::as_array)
+        .and_then(|units| units.iter().find(|other| kind(other) == "AMS 3H"));
+    let bypassed = first
+        .filter(|first| std::ptr::eq(*first, unit))
+        .and_then(|_| bypass::spool_in_bypass(print, number));
+    bypassed.unwrap_or_else(|| slot(tray))
 }
 
 /// One tray or spool. `remain` is a percentage; outside 1 to 100 it is unknown.

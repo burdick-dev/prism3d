@@ -215,8 +215,6 @@ struct SignInPolicyChange {
 }
 
 /// Requiring sign-in is refused while no provider is enabled.
-/// While sign-in is required, the caller's profile is held first and must still exist, so a change
-/// already under way when its caller is removed cannot reopen the workshop.
 async fn change_sign_in_policy(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -228,24 +226,11 @@ async fn change_sign_in_policy(
         .begin()
         .await
         .map_err(internal("sign-in policy change"))?;
-    let held: Option<Uuid> = sqlx::query_scalar("select id from profiles where id = $1 for share")
-        .bind(caller)
-        .fetch_optional(&mut *tx)
+    let refusal = policy_refusal(&mut tx, caller, body.required)
         .await
-        .map_err(internal("sign-in policy caller"))?;
-    let required = policy::lock(&mut tx)
-        .await
-        .map_err(internal("sign-in policy lock"))?;
-    if required && held.is_none() {
-        return Err(ApiError::Status(StatusCode::FORBIDDEN));
-    }
-    if body.required {
-        let enabled = policy::enabled_providers(&mut tx, None)
-            .await
-            .map_err(internal("provider count"))?;
-        if enabled == 0 {
-            return Err(ApiError::Status(StatusCode::CONFLICT));
-        }
+        .map_err(internal("sign-in policy check"))?;
+    if let Some(status) = refusal {
+        return Err(ApiError::Status(status));
     }
     policy::set_required(&mut tx, body.required)
         .await
@@ -254,6 +239,26 @@ async fn change_sign_in_policy(
         .await
         .map_err(internal("sign-in policy change"))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Why a policy change is refused, if it is. While sign-in is required, the caller's profile is
+/// held before the policy and must still exist, so a change already under way when its caller is
+/// removed cannot reopen the workshop. Requiring sign-in needs an enabled provider.
+async fn policy_refusal(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    caller: Option<Uuid>,
+    require: bool,
+) -> Result<Option<StatusCode>, sqlx::Error> {
+    let held: Option<Uuid> = sqlx::query_scalar("select id from profiles where id = $1 for share")
+        .bind(caller)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let required = policy::lock(tx).await?;
+    if required && held.is_none() {
+        return Ok(Some(StatusCode::FORBIDDEN));
+    }
+    let providers = policy::enabled_providers(tx, None).await?;
+    Ok((require && providers == 0).then_some(StatusCode::CONFLICT))
 }
 
 /// A provider as settings shows it. The client secret is never sent back.

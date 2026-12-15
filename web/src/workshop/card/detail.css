@@ -146,6 +146,19 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Several external spools sit in a row, as a unit's slots do, with what they are under them. */
+.external.many {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.external.many .slots {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.external.many > p {
+  padding-left: 0;
+}
+
 .external > p {
   padding-left: 0.5rem;
   font: var(--type-secondary);

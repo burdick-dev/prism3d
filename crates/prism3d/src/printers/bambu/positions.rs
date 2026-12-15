@@ -94,6 +94,7 @@ fn unit_positions(print: &Value, unit: &Value) -> Vec<Position> {
         label: None,
         position: i32::try_from(number).unwrap_or(1),
         slot,
+        note: bypass::note(print, unit, number),
     };
     let listed = trays
         .iter()

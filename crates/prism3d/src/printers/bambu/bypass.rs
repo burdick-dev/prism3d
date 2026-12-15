@@ -53,6 +53,16 @@ fn loaded_from_bypass(print: &Value, number: usize) -> bool {
         .any(|snow| snow >> 8 == bypass && snow & 0xFF == 0)
 }
 
+/// The note on an H3C's PrintTool 1: the report names slot 1's bypass and the one external holder
+/// both 255, so it cannot say which of them holds the spool that feeds it.
+pub(super) const MAY_BE_ON_EXTERNAL_HOLDER: &str = "may_be_on_external_holder";
+
+/// The note on AMS slot `number` of `unit`, when the report cannot settle where its spool is.
+pub(super) fn note(print: &Value, unit: &Value, number: usize) -> Option<String> {
+    (number == 1 && has_bypass_feeds(print) && ams::is_first_ams_3h(print, unit))
+        .then(|| MAY_BE_ON_EXTERNAL_HOLDER.to_string())
+}
+
 /// The spool in AMS slot `number`'s bypass, when its tool is fed from it. The printer may keep no
 /// data for such a spool, as a 2.85 mm one has no RFID tag, so it is loaded all the same.
 pub(super) fn spool_in_bypass(print: &Value, number: usize) -> Option<Slot> {
@@ -222,5 +232,15 @@ mod tests {
         let positions = positions(&print);
         assert_eq!(positions.len(), 8);
         assert!(positions[7].slot.loaded && positions[7].position == 8);
+    }
+
+    #[test]
+    fn only_an_h3c_tool_ones_position_has_a_note() {
+        let print = h3c();
+        let notes: Vec<_> = positions(&print).iter().map(|p| p.note.clone()).collect();
+        assert_eq!(notes[0].as_deref(), Some(MAY_BE_ON_EXTERNAL_HOLDER));
+        assert!(notes[1..].iter().all(Option::is_none));
+        let h2d = json!({"ams": {"ams": [{"id": "0", "tray": [{"id": "0"}]}]}, "vir_slot": [{"id": "255"}, {"id": "254"}]});
+        assert!(positions(&h2d).iter().all(|p| p.note.is_none()));
     }
 }

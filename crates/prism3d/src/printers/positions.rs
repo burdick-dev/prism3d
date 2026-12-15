@@ -91,16 +91,16 @@ async fn upsert(
     let sent = last_of_each(reported);
     sqlx::query(
         "insert into printer_positions (printer_id, holder, unit_id, unit_serial, unit_model, \
-         label, position, attached, loaded, material, color, brand, product, tag_kind, tag) \
+         label, position, attached, loaded, material, color, brand, product, tag_kind, tag, note) \
          select $1, * from unnest($2::text[], $3::int[], $4::text[], $5::text[], $6::text[], \
          $7::int[], $8::bool[], $9::bool[], $10::text[], $11::text[], $12::text[], $13::text[], \
-         $14::text[], $15::text[]) \
+         $14::text[], $15::text[], $16::text[]) \
          on conflict (printer_id, holder, position) do update set \
          unit_id = excluded.unit_id, unit_serial = excluded.unit_serial, \
          unit_model = excluded.unit_model, label = excluded.label, attached = true, \
          loaded = excluded.loaded, material = excluded.material, color = excluded.color, \
          brand = excluded.brand, product = excluded.product, tag_kind = excluded.tag_kind, \
-         tag = excluded.tag, seen_at = case when \
+         tag = excluded.tag, note = excluded.note, seen_at = case when \
          (printer_positions.loaded, printer_positions.material, printer_positions.color, \
           printer_positions.brand, printer_positions.product, printer_positions.tag_kind, \
           printer_positions.tag) is distinct from (excluded.loaded, excluded.material, \
@@ -154,6 +154,7 @@ async fn upsert(
             .map(|p| held_tag(p).map(|t| t.value.as_str()))
             .collect::<Vec<_>>(),
     )
+    .bind(sent.iter().map(|p| p.note.as_deref()).collect::<Vec<_>>())
     .execute(tx)
     .await?;
     Ok(())

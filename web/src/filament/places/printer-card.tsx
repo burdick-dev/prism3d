@@ -4,6 +4,7 @@ import {
   amsDetail,
   detachedSummary,
   noPosition,
+  noteAt,
   type Position,
   type PrinterGroup,
   positionsOf,
@@ -34,6 +35,7 @@ function Cell({
   climate,
   spools,
   reported,
+  note,
 }: {
   label: string;
   name: string;
@@ -41,6 +43,7 @@ function Cell({
   climate?: Climate;
   spools: PlaceCard["spools"];
   reported?: string | null;
+  note?: string | null;
 }) {
   return (
     <section className="place-spot" aria-label={name}>
@@ -48,6 +51,7 @@ function Cell({
       <PlaceClimate climate={climate} />
       {spools.length ? <Chips spools={spools} /> : <p className="place-empty">Empty</p>}
       {reported ? <p className="place-reported">{reportedLine(reported)}</p> : null}
+      {note ? <p className="place-note">{note}</p> : null}
     </section>
   );
 }
@@ -64,6 +68,7 @@ function Positions({ place, cells }: { place: PlaceCard; cells: Position[] }) {
             name={`${place.name}, position ${cell.position}`}
             spools={cell.spools}
             reported={reportedAt(place, cell.position)}
+            note={noteAt(place, cell.position)}
           />
         ))}
       </div>
@@ -99,6 +104,7 @@ function Holders({ holders, boxed, climate }: { holders: PlaceCard[]; boxed: boo
           climate={climate.get(holder.id)}
           spools={holder.spools}
           reported={reportedAt(holder, null)}
+          note={noteAt(holder, null)}
         />
       ))}
     </div>

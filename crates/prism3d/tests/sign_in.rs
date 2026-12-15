@@ -1274,26 +1274,26 @@ async fn a_session_from_before_sign_in_was_turned_off_cannot_invite() {
     assert!(people(&workshop.app, Some(&cookie)).await["you"].is_null());
 }
 
-/// Waits until some connection is waiting on a row lock, which a held removal makes a request do.
+/// Waits until some connection is waiting on a row lock, which a held removal makes a request
+/// do. Postgres does the waiting, in one statement that gives up after ten seconds.
 async fn someone_waits_on_a_lock(pool: &PgPool) {
-    let waiting = async {
-        loop {
-            let waiting: i64 = sqlx::query_scalar(
-                "select count(*) from pg_stat_activity \
-                 where wait_event_type = 'Lock' and datname = current_database()",
-            )
-            .fetch_one(pool)
-            .await
-            .unwrap();
-            if waiting > 0 {
-                return;
-            }
-            tokio::task::yield_now().await;
-        }
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+    let mut wait = pool.begin().await.unwrap();
+    sqlx::query("set local statement_timeout = '10s'")
+        .execute(&mut *wait)
         .await
-        .expect("the request waits for the removal");
+        .unwrap();
+    sqlx::query(
+        "do $$ begin \
+           while not exists (select 1 from pg_stat_activity \
+             where wait_event_type = 'Lock' and datname = current_database()) loop \
+             perform pg_stat_clear_snapshot(); \
+           end loop; \
+         end $$",
+    )
+    .execute(&mut *wait)
+    .await
+    .expect("the request waits for the removal");
+    wait.commit().await.unwrap();
 }
 
 /// Sends a change as Ada while Ada's own removal holds her profile, then lets the removal finish.

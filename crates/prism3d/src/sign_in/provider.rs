@@ -18,6 +18,18 @@ pub struct Provider {
     pub client_secret: String,
 }
 
+impl Provider {
+    /// Who vouches for an identity: the issuer an OIDC provider names, or the address an OAuth
+    /// provider answers who someone is at. With the subject, it is what a profile is linked by.
+    pub fn issuer(&self) -> &str {
+        let issuer = match self.protocol.as_str() {
+            "oidc" => self.issuer_url.as_deref(),
+            _ => self.user_url.as_deref(),
+        };
+        issuer.unwrap_or_default().trim_end_matches('/')
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct NewProvider {
     pub name: String,
@@ -126,12 +138,7 @@ pub fn public_origin(value: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-pub async fn insert_provider(pool: &PgPool, provider: &NewProvider) -> Result<Uuid, sqlx::Error> {
-    let mut connection = pool.acquire().await?;
-    insert_provider_on(&mut connection, provider).await
-}
-
-async fn insert_provider_on(
+pub async fn insert_provider_on(
     connection: &mut sqlx::PgConnection,
     provider: &NewProvider,
 ) -> Result<Uuid, sqlx::Error> {

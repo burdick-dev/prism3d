@@ -79,6 +79,14 @@ async fn run() -> Result<(), String> {
             .await
             .map_err(|error| format!("identity provider bootstrap failed: {error}"))?;
     }
+    // The first person to sign in enters this code to make the first profile (ADR 0004). It is
+    // printed for whoever runs the deployment, and works only while no profile exists.
+    if let Some(code) = prism3d::setup_code(&pool)
+        .await
+        .map_err(|error| format!("setup code failed: {error}"))?
+    {
+        tracing::warn!("No one has signed in yet. Setup code: {code}");
+    }
     let web_root = prism3d::web_root();
     let cameras = prism3d::Cameras::new(std::time::Duration::from_secs(10));
     let sessions = prism3d::Sessions::default().seeing(cameras.clone());

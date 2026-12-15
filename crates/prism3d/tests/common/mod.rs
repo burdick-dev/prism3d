@@ -86,11 +86,17 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
     App { url, state }
 }
 
-/// A session cookie for `provider`, as the callback would set it.
-pub fn session_cookie(provider: uuid::Uuid) -> String {
+/// A session cookie for a new profile signed in with `provider`, as the callback would set it.
+pub async fn session_cookie(pool: &sqlx::PgPool, provider: uuid::Uuid) -> String {
+    let profile = uuid::Uuid::new_v4();
+    sqlx::query("insert into profiles (id, name) values ($1, 'Ada')")
+        .bind(profile)
+        .execute(pool)
+        .await
+        .expect("profile");
     format!(
         "prism3d_session={}",
-        prism3d::session_cookie(SESSION_KEY, provider, "user", "Ada")
+        prism3d::session_cookie(SESSION_KEY, provider, profile)
     )
 }
 

@@ -155,6 +155,7 @@ fn kept(
     choices: &Choices,
 ) -> Result<Vec<ImportedSpool>, Error> {
     check_skip(&choices.skip, preview)?;
+    let unwanted = unwanted_filaments(preview, choices);
     let here: HashSet<&str> = preview
         .already_here
         .iter()
@@ -162,9 +163,26 @@ fn kept(
         .collect();
     Ok(spools
         .iter()
-        .filter(|spool| !left_out(spool, &here, choices))
+        .filter(|spool| {
+            !left_out(spool, &here, choices) && !unwanted.contains(spool.source_id.as_str())
+        })
         .cloned()
         .collect())
+}
+
+/// The ids in the file of spools whose filament the person chose not to import.
+fn unwanted_filaments<'a>(preview: &'a Preview, choices: &Choices) -> HashSet<&'a str> {
+    preview
+        .filaments
+        .iter()
+        .filter(|filament| {
+            matches!(
+                choices.filaments.get(&filament.key),
+                Some(FilamentChoice::Skip { .. })
+            )
+        })
+        .flat_map(|filament| filament.source_ids.iter().map(String::as_str))
+        .collect()
 }
 
 /// Refuses to leave out a spool that is not a likely duplicate.

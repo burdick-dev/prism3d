@@ -1,22 +1,27 @@
 import type { Slot } from "../data/printers";
-import { addFromSlotHref, type SlotSpool, type SlotUnit } from "../data/slot-spool";
+import { addFromSlotHref, type SlotPlace, type SlotSpool, type SlotUnit, type TaggedSpool } from "../data/slot-spool";
+import { AssignSpool } from "./assign-spool";
 
 /**
- * The spool in a slot (Figma 222:1219): one of your spools, found by the slot's RFID tag; a tag
- * no spool has, which can be added as a spool; or no tag, which can't be matched yet.
+ * The spool in a slot (Figma 222:1219): one of your spools, found by the slot's RFID tag or, for a
+ * slot with none, put in its place; a tag no spool has, which can be added as a spool; or no tag
+ * and no spool, where you choose which of your spools is there.
  */
 export function SlotSpoolBox({
   slot,
   printerId,
   unit,
   answer,
+  place,
+  assigned,
 }: {
   slot: Slot;
   printerId: string;
   unit: SlotUnit;
   answer: SlotSpool;
+  place: SlotPlace | null;
+  assigned: (spool: TaggedSpool) => void;
 }) {
-  if (!slot.tag) return <p className="spool">No RFID tag, so this slot can't be matched to a spool yet.</p>;
   if (answer.state === "reading") {
     return (
       <p className="spool" aria-live="polite">
@@ -37,6 +42,10 @@ export function SlotSpoolBox({
         <a href={`/filament/spools/${spool.code}`}>Open spool →</a>
       </div>
     );
+  }
+  if (!slot.tag) {
+    if (!place) return <p className="spool">No RFID tag, so this slot can't be matched to a spool yet.</p>;
+    return <AssignSpool slot={slot} place={place} href={addFromSlotHref(slot, printerId, unit)} assigned={assigned} />;
   }
   return (
     <div className="spool">

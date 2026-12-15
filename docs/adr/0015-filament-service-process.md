@@ -65,7 +65,7 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 
 - Compose publishes only the proxy's port.
 - An end-to-end test signs in through the proxy, reaches the filament API, and is refused without a session. A test shows `/spoolman/` refusing an address that is not on the allowlist.
-- Review rejects a sign-in, session key or identity table read in the filament service, a `prism3d` migration that changes a filament table, a filament migration recorded in `_sqlx_migrations`, and a new foreign key between the two programs' tables.
+- Review rejects a sign-in, session key or identity table read in the filament service when it runs bundled with Prism3D (on its own, it signs people in, as [ADR 0022](0022-filament-product.md) describes), a `prism3d` migration that changes a filament table, a filament migration recorded in `_sqlx_migrations`, and a new foreign key between the two programs' tables.
 
 ## Pros and Cons of the Options
 

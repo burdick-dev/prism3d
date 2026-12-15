@@ -42,9 +42,9 @@ Chosen option: "One repository, two products: the filament app bundled with Pris
 **On its own:**
 - The filament product signs people in itself, with OIDC providers from its own deployment configuration, as [ADR 0004](0004-oidc-sign-in.md) describes for Prism3D, and no local passwords.
 - Its sign-in is the same code as Prism3D's, kept in one library both programs use. Bundled, the filament service leaves sign-in to the bundle; on its own, it runs that code.
-- The filament product answers its own session check, and its ingress uses it the way Prism3D's proxy uses `prism3d`'s.
+- The filament product answers its own session check, and its ingress uses it the way Prism3D's proxy uses `prism3d`'s. As bundled, `/spoolman/` and `/api/filament/v1/`, the token endpoint included, skip the session check: the filament service checks the allowlist and its own client tokens there ([ADR 0015](0015-filament-service-process.md)).
 - Its settings screen shows the filament settings.
-- The printer features are absent: AMS updates, usage from Prism3D's jobs, and printers as places. The public API and `/spoolman` work the same, so usage still comes from Klipper, OctoPrint, Home Assistant and other clients.
+- The printer features are absent: AMS updates, usage from Prism3D's jobs, and printers as places. So are place climate readings, which come through Prism3D's Home Assistant connection: a shelf or cabinet shows no climate. The public API and `/spoolman` work the same, so usage still comes from Klipper, OctoPrint, Home Assistant and other clients.
 
 **What both must keep true:**
 - The filament service reads Prism3D's printer tables only when they are there. With no printer service, every read of `jobs`, `job_usage` or printer places finds nothing, and nothing fails.

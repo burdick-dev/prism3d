@@ -19,7 +19,7 @@ use super::preset::presets;
 use super::provider::NewProvider;
 use super::provider::Provider;
 use super::provider::all_providers;
-use super::provider::insert_provider;
+use super::provider::insert_provider_on;
 use super::provider::provider;
 use super::provider::save_provider;
 use super::session::current_profile;
@@ -75,8 +75,10 @@ struct Created {
     id: Uuid,
 }
 
+/// The caller is held first, so a creation already under way when its caller is removed is refused.
 async fn create_provider(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<ProviderBody>,
 ) -> ApiResult<(StatusCode, Json<Created>)> {
     let provider = NewProvider {
@@ -95,9 +97,17 @@ async fn create_provider(
     provider
         .validate()
         .map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let id = insert_provider(&state.pool, &provider)
+    let caller = current_profile(&state, &headers).await;
+    let mut tx = state
+        .pool
+        .begin()
         .await
         .map_err(internal("provider insert"))?;
+    hold_caller(&mut tx, caller).await?;
+    let id = insert_provider_on(&mut tx, &provider)
+        .await
+        .map_err(internal("provider insert"))?;
+    tx.commit().await.map_err(internal("provider insert"))?;
     Ok((StatusCode::CREATED, Json(Created { id })))
 }
 
@@ -156,11 +166,13 @@ fn changed(sent: Option<Option<String>>, saved: Option<String>) -> Option<String
     }
 }
 
-/// Holds the policy lock while it checks and saves, so two changes cannot together leave
-/// sign-in required with no enabled provider.
+/// Holds the caller and the policy lock while it checks and saves, so two changes cannot together
+/// leave sign-in required with no enabled provider, and a change already under way when its
+/// caller is removed is refused.
 async fn change_provider(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    headers: HeaderMap,
     Json(body): Json<ProviderChange>,
 ) -> ApiResult<StatusCode> {
     let saved = provider(&state.pool, id)
@@ -171,14 +183,13 @@ async fn change_provider(
     merged
         .validate()
         .map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let caller = current_profile(&state, &headers).await;
     let mut tx = state
         .pool
         .begin()
         .await
         .map_err(internal("provider change"))?;
-    let required = policy::lock(&mut tx)
-        .await
-        .map_err(internal("sign-in policy lock"))?;
+    let required = hold_caller(&mut tx, caller).await?;
     if required && !merged.enabled {
         let others = policy::enabled_providers(&mut tx, Some(id))
             .await
@@ -226,12 +237,7 @@ async fn change_sign_in_policy(
         .begin()
         .await
         .map_err(internal("sign-in policy change"))?;
-    let refusal = policy_refusal(&mut tx, caller, body.required)
-        .await
-        .map_err(internal("sign-in policy check"))?;
-    if let Some(status) = refusal {
-        return Err(ApiError::Status(status));
-    }
+    check_policy_change(&mut tx, caller, body.required).await?;
     policy::set_required(&mut tx, body.required)
         .await
         .map_err(internal("sign-in policy change"))?;
@@ -241,24 +247,42 @@ async fn change_sign_in_policy(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Why a policy change is refused, if it is. While sign-in is required, the caller's profile is
-/// held before the policy and must still exist, so a change already under way when its caller is
-/// removed cannot reopen the workshop. Requiring sign-in needs an enabled provider.
-async fn policy_refusal(
+/// Requiring sign-in needs an enabled provider.
+async fn check_policy_change(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     caller: Option<Uuid>,
     require: bool,
-) -> Result<Option<StatusCode>, sqlx::Error> {
+) -> ApiResult<()> {
+    hold_caller(tx, caller).await?;
+    let providers = policy::enabled_providers(tx, None)
+        .await
+        .map_err(internal("provider count"))?;
+    if require && providers == 0 {
+        return Err(ApiError::Status(StatusCode::CONFLICT));
+    }
+    Ok(())
+}
+
+/// Holds the caller's profile, then the sign-in policy, until the transaction ends, and says
+/// whether sign-in is required. While it is, a caller removed after their request was let in is
+/// refused, so a change already under way cannot outlast their access. Profiles come before the
+/// policy everywhere, so writers cannot deadlock.
+async fn hold_caller(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    caller: Option<Uuid>,
+) -> ApiResult<bool> {
     let held: Option<Uuid> = sqlx::query_scalar("select id from profiles where id = $1 for share")
         .bind(caller)
         .fetch_optional(&mut **tx)
-        .await?;
-    let required = policy::lock(tx).await?;
+        .await
+        .map_err(internal("sign-in caller"))?;
+    let required = policy::lock(tx)
+        .await
+        .map_err(internal("sign-in policy lock"))?;
     if required && held.is_none() {
-        return Ok(Some(StatusCode::FORBIDDEN));
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
     }
-    let providers = policy::enabled_providers(tx, None).await?;
-    Ok((require && providers == 0).then_some(StatusCode::CONFLICT))
+    Ok(required)
 }
 
 /// A provider as settings shows it. The client secret is never sent back.

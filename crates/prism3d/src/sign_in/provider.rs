@@ -138,12 +138,7 @@ pub fn public_origin(value: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-pub async fn insert_provider(pool: &PgPool, provider: &NewProvider) -> Result<Uuid, sqlx::Error> {
-    let mut connection = pool.acquire().await?;
-    insert_provider_on(&mut connection, provider).await
-}
-
-async fn insert_provider_on(
+pub async fn insert_provider_on(
     connection: &mut sqlx::PgConnection,
     provider: &NewProvider,
 ) -> Result<Uuid, sqlx::Error> {

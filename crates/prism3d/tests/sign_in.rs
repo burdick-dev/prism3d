@@ -1319,10 +1319,11 @@ enum Ending {
 
 /// Sends a change as Ada while the row `ending` changes is held, then lets that change finish.
 /// Grace is someone else in the workshop; Linus stays so removals are allowed. `change` gets the
-/// workshop URL and Grace's profile, and returns the request; this returns its status.
+/// workshop URL, Grace's profile and the provider, and returns the request; this returns its
+/// status.
 async fn under_way_as(
     ending: Ending,
-    change: impl FnOnce(&str, &str) -> reqwest::RequestBuilder,
+    change: impl FnOnce(&str, &str, Uuid) -> reqwest::RequestBuilder,
 ) -> (reqwest::StatusCode, Database) {
     let db = common::database().await;
     let workshop = workshop_with(&db, Options::default()).await;
@@ -1350,7 +1351,7 @@ async fn under_way_as(
         .await
         .unwrap();
     let sent = tokio::spawn(
-        change(&workshop.app.url, &grace)
+        change(&workshop.app.url, &grace, workshop.provider)
             .header("cookie", cookie)
             .send(),
     );
@@ -1374,7 +1375,7 @@ async fn invites(db: &Database) -> i64 {
 
 #[tokio::test]
 async fn an_invite_under_way_is_refused_once_its_makers_provider_is_disabled() {
-    let (status, db) = under_way_as(Ending::ProviderDisabled, |url, _| {
+    let (status, db) = under_way_as(Ending::ProviderDisabled, |url, _, _| {
         common::client().post(format!("{url}/api/people/invites"))
     })
     .await;
@@ -1384,7 +1385,7 @@ async fn an_invite_under_way_is_refused_once_its_makers_provider_is_disabled() {
 
 #[tokio::test]
 async fn turning_sign_in_off_under_way_is_refused_once_its_caller_is_removed() {
-    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _| {
+    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _, _| {
         common::client()
             .post(format!("{url}/api/sign-in-policy"))
             .json(&json!({ "required": false }))
@@ -1400,7 +1401,7 @@ async fn turning_sign_in_off_under_way_is_refused_once_its_caller_is_removed() {
 
 #[tokio::test]
 async fn an_invite_under_way_is_refused_once_its_maker_is_removed() {
-    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _| {
+    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _, _| {
         common::client().post(format!("{url}/api/people/invites"))
     })
     .await;
@@ -1410,7 +1411,7 @@ async fn an_invite_under_way_is_refused_once_its_maker_is_removed() {
 
 #[tokio::test]
 async fn a_removal_under_way_is_refused_once_its_caller_is_removed() {
-    let (status, db) = under_way_as(Ending::AdaRemoved, |url, grace| {
+    let (status, db) = under_way_as(Ending::AdaRemoved, |url, grace, _| {
         common::client().delete(format!("{url}/api/people/{grace}"))
     })
     .await;
@@ -1420,4 +1421,43 @@ async fn a_removal_under_way_is_refused_once_its_caller_is_removed() {
         .await
         .unwrap();
     assert_eq!(left, 2, "Grace and Linus are still in");
+}
+
+#[tokio::test]
+async fn a_provider_change_under_way_is_refused_once_its_caller_is_removed() {
+    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _, provider| {
+        common::client()
+            .post(format!("{url}/api/identity-providers/{provider}"))
+            .json(&json!({ "name": "Renamed" }))
+    })
+    .await;
+    assert_eq!(status, 403);
+    let renamed: i64 =
+        sqlx::query_scalar("select count(*) from identity_providers where name = 'Renamed'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(renamed, 0, "the provider keeps its name");
+}
+
+#[tokio::test]
+async fn a_provider_added_under_way_is_refused_once_its_caller_is_removed() {
+    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _, _| {
+        common::client()
+            .post(format!("{url}/api/identity-providers"))
+            .json(&json!({
+                "name": "Another",
+                "protocol": "oidc",
+                "issuer_url": "https://issuer.example",
+                "client_id": "prism3d",
+                "client_secret": SECRET,
+            }))
+    })
+    .await;
+    assert_eq!(status, 403);
+    let providers: i64 = sqlx::query_scalar("select count(*) from identity_providers")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(providers, 1, "no provider is added");
 }

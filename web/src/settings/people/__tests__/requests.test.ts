@@ -27,18 +27,21 @@ describe("removing a profile or withdrawing an invite", () => {
     expect(notices).toEqual([]);
   });
 
-  test("a refusal says why and leaves the list as it was", async () => {
-    for (const [status, notice] of [
-      [409, lastProfile],
-      [500, unchanged],
-    ] as const) {
-      const api = fakeApi({ "DELETE /api/people/ada": { status }, "GET /api/people": { body: list } });
-      const { target, shown, notices } = screen();
-      expect(await remove("/api/people/ada", target)).toBe(false);
-      expect(notices).toEqual([notice]);
-      expect(shown).toEqual([]);
-      expect(api.sent("GET", "/api/people")).toHaveLength(0);
-    }
+  async function refused(status: number) {
+    const api = fakeApi({ "DELETE /api/people/ada": { status }, "GET /api/people": { body: list } });
+    const { target, shown, notices } = screen();
+    expect(await remove("/api/people/ada", target)).toBe(false);
+    expect(shown).toEqual([]);
+    expect(api.sent("GET", "/api/people")).toHaveLength(0);
+    return notices;
+  }
+
+  test("removing the last profile that can sign in says why it stays", async () => {
+    expect(await refused(409)).toEqual([lastProfile]);
+  });
+
+  test("a failed change says nothing was changed", async () => {
+    expect(await refused(500)).toEqual([unchanged]);
   });
 
   test("without an answer it says so and shows what was saved", async () => {

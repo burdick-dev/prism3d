@@ -1,34 +1,74 @@
 import { describe, expect, test } from "bun:test";
 import { candidatesOf } from "../slot-assign";
+import { colorDistance, matches, searched } from "../slot-match";
 
-const spool = (code: string, kind: string | null, grams = 800) => ({
+const spool = (code: string, kind: string | null, hex: string | null, grams = 800) => ({
   code,
-  color: { name: "Orange" },
+  color: { name: "Orange", hex, hexes: [] },
   place: kind ? { kind } : null,
   remaining_grams: grams,
 });
 
+const yellow = "#F8F81C";
+
 describe("the spools that can go in a slot", () => {
   const groups = [
-    { filament: { brand: "Acme", name: "PETG Basic", material: "PETG" }, spools: [spool("PETG1", "shelf")] },
+    { filament: { brand: "Acme", name: "PETG Basic", material: "PETG" }, spools: [spool("PETG1", "shelf", yellow)] },
     {
       filament: { brand: "Bambu Lab", name: "PLA Matte", material: "PLA Matte" },
-      spools: [spool("PLA01", null), spool("PLA02", "ams"), spool("PLA03", "external"), spool("PLA04", "shelf", 0)],
+      spools: [
+        spool("NEAR1", null, "#F0F020"),
+        spool("FAR01", null, "#0000FF"),
+        spool("PLA02", "ams", yellow),
+        spool("PLA03", "external", yellow),
+        spool("PLA04", "shelf", yellow, 0),
+      ],
     },
     { filament: null, spools: [{ code: "ODD01", color: null, place: null, remaining_grams: 120.4 }] },
   ];
+  const slot = { material: "PLA", color: yellow };
 
-  test("leave out spools in a printer and used up ones, and list the slot's material first", () => {
-    expect(candidatesOf(groups, "PLA").map((candidate) => candidate.code)).toEqual(["PLA01", "PETG1", "ODD01"]);
+  test("leave out spools in a printer and used up ones", () => {
+    expect(candidatesOf(groups, slot).map((candidate) => candidate.code)).toHaveLength(4);
+    expect(candidatesOf(groups, slot).map((candidate) => candidate.code)).not.toContain("PLA02");
+    expect(candidatesOf(groups, slot).map((candidate) => candidate.code)).not.toContain("PLA04");
+  });
+
+  test("put the slot's material in a close color first, and mark only those as matches (a spool with no known material is not one)", () => {
+    const found = candidatesOf(groups, slot);
+    expect(found[0]?.code).toBe("NEAR1");
+    expect(found.filter(matches).map((candidate) => candidate.code)).toEqual(["NEAR1"]);
   });
 
   test("name a spool by its filament and color, or just Spool", () => {
-    const [first, , last] = candidatesOf(groups, "PLA");
-    expect(first).toEqual({ code: "PLA01", name: "Bambu Lab PLA Matte Orange", grams: 800, sameMaterial: true });
-    expect(last).toEqual({ code: "ODD01", name: "Spool", grams: 120, sameMaterial: false });
+    const found = candidatesOf(groups, slot);
+    expect(found[0]).toMatchObject({ name: "Bambu Lab PLA Matte Orange", grams: 800, hex: "#F0F020" });
+    expect(found.find((candidate) => candidate.code === "ODD01")).toMatchObject({ name: "Spool", grams: 120 });
   });
 
-  test("put none first when the slot reports no material", () => {
-    expect(candidatesOf(groups, null).map((candidate) => candidate.sameMaterial)).toEqual([false, false, false]);
+  test("match every spool of a material when the slot reports no color, and every spool with a material when it reports none", () => {
+    expect(candidatesOf(groups, { material: "PLA", color: null }).filter(matches)).toHaveLength(2);
+    expect(
+      candidatesOf(groups, { material: null, color: null })
+        .filter(matches)
+        .map((candidate) => candidate.code)
+        .sort(),
+    ).toEqual(["FAR01", "NEAR1", "PETG1"]);
+  });
+});
+
+describe("color distance and search", () => {
+  test("are 0 for the same color, 1 across black and white, and unknown without a color", () => {
+    expect(colorDistance("#FF8800", "#ff8800")).toBe(0);
+    expect(colorDistance("#000000", "#FFFFFF")).toBeCloseTo(1);
+    expect(colorDistance(null, "#FFFFFF")).toBeNull();
+    expect(colorDistance("orange", "#FFFFFF")).toBeNull();
+  });
+
+  test("a search needs every word somewhere in the fields", () => {
+    expect(searched("bambu black", "Bambu Lab PLA Basic Black", "4RNPP")).toBe(true);
+    expect(searched("4rnpp", "Bambu Lab PLA Basic Black", "4RNPP")).toBe(true);
+    expect(searched("bambu green", "Bambu Lab PLA Basic Black", "4RNPP")).toBe(false);
+    expect(searched("  ", "anything")).toBe(true);
   });
 });

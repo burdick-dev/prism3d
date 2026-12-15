@@ -1,6 +1,5 @@
 import type { Slot } from "../data/printers";
 import { addFromSlotHref, type SlotPlace, type SlotSpool, type SlotUnit, type TaggedSpool } from "../data/slot-spool";
-import { AssignSpool } from "./assign-spool";
 
 /**
  * The spool in a slot (Figma 222:1219): one of your spools, found by the slot's RFID tag or, for a
@@ -13,14 +12,15 @@ export function SlotSpoolBox({
   unit,
   answer,
   place,
-  assigned,
+  onAssign,
 }: {
   slot: Slot;
   printerId: string;
   unit: SlotUnit;
   answer: SlotSpool;
   place: SlotPlace | null;
-  assigned: (spool: TaggedSpool) => void;
+  /** Opens the dialog that chooses a spool for a slot with no tag. */
+  onAssign: (place: SlotPlace) => void;
 }) {
   if (answer.state === "reading") {
     return (
@@ -30,27 +30,60 @@ export function SlotSpoolBox({
     );
   }
   if (answer.state === "unread") return <p className="spool">Your spools can't be read right now.</p>;
-  if (answer.state === "found") {
-    const { spool } = answer;
-    const name = spool.color_name ?? slot.material ?? "Spool";
+  if (answer.state === "found") return <Found slot={slot} spool={answer.spool} place={place} onAssign={onAssign} />;
+  if (slot.tag) {
     return (
       <div className="spool">
-        <p>
-          <span className="spool-color">{name}</span>
-          <span className="spool-code"> · {spool.code}</span> · {Math.round(spool.remaining_weight_grams)} g left
-        </p>
-        <a href={`/filament/spools/${spool.code}`}>Open spool →</a>
+        <p>Not in your spools yet. No spool has this slot's RFID tag.</p>
+        <a href={addFromSlotHref(slot, printerId, unit)}>Add this spool →</a>
       </div>
     );
   }
-  if (!slot.tag) {
-    if (!place) return <p className="spool">No RFID tag, so this slot can't be matched to a spool yet.</p>;
-    return <AssignSpool slot={slot} place={place} href={addFromSlotHref(slot, printerId, unit)} assigned={assigned} />;
-  }
   return (
     <div className="spool">
-      <p>Not in your spools yet. No spool has this slot's RFID tag.</p>
-      <a href={addFromSlotHref(slot, printerId, unit)}>Add this spool →</a>
+      <p>No RFID tag, so this slot can't be matched to a spool yet.</p>
+      {place ? <AssignButton place={place} onAssign={onAssign} label="Assign a spool…" /> : null}
+      <a href={addFromSlotHref(slot, printerId, unit)}>Add a spool →</a>
     </div>
+  );
+}
+
+/** One of your spools: found by the slot's tag, or put in its place, which can be changed. */
+function Found({
+  slot,
+  spool,
+  place,
+  onAssign,
+}: {
+  slot: Slot;
+  spool: TaggedSpool;
+  place: SlotPlace | null;
+  onAssign: (place: SlotPlace) => void;
+}) {
+  return (
+    <div className="spool">
+      <p>
+        <span className="spool-color">{spool.color_name ?? slot.material ?? "Spool"}</span>
+        <span className="spool-code"> · {spool.code}</span> · {Math.round(spool.remaining_weight_grams)} g left
+      </p>
+      <a href={`/filament/spools/${spool.code}`}>Open spool →</a>
+      {!slot.tag && place ? <AssignButton place={place} onAssign={onAssign} label="Assign a different spool" /> : null}
+    </div>
+  );
+}
+
+function AssignButton({
+  place,
+  label,
+  onAssign,
+}: {
+  place: SlotPlace;
+  label: string;
+  onAssign: (place: SlotPlace) => void;
+}) {
+  return (
+    <button type="button" className="assign-open" onClick={() => onAssign(place)}>
+      {label}
+    </button>
   );
 }

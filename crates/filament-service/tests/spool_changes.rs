@@ -358,6 +358,37 @@ async fn deleting_removes_a_mistake_but_not_a_spool_that_was_used() {
     assert_eq!(status, 404);
 }
 
+/// A print names the spool it charged. Deleting that spool would drop the print, and the job's
+/// usage would then be charged again to whichever spool sits in that spot.
+#[tokio::test]
+async fn a_spool_with_a_print_is_not_deleted_and_its_print_stays() {
+    let service = service().await;
+    let printed = service.add(on_its_own_spool()).await;
+    let path = format!("/api/filament/spools/{printed}");
+    sqlx::query(
+        "insert into spool_prints (job_id, holder, position, spool_id, grams, taken) \
+         select $1, 'ams:0', 1, id, 40, 40 from spools where code = $2",
+    )
+    .bind(Uuid::new_v4())
+    .bind(&printed)
+    .execute(&service.pool)
+    .await
+    .expect("print");
+
+    let (status, _) = service.send(reqwest::Method::DELETE, &path, None).await;
+    assert_eq!(status, 409);
+    let (status, _) = service.send(reqwest::Method::GET, &path, None).await;
+    assert_eq!(status, 200);
+    let prints: i64 = sqlx::query_scalar(
+        "select count(*) from spool_prints p join spools s on s.id = p.spool_id where s.code = $1",
+    )
+    .bind(&printed)
+    .fetch_one(&service.pool)
+    .await
+    .expect("prints");
+    assert_eq!(prints, 1, "the print still names its spool");
+}
+
 #[tokio::test]
 async fn a_spool_whose_empty_weight_is_not_known_is_weighed_once_it_is_given() {
     let service = service().await;

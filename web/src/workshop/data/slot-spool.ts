@@ -2,7 +2,7 @@
 // tag, and the place the slot is: its AMS and position, or its external holder (#12, ADR 0019,
 // Figma 222:1219). Also where Add a spool opens filled in from a slot no spool has.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Slot } from "./printers";
 
 /** A spool as the filament service names it for a slot. */
@@ -72,6 +72,10 @@ export function useSlotSpool(
   const [answer, setAnswer] = useState<SlotAnswer>({ spool: { state: "reading" }, place: null });
   const asked = askedOf(slot, printerId, unit);
   const tagged = Boolean(slot.tag);
+  const latest = useRef({ asked, tagged });
+  useEffect(() => {
+    latest.current = { asked, tagged };
+  }, [asked, tagged]);
   useEffect(() => {
     if (!asked) {
       setAnswer({ spool: { state: "none" }, place: null });
@@ -101,6 +105,10 @@ export function useSlotSpool(
       current = false;
     };
   }, [asked, tagged]);
-  const assigned = (spool: TaggedSpool) => setAnswer((now) => ({ ...now, spool: { state: "found", spool } }));
+  // An assignment that finishes after the slot's tag or place changed answers an older question.
+  const assigned = (spool: TaggedSpool) => {
+    if (latest.current.tagged || latest.current.asked !== asked) return;
+    setAnswer((now) => ({ ...now, spool: { state: "found", spool } }));
+  };
   return { ...answer, assigned };
 }

@@ -19,11 +19,11 @@ export function AssignSpool({
   href: string;
   assigned: (spool: TaggedSpool) => void;
 }) {
-  const candidates = useCandidates(slot.material, true);
+  const { found: candidates, retry } = useCandidates(slot.material);
   const [code, setCode] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const choose = candidates?.find((candidate) => candidate.code === code);
+  const choose = Array.isArray(candidates) ? candidates.find((candidate) => candidate.code === code) : undefined;
   const assign = async () => {
     if (!choose) return;
     setBusy(true);
@@ -34,6 +34,16 @@ export function AssignSpool({
       assigned({ code: choose.code, color_name: choose.name, remaining_weight_grams: choose.grams });
     }
   };
+  if (candidates === "unread") {
+    return (
+      <div className="spool">
+        <p>Your spools can't be read right now.</p>
+        <button type="button" onClick={retry}>
+          Try again
+        </button>
+      </div>
+    );
+  }
   if (candidates === null) {
     return (
       <p className="spool" aria-live="polite">

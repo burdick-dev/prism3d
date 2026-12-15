@@ -82,24 +82,27 @@ fn unit_positions(print: &Value, unit: &Value) -> Vec<Position> {
         return Vec::new();
     };
     let serial = ams::serial(unit);
-    let trays = unit.get("tray").and_then(Value::as_array);
-    trays
+    let trays = ams::trays_of(unit);
+    let numbers: Vec<usize> = (0..trays.len())
+        .map(|at| ams::number_at(trays, at))
+        .collect();
+    let position = |number: usize, slot| Position {
+        holder: format!("ams:{id}"),
+        unit_id: Some(id),
+        unit_serial: serial.clone(),
+        unit_model: Some(ams::kind(unit).to_string()),
+        label: None,
+        position: i32::try_from(number).unwrap_or(1),
+        slot,
+    };
+    let listed = trays
+        .iter()
+        .zip(&numbers)
+        .map(|(tray, number)| position(*number, ams::tray_slot(print, unit, *number, tray)));
+    let unlisted = ams::bypass_only(print, unit, &numbers)
         .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(index, tray)| {
-            let number = ams::tray_number(tray).unwrap_or(index + 1);
-            Position {
-                holder: format!("ams:{id}"),
-                unit_id: Some(id),
-                unit_serial: serial.clone(),
-                unit_model: Some(ams::kind(unit).to_string()),
-                label: None,
-                position: i32::try_from(number).unwrap_or(1),
-                slot: ams::tray_slot(print, unit, number, tray),
-            }
-        })
-        .collect()
+        .map(|(number, spool)| position(number, spool));
+    listed.chain(unlisted).collect()
 }
 
 #[cfg(test)]

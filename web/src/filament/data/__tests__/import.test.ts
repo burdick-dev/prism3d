@@ -48,20 +48,30 @@ describe("what Import sends", () => {
   });
 
   test("spools imported leave out those already here and, when unticked, the used-up ones and duplicates", () => {
-    expect(importing(preview, { usedUp: true, skip: [] })).toBe(12);
-    expect(importing(preview, { usedUp: false, skip: [] })).toBe(11);
-    expect(importing(preview, { usedUp: true, skip: ["R2"] })).toBe(11);
+    expect(importing(preview, { usedUp: true, skip: [], filaments: {} })).toBe(12);
+    expect(importing(preview, { usedUp: false, skip: [], filaments: {} })).toBe(11);
+    expect(importing(preview, { usedUp: true, skip: ["R2"], filaments: {} })).toBe(11);
+  });
+
+  test("spools of a filament chosen not to import are left out, once, with the ones left out otherwise", () => {
+    const [first] = preview.filaments;
+    const draft = { usedUp: true, skip: [], filaments: { [first.key]: "skip" } };
+    expect(importing(preview, draft)).toBe(12 - first.source_ids.length);
+    const both = { ...draft, skip: [first.source_ids[0]] };
+    expect(importing(preview, both)).toBe(12 - first.source_ids.length);
   });
 
   test("a used-up spool already here or unticked is left out once", () => {
     const file = { ...preview.file, used_up_ids: ["old1", "R2"] };
-    expect(importing({ ...preview, file }, { usedUp: false, skip: ["R2"] })).toBe(11);
+    expect(importing({ ...preview, file }, { usedUp: false, skip: ["R2"], filaments: {} })).toBe(11);
   });
 
   test("an unticked likely duplicate is skipped; none unticked sends no skip", () => {
     const draft = draftOf(preview);
     expect(importBody("filament_profiles", "", preview, draft)).not.toHaveProperty("skip");
-    expect(importBody("filament_profiles", "", preview, { ...draft, skip: ["R2"] }).skip).toEqual(["R2"]);
+    expect(importBody("filament_profiles", "", preview, { ...draft, skip: ["R2"], filaments: {} }).skip).toEqual([
+      "R2",
+    ]);
   });
 
   test("a filament's swatch shows its one color, or each of its colors", () => {

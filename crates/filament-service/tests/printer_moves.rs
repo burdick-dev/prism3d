@@ -310,6 +310,23 @@ async fn a_spot_loaded_with_no_spool_placed_in_it_shows_what_the_printer_reports
 }
 
 #[tokio::test]
+async fn a_tagged_spool_placed_in_a_spot_that_reports_no_tag_is_not_doubted() {
+    let (service, ams) = h2d().await;
+    spool(&service, &ams, Some(1), Some(TAG_A)).await;
+    let pla = Content {
+        material: Some("PLA"),
+        color: Some("#FFFFFF"),
+        ..Content::default()
+    };
+    report(&service, H2D, (None, 1), pla, None).await;
+    assert_eq!(
+        place(&places(&service).await, "H2D A")["reported"],
+        json!([]),
+        "the spot has a spool, so it is not shown as empty"
+    );
+}
+
+#[tokio::test]
 async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_the_mismatch() {
     let (service, ams) = h2d().await;
     let code = spool(&service, &ams, Some(1), None).await;

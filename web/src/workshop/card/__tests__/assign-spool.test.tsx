@@ -66,4 +66,41 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     expect(await shown.findByText(/PLA01/)).toBeTruthy();
     expect(shown.getByRole("link", { name: "Open spool →" }).getAttribute("href")).toBe("/filament/spools/PLA01");
   });
+
+  test("says when your spools can't be read, and reads them again on request", async () => {
+    const api = fakeApi({
+      "GET /api/filament/printer-slot": {
+        body: { spool: null, placed: null, color: null, place: { id: "place-a", name: "H2D Workshop A", position: 3 } },
+      },
+      "GET /api/filament/spools": { status: 500 },
+    });
+    const { user, shown } = await open();
+    expect(await shown.findByText("Your spools can't be read right now.")).toBeTruthy();
+    await user.click(shown.getByRole("button", { name: "Try again" }));
+    expect(api.sent("GET", "/api/filament/spools").length).toBe(2);
+  });
+
+  test("shows why a spool is refused and keeps the slot as it was", async () => {
+    fakeApi({
+      "GET /api/filament/printer-slot": {
+        body: { spool: null, placed: null, color: null, place: { id: "place-a", name: "H2D Workshop A", position: 3 } },
+      },
+      "GET /api/filament/spools": {
+        body: {
+          groups: [
+            {
+              filament: { brand: "Bambu Lab", name: "PLA Basic", material: "PLA" },
+              spools: [{ code: "PLA01", color: { name: "Orange" }, place: { kind: "shelf" }, remaining_grams: 800 }],
+            },
+          ],
+        },
+      },
+      "PUT /api/filament/spools/PLA01/place": { status: 409, body: { error: "That spool is in use." } },
+    });
+    const { user, shown } = await open();
+    await user.selectOptions(await shown.findByRole("combobox", { name: "Spool in this slot" }), "PLA01");
+    await user.click(shown.getByRole("button", { name: "Assign" }));
+    expect((await shown.findByRole("alert")).textContent).toBe("That spool is in use.");
+    expect(shown.getByRole("button", { name: "Assign" })).toHaveProperty("disabled", false);
+  });
 });

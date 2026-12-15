@@ -40,12 +40,16 @@ export function candidatesOf(groups: Group[], material: string | null): Candidat
     .sort((a, b) => Number(b.sameMaterial) - Number(a.sameMaterial));
 }
 
-/** Your spools that can go in the slot, read when asked for; null while reading or when unread. */
-export function useCandidates(material: string | null, asked: boolean): Candidate[] | null {
-  const [found, setFound] = useState<Candidate[] | null>(null);
+/** Your spools that can go in the slot: null while reading, "unread" when they could not be. */
+export type Candidates = Candidate[] | "unread" | null;
+
+/** Your spools that can go in the slot, read when asked for; `retry` reads them again. */
+export function useCandidates(material: string | null): { found: Candidates; retry: () => void } {
+  const [found, setFound] = useState<Candidates>(null);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
-    if (!asked) return;
     let current = true;
+    setFound(null);
     fetch("/api/filament/spools", { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(async (response) => {
         if (!response.ok) throw new Error(String(response.status));
@@ -53,13 +57,13 @@ export function useCandidates(material: string | null, asked: boolean): Candidat
         if (current) setFound(candidatesOf(body.groups, material));
       })
       .catch(() => {
-        if (current) setFound(null);
+        if (current) setFound("unread");
       });
     return () => {
       current = false;
     };
-  }, [asked, material]);
-  return found;
+  }, [material, tries]);
+  return { found, retry: () => setTries((now) => now + 1) };
 }
 
 /** Puts the spool in the slot's place, and in its position when it is in an AMS. Null when done. */

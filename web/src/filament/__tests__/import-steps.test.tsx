@@ -172,11 +172,11 @@ describe("importing spools: a refusal", () => {
     await user.selectOptions(select("Place for Cabinet"), "A new place, Cabinet");
     await user.selectOptions(select("Place for spools on a printer"), "Not placed");
     await user.click(button("Next: check"));
-    await user.click(button("Import 12 spools"));
+    await user.click(button("Import 11 spools"));
 
     expect((await screen.findByRole("alert")).textContent).toBe("No refill in the file weighs 240 g empty.");
     expect(screen.getByRole("listitem", { current: "step" }).textContent).toBe("4Check and import");
-    expect(button("Import 12 spools")).toHaveProperty("disabled", false);
+    expect(button("Import 11 spools")).toHaveProperty("disabled", false);
     expect(sentImport(api)).toMatchObject({
       currency: "USD",
       used_up: true,

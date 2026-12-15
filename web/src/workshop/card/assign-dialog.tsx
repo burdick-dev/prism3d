@@ -17,7 +17,7 @@ function reportedWords(slot: Slot): string {
 /**
  * Choose which of your spools is in a slot whose filament has no RFID tag. It starts with the
  * spools that match what the slot reports, the material and a close color, and a search and one
- * switch reach the rest. A native modal dialog: Escape or a click outside closes it.
+ * switch reach the rest. A native modal dialog: Escape or a press outside closes it.
  */
 export function AssignDialog({
   slot,
@@ -42,7 +42,6 @@ export function AssignDialog({
     };
   }, []);
   return createPortal(
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a click on the backdrop closes it; Escape closes it through onCancel.
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
@@ -51,7 +50,8 @@ export function AssignDialog({
         event.preventDefault();
         onClose();
       }}
-      onClick={(event) => event.target === event.currentTarget && onClose()}
+      // A press, not a click: a drag that starts in the dialog and ends on the backdrop is not a dismissal.
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
       <div className="assign-body">
         <h2 id={titleId}>{title}</h2>

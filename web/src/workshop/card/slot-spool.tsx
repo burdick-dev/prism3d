@@ -43,6 +43,7 @@ export function SlotSpoolBox({
     <div className="spool">
       <p>No RFID tag, so this slot can't be matched to a spool yet.</p>
       {place ? <AssignButton place={place} onAssign={onAssign} label="Assign a spool…" /> : null}
+      <a href={addFromSlotHref(slot, printerId, unit)}>Add a spool →</a>
     </div>
   );
 }

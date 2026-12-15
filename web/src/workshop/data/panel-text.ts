@@ -1,3 +1,4 @@
+import { materialName } from "../../material";
 import { type NozzleInfo, nozzleSize } from "./details";
 import { heaterLimit, slotFeeding } from "./presets";
 import type { Printer, Slot } from "./printers";
@@ -53,7 +54,8 @@ export function slotPlace(printer: Printer, slot: Slot) {
 function loadedRow(printer: Printer, label: string, nozzle: NozzleInfo): Row | null {
   const slot = slotFeeding(printer, label);
   if (slot) {
-    const value = [slot.material, slot.filament?.color_name].filter(Boolean).join(" · ") || "Loaded";
+    const material = slot.material ? materialName(slot.material) : null;
+    const value = [material, slot.filament?.color_name].filter(Boolean).join(" · ") || "Loaded";
     const detail = [slot.filament?.name, slotPlace(printer, slot)].filter(Boolean).join(" · ");
     return { name: "Loaded", value, detail, color: slot.color };
   }

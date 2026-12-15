@@ -92,6 +92,7 @@ describe("printer readings", () => {
   test("names a slot by its material, and says when it is empty", () => {
     expect(slotLabel({ index: 1, loaded: true, material: "PLA", color: "#FF8800" })).toBe("PLA");
     expect(slotLabel({ index: 2, loaded: true, material: null, color: null })).toBe("Loaded");
+    expect(slotLabel({ index: 4, loaded: true, material: "PA-S", color: null })).toBe("PA Support");
     expect(slotLabel({ index: 3, loaded: false, material: null, color: null })).toBe("Empty");
   });
 });

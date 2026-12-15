@@ -7,7 +7,6 @@ import {
   drying,
   fullness,
   grams,
-  materialName,
   meters,
   money,
   sourceLine,
@@ -57,15 +56,7 @@ describe("a catalog value as the page reads it", () => {
 });
 
 describe("a material's name", () => {
-  test("a support code reads as the material it supports", () => {
-    expect(materialName("PLA-S")).toBe("PLA Support");
-    expect(materialName("PA12-S")).toBe("PA12 Support");
-    expect(materialName("PLA")).toBe("PLA");
-    expect(materialName("PLA-CF")).toBe("PLA-CF");
-    expect(materialName("-S")).toBe("-S");
-  });
-
-  test("a filament's summary names it so", () => {
+  test("a filament's summary names a support by the material it supports", () => {
     expect(summary("ABS-S", [1.75], 1)).toBe("ABS Support · 1.75 mm · 1 color");
   });
 });

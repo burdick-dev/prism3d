@@ -1,5 +1,5 @@
+import { materialName } from "../../material";
 import { colorHref } from "../data/catalog";
-import { materialName } from "../data/format";
 import type { Spool } from "../data/spools";
 import { toLabel } from "../label-card";
 import { Link } from "../link";

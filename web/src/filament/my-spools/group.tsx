@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useMasonry } from "../../masonry";
-import { counted, grams, materialName } from "../data/format";
+import { materialName } from "../../material";
+import { counted, grams } from "../data/format";
 import { type Group, groupKey, type ListedSpool } from "../data/spools";
 import { Link } from "../link";
 import { ListedCode } from "../listed-code";

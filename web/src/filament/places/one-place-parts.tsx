@@ -1,5 +1,5 @@
+import { materialName } from "../../material";
 import { Chip } from "../catalog/filters";
-import { materialName } from "../data/format";
 import { openedOf, type PlaceView, placeGroups, type Show, shownOf } from "../data/place-view";
 import { materialsOf } from "../data/spool-filters";
 import type { Group } from "../data/spools";

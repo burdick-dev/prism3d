@@ -57,6 +57,25 @@ describe("the spools that can go in a slot", () => {
   });
 });
 
+describe("a support slot", () => {
+  const groups = [
+    { filament: { brand: "Bambu Lab", name: "PLA Basic", material: "PLA" }, spools: [spool("PLA01", "shelf", yellow)] },
+    {
+      filament: { brand: "Bambu Lab", name: "Support for PLA", material: "PLA-S" },
+      spools: [spool("SUP01", "shelf", yellow)],
+    },
+  ];
+  const codes = (material: string) =>
+    candidatesOf(groups, { material, color: yellow })
+      .filter(matches)
+      .map((candidate) => candidate.code);
+
+  test("matches only spools of its support, and a slot of the material it supports none of them", () => {
+    expect(codes("PLA-S")).toEqual(["SUP01"]);
+    expect(codes("PLA")).toEqual(["PLA01"]);
+  });
+});
+
 describe("color distance and search", () => {
   test("are 0 for the same color, 1 across black and white, and unknown without a color", () => {
     expect(colorDistance("#FF8800", "#ff8800")).toBe(0);

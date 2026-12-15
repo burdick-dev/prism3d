@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
+import { materialName } from "../../material";
 import type { Facet, Family, Filters, Overview } from "../data/catalog";
-import { materialName } from "../data/format";
 
 export type Change = (next: Partial<Filters>) => void;
 

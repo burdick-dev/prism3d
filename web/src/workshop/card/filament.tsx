@@ -1,5 +1,5 @@
 import "./detail.css";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Unit } from "../data/details";
 import { aboutSlot, aboutUnit, type PrinterError } from "../data/errors";
 import { type Slot, slotLabel } from "../data/printers";
@@ -172,6 +172,9 @@ function OneSlot({
   );
 }
 
+/** How often a held slot reads which spool is in it again. */
+const REREAD_MS = 30_000;
+
 /**
  * An external holder its printer reports empty, which it cannot tell from one with a spool in it
  * (a Prusa printer): empty until you assign a spool, then that spool.
@@ -188,19 +191,29 @@ function HeldSlot({
   message: PrinterError | null;
 }) {
   const [again, setAgain] = useState(0);
+  const refresh = () => setAgain((n) => n + 1);
+  // Another tab or device may put a spool there, so what the card shows is read again now and then.
+  useEffect(() => {
+    const timer = setInterval(refresh, REREAD_MS);
+    return () => clearInterval(timer);
+  }, []);
   const answer = useSlotSpool(slot, printerId, unit ?? {}, again);
   const held = answer.spool.state === "found" ? answer.spool.spool : null;
   const shown: Slot = held ? { ...slot, loaded: true, material: held.material ?? null, color: held.hex ?? null } : slot;
   const content = <SlotContent slot={shown} message={message} />;
+  if (answer.spool.state === "unread") {
+    return (
+      <p className="slot empty-slot">
+        {content}
+        <button type="button" className="text-link" onClick={refresh}>
+          Try again
+        </button>
+      </p>
+    );
+  }
   if (!held && !answer.place) return <p className="slot empty-slot">{content}</p>;
   return (
-    <SlotWithDetails
-      slot={shown}
-      printerId={printerId}
-      unit={unit}
-      message={message}
-      onAssigned={() => setAgain((n) => n + 1)}
-    >
+    <SlotWithDetails slot={shown} printerId={printerId} unit={unit} message={message} onAssigned={refresh}>
       {content}
     </SlotWithDetails>
   );

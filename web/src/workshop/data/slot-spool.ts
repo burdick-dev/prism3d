@@ -6,7 +6,14 @@ import { useEffect, useState } from "react";
 import type { Slot } from "./printers";
 
 /** A spool as the filament service names it for a slot. */
-export type TaggedSpool = { code: string; color_name: string | null; remaining_weight_grams: number };
+export type TaggedSpool = {
+  code: string;
+  color_name: string | null;
+  /** The filament's material and the color's `#RRGGBB`, when the spool is a catalog color. */
+  material?: string | null;
+  hex?: string | null;
+  remaining_weight_grams: number;
+};
 
 /** The place the filament service has for a slot: "H2D Workshop A" and its position. */
 export type SlotPlace = { id: string; name: string; position: number | null };
@@ -64,7 +71,7 @@ function askedOf(slot: Slot, printerId: string, unit: SlotUnit): string | null {
  * The spool with the slot's tag, or for a slot with none the spool you put in its place, and the
  * place the slot is, read when the slot's details open.
  */
-export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit): SlotAnswer {
+export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit, again = 0): SlotAnswer {
   const [answer, setAnswer] = useState<SlotAnswer>({ spool: { state: "reading" }, place: null });
   const asked = askedOf(slot, printerId, unit);
   const tagged = Boolean(slot.tag);
@@ -96,6 +103,6 @@ export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit): Slo
     return () => {
       current = false;
     };
-  }, [asked, tagged]);
+  }, [asked, tagged, again]);
   return answer;
 }

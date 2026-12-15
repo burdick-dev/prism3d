@@ -79,13 +79,14 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
 }
 
 /// A Prusa printer is fed from a spool outside it, and PrusaLink does not say which filament, or
-/// whether any: it is shown as loaded, without a material, so a spool can be assigned to it.
+/// whether any: the holder is empty until you assign a spool to it.
 fn external_spool() -> Slot {
     Slot {
         index: 1,
-        loaded: true,
+        loaded: false,
         holder: Some("external".to_string()),
         external: true,
+        unreported: true,
         ..Slot::default()
     }
 }
@@ -143,7 +144,8 @@ mod tests {
         assert_eq!(readings.light, None);
         let slots = readings.slots.unwrap();
         assert_eq!(slots.len(), 1);
-        assert!(slots[0].external && slots[0].loaded && slots[0].material.is_none());
+        assert!(slots[0].external && !slots[0].loaded && slots[0].material.is_none());
+        assert!(slots[0].unreported);
         assert_eq!(slots[0].holder.as_deref(), Some("external"));
         let positions = readings.positions.unwrap();
         assert_eq!(positions.len(), 1);

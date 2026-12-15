@@ -1,8 +1,9 @@
 import "./detail.css";
+import { useState } from "react";
 import type { Unit } from "../data/details";
 import { aboutSlot, aboutUnit, type PrinterError } from "../data/errors";
 import { type Slot, slotLabel } from "../data/printers";
-import type { SlotUnit } from "../data/slot-spool";
+import { type SlotUnit, useSlotSpool } from "../data/slot-spool";
 import { SlotWithDetails } from "./filament-details";
 import { CautionMark, PlaceMessage } from "./place-message";
 import { CardSection } from "./section";
@@ -119,35 +120,89 @@ function Slots({
 }) {
   return (
     <div className="slots">
-      {slots.map((slot) => {
-        const message = slot.external || slot.unit == null ? null : messages.find(aboutSlot(slot.unit, slot.index));
-        const key = `${slot.unit ?? "-"}-${slot.external ? "x" : ""}${slot.index}`;
-        if (slot === ranOut) {
-          return (
-            <p key={key} className="slot empty-slot ran-out">
-              <span>{slot.index}</span>
-              <strong>
-                <i aria-hidden="true" />
-                Empty<span className="visually-hidden">, ran out</span>
-              </strong>
-            </p>
-          );
-        }
-        const content = <SlotContent slot={slot} message={message ?? null} />;
-        if (!slot.loaded) {
-          return (
-            <p key={key} className="slot empty-slot">
-              {content}
-            </p>
-          );
-        }
-        return (
-          <SlotWithDetails key={key} slot={slot} printerId={printerId} unit={unit} message={message ?? null}>
-            {content}
-          </SlotWithDetails>
-        );
-      })}
+      {slots.map((slot) => (
+        <OneSlot
+          key={`${slot.unit ?? "-"}-${slot.external ? "x" : ""}${slot.index}`}
+          slot={slot}
+          printerId={printerId}
+          unit={unit}
+          ranOut={slot === ranOut}
+          message={
+            slot.external || slot.unit == null ? null : (messages.find(aboutSlot(slot.unit, slot.index)) ?? null)
+          }
+        />
+      ))}
     </div>
+  );
+}
+
+function OneSlot({
+  slot,
+  printerId,
+  unit,
+  ranOut,
+  message,
+}: {
+  slot: Slot;
+  printerId: string;
+  unit?: SlotUnit;
+  ranOut: boolean;
+  message: PrinterError | null;
+}) {
+  if (ranOut) {
+    return (
+      <p className="slot empty-slot ran-out">
+        <span>{slot.index}</span>
+        <strong>
+          <i aria-hidden="true" />
+          Empty<span className="visually-hidden">, ran out</span>
+        </strong>
+      </p>
+    );
+  }
+  if (slot.unreported && slot.holder && !slot.loaded) {
+    return <HeldSlot slot={slot} printerId={printerId} unit={unit} message={message} />;
+  }
+  const content = <SlotContent slot={slot} message={message} />;
+  if (!slot.loaded) return <p className="slot empty-slot">{content}</p>;
+  return (
+    <SlotWithDetails slot={slot} printerId={printerId} unit={unit} message={message}>
+      {content}
+    </SlotWithDetails>
+  );
+}
+
+/**
+ * An external holder its printer reports empty, which it cannot tell from one with a spool in it
+ * (a Prusa printer): empty until you assign a spool, then that spool.
+ */
+function HeldSlot({
+  slot,
+  printerId,
+  unit,
+  message,
+}: {
+  slot: Slot;
+  printerId: string;
+  unit?: SlotUnit;
+  message: PrinterError | null;
+}) {
+  const [again, setAgain] = useState(0);
+  const answer = useSlotSpool(slot, printerId, unit ?? {}, again);
+  const held = answer.spool.state === "found" ? answer.spool.spool : null;
+  const shown: Slot = held ? { ...slot, loaded: true, material: held.material ?? null, color: held.hex ?? null } : slot;
+  const content = <SlotContent slot={shown} message={message} />;
+  if (!held && !answer.place) return <p className="slot empty-slot">{content}</p>;
+  return (
+    <SlotWithDetails
+      slot={shown}
+      printerId={printerId}
+      unit={unit}
+      message={message}
+      onAssigned={() => setAgain((n) => n + 1)}
+    >
+      {content}
+    </SlotWithDetails>
   );
 }
 

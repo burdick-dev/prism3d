@@ -20,12 +20,15 @@ export function SlotWithDetails({
   printerId,
   unit = {},
   message = null,
+  onAssigned,
   children,
 }: {
   slot: Slot;
   printerId: string;
   unit?: SlotUnit;
   message?: PrinterError | null;
+  /** Told each time a spool is assigned, for a slot the card shows from its spool. */
+  onAssigned?: () => void;
   children: ReactNode;
 }) {
   // The dialog is kept here, not in the details, which close when focus moves into it.
@@ -33,7 +36,7 @@ export function SlotWithDetails({
   return (
     <span ref={wrap} className="slot-with-details">
       <HoverDetails
-        className={message ? `slot loaded flagged ${message.level}` : "slot loaded"}
+        className={slotClass(slot, message)}
         summary={filamentSummary(slot)}
         details={(id) => (
           <FilamentDetails
@@ -54,12 +57,20 @@ export function SlotWithDetails({
           slot={slot}
           place={assigning}
           title={`Assign a spool to ${slotPlace(slot, unit.name)}`}
-          onAssigned={assignedOne}
+          onAssigned={() => {
+            assignedOne();
+            onAssigned?.();
+          }}
           onClose={() => setAssigning(null)}
         />
       ) : null}
     </span>
   );
+}
+
+function slotClass(slot: Slot, message: PrinterError | null): string {
+  if (!slot.loaded) return "slot empty-slot";
+  return message ? `slot loaded flagged ${message.level}` : "slot loaded";
 }
 
 /**

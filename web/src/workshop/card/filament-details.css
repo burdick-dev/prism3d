@@ -64,24 +64,23 @@
   text-decoration: none;
 }
 
+.filament-details .spool .assign-open {
+  display: block;
+  margin-top: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 .filament-details .spool a:hover,
-.filament-details .spool a:focus-visible {
+.filament-details .spool a:focus-visible,
+.filament-details .spool .assign-open:hover,
+.filament-details .spool .assign-open:focus-visible {
   text-decoration: underline;
-}
-
-/* A slot with no tag: choose which of your spools is there, then Assign. */
-.filament-details .spool.assign {
-  display: grid;
-  gap: 0.4rem;
-}
-
-.filament-details .spool.assign select {
-  width: 100%;
-  min-width: 0;
-}
-
-.filament-details .spool.assign button {
-  justify-self: start;
 }
 
 /* A slot or unit a message is about (Figma, Printer messages): a caution mark at the slot's top

@@ -104,7 +104,7 @@ describe("a slot's filament details", () => {
     const user = userEvent.setup();
     card([{ ...cobalt, filament: { ...(cobalt.filament as NonNullable<Slot["filament"]>), cataloged: false } }]);
     await user.click(screen.getByRole("button", { name: /PLA/ }));
-    expect(within(details() as HTMLElement).queryByRole("link")).toBeNull();
+    expect(within(details() as HTMLElement).queryByRole("link", { name: "Open Filament Database" })).toBeNull();
   });
 
   test("an empty slot has nothing to open", () => {
@@ -138,7 +138,7 @@ describe("a slot's filament details and the pointer", () => {
       await user.hover(screen.getByRole("button", { name: /PLA/ }));
       const popover = (details() as HTMLElement).parentElement as HTMLElement;
       await user.hover(popover);
-      await user.hover(within(details() as HTMLElement).getByRole("link"));
+      await user.hover(within(details() as HTMLElement).getByRole("link", { name: "Open Filament Database" }));
       act(() => jest.advanceTimersByTime(1000));
       expect(details()).toBeTruthy();
     } finally {

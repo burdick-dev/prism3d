@@ -4,6 +4,11 @@
   position: relative;
 }
 
+/* Holds a slot's details and the dialog that assigns it a spool, without a box of its own. */
+.slot-with-details {
+  display: contents;
+}
+
 /* Sits directly on its button; its padding is the visible gap, so the pointer never leaves it. */
 .hover-popover {
   position: absolute;

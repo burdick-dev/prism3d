@@ -54,7 +54,7 @@ async fn facts(change: &mut Change<'_>, id: Uuid) -> Result<Option<PlaceFacts>, 
 }
 
 /// The place and the spot or position as a person reads them.
-async fn spot_text(
+pub(crate) async fn spot_text(
     change: &mut Change<'_>,
     place: Uuid,
     spot: Option<Spot>,
@@ -163,6 +163,35 @@ async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Resul
             "Use Finished with it to put a spool with the used ones.".to_string(),
         ));
     }
+    let landing = Landing {
+        place,
+        spot,
+        position,
+    };
+    store(change, spool.id, &from, to, &landing).await
+}
+
+/// Where a move lands: the place, and the spot or position in it.
+struct Landing {
+    place: Option<PlaceFacts>,
+    spot: Option<Spot>,
+    position: Option<i32>,
+}
+
+/// Stores the move, sends out the spool an AMS position or external holder had, and records it.
+async fn store(
+    change: &mut Change<'_>,
+    spool: Uuid,
+    from: &Where,
+    to: &Destination,
+    landing: &Landing,
+) -> Result<(), Failure> {
+    let Landing {
+        place,
+        spot,
+        position,
+    } = landing;
+    let (spot, position) = (*spot, *position);
     let storage = place.as_ref().is_some_and(|place| place.grid().is_some());
     sqlx::query(
         "update spools set place_id = $2, spot_column = $3, spot_row = $4, position = $6, \
@@ -171,7 +200,7 @@ async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Resul
          home_row = case when $5 then $4 else home_row end \
          where id = $1",
     )
-    .bind(spool.id)
+    .bind(spool)
     .bind(to.place_id)
     .bind(spot.map(|spot| spot.column))
     .bind(spot.map(|spot| spot.row))
@@ -179,14 +208,17 @@ async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Resul
     .bind(position)
     .execute(&mut **change)
     .await?;
-    let from_text = from_text(change, &from).await?;
+    if let (Some(id), Some(place)) = (to.place_id, place.as_ref()) {
+        crate::displace::displace(change, id, &place.kind, position, spool).await?;
+    }
+    let from_text = from_text(change, from).await?;
     let to_text = match to.place_id {
         Some(id) => spot_text(change, id, spot, position).await?,
         None => None,
     };
     history::record(
         change,
-        spool.id,
+        spool,
         "moved",
         json!({ "from": from_text, "to": to_text }),
     )

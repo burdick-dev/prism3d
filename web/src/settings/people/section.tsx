@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
-import { type NewInvite, type People as PeopleList, type Person, signInFirst } from "./people";
+import { type NewInvite, type People as PeopleList, type Person, signInFirst, stillOpen } from "./people";
 import "./people.css";
 import { invite, load, remove as removeAt, type Screen } from "./requests";
 import { CreatedCode, Rows } from "./rows";
@@ -19,8 +19,7 @@ export function People() {
     () => ({
       show: (body) => {
         setList(body);
-        // A code stays on screen only while its invite is still open.
-        setCreated((shown) => (shown && body.invites.some((open) => open.id === shown.id) ? shown : null));
+        setCreated((shown) => stillOpen(shown, body));
       },
       setError,
       setNotice,
@@ -56,8 +55,7 @@ export function People() {
           chose.
         </p>
       </div>
-      {error ? <Banner>{error}</Banner> : null}
-      {notice && !removing ? <Banner>{notice}</Banner> : null}
+      <Banners messages={[error, removing ? null : notice]} />
       {list ? (
         <Rows
           list={list}
@@ -129,4 +127,8 @@ function RemoveDialog({
       {person.name} is signed out at once, and can come back only with a new invite code.
     </ConfirmDialog>
   );
+}
+
+function Banners({ messages }: { messages: (string | null)[] }) {
+  return messages.map((message) => (message ? <Banner key={message}>{message}</Banner> : null));
 }

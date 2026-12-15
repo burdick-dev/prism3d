@@ -106,6 +106,8 @@ describe("the spool in a slot", () => {
     });
     expect(shown.getByText("No RFID tag, so this slot can't be matched to a spool yet.")).toBeTruthy();
     expect(shown.getByRole("button", { name: "Assign a spool…" })).toBeTruthy();
+    const add = shown.getByRole("link", { name: "Add a spool →" });
+    expect(add.getAttribute("href")).toStartWith("/filament/spools/new?");
   });
 
   test("names an untagged external holder by its place, asking only by its holder", async () => {

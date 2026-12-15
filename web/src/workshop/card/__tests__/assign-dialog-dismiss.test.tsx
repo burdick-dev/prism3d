@@ -3,6 +3,14 @@ import { fireEvent, screen } from "@testing-library/react";
 import { open } from "./assign-dialog-open";
 
 describe("dismissing the assign dialog", () => {
+  test("keeps the dialog when a press inside it is released on the backdrop", async () => {
+    const { dialog } = await open();
+    fireEvent.mouseDown(await dialog.findByRole("radio", { name: /YEL01/ }));
+    fireEvent.mouseUp(screen.getByRole("dialog"));
+    fireEvent.click(screen.getByRole("dialog"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
   test("closes without assigning on Escape or a click outside it", async () => {
     const { api, user, dialog } = await open();
     await dialog.findByRole("radio");
@@ -10,7 +18,7 @@ describe("dismissing the assign dialog", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
 
     await user.click(await screen.findByRole("button", { name: "Assign a spool…" }));
-    await user.click(screen.getByRole("dialog"));
+    fireEvent.mouseDown(screen.getByRole("dialog"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.sent("PUT", "/api/filament/spools/YEL01/place")).toEqual([]);
   });

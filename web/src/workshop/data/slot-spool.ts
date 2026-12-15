@@ -2,11 +2,18 @@
 // tag, and the place the slot is: its AMS and position, or its external holder (#12, ADR 0019,
 // Figma 222:1219). Also where Add a spool opens filled in from a slot no spool has.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Slot } from "./printers";
 
 /** A spool as the filament service names it for a slot. */
-export type TaggedSpool = { code: string; color_name: string | null; remaining_weight_grams: number };
+export type TaggedSpool = {
+  code: string;
+  color_name: string | null;
+  /** The filament's material and the color's `#RRGGBB`, when the spool is a catalog color. */
+  material?: string | null;
+  hex?: string | null;
+  remaining_weight_grams: number;
+};
 
 /** The place the filament service has for a slot: "H2D Workshop A" and its position. */
 export type SlotPlace = { id: string; name: string; position: number | null };
@@ -60,42 +67,53 @@ function askedOf(slot: Slot, printerId: string, unit: SlotUnit): string | null {
   return params.toString();
 }
 
+/** What the filament service says about a slot: its spool, by tag or as put in its place, and its place. */
+async function readAnswer(asked: string, tagged: boolean): Promise<SlotAnswer> {
+  const response = await fetch(`/api/filament/printer-slot?${asked}`, {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  const body = (await response.json()) as {
+    spool: TaggedSpool | null;
+    placed: TaggedSpool | null;
+    place: SlotPlace | null;
+  };
+  const known = tagged ? body.spool : body.placed;
+  return { spool: known ? { state: "found", spool: known } : { state: "none" }, place: body.place ?? null };
+}
+
 /**
  * The spool with the slot's tag, or for a slot with none the spool you put in its place, and the
- * place the slot is, read when the slot's details open.
+ * place the slot is, read when the slot's details open, and again when `again` changes.
  */
-export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit): SlotAnswer {
+export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit, again = 0): SlotAnswer {
   const [answer, setAnswer] = useState<SlotAnswer>({ spool: { state: "reading" }, place: null });
   const asked = askedOf(slot, printerId, unit);
   const tagged = Boolean(slot.tag);
+  const key = `${asked}|${tagged}`;
+  const now = useRef({ key, started: 0, applied: 0 });
+  now.current.key = key;
+  // Asking about another slot starts over; asking again about this one keeps the answer shown.
   useEffect(() => {
-    if (!asked) {
-      setAnswer({ spool: { state: "none" }, place: null });
-      return;
-    }
-    let current = true;
-    setAnswer({ spool: { state: "reading" }, place: null });
-    fetch(`/api/filament/printer-slot?${asked}`, {
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(String(response.status));
-        const body = (await response.json()) as {
-          spool: TaggedSpool | null;
-          placed: TaggedSpool | null;
-          place: SlotPlace | null;
-        };
-        const known = tagged ? body.spool : body.placed;
-        const spool: SlotSpool = known ? { state: "found", spool: known } : { state: "none" };
-        if (current) setAnswer({ spool, place: body.place ?? null });
+    setAnswer({ spool: { state: asked ? "reading" : "none" }, place: null });
+  }, [asked, tagged]);
+  useEffect(() => {
+    if (!asked) return;
+    const mine = ++now.current.started;
+    const wanted = `${asked}|${tagged}`;
+    // A read still under way when another begins is not given up: the newest answer to arrive wins.
+    const fresh = () => now.current.key === wanted && now.current.applied < mine;
+    readAnswer(asked, tagged)
+      .then((read) => {
+        if (!fresh()) return;
+        now.current.applied = mine;
+        setAnswer(read);
       })
       .catch(() => {
-        if (current) setAnswer({ spool: { state: "unread" }, place: null });
+        if (fresh())
+          setAnswer((was) => (was.spool.state === "reading" ? { spool: { state: "unread" }, place: null } : was));
       });
-    return () => {
-      current = false;
-    };
-  }, [asked, tagged]);
+  }, [asked, tagged, again]);
   return answer;
 }

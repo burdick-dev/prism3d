@@ -122,10 +122,12 @@ async fn placed(pool: &sqlx::PgPool, place: &SlotPlace) -> Result<Option<Tagged>
 
 /// A spool as the printer card names it.
 fn named(spool: Tagged) -> serde_json::Value {
-    let color = entry(&spool.details).map(|entry| entry.color.name);
+    let entry = entry(&spool.details);
     json!({
         "code": spool.code,
-        "color_name": color,
+        "color_name": entry.as_ref().map(|entry| entry.color.name.clone()),
+        "material": entry.as_ref().map(|entry| entry.filament.material.clone()),
+        "hex": entry.as_ref().and_then(|entry| entry.color.hex.clone()),
         "remaining_weight_grams": spool.remaining_weight_grams,
     })
 }

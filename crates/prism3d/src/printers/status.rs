@@ -265,6 +265,10 @@ pub struct Slot {
     /// the place it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<String>,
+    /// The printer cannot say whether the holder has filament in it, as a Prusa printer cannot, so
+    /// it shows as empty until a spool is assigned.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreported: bool,
     /// How much filament is left, in percent, when the printer knows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remaining: Option<f64>,

@@ -45,8 +45,12 @@ describe("a printer that cannot say whether its external holder has filament", (
     });
     render(<PrinterCard printer={printer({ slots: [prusa] })} />);
     await waitFor(() => expect(api.sent("GET", "/api/filament/printer-slot").length).toBe(1));
-    await waitFor(() => expect(screen.queryByRole("button", { name: /Empty/ })).toBeNull());
-    expect(screen.getByText("Empty")).toBeTruthy();
+    // The answer has been read and the card has had its turn to show it.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByRole("button", { name: /Empty/ })).toBeNull();
+    expect(screen.getByText("Empty").closest("p")?.className).toBe("slot empty-slot");
   });
 
   test("says nothing of a spool it could not look for, and tries again when asked", async () => {

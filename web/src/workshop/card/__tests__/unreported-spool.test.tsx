@@ -96,4 +96,34 @@ describe("a printer that cannot say whether its external holder has filament", (
       jest.useRealTimers();
     }
   });
+
+  test("still shows the answer to a read that outlasts the time between reads", async () => {
+    const placed = {
+      code: "YEL01",
+      color_name: "Yellow",
+      material: "PLA",
+      hex: "#F5F020",
+      remaining_weight_grams: 800,
+    };
+    const answered = { body: { spool: null, placed, color: null, place } };
+    let first: (reply: typeof answered) => void = () => {};
+    let calls = 0;
+    fakeApi({
+      "GET /api/filament/printer-slot": () =>
+        ++calls === 1 ? new Promise((resolve) => (first = resolve)) : new Promise(() => {}),
+    });
+    jest.useFakeTimers();
+    try {
+      render(<PrinterCard printer={printer({ slots: [prusa] })} />);
+      await act(async () => {
+        jest.advanceTimersByTime(31_000);
+      });
+      await act(async () => {
+        first(answered);
+      });
+      expect(await screen.findByRole("button", { name: /PLA/ })).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

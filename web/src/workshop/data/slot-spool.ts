@@ -2,7 +2,7 @@
 // tag, and the place the slot is: its AMS and position, or its external holder (#12, ADR 0019,
 // Figma 222:1219). Also where Add a spool opens filled in from a slot no spool has.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Slot } from "./printers";
 
 /** A spool as the filament service names it for a slot. */
@@ -91,23 +91,29 @@ export function useSlotSpool(slot: Slot, printerId: string, unit: SlotUnit, agai
   const [answer, setAnswer] = useState<SlotAnswer>({ spool: { state: "reading" }, place: null });
   const asked = askedOf(slot, printerId, unit);
   const tagged = Boolean(slot.tag);
+  const key = `${asked}|${tagged}`;
+  const now = useRef({ key, started: 0, applied: 0 });
+  now.current.key = key;
   // Asking about another slot starts over; asking again about this one keeps the answer shown.
   useEffect(() => {
     setAnswer({ spool: { state: asked ? "reading" : "none" }, place: null });
   }, [asked, tagged]);
   useEffect(() => {
     if (!asked) return;
-    let current = true;
+    const mine = ++now.current.started;
+    const wanted = `${asked}|${tagged}`;
+    // A read still under way when another begins is not given up: the newest answer to arrive wins.
+    const fresh = () => now.current.key === wanted && now.current.applied < mine;
     readAnswer(asked, tagged)
-      .then((read) => current && setAnswer(read))
-      .catch(
-        () =>
-          current &&
-          setAnswer((was) => (was.spool.state === "reading" ? { spool: { state: "unread" }, place: null } : was)),
-      );
-    return () => {
-      current = false;
-    };
+      .then((read) => {
+        if (!fresh()) return;
+        now.current.applied = mine;
+        setAnswer(read);
+      })
+      .catch(() => {
+        if (fresh())
+          setAnswer((was) => (was.spool.state === "reading" ? { spool: { state: "unread" }, place: null } : was));
+      });
   }, [asked, tagged, again]);
   return answer;
 }

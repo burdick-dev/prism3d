@@ -1,18 +1,34 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
-import { lastProfile, unconfirmed, unread, unreadCode } from "../people";
+import { lastProfile, signInFirst, unconfirmed, unread, unreadCode } from "../people";
 import { People } from "../section";
 
 const ada = { id: "ada", name: "Ada", sign_ins: ["Workshop", "GitHub"] };
 const grace = { id: "grace", name: "Grace", sign_ins: [] };
 const invite = { id: "i1", created_at: "2026-12-10T12:00:00Z", expires_at: "2026-12-17T12:00:00Z" };
 
-function workshop(list = { you: "ada", people: [ada, grace], invites: [invite] }) {
+function workshop(
+  list: { you: string | null; people: unknown[]; invites: unknown[] } = {
+    you: "ada",
+    people: [ada, grace],
+    invites: [invite],
+  },
+) {
   return fakeApi({ "GET /api/people": { body: list } });
 }
 
 describe("the people section", () => {
+  test("while no one is signed in, people and invites are listed but cannot be changed", async () => {
+    workshop({ you: null, people: [ada, grace], invites: [invite] });
+    render(<People />);
+    expect(await screen.findByText(signInFirst)).toBeTruthy();
+    expect(screen.getByText("Grace")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create invite code" })).toBeNull();
+  });
+
   test("lists each person with how they sign in, marks you, and lists open invites without their codes", async () => {
     workshop();
     render(<People />);
@@ -83,7 +99,9 @@ describe("the people section", () => {
     render(<People />);
     expect((await screen.findByRole("alert")).textContent).toBe(unread);
   });
+});
 
+describe("invite codes on screen", () => {
   test("stops showing a code once its invite is withdrawn", async () => {
     const api = workshop({ you: "ada", people: [ada], invites: [] });
     api.route("POST /api/people/invites", () => {

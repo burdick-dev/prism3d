@@ -144,7 +144,9 @@ pub fn login_page(providers: &[(Uuid, String)], error: Option<&str>, next: &str)
         }
         _ => "",
     };
-    let links = if providers.is_empty() {
+    let links = if error == Some("setup") {
+        String::new()
+    } else if providers.is_empty() {
         "<p>No identity providers are enabled.</p>".to_string()
     } else {
         providers

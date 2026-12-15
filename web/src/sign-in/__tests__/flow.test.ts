@@ -26,7 +26,9 @@ describe("sign-in", () => {
     expect(shouldSkipSignIn(one, "denied", false)).toBe(false);
     expect(shouldSkipSignIn(one, "nope", false)).toBe(false);
     expect(shouldSkipSignIn(one, null, true)).toBe(false);
-    expect(shouldSkipSignIn({ providers: [...one.providers, { id: "b", name: "B" }], setup: false }, null, false)).toBe(false);
+    expect(shouldSkipSignIn({ providers: [...one.providers, { id: "b", name: "B" }], setup: false }, null, false)).toBe(
+      false,
+    );
     expect(shouldSkipSignIn({ providers: [], setup: false }, null, false)).toBe(false);
   });
 });

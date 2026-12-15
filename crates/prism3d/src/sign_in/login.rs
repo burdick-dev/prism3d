@@ -27,7 +27,8 @@ use super::cookie::safe_next;
 use super::cookie::session_cookie;
 use super::flow;
 use super::profiles;
-use super::profiles::Joining;
+use super::profiles::Admission;
+use super::profiles::Arrival;
 use super::provider::consume_login_state;
 use super::provider::enabled_providers;
 use super::provider::provider;
@@ -81,24 +82,50 @@ async fn login(
         Err(error) => return internal("profiles")(error).into_response(),
     };
     let next = safe_next(query.next.as_deref());
-    if providers.len() == 1 && query.error.is_none() && query.stay.is_none() && !setup {
-        let start = format!(
-            "/login/start?provider={}&next={}",
-            providers[0].id,
-            urlencoding::encode(&next)
-        );
+    if let Some(start) = straight_to(&providers, &query, setup, &next) {
         return see_other(&start, None);
     }
     if let Some(index) = state.workshop_index.clone() {
         return Html(index).into_response();
     }
+    Html(plain_login(providers, query.error.as_deref(), setup, &next)).into_response()
+}
+
+/// The only provider's start, when there is nothing to show first: no error, no "stay", and no
+/// setup code to enter.
+fn straight_to(
+    providers: &[super::provider::Provider],
+    query: &LoginQuery,
+    setup: bool,
+    next: &str,
+) -> Option<String> {
+    let quiet = query.error.is_none() && query.stay.is_none();
+    match providers {
+        [only] if quiet && !setup => Some(format!(
+            "/login/start?provider={}&next={}",
+            only.id,
+            urlencoding::encode(next)
+        )),
+        _ => None,
+    }
+}
+
+/// The page served without the web app. It has no form for a code, so while setup is due it says
+/// setup needs the web app and offers no provider, whose sign-in could only be refused.
+fn plain_login(
+    providers: Vec<super::provider::Provider>,
+    error: Option<&str>,
+    setup: bool,
+    next: &str,
+) -> String {
+    if setup {
+        return login_page(&[], Some("setup"), next);
+    }
     let names: Vec<(Uuid, String)> = providers
         .into_iter()
         .map(|provider| (provider.id, provider.name))
         .collect();
-    // Without the web app there is no form for the setup code, so the page says so.
-    let error = query.error.as_deref().or(setup.then_some("setup"));
-    Html(login_page(&names, error, &next)).into_response()
+    login_page(&names, error, next)
 }
 
 /// The proxy sends a browser here when it opens a page of another frontend, such as the filament
@@ -287,30 +314,19 @@ async fn profile_for(
     subject: &str,
     join: Option<&Join>,
 ) -> Result<Uuid, &'static str> {
-    let issuer = provider.issuer();
-    match profiles::linked_profile(&state.pool, issuer, subject).await {
-        Ok(Some(profile)) => return Ok(profile),
-        Ok(None) => {}
-        Err(error) => {
-            tracing::warn!(?error, "linked sign-in lookup failed");
-            return Err("unavailable");
-        }
-    }
-    let Some(join) = join else {
-        return Err("unknown");
-    };
-    let joining = Joining {
-        code: join.code,
-        name: &join.name,
-        issuer,
+    let arrival = Arrival {
+        issuer: provider.issuer(),
         subject,
         provider_name: &provider.name,
+        code: join.map(|join| join.code),
+        name: join.map_or("", |join| join.name.as_str()),
     };
-    match profiles::join(&state.pool, &joining).await {
-        Ok(Some(profile)) => Ok(profile),
-        Ok(None) => Err("code"),
+    match profiles::admit(&state.pool, &arrival).await {
+        Ok(Admission::Linked(profile) | Admission::Joined(profile)) => Ok(profile),
+        Ok(Admission::Unknown) => Err("unknown"),
+        Ok(Admission::CodeGone) => Err("code"),
         Err(error) => {
-            tracing::warn!(?error, "joining failed");
+            tracing::warn!(?error, "sign-in lookup failed");
             Err("unavailable")
         }
     }

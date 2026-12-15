@@ -1151,7 +1151,16 @@ async fn a_profile_is_not_removed_when_everyone_left_signs_in_with_a_disabled_pr
     let workshop = workshop_with(&db, Options::default()).await;
     let app = &workshop.app;
     let (you, mine) = signed_in_as(&workshop, &db.pool, "ada").await;
-    let stranded = link(&db.pool, "https://gone.example", "grace").await;
+    sqlx::query(
+        "insert into identity_providers
+         (id, name, protocol, enabled, issuer_url, response_mode, client_id, client_secret)
+         values ($1, 'Old', 'oidc', false, 'https://old.example', 'query', 'id', 'secret')",
+    )
+    .bind(Uuid::new_v4())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let stranded = link(&db.pool, "https://old.example", "grace").await;
     let remove = |id: String| {
         common::client()
             .delete(format!("{}/api/people/{id}", app.url))
@@ -1211,5 +1220,48 @@ async fn without_the_web_app_the_login_page_says_setup_needs_it() {
     require_sign_in(&db.pool).await;
     let page = fetch(format!("{}/login", app.url), None).await;
     assert_eq!(page.status(), 200, "the setup page is shown, not skipped");
-    assert!(page.text().await.unwrap().contains("needs the web app"));
+    let page = page.text().await.unwrap();
+    assert!(page.contains("needs the web app"));
+    assert!(
+        !page.contains("/login/start"),
+        "a provider is not offered when its sign-in could only be refused"
+    );
+}
+
+#[tokio::test]
+async fn while_sign_in_is_off_no_one_can_invite_or_remove_people() {
+    let db = common::database().await;
+    let Workshop { app, .. } = workshop_with(&db, Options::default()).await;
+    let someone = link(&db.pool, "https://issuer.example", "ada").await;
+    let invite: Uuid = sqlx::query_scalar(
+        "insert into join_codes (id, code_hash, kind, expires_at) \
+         values (gen_random_uuid(), 'hash', 'invite', now() + interval '1 day') returning id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let client = common::client();
+
+    let invited = client
+        .post(format!("{}/api/people/invites", app.url))
+        .send()
+        .await
+        .unwrap();
+    let withdrawn = client
+        .delete(format!("{}/api/people/invites/{invite}", app.url))
+        .send()
+        .await
+        .unwrap();
+    let removed = client
+        .delete(format!("{}/api/people/{someone}", app.url))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(invited.status(), 403);
+    assert_eq!(withdrawn.status(), 403);
+    assert_eq!(removed.status(), 403);
+    let listed = people(&app, None).await;
+    assert_eq!(listed["people"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["invites"].as_array().unwrap().len(), 1);
 }

@@ -1,5 +1,6 @@
 //! The people section of settings: who has a profile, invite codes, and removing a profile
 //! (ADR 0004). Every route here needs a session while sign-in is required; the router checks that.
+//! Inviting and removing need a profile too, so they wait until sign-in is on.
 
 use axum::Json;
 use axum::Router;
@@ -89,7 +90,19 @@ struct NewInvite {
     expires_at: DateTime<Utc>,
 }
 
-async fn create_invite(State(state): State<AppState>) -> ApiResult<(StatusCode, Json<NewInvite>)> {
+/// The caller's profile. Without one, sign-in is off and anyone who can reach the workshop could
+/// let someone in or put them out, so these changes are refused.
+async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Uuid> {
+    current_profile(state, headers)
+        .await
+        .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
+}
+
+async fn create_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<(StatusCode, Json<NewInvite>)> {
+    someone(&state, &headers).await?;
     let id = Uuid::new_v4();
     let code = new_code();
     let expires_at = sqlx::query_scalar(
@@ -114,8 +127,10 @@ async fn create_invite(State(state): State<AppState>) -> ApiResult<(StatusCode, 
 
 async fn withdraw_invite(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
+    someone(&state, &headers).await?;
     let withdrawn = sqlx::query("delete from join_codes where id = $1 and kind = 'invite'")
         .bind(id)
         .execute(&state.pool)
@@ -129,8 +144,10 @@ async fn withdraw_invite(
 
 async fn remove_profile(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
+    someone(&state, &headers).await?;
     match remove(&state.pool, id)
         .await
         .map_err(internal("remove profile"))?

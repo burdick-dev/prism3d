@@ -24,8 +24,10 @@ export type NewInvite = Invite & { code: string };
 
 export const unread = "People could not be read. Reload to try again.";
 export const unchanged = "Nothing was changed. Try again.";
-export const unconfirmed = "The connection dropped, so the change could not be confirmed. The list shows what was saved.";
+export const unconfirmed =
+  "The connection dropped, so the change could not be confirmed. The list shows what was saved.";
 export const lastProfile = "No one else could sign in after this. Invite someone before removing it.";
+export const signInFirst = "Turn on Require sign-in to invite or remove people.";
 export const unreadCode = "The invite was made, but its code could not be shown. Withdraw it and make another.";
 
 export function signsInWith(person: Person): string {

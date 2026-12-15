@@ -12,6 +12,7 @@ use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::post;
 use serde::Serialize;
+use sqlx::PgConnection;
 use sqlx::PgPool;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
@@ -98,11 +99,34 @@ async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Uuid> {
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
 }
 
+/// Holds the caller's profile and the sign-in policy until `change` ends, and says whether the
+/// caller may still change who is in. Removing the caller or turning sign-in off waits for the
+/// change, or the change sees it, so neither slips between the first check and the write.
+async fn still_in(change: &mut PgConnection, caller: Uuid) -> Result<bool, sqlx::Error> {
+    let held: Option<Uuid> = sqlx::query_scalar(
+        "select p.id from profiles p cross join sign_in_policy s \
+         where p.id = $1 and s.required for share",
+    )
+    .bind(caller)
+    .fetch_optional(change)
+    .await?;
+    Ok(held.is_some())
+}
+
+const GONE: ApiError = ApiError::Status(StatusCode::FORBIDDEN);
+
 async fn create_invite(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> ApiResult<(StatusCode, Json<NewInvite>)> {
-    someone(&state, &headers).await?;
+    let caller = someone(&state, &headers).await?;
+    let mut change = state.pool.begin().await.map_err(internal("invite"))?;
+    if !still_in(&mut change, caller)
+        .await
+        .map_err(internal("invite"))?
+    {
+        return Err(GONE);
+    }
     let id = Uuid::new_v4();
     let code = new_code();
     let expires_at = sqlx::query_scalar(
@@ -112,9 +136,10 @@ async fn create_invite(
     .bind(id)
     .bind(super::profiles::code_hash(&code))
     .bind(INVITE_DAYS)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *change)
     .await
     .map_err(internal("invite"))?;
+    change.commit().await.map_err(internal("invite"))?;
     Ok((
         StatusCode::CREATED,
         Json(NewInvite {
@@ -130,12 +155,24 @@ async fn withdraw_invite(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    someone(&state, &headers).await?;
-    let withdrawn = sqlx::query("delete from join_codes where id = $1 and kind = 'invite'")
-        .bind(id)
-        .execute(&state.pool)
+    let caller = someone(&state, &headers).await?;
+    let mut change = state
+        .pool
+        .begin()
         .await
         .map_err(internal("withdraw invite"))?;
+    if !still_in(&mut change, caller)
+        .await
+        .map_err(internal("withdraw invite"))?
+    {
+        return Err(GONE);
+    }
+    let withdrawn = sqlx::query("delete from join_codes where id = $1 and kind = 'invite'")
+        .bind(id)
+        .execute(&mut *change)
+        .await
+        .map_err(internal("withdraw invite"))?;
+    change.commit().await.map_err(internal("withdraw invite"))?;
     if withdrawn.rows_affected() == 0 {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
@@ -147,12 +184,13 @@ async fn remove_profile(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    someone(&state, &headers).await?;
-    match remove(&state.pool, id)
+    let caller = someone(&state, &headers).await?;
+    match remove(&state.pool, caller, id)
         .await
         .map_err(internal("remove profile"))?
     {
         Removal::Removed => Ok(StatusCode::NO_CONTENT),
+        Removal::Refused => Err(GONE),
         Removal::Missing => Err(ApiError::Status(StatusCode::NOT_FOUND)),
         Removal::Last => Err(ApiError::Conflict(
             "No one else could sign in after this. Invite someone before removing it.",
@@ -162,18 +200,23 @@ async fn remove_profile(
 
 enum Removal {
     Removed,
+    /// The caller was removed, or sign-in turned off, before this could go ahead.
+    Refused,
     Missing,
     Last,
 }
 
 /// Removes a profile and its linked sign-ins, which ends its sessions. A profile stays while no
 /// other profile can sign in with an enabled provider, so a workshop is never left with no one who
-/// can.
-async fn remove(pool: &PgPool, id: Uuid) -> Result<Removal, sqlx::Error> {
+/// can. The caller must still be in, with sign-in still required, once every profile is held.
+async fn remove(pool: &PgPool, caller: Uuid, id: Uuid) -> Result<Removal, sqlx::Error> {
     let mut change = pool.begin().await?;
     let everyone: Vec<Uuid> = sqlx::query_scalar("select id from profiles for update")
         .fetch_all(&mut *change)
         .await?;
+    if !still_in(&mut change, caller).await? {
+        return Ok(Removal::Refused);
+    }
     if !everyone.contains(&id) {
         return Ok(Removal::Missing);
     }

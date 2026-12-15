@@ -1286,3 +1286,89 @@ async fn a_session_from_before_sign_in_was_turned_off_cannot_invite() {
     assert_eq!(invited.status(), 403);
     assert!(people(&workshop.app, Some(&cookie)).await["you"].is_null());
 }
+
+/// Waits until some connection is waiting on a row lock, which a held removal makes a request do.
+async fn someone_waits_on_a_lock(pool: &PgPool) {
+    let waiting = async {
+        loop {
+            let waiting: i64 = sqlx::query_scalar(
+                "select count(*) from pg_stat_activity \
+                 where wait_event_type = 'Lock' and datname = current_database()",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+        .await
+        .expect("the request waits for the removal");
+}
+
+/// Sends a change as Ada while Ada's own removal holds her profile, then lets the removal finish.
+/// Grace is someone else in the workshop; Linus stays so removals are allowed. `change` gets the
+/// workshop URL and Grace's profile, and returns the request; this returns its status.
+async fn under_way_as_ada_is_removed(
+    change: impl FnOnce(&str, &str) -> reqwest::RequestBuilder,
+) -> (reqwest::StatusCode, Database) {
+    let db = common::database().await;
+    let workshop = workshop_with(&db, Options::default()).await;
+    require_sign_in(&db.pool).await;
+    let (ada, cookie) = signed_in_as(&workshop, &db.pool, "ada").await;
+    let (grace, _) = signed_in_as(&workshop, &db.pool, "grace").await;
+    signed_in_as(&workshop, &db.pool, "linus").await;
+    let ada: Uuid = ada.parse().unwrap();
+
+    let mut removal = db.pool.begin().await.unwrap();
+    sqlx::query("select id from profiles where id = $1 for update")
+        .bind(ada)
+        .execute(&mut *removal)
+        .await
+        .unwrap();
+    let sent = tokio::spawn(
+        change(&workshop.app.url, &grace)
+            .header("cookie", cookie)
+            .send(),
+    );
+    someone_waits_on_a_lock(&db.pool).await;
+    sqlx::query("delete from profiles where id = $1")
+        .bind(ada)
+        .execute(&mut *removal)
+        .await
+        .unwrap();
+    removal.commit().await.unwrap();
+    let status = sent.await.unwrap().unwrap().status();
+    (status, db)
+}
+
+#[tokio::test]
+async fn an_invite_under_way_is_refused_once_its_maker_is_removed() {
+    let (status, db) = under_way_as_ada_is_removed(|url, _| {
+        common::client().post(format!("{url}/api/people/invites"))
+    })
+    .await;
+    assert_eq!(status, 403);
+    let invites: i64 = sqlx::query_scalar("select count(*) from join_codes where kind = 'invite'")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(invites, 0);
+}
+
+#[tokio::test]
+async fn a_removal_under_way_is_refused_once_its_caller_is_removed() {
+    let (status, db) = under_way_as_ada_is_removed(|url, grace| {
+        common::client().delete(format!("{url}/api/people/{grace}"))
+    })
+    .await;
+    assert_eq!(status, 403);
+    let left: i64 = sqlx::query_scalar("select count(*) from profiles")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 2, "Grace and Linus are still in");
+}

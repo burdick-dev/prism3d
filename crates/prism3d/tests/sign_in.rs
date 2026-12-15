@@ -1296,10 +1296,19 @@ async fn someone_waits_on_a_lock(pool: &PgPool) {
     wait.commit().await.unwrap();
 }
 
-/// Sends a change as Ada while Ada's own removal holds her profile, then lets the removal finish.
+/// What ends while Ada's change is under way.
+enum Ending {
+    /// Ada's own profile is removed.
+    AdaRemoved,
+    /// The provider Ada signed in with is disabled.
+    ProviderDisabled,
+}
+
+/// Sends a change as Ada while the row `ending` changes is held, then lets that change finish.
 /// Grace is someone else in the workshop; Linus stays so removals are allowed. `change` gets the
 /// workshop URL and Grace's profile, and returns the request; this returns its status.
-async fn under_way_as_ada_is_removed(
+async fn under_way_as(
+    ending: Ending,
     change: impl FnOnce(&str, &str) -> reqwest::RequestBuilder,
 ) -> (reqwest::StatusCode, Database) {
     let db = common::database().await;
@@ -1308,12 +1317,23 @@ async fn under_way_as_ada_is_removed(
     let (ada, cookie) = signed_in_as(&workshop, &db.pool, "ada").await;
     let (grace, _) = signed_in_as(&workshop, &db.pool, "grace").await;
     signed_in_as(&workshop, &db.pool, "linus").await;
-    let ada: Uuid = ada.parse().unwrap();
+    let (hold, end, row) = match ending {
+        Ending::AdaRemoved => (
+            "select id from profiles where id = $1 for update",
+            "delete from profiles where id = $1",
+            ada.parse::<Uuid>().unwrap(),
+        ),
+        Ending::ProviderDisabled => (
+            "select id from identity_providers where id = $1 for update",
+            "update identity_providers set enabled = false where id = $1",
+            workshop.provider,
+        ),
+    };
 
-    let mut removal = db.pool.begin().await.unwrap();
-    sqlx::query("select id from profiles where id = $1 for update")
-        .bind(ada)
-        .execute(&mut *removal)
+    let mut ended = db.pool.begin().await.unwrap();
+    sqlx::query(hold)
+        .bind(row)
+        .execute(&mut *ended)
         .await
         .unwrap();
     let sent = tokio::spawn(
@@ -1322,33 +1342,62 @@ async fn under_way_as_ada_is_removed(
             .send(),
     );
     someone_waits_on_a_lock(&db.pool).await;
-    sqlx::query("delete from profiles where id = $1")
-        .bind(ada)
-        .execute(&mut *removal)
+    sqlx::query(end)
+        .bind(row)
+        .execute(&mut *ended)
         .await
         .unwrap();
-    removal.commit().await.unwrap();
+    ended.commit().await.unwrap();
     let status = sent.await.unwrap().unwrap().status();
     (status, db)
 }
 
+async fn invites(db: &Database) -> i64 {
+    sqlx::query_scalar("select count(*) from join_codes where kind = 'invite'")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
-async fn an_invite_under_way_is_refused_once_its_maker_is_removed() {
-    let (status, db) = under_way_as_ada_is_removed(|url, _| {
+async fn an_invite_under_way_is_refused_once_its_makers_provider_is_disabled() {
+    let (status, db) = under_way_as(Ending::ProviderDisabled, |url, _| {
         common::client().post(format!("{url}/api/people/invites"))
     })
     .await;
     assert_eq!(status, 403);
-    let invites: i64 = sqlx::query_scalar("select count(*) from join_codes where kind = 'invite'")
+    assert_eq!(invites(&db).await, 0);
+}
+
+#[tokio::test]
+async fn turning_sign_in_off_under_way_is_refused_once_its_caller_is_removed() {
+    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _| {
+        common::client()
+            .post(format!("{url}/api/sign-in-policy"))
+            .json(&json!({ "required": false }))
+    })
+    .await;
+    assert_eq!(status, 403);
+    let required: bool = sqlx::query_scalar("select required from sign_in_policy")
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!(invites, 0);
+    assert!(required, "the workshop stays closed");
+}
+
+#[tokio::test]
+async fn an_invite_under_way_is_refused_once_its_maker_is_removed() {
+    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _| {
+        common::client().post(format!("{url}/api/people/invites"))
+    })
+    .await;
+    assert_eq!(status, 403);
+    assert_eq!(invites(&db).await, 0);
 }
 
 #[tokio::test]
 async fn a_removal_under_way_is_refused_once_its_caller_is_removed() {
-    let (status, db) = under_way_as_ada_is_removed(|url, grace| {
+    let (status, db) = under_way_as(Ending::AdaRemoved, |url, grace| {
         common::client().delete(format!("{url}/api/people/{grace}"))
     })
     .await;

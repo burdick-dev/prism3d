@@ -5,6 +5,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::Path;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::routing::post;
@@ -21,6 +22,7 @@ use super::provider::all_providers;
 use super::provider::insert_provider;
 use super::provider::provider;
 use super::provider::save_provider;
+use super::session::current_profile;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -213,18 +215,30 @@ struct SignInPolicyChange {
 }
 
 /// Requiring sign-in is refused while no provider is enabled.
+/// While sign-in is required, the caller's profile is held first and must still exist, so a change
+/// already under way when its caller is removed cannot reopen the workshop.
 async fn change_sign_in_policy(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<SignInPolicyChange>,
 ) -> ApiResult<StatusCode> {
+    let caller = current_profile(&state, &headers).await;
     let mut tx = state
         .pool
         .begin()
         .await
         .map_err(internal("sign-in policy change"))?;
-    policy::lock(&mut tx)
+    let held: Option<Uuid> = sqlx::query_scalar("select id from profiles where id = $1 for share")
+        .bind(caller)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal("sign-in policy caller"))?;
+    let required = policy::lock(&mut tx)
         .await
         .map_err(internal("sign-in policy lock"))?;
+    if required && held.is_none() {
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
+    }
     if body.required {
         let enabled = policy::enabled_providers(&mut tx, None)
             .await

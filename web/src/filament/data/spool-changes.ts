@@ -108,9 +108,13 @@ export async function addReusableSpool(name: string, emptyWeightGrams: number) {
   });
   if (saved.ok) {
     const type = saved.value;
+    // A read on its way may have been answered before the type was added: stop it, so it cannot
+    // put the old list back, and read the list again after.
+    await queryClient.cancelQueries({ queryKey: keys.reusableSpools });
     queryClient.setQueryData<ReusableSpool[]>(keys.reusableSpools, (list = []) =>
       list.some((known) => known.id === type.id) ? list : [...list, type],
     );
+    void queryClient.invalidateQueries({ queryKey: keys.reusableSpools });
   }
   return saved;
 }

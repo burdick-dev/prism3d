@@ -5,6 +5,7 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import { STREAM } from "../data/changes";
 import { navigate } from "../data/location";
+import { keys, queryClient } from "../data/query";
 import type { Shelf } from "../data/spools";
 import { places } from "./place-fixtures";
 import { shelf } from "./spool-fixtures";
@@ -100,7 +101,9 @@ describe("the change stream", () => {
     await go("/filament/places");
     const card = await screen.findByRole("region", { name: "Reusable spools" });
     const added = { id: "sunlu", name: "Sunlu reusable spool", empty_grams: 180 };
-    api.route("POST /api/filament/reusable-spools", { status: 201, body: added });
+    const READ = "/api/filament/reusable-spools";
+    api.route(`POST ${READ}`, { status: 201, body: added });
+    api.route(`GET ${READ}`, { body: { reusable_spools: [added] } });
     const user = userEvent.setup();
 
     await user.click(within(card).getByRole("button", { name: "+ Type" }));
@@ -108,13 +111,39 @@ describe("the change stream", () => {
     await user.type(within(card).getByLabelText("Empty weight"), "180");
     await user.click(within(card).getByRole("button", { name: "Add" }));
     await within(card).findByText(added.name);
-    const READ = "/api/filament/reusable-spools";
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: keys.reusableSpools })).toBe(0));
     const before = api.sent("GET", READ).length;
-    api.route(`GET ${READ}`, { body: { reusable_spools: [added] } });
     await act(async () => stream.send("reusable", {}));
 
     await waitFor(() => expect(api.sent("GET", READ).length).toBeGreaterThan(before));
     await act(async () => {});
+    expect(within(card).getAllByText(added.name)).toHaveLength(1);
+  });
+
+  test("a reusable spool type added while the list is still on its way stays when the old list comes", async () => {
+    const READ = "/api/filament/reusable-spools";
+    let answer: (reply: { body: unknown }) => void = () => undefined;
+    const old = new Promise<{ body: unknown }>((resolve) => {
+      answer = resolve;
+    });
+    window.history.replaceState(null, "", "/filament/places");
+    const api = fakeApi({ "GET /api/filament/places": { body: places }, [`GET ${READ}`]: () => old });
+    render(<FilamentApp />);
+    const card = await screen.findByRole("region", { name: "Reusable spools" });
+    const added = { id: "sunlu", name: "Sunlu reusable spool", empty_grams: 180 };
+    api.route(`POST ${READ}`, { status: 201, body: added });
+    api.route(`GET ${READ}`, { body: { reusable_spools: [added] } });
+    const user = userEvent.setup();
+
+    await user.click(within(card).getByRole("button", { name: "+ Type" }));
+    await user.type(within(card).getByLabelText("Name"), added.name);
+    await user.type(within(card).getByLabelText("Empty weight"), "180");
+    await user.click(within(card).getByRole("button", { name: "Add" }));
+    await within(card).findByText(added.name);
+    // The read that started before the type was added answers with the list as it was then.
+    await act(async () => answer({ body: { reusable_spools: [] } }));
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: keys.reusableSpools })).toBe(0));
+
     expect(within(card).getAllByText(added.name)).toHaveLength(1);
   });
 });

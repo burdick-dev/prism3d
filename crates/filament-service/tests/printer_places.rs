@@ -115,6 +115,21 @@ async fn move_to(service: &Service, code: &str, to: Value) -> (u16, Value) {
 }
 
 #[tokio::test]
+async fn a_prusalink_printer_has_no_external_holder() {
+    let service = service().await;
+    printer(&service, CORE_ONE, "Core One", "Core One").await;
+    printer(&service, H2D, "H2D", "H2D").await;
+    sqlx::query("update printers set protocol = 'prusalink' where id = $1")
+        .bind(CORE_ONE)
+        .execute(&service.pool)
+        .await
+        .expect("protocol");
+
+    let places = places(&service).await;
+    assert_eq!(names(&places, "external"), ["H2D External"]);
+}
+
+#[tokio::test]
 async fn each_ams_and_external_holder_a_printer_reports_is_a_place() {
     let service = service().await;
     printer(&service, H2D, "H2D", "H2D").await;

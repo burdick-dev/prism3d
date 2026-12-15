@@ -130,7 +130,7 @@ async fn free_name(tx: &mut Transaction<'_, Postgres>, name: &str) -> Result<Str
 }
 
 /// A place for each external holder a printer reports, and an "External" one for a printer that
-/// reports none. Each is named after its printer as it is named now.
+/// reports none, except a PrusaLink printer, which has no external filament. Each is named after its printer as it is named now.
 async fn externals(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "insert into places (id, kind, name, printer_id, holder, label) \
@@ -149,7 +149,7 @@ async fn externals(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error
         "insert into places (id, kind, name, printer_id, holder, label) \
          select gen_random_uuid(), 'external', pr.name || ' External', pr.id, 'external', \
          'External' from printers pr \
-         where not exists (select 1 from printer_positions pp \
+         where pr.protocol <> 'prusalink' and not exists (select 1 from printer_positions pp \
                            where pp.printer_id = pr.id and pp.unit_id is null and pp.attached) \
          on conflict (printer_id, holder) where kind = 'external' do nothing",
     )
@@ -181,14 +181,14 @@ pub(crate) use attached;
 
 /// SQL for whether the external holder `p` (joined to its printer as `pr`) is shown: it holds
 /// spools, or its printer reports it, or it is the "External" holder of a printer that reports
-/// none.
+/// none and is not a PrusaLink printer, which has no external filament.
 macro_rules! shown_holder {
     () => {
         "(exists (select 1 from spools s \
          where s.place_id = p.id and s.archived_at is null) \
      or (pr.id is not null and (exists (select 1 from printer_positions pp \
              where pp.printer_id = p.printer_id and pp.holder = p.holder and pp.attached) \
-         or (p.holder = 'external' and not exists (select 1 from printer_positions pp \
+         or (p.holder = 'external' and pr.protocol <> 'prusalink' and not exists (select 1 from printer_positions pp \
              where pp.printer_id = p.printer_id and pp.unit_id is null and pp.attached)))))"
     };
 }

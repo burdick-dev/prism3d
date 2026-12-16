@@ -1,76 +1,24 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
-import {
-  lastPasskey,
-  lastProfile,
-  type NewInvite,
-  type People as PeopleList,
-  type Person,
-  type ShownCode,
-  signInFirst,
-  stillOpen,
-  without,
-} from "./people";
+import { lastPasskey, lastProfile, type Person, signInFirst } from "./people";
 import "./people.css";
-import { invite, load, makeCode, remove, rename, type Screen } from "./requests";
+import { invite, makeCode, remove, rename, type Screen } from "./requests";
 import { CreatedCode, type Handlers, MadeCode, Rows } from "./rows";
+import { usePeopleScreen, useWrite } from "./state";
 
 /** A profile or passkey waiting for the remover to confirm. */
 type Removal = { title: string; body: string; path: string; last: string };
 
+type Write = <T>(work: () => Promise<T>) => Promise<T | undefined>;
+
 export function People() {
-  const [list, setList] = useState<PeopleList | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [created, setCreated] = useState<NewInvite | null>(null);
-  const [code, setCode] = useState<ShownCode | null>(null);
+  const { list, error, notice, setNotice, created, code, screen } = usePeopleScreen();
+  const { busy, write } = useWrite(() => setNotice(null));
   const [removing, setRemoving] = useState<Removal | null>(null);
-  const [busy, setBusy] = useState(false);
   const signedIn = Boolean(list?.you);
-
-  const screen = useMemo<Screen>(
-    () => ({
-      show: (body) => {
-        setList(body);
-        setCreated((shown) => stillOpen(shown, body));
-      },
-      setError,
-      setNotice,
-      setCreated,
-      setCode,
-      forget: (id) => {
-        setList((shown) => shown && without(shown, id));
-        setCreated((shown) => (shown?.id === id ? null : shown));
-        setCode((shown) => (shown?.for === id ? null : shown));
-      },
-    }),
-    [],
-  );
-
-  useEffect(() => {
-    void load(screen);
-  }, [screen]);
-
-  /** One write at a time; the controls that start one are disabled while it runs. */
-  async function write<T>(work: () => Promise<T>): Promise<T | undefined> {
-    if (busy) return undefined;
-    setBusy(true);
-    setNotice(null);
-    try {
-      return await work();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const handlers: Handlers = {
-    onRemove: (person) => setRemoving(profileRemoval(person)),
-    onWithdraw: (id) => void write(() => remove(`/api/people/invites/${id}`, screen)),
-    onCode: (person) => void write(() => makeCode(person.id === list?.you ? "you" : person.id, screen)),
-    onRename: async (id, label) => Boolean(await write(() => rename(id, label, screen))),
-    onRemovePasskey: (person, id) => setRemoving(passkeyRemoval(person, id)),
-  };
+  const handlers = handlersFor(screen, write, list?.you ?? null, setRemoving);
+  const codeFor = list?.people.find((person) => person.id === code?.for)?.name ?? "";
 
   return (
     <section className="people">
@@ -83,14 +31,12 @@ export function People() {
       </div>
       <Banners messages={[error, removing ? null : notice]} />
       {list ? <Rows list={list} busy={busy} signedIn={signedIn} handlers={handlers} /> : null}
-      {code ? <MadeCode shown={code} name={list?.people.find((person) => person.id === code.for)?.name ?? ""} /> : null}
+      {code ? <MadeCode shown={code} name={codeFor} /> : null}
       {created ? <CreatedCode created={created} /> : null}
       {list ? <Invite signedIn={signedIn} busy={busy} onInvite={() => void write(() => invite(screen))} /> : null}
       {removing ? (
-        <ConfirmDialog
-          title={removing.title}
-          confirm="Remove"
-          busyConfirm="Removing…"
+        <RemoveDialog
+          removing={removing}
           notice={notice}
           busy={busy}
           onConfirm={() =>
@@ -99,16 +45,28 @@ export function People() {
             })
           }
           onCancel={() => {
-            if (busy) return;
             setRemoving(null);
             setNotice(null);
           }}
-        >
-          {removing.body}
-        </ConfirmDialog>
+        />
       ) : null}
     </section>
   );
+}
+
+function handlersFor(
+  screen: Screen,
+  write: Write,
+  you: string | null,
+  setRemoving: (removal: Removal) => void,
+): Handlers {
+  return {
+    onRemove: (person) => setRemoving(profileRemoval(person)),
+    onWithdraw: (id) => void write(() => remove(`/api/people/invites/${id}`, screen)),
+    onCode: (person) => void write(() => makeCode(person.id === you ? "you" : person.id, screen)),
+    onRename: async (id, label) => Boolean(await write(() => rename(id, label, screen))),
+    onRemovePasskey: (person, id) => setRemoving(passkeyRemoval(person, id)),
+  };
 }
 
 function profileRemoval(person: Person): Removal {
@@ -128,6 +86,36 @@ function passkeyRemoval(person: Person, id: string): Removal {
     path: `/api/people/passkeys/${id}`,
     last: lastPasskey,
   };
+}
+
+function RemoveDialog({
+  removing,
+  notice,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  removing: Removal;
+  notice: string | null;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <ConfirmDialog
+      title={removing.title}
+      confirm="Remove"
+      busyConfirm="Removing…"
+      notice={notice}
+      busy={busy}
+      onConfirm={onConfirm}
+      onCancel={() => {
+        if (!busy) onCancel();
+      }}
+    >
+      {removing.body}
+    </ConfirmDialog>
+  );
 }
 
 /** The button that makes an invite, or, while sign-in is off, why there is none. */

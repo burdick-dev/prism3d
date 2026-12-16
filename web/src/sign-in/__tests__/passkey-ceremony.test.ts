@@ -142,4 +142,20 @@ describe("passkey ceremonies", () => {
       "AQI",
     );
   });
+
+  test("a device that already holds one of the profile's passkeys is told so, and nothing is sent", async () => {
+    const api = fakeApi({
+      "POST /login/passkey/add/options": {
+        body: { publicKey: { challenge: "AAEC", rp: { id: "localhost" }, user: { id: "CQ", name: "Ada" } } },
+      },
+    });
+    const held: Prompt = {
+      get: async () => null,
+      create: async () => {
+        throw new DOMException("already registered", "InvalidStateError");
+      },
+    };
+    expect(await addPasskey("7KQM-2RX9", held)).toEqual({ kind: "refused", error: "held" });
+    expect(api.sent("POST", "/login/passkey/add")).toHaveLength(0);
+  });
 });

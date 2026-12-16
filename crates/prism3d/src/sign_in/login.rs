@@ -82,7 +82,8 @@ async fn login(
         Err(error) => return internal("profiles")(error).into_response(),
     };
     let next = safe_next(query.next.as_deref());
-    if let Some(start) = straight_to(&providers, &query, setup, &next) {
+    let passkeys = super::passkeys::relying_party(&state.public_url).is_some();
+    if let Some(start) = straight_to(&providers, &query, setup || passkeys, &next) {
         return see_other(&start, None);
     }
     if let Some(index) = state.workshop_index.clone() {
@@ -92,16 +93,16 @@ async fn login(
 }
 
 /// The only provider's start, when there is nothing to show first: no error, no "stay", and no
-/// setup code to enter.
+/// other choice, such as a setup code to enter or a passkey to sign in with.
 fn straight_to(
     providers: &[super::provider::Provider],
     query: &LoginQuery,
-    setup: bool,
+    other_choice: bool,
     next: &str,
 ) -> Option<String> {
     let quiet = query.error.is_none() && query.stay.is_none();
     match providers {
-        [only] if quiet && !setup => Some(format!(
+        [only] if quiet && !other_choice => Some(format!(
             "/login/start?provider={}&next={}",
             only.id,
             urlencoding::encode(next)

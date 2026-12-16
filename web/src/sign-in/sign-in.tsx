@@ -97,7 +97,13 @@ function Choices({ choices, joining, next }: { choices: SignInChoices; joining: 
   const { passkeys, providers, setup } = choices;
   const why = passkeys ? null : <p className="no-passkeys">{noPasskeys}</p>;
   if (!passkeys && providers.length === 0) return why;
-  if (setup) return <JoinForm choices={choices} next={next} />;
+  if (setup)
+    return (
+      <>
+        {why}
+        <JoinForm choices={choices} next={next} />
+      </>
+    );
   return (
     <>
       {why}

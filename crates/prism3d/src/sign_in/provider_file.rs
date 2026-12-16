@@ -33,7 +33,7 @@ const NAMESPACE: Uuid = Uuid::from_u128(0x5f0c_7a2e_4b1d_4c3a_9e6f_2d8b_1a7c_3e9
 #[serde(deny_unknown_fields)]
 struct File {
     #[serde(default)]
-    providers: BTreeMap<String, Entry>,
+    providers: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Deserialize)]
@@ -69,14 +69,30 @@ impl Secrets<'_> {
     }
 }
 
+/// The providers in the file at `path`, or none without a path. A file that cannot be read, or a
+/// provider in it that is not right, stops the start, and the error names the file.
+pub fn read_providers_file(path: Option<&str>, secrets: &Secrets) -> Result<Vec<Provider>, String> {
+    let Some(path) = path.filter(|path| !path.trim().is_empty()) else {
+        return Ok(Vec::new());
+    };
+    (secrets.file)(Path::new(path))
+        .map_err(|error| error.to_string())
+        .and_then(|text| read_providers(&text, secrets))
+        .map_err(|error| format!("PRISM3D_PROVIDERS_FILE {path}: {error}"))
+}
+
 /// The providers in `text`, in key order, each checked before the service starts. An error names
 /// the provider it is about.
 pub fn read_providers(text: &str, secrets: &Secrets) -> Result<Vec<Provider>, String> {
     let file: File = toml::from_str(text).map_err(|error| error.message().to_string())?;
     file.providers
         .into_iter()
-        .map(|(key, entry)| {
-            provider(&key, entry, secrets).map_err(|error| format!("provider {key}: {error}"))
+        .map(|(key, table)| {
+            table
+                .try_into::<Entry>()
+                .map_err(|error| error.message().to_string())
+                .and_then(|entry| provider(&key, entry, secrets))
+                .map_err(|error| format!("provider {key}: {error}"))
         })
         .collect()
 }

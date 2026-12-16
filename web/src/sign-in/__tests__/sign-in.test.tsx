@@ -44,6 +44,14 @@ describe("the sign-in page", () => {
     expect(api.navigations()).toEqual([]);
   });
 
+  test("while setup is due at an address without passkeys, says why only an account is asked for", async () => {
+    choices([{ id: "p1", name: "Workshop" }], true);
+    render(<SignIn />);
+    expect(await screen.findByText(noPasskeys)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Set up this workshop" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
+  });
+
   test("offers a passkey first, as the main way in, beside each provider", async () => {
     fakeApi({
       "GET /api/sign-in": { body: { passkeys: true, providers: [{ id: "p1", name: "Workshop" }], setup: false } },

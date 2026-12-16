@@ -2,6 +2,7 @@ use std::path::Path;
 
 use super::Secrets;
 use super::read_providers;
+use super::read_providers_file;
 
 /// A deployment whose environment holds `KANIDM_SECRET` and whose disk holds `/run/secrets/github`.
 fn read(text: &str) -> Result<Vec<super::Provider>, String> {
@@ -149,5 +150,62 @@ fn a_provider_without_a_preset_is_checked_like_any_other() {
 #[test]
 fn a_field_the_file_does_not_know_is_refused() {
     let typo = KANIDM.replace("issuer =", "isuer =");
+    assert!(read(&typo).unwrap_err().starts_with("provider kanidm: "));
     assert!(read(&typo).unwrap_err().contains("isuer"));
+}
+
+#[test]
+fn a_provider_missing_a_field_or_giving_the_wrong_type_is_named() {
+    let idless = KANIDM.replace("client_id = \"prism3d\"\n", "");
+    let error = read(&idless).unwrap_err();
+    assert!(error.starts_with("provider kanidm: "), "{error}");
+    assert!(error.contains("client_id"), "{error}");
+    let numbered = KANIDM.replace("\"prism3d\"", "5");
+    assert!(
+        read(&numbered)
+            .unwrap_err()
+            .starts_with("provider kanidm: ")
+    );
+}
+
+#[test]
+fn the_providers_file_is_optional_and_an_unreadable_one_is_named() {
+    let none = |_: &str| None;
+    let disk = |path: &Path| {
+        if path == Path::new("/etc/prism3d/providers.toml") {
+            Ok(GITHUB.to_string())
+        } else if path == Path::new("/run/secrets/github") {
+            Ok("github-secret".to_string())
+        } else {
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        }
+    };
+    let secrets = Secrets {
+        env: &none,
+        file: &disk,
+    };
+    assert!(read_providers_file(None, &secrets).unwrap().is_empty());
+    assert!(read_providers_file(Some(" "), &secrets).unwrap().is_empty());
+    let listed = read_providers_file(Some("/etc/prism3d/providers.toml"), &secrets).unwrap();
+    assert_eq!(listed[0].name, "GitHub");
+    let error = read_providers_file(Some("/etc/prism3d/gone.toml"), &secrets).unwrap_err();
+    assert!(
+        error.starts_with("PRISM3D_PROVIDERS_FILE /etc/prism3d/gone.toml: "),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_deployment_reads_secrets_from_its_disk_and_its_environment() {
+    let path = std::env::temp_dir().join(format!("prism3d-secret-{}", std::process::id()));
+    std::fs::write(&path, "disk-secret\n").unwrap();
+    let on_disk = GITHUB.replace("/run/secrets/github", &path.display().to_string());
+    let read = read_providers(&on_disk, &Secrets::deployment());
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(read.unwrap()[0].client_secret, "disk-secret");
+    let unset = KANIDM.replace("KANIDM_SECRET", "PRISM3D_TEST_SECRET_NEVER_SET");
+    assert_eq!(
+        read_providers(&unset, &Secrets::deployment()).unwrap_err(),
+        "provider kanidm: client_secret_env PRISM3D_TEST_SECRET_NEVER_SET is not set"
+    );
 }

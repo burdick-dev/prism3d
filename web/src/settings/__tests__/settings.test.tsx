@@ -77,6 +77,12 @@ describe("the sign-in settings", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(unread);
   });
 
+  test("say when the network drops while they are read", async () => {
+    settings().route("GET /api/identity-providers", () => Promise.reject(new TypeError("dropped")));
+    render(<SignInSettings />);
+    expect((await screen.findByRole("alert")).textContent).toBe(unread);
+  });
+
   test("send a signed-out caller to sign in", async () => {
     const api = fakeApi({
       "GET /api/sign-in-policy": { status: 401 },
@@ -124,6 +130,15 @@ describe("the sign-in settings", () => {
     const user = await shown();
     await user.click(screen.getByRole("switch", { name: "Require sign-in" }));
     expect((await screen.findByRole("alert")).textContent).toBe(unchanged);
+  });
+
+  test("report a change the network dropped", async () => {
+    const api = settings();
+    api.route("POST /api/sign-in-policy", () => Promise.reject(new TypeError("dropped")));
+    const user = await shown();
+    await user.click(screen.getByRole("switch", { name: "Require sign-in" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(unchanged);
+    expect(screen.getByRole("switch", { name: "Require sign-in", checked: false })).toBeTruthy();
   });
 
   test("at an address without passkeys, cannot be turned on, say why, and link the guide", async () => {

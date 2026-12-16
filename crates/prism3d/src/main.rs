@@ -53,7 +53,11 @@ fn config() -> Result<Config, String> {
             .map_err(|_| "PRISM3D_BIND must be an ip:port address")?,
         Err(_) => SocketAddr::from(([0, 0, 0, 0], 8080)),
     };
-    let providers = providers_from_file()?;
+    // The identity providers the deployment lists, or none without a file (ADR 0004).
+    let providers = prism3d::read_providers_file(
+        env::var("PRISM3D_PROVIDERS_FILE").ok().as_deref(),
+        &prism3d::Secrets::deployment(),
+    )?;
     Ok(Config {
         database_url,
         session_key,
@@ -119,19 +123,4 @@ async fn run() -> Result<(), String> {
 fn decode_key(value: String) -> Option<Vec<u8>> {
     let key = STANDARD.decode(value.trim()).ok()?;
     if key.len() < 32 { None } else { Some(key) }
-}
-
-/// The identity providers in the file `PRISM3D_PROVIDERS_FILE` names, or none without one
-/// (ADR 0004). A file that cannot be read, or a provider in it that is not right, stops the start.
-fn providers_from_file() -> Result<Vec<Provider>, String> {
-    let Some(path) = env::var("PRISM3D_PROVIDERS_FILE")
-        .ok()
-        .filter(|path| !path.trim().is_empty())
-    else {
-        return Ok(Vec::new());
-    };
-    let text = std::fs::read_to_string(&path)
-        .map_err(|error| format!("PRISM3D_PROVIDERS_FILE {path}: {error}"))?;
-    prism3d::read_providers(&text, &prism3d::Secrets::deployment())
-        .map_err(|error| format!("PRISM3D_PROVIDERS_FILE {path}: {error}"))
 }

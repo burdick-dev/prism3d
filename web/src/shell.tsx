@@ -5,7 +5,7 @@ import "./shell.css";
 const destinations = [
   { label: "Printers", href: "/" },
   { label: "Filament", href: "/filament" },
-  { label: "Projects" },
+  { label: "Projects", href: "/projects/" },
   { label: "Settings", href: "/settings" },
 ];
 
@@ -46,20 +46,16 @@ export function Shell({ current, children }: { current: string; children: ReactN
           </button>
         </div>
         <nav id={navId} className={open ? "open" : undefined}>
-          {destinations.map((item) =>
-            item.href ? (
-              <a
-                key={item.label}
-                className={item.label === current ? "current" : undefined}
-                aria-current={item.label === current ? "page" : undefined}
-                href={item.href}
-              >
-                {item.label}
-              </a>
-            ) : (
-              <span key={item.label}>{item.label}</span>
-            ),
-          )}
+          {destinations.map((item) => (
+            <a
+              key={item.label}
+              className={item.label === current ? "current" : undefined}
+              aria-current={item.label === current ? "page" : undefined}
+              href={item.href}
+            >
+              {item.label}
+            </a>
+          ))}
         </nav>
       </aside>
       <main>{children}</main>

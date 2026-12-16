@@ -8,9 +8,13 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 ## Projects service
 
-`docker compose --profile projects up --build` enables the optional service. Caddy routes `/projects` and `/api/projects/` to it without publishing its port. Bundled Projects uses the existing Prism3D session, so a person who has signed in with a passkey does not sign in again. Projects routes are unavailable while Prism3D sign-in is disabled. For now only `GET /api/projects/health` answers through the proxy; the Projects UI and file storage come later.
+`docker compose --profile projects up --build` enables the optional service. Caddy routes `/projects` and `/api/projects/` to it without publishing its port. Bundled Projects uses the existing Prism3D session, so a person who has signed in with a passkey does not sign in again. Projects routes are unavailable while Prism3D sign-in is disabled. The bundled build opens Discover at `/projects/`; file storage and the Library come later.
 
 The service starts against an empty Postgres with its own `_project_migrations` history. Standalone Projects will sign people in with its own profiles and sessions, like the standalone filament app. That sign-in is not part of the bundled service skeleton.
+
+Discover sends web queries to the signed-in person's chosen provider and opens matching pages on their original sites. Its first two options are [Brave Search Web Search](https://api-dashboard.search.brave.com/documentation/quickstart) and [Mojeek Search API](https://docs.mojeek.com/). Neither is preselected. Each person activates API access with their chosen provider and supplies their own key in Prism3D Settings → Projects → Discover. There is no shared search key. Read the provider's terms before using it, including any end-user obligations if you operate access on behalf of others. Discover shows transient web results only: it does not persist queries or results, embed thumbnails, or fetch pages from the communities.
+
+Set `PROJECT_DISCOVER_KEY` to a deployment secret generated with `openssl rand -base64 32` and pass it to the project service. This is an encryption key, not a search API key. Without it, the service runs but cannot save or use provider credentials. Keep it out of Git and database backups, and keep a restorable copy separately: replacing it makes saved API keys unreadable, and Discover asks affected users to re-enter their keys in Settings. Optionally set `PROJECT_DISCOVER_COMMUNITIES` to a JSON array of `{ "name": "...", "domain": "..." }` entries to replace the default MakerWorld, Printables and Thingiverse filters. Custom communities added in Settings are private to each profile. `PROJECT_WEB_ROOT` points the binary at the built Projects app when running outside the image.
 
 ## Workshop screen
 

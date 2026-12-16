@@ -78,8 +78,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects
 COPY --from=project-rust /src/target/release/project-service /usr/local/bin/project-service
+COPY --from=web /src/web/dist-projects /usr/share/projects/web
 USER projects
 ENV PROJECT_BIND=0.0.0.0:8080
+ENV PROJECT_WEB_ROOT=/usr/share/projects/web
 EXPOSE 8080
 ENTRYPOINT ["project-service"]
 

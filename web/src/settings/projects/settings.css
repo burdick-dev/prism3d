@@ -1,0 +1,89 @@
+.discover-settings-panels,
+.discover-community-panel {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.discover-settings-panels {
+  margin-top: 0.75rem;
+  max-width: 56rem;
+}
+
+.discover-settings-panels h3,
+.discover-settings-panels h4 {
+  color: var(--ink);
+  font: var(--type-card-title);
+  text-transform: none;
+  letter-spacing: normal;
+  margin: 0;
+}
+
+.discover-settings-form {
+  max-width: none;
+}
+
+.discover-settings-form input {
+  width: 100%;
+}
+
+.discover-settings-form input,
+.discover-settings-form select {
+  color: var(--ink);
+  border-color: var(--field);
+  background: var(--surface);
+}
+
+.discover-settings-form p {
+  margin: 0;
+}
+
+.discover-settings-form p:not(.banner),
+.discover-community-panel p {
+  font: var(--type-body);
+  color: var(--muted);
+}
+
+.discover-provider-help a {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.discover-settings-actions,
+.discover-community-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.discover-key-removal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.discover-community-fields > * {
+  flex: 1 1 12rem;
+}
+
+.discover-built-in {
+  background: var(--sunken);
+  border-radius: 0.6rem;
+  padding: 0.75rem;
+}
+
+.discover-communities {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.discover-communities li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}

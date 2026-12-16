@@ -1,0 +1,83 @@
+import { loginPath } from "../../sign-in/flow";
+
+const root = "/api/projects/discover";
+
+export type Community = { domain: string; name: string };
+export type SearchProviderInfo = { id: string; name: string; key_url: string; terms_url: string };
+export type DiscoverSettings = {
+  providers: SearchProviderInfo[];
+  provider: string | null;
+  has_api_key: boolean;
+  key_needs_replacement: boolean;
+  credentials_available: boolean;
+  communities: (Community & { custom: boolean })[];
+};
+export type SettingsAction =
+  | { action: "save_provider"; provider: string; api_key: string }
+  | { action: "remove_provider" }
+  | { action: "add_community"; community: Community }
+  | { action: "remove_community"; domain: string };
+export type SearchScope = { query: string; domains: string[] };
+export type SearchResult = { title: string; url: string; domain: string; snippet: string | null };
+type SearchReply = { kind: "results"; results: SearchResult[] } | { kind: "scope_too_long" };
+
+export async function getDiscoverSettings(signal: AbortSignal): Promise<DiscoverSettings> {
+  const response = await request("/settings", { signal });
+  requireSuccess(response);
+  return response.json();
+}
+
+export async function putDiscoverSettings(update: SettingsAction): Promise<"saved" | "invalid" | "conflict"> {
+  const response = await request("/settings", json("PUT", update));
+  switch (response.status) {
+    case 204:
+      return "saved";
+    case 409:
+      return "conflict";
+    case 422:
+      return "invalid";
+    default:
+      throw new Error("Unexpected Discover settings response");
+  }
+}
+
+export async function testDiscoverConnection(provider: string, api_key?: string): Promise<void> {
+  const response = await request("/test", json("POST", { provider, api_key }));
+  if (response.status !== 204) throw new Error("Unexpected Discover connection test response");
+}
+
+export async function searchDiscover(scope: SearchScope): Promise<SearchReply> {
+  const response = await request("/search", json("POST", scope));
+  if (response.status === 422) {
+    const error: { code?: unknown } | null = await response.json().catch(() => null);
+    if (error?.code === "scope_too_long") return { kind: "scope_too_long" };
+  }
+  requireSuccess(response);
+  const { results }: { results: SearchResult[] } = await response.json();
+  return { kind: "results", results: results.filter(({ url }) => isWebLink(url)) };
+}
+
+const webProtocols = new Set(["http:", "https:"]);
+
+function isWebLink(value: string) {
+  const url = URL.parse(value);
+  if (!url || !webProtocols.has(url.protocol)) return false;
+  return !url.username && !url.password;
+}
+
+function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+function requireSuccess(response: Response) {
+  // Never display a provider or proxy error body, which could contain request data.
+  if (!response.ok) throw new Error(`Discover request failed (${response.status})`);
+}
+
+async function request(path: string, options: RequestInit): Promise<Response> {
+  const response = await fetch(root + path, { credentials: "same-origin", ...options });
+  if (response.status === 401) {
+    window.location.assign(loginPath(window.location.pathname + window.location.search));
+  }
+  return response;
+}

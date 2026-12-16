@@ -182,13 +182,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - name: Test the workshop screen
+      - name: Test and build the web apps
         working-directory: web
         run: |
           bun install --frozen-lockfile
           bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage
-          bunx tsc --noEmit
-          bunx vite build
+          bun run build
       - name: Count untested screens at zero
         run: bun scripts/web-coverage.ts web/coverage/lcov.info
       - name: Keep web coverage for the coverage job

@@ -9,7 +9,7 @@ The repository workflow runs on pull requests:
 - `scripts`: `sh -n` and ShellCheck on the repository scripts, and `scripts/size-budget.sh`
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app, the behavioral tests, and `scripts/`, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), and the tests under `cargo llvm-cov`
-- `web`: from `web/`, `bun test src` with coverage, `bunx tsc --noEmit`, and `bunx vite build`
+- `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps)
 - `e2e`: the Playwright scenarios against the Compose sandbox
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow
 

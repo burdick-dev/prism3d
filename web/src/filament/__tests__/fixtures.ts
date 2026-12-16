@@ -128,6 +128,7 @@ export const polyterra: FilamentPage = {
           source: "table",
           url: "https://example.com/pla-guide",
           count: null,
+          level: null,
         },
         chamber: {
           default: null,
@@ -136,6 +137,7 @@ export const polyterra: FilamentPage = {
           source: "table",
           url: "https://example.com/pla-guide",
           count: null,
+          level: null,
         },
       },
     },

@@ -34,8 +34,9 @@ pub async fn credential_ids(
 }
 
 /// Holds the way a session signed in until `change` ends, and says whether it is still there: the
-/// passkey still on the profile, or the provider still enabled. Taken after profiles and the
-/// sign-in policy, like every writer's locks.
+/// passkey still on the profile. Taken after profiles and the sign-in policy, like every writer's
+/// locks. A provider cannot go while the service runs, and the session was checked against the
+/// deployment's providers when it arrived, so a provider's session keeps its way in.
 pub async fn hold_way(
     change: &mut PgConnection,
     way: Way,
@@ -51,14 +52,7 @@ pub async fn hold_way(
             .fetch_optional(change)
             .await?
         }
-        Way::Provider(id) => {
-            sqlx::query_scalar(
-                "select id from identity_providers where id = $1 and enabled for share",
-            )
-            .bind(id)
-            .fetch_optional(change)
-            .await?
-        }
+        Way::Provider(id) => Some(id),
     };
     Ok(held.is_some())
 }

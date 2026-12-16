@@ -6,8 +6,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use prism3d::AppState;
-use prism3d::NewProvider;
-use prism3d::bootstrap_provider;
+use prism3d::Provider;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -32,7 +31,7 @@ struct Config {
     session_key: Vec<u8>,
     public_url: String,
     bind: SocketAddr,
-    bootstrap: Option<NewProvider>,
+    providers: Vec<Provider>,
 }
 
 /// Where the image puts the filament catalog it builds; `PRISM3D_FILAMENTS` overrides it.
@@ -54,18 +53,21 @@ fn config() -> Result<Config, String> {
             .map_err(|_| "PRISM3D_BIND must be an ip:port address")?,
         Err(_) => SocketAddr::from(([0, 0, 0, 0], 8080)),
     };
-    let bootstrap = bootstrap_from_env()
-        .map_err(|error| format!("identity provider configuration is invalid: {error}"))?;
+    // The identity providers the deployment lists, or none without a file (ADR 0004).
+    let providers = prism3d::read_providers_file(
+        env::var("PRISM3D_PROVIDERS_FILE").ok().as_deref(),
+        &prism3d::Secrets::deployment(),
+    )?;
     Ok(Config {
         database_url,
         session_key,
         public_url,
         bind,
-        bootstrap,
+        providers,
     })
 }
 
-/// Migrates, seeds the first provider, resumes printer sessions, then serves.
+/// Migrates, resumes printer sessions, then serves.
 async fn run() -> Result<(), String> {
     let config = config()?;
     let pool = sqlx::PgPool::connect(&config.database_url)
@@ -74,11 +76,6 @@ async fn run() -> Result<(), String> {
     prism3d::migrate(&pool)
         .await
         .map_err(|error| format!("database migration failed: {error}"))?;
-    if let Some(provider) = &config.bootstrap {
-        bootstrap_provider(&pool, provider)
-            .await
-            .map_err(|error| format!("identity provider bootstrap failed: {error}"))?;
-    }
     // The first person to sign in enters this code to make the first profile (ADR 0004). It is
     // printed for whoever runs the deployment, and works only while no profile exists.
     if let Some(code) = prism3d::setup_code(&pool)
@@ -100,6 +97,7 @@ async fn run() -> Result<(), String> {
         pool,
         session_key: Arc::new(config.session_key),
         public_url: config.public_url,
+        providers: Arc::new(config.providers),
         http: reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .build()
@@ -125,33 +123,4 @@ async fn run() -> Result<(), String> {
 fn decode_key(value: String) -> Option<Vec<u8>> {
     let key = STANDARD.decode(value.trim()).ok()?;
     if key.len() < 32 { None } else { Some(key) }
-}
-
-fn bootstrap_from_env() -> Result<Option<NewProvider>, &'static str> {
-    let Ok(client_id) = env::var("PRISM3D_PROVIDER_CLIENT_ID") else {
-        return Ok(None);
-    };
-    if client_id.trim().is_empty() {
-        return Ok(None);
-    }
-    let provider = NewProvider {
-        name: nonempty("PRISM3D_PROVIDER_NAME").unwrap_or_else(|| "Sign in".to_string()),
-        protocol: nonempty("PRISM3D_PROVIDER_PROTOCOL").unwrap_or_else(|| "oidc".to_string()),
-        issuer_url: nonempty("PRISM3D_PROVIDER_ISSUER"),
-        authorize_url: nonempty("PRISM3D_PROVIDER_AUTHORIZE_URL"),
-        token_url: nonempty("PRISM3D_PROVIDER_TOKEN_URL"),
-        user_url: nonempty("PRISM3D_PROVIDER_USER_URL"),
-        scope: nonempty("PRISM3D_PROVIDER_SCOPE"),
-        response_mode: nonempty("PRISM3D_PROVIDER_RESPONSE_MODE")
-            .unwrap_or_else(|| "query".to_string()),
-        client_id,
-        client_secret: env::var("PRISM3D_PROVIDER_CLIENT_SECRET").unwrap_or_default(),
-        enabled: true,
-    };
-    provider.validate()?;
-    Ok(Some(provider))
-}
-
-fn nonempty(name: &str) -> Option<String> {
-    env::var(name).ok().filter(|value| !value.trim().is_empty())
 }

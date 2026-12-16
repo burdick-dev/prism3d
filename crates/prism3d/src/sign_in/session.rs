@@ -16,7 +16,7 @@ use super::cookie::Way;
 use super::cookie::open_session;
 use super::passkey_store::passkey_of;
 use super::profiles::profile_exists;
-use super::provider::provider;
+use super::provider::configured;
 use crate::app::AppState;
 
 pub const SESSION_COOKIE: &str = "prism3d_session";
@@ -70,7 +70,7 @@ async fn sign_in_required(state: &AppState) -> Result<bool, StatusCode> {
 }
 
 /// The caller's profile: its session's, while that profile exists and keeps the way in the session
-/// used. Removing a profile, its passkey or its provider ends its sessions.
+/// used. Removing a profile or its passkey, or the provider from the deployment, ends its sessions.
 pub async fn current_profile(state: &AppState, headers: &HeaderMap) -> Option<Uuid> {
     current_session(state, headers)
         .await
@@ -82,10 +82,7 @@ pub async fn current_session(state: &AppState, headers: &HeaderMap) -> Option<Se
     let value = named_cookie(headers, SESSION_COOKIE)?;
     let session = open_session(&state.session_key, &value)?;
     let way_in = match session.way {
-        Way::Provider(id) => matches!(
-            provider(&state.pool, id).await,
-            Ok(Some(provider)) if provider.enabled
-        ),
+        Way::Provider(id) => configured(&state.providers, id).is_some(),
         Way::Passkey(id) => passkey_of(&state.pool, id, session.profile_id)
             .await
             .unwrap_or(false),

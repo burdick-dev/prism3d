@@ -29,9 +29,8 @@ use super::flow;
 use super::profiles;
 use super::profiles::Admission;
 use super::profiles::Arrival;
+use super::provider::configured;
 use super::provider::consume_login_state;
-use super::provider::enabled_providers;
-use super::provider::provider;
 use super::session::LOGIN_COOKIE;
 use super::session::clear_session;
 use super::session::current_profile;
@@ -73,17 +72,14 @@ async fn login(
     if current_profile(&state, &headers).await.is_some() {
         return see_other(&safe_next(query.next.as_deref()), None);
     }
-    let providers = match enabled_providers(&state.pool).await {
-        Ok(providers) => providers,
-        Err(error) => return internal("provider list")(error).into_response(),
-    };
+    let providers = state.providers.as_slice();
     let setup = match profiles::nobody(&state.pool).await {
         Ok(setup) => setup,
         Err(error) => return internal("profiles")(error).into_response(),
     };
     let next = safe_next(query.next.as_deref());
     let passkeys = super::relying_party::relying_party(&state.public_url).is_some();
-    if let Some(start) = straight_to(&providers, &query, setup || passkeys, &next) {
+    if let Some(start) = straight_to(providers, &query, setup || passkeys, &next) {
         return see_other(&start, None);
     }
     if let Some(index) = state.workshop_index.clone() {
@@ -114,7 +110,7 @@ fn straight_to(
 /// The page served without the web app. It has no form for a code, so while setup is due it says
 /// setup needs the web app and offers no provider, whose sign-in could only be refused.
 fn plain_login(
-    providers: Vec<super::provider::Provider>,
+    providers: &[super::provider::Provider],
     error: Option<&str>,
     setup: bool,
     next: &str,
@@ -123,8 +119,8 @@ fn plain_login(
         return login_page(&[], Some("setup"), next);
     }
     let names: Vec<(Uuid, String)> = providers
-        .into_iter()
-        .map(|provider| (provider.id, provider.name))
+        .iter()
+        .map(|provider| (provider.id, provider.name.clone()))
         .collect();
     login_page(&names, error, next)
 }
@@ -159,17 +155,15 @@ struct SignInChoice {
 }
 
 async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignInChoices>> {
-    let providers = enabled_providers(&state.pool)
-        .await
-        .map_err(internal("provider list"))?;
     let setup = profiles::nobody(&state.pool)
         .await
         .map_err(internal("profiles"))?;
-    let providers = providers
-        .into_iter()
+    let providers = state
+        .providers
+        .iter()
         .map(|provider| SignInChoice {
             id: provider.id,
-            name: provider.name,
+            name: provider.name.clone(),
         })
         .collect();
     Ok(Json(SignInChoices {
@@ -216,12 +210,9 @@ async fn join(State(state): State<AppState>, Form(form): Form<JoinForm>) -> Resp
 /// Sends the browser to the provider with a fresh state, nonce, and PKCE verifier.
 async fn begin(state: &AppState, provider_id: Uuid, next: &str, join: Option<Join>) -> Response {
     let next = next.to_string();
-    let Some(provider) = provider(&state.pool, provider_id).await.ok().flatten() else {
+    let Some(provider) = configured(&state.providers, provider_id) else {
         return see_other(&login_error("unavailable", &next), None);
     };
-    if !provider.enabled {
-        return see_other(&login_error("unavailable", &next), None);
-    }
     let verifier = random_token();
     let nonce = random_token();
     let bind = random_token();
@@ -229,7 +220,7 @@ async fn begin(state: &AppState, provider_id: Uuid, next: &str, join: Option<Joi
     let state_value = login_state(&state.session_key, &login);
     let redirect = flow::authorize_redirect(
         &state.http,
-        &provider,
+        provider,
         &callback_url(&state.public_url),
         &state_value,
         &nonce,
@@ -268,8 +259,8 @@ async fn callback_form(
     finish(state, &headers, params).await
 }
 
-/// Completes a login once: only in the browser that started it, and only while the
-/// provider is still enabled.
+/// Completes a login once: only in the browser that started it, and only while the deployment
+/// still lists the provider.
 async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) -> Response {
     let (Some(code), Some(state_value)) = (params.code, params.state) else {
         return see_other("/login?error=denied", None);
@@ -287,12 +278,7 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
     {
         return denied();
     }
-    let Some(provider) = provider(&state.pool, login.provider_id)
-        .await
-        .ok()
-        .flatten()
-        .filter(|provider| provider.enabled)
-    else {
+    let Some(provider) = configured(&state.providers, login.provider_id) else {
         return denied();
     };
     let redirect_uri = callback_url(&state.public_url);
@@ -301,10 +287,10 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
         code: &code,
         verifier: &login.verifier,
     };
-    let Ok(identity) = flow::exchange(&state.http, &provider, &grant, &login.nonce).await else {
+    let Ok(identity) = flow::exchange(&state.http, provider, &grant, &login.nonce).await else {
         return denied();
     };
-    let profile = match profile_for(&state, &provider, &identity.subject, login.join.as_ref()).await
+    let profile = match profile_for(&state, provider, &identity.subject, login.join.as_ref()).await
     {
         Ok(profile) => profile,
         Err(kind) => return see_other(&login_error(kind, &login.next), None),

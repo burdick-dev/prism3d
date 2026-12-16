@@ -2,12 +2,12 @@ import { Appearance } from "./appearance";
 import { HomeAssistant } from "./home-assistant/section";
 import { People } from "./people/section";
 import { ProjectsSettings } from "./projects/section";
-import { IdentityProviders } from "./providers/section";
+import { SignInSettings } from "./sign-in/section";
 
 export function Settings() {
   return (
     <>
-      <IdentityProviders />
+      <SignInSettings />
       <People />
       <Appearance />
       <HomeAssistant />

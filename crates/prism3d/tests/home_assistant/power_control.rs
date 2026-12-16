@@ -307,7 +307,7 @@ async fn wait_for_pg_waiter(pool: &sqlx::PgPool, blocker: Option<i32>) {
             let blocked: bool = sqlx::query_scalar(
                 "select exists (
                     select 1 from pg_stat_activity
-                    where wait_event_type = 'Lock'
+                    where datname = current_database() and wait_event_type = 'Lock'
                       and case when $1::int is null then wait_event = 'advisory'
                                else $1 = any(pg_blocking_pids(pid)) end
                 )",

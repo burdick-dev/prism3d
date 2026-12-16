@@ -175,7 +175,8 @@ async fn a_listener_that_lost_its_connection_tells_every_stream_to_read_again() 
 
     let ended: Vec<bool> = sqlx::query_scalar(
         "select pg_terminate_backend(pid) from pg_stat_activity \
-         where query ilike 'listen%filament_changes%' and pid <> pg_backend_pid()",
+         where datname = current_database() \
+         and query ilike 'listen%filament_changes%' and pid <> pg_backend_pid()",
     )
     .fetch_all(&service.pool)
     .await

@@ -259,7 +259,8 @@ async fn a_listener_that_lost_its_connection_tells_every_stream_to_read_again() 
 
     let ended: i64 = sqlx::query_scalar(
         "select count(pg_terminate_backend(pid)) from pg_stat_activity \
-         where query ilike 'listen%printer_changes%' and pid <> pg_backend_pid()",
+         where datname = current_database() \
+         and query ilike 'listen%printer_changes%' and pid <> pg_backend_pid()",
     )
     .fetch_one(&db.pool)
     .await

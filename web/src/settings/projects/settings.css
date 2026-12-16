@@ -55,6 +55,13 @@
   gap: 0.5rem;
 }
 
+.discover-key-removal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .discover-community-fields > * {
   flex: 1 1 12rem;
 }

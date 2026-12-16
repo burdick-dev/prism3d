@@ -1,5 +1,5 @@
 import { Banner, Button } from "../ui";
-import type { DiscoverSettings } from "./data/api";
+import { activeProvider } from "./data/provider";
 import { useDiscoverSettings } from "./data/use-discover";
 import { Search } from "./search";
 
@@ -21,21 +21,15 @@ export function Discover() {
       </section>
     );
   }
-  return isConfigured(settings.data) ? <Search communities={settings.data.communities} /> : <Setup />;
+  if (activeProvider(settings.data)) return <Search communities={settings.data.communities} />;
+  return <Setup replaceKey={settings.data.key_needs_replacement} />;
 }
 
-function isConfigured(settings: DiscoverSettings) {
-  return (
-    settings.credentials_available &&
-    settings.has_api_key &&
-    settings.providers.some(({ id }) => id === settings.provider)
-  );
-}
-
-function Setup() {
+function Setup({ replaceKey }: { replaceKey: boolean }) {
   return (
     <section className="card project-panel project-setup" aria-labelledby="discover-setup">
       <h2 id="discover-setup">Set up Discover</h2>
+      {replaceKey ? <p>Replace your saved API key to use Discover search again.</p> : null}
       <p>Web search is configured in Prism3D Settings → Projects → Discover.</p>
     </section>
   );

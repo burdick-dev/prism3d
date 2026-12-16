@@ -23,34 +23,61 @@ pub async fn read(pool: &PgPool, profile: Uuid) -> Result<Saved, sqlx::Error> {
     .map(Option::unwrap_or_default)
 }
 
-/// Preserve an omitted credential only if the same provider still has a key.
-pub async fn save(
+pub async fn save_provider(
     pool: &PgPool,
     profile: Uuid,
-    provider: Option<&str>,
-    credential: Option<Vec<u8>>,
-    communities: Vec<Entry>,
+    provider: &str,
+    credential: Vec<u8>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "insert into discover_settings (profile_id, provider, credential) values ($1, $2, $3)
+         on conflict (profile_id) do update
+         set provider = excluded.provider, credential = excluded.credential",
+    )
+    .bind(profile)
+    .bind(provider)
+    .bind(credential)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn remove_provider(pool: &PgPool, profile: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "update discover_settings set provider = null, credential = null where profile_id = $1",
+    )
+    .bind(profile)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Transform the latest list while holding its row lock. Provider edits never write the list.
+pub async fn edit_communities(
+    pool: &PgPool,
+    profile: Uuid,
+    edit: impl FnOnce(&mut Vec<Entry>) -> bool,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::query("insert into discover_settings (profile_id) values ($1) on conflict do nothing")
         .bind(profile)
         .execute(&mut *tx)
         .await?;
-    let updated = sqlx::query(
-        "update discover_settings set
-             credential = case when $2 is null then null else coalesce($3, credential) end,
-             provider = $2, communities = $4
-         where profile_id = $1
-           and ($2 is null or $3 is not null or (provider = $2 and credential is not null))",
+    let Json(mut communities) = sqlx::query_scalar::<_, Json<Vec<Entry>>>(
+        "select communities from discover_settings where profile_id = $1 for update",
     )
     .bind(profile)
-    .bind(provider)
-    .bind(credential)
-    .bind(Json(communities))
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 1;
+    .fetch_one(&mut *tx)
+    .await?;
+    if !edit(&mut communities) {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    sqlx::query("update discover_settings set communities = $2 where profile_id = $1")
+        .bind(profile)
+        .bind(Json(communities))
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
-    Ok(updated)
+    Ok(true)
 }

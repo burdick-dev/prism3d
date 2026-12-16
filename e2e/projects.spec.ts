@@ -30,4 +30,15 @@ test("Discover and its settings use the existing Prism3D sign-in", async ({ page
   await expect(page.getByRole("heading", { name: "Search provider" })).toBeVisible();
   await expect(page.getByRole("option", { name: "Brave Search" })).toHaveCount(1);
   await expect(page.getByRole("option", { name: "Mojeek" })).toHaveCount(1);
+
+  const add = page.getByRole("button", { name: "Add community", exact: true });
+  const form = page.locator("form").filter({ has: add });
+  await form.getByRole("textbox", { name: "Name", exact: true }).fill("Model club");
+  await form.getByRole("textbox", { name: "Domain", exact: true }).fill("models.example");
+  await add.click();
+  const remove = page.getByRole("button", { name: "Remove Model club" });
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(page.getByText("Community removed.", { exact: true })).toBeVisible();
 });

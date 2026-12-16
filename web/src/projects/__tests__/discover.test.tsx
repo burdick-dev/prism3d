@@ -104,6 +104,38 @@ test("an HTTP search error can retry the same submitted search without losing th
   });
 });
 
+test("an overlong search scope asks the user to shorten the query or select fewer communities", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: settings },
+    [`POST ${searchPath}`]: { status: 422, body: { code: "scope_too_long" } },
+  });
+  const user = openPage();
+  const input = await screen.findByRole<HTMLInputElement>("searchbox");
+  await user.type(input, "bracket{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toMatch(/shorten your query or select fewer communities/i);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(input.value).toBe("bracket");
+  await user.click(screen.getByRole("button", { name: "Edit search" }));
+  expect(document.activeElement === input).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Model Club" }));
+  api.route(`POST ${searchPath}`, { body: { results: [] } });
+  await user.click(screen.getByRole("button", { name: "Search" }));
+  expect(await screen.findByRole("heading", { name: "No results from Printables" })).toBeTruthy();
+});
+
+test.each([undefined, null, { code: "other_validation_error" }])(
+  "uncoded or unrelated 422 replies are not treated as an overlong scope (%p)",
+  async (body) => {
+    fakeApi({
+      [`GET ${settingsPath}`]: { body: settings },
+      [`POST ${searchPath}`]: { status: 422, body },
+    });
+    const user = openPage();
+    await user.type(await screen.findByRole("searchbox"), "bracket{Enter}");
+    expect(await screen.findByRole("heading", { name: "Web search is unavailable" })).toBeTruthy();
+  },
+);
+
 test("setup guidance is plain text when no provider is configured", async () => {
   const api = fakeApi({
     [`GET ${settingsPath}`]: { body: { ...settings, provider: null, has_api_key: false } },
@@ -114,6 +146,18 @@ test("setup guidance is plain text when no provider is configured", async () => 
   expect(within(guidance).queryByRole("link")).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(api.sent("POST", searchPath)).toHaveLength(0);
+});
+
+test("a stored key that needs replacement shows setup guidance instead of search", async () => {
+  fakeApi({
+    [`GET ${settingsPath}`]: { body: { ...settings, key_needs_replacement: true } },
+  });
+  openPage();
+  const guidance = await screen.findByRole("region", { name: "Set up Discover" });
+  expect(within(guidance).getByText(/replace your saved API key/i)).toBeTruthy();
+  expect(within(guidance).getByText(/settings → projects → discover/i)).toBeTruthy();
+  expect(within(guidance).queryByRole("link")).toBeNull();
+  expect(screen.queryByRole("searchbox")).toBeNull();
 });
 
 test("a signed-out search returns to Discover after signing in", async () => {
@@ -144,6 +188,13 @@ test("examples fill the search without sending it, and results cannot open non-w
         results: [
           { title: "Example model", url: "https://models.example/case", domain: "models.example", snippet: null },
           { title: "Invalid model", url: "data:text/plain,result", domain: "models.example", snippet: null },
+          {
+            title: "Credentialed URL",
+            url: "https://user@models.example/case",
+            domain: "models.example",
+            snippet: null,
+          },
+          { title: "Malformed URL", url: "/case", domain: "models.example", snippet: null },
         ],
       },
     },
@@ -154,6 +205,8 @@ test("examples fill the search without sending it, and results cannot open non-w
   await user.keyboard("{Enter}");
   expect(await screen.findByRole("heading", { name: "Example model" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Invalid model" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Credentialed URL" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Malformed URL" })).toBeNull();
   expect(api.sent("POST", searchPath)[0].body).toEqual({
     query: "Snap-fit enclosure",
     domains: ["printables.com", "models.example"],

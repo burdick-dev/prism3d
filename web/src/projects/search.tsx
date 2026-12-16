@@ -12,18 +12,32 @@ export function Search({ communities }: { communities: Community[] }) {
   const field = useRef<HTMLInputElement>(null);
   const search = useDiscoverSearch();
   const domains = communities.filter(({ domain }) => !excluded.includes(domain)).map(({ domain }) => domain);
+  const query = input.trim();
+  const canSubmit = Boolean(query) && domains.length > 0 && !search.isPending;
   const submitted = search.variables;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const query = input.trim();
-    if (query && domains.length && !search.isPending) search.mutate({ query, domains });
+    if (canSubmit) search.mutate({ query, domains });
   }
 
   function searchAll(query: string) {
     setInput(query);
     setExcluded([]);
     search.mutate({ query, domains: communities.map(({ domain }) => domain) });
+  }
+
+  function toggleSite(domain: string) {
+    setExcluded((sites) => (sites.includes(domain) ? sites.filter((site) => site !== domain) : [...sites, domain]));
+  }
+
+  function edit() {
+    field.current?.focus();
+  }
+
+  function chooseExample(example: string) {
+    setInput(example);
+    edit();
   }
 
   return (
@@ -45,68 +59,65 @@ export function Search({ communities }: { communities: Community[] }) {
             value={input}
             onChange={(event) => setInput(event.target.value)}
           />
-          <Button type="submit" disabled={!input.trim() || !domains.length || search.isPending}>
+          <Button type="submit" disabled={!canSubmit}>
             Search
           </Button>
         </div>
-        <SiteChips communities={communities} excluded={excluded} onChange={setExcluded} />
+        <SiteChips communities={communities} domains={domains} onToggle={toggleSite} />
       </form>
       {submitted ? (
         <SearchResults
           search={search}
           submitted={submitted}
           communities={communities}
-          edit={() => field.current?.focus()}
+          edit={edit}
           searchAll={searchAll}
         />
       ) : (
-        <section className="card project-panel">
-          <h2>Try a search</h2>
-          <p>Pick an example or describe the part you need.</p>
-          <div className="project-chips">
-            {examples.map((example) => (
-              <Button
-                type="button"
-                className="project-chip"
-                key={example}
-                onClick={() => {
-                  setInput(example);
-                  field.current?.focus();
-                }}
-              >
-                {example}
-              </Button>
-            ))}
-          </div>
-        </section>
+        <SearchExamples choose={chooseExample} />
       )}
     </>
   );
 }
 
+function SearchExamples({ choose }: { choose: (example: string) => void }) {
+  return (
+    <section className="card project-panel">
+      <h2>Try a search</h2>
+      <p>Pick an example or describe the part you need.</p>
+      <div className="project-chips">
+        {examples.map((example) => (
+          <Button type="button" className="project-chip" key={example} onClick={() => choose(example)}>
+            {example}
+          </Button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function SiteChips({
   communities,
-  excluded,
-  onChange,
+  domains,
+  onToggle,
 }: {
   communities: Community[];
-  excluded: string[];
-  onChange: (excluded: string[]) => void;
+  domains: string[];
+  onToggle: (domain: string) => void;
 }) {
-  const selected = communities.filter(({ domain }) => !excluded.includes(domain)).length;
   return (
     <fieldset className="project-scope">
       <legend>Search in</legend>
       <div className="project-chips">
         {communities.map(({ domain, name }) => {
-          const active = !excluded.includes(domain);
+          const active = domains.includes(domain);
           return (
             <Button
               type="button"
               className="project-chip"
               key={domain}
               aria-pressed={active}
-              onClick={() => onChange(active ? [...excluded, domain] : excluded.filter((site) => site !== domain))}
+              onClick={() => onToggle(domain)}
             >
               {active ? <span aria-hidden="true">✓</span> : null}
               {name}
@@ -115,8 +126,8 @@ function SiteChips({
         })}
       </div>
       <p role="status">
-        {selected
-          ? `${selected} selected. Communities are managed in Settings.`
+        {domains.length
+          ? `${domains.length} selected. Communities are managed in Settings.`
           : "Select at least one community to search."}
       </p>
     </fieldset>

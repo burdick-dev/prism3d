@@ -280,7 +280,20 @@ async fn workshop_with(db: &Database, options: Options) -> Workshop {
 
 /// The Workshop app with sign-in already required, and the issuer's `user-1` linked to a profile.
 async fn signed_in_workshop(db: &Database) -> Workshop {
-    let workshop = workshop_with(db, Options::default()).await;
+    signed_in_workshop_with(db, Options::default()).await
+}
+
+/// At a bare address no passkey is offered, so /login goes straight to the only provider.
+async fn signed_in_bare_workshop(db: &Database) -> Workshop {
+    let options = Options {
+        bare_address: true,
+        ..Options::default()
+    };
+    signed_in_workshop_with(db, options).await
+}
+
+async fn signed_in_workshop_with(db: &Database, options: Options) -> Workshop {
+    let workshop = workshop_with(db, options).await;
     require_sign_in(&db.pool).await;
     link(&db.pool, &workshop.issuer, "user-1").await;
     workshop
@@ -470,7 +483,7 @@ async fn a_cancelled_sign_in_is_reported_as_denied() {
 #[tokio::test]
 async fn an_oidc_sign_in_sets_a_session_once_and_cannot_be_replayed() {
     let db = common::database().await;
-    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    let Workshop { app, .. } = signed_in_bare_workshop(&db).await;
     let login = fetch(format!("{}/login", app.url), None).await;
     assert_eq!(login.status(), 303);
     let start = location(&login);
@@ -878,7 +891,7 @@ async fn two_simultaneous_disables_never_lock_everyone_out() {
 #[tokio::test]
 async fn a_page_opened_signed_out_returns_after_sign_in_with_its_search() {
     let db = common::database().await;
-    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    let Workshop { app, .. } = signed_in_bare_workshop(&db).await;
 
     let page = format!(
         "{}/login/return/filament/catalog?q=bambu+basic&material=PLA",

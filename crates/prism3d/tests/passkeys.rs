@@ -300,6 +300,30 @@ async fn an_open_workshop_still_shows_the_sign_in_page() {
 }
 
 #[tokio::test]
+async fn with_passkeys_offered_the_sign_in_page_does_not_skip_to_the_only_provider() {
+    let db = common::database().await;
+    let (app, _, _) = ada_in(&db).await;
+    sqlx::query(
+        "insert into identity_providers (id, name, protocol, issuer_url, client_id, client_secret, enabled) \
+         values ($1, 'Workshop', 'oidc', 'https://issuer.example', 'client', 'secret', true)",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let page = common::client()
+        .get(format!("{}/login", app.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        page.status(),
+        StatusCode::OK,
+        "the passkey is offered beside it"
+    );
+}
+
+#[tokio::test]
 async fn a_used_code_makes_no_second_profile() {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;

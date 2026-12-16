@@ -88,8 +88,9 @@ test("the filament app searches the catalog and opens a filament", async ({ page
   await expect(page).toHaveURL(/\?q=bambu\+basic&material=PLA$/);
 });
 
-// The app itself, not only its API, is behind sign-in. With one provider, the sandbox signs the
-// stranger in without asking, so sign-in hands them straight back to the page they opened.
+// The app itself, not only its API, is behind sign-in. The stranger chooses the sandbox beside the
+// passkey offered, which signs them in without asking, and sign-in hands them back to the page
+// they opened.
 test("opening the filament app signed out goes through sign-in and back", async ({ page, browser }) => {
   await signIn(page);
   const stranger = await browser.newContext();
@@ -99,6 +100,7 @@ test("opening the filament app signed out goes through sign-in and back", async 
   expect(answer.status()).toBe(302);
   expect(answer.headers().location).toBe(`/login/return${search}`);
   await visit.goto(search);
+  await visit.getByRole("link", { name: "Continue with Sandbox" }).click();
   await expect(visit).toHaveURL(/\/filament\/catalog\?q=bambu\+basic&material=PLA$/);
   await expect(visit.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
   await stranger.close();

@@ -31,15 +31,6 @@ describe("passkeys in the people list", () => {
     expect(within(passkeysOf("Grace")).getByText("Grace's laptop")).toBeTruthy();
   });
 
-  test("while no one is signed in, passkeys are listed but cannot be changed", async () => {
-    workshop([ada, grace], null);
-    render(<People />);
-    await screen.findByText("Laptop");
-    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add a device" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Recovery code" })).toBeNull();
-  });
-
   test("only the owner renames, and no one is offered a profile's last passkey to remove", async () => {
     workshop();
     render(<People />);

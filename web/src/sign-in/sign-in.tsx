@@ -119,7 +119,8 @@ function useCeremony(next: string) {
     setError(null);
     const result = await ceremony().catch((): PasskeyResult => ({ kind: "refused", error: "unavailable" }));
     if (result.kind === "signed-in") {
-      window.location.assign(next);
+      // `next` is already a path on this site (safeNext); fixing the origin in front keeps it here.
+      window.location.assign(`${window.location.origin}${next}`);
       return;
     }
     setError(signInError(result.error) ?? signInError("unavailable"));

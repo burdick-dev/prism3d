@@ -1,0 +1,1733 @@
+openapi: 3.1.0
+info:
+  title: Prism3D filament API
+  version: 1.0.0-draft
+  summary: Read and change a workshop's spool library from a script, a scale, a slicer or another service.
+  description: |
+    The public API of Prism3D's filament service ([ADR 0021](https://github.com/burdick-dev/prism3d/blob/main/docs/adr/0021-public-filament-api.md)).
+    This document is the contract, written by hand. Within `v1`, fields and endpoints may be added; removing or
+    renaming anything, adding a required input, narrowing a type, or changing a unit or a meaning makes `v2`.
+
+    **Signing in.** Register a client in the workshop's settings, under Filament, with the scopes it needs. Exchange
+    its id and secret for an access token at `POST /token` with the OAuth client-credentials grant, then send the
+    token as `Authorization: Bearer <token>`. A token in a URL is refused. While the workshop runs without sign-in,
+    every request is refused, the token request included.
+
+    **Conventions.**
+    - Every property of an answer is present. A value that is missing is `null`.
+    - Errors are `application/problem+json` (RFC 9457). A 422 lists each field's problem in `errors`.
+    - A list answers `{"items": [...], "next": "<cursor>"}` and takes `limit` and `cursor`. `next` is `null` on the last page.
+    - Edits are `PATCH` with JSON Merge Patch (RFC 7396). Send `If-Match` with the resource's `ETag` to refuse an edit
+      over a change you have not seen.
+    - Times are RFC 3339 in UTC; a date without a time is `YYYY-MM-DD`.
+    - Every amount is an object with its unit, such as `{"value": 812.4, "unit": "g"}`. A request may send any unit
+      of the quantity. Answers use `g`, `mm`, `C`, `min` and `g/cm3` unless `units` asks for others.
+  contact:
+    name: Prism3D
+    url: https://github.com/burdick-dev/prism3d
+  license:
+    name: AGPL-3.0-or-later
+    identifier: AGPL-3.0-or-later
+servers:
+  - url: /api/filament/v1
+security:
+  - client: []
+tags:
+  - name: Tokens
+    description: Getting an access token for a registered client.
+  - name: Spools
+    description: Spools and their tags.
+  - name: Places
+    description: Shelves, cabinets, dryers, AMS units and external holders, and moving spools between them.
+  - name: Condition
+    description: What is observed about a spool, such as the filament a print used and what it weighs.
+
+paths:
+  /token:
+    post:
+      operationId: getToken
+      tags: [Tokens]
+      summary: Get an access token
+      description: |
+        The OAuth 2.0 client-credentials grant (RFC 6749 section 4.4). Answers and errors follow OAuth, not the
+        problem format the rest of the API uses. A wrong, unknown or revoked client is refused.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+            examples:
+              scale:
+                $ref: "#/components/examples/TokenRequest"
+      responses:
+        "200":
+          description: The token, and the scopes it carries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Token"
+              examples:
+                scale:
+                  $ref: "#/components/examples/Token"
+        "400":
+          description: The request is not a client-credentials grant, or asks for a scope the client does not have.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+              examples:
+                scope:
+                  $ref: "#/components/examples/OAuthInvalidScope"
+        "401":
+          description: The client id or secret is wrong, or the client was revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+              examples:
+                revoked:
+                  $ref: "#/components/examples/OAuthInvalidClient"
+        "404":
+          $ref: "#/components/responses/Unavailable"
+
+  /spools:
+    get:
+      operationId: listSpools
+      tags: [Spools]
+      summary: List spools
+      description: Spools in stock and used up, newest first. Removed spools are left out unless `removed` is `true`.
+      security:
+        - client: [spools:read]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Units"
+        - name: state
+          in: query
+          description: Only spools in this state.
+          schema:
+            $ref: "#/components/schemas/SpoolState"
+        - name: place
+          in: query
+          description: Only spools in the place with this code.
+          schema:
+            $ref: "#/components/schemas/PlaceCode"
+        - name: color_id
+          in: query
+          description: Only spools of this catalog color.
+          schema:
+            type: string
+        - name: material
+          in: query
+          description: Only spools of this material, such as `PLA`, compared without regard to case.
+          schema:
+            type: string
+        - name: tag
+          in: query
+          description: Only the spool carrying this NFC or RFID tag value, such as a UID a reader scanned.
+          schema:
+            type: string
+        - name: removed
+          in: query
+          description: Include removed spools.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: A page of spools.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpoolList"
+              examples:
+                page:
+                  $ref: "#/components/examples/SpoolList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/Unavailable"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    post:
+      operationId: addSpool
+      tags: [Spools]
+      summary: Add a spool
+      description: |
+        Adds one spool, from a catalog color or with filament details of its own, and gives it a code. Without
+        `remaining`, the spool starts full.
+      security:
+        - client: [spools:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewSpoolRequest"
+            examples:
+              from_catalog:
+                $ref: "#/components/examples/NewSpoolRequest"
+      responses:
+        "201":
+          description: The spool, as it now is.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spool"
+              examples:
+                added:
+                  $ref: "#/components/examples/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/Unavailable"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    get:
+      operationId: getSpool
+      tags: [Spools]
+      summary: Read a spool
+      description: Any spool by its code, a removed one included.
+      security:
+        - client: [spools:read]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    patch:
+      operationId: editSpool
+      tags: [Spools]
+      summary: Edit a spool
+      description: |
+        A JSON Merge Patch of the spool's filament, purchase, amounts it was bought with, and notes. A filament value
+        set here overrides the catalog's and is listed in `filament.edited`; setting it to `null` goes back to the
+        catalog's. How it was bought, where it is, and what is left are changed by their own operations.
+      security:
+        - client: [spools:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/SpoolPatchRequest"
+            examples:
+              price:
+                $ref: "#/components/examples/SpoolPatchRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/Changed"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    delete:
+      operationId: deleteSpool
+      tags: [Spools]
+      summary: Delete a spool added by mistake
+      description: |
+        Deletes the spool for good. A spool with a print or a drying run recorded is deleted only by naming a
+        `replacement`: its prints, drying runs and tags move there, and the request needs `condition:write` as well.
+        No print is ever removed. To hide a used-up spool instead, remove it.
+      security:
+        - client: [spools:write]
+      parameters:
+        - name: replacement
+          in: query
+          description: The code of the spool its prints, drying runs and tags move to.
+          schema:
+            $ref: "#/components/schemas/SpoolCode"
+        - name: take_usage
+          in: query
+          description: With a replacement, whether the grams its prints took off are taken off the replacement too.
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "204":
+          description: The spool is gone.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}/used-up:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    post:
+      operationId: markUsedUp
+      tags: [Spools]
+      summary: Mark a spool used up
+      description: A person's judgement that the spool is finished, whatever its remaining weight says.
+      security:
+        - client: [spools:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}/in-stock:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    post:
+      operationId: bringBack
+      tags: [Spools]
+      summary: Bring a used-up spool back into stock
+      description: Records the weight the spool has left, so it needs `condition:write` as well as `spools:write`.
+      security:
+        - client: [spools:write, condition:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InStockRequest"
+            examples:
+              left:
+                $ref: "#/components/examples/InStockRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}/removed:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    post:
+      operationId: removeSpool
+      tags: [Spools]
+      summary: Remove a used-up spool
+      description: |
+        Hides a used-up spool from lists and pickers. Its prints still name it, and it still opens by its code.
+        Only a used-up spool can be removed.
+      security:
+        - client: [spools:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}/restored:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    post:
+      operationId: restoreSpool
+      tags: [Spools]
+      summary: Restore a removed spool
+      description: Brings a removed spool back, as used up.
+      security:
+        - client: [spools:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}/tags:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    post:
+      operationId: addTag
+      tags: [Spools]
+      summary: Add an NFC tag to a spool
+      description: |
+        Records an NFC tag's UID on the spool. A tag already on another spool, or a used-up spool, is refused. RFID
+        tags are linked only while a printer reads them in a slot, so they cannot be added here.
+      security:
+        - client: [spools:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewTagRequest"
+            examples:
+              nfc:
+                $ref: "#/components/examples/NewTagRequest"
+      responses:
+        "201":
+          description: The tag, as the spool now carries it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tag"
+              examples:
+                nfc:
+                  $ref: "#/components/examples/NfcTag"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}/tags/{tag_id}:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+      - name: tag_id
+        in: path
+        required: true
+        description: The tag's id.
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: removeTag
+      tags: [Spools]
+      summary: Take a tag off a spool
+      description: Takes an NFC tag, or a printer's RFID tag that was linked by mistake, off the spool.
+      security:
+        - client: [spools:write]
+      responses:
+        "204":
+          description: The spool no longer carries the tag.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /spools/{code}/move:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    post:
+      operationId: moveSpool
+      tags: [Places]
+      summary: Move a spool
+      description: |
+        Puts the spool in a place, at a column and row on a shelf or cabinet or a position in an AMS, or takes it out
+        of every place with `place: null`. Moving a spool into storage makes that spot its home.
+      security:
+        - client: [places:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveRequest"
+            examples:
+              shelf:
+                $ref: "#/components/examples/MoveRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}/return:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    post:
+      operationId: returnSpool
+      tags: [Places]
+      summary: Return a spool to its home
+      description: Puts the spool back in its home spot. A spool with no home is refused with 409.
+      security:
+        - client: [places:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}/usage:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    post:
+      operationId: reportUsage
+      tags: [Condition]
+      summary: Report filament a print used
+      description: |
+        Takes the amount off the spool's remaining weight, which never goes below zero. A length is converted with
+        the spool's diameter and density. Reports with the same `print.id` add up to one print on the spool.
+
+        Send a `report_id` when you may retry: a report repeating one for the same spool, amount and print is
+        answered as the first was and not counted again. The same `report_id` with anything else is refused with 409.
+        Print and report ids belong to the client that sends them.
+      security:
+        - client: [condition:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UsageRequest"
+            examples:
+              finished:
+                $ref: "#/components/examples/UsageRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /spools/{code}/weighings:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    post:
+      operationId: weighSpool
+      tags: [Condition]
+      summary: Record what a spool weighs
+      description: |
+        Sets the remaining weight from a scale. With `includes_spool`, the spool's empty weight is taken off first,
+        so a spool with no empty weight known is refused with 409.
+      security:
+        - client: [condition:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WeighingRequest"
+            examples:
+              on_a_scale:
+                $ref: "#/components/examples/WeighingRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Spool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /places:
+    get:
+      operationId: listPlaces
+      tags: [Places]
+      summary: List places
+      description: Places in the order the workshop arranged them.
+      security:
+        - client: [places:read]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: kind
+          in: query
+          description: Only places of this kind.
+          schema:
+            $ref: "#/components/schemas/PlaceKind"
+      responses:
+        "200":
+          description: A page of places.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceList"
+              examples:
+                page:
+                  $ref: "#/components/examples/PlaceList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/Unavailable"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /places/{place_code}:
+    parameters:
+      - name: place_code
+        in: path
+        required: true
+        description: The place's three-character code.
+        schema:
+          $ref: "#/components/schemas/PlaceCode"
+    get:
+      operationId: getPlace
+      tags: [Places]
+      summary: Read a place
+      description: A place by its code, with how many spools are in it now.
+      security:
+        - client: [places:read]
+      responses:
+        "200":
+          description: The place.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Place"
+              examples:
+                shelf:
+                  $ref: "#/components/examples/Shelf"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  securitySchemes:
+    client:
+      type: oauth2
+      description: A client registered in the workshop's settings, with the scopes it may have.
+      flows:
+        clientCredentials:
+          tokenUrl: /api/filament/v1/token
+          scopes:
+            spools:read: Read spools and their tags.
+            spools:write: Add, edit, mark used up, remove and delete spools, and add and remove their tags.
+            places:read: Read places and their spots.
+            places:write: Move spools and return them home.
+            condition:read: Read what is observed about spools.
+            condition:write: Report filament used, record weighings, and bring a used-up spool back.
+            catalog:read: Read the catalog's filaments and colors.
+            labels:read: Draw spool, color and place labels.
+
+  parameters:
+    SpoolCode:
+      name: code
+      in: path
+      required: true
+      description: The spool's code, as its label shows it. Lower case is read as upper case.
+      schema:
+        $ref: "#/components/schemas/SpoolCode"
+    Limit:
+      name: limit
+      in: query
+      description: The most items on a page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      description: The `next` of the page before. Leave it out for the first page.
+      schema:
+        type: string
+    Units:
+      name: units
+      in: query
+      description: |
+        The units to answer in, for each kind of quantity, such as `weight:oz,temperature:F`. A kind not named is
+        answered in `g`, `mm`, `C`, `min` or `g/cm3`.
+      schema:
+        type: string
+        pattern: "^(weight:(g|kg|oz|lb)|length:(mm|m|ft)|temperature:(C|F)|duration:(min|h))(,(weight:(g|kg|oz|lb)|length:(mm|m|ft)|temperature:(C|F)|duration:(min|h)))*$"
+      example: weight:oz,temperature:F
+    IfMatch:
+      name: If-Match
+      in: header
+      description: The `ETag` the client last read. A spool changed since answers 412.
+      schema:
+        type: string
+
+  headers:
+    ETag:
+      description: The resource's version, to send as `If-Match` with an edit.
+      schema:
+        type: string
+      example: '"5f1c9a"'
+    Location:
+      description: Where the new resource is read.
+      schema:
+        type: string
+      example: /api/filament/v1/spools/K7Q2M
+
+  responses:
+    Spool:
+      description: The spool, as it now is.
+      headers:
+        ETag:
+          $ref: "#/components/headers/ETag"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Spool"
+          examples:
+            spool:
+              $ref: "#/components/examples/Spool"
+    Unauthorized:
+      description: No valid access token was sent, or the client was revoked.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            unauthorized:
+              $ref: "#/components/examples/Unauthorized"
+    Forbidden:
+      description: The token's scopes do not allow this.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            forbidden:
+              $ref: "#/components/examples/Forbidden"
+    NotFound:
+      description: Nothing has this code or id.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            not_found:
+              $ref: "#/components/examples/NotFound"
+    Unavailable:
+      description: The workshop runs without sign-in, so the public API is not offered.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            unavailable:
+              $ref: "#/components/examples/Unavailable"
+    Conflict:
+      description: The spool's state does not allow this, such as removing a spool still in stock.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            conflict:
+              $ref: "#/components/examples/Conflict"
+    Changed:
+      description: The resource changed since the `If-Match` version. Read it again before editing.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            changed:
+              $ref: "#/components/examples/Changed"
+    Invalid:
+      description: A value is not right. `errors` names each one.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            invalid:
+              $ref: "#/components/examples/Invalid"
+
+  schemas:
+    SpoolCode:
+      description: A spool's five-character code. Its alphabet leaves out 0, O, 1, I and L.
+      type: string
+      pattern: "^[2-9A-HJKMNP-Z]{5}$"
+    PlaceCode:
+      description: A place's three-character code, from the spool codes' alphabet.
+      type: string
+      pattern: "^[2-9A-HJKMNP-Z]{3}$"
+    SpoolState:
+      type: string
+      enum: [in_stock, used_up]
+
+    Weight:
+      type: object
+      required: [value, unit]
+      properties:
+        value:
+          type: number
+        unit:
+          type: string
+          enum: [g, kg, oz, lb]
+    Length:
+      type: object
+      required: [value, unit]
+      properties:
+        value:
+          type: number
+        unit:
+          type: string
+          enum: [mm, m, ft]
+    Temperature:
+      type: object
+      required: [value, unit]
+      properties:
+        value:
+          type: number
+        unit:
+          type: string
+          enum: [C, F]
+    Duration:
+      type: object
+      required: [value, unit]
+      properties:
+        value:
+          type: number
+        unit:
+          type: string
+          enum: [min, h]
+    Density:
+      type: object
+      required: [value, unit]
+      properties:
+        value:
+          type: number
+        unit:
+          type: string
+          enum: [g/cm3]
+    TemperatureRange:
+      type: object
+      required: [min, max]
+      properties:
+        min:
+          oneOf:
+            - $ref: "#/components/schemas/Temperature"
+            - type: "null"
+        max:
+          oneOf:
+            - $ref: "#/components/schemas/Temperature"
+            - type: "null"
+    Price:
+      description: A price as it was paid. `amount` is a decimal string, so it keeps its cents exactly.
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          pattern: "^[0-9]+(\\.[0-9]{1,4})?$"
+        currency:
+          description: An ISO 4217 code.
+          type: string
+          pattern: "^[A-Z]{3}$"
+
+    Spool:
+      type: object
+      required:
+        [code, state, removed_at, filament, amount, place, home, purchase, tags, last_drying, notes, created_at, updated_at]
+      properties:
+        code:
+          $ref: "#/components/schemas/SpoolCode"
+        state:
+          $ref: "#/components/schemas/SpoolState"
+        removed_at:
+          description: When the spool was removed, or `null` while it is not.
+          type: [string, "null"]
+          format: date-time
+        filament:
+          $ref: "#/components/schemas/Filament"
+        amount:
+          $ref: "#/components/schemas/SpoolAmount"
+        place:
+          description: Where the spool is, or `null` when it is in no place.
+          oneOf:
+            - $ref: "#/components/schemas/PlaceRef"
+            - type: "null"
+        home:
+          description: Where the spool goes back to, or `null` when it has no home.
+          oneOf:
+            - $ref: "#/components/schemas/PlaceRef"
+            - type: "null"
+        purchase:
+          $ref: "#/components/schemas/Purchase"
+        tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+        last_drying:
+          description: The spool's most recent drying run, or `null` when it was never dried.
+          oneOf:
+            - $ref: "#/components/schemas/DryingSummary"
+            - type: "null"
+        notes:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Filament:
+      description: What the spool holds. Values come from its catalog color unless a person changed them.
+      type: object
+      required:
+        [color_id, brand, name, material, color, diameter, density, nozzle_temperature, bed_temperature, edited]
+      properties:
+        color_id:
+          description: The catalog color, or `null` for a spool with filament details of its own.
+          type: [string, "null"]
+        brand:
+          type: [string, "null"]
+        name:
+          type: string
+        material:
+          type: [string, "null"]
+        color:
+          $ref: "#/components/schemas/Color"
+        diameter:
+          $ref: "#/components/schemas/Length"
+        density:
+          oneOf:
+            - $ref: "#/components/schemas/Density"
+            - type: "null"
+        nozzle_temperature:
+          $ref: "#/components/schemas/TemperatureRange"
+        bed_temperature:
+          $ref: "#/components/schemas/TemperatureRange"
+        edited:
+          description: The filament values a person changed over the catalog's, by name.
+          type: array
+          items:
+            type: string
+            enum: [brand, name, material, color, diameter, density, nozzle_temperature, bed_temperature]
+    Color:
+      type: object
+      required: [name, hex]
+      properties:
+        name:
+          type: [string, "null"]
+        hex:
+          description: One value for a plain color; several for a multicolor filament.
+          type: array
+          items:
+            type: string
+            pattern: "^#[0-9A-F]{6}$"
+    SpoolAmount:
+      description: What the spool held when bought, what is left, and what it weighs empty. Used is starting less remaining.
+      type: object
+      required: [starting, remaining, empty_spool]
+      properties:
+        starting:
+          $ref: "#/components/schemas/Weight"
+        remaining:
+          $ref: "#/components/schemas/Weight"
+        empty_spool:
+          description: What the spool weighs with no filament on it, or `null` when that is not known.
+          oneOf:
+            - $ref: "#/components/schemas/Weight"
+            - type: "null"
+    PlaceRef:
+      description: A place, and where in it.
+      type: object
+      required: [code, name, spot]
+      properties:
+        code:
+          $ref: "#/components/schemas/PlaceCode"
+        name:
+          type: string
+        spot:
+          $ref: "#/components/schemas/Spot"
+    Spot:
+      description: |
+        Where in the place. A shelf or cabinet has a `column` and `row`, an AMS a `position`. Each is `null` where it
+        does not apply, or where no one has said which.
+      type: object
+      required: [column, row, position]
+      properties:
+        column:
+          type: [integer, "null"]
+          minimum: 1
+        row:
+          type: [integer, "null"]
+          minimum: 1
+        position:
+          type: [integer, "null"]
+          minimum: 1
+    Purchase:
+      type: object
+      required: [price, seller, order_number, purchase_date, lot, purchased_as]
+      properties:
+        price:
+          oneOf:
+            - $ref: "#/components/schemas/Price"
+            - type: "null"
+        seller:
+          type: [string, "null"]
+        order_number:
+          type: [string, "null"]
+        purchase_date:
+          type: [string, "null"]
+          format: date
+        lot:
+          type: [string, "null"]
+        purchased_as:
+          description: How the filament was bought. It never changes.
+          $ref: "#/components/schemas/PurchasedAs"
+    PurchasedAs:
+      type: string
+      enum: [spool, cardboard, refill]
+    Tag:
+      type: object
+      required: [id, kind, value, added_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          description: An NFC tag a person added, or a maker's RFID tag a printer linked.
+          type: string
+          enum: [nfc, bambu_rfid]
+        value:
+          description: The tag's UID, or the maker's tray id.
+          type: string
+        added_at:
+          type: string
+          format: date-time
+    DryingSummary:
+      type: object
+      required: [id, started_at, duration, temperature, place]
+      properties:
+        id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+        duration:
+          $ref: "#/components/schemas/Duration"
+        temperature:
+          $ref: "#/components/schemas/Temperature"
+        place:
+          description: The dryer, or `null` for somewhere else, such as an oven.
+          oneOf:
+            - $ref: "#/components/schemas/PlaceRef"
+            - type: "null"
+    SpoolList:
+      type: object
+      required: [items, next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Spool"
+        next:
+          description: The cursor for the next page, or `null` on the last page.
+          type: [string, "null"]
+
+    PlaceKind:
+      type: string
+      enum: [shelf, cabinet, dryer, ams, external]
+    Place:
+      type: object
+      required: [code, name, kind, grid, positions, dehumidifier, printer, spool_count]
+      properties:
+        code:
+          $ref: "#/components/schemas/PlaceCode"
+        name:
+          type: string
+        kind:
+          $ref: "#/components/schemas/PlaceKind"
+        grid:
+          description: A shelf's or cabinet's columns and rows, or `null` for any other place.
+          oneOf:
+            - $ref: "#/components/schemas/Grid"
+            - type: "null"
+        positions:
+          description: How many positions an AMS has, or `null` for any other place.
+          type: [integer, "null"]
+          minimum: 1
+        dehumidifier:
+          description: Whether a cabinet has an active dehumidifier. Always `false` for other places.
+          type: boolean
+        printer:
+          description: The printer an AMS or external holder belongs to, or `null` for a place you add.
+          oneOf:
+            - $ref: "#/components/schemas/PrinterRef"
+            - type: "null"
+        spool_count:
+          description: How many spools are in the place now.
+          type: integer
+          minimum: 0
+    Grid:
+      type: object
+      required: [columns, rows]
+      properties:
+        columns:
+          type: integer
+          minimum: 1
+        rows:
+          type: integer
+          minimum: 1
+    PrinterRef:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    PlaceList:
+      type: object
+      required: [items, next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Place"
+        next:
+          description: The cursor for the next page, or `null` on the last page.
+          type: [string, "null"]
+
+    NewSpoolRequest:
+      type: object
+      required: [starting, purchased_as]
+      properties:
+        color_id:
+          description: The catalog color. Leave it out and send `filament` for a spool with details of its own.
+          type: string
+        filament:
+          $ref: "#/components/schemas/CustomFilamentRequest"
+        starting:
+          $ref: "#/components/schemas/Weight"
+        remaining:
+          $ref: "#/components/schemas/Weight"
+        empty_spool:
+          $ref: "#/components/schemas/Weight"
+        purchased_as:
+          $ref: "#/components/schemas/PurchasedAs"
+        price:
+          $ref: "#/components/schemas/Price"
+        seller:
+          type: string
+        order_number:
+          type: string
+        purchase_date:
+          type: string
+          format: date
+        lot:
+          type: string
+        notes:
+          type: string
+        place:
+          $ref: "#/components/schemas/DestinationRequest"
+      oneOf:
+        - required: [color_id]
+        - required: [filament]
+    CustomFilamentRequest:
+      description: Filament details for a spool with no catalog color.
+      type: object
+      required: [name, material, color, diameter]
+      properties:
+        brand:
+          type: string
+        name:
+          type: string
+        material:
+          type: string
+        color:
+          $ref: "#/components/schemas/ColorRequest"
+        diameter:
+          $ref: "#/components/schemas/Length"
+        density:
+          $ref: "#/components/schemas/Density"
+        nozzle_temperature:
+          $ref: "#/components/schemas/TemperatureRangeRequest"
+        bed_temperature:
+          $ref: "#/components/schemas/TemperatureRangeRequest"
+    ColorRequest:
+      type: object
+      required: [hex]
+      properties:
+        name:
+          type: string
+        hex:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            pattern: "^#[0-9A-Fa-f]{6}$"
+    TemperatureRangeRequest:
+      type: object
+      properties:
+        min:
+          $ref: "#/components/schemas/Temperature"
+        max:
+          $ref: "#/components/schemas/Temperature"
+    SpoolPatchRequest:
+      description: A JSON Merge Patch. A member left out is unchanged; `null` clears it, or for a filament value goes back to the catalog's.
+      type: object
+      properties:
+        filament:
+          type: object
+          properties:
+            brand:
+              type: [string, "null"]
+            name:
+              type: [string, "null"]
+            material:
+              type: [string, "null"]
+            color:
+              oneOf:
+                - $ref: "#/components/schemas/ColorRequest"
+                - type: "null"
+            diameter:
+              oneOf:
+                - $ref: "#/components/schemas/Length"
+                - type: "null"
+            density:
+              oneOf:
+                - $ref: "#/components/schemas/Density"
+                - type: "null"
+            nozzle_temperature:
+              oneOf:
+                - $ref: "#/components/schemas/TemperatureRangeRequest"
+                - type: "null"
+            bed_temperature:
+              oneOf:
+                - $ref: "#/components/schemas/TemperatureRangeRequest"
+                - type: "null"
+        amount:
+          type: object
+          properties:
+            starting:
+              $ref: "#/components/schemas/Weight"
+            empty_spool:
+              oneOf:
+                - $ref: "#/components/schemas/Weight"
+                - type: "null"
+        purchase:
+          type: object
+          properties:
+            price:
+              oneOf:
+                - $ref: "#/components/schemas/Price"
+                - type: "null"
+            seller:
+              type: [string, "null"]
+            order_number:
+              type: [string, "null"]
+            purchase_date:
+              type: [string, "null"]
+              format: date
+            lot:
+              type: [string, "null"]
+        notes:
+          type: [string, "null"]
+    InStockRequest:
+      type: object
+      required: [remaining]
+      properties:
+        remaining:
+          $ref: "#/components/schemas/Weight"
+    NewTagRequest:
+      type: object
+      required: [kind, value]
+      properties:
+        kind:
+          type: string
+          enum: [nfc]
+        value:
+          description: The tag's UID as a reader gives it, such as `04:A2:19:B2:5C:61:80`.
+          type: string
+          minLength: 1
+          maxLength: 64
+    DestinationRequest:
+      description: A place by its code, and where in it. A one-column shelf needs no `column`.
+      type: object
+      required: [code]
+      properties:
+        code:
+          $ref: "#/components/schemas/PlaceCode"
+        column:
+          type: integer
+          minimum: 1
+        row:
+          type: integer
+          minimum: 1
+        position:
+          type: integer
+          minimum: 1
+    MoveRequest:
+      type: object
+      required: [place]
+      properties:
+        place:
+          description: Where the spool goes, or `null` to take it out of every place.
+          oneOf:
+            - $ref: "#/components/schemas/DestinationRequest"
+            - type: "null"
+    UsageRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          description: What the print used, by weight or by length.
+          oneOf:
+            - $ref: "#/components/schemas/Weight"
+            - $ref: "#/components/schemas/Length"
+        report_id:
+          description: The client's id for this report, so a retry is not counted twice.
+          type: string
+          minLength: 1
+          maxLength: 128
+        print:
+          $ref: "#/components/schemas/PrintRequest"
+    PrintRequest:
+      description: The print the filament went to. Reports with the same `id` add up to one print.
+      type: object
+      required: [id]
+      properties:
+        id:
+          description: The client's id for the print.
+          type: string
+          minLength: 1
+          maxLength: 128
+        name:
+          type: string
+        printer:
+          description: The printer's name, as the client knows it.
+          type: string
+        outcome:
+          type: string
+          enum: [printing, finished, failed, cancelled]
+    WeighingRequest:
+      type: object
+      required: [weight, includes_spool]
+      properties:
+        weight:
+          $ref: "#/components/schemas/Weight"
+        includes_spool:
+          description: Whether the weight includes the empty spool, as a scale weighing the whole spool gives it.
+          type: boolean
+
+    TokenRequest:
+      type: object
+      required: [grant_type, client_id, client_secret]
+      properties:
+        grant_type:
+          type: string
+          enum: [client_credentials]
+        client_id:
+          type: string
+        client_secret:
+          type: string
+        scope:
+          description: The scopes to ask for, separated by spaces. Leave it out for every scope the client has.
+          type: string
+    Token:
+      type: object
+      required: [access_token, token_type, expires_in, scope]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          description: Seconds until the token stops working, as OAuth names it.
+          type: integer
+        scope:
+          description: The scopes the token carries, separated by spaces.
+          type: string
+    OAuthError:
+      description: An OAuth error (RFC 6749 section 5.2).
+      type: object
+      required: [error, error_description]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request, invalid_client, unsupported_grant_type, invalid_scope]
+        error_description:
+          type: [string, "null"]
+
+    Problem:
+      description: An RFC 9457 problem.
+      type: object
+      required: [type, title, status, detail, instance, errors]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: [string, "null"]
+        instance:
+          type: [string, "null"]
+        errors:
+          description: Each field's problem on a 422, or `null` otherwise.
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/FieldError"
+    FieldError:
+      type: object
+      required: [pointer, detail]
+      properties:
+        pointer:
+          description: A JSON Pointer (RFC 6901) to the field in the request, or `#/<parameter>` for a query parameter.
+          type: string
+        detail:
+          type: string
+
+  examples:
+    TokenRequest:
+      value:
+        grant_type: client_credentials
+        client_id: 3f0f7d2e-8a51-4a2e-9a8c-5c7d0b1e2f34
+        client_secret: s3cr3t-shown-once
+        scope: spools:read condition:write
+    Token:
+      value:
+        access_token: eyJhbGciOiJFZERTQSJ9.example
+        token_type: Bearer
+        expires_in: 3600
+        scope: spools:read condition:write
+    OAuthInvalidScope:
+      value:
+        error: invalid_scope
+        error_description: This client may not ask for places:write.
+    OAuthInvalidClient:
+      value:
+        error: invalid_client
+        error_description: null
+    Spool:
+      value:
+        code: K7Q2M
+        state: in_stock
+        removed_at: null
+        filament:
+          color_id: 6b3c0d5e-2f1a-4c8e-9d7b-0a1e2f3c4d5e
+          brand: Prusament
+          name: Galaxy Black
+          material: PLA
+          color:
+            name: Galaxy Black
+            hex: ["#2B2B2E"]
+          diameter: { value: 1.75, unit: mm }
+          density: { value: 1.24, unit: g/cm3 }
+          nozzle_temperature:
+            min: { value: 205, unit: C }
+            max: { value: 225, unit: C }
+          bed_temperature:
+            min: { value: 40, unit: C }
+            max: { value: 60, unit: C }
+          edited: []
+        amount:
+          starting: { value: 1000, unit: g }
+          remaining: { value: 812.4, unit: g }
+          empty_spool: { value: 201, unit: g }
+        place:
+          code: R7K
+          name: Shelf A
+          spot: { column: 2, row: 1, position: null }
+        home:
+          code: R7K
+          name: Shelf A
+          spot: { column: 2, row: 1, position: null }
+        purchase:
+          price: { amount: "24.99", currency: EUR }
+          seller: Prusa Research
+          order_number: "1204331"
+          purchase_date: "2026-11-30"
+          lot: "2611-04"
+          purchased_as: spool
+        tags:
+          - id: 8d2e4f6a-1b3c-4d5e-8f7a-9b0c1d2e3f4a
+            kind: nfc
+            value: "04:A2:19:B2:5C:61:80"
+            added_at: "2026-12-01T09:12:00Z"
+        last_drying:
+          id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+          started_at: "2026-12-10T20:00:00Z"
+          duration: { value: 240, unit: min }
+          temperature: { value: 50, unit: C }
+          place:
+            code: D4X
+            name: Sunlu S4
+            spot: { column: null, row: null, position: null }
+        notes: null
+        created_at: "2026-12-01T09:10:00Z"
+        updated_at: "2026-12-14T18:31:07Z"
+    SpoolList:
+      value:
+        items:
+          - code: P9WZT
+            state: used_up
+            removed_at: null
+            filament:
+              color_id: null
+              brand: Local Maker
+              name: Sea Glass
+              material: PETG
+              color:
+                name: null
+                hex: ["#5FB8A6", "#C9E7E1"]
+              diameter: { value: 1.75, unit: mm }
+              density: null
+              nozzle_temperature: { min: null, max: null }
+              bed_temperature: { min: null, max: null }
+              edited: []
+            amount:
+              starting: { value: 750, unit: g }
+              remaining: { value: 0, unit: g }
+              empty_spool: null
+            place: null
+            home: null
+            purchase:
+              price: null
+              seller: null
+              order_number: null
+              purchase_date: null
+              lot: null
+              purchased_as: refill
+            tags: []
+            last_drying: null
+            notes: Gift from the makerspace.
+            created_at: "2026-10-02T12:00:00Z"
+            updated_at: "2026-12-12T08:00:00Z"
+        next: eyJhZnRlciI6IlA5V1pUIn0
+    NewSpoolRequest:
+      value:
+        color_id: 6b3c0d5e-2f1a-4c8e-9d7b-0a1e2f3c4d5e
+        starting: { value: 1, unit: kg }
+        empty_spool: { value: 201, unit: g }
+        purchased_as: spool
+        price: { amount: "24.99", currency: EUR }
+        seller: Prusa Research
+        purchase_date: "2026-11-30"
+        place: { code: R7K, column: 2, row: 1 }
+    SpoolPatchRequest:
+      value:
+        purchase:
+          price: { amount: "22.49", currency: EUR }
+        filament:
+          nozzle_temperature:
+            min: { value: 410, unit: F }
+        notes: null
+    InStockRequest:
+      value:
+        remaining: { value: 120, unit: g }
+    NewTagRequest:
+      value:
+        kind: nfc
+        value: "04:A2:19:B2:5C:61:80"
+    NfcTag:
+      value:
+        id: 8d2e4f6a-1b3c-4d5e-8f7a-9b0c1d2e3f4a
+        kind: nfc
+        value: "04:A2:19:B2:5C:61:80"
+        added_at: "2026-12-01T09:12:00Z"
+    MoveRequest:
+      value:
+        place: { code: R7K, column: 2, row: 1 }
+    UsageRequest:
+      value:
+        amount: { value: 3.42, unit: m }
+        report_id: octoprint-7c1e-0003
+        print:
+          id: octoprint-7c1e
+          name: Benchy
+          printer: MK4S
+          outcome: finished
+    WeighingRequest:
+      value:
+        weight: { value: 1013.4, unit: g }
+        includes_spool: true
+    PlaceList:
+      value:
+        items:
+          - code: R7K
+            name: Shelf A
+            kind: shelf
+            grid: { columns: 3, rows: 4 }
+            positions: null
+            dehumidifier: false
+            printer: null
+            spool_count: 9
+          - code: M3T
+            name: H2D A
+            kind: ams
+            grid: null
+            positions: 4
+            dehumidifier: false
+            printer:
+              id: 0f9e8d7c-6b5a-4c3d-9e2f-1a0b9c8d7e6f
+              name: H2D
+            spool_count: 4
+        next: null
+    Shelf:
+      value:
+        code: R7K
+        name: Shelf A
+        kind: shelf
+        grid: { columns: 3, rows: 4 }
+        positions: null
+        dehumidifier: false
+        printer: null
+        spool_count: 9
+    Unauthorized:
+      value:
+        type: urn:prism3d:problem:unauthorized
+        title: A valid access token is needed.
+        status: 401
+        detail: The token has expired. Get another from /token.
+        instance: null
+        errors: null
+    Forbidden:
+      value:
+        type: urn:prism3d:problem:scope
+        title: The token's scopes do not allow this.
+        status: 403
+        detail: This needs condition:write.
+        instance: null
+        errors: null
+    NotFound:
+      value:
+        type: urn:prism3d:problem:not-found
+        title: Nothing has this code.
+        status: 404
+        detail: No spool has the code K7Q2N.
+        instance: /api/filament/v1/spools/K7Q2N
+        errors: null
+    Unavailable:
+      value:
+        type: urn:prism3d:problem:unavailable
+        title: This workshop does not offer the public API.
+        status: 404
+        detail: The workshop runs without sign-in.
+        instance: null
+        errors: null
+    Conflict:
+      value:
+        type: urn:prism3d:problem:state
+        title: The spool's state does not allow this.
+        status: 409
+        detail: Only a used-up spool can be removed.
+        instance: /api/filament/v1/spools/K7Q2M/removed
+        errors: null
+    Changed:
+      value:
+        type: urn:prism3d:problem:changed
+        title: The spool changed since you read it.
+        status: 412
+        detail: null
+        instance: /api/filament/v1/spools/K7Q2M
+        errors: null
+    Invalid:
+      value:
+        type: urn:prism3d:problem:invalid
+        title: A value is not right.
+        status: 422
+        detail: null
+        instance: /api/filament/v1/spools
+        errors:
+          - pointer: /starting/value
+            detail: A starting weight is more than 0 g.

@@ -35,7 +35,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 
 **The shape of the data:**
 - A **project** belongs to its **members** and holds models. It holds nothing else. There is no owner and no manager role. Each member has `read` or `write`. Write covers everything to do with files: import, slice, print, edit and branch.
-- Arrangement and material live in the print and sliced revisions, not in the project. Arranging parts on a plate changes the slice, so it is saved as a new revision of the 3MF. When a job finishes, the printer side records it against the sliced revision's id (an id, with no foreign key between the programs' tables). The project page shows that history read-only, for example "this plate was printed 3 times, last on the H3C". The printer service owns the count and the project service only displays it. Without a printer service there is no history and nothing fails.
+- Arrangement and material live in the print and sliced revisions, not in the project. Arranging parts on a plate changes the slice, so it is saved as a new revision of the 3MF. When the printer side records a print, it records it against the sliced revision's id (an id, with no foreign key between the programs' tables). The project page shows that history read-only, for example "this plate was printed 3 times, last on the H3C". The printer service owns the count and the project service only displays it. Without a printer service there is no history and nothing fails.
 - A **model** belongs to one project. A duplicate, into the same or another project, is a new model whose origin names the one it came from.
 - A **file** belongs to a model and has a **kind**: `source` (CAD), `exchange` (STEP), `mesh` (STL, OBJ), `print` (3MF with plates and settings), or `sliced` (G-code or a sliced 3MF).
 - A file is a chain of **revisions**. A revision points at an immutable **blob** stored once by content hash. It records the profile that saved it, the time, its parent revision, and, for a derived file, every revision it was derived from, each with the tool and settings. A plate with parts from two models names both.
@@ -58,8 +58,8 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 **Size:**
 - The history is not git's tree. Nothing merges back, and a new line can start from any revision, including one in another project or one shared by someone else, through a derived-from link. Each revision still has one parent.
 - A 3MF is stored as its parts: each mesh, thumbnail and settings file is its own content-hashed blob, and the zip is assembled on download. A 3MF's identity is a manifest listing each part's path in the package and its hash, and the manifest is itself hashed. A re-arranged branch then costs only the changed parts.
-- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Bytes a pending event still needs are kept until the job has been sent. A revision whose job has been sent counts as printed from then on, whether or not the job finishes, so there is no gap between the send and the printer side's record. Printed revisions are always kept, as the record of what was sent. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version. A re-slice is a new revision on the same branch. It does not replace a dropped one, which stays as a record.
-- Deleting a branch removes a blob only when no revision points at it. A branch cannot be deleted while another revision, in any project, is derived from it. The app lists the dependents and offers to detach them: the dependent keeps its record and its origin, but loses the link. Deleting a project removes its revisions, and a blob only when no revision in any project uses it. It keeps what a printer used to print, and bytes a pending print job still needs until the job is sent. Print history is immutable, so a printed revision and the parts it needs are kept as print history outside any project, and so is a revision that another project derives from.
+- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Bytes a live print job needs are kept until it ends, so a revision cannot be dropped between the send and the printer side's record. A revision is printed when the printer side records a print of it, and the printer service's setting decides when that is: when the printer accepts the job, when filament first flows, or when the job finishes. The printer side then emits an event carrying the revision's id, and the project service keeps that revision. A job cancelled before it is recorded leaves an ordinary sliced revision. Standalone, with no printer side, a person pins a revision by hand. Printed revisions are always kept, as the record of what was printed. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version. A re-slice is a new revision on the same branch. It does not replace a dropped one, which stays as a record.
+- Deleting a branch removes a blob only when no revision points at it. A branch cannot be deleted while another revision, in any project, is derived from it. The app lists the dependents and offers to detach them: the dependent keeps its record and its origin, but loses the link. Deleting a project removes its revisions, and a blob only when no revision in any project uses it. It keeps what a printer used to print, and bytes a live print job still needs until it ends. Print history is immutable, so a printed revision and the parts it needs are kept as print history outside any project, and so is a revision that another project derives from.
 - The app shows storage used per project and per branch.
 
 **Storage:**
@@ -69,7 +69,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - There is no disk backend.
 
 **The sliced-file event:**
-- A sliced revision commits with the event from [ADR 0009](0009-sliced-file-event.md) in one transaction. The event carries the object key, which for a 3MF is the manifest's key, and the revision. Slicing never starts a print: a person starts one by choosing a revision and confirming.
+- Saving a sliced revision commits no event. Pressing Print on a chosen revision and printer commits a print request with the event from [ADR 0009](0009-sliced-file-event.md). It carries the revision and its object key, which for a 3MF is the manifest's key. Slicing never starts a print.
 
 ### Consequences
 
@@ -130,7 +130,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - [ADR 0010](0010-running-services.md) says "Object storage is RustFS". Read it as the recommended store, per this record.
 - #15 becomes the blob store and revisions in this service. #33 is the project and the import. #32 and #34 save revisions through its API.
 - A 3MF stored as parts saves space only if the slicer rewrites unchanged mesh parts byte for byte. Check this against real MakerWorld and Printables files before relying on it.
-- #31 builds the print start on this rule: choosing a revision and confirming.
+- #31 builds the print start on this rule: choosing a revision and pressing Print.
 - Look at this again when someone asks for a disk backend.
 
 ## Amendments

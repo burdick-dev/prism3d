@@ -26,13 +26,17 @@ How does the in-app slicer hand a finished file to a print workflow without open
 
 Chosen option: "The service stores the file and a Postgres event, then consumes that event", because the handoff is durable and the printer connection stays in the printer service.
 
-The slicer sends the sliced file through the API. That API stores the object in S3-compatible storage, records the file, and commits the event with that record. The pending event exists only after that commit. An object left behind by a crash during the upload is not a pending event, and recovering it is a separate mechanism.
+The slicer sends the sliced file through the API. That API stores the object in S3-compatible storage and records the file. Saving commits no event. An object left behind by a crash during the upload has no revision, and recovering it is a separate mechanism.
 
-The print workflow reads pending events. When a person has chosen the revision and confirmed, it asks the printer service to upload the file and start the job. The printer service does not consume the event. The workflow does not open a printer connection.
+The event is a print request. When a person chooses a revision and a printer and presses Print, the request (the revision, its object key, the printer, and the profile) commits in one transaction. It is an instruction, not a record, and it is dropped when the job ends.
+
+The print workflow reads pending print requests and asks the printer service to upload the file and start the job. The printer service does not consume the event. The workflow does not open a printer connection.
 
 The browser does not hold object-storage or queue credentials, and it does not publish the event.
 
-Slicing never starts a print. It saves a revision and its event. A person starts a print by choosing a revision and confirming.
+Slicing never starts a print and commits no event. Pressing Print does.
+
+A print is recorded by the printer service, when its setting says so: when the printer accepts the job, when filament first flows (the default), or when the job finishes. A job cancelled before then leaves no print. When the printer service records a print, it commits an event carrying the revision's id, and the project service keeps that revision ([ADR 0023](0023-project-app.md)). Spool usage is the filament service's concern and is independent of this.
 
 A desktop slicer can still send a job straight to the printer. Prism3D records that job. This event does not become the only way a print can start.
 
@@ -40,7 +44,7 @@ There is no separate message broker. The event lives in Postgres. A broker waits
 
 ### Consequences
 
-- Good, because a crash after the file record and the event have committed still leaves a pending event.
+- Good, because a crash after the print request has committed still leaves a pending request.
 - Good, because the slicer remote integrates by an event instead of by shared page state.
 - Bad, because a print can start from two places: the desktop slicer, or the workflow.
 - Bad, because the in-app path needs both the workflow and the printer service.

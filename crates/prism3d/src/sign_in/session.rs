@@ -1,8 +1,13 @@
 //! Who is calling: the session cookie, and whether the workshop lets them in.
 
+use axum::Router;
+use axum::extract::Query;
+use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::header;
+use axum::routing::get;
+use serde::Deserialize;
 
 use uuid::Uuid;
 
@@ -18,13 +23,50 @@ pub const SESSION_COOKIE: &str = "prism3d_session";
 pub const LOGIN_COOKIE: &str = "prism3d_login";
 const SESSION_MAX_AGE: u64 = 14 * 24 * 60 * 60;
 
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/api/session/check", get(check))
+}
+
+#[derive(Deserialize)]
+struct Check {
+    #[serde(default)]
+    require_profile: bool,
+}
+
+/// The proxy asks this before forwarding. Routes that require a profile are
+/// unavailable while Prism3D sign-in is disabled.
+async fn check(
+    State(state): State<AppState>,
+    Query(check): Query<Check>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, HeaderMap), StatusCode> {
+    if !sign_in_required(&state).await? {
+        if check.require_profile {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        return Ok((StatusCode::NO_CONTENT, HeaderMap::new()));
+    }
+    let profile = current_profile(&state, &headers)
+        .await
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let mut forwarded = HeaderMap::new();
+    forwarded.insert(
+        "x-prism3d-profile",
+        profile.to_string().parse().expect("UUID is a header value"),
+    );
+    Ok((StatusCode::NO_CONTENT, forwarded))
+}
+
 /// True when sign-in is off, or the caller has a session for a profile that still exists, through
 /// a way in it still has.
 pub async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, StatusCode> {
-    let required = super::policy::required(&state.pool)
+    Ok(!sign_in_required(state).await? || current_profile(state, headers).await.is_some())
+}
+
+async fn sign_in_required(state: &AppState) -> Result<bool, StatusCode> {
+    super::policy::required(&state.pool)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(!required || current_profile(state, headers).await.is_some())
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 /// The caller's profile: its session's, while that profile exists and keeps the way in the session

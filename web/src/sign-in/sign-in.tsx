@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Banner } from "../ui";
-import { joinError, type SignInChoice, type SignInChoices, shouldSkipSignIn, signInError, signInStart } from "./flow";
+import { joinError, type SignInChoices, shouldSkipSignIn, signInError, signInStart } from "./flow";
+import { joinWithPasskey, type PasskeyResult, signInWithPasskey } from "./passkey";
 import "./sign-in.css";
 
 export function SignIn() {
@@ -31,7 +32,7 @@ export function SignIn() {
   return <SignInCard choices={choices} error={error} joining={joinError(queryError)} failed={failed} next={next} />;
 }
 
-/** The enabled providers and whether setup is due, or `null` when they could not be read. */
+/** The ways to sign in and whether setup is due, or `null` when they could not be read. */
 async function readChoices(): Promise<SignInChoices | null> {
   try {
     const response = await fetch("/api/sign-in", { credentials: "same-origin" });
@@ -54,51 +55,46 @@ export function SignInCard({
   failed: boolean;
   next: string;
 }) {
-  const providers = choices?.providers ?? null;
   const setup = choices?.setup ?? false;
+  const passkeys = choices?.passkeys ?? true;
   return (
     <div className="gate">
       <main className="gate-card">
-        <Intro setup={setup} />
+        <Intro setup={setup} passkeys={passkeys} />
         {error ? <Banner>{error}</Banner> : null}
-        {failed ? <Banner>The sign-in providers could not be read.</Banner> : null}
-        {providers ? <Choices providers={providers} setup={setup} joining={joining} next={next} /> : null}
+        {failed ? <Banner>The ways to sign in could not be read.</Banner> : null}
+        {choices ? <Choices choices={choices} joining={joining} next={next} /> : null}
       </main>
     </div>
   );
 }
 
-function Intro({ setup }: { setup: boolean }) {
+function Intro({ setup, passkeys }: { setup: boolean; passkeys: boolean }) {
+  const how = passkeys ? "make a passkey on this device" : "sign in with an account you have";
   return (
     <>
       <p className="brand-name">Prism3D</p>
       <h1>{setup ? "Set up this workshop" : "Sign in"}</h1>
       <p>
         {setup
-          ? "Enter the setup code printed in the server's log, choose the name people here will see, and sign in with an account you have. Prism3D does not keep a password."
-          : "Use an account this workshop already accepts. Prism3D does not keep a password."}
+          ? `Enter the setup code printed in the server's log, choose the name people here will see, and ${how}. Prism3D does not keep a password.`
+          : "Use a passkey or an account this workshop already accepts. Prism3D does not keep a password."}
       </p>
     </>
   );
 }
 
-/** While setup is due, only the setup form: an account with no profile could only be refused. */
-function Choices({
-  providers,
-  setup,
-  joining,
-  next,
-}: {
-  providers: SignInChoice[];
-  setup: boolean;
-  joining: boolean;
-  next: string;
-}) {
-  if (providers.length === 0) return <p>No identity providers are enabled.</p>;
-  if (setup) return <JoinForm providers={providers} next={next} setup />;
+/** While setup is due, only the setup form: anyone without a profile could only be refused. */
+function Choices({ choices, joining, next }: { choices: SignInChoices; joining: boolean; next: string }) {
+  const { passkeys, providers, setup } = choices;
+  if (!passkeys && providers.length === 0) {
+    return <p>Passkeys need this workshop at an https address with a domain name, or at localhost.</p>;
+  }
+  if (setup) return <JoinForm choices={choices} next={next} />;
   return (
     <>
       <div className="continues">
+        {passkeys ? <PasskeySignIn next={next} /> : null}
         {providers.map((provider) => (
           <a key={provider.id} className="continue" href={signInStart(provider.id, next)}>
             Continue with {provider.name}
@@ -107,19 +103,60 @@ function Choices({
       </div>
       <details className="join" open={joining}>
         <summary>Have an invite code?</summary>
-        <JoinForm providers={providers} next={next} setup={false} />
+        <JoinForm choices={choices} next={next} />
       </details>
     </>
   );
 }
 
-/** A code and a chosen name, sent with the provider whose button was pressed. */
-function JoinForm({ providers, next, setup }: { providers: SignInChoice[]; next: string; setup: boolean }) {
+/** Runs a passkey ceremony once at a time, then goes on to `next` or shows why it stopped. */
+function useCeremony(next: string) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function run(ceremony: () => Promise<PasskeyResult>) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await ceremony();
+    if (result.kind === "signed-in") {
+      window.location.assign(next);
+      return;
+    }
+    setError(signInError(result.error) ?? signInError("unavailable"));
+    setBusy(false);
+  }
+  return { busy, error, run };
+}
+
+function PasskeySignIn({ next }: { next: string }) {
+  const { busy, error, run } = useCeremony(next);
   return (
-    <form className="join-form" method="post" action="/login/join">
+    <>
+      {error ? <Banner>{error}</Banner> : null}
+      <button type="button" className="continue" disabled={busy} onClick={() => void run(signInWithPasskey)}>
+        Sign in with a passkey
+      </button>
+    </>
+  );
+}
+
+/** A code and a chosen name, then a passkey made here or a provider's sign-in. */
+function JoinForm({ choices, next }: { choices: SignInChoices; next: string }) {
+  const { busy, error, run } = useCeremony(next);
+  const verb = choices.setup ? "Set up" : "Join";
+  function submit(event: FormEvent<HTMLFormElement>) {
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    if (!(submitter instanceof HTMLElement) || submitter.dataset.passkey === undefined) return;
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    void run(() => joinWithPasskey(String(form.get("code") ?? ""), String(form.get("name") ?? "")));
+  }
+  return (
+    <form className="join-form" method="post" action="/login/join" onSubmit={submit}>
+      {error ? <Banner>{error}</Banner> : null}
       <input type="hidden" name="next" value={next} />
       <label>
-        {setup ? "Setup code" : "Invite code"}
+        {choices.setup ? "Setup code" : "Invite code"}
         <input name="code" required autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX" />
       </label>
       <label>
@@ -127,9 +164,14 @@ function JoinForm({ providers, next, setup }: { providers: SignInChoice[]; next:
         <input name="name" required maxLength={60} autoComplete="nickname" />
       </label>
       <div className="continues">
-        {providers.map((provider) => (
+        {choices.passkeys ? (
+          <button type="submit" className="continue" data-passkey="" disabled={busy}>
+            {verb} with a passkey
+          </button>
+        ) : null}
+        {choices.providers.map((provider) => (
           <button key={provider.id} type="submit" className="continue" name="provider" value={provider.id}>
-            {setup ? "Set up" : "Join"} with {provider.name}
+            {verb} with {provider.name}
           </button>
         ))}
       </div>

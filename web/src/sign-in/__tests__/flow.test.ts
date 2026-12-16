@@ -20,15 +20,17 @@ describe("sign-in", () => {
   });
 
   test("skips the page only when one provider can be used immediately", () => {
-    const one = { providers: [{ id: "a", name: "A" }], setup: false };
+    const one = { passkeys: false, providers: [{ id: "a", name: "A" }], setup: false };
     expect(shouldSkipSignIn(one, null, false)).toBe(true);
     expect(shouldSkipSignIn({ ...one, setup: true }, null, false)).toBe(false);
     expect(shouldSkipSignIn(one, "denied", false)).toBe(false);
     expect(shouldSkipSignIn(one, "nope", false)).toBe(false);
     expect(shouldSkipSignIn(one, null, true)).toBe(false);
-    expect(shouldSkipSignIn({ providers: [...one.providers, { id: "b", name: "B" }], setup: false }, null, false)).toBe(
+    expect(shouldSkipSignIn({ ...one, providers: [...one.providers, { id: "b", name: "B" }] }, null, false)).toBe(
       false,
     );
-    expect(shouldSkipSignIn({ providers: [], setup: false }, null, false)).toBe(false);
+    expect(shouldSkipSignIn({ ...one, providers: [] }, null, false)).toBe(false);
+    // A passkey may be the way in, so the page stays.
+    expect(shouldSkipSignIn({ ...one, passkeys: true }, null, false)).toBe(false);
   });
 });

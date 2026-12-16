@@ -5,6 +5,7 @@ export default defineConfig({
   globalSetup: "./global-setup.ts",
   timeout: 30_000,
   use: {
-    baseURL: "http://127.0.0.1:8080",
+    // Browsers offer passkeys at localhost, never at a bare IP address.
+    baseURL: "http://localhost:8080",
   },
 });

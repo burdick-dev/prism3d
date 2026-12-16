@@ -144,6 +144,8 @@ async fn return_to(Path(page): Path<String>, RawQuery(query): RawQuery) -> Respo
 
 #[derive(Serialize)]
 struct SignInChoices {
+    /// True when browsers offer passkeys at the workshop's address.
+    passkeys: bool,
     providers: Vec<SignInChoice>,
     /// True while no profile exists: the first person enters the setup code from the log.
     setup: bool,
@@ -169,7 +171,11 @@ async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignIn
             name: provider.name,
         })
         .collect();
-    Ok(Json(SignInChoices { providers, setup }))
+    Ok(Json(SignInChoices {
+        passkeys: super::passkeys::relying_party(&state.public_url).is_some(),
+        providers,
+        setup,
+    }))
 }
 
 #[derive(Deserialize)]

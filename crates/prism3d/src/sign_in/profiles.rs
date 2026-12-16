@@ -2,6 +2,7 @@
 //! and subject, and only a one-time code makes a new profile.
 
 use sha2::Digest;
+use sqlx::PgConnection;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -152,22 +153,10 @@ pub async fn admit(pool: &PgPool, arrival: &Arrival<'_>) -> Result<Admission, sq
     let Some(code) = arrival.code else {
         return Ok(Admission::Unknown);
     };
-    let used: Option<Uuid> = sqlx::query_scalar(
-        "delete from join_codes where id = $1 and ((kind = 'invite' and expires_at > now()) \
-         or (kind = 'setup' and not exists (select 1 from profiles))) returning id",
-    )
-    .bind(code)
-    .fetch_optional(&mut *change)
-    .await?;
-    if used.is_none() {
+    let profile = Uuid::new_v4();
+    if !join(&mut change, code, profile, arrival.name).await? {
         return Ok(Admission::CodeGone);
     }
-    let profile = Uuid::new_v4();
-    sqlx::query("insert into profiles (id, name) values ($1, $2)")
-        .bind(profile)
-        .bind(arrival.name)
-        .execute(&mut *change)
-        .await?;
     sqlx::query(
         "insert into profile_sign_ins (issuer, subject, profile_id, provider_name) \
          values ($1, $2, $3, $4)",
@@ -180,6 +169,32 @@ pub async fn admit(pool: &PgPool, arrival: &Arrival<'_>) -> Result<Admission, sq
     .await?;
     change.commit().await?;
     Ok(Admission::Joined(profile))
+}
+
+/// Uses up `code`, if it is still good, to make profile `id` named `name`. False when the code has
+/// been used, has ended or was withdrawn.
+pub async fn join(
+    change: &mut PgConnection,
+    code: Uuid,
+    id: Uuid,
+    name: &str,
+) -> Result<bool, sqlx::Error> {
+    let used: Option<Uuid> = sqlx::query_scalar(
+        "delete from join_codes where id = $1 and ((kind = 'invite' and expires_at > now()) \
+         or (kind = 'setup' and not exists (select 1 from profiles))) returning id",
+    )
+    .bind(code)
+    .fetch_optional(&mut *change)
+    .await?;
+    if used.is_none() {
+        return Ok(false);
+    }
+    sqlx::query("insert into profiles (id, name) values ($1, $2)")
+        .bind(id)
+        .bind(name)
+        .execute(&mut *change)
+        .await?;
+    Ok(true)
 }
 
 #[cfg(test)]

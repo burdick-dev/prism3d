@@ -42,10 +42,14 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2"
 urlencoding = "2"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
+# Passkeys (ADR 0004). State crosses requests in a sealed cookie, and sign-in needs no username.
+webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation", "conditional-ui"] }
 
 [dev-dependencies]
 test-support = { path = "../test-support" }
 md-5 = "0.10"
+# A software passkey for tests: real P-256 keys and signatures.
+p256 = { version = "0.14", features = ["ecdsa"] }
 rcgen = "0.14"
 rsa = "0.10"
 rumqttd = "=0.20.0"

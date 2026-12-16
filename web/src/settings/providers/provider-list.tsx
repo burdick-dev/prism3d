@@ -33,8 +33,8 @@ export function ProviderList({
       <div className="section-head">
         <h2>Sign-in</h2>
         <p>
-          Turn this on to require a provider. Providers can be saved while it is off, and a saved secret is not shown
-          again.
+          Turn this on to require a passkey or a provider. Providers can be saved while it is off, and a saved secret is
+          not shown again.
         </p>
       </div>
       {error ? <Banner>{error}</Banner> : null}

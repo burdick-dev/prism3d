@@ -38,6 +38,8 @@ pub struct Options {
     pub web_root: std::path::PathBuf,
     pub filaments: Arc<prism3d::Catalog>,
     pub cameras: prism3d::Cameras,
+    /// Serves the workshop at its bare IP address, where browsers offer no passkeys.
+    pub bare_address: bool,
 }
 
 impl Default for Options {
@@ -48,6 +50,7 @@ impl Default for Options {
             web_root: std::path::PathBuf::from("web/dist"),
             filaments: Arc::default(),
             cameras: prism3d::Cameras::new(Duration::from_millis(50)),
+            bare_address: false,
         }
     }
 }
@@ -72,7 +75,12 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
     let state = AppState {
         pool: pool.clone(),
         session_key: Arc::new(SESSION_KEY.to_vec()),
-        public_url: url.clone(),
+        // Browsers offer passkeys at localhost, never at a bare IP address.
+        public_url: if options.bare_address {
+            url.clone()
+        } else {
+            url.replace("127.0.0.1", "localhost")
+        },
         http: reqwest::Client::new(),
         sessions,
         workshop_index: options.workshop_index,

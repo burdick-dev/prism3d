@@ -35,6 +35,17 @@ async fn an_add_a_device_code_puts_a_second_passkey_on_your_own_profile() {
     let code = device_code(&app, &ada).await;
 
     let mut phone_browser = Browser::new(&app);
+    // A device that already holds one of Ada's passkeys is asked not to make another over it.
+    let (_, options) = phone_browser
+        .post("/login/passkey/add/options", &json!({ "code": code }))
+        .await;
+    let held: Vec<Vec<u8>> = options["publicKey"]["excludeCredentials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|credential| decode(&credential["id"]))
+        .collect();
+    assert_eq!(held, [laptop.credential_id.clone()]);
     let mut phone = Authenticator::new(&phone_browser.origin);
     assert_eq!(
         phone_browser.add(&mut phone, &code).await,
@@ -247,5 +258,34 @@ async fn two_removals_at_once_leave_a_profile_its_last_passkey() {
         statuses.sort();
         assert_eq!(statuses, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);
         assert_eq!(passkeys_of(&app, &ada, "Grace").await.len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn two_people_removing_each_others_lost_passkeys_at_once_both_succeed() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (grace, _, grace_id) = grace_joins(&app, &ada).await;
+    let (_, people) = call(&app, &ada, Method::GET, "/api/people", None).await;
+    let ada_id = people["you"].as_str().unwrap().to_string();
+    for _ in 0..5 {
+        // Each gets a spare passkey from the other's recovery code, then each removes the other's.
+        for (maker, profile) in [(&ada, &grace_id), (&grace, &ada_id)] {
+            let path = format!("/api/people/{profile}/recovery-code");
+            let (_, made) = call(&app, maker, Method::POST, &path, None).await;
+            let mut browser = Browser::new(&app);
+            let mut key = Authenticator::new(&browser.origin);
+            let code = made["code"].as_str().unwrap();
+            assert_eq!(browser.add(&mut key, code).await, StatusCode::NO_CONTENT);
+        }
+        let spare =
+            |keys: Vec<Value>| format!("/api/people/passkeys/{}", keys[1]["id"].as_str().unwrap());
+        let graces = spare(passkeys_of(&app, &ada, "Grace").await);
+        let adas = spare(passkeys_of(&app, &ada, "Ada").await);
+        let (one, two) = tokio::join!(
+            call(&app, &ada, Method::DELETE, &graces, None),
+            call(&app, &grace, Method::DELETE, &adas, None),
+        );
+        assert_eq!([one.0, two.0], [StatusCode::NO_CONTENT; 2]);
     }
 }

@@ -12,6 +12,7 @@ use axum::routing::patch;
 use axum::routing::post;
 use serde::Deserialize;
 use serde::Serialize;
+use sqlx::PgConnection;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
 use uuid::Uuid;
@@ -86,18 +87,16 @@ async fn recovery_code(
         .begin()
         .await
         .map_err(internal("recovery code"))?;
+    let held = both(&mut change, caller.profile_id, id, Lock::Share)
+        .await
+        .map_err(internal("recovery code"))?;
     if !still_in(&mut change, &caller)
         .await
         .map_err(internal("recovery code"))?
     {
         return Err(GONE);
     }
-    let there: Option<Uuid> = sqlx::query_scalar("select id from profiles where id = $1 for share")
-        .bind(id)
-        .fetch_optional(&mut *change)
-        .await
-        .map_err(internal("recovery code"))?;
-    if there.is_none() {
+    if !held.contains(&id) {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
     let made = device_codes::make(&mut change, Kind::Recovery, id, caller.profile_id)
@@ -156,6 +155,30 @@ async fn rename_passkey(
     Ok(StatusCode::NO_CONTENT)
 }
 
+enum Lock {
+    Share,
+    Update,
+}
+
+/// Locks profiles `a` and `b`, in id order as removing a profile locks
+/// every one, so two people acting on each other's profiles at once never wait on each other.
+/// Returns those still there.
+async fn both(
+    change: &mut PgConnection,
+    a: Uuid,
+    b: Uuid,
+    lock: Lock,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let sql = match lock {
+        Lock::Share => "select id from profiles where id = any($1) order by id for share",
+        Lock::Update => "select id from profiles where id = any($1) order by id for update",
+    };
+    sqlx::query_scalar(sql)
+        .bind(vec![a, b])
+        .fetch_all(change)
+        .await
+}
+
 /// Removes a passkey from any profile, such as one on a lost phone, which ends the sessions it
 /// signed in. A profile's last passkey stays: remove the profile instead.
 async fn remove_passkey(
@@ -177,11 +200,9 @@ async fn remove_passkey(
         .begin()
         .await
         .map_err(internal("remove passkey"))?;
-    // The owner first, before the caller's own locks, so two removals from one profile take turns
-    // and the second counts what the first left.
-    sqlx::query("select id from profiles where id = $1 for update")
-        .bind(owner)
-        .execute(&mut *change)
+    // The owner for update, so two removals from one profile take turns and the second counts
+    // what the first left.
+    both(&mut change, owner, caller.profile_id, Lock::Update)
         .await
         .map_err(internal("remove passkey"))?;
     if !still_in(&mut change, &caller)

@@ -117,16 +117,26 @@ describe("passkey ceremonies", () => {
   });
 
   test("adding a device sends only the code, then the new passkey to the add ceremony", async () => {
+    const held = [{ type: "public-key", id: "AQI" }];
     const api = fakeApi({
       "POST /login/passkey/add/options": {
-        body: { publicKey: { challenge: "AAEC", rp: { id: "localhost" }, user: { id: "CQ", name: "Ada" } } },
+        body: {
+          publicKey: {
+            challenge: "AAEC",
+            rp: { id: "localhost" },
+            user: { id: "CQ", name: "Ada" },
+            excludeCredentials: held,
+          },
+        },
       },
       "POST /login/passkey/add": { status: 204 },
     });
     const { asked, stand } = prompt("yes");
     expect(await addPasskey("7KQM-2RX9", stand)).toEqual({ kind: "signed-in" });
     expect(api.sent("POST", "/login/passkey/add/options")[0].body).toEqual({ code: "7KQM-2RX9" });
-    expect(asked.create).toHaveLength(1);
+    // The profile's passkeys go to the browser as bytes, so a device holding one makes no other over it.
+    const excluded = asked.create[0].publicKey?.excludeCredentials ?? [];
+    expect(excluded.map((one) => [one.type, [...(one.id as Uint8Array)]])).toEqual([["public-key", [1, 2]]]);
     expect(api.sent("POST", "/login/passkey/join")).toHaveLength(0);
     expect((api.sent("POST", "/login/passkey/add")[0].body as { credential: { id: string } }).credential.id).toBe(
       "AQI",

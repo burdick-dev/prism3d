@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 use webauthn_rs::prelude::AuthenticationResult;
+use webauthn_rs::prelude::CredentialID;
 use webauthn_rs::prelude::Passkey;
 
 use super::cookie::Way;
@@ -16,6 +17,20 @@ pub async fn passkey_of(pool: &PgPool, id: Uuid, profile: Uuid) -> Result<bool, 
         .bind(profile)
         .fetch_one(pool)
         .await
+}
+
+/// The credential ids of every passkey on `profile`, so a device that holds one is not asked to
+/// make another, which would replace it there.
+pub async fn credential_ids(
+    pool: &PgPool,
+    profile: Uuid,
+) -> Result<Vec<CredentialID>, sqlx::Error> {
+    let ids: Vec<Vec<u8>> =
+        sqlx::query_scalar("select credential_id from passkeys where profile_id = $1")
+            .bind(profile)
+            .fetch_all(pool)
+            .await?;
+    Ok(ids.into_iter().collect())
 }
 
 /// Holds the way a session signed in until `change` ends, and says whether it is still there: the

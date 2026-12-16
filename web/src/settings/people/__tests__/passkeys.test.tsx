@@ -100,6 +100,20 @@ describe("passkeys in the people list", () => {
   });
 });
 
+test("a removed passkey goes even when the list cannot be read again", async () => {
+  const api = workshop();
+  api.route("DELETE /api/people/passkeys/k2", () => {
+    api.route("GET /api/people", { status: 500 });
+    return { status: 204 };
+  });
+  render(<People />);
+  const phone = (await screen.findByText("Phone")).closest("li") as HTMLElement;
+  fireEvent.click(within(phone).getByRole("button", { name: "Remove" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(screen.queryByText("Phone")).toBeNull());
+  expect(screen.getByText("Signs in with a passkey")).toBeTruthy();
+});
+
 describe("device and recovery codes", () => {
   test("Add a device shows a code for your own profile once", async () => {
     const api = workshop();

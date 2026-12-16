@@ -24,7 +24,7 @@ export async function signInWithPasskey(credentials: Prompt = navigator.credenti
       },
     }),
   );
-  if (!credential) return { kind: "refused", error: "cancelled" };
+  if (typeof credential === "string") return { kind: "refused", error: credential };
   return finish(await postJson("/login/passkey", assertionJson(credential)));
 }
 
@@ -57,7 +57,7 @@ async function register(path: string, body: Json, credentials: Prompt): Promise<
       },
     }),
   );
-  if (!credential) return { kind: "refused", error: "cancelled" };
+  if (typeof credential === "string") return { kind: "refused", error: credential };
   return finish(await postJson(path, { credential: attestationJson(credential) }));
 }
 
@@ -79,12 +79,18 @@ function isJson(value: unknown): value is Json {
   return typeof value === "object" && value !== null;
 }
 
-/** The browser's prompt, or null when the person closed it or no passkey answered. */
-export async function ask(prompt: () => Promise<Credential | null>): Promise<PublicKeyCredential | null> {
+/**
+ * The browser's answer, or why there is none: "held" when this device already holds one of the
+ * profile's passkeys, which it may not make again, and "cancelled" when the person closed the
+ * prompt or no passkey answered.
+ */
+export async function ask(
+  prompt: () => Promise<Credential | null>,
+): Promise<PublicKeyCredential | "held" | "cancelled"> {
   try {
-    return (await prompt()) as PublicKeyCredential | null;
-  } catch {
-    return null;
+    return ((await prompt()) as PublicKeyCredential | null) ?? "cancelled";
+  } catch (error) {
+    return error instanceof DOMException && error.name === "InvalidStateError" ? "held" : "cancelled";
   }
 }
 

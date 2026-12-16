@@ -137,6 +137,7 @@ describe("passkey conversions", () => {
   });
 
   test("a closed prompt is no credential rather than an error", async () => {
-    expect(await ask(() => Promise.reject(new DOMException("closed", "NotAllowedError")))).toBeNull();
+    expect(await ask(() => Promise.reject(new DOMException("closed", "NotAllowedError")))).toBe("cancelled");
+    expect(await ask(() => Promise.resolve(null))).toBe("cancelled");
   });
 });

@@ -66,3 +66,6 @@ export function loginPath(next: string): string {
 export function shouldSkipSignIn(choices: SignInChoices, error: string | null, stay: boolean): boolean {
   return !choices.passkeys && choices.providers.length === 1 && !choices.setup && error === null && !stay;
 }
+
+/** Why a workshop at this address offers no passkeys. */
+export const noPasskeys = "Passkeys need this workshop at an https address with a domain name, or at localhost.";

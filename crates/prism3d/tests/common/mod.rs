@@ -48,6 +48,8 @@ pub struct Options {
     pub cameras: prism3d::Cameras,
     /// Serves the workshop at its bare IP address, where browsers offer no passkeys.
     pub bare_address: bool,
+    /// The identity providers the deployment lists.
+    pub providers: Vec<prism3d::Provider>,
 }
 
 impl Default for Options {
@@ -59,6 +61,7 @@ impl Default for Options {
             filaments: Arc::default(),
             cameras: prism3d::Cameras::new(Duration::from_millis(50)),
             bare_address: false,
+            providers: Vec::new(),
         }
     }
 }
@@ -89,6 +92,7 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
         } else {
             url.replace("127.0.0.1", "localhost")
         },
+        providers: Arc::new(options.providers),
         http: reqwest::Client::new(),
         sessions,
         workshop_index: options.workshop_index,
@@ -100,6 +104,27 @@ pub async fn serve_with(pool: &PgPool, options: Options) -> App {
     let router = prism3d::router(state.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
     App { url, state }
+}
+
+/// The providers a providers file lists, with every secret it names read as `secret`.
+pub fn providers(file: &str, secret: &str) -> Vec<prism3d::Provider> {
+    let env = |_: &str| Some(secret.to_string());
+    let disk = |_: &std::path::Path| Ok(secret.to_string());
+    prism3d::read_providers(
+        file,
+        &prism3d::Secrets {
+            env: &env,
+            file: &disk,
+        },
+    )
+    .expect("providers file")
+}
+
+/// One OIDC provider named Test, at an issuer no test reaches.
+pub fn test_provider() -> prism3d::Provider {
+    let file = "[providers.test]\nname = \"Test\"\nissuer = \"http://127.0.0.1\"\n\
+                client_id = \"id\"\nclient_secret_env = \"TEST_SECRET\"\n";
+    providers(file, "secret").remove(0)
 }
 
 /// A session cookie for a new profile signed in with `provider`, as the callback would set it.

@@ -1,4 +1,4 @@
-/// Fields a settings screen can copy into a provider. Not a login implementation.
+/// The protocol fields a providers file fills by naming a preset. Not a login implementation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct Preset {
     pub name: &'static str,

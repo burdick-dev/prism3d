@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, waitFor } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
-import { signInError } from "../flow";
+import { noPasskeys, signInError } from "../flow";
 import { SignIn } from "../sign-in";
 
 /** The sign-in choices at an address without passkeys, so only providers are offered. */
@@ -28,6 +28,9 @@ describe("the sign-in page", () => {
     expect(google.getAttribute("href")).toBe("/login/start?provider=google&next=%2Fsettings");
     expect(screen.getByRole("link", { name: "Continue with Workshop" })).toBeTruthy();
     expect(document.querySelector('input[type="password"]')).toBeNull();
+    // Without passkeys here, the page asks only for an account, and says why.
+    expect(screen.getByText(/^Use an account this workshop already accepts/)).toBeTruthy();
+    expect(screen.getByText(noPasskeys)).toBeTruthy();
     // The invite form stays folded away until someone opens it.
     expect(screen.getByText("Have an invite code?").closest("details")?.open).toBe(false);
   });
@@ -39,6 +42,28 @@ describe("the sign-in page", () => {
     expect(await screen.findByRole("link", { name: "Continue with Workshop" })).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toBe(signInError("denied") ?? "");
     expect(api.navigations()).toEqual([]);
+  });
+
+  test("while setup is due at an address without passkeys, says why only an account is asked for", async () => {
+    choices([{ id: "p1", name: "Workshop" }], true);
+    render(<SignIn />);
+    expect(await screen.findByText(noPasskeys)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Set up this workshop" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
+  });
+
+  test("offers a passkey first, as the main way in, beside each provider", async () => {
+    fakeApi({
+      "GET /api/sign-in": { body: { passkeys: true, providers: [{ id: "p1", name: "Workshop" }], setup: false } },
+    });
+    render(<SignIn />);
+    const passkey = await screen.findByRole("button", { name: "Sign in with a passkey" });
+    const provider = screen.getByRole("link", { name: "Continue with Workshop" });
+    expect(passkey.classList.contains("primary")).toBe(true);
+    expect(provider.classList.contains("primary")).toBe(false);
+    expect(passkey.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/^Use a passkey or an account/)).toBeTruthy();
+    expect(screen.queryByText(noPasskeys)).toBeNull();
   });
 
   test("without passkeys or a provider, says what passkeys need", async () => {

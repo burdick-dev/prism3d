@@ -267,14 +267,6 @@ async fn an_unsigned_caller_cannot_send_a_control_once_sign_in_is_required() {
     let db = database().await;
     let printer = Printer::default();
     let (app, id) = workshop(&db, &printer).await;
-    sqlx::query(
-        "insert into identity_providers (id, name, protocol, enabled, issuer_url, response_mode, client_id, client_secret)
-         values ($1, 'Test', 'oidc', true, 'http://127.0.0.1', 'query', 'id', 'secret')",
-    )
-    .bind(Uuid::new_v4())
-    .execute(&db.pool)
-    .await
-    .unwrap();
     sqlx::query("update sign_in_policy set required = true")
         .execute(&db.pool)
         .await

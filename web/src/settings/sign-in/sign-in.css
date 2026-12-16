@@ -1,0 +1,5 @@
+.guide-link {
+  justify-self: start;
+  color: var(--accent);
+  font-weight: 600;
+}

@@ -1,13 +1,15 @@
+//! An identity provider the deployment configured, and the URLs one may use.
+
 use base64::Engine;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, sqlx::FromRow)]
+/// A provider from the deployment's providers file, checked when it was read.
+#[derive(Debug, Clone)]
 pub struct Provider {
     pub id: Uuid,
     pub name: String,
     pub protocol: String,
-    pub enabled: bool,
     pub issuer_url: Option<String>,
     pub authorize_url: Option<String>,
     pub token_url: Option<String>,
@@ -16,6 +18,11 @@ pub struct Provider {
     pub response_mode: String,
     pub client_id: String,
     pub client_secret: String,
+}
+
+/// The configured provider with `id`, if the deployment still lists it.
+pub fn configured(providers: &[Provider], id: Uuid) -> Option<&Provider> {
+    providers.iter().find(|provider| provider.id == id)
 }
 
 impl Provider {
@@ -30,6 +37,7 @@ impl Provider {
     }
 }
 
+/// A provider as the file describes it, before it is checked.
 #[derive(Debug, Clone)]
 pub struct NewProvider {
     pub name: String,
@@ -42,10 +50,26 @@ pub struct NewProvider {
     pub response_mode: String,
     pub client_id: String,
     pub client_secret: String,
-    pub enabled: bool,
 }
 
 impl NewProvider {
+    /// The provider, known by `id` from now on.
+    pub fn with_id(self, id: Uuid) -> Provider {
+        Provider {
+            id,
+            name: self.name.trim().to_string(),
+            protocol: self.protocol,
+            issuer_url: self.issuer_url,
+            authorize_url: self.authorize_url,
+            token_url: self.token_url,
+            user_url: self.user_url,
+            scope: self.scope,
+            response_mode: self.response_mode,
+            client_id: self.client_id,
+            client_secret: self.client_secret,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.name.trim().is_empty() || self.client_id.is_empty() || self.client_secret.is_empty()
         {
@@ -138,84 +162,6 @@ pub fn public_origin(value: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-pub async fn insert_provider_on(
-    connection: &mut sqlx::PgConnection,
-    provider: &NewProvider,
-) -> Result<Uuid, sqlx::Error> {
-    let id = Uuid::new_v4();
-    sqlx::query(
-        "insert into identity_providers
-         (id, name, protocol, enabled, issuer_url, authorize_url, token_url, user_url, scope, response_mode, client_id, client_secret)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-    )
-    .bind(id)
-    .bind(provider.name.trim())
-    .bind(&provider.protocol)
-    .bind(provider.enabled)
-    .bind(&provider.issuer_url)
-    .bind(&provider.authorize_url)
-    .bind(&provider.token_url)
-    .bind(&provider.user_url)
-    .bind(&provider.scope)
-    .bind(&provider.response_mode)
-    .bind(&provider.client_id)
-    .bind(&provider.client_secret)
-    .execute(&mut *connection)
-    .await?;
-    Ok(id)
-}
-
-/// Inserts the deployment provider only when the table is empty.
-///
-/// The lock makes two processes starting together insert one row, not two.
-pub async fn bootstrap_provider(
-    pool: &PgPool,
-    provider: &NewProvider,
-) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("select pg_advisory_xact_lock(714013)")
-        .execute(&mut *tx)
-        .await?;
-    let count: i64 = sqlx::query_scalar("select count(*) from identity_providers")
-        .fetch_one(&mut *tx)
-        .await?;
-    if count > 0 {
-        tx.commit().await?;
-        return Ok(false);
-    }
-    insert_provider_on(&mut tx, provider).await?;
-    tx.commit().await?;
-    Ok(true)
-}
-
-pub async fn enabled_providers(pool: &PgPool) -> Result<Vec<Provider>, sqlx::Error> {
-    sqlx::query_as(
-        "select id, name, protocol, enabled, issuer_url, authorize_url, token_url, user_url, scope, response_mode, client_id, client_secret
-         from identity_providers where enabled order by name",
-    )
-    .fetch_all(pool)
-    .await
-}
-
-pub async fn all_providers(pool: &PgPool) -> Result<Vec<Provider>, sqlx::Error> {
-    sqlx::query_as(
-        "select id, name, protocol, enabled, issuer_url, authorize_url, token_url, user_url, scope, response_mode, client_id, client_secret
-         from identity_providers order by name",
-    )
-    .fetch_all(pool)
-    .await
-}
-
-pub async fn provider(pool: &PgPool, id: Uuid) -> Result<Option<Provider>, sqlx::Error> {
-    sqlx::query_as(
-        "select id, name, protocol, enabled, issuer_url, authorize_url, token_url, user_url, scope, response_mode, client_id, client_secret
-         from identity_providers where id = $1",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-}
-
 pub async fn consume_login_state(pool: &PgPool, state: &str) -> Result<bool, sqlx::Error> {
     use sha2::Digest;
     let hash = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -234,43 +180,6 @@ pub async fn consume_login_state(pool: &PgPool, state: &str) -> Result<bool, sql
     .await?;
     tx.commit().await?;
     Ok(inserted.rows_affected() == 1)
-}
-
-pub async fn save_provider(
-    pool: impl sqlx::PgExecutor<'_>,
-    id: Uuid,
-    provider: &NewProvider,
-) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query(
-        "update identity_providers
-         set name = $2,
-             protocol = $3,
-             enabled = $4,
-             issuer_url = $5,
-             authorize_url = $6,
-             token_url = $7,
-             user_url = $8,
-             scope = $9,
-             response_mode = $10,
-             client_id = $11,
-             client_secret = $12
-         where id = $1",
-    )
-    .bind(id)
-    .bind(provider.name.trim())
-    .bind(&provider.protocol)
-    .bind(provider.enabled)
-    .bind(&provider.issuer_url)
-    .bind(&provider.authorize_url)
-    .bind(&provider.token_url)
-    .bind(&provider.user_url)
-    .bind(&provider.scope)
-    .bind(&provider.response_mode)
-    .bind(&provider.client_id)
-    .bind(&provider.client_secret)
-    .execute(pool)
-    .await?;
-    Ok(result.rows_affected() == 1)
 }
 
 #[cfg(test)]

@@ -49,7 +49,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - Once sign-in is required, it is required at every address the workshop answers on. People sign in, with a passkey or a provider, only at an address where browsers offer passkeys, so a session never travels over plain HTTP to another machine. At any other address the login screen signs no one in, and links to the workshop's public address.
 
 **Providers, optional:**
-- A deployment may also list identity providers in its configuration: Helm values or the Compose environment. They are never edited in settings. An OIDC provider is an issuer URL, a client id and a client secret. Any issuer works, and the code names no brand. GitHub's sign-in is OAuth 2.0, so it is a provider of that kind. Configuration may name Google, Apple or GitHub as presets that fill the protocol fields.
+- A deployment may also list identity providers in a providers file it mounts, from Helm values or a Compose file. They are never edited in settings or stored in the database. Each provider names the file or the environment variable its client secret is read from, so the providers file holds no secret. An OIDC provider is an issuer URL, a client id and a client secret. Any issuer works, and the code names no brand. GitHub's sign-in is OAuth 2.0, so it is a provider of that kind. Configuration may name Google, Apple or GitHub as presets that fill the protocol fields.
 - The login screen offers each configured provider beside passkeys. A provider sign-in is linked to one profile by the provider's issuer and its subject, the opaque account id it gives. Prism3D asks the provider for no name, email address or picture. A provider identity linked to no profile is refused, unless it brings a valid code, or a signed-in person is linking it to their own profile. Then it is linked to that profile only.
 - Removing a provider from the configuration keeps the sign-ins linked to it. Putting the provider back, with the same issuer, makes them work again.
 
@@ -59,7 +59,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - A signed-in person links a configured provider to their own profile by signing in with it, and can unlink one while the profile keeps another way in.
 
 **Codes:**
-- While no profile exists, the service prints a setup code in its log at start, such as `Setup code: 7KQ-M2R-X9T`. The first person enters it with the name they chose and makes a passkey, or signs in with a configured provider. That makes the first profile. The code works once, and never after a profile exists.
+- While no profile exists, the service prints a setup code in its log at start, such as `Setup code: 7KQM-2RX9-TB4H`. The first person enters it with the name they chose and makes a passkey, or signs in with a configured provider. That makes the first profile. The code works once, and never after a profile exists.
 - A signed-in person can create an invite code. Whoever enters it gets a new profile the same way. An invite code works once, ends after seven days, and can be withdrawn before then.
 - A signed-in person can create a recovery code for someone else's profile, for when that person has lost every passkey. Entering it makes a new passkey on that profile, so their name and history stay. A recovery code works once and ends after one day.
 - Removing a profile withdraws the invite and recovery codes it made, and any code made for it.

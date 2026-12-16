@@ -20,6 +20,7 @@ use url::Url;
 use uuid::Uuid;
 use webauthn_rs::Webauthn;
 use webauthn_rs::WebauthnBuilder;
+use webauthn_rs::prelude::CredentialID;
 use webauthn_rs::prelude::DiscoverableAuthentication;
 use webauthn_rs::prelude::Passkey;
 use webauthn_rs::prelude::PasskeyRegistration;
@@ -158,19 +159,35 @@ async fn join_options(
         Err(error) => return failed("join code", &error),
     };
     let profile = Uuid::new_v4();
-    let (options, registration) =
-        match party.start_passkey_registration(profile, &name, &name, None) {
-            Ok(started) => started,
-            Err(error) => return failed("passkey options", &error),
-        };
-    let options = discoverable(options);
-    let ceremony = Ceremony::Join {
-        code,
-        name,
+    registering(
+        &state,
+        &party,
         profile,
-        registration,
-    };
-    begun(&state, &ceremony, options)
+        &name.clone(),
+        None,
+        |registration| Ceremony::Join {
+            code,
+            name,
+            profile,
+            registration,
+        },
+    )
+}
+
+/// Starts making a passkey for the profile, excluding the ones it holds, and answers with the
+/// options and the sealed ceremony.
+pub(super) fn registering(
+    state: &AppState,
+    party: &Webauthn,
+    profile: Uuid,
+    name: &str,
+    held: Option<Vec<CredentialID>>,
+    ceremony: impl FnOnce(PasskeyRegistration) -> Ceremony,
+) -> Response {
+    match party.start_passkey_registration(profile, name, name, held) {
+        Ok((options, registration)) => begun(state, &ceremony(registration), discoverable(options)),
+        Err(error) => failed("passkey options", &error),
+    }
 }
 
 /// The passkey a browser just made, with the name it asked for.
@@ -276,7 +293,7 @@ async fn make_profile(
 
 /// Registration options asking for a passkey the browser can find by itself, since sign-in asks
 /// for no name.
-pub(super) fn discoverable(options: impl Serialize) -> Json<serde_json::Value> {
+fn discoverable(options: impl Serialize) -> Json<serde_json::Value> {
     let mut options = json!(options);
     options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
     options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
@@ -294,7 +311,7 @@ pub(super) async fn ceremony(state: &AppState, headers: &HeaderMap) -> Option<Ce
 }
 
 /// The options for the browser, with the ceremony sealed in a cookie only these routes receive.
-pub(super) fn begun(state: &AppState, ceremony: &Ceremony, options: impl IntoResponse) -> Response {
+fn begun(state: &AppState, ceremony: &Ceremony, options: impl IntoResponse) -> Response {
     let sealed = seal_brief(&state.session_key, ceremony);
     let cookie = format!(
         "{CEREMONY_COOKIE}={sealed}; HttpOnly; SameSite=Strict; Path={CEREMONY_PATH}; Max-Age=300{}",

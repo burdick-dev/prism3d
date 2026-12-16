@@ -15,11 +15,10 @@ use super::device_codes;
 use super::passkey_store;
 use super::passkeys::Ceremony;
 use super::passkeys::MadeBody;
-use super::passkeys::begun;
-use super::passkeys::discoverable;
 use super::passkeys::failed;
 use super::passkeys::made;
 use super::passkeys::refused;
+use super::passkeys::registering;
 use super::passkeys::relying_party;
 use super::passkeys::saved;
 use crate::app::AppState;
@@ -47,17 +46,18 @@ pub(super) async fn add_options(
         Ok(held) => held,
         Err(error) => return failed("passkey options", &error),
     };
-    let (options, registration) =
-        match party.start_passkey_registration(good.profile, &good.name, &good.name, Some(held)) {
-            Ok(started) => started,
-            Err(error) => return failed("passkey options", &error),
-        };
-    let ceremony = Ceremony::AddPasskey {
-        code: good.id,
-        profile: good.profile,
-        registration,
-    };
-    begun(&state, &ceremony, discoverable(options))
+    registering(
+        &state,
+        &party,
+        good.profile,
+        &good.name,
+        Some(held),
+        |registration| Ceremony::AddPasskey {
+            code: good.id,
+            profile: good.profile,
+            registration,
+        },
+    )
 }
 
 /// Adds the passkey the browser just made to the code's profile, using up the code, and signs in

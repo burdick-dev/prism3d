@@ -29,7 +29,7 @@ Chosen option: "A browse screen of our own, backed by server-side connectors", b
 - A **connector** is a module in the `project-service`. It searches, reads a model's details and files, and fetches a file. It is not its own service ([ADR 0010](0010-running-services.md)).
 - The browse screen draws the results itself: thumbnail, title, author, license. "Add to project" has the server fetch the file into storage and record the origin: the model's URL, the author, the license, and the connector.
 - A **connection** belongs to one profile. The credential is stored encrypted, is read only for that profile's requests, and never reaches the browser. A source that allows anonymous use works with no connection.
-- **Paste a link** is the fallback for a site with no connector, as far as the site can be read.
+- **Paste a link** is the fallback for a site with no connector, as far as the site can be read. The server fetch of a pasted link allows only `http` and `https`. It refuses loopback, private and link-local addresses after DNS resolution, connects to the address it checked, and checks again after each redirect. It refuses a redirect to a different host, and it caps the response size and the time. Connectors use fixed hosts and are not subject to these paste rules.
 - A connector offers only what its site permits. A site with no supported way to search or download is listed as unsupported, not scraped around.
 - Imports store the license text or link with the revision, and the app shows it.
 
@@ -44,7 +44,8 @@ Chosen option: "A browse screen of our own, backed by server-side connectors", b
 
 - A connector's tests run against recorded responses and a disposable fixture, not a live site ([ADR 0005](0005-testing-trophy.md)).
 - A test shows a connection's credential never appears in an API response.
-- Review rejects an embedded site page, a connector that is its own process, a stored credential readable by another profile, and an import without an origin.
+- Tests show each paste-fetch refusal holds: a scheme other than `http` or `https`, a loopback, private or link-local address, a redirect to such an address, a redirect to a different host, an oversize response, and a timeout.
+- Review rejects an embedded site page, a connector that is its own process, a stored credential readable by another profile, and an import without an origin, and a fetch of a user-supplied URL that skips these checks.
 
 ## Pros and Cons of the Options
 

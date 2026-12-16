@@ -17,5 +17,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["bun"]
   },
-  "include": ["src", "filament"]
+  "include": ["src", "filament", "projects"]
 }

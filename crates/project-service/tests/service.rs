@@ -2,7 +2,9 @@
 
 use std::process::Command;
 
+use project_service::Config;
 use project_service::start;
+use project_service::start_configured;
 
 #[test]
 fn the_binary_rejects_bad_deployment_settings() {
@@ -23,6 +25,8 @@ fn the_binary_rejects_bad_deployment_settings() {
         command
             .env_remove("DATABASE_URL")
             .env_remove("PROJECT_BIND")
+            .env_remove("PROJECT_DISCOVER_KEY")
+            .env_remove("PROJECT_DISCOVER_COMMUNITIES")
             .env("RUST_LOG", "error");
         if let Some(database) = database {
             command.env("DATABASE_URL", database);
@@ -53,6 +57,8 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
     let mut service = tokio::process::Command::new(env!("CARGO_BIN_EXE_project-service"))
         .env("DATABASE_URL", &postgres.url)
         .env("PROJECT_BIND", "127.0.0.1:0")
+        .env_remove("PROJECT_DISCOVER_KEY")
+        .env_remove("PROJECT_DISCOVER_COMMUNITIES")
         .env("RUST_LOG", "project_service=info")
         .env("NO_COLOR", "1")
         .stdout(Stdio::piped())
@@ -136,6 +142,14 @@ async fn it_applies_its_own_migration_history_and_answers() {
             .await
             .expect("malformed profile");
         assert_eq!(malformed.status(), 401);
+        let duplicate = client
+            .get(&url)
+            .header("X-Prism3D-Profile", "d4464fe5-f670-41c5-a3a0-becd71e938ff")
+            .header("X-Prism3D-Profile", "2abb7249-545c-4439-ac38-707b6a932f1c")
+            .send()
+            .await
+            .expect("duplicate profile");
+        assert_eq!(duplicate.status(), 401);
         let signed_in = client
             .get(&url)
             .header("X-Prism3D-Profile", "d4464fe5-f670-41c5-a3a0-becd71e938ff")
@@ -178,4 +192,37 @@ async fn startup_reports_connection_and_bind_failures() {
         .await
         .expect_err("port taken");
     assert!(error.starts_with("bind failed"), "{error}");
+}
+
+#[tokio::test]
+async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_paths() {
+    let postgres = test_support::postgres().await;
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/web");
+    let config =
+        Config::from_lookup(|key| (key == "PROJECT_WEB_ROOT").then(|| root.into())).unwrap();
+    let (listener, router) =
+        start_configured(&postgres.url, "127.0.0.1:0".parse().unwrap(), config)
+            .await
+            .unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    let client = reqwest::Client::new();
+    let get = |path| {
+        client
+            .get(format!("http://{address}/projects{path}"))
+            .send()
+    };
+    for path in ["", "/", "/library", "/discover", "/assets/test.js"] {
+        let response = get(path).await.unwrap();
+        assert!(response.status().is_success(), "{path}");
+        assert!(
+            response.text().await.unwrap().contains("Projects fixture"),
+            "{path}"
+        );
+    }
+    assert_eq!(get("/does-not-exist").await.unwrap().status(), 404);
+    assert_eq!(
+        get("/assets/does-not-exist.js").await.unwrap().status(),
+        404
+    );
 }

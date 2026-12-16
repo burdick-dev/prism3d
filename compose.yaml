@@ -64,6 +64,8 @@ services:
       target: projects
     environment:
       DATABASE_URL: postgres://prism3d@postgres/prism3d
+      PROJECT_DISCOVER_KEY: ${PROJECT_DISCOVER_KEY:-}
+      PROJECT_DISCOVER_COMMUNITIES: ${PROJECT_DISCOVER_COMMUNITIES:-}
     depends_on:
       postgres:
         condition: service_healthy

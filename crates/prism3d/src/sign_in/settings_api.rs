@@ -25,6 +25,8 @@ use super::provider::all_providers;
 use super::provider::insert_provider_on;
 use super::provider::provider;
 use super::provider::save_provider;
+use super::rules;
+use super::rules::Refusal;
 use super::session::current_session;
 use crate::app::AppState;
 use crate::error::ApiError;
@@ -193,16 +195,8 @@ async fn change_provider(
         .await
         .map_err(internal("provider change"))?;
     let required = hold_caller(&mut tx, caller.as_ref()).await?.required;
-    if required && !merged.enabled {
-        let others = policy::enabled_providers(&mut tx, Some(id))
-            .await
-            .map_err(internal("provider count"))?;
-        let passkeys = policy::any_passkey(&mut tx)
-            .await
-            .map_err(internal("passkey count"))?;
-        if others == 0 && !passkeys {
-            return Err(ApiError::Status(StatusCode::CONFLICT));
-        }
+    if !merged.enabled {
+        check_turn_off(&mut tx, required, id).await?;
     }
     let found = save_provider(&mut *tx, id, &merged)
         .await
@@ -254,7 +248,7 @@ async fn change_sign_in_policy(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sign-in can be required only where browsers offer passkeys at the workshop's address.
+/// Sign-in can be required only where browsers offer passkeys, and only by someone signed in.
 async fn check_policy_change(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     caller: Option<&Session>,
@@ -262,16 +256,33 @@ async fn check_policy_change(
     passkeys: bool,
 ) -> ApiResult<()> {
     let signed_in = hold_caller(tx, caller).await?.signed_in;
-    if require && !passkeys {
-        return Err(ApiError::Conflict(
+    refuse(rules::require_sign_in(require, passkeys, signed_in))
+}
+
+/// Turning a provider off is refused while it is the last way anyone signs in.
+async fn check_turn_off(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    required: bool,
+    id: Uuid,
+) -> ApiResult<()> {
+    let others = policy::enabled_providers(tx, Some(id))
+        .await
+        .map_err(internal("provider count"))?;
+    let passkeys = policy::any_passkey(tx)
+        .await
+        .map_err(internal("passkey count"))?;
+    refuse(rules::turn_off_provider(required, others, passkeys))
+}
+
+fn refuse(refusal: Option<Refusal>) -> ApiResult<()> {
+    match refusal {
+        None => Ok(()),
+        Some(Refusal::NotSignedIn) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
+        Some(Refusal::LastWayIn) => Err(ApiError::Status(StatusCode::CONFLICT)),
+        Some(Refusal::NoPasskeys) => Err(ApiError::Conflict(
             "Passkeys need the workshop at an https address with a domain name, or at localhost.",
-        ));
+        )),
     }
-    if require && !signed_in {
-        // Only someone who can sign in closes the workshop, so it is never closed to everyone.
-        return Err(ApiError::Status(StatusCode::FORBIDDEN));
-    }
-    Ok(())
 }
 
 /// Holds the caller's profile, then the sign-in policy, then the caller's way in, until the
@@ -291,16 +302,13 @@ async fn hold_caller(
     let required = policy::lock(tx)
         .await
         .map_err(internal("sign-in policy lock"))?;
-    let way_in = match caller {
-        Some(session) => hold_way(tx, session.way, session.profile_id)
+    let signed_in = match (held, caller) {
+        (Some(_), Some(session)) => hold_way(tx, session.way, session.profile_id)
             .await
             .map_err(internal("sign-in caller way in"))?,
-        None => false,
+        _ => false,
     };
-    let signed_in = held.is_some() && way_in;
-    if required && !signed_in {
-        return Err(ApiError::Status(StatusCode::FORBIDDEN));
-    }
+    refuse(rules::caller(required, signed_in))?;
     Ok(Held {
         required,
         signed_in,

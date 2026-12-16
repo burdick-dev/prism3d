@@ -11,6 +11,7 @@ mod policy;
 mod preset;
 mod profiles;
 mod provider;
+mod rules;
 mod session;
 mod settings_api;
 

@@ -288,6 +288,18 @@ async fn the_setup_code_makes_a_profile_whose_passkey_signs_in_later() {
 }
 
 #[tokio::test]
+async fn an_open_workshop_still_shows_the_sign_in_page() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let page = common::client()
+        .get(format!("{}/login", app.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.status(), StatusCode::OK, "setting up starts here");
+}
+
+#[tokio::test]
 async fn a_used_code_makes_no_second_profile() {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;

@@ -42,6 +42,14 @@ test("someone invited joins with a passkey, then signs in with it again", async 
   await grace.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(grace).toHaveURL(/\/settings$/);
 
+  // The bundled Projects service accepts the same Prism3D passkey session, without a second login.
+  const projects = await grace.request.get("/api/projects/health", {
+    headers: { "X-Prism3D-Profile": "not-a-profile" },
+    maxRedirects: 0,
+  });
+  expect(projects.status()).toBe(200);
+  expect(await projects.text()).toBe("ok");
+
   // A return address off this site is never followed: sign-in lands on the workshop instead.
   await grace.goto("about:blank");
   await context.clearCookies();

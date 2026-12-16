@@ -52,8 +52,8 @@
 		}
 	}
 
-	# Projects is per-profile. Drop the caller's header before copying the
-	# session check's trusted profile, even in a workshop open to guests.
+	# Bundled Projects uses the Prism3D session; it does not ask users to sign in again.
+	# Drop the caller's profile header before copying the session check's trusted profile.
 	# Keep the explicit order: Caddy otherwise runs forward_auth first.
 	@projectsApp path /projects /projects/*
 	handle @projectsApp {

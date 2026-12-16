@@ -8,7 +8,9 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 ## Projects service
 
-`docker compose --profile projects up --build` enables the optional service. Caddy routes `/projects` and `/api/projects/` to it without publishing its port. Those routes require a signed-in profile even if the workshop is open to guests. For now only `GET /api/projects/health` answers through the proxy; the Projects UI and file storage come later. The service starts against an empty Postgres with its own `_project_migrations` history. Standalone sign-in is not part of this first slice.
+`docker compose --profile projects up --build` enables the optional service. Caddy routes `/projects` and `/api/projects/` to it without publishing its port. Bundled Projects uses the existing Prism3D session, so a person who has signed in with a passkey does not sign in again. Projects routes are unavailable while Prism3D sign-in is disabled. For now only `GET /api/projects/health` answers through the proxy; the Projects UI and file storage come later.
+
+The service starts against an empty Postgres with its own `_project_migrations` history. Standalone Projects will sign people in with its own profiles and sessions, like the standalone filament app. That sign-in is not part of the bundled service skeleton.
 
 ## Workshop screen
 

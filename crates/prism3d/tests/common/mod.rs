@@ -19,7 +19,7 @@ pub fn session_key() -> &'static [u8; 32] {
     })
 }
 
-/// A migrated Postgres that is removed when this value is dropped.
+/// A migrated, isolated database on disposable Postgres.
 pub struct Database {
     _postgres: test_support::Postgres,
     pub pool: PgPool,

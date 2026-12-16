@@ -81,6 +81,8 @@ The workflow runs three warmups and keeps 20 rounds. Its `my-spools-benchmark` a
 - Printers, Home Assistant, ntfy, Obico, and the identity issuer use recorded fixtures and fakes. They do not get containers.
 - End-to-end tests stay few. Once the HTTP service exists, a test may perform one operation against the disposable Postgres. The user experience of the workshop screen is the Playwright suite in `e2e/`, driven against the Compose sandbox. Mock Service Worker handlers describe the external APIs and are served as an HTTP server the printer service calls. The screen's decisions remain the Bun unit tests. A record or protocol change is not blocked only because a browser scenario does not exist yet.
 
+Overlapping fixtures within a Rust test binary share a disposable Postgres container, but each fixture gets an empty database and runs its own migrations. Queries that inspect or terminate sessions by activity must limit them to the fixture's database. Testcontainers removes the server and its databases when the last fixture using it drops.
+
 The workshop-records issue introduces the shared Postgres harness. It does not build a container for every future dependency.
 
 ## Review

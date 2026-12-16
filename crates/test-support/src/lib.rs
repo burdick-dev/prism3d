@@ -5,6 +5,8 @@ mod catalog;
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use sqlx::PgPool;
@@ -14,6 +16,7 @@ use testcontainers::ImageExt;
 use testcontainers::core::IntoContainerPort;
 use testcontainers::core::WaitFor;
 use testcontainers::runners::AsyncRunner;
+use tokio::sync::Mutex;
 
 pub use catalog::ROWS as CATALOG_ROWS;
 pub use catalog::SCHEMA as CATALOG_SCHEMA;
@@ -21,14 +24,64 @@ pub use catalog::catalog;
 pub use catalog::pack as pack_catalog;
 pub use catalog::write as write_catalog;
 
-/// An empty Postgres 17 that is removed when this value is dropped. Each caller migrates it.
+/// An empty database on a disposable Postgres 17. Each caller migrates its own database.
 pub struct Postgres {
-    _container: ContainerAsync<GenericImage>,
     pub url: String,
     pub pool: PgPool,
+    _server: Arc<Server>,
+}
+
+struct Server {
+    _container: ContainerAsync<GenericImage>,
+    port: u16,
+    password: String,
+}
+
+impl Server {
+    fn database_url(&self, database: &str) -> String {
+        format!(
+            "postgres://postgres:{}@127.0.0.1:{}/{database}",
+            self.password, self.port
+        )
+    }
 }
 
 pub async fn postgres() -> Postgres {
+    static NEXT_DATABASE: AtomicU64 = AtomicU64::new(0);
+    let server = shared_server().await;
+    let admin = connect_when_ready(&server.database_url("postgres")).await;
+    // The identifier is a fixed prefix and digits, never input. All fixture databases leave with
+    // the container.
+    let name = format!("test_{}", NEXT_DATABASE.fetch_add(1, Ordering::Relaxed));
+    sqlx::query(sqlx::AssertSqlSafe(format!("create database {name}")))
+        .execute(&admin)
+        .await
+        .expect("create isolated test database");
+    admin.close().await;
+    let url = server.database_url(&name);
+    let pool = PgPool::connect(&url)
+        .await
+        .expect("connect to test database");
+    Postgres {
+        url,
+        pool,
+        _server: server,
+    }
+}
+
+async fn shared_server() -> Arc<Server> {
+    // Only live fixtures own the container. The last one dropping triggers Testcontainers cleanup.
+    static SERVER: Mutex<Weak<Server>> = Mutex::const_new(Weak::new());
+    let mut cached = SERVER.lock().await;
+    if let Some(server) = cached.upgrade() {
+        return server;
+    }
+    let server = Arc::new(start_server().await);
+    *cached = Arc::downgrade(&server);
+    server
+}
+
+async fn start_server() -> Server {
     let password = one_time_password();
     let container = GenericImage::new("postgres", "17-alpine")
         .with_exposed_port(5432.tcp())
@@ -43,12 +96,10 @@ pub async fn postgres() -> Postgres {
         .get_host_port_ipv4(5432)
         .await
         .expect("postgres port");
-    let url = format!("postgres://postgres:{password}@127.0.0.1:{port}/postgres");
-    let pool = connect_when_ready(&url).await;
-    Postgres {
+    Server {
         _container: container,
-        url,
-        pool,
+        port,
+        password,
     }
 }
 

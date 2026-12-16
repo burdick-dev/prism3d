@@ -40,6 +40,8 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx biome ci --error-on-warnings .
+      - name: Lint the public filament API's document (ADR 0021)
+        run: bun run api:lint
       - name: Test the build scripts
         run: bun test scripts
       - name: Type-check the behavioral tests

@@ -3760,13 +3760,20 @@ dependencies = [
 name = "project-service"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "axum 0.8.9",
+ "base64 0.23.1",
+ "getrandom 0.4.3",
  "reqwest",
+ "serde",
+ "serde_json",
  "sqlx",
  "test-support",
  "tokio",
+ "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "url",
  "uuid",
 ]
 

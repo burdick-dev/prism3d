@@ -13,6 +13,15 @@ describe("the shell's navigation", () => {
     );
     expect(screen.getByRole("link", { name: "Filament" }).getAttribute("href")).toBe("/filament");
   });
+
+  test("Projects opens the bundled Projects app", () => {
+    render(
+      <Shell current="Printers">
+        <p>Page</p>
+      </Shell>,
+    );
+    expect(screen.getByRole("link", { name: "Projects" }).getAttribute("href")).toBe("/projects/");
+  });
 });
 
 describe("the shell's menu button", () => {

@@ -203,6 +203,33 @@ describe("a filament's type", () => {
         .map((link) => link.getAttribute("href")),
     ).toEqual(["https://example.com/pla-guide"]);
   });
+
+  test("an enclosure and drying the filament leaves out come from its type, naming it", async () => {
+    const typeValue = polyterra.filament.type?.values.nozzle;
+    if (!typeValue) throw new Error("the fixture's type has a nozzle");
+    const notNeeded = { ...typeValue, default: null, usual: null };
+    const filament = {
+      ...polyterra.filament,
+      enclosure: null,
+      drying: null,
+      type: {
+        ...(polyterra.filament.type as NonNullable<typeof polyterra.filament.type>),
+        values: {
+          enclosure: { ...notNeeded, source: "catalog", url: null, count: 9, level: "recommended" },
+          drying_temp: notNeeded,
+          drying_hours: notNeeded,
+        },
+      },
+    } satisfies typeof polyterra.filament;
+    window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+    fakeApi({ [DETAIL]: { body: { ...polyterra, filament } }, [SHELF]: { body: shelf } });
+    render(<FilamentApp />);
+
+    const settings = await screen.findByRole("region", { name: "Print settings" });
+    expect(tile(settings, "Enclosure")).toEqual(["Recommended", "Default for PLA · 9 filaments"]);
+    expect(within(settings).getByText("Enclosure").parentElement?.className).toBe("from-type");
+    expect(tile(settings, "Dry")).toEqual(["Not needed", "Default for PLA · example.com ↗"]);
+  });
 });
 
 const sheet = "https://example.com/polyterra.pdf";

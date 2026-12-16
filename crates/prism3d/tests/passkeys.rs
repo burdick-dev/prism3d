@@ -22,6 +22,60 @@ async fn the_setup_code_makes_a_profile_whose_passkey_signs_in_later() {
 }
 
 #[tokio::test]
+async fn the_proxy_gets_a_profile_from_a_valid_prism3d_passkey_session() {
+    let db = common::database().await;
+    let (app, mut passkey, _) = ada_in(&db).await;
+    let mut browser = Browser::new(&app);
+    assert_eq!(browser.sign_in(&mut passkey).await, StatusCode::NO_CONTENT);
+    let url = format!("{}/api/session/check?require_profile=true", app.url);
+    let check = || {
+        common::client()
+            .get(&url)
+            .header("Cookie", browser.session().expect("passkey session"))
+            .send()
+    };
+    let profile = sqlx::query_scalar::<_, uuid::Uuid>("select id from profiles where name = 'Ada'")
+        .fetch_one(&db.pool)
+        .await
+        .expect("passkey profile");
+    let accepted = check().await.expect("session check");
+    assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+    assert_eq!(accepted.headers()["X-Prism3D-Profile"], profile.to_string());
+
+    // Check session expiry once the stored credential is gone, independently of the People UI.
+    sqlx::query("delete from passkeys where profile_id = $1")
+        .bind(profile)
+        .execute(&db.pool)
+        .await
+        .expect("revoke credential");
+    let refused = check().await.expect("session check after revocation");
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert!(!refused.headers().contains_key("X-Prism3D-Profile"));
+}
+
+#[tokio::test]
+async fn the_proxy_does_not_forward_a_project_profile_when_sign_in_is_off() {
+    let db = common::database().await;
+    let (app, _, session) = ada_in(&db).await;
+    sqlx::query("update sign_in_policy set required = false")
+        .execute(&db.pool)
+        .await
+        .expect("turn off sign-in");
+
+    let url = format!("{}/api/session/check?require_profile=true", app.url);
+    let response = common::client()
+        .get(url)
+        .header("Cookie", session)
+        .send()
+        .await
+        .expect("session check");
+    // A 401 would lead back to sign-in, which still recognizes the cookie and would return
+    // the caller to the same refused Projects route. Projects is unavailable in this mode.
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(!response.headers().contains_key("X-Prism3D-Profile"));
+}
+
+#[tokio::test]
 async fn an_open_workshop_still_shows_the_sign_in_page() {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;

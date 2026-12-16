@@ -31,4 +31,5 @@ pub use provider::public_origin;
 pub use provider_file::Secrets;
 pub use provider_file::read_providers;
 pub use session::admitted;
+pub use session::routes as session_routes;
 pub use settings_api::routes as settings_routes;

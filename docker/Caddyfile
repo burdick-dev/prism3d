@@ -4,6 +4,12 @@
 	auto_https off
 }
 
+(project_upstream) {
+        reverse_proxy projects:8080 {
+                header_up -Cookie
+        }
+}
+
 :8080 {
 	# The Spoolman-compatible API has no sign-in. Its client-IP allowlist comes with that API
 	# (ADR 0014); until then the filament service answers 404 here. The filament service never
@@ -44,6 +50,37 @@
 		reverse_proxy filament:8080 {
 			header_up -Cookie
 		}
+	}
+
+	# Bundled Projects uses the Prism3D session; it does not ask users to sign in again.
+	# Drop the caller's profile header before copying the session check's trusted profile.
+	# Keep the explicit order: Caddy otherwise runs forward_auth first.
+	@projectsApp path /projects /projects/*
+	handle @projectsApp {
+                route {
+                        request_header -X-Prism3D-Profile
+                        forward_auth prism3d:8080 {
+	                        uri /api/session/check?require_profile=true
+	                        copy_headers X-Prism3D-Profile
+	                        @refused status 401
+	                        handle_response @refused {
+	                                redir * /login/return{http.request.uri} 302
+	                        }
+	                }
+	                import project_upstream
+	        }
+	}
+
+	@projectsApi path /api/projects /api/projects/*
+	handle @projectsApi {
+                route {
+	                request_header -X-Prism3D-Profile
+	                forward_auth prism3d:8080 {
+	                        uri /api/session/check?require_profile=true
+	                        copy_headers X-Prism3D-Profile
+	                }
+	                import project_upstream
+	        }
 	}
 
 	handle {

@@ -33,7 +33,9 @@ pub async fn service_with(
 ) -> Service {
     let url = postgres.url.clone();
     let settings = settings(&url, catalog);
+    let startup = test_support::Timing::start("filament_service_start");
     let (listener, router) = filament_service::start(&settings).await.expect("start");
+    drop(startup);
     let address = listener.local_addr().expect("address").to_string();
     tokio::spawn(filament_service::serve(listener, router));
     Service {

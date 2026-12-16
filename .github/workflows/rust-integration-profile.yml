@@ -1,0 +1,45 @@
+name: Rust integration profile
+
+on:
+  push:
+    branches: [ci/rust-integration-profile]
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+        with:
+          tool: cargo-llvm-cov@0.9.2
+      - name: Profile the CI coverage run
+        shell: bash
+        env:
+          PRISM3D_TEST_TIMINGS: ${{ runner.temp }}/rust-spans.tsv
+        run: |
+          nproc
+          cargo llvm-cov --workspace --lcov --output-path lcov.info 2>&1 | tee "$RUNNER_TEMP/rust-tests.log"
+      - name: Keep profiling samples
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-profile-${{ matrix.sample }}
+          path: |
+            ${{ runner.temp }}/rust-spans.tsv
+            ${{ runner.temp }}/rust-tests.log
+            lcov.info
+          if-no-files-found: error
+          retention-days: 3

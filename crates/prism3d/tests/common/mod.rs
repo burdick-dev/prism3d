@@ -19,6 +19,7 @@ pub struct Database {
 
 pub async fn database() -> Database {
     let postgres = test_support::postgres().await;
+    let _timing = test_support::Timing::start("prism3d_migrate");
     prism3d::migrate(&postgres.pool).await.expect("migrate");
     Database {
         pool: postgres.pool.clone(),

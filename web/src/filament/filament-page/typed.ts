@@ -3,9 +3,9 @@
 // usual range is marked. Nothing here renders.
 
 import { materialName } from "../../material";
-import type { Drying, Range } from "../data/catalog";
+import type { Drying, Filament, Range } from "../data/catalog";
 import { type FilamentType, isUnusual, type TypeProperty, type TypeValue } from "../data/filament-type";
-import { counted, dryingOf, NONE, rangeOf } from "../data/format";
+import { counted, dryingOf, enclosureOf, NONE, rangeOf } from "../data/format";
 
 /** Where a value filled in from the type came from: "Default for PLA · 54 filaments", or
  * "Default for PLA" with the page of the catalog's table that states it. */
@@ -78,8 +78,20 @@ function dryingSources(halves: [string, Half][]): FromType[] {
   return filled.map(([part, half]) => ({ ...(half.fromType as FromType), part }));
 }
 
-/** Drying, its temperature and hours each from the filament or else from its type. */
+/** "Not needed", naming the type, for a filament that gives no drying of a type that says drying
+ * is not needed, as PVDF's; else `null`. */
+export function dryingNotNeeded(type: FilamentType | null, drying: Drying): Typed | null {
+  const halves = [type?.values.drying_temp, type?.values.drying_hours];
+  const own = drying?.temperature ?? drying?.hours ?? null;
+  if (own !== null || !halves.every((half) => half?.default === null)) return null;
+  return { value: "Not needed", fromType: [fromTypeOf(halves[0] as TypeValue)] };
+}
+
+/** Drying, its temperature and hours each from the filament or else from its type. A filament
+ * that gives neither reads "Not needed" when its type says drying is not needed. */
 export function typedDrying(type: FilamentType | null, drying: Drying): Typed {
+  const notNeeded = dryingNotNeeded(type, drying);
+  if (notNeeded) return notNeeded;
   const temperature = dryingHalf(type?.values.drying_temp, drying?.temperature ?? null, "°C");
   const hours = dryingHalf(type?.values.drying_hours, drying?.hours ?? null, "h");
   const halves: [string, Half][] = [
@@ -93,6 +105,13 @@ export function typedDrying(type: FilamentType | null, drying: Drying): Typed {
     ...(fromType.length ? { fromType, mixed: halves.some(([, half]) => half.value !== null && !half.fromType) } : {}),
     ...(unusual ? { unusual } : {}),
   };
+}
+
+/** Whether the filament needs an enclosure: its own word, or else its type's. */
+export function typedEnclosure(type: FilamentType | null, enclosure: Filament["enclosure"]): Typed {
+  const typeValue = type?.values.enclosure;
+  if (enclosure || !typeValue?.level) return { value: enclosureOf(enclosure) };
+  return { value: enclosureOf(typeValue.level), fromType: [fromTypeOf(typeValue)] };
 }
 
 /** " · type PLA" after a filament's summary, when its type is not just its material, and

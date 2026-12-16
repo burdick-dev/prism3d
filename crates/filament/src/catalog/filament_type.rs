@@ -15,7 +15,7 @@ use super::read::malformed;
 
 /// The settings and properties the catalog gives a type's values for, by the names `type_values`
 /// uses. Opening the catalog refuses any other.
-pub(super) const TYPE_PROPERTIES: [&str; 9] = [
+pub(super) const TYPE_PROPERTIES: [&str; 10] = [
     "nozzle",
     "bed",
     "chamber",
@@ -25,7 +25,12 @@ pub(super) const TYPE_PROPERTIES: [&str; 9] = [
     "density",
     "glass_transition",
     "melting_temperature",
+    "enclosure",
 ];
+
+/// The levels `enclosure`'s default is given in: whether the type needs an enclosed printer.
+/// Opening the catalog refuses any other.
+pub(super) const ENCLOSURE_LEVELS: [&str; 3] = ["required", "recommended", "not_needed"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FilamentType {
@@ -60,6 +65,9 @@ pub struct TypeValue {
     pub url: Option<String>,
     /// For a `catalog` value, how many of the type's filaments state it.
     pub count: Option<u32>,
+    /// The default of a property given as a level rather than a number: `enclosure`'s, one of
+    /// [`ENCLOSURE_LEVELS`]. `None` for the rest.
+    pub level: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -135,5 +143,6 @@ fn value(row: &Row) -> rusqlite::Result<TypeValue> {
             .ok_or_else(|| malformed(row, "source", format!("source: unknown {source:?}")))?,
         url: row.get("url")?,
         count: row.get("count")?,
+        level: row.get("level")?,
     })
 }

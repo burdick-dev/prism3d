@@ -358,7 +358,10 @@ fn a_filament_carries_its_type_with_each_default_and_usual_range_and_where_it_ca
     assert_eq!((pla.id.as_str(), pla.name.as_str()), ("pla", "PLA"));
     assert_eq!((pla.base.as_str(), pla.trait_name), ("PLA", None));
     let properties: Vec<&str> = pla.values.keys().map(String::as_str).collect();
-    assert_eq!(properties, ["chamber", "density", "nozzle", "print_speed"]);
+    assert_eq!(
+        properties,
+        ["chamber", "density", "enclosure", "nozzle", "print_speed"]
+    );
 
     // From the table, with the page that states it.
     let nozzle = &pla.values["nozzle"];
@@ -385,6 +388,12 @@ fn a_filament_carries_its_type_with_each_default_and_usual_range_and_where_it_ca
     let chamber = &pla.values["chamber"];
     assert_eq!((chamber.default, chamber.usual), (None, None));
     assert_eq!(chamber.source, TypeSource::Table);
+    assert_eq!(chamber.level, None);
+
+    // Whether it needs an enclosure is a level, not a number.
+    let enclosure = &pla.values["enclosure"];
+    assert_eq!(enclosure.level.as_deref(), Some("not_needed"));
+    assert_eq!((enclosure.default, enclosure.usual), (None, None));
 }
 
 #[test]
@@ -426,6 +435,15 @@ fn a_filament_the_catalog_gives_no_type_has_none() {
     assert_eq!(petg.id, "petg");
     let melting = &petg.values["melting_temperature"];
     assert_eq!((melting.default, melting.usual), (None, None));
+    let enclosure = &petg.values["enclosure"];
+    assert_eq!(
+        (
+            enclosure.level.as_deref(),
+            enclosure.source,
+            enclosure.count
+        ),
+        (Some("recommended"), TypeSource::Catalog, Some(9))
+    );
 }
 
 #[test]
@@ -903,6 +921,12 @@ fn a_catalog_whose_filament_types_cannot_be_read_is_refused() {
             "'petg', 'guess', NULL, 40",
             "type_values.source",
             "guess",
+        ),
+        (
+            "9, 'recommended'",
+            "9, 'advised'",
+            "type_values.level",
+            "advised",
         ),
     ];
     for (at, (from, to, column, named)) in broken.into_iter().enumerate() {

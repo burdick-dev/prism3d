@@ -1,9 +1,12 @@
 //! Signing in with passkeys or configured identity providers, and the settings that control it.
 
 mod cookie;
+mod device_codes;
+mod devices;
 mod flow;
 mod jwks;
 mod login;
+mod passkey_codes;
 mod passkey_store;
 mod passkeys;
 mod people;
@@ -16,6 +19,7 @@ mod session;
 mod settings_api;
 
 pub use cookie::session_cookie;
+pub use devices::routes as device_routes;
 pub use login::routes as login_routes;
 pub use passkeys::routes as passkey_routes;
 pub use people::routes as people_routes;

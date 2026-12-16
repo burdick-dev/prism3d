@@ -4,8 +4,8 @@ import { fakeApi } from "../../../__tests__/fake-api";
 import { lastProfile, signInFirst, unconfirmed, unread, unreadCode } from "../people";
 import { People } from "../section";
 
-const ada = { id: "ada", name: "Ada", sign_ins: ["Workshop", "GitHub"] };
-const grace = { id: "grace", name: "Grace", sign_ins: [] };
+const ada = { id: "ada", name: "Ada", sign_ins: ["Workshop", "GitHub"], passkeys: [] };
+const grace = { id: "grace", name: "Grace", sign_ins: [], passkeys: [] };
 const invite = { id: "i1", created_at: "2026-12-10T12:00:00Z", expires_at: "2026-12-17T12:00:00Z" };
 
 function workshop(
@@ -34,7 +34,7 @@ describe("the people section", () => {
     render(<People />);
     expect(await screen.findByText("Signs in with Workshop, GitHub")).toBeTruthy();
     expect(screen.getByText("· You")).toBeTruthy();
-    expect(screen.getByText("No sign-in linked")).toBeTruthy();
+    expect(screen.getByText("No way to sign in")).toBeTruthy();
     expect(screen.getByText(/^Made .* · ends /)).toBeTruthy();
   });
 

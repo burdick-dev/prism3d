@@ -41,7 +41,7 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 - The foreign keys from `printers` and `job_events` to those tables stay. A new link from one program's table to the other's is stored as an id without a foreign key.
 
 **One origin:**
-- A proxy is the only way in. It sends `/filament`, `/api/filament/` and `/spoolman/` to the filament service, `/projects` and `/api/projects/` to the `project-service` ([ADR 0023](0023-project-app.md)), and everything else to `prism3d`.
+- A proxy is the only way in. It sends `/filament`, `/api/filament/` and `/spoolman/` to the filament service, `/projects` and `/api/projects/` to the project service ([ADR 0023](0023-project-app.md)), and everything else to `prism3d`.
 - The filament service and the `project-service` are reachable only through the proxy. Their ports are not published.
 - Compose runs the proxy as Caddy. A Helm chart, when it exists, uses the cluster's ingress with the same routes and the same session check.
 

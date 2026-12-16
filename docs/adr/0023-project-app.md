@@ -30,7 +30,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 
 **The program and the products:**
 - A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is not a file manager and not a second file-service process.
-- It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history, its own build served at `/projects`, a session check from the proxy when bundled, and sign-in from the shared sign-in library when on its own.
+- It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history, its own build served at `/projects`, and, when bundled, the proxy routes `/projects` and `/api/projects/` to it with the session check of ADR 0015, and sign-in from the shared sign-in library when on its own.
 - Without a printer service it finds no printers and nothing fails. Printing is a feature that appears when Prism3D is present.
 
 **The shape of the data:**
@@ -38,7 +38,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - Arrangement and material live in the print and sliced revisions, not in the project. Arranging parts on a plate changes the slice, so it is saved as a new revision of the 3MF. When a job finishes, the printer side records it against the sliced revision's id (an id, with no foreign key between the programs' tables). The project page shows that history read-only, for example "this plate was printed 3 times, last on the H3C". The printer service owns the count and the project service only displays it. Without a printer service there is no history and nothing fails.
 - A **model** belongs to one project. A duplicate, into the same or another project, is a new model whose origin names the one it came from.
 - A **file** belongs to a model and has a **kind**: `source` (CAD), `exchange` (STEP), `mesh` (STL, OBJ), `print` (3MF with plates and settings), or `sliced` (G-code or a sliced 3MF).
-- A file is a chain of **revisions**. A revision points at an immutable **blob** stored once by content hash. It records the profile that saved it, the time, its parent revision, and, for a derived file, the revision it was derived from, with the tool and settings.
+- A file is a chain of **revisions**. A revision points at an immutable **blob** stored once by content hash. It records the profile that saved it, the time, its parent revision, and, for a derived file, every revision it was derived from, each with the tool and settings. A plate with parts from two models names both.
 - Every revision has an **origin**: an imported source (its URL, author, license, and the connector), a parent in this app, or "created here". A revision cannot be stored without one. A file altered from a download keeps the chain back to the download.
 
 **Sharing and editing:**
@@ -56,9 +56,9 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - Conversion may run in the browser or on the server as a job inside `project-service` (a Postgres job row, no broker). The derived revision records the tool and settings, not where it ran.
 
 **Size:**
-- The history is not git's tree. Nothing merges back, and a new line can start from any revision, including one in another project or one shared by someone else, through the derived-from link. Each revision still has one parent.
+- The history is not git's tree. Nothing merges back, and a new line can start from any revision, including one in another project or one shared by someone else, through a derived-from link. Each revision still has one parent.
 - A 3MF is stored as its parts: each mesh, thumbnail and settings file is its own content-hashed blob, and the zip is assembled on download. A 3MF's identity is a manifest listing its part hashes, and the manifest is itself hashed. A re-arranged branch then costs only the changed parts.
-- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Bytes a pending event still needs are kept until the job has ended. Printed revisions are always kept, as the record of what was sent. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version. A re-slice is a new revision on the same branch. It does not replace a dropped one, which stays as a record.
+- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Bytes a pending event still needs are kept until the job has been sent. A revision whose job has been sent counts as printed from then on, whether or not the job finishes, so there is no gap between the send and the printer side's record. Printed revisions are always kept, as the record of what was sent. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version. A re-slice is a new revision on the same branch. It does not replace a dropped one, which stays as a record.
 - Deleting a branch removes a blob only when no revision points at it. A branch cannot be deleted while another revision, in any project, is derived from it. The app lists the dependents and offers to detach them: the dependent keeps its record and its origin, but loses the link. A deleted project's revisions that others derive from are kept.
 - The app shows storage used per project and per branch.
 
@@ -93,7 +93,8 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - A test imports a file, alters it, and finds the original URL through the revisions.
 - A test shows that saving from a revision that already has a child creates a branch and keeps both.
 - A test shows that a conversion records its plate and object choice.
-- A test shows that a printed or pinned sliced revision keeps its bytes.
+- A test shows that a printed or pinned sliced revision keeps its bytes, and so does one whose job was sent and has not finished.
+- A test shows a revision derived from two revisions naming both.
 - A test shows that a dropped sliced revision is re-sliced before printing.
 - A test shows that deleting a branch keeps a blob another revision uses.
 - A test shows that a branch with a dependent revision cannot be deleted until the dependent is detached.

@@ -19,6 +19,7 @@ pub use sign_in::Provider;
 pub use sign_in::Secrets;
 pub use sign_in::public_origin;
 pub use sign_in::read_providers;
+pub use sign_in::read_providers_file;
 pub use sign_in::session_cookie;
 pub use sign_in::setup_code;
 

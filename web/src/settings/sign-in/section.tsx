@@ -3,11 +3,11 @@ import { loginPath } from "../../sign-in/flow";
 import { Banner, PageHeader } from "../../ui";
 import {
   httpsGuide,
-  isOff,
-  isOn,
   needPasskeys,
   type Provider,
   protocolLabel,
+  requireText,
+  type ToggleResult,
   toggleResult,
   unchanged,
   unread,
@@ -15,6 +15,8 @@ import {
 import "./sign-in.css";
 
 type Read = { required: boolean; passkeys: boolean; providers: Provider[] };
+
+const signIn = () => window.location.assign(loginPath("/settings"));
 
 /**
  * Whether sign-in is required, and the providers the deployment lists, which are shown but never
@@ -24,21 +26,16 @@ type Read = { required: boolean; passkeys: boolean; providers: Provider[] };
 export function SignInSettings() {
   const [read, setRead] = useState<Read | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
-    void readSettings()
-      .then((answer) => {
-        if (!active) return;
-        if (answer === "signed-out") window.location.assign(loginPath("/settings"));
-        else if (answer === null) setError(unread);
-        else setRead(answer);
-      })
-      .catch(() => {
-        if (active) setError(unread);
-      });
+    void readSettings().then((answer) => {
+      if (!active) return;
+      if (answer === "signed-out") signIn();
+      else if (answer === null) setNotice(unread);
+      else setRead(answer);
+    });
     return () => {
       active = false;
     };
@@ -47,23 +44,13 @@ export function SignInSettings() {
   async function toggle(current: Read) {
     setBusy(true);
     setNotice(null);
-    const result = await fetch("/api/sign-in-policy", {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ required: !current.required }),
-      credentials: "same-origin",
-    }).then(
-      (response) => toggleResult(response.status),
-      () => toggleResult(null),
-    );
+    const result = await savePolicy(!current.required);
     setBusy(false);
-    if (result.kind === "unauthorized") window.location.assign(loginPath("/settings"));
-    else if (result.kind === "conflict") setNotice(needPasskeys);
-    else if (result.kind === "failed") setNotice(unchanged);
-    else setRead({ ...current, required: !current.required });
+    if (result.kind === "unauthorized") signIn();
+    else if (result.kind === "saved") setRead({ ...current, required: !current.required });
+    else setNotice(result.kind === "conflict" ? needPasskeys : unchanged);
   }
 
-  const cannotTurnOn = read !== null && !read.required && !read.passkeys;
   return (
     <section>
       <PageHeader title="Settings" />
@@ -74,25 +61,10 @@ export function SignInSettings() {
           configuration; there is nothing to save here.
         </p>
       </div>
-      {error ? <Banner>{error}</Banner> : null}
       {notice ? <Banner>{notice}</Banner> : null}
       {read ? (
         <div className="providers">
-          <article className="provider">
-            <div>
-              <p className="provider-name">Require sign-in</p>
-              <p>{cannotTurnOn ? needPasskeys : read.required ? isOn : isOff}</p>
-            </div>
-            <button
-              type="button"
-              className="switch"
-              role="switch"
-              aria-checked={read.required}
-              aria-label="Require sign-in"
-              disabled={busy || cannotTurnOn}
-              onClick={() => void toggle(read)}
-            />
-          </article>
+          <RequireRow read={read} busy={busy} onToggle={() => void toggle(read)} />
           {read.providers.map((provider) => (
             <article key={provider.id} className="provider">
               <div>
@@ -110,15 +82,53 @@ export function SignInSettings() {
   );
 }
 
+/** The Require sign-in switch, which cannot be turned on where browsers offer no passkeys. */
+function RequireRow({ read, busy, onToggle }: { read: Read; busy: boolean; onToggle: () => void }) {
+  return (
+    <article className="provider">
+      <div>
+        <p className="provider-name">Require sign-in</p>
+        <p>{requireText(read)}</p>
+      </div>
+      <button
+        type="button"
+        className="switch"
+        role="switch"
+        aria-checked={read.required}
+        aria-label="Require sign-in"
+        disabled={busy || (!read.required && !read.passkeys)}
+        onClick={onToggle}
+      />
+    </article>
+  );
+}
+
 /** The policy, the providers and whether passkeys are offered here; null when any cannot be read. */
 async function readSettings(): Promise<Read | "signed-out" | null> {
-  const responses = await Promise.all(
-    ["/api/sign-in-policy", "/api/identity-providers", "/api/sign-in"].map((path) =>
-      fetch(path, { credentials: "same-origin" }),
-    ),
+  try {
+    const responses = await Promise.all(
+      ["/api/sign-in-policy", "/api/identity-providers", "/api/sign-in"].map((path) =>
+        fetch(path, { credentials: "same-origin" }),
+      ),
+    );
+    if (responses.some((response) => response.status === 401)) return "signed-out";
+    if (responses.some((response) => !response.ok)) return null;
+    const [policy, providers, choices] = await Promise.all(responses.map((response) => response.json()));
+    return { required: policy.required, passkeys: choices.passkeys, providers };
+  } catch {
+    return null;
+  }
+}
+
+/** Saves whether sign-in is required. */
+function savePolicy(required: boolean): Promise<ToggleResult> {
+  return fetch("/api/sign-in-policy", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ required }),
+    credentials: "same-origin",
+  }).then(
+    (response) => toggleResult(response.status),
+    () => toggleResult(null),
   );
-  if (responses.some((response) => response.status === 401)) return "signed-out";
-  if (responses.some((response) => !response.ok)) return null;
-  const [policy, providers, choices] = await Promise.all(responses.map((response) => response.json()));
-  return { required: policy.required, passkeys: choices.passkeys, providers };
 }

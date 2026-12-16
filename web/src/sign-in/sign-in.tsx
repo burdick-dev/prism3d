@@ -134,7 +134,7 @@ function PasskeySignIn({ next }: { next: string }) {
   return (
     <>
       {error ? <Banner>{error}</Banner> : null}
-      <button type="button" className="continue" disabled={busy} onClick={() => void run(signInWithPasskey)}>
+      <button type="button" className="continue" disabled={busy} onClick={() => void run(() => signInWithPasskey())}>
         Sign in with a passkey
       </button>
     </>

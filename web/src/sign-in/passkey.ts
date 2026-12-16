@@ -8,12 +8,15 @@ type Json = Record<string, unknown>;
 /** What a ceremony ended with: signed in, or one word the sign-in screen explains. */
 export type PasskeyResult = { kind: "signed-in" } | { kind: "refused"; error: string };
 
-export async function signInWithPasskey(): Promise<PasskeyResult> {
+/** The browser's passkey prompt: `navigator.credentials`, or a stand-in in a unit test. */
+export type Prompt = Pick<CredentialsContainer, "get" | "create">;
+
+export async function signInWithPasskey(credentials: Prompt = navigator.credentials): Promise<PasskeyResult> {
   const options = await postJson("/login/passkey/options", {});
   const publicKey = optionsOf(options);
   if (!publicKey) return refused(options.body);
   const credential = await ask(() =>
-    navigator.credentials.get({
+    credentials.get({
       publicKey: {
         ...(publicKey as unknown as PublicKeyCredentialRequestOptions),
         challenge: bytes(publicKey.challenge),
@@ -25,13 +28,17 @@ export async function signInWithPasskey(): Promise<PasskeyResult> {
   return finish(await postJson("/login/passkey", assertionJson(credential)));
 }
 
-export async function joinWithPasskey(code: string, name: string): Promise<PasskeyResult> {
+export async function joinWithPasskey(
+  code: string,
+  name: string,
+  credentials: Prompt = navigator.credentials,
+): Promise<PasskeyResult> {
   const options = await postJson("/login/passkey/join/options", { code, name });
   const publicKey = optionsOf(options);
   const user = publicKey?.user;
   if (!publicKey || !isJson(user)) return refused(options.body);
   const credential = await ask(() =>
-    navigator.credentials.create({
+    credentials.create({
       publicKey: {
         ...(publicKey as unknown as PublicKeyCredentialCreationOptions),
         challenge: bytes(publicKey.challenge),

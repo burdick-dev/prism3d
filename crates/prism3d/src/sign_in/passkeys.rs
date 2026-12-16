@@ -190,19 +190,21 @@ pub(super) struct MadeBody {
 }
 
 /// A passkey the browser made in the ceremony this browser began, checked, and its label.
-pub(super) struct Made {
-    pub ceremony: Ceremony,
+pub(super) struct Made<T> {
+    pub asked: T,
     pub passkey: Passkey,
     pub label: String,
 }
 
 /// Checks the passkey in `body` against the ceremony this browser began, which it ends. Refused
-/// when there was none, it made no passkey, or the passkey does not answer it.
-pub(super) async fn made(
+/// when there was none, it made no passkey, the passkey does not answer it, or `asked` finds the
+/// ceremony is not the kind this route ends.
+pub(super) async fn made<T>(
     state: &AppState,
     headers: &HeaderMap,
     body: MadeBody,
-) -> Result<Made, Response> {
+    asked: impl FnOnce(Ceremony) -> Option<T>,
+) -> Result<Made<T>, Response> {
     let denied = || refused(StatusCode::FORBIDDEN, "denied");
     let party = available(state)?;
     let ceremony = ceremony(state, headers).await.ok_or_else(denied)?;
@@ -219,8 +221,9 @@ pub(super) async fn made(
         .as_deref()
         .and_then(profiles::profile_name)
         .unwrap_or_else(|| "Passkey".to_string());
+    let asked = asked(ceremony).ok_or_else(denied)?;
     Ok(Made {
-        ceremony,
+        asked,
         passkey,
         label,
     })
@@ -246,22 +249,20 @@ async fn join(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(body): Json<MadeBody>,
-) -> Response {
-    let made = match made(&state, &headers, body).await {
-        Ok(made) => made,
-        Err(refusal) => return refusal,
-    };
-    let Ceremony::Join {
-        code,
-        name,
-        profile,
-        ..
-    } = made.ceremony
-    else {
-        return refused(StatusCode::FORBIDDEN, "denied");
-    };
+) -> Result<Response, Response> {
+    let made = made(&state, &headers, body, |ceremony| match ceremony {
+        Ceremony::Join {
+            code,
+            name,
+            profile,
+            ..
+        } => Some((code, name, profile)),
+        _ => None,
+    })
+    .await?;
+    let (code, name, profile) = made.asked;
     let result = make_profile(&state, code, profile, &name, &made.passkey, &made.label).await;
-    saved(&state, result, profile, "passkey join")
+    Ok(saved(&state, result, profile, "passkey join"))
 }
 
 /// Uses up the code to make the profile with its first passkey. None when the code went first.

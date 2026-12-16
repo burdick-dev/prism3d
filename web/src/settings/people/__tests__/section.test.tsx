@@ -14,14 +14,16 @@ function workshop(list: List = { you: "ada", people: [ada, grace], invites: [inv
 }
 
 describe("the people section", () => {
-  test("while no one is signed in, people and invites are listed but cannot be changed", async () => {
-    workshop({ you: null, people: [ada, grace], invites: [invite] });
+  test("while no one is signed in, people, passkeys and invites are listed but cannot be changed", async () => {
+    const laptop = { id: "k1", label: "Laptop", created_at: "2026-12-01T12:00:00Z", last_used_at: null };
+    workshop({ you: null, people: [{ ...ada, passkeys: [laptop] }, grace], invites: [invite] });
     render(<People />);
     expect(await screen.findByText(signInFirst)).toBeTruthy();
     expect(screen.getByText("Grace")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Create invite code" })).toBeNull();
+    expect(screen.getByText("Laptop")).toBeTruthy();
+    for (const name of ["Remove", "Withdraw", "Create invite code", "Rename", "Add a device", "Recovery code"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
   });
 
   test("lists each person with how they sign in, marks you, and lists open invites without their codes", async () => {

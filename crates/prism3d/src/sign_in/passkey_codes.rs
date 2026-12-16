@@ -5,7 +5,6 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
-use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -18,7 +17,6 @@ use super::passkeys::MadeBody;
 use super::passkeys::failed;
 use super::passkeys::found_code;
 use super::passkeys::made;
-use super::passkeys::refused;
 use super::passkeys::registering;
 use super::passkeys::saved;
 use super::relying_party::available;
@@ -64,16 +62,15 @@ pub(super) async fn add(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(body): Json<MadeBody>,
-) -> Response {
-    let made = match made(&state, &headers, body).await {
-        Ok(made) => made,
-        Err(refusal) => return refusal,
-    };
-    let Ceremony::AddPasskey { code, profile, .. } = made.ceremony else {
-        return refused(StatusCode::FORBIDDEN, "denied");
-    };
+) -> Result<Response, Response> {
+    let made = made(&state, &headers, body, |ceremony| match ceremony {
+        Ceremony::AddPasskey { code, profile, .. } => Some((code, profile)),
+        _ => None,
+    })
+    .await?;
+    let (code, profile) = made.asked;
     let result = add_with_code(&state, code, profile, &made.passkey, &made.label).await;
-    saved(&state, result, profile, "passkey add")
+    Ok(saved(&state, result, profile, "passkey add"))
 }
 
 /// Uses up the code and adds the passkey, holding the profile so it cannot be removed between the

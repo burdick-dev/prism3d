@@ -34,11 +34,8 @@ pub(super) struct AddOptionsBody {
 pub(super) async fn add_options(
     State(state): State<AppState>,
     Json(body): Json<AddOptionsBody>,
-) -> Response {
-    adding(&state, body).await.unwrap_or_else(|refusal| refusal)
-}
-
-async fn adding(state: &AppState, body: AddOptionsBody) -> Result<Response, Response> {
+) -> Result<Response, Response> {
+    let state = &state;
     let party = available(state)?;
     let good = found_code(
         device_codes::good(&state.pool, &body.code).await,

@@ -129,13 +129,8 @@ struct JoinOptionsBody {
 async fn join_options(
     State(state): State<AppState>,
     Json(body): Json<JoinOptionsBody>,
-) -> Response {
-    joining(&state, body)
-        .await
-        .unwrap_or_else(|refusal| refusal)
-}
-
-async fn joining(state: &AppState, body: JoinOptionsBody) -> Result<Response, Response> {
+) -> Result<Response, Response> {
+    let state = &state;
     let party = available(state)?;
     let name = profiles::profile_name(&body.name)
         .ok_or_else(|| refused(StatusCode::BAD_REQUEST, "name"))?;

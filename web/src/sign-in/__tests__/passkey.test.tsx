@@ -139,5 +139,12 @@ describe("passkey conversions", () => {
   test("a closed prompt is no credential rather than an error", async () => {
     expect(await ask(() => Promise.reject(new DOMException("closed", "NotAllowedError")))).toBe("cancelled");
     expect(await ask(() => Promise.resolve(null))).toBe("cancelled");
+    expect(await ask(() => Promise.reject(new DOMException("timed out", "AbortError")))).toBe("cancelled");
+  });
+
+  test("a prompt refused for this address, or for another reason, says so rather than that it was closed", async () => {
+    expect(await ask(() => Promise.reject(new DOMException("not localhost", "SecurityError")))).toBe("address");
+    expect(await ask(() => Promise.reject(new TypeError("bad options")))).toBe("browser");
+    expect(await ask(() => Promise.reject(new DOMException("no", "NotSupportedError")))).toBe("browser");
   });
 });

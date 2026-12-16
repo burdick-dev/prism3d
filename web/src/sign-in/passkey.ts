@@ -80,17 +80,26 @@ function isJson(value: unknown): value is Json {
 }
 
 /**
- * The browser's answer, or why there is none: "held" when this device already holds one of the
- * profile's passkeys, which it may not make again, and "cancelled" when the person closed the
- * prompt or no passkey answered.
+ * Why the browser's prompt gave no credential: "held" when the device already holds the profile's
+ * passkey, "address" when this page is not at the address the passkey is for, "cancelled" when the
+ * person closed the prompt or the browser timed it out, and "browser" for any other refusal.
  */
+function refusal(error: unknown): "held" | "address" | "cancelled" | "browser" {
+  const name = error instanceof DOMException ? error.name : "";
+  if (name === "InvalidStateError") return "held";
+  if (name === "SecurityError") return "address";
+  if (name === "NotAllowedError" || name === "AbortError") return "cancelled";
+  return "browser";
+}
+
+/** The browser's answer, or why there is none; a prompt that answers nothing was closed. */
 export async function ask(
   prompt: () => Promise<Credential | null>,
-): Promise<PublicKeyCredential | "held" | "cancelled"> {
+): Promise<PublicKeyCredential | ReturnType<typeof refusal>> {
   try {
     return ((await prompt()) as PublicKeyCredential | null) ?? "cancelled";
   } catch (error) {
-    return error instanceof DOMException && error.name === "InvalidStateError" ? "held" : "cancelled";
+    return refusal(error);
   }
 }
 

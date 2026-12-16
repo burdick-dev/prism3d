@@ -436,6 +436,9 @@ async fn the_sign_in_choices_name_providers_without_their_client_details() {
     assert!(!choices.contains(SECRET));
     assert!(!choices.contains("client_secret"));
     assert!(!choices.contains("client_id"));
+    // The address the page compares itself with is the configured one, not the one it was asked at.
+    let choices: Value = serde_json::from_str(&choices).unwrap();
+    assert_eq!(choices["address"], app.state.public_url.as_str());
 }
 
 #[tokio::test]

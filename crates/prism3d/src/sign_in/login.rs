@@ -141,6 +141,9 @@ async fn return_to(Path(page): Path<String>, RawQuery(query): RawQuery) -> Respo
 
 #[derive(Serialize)]
 struct SignInChoices {
+    /// The workshop's address, `PRISM3D_PUBLIC_URL`. Passkeys and providers work only there, so a
+    /// page opened at another, such as `127.0.0.1` for `localhost`, sends the person to it.
+    address: String,
     /// True when browsers offer passkeys at the workshop's address.
     passkeys: bool,
     providers: Vec<SignInChoice>,
@@ -167,6 +170,7 @@ async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignIn
         })
         .collect();
     Ok(Json(SignInChoices {
+        address: state.public_url.trim_end_matches('/').to_string(),
         passkeys: super::relying_party::relying_party(&state.public_url).is_some(),
         providers,
         setup,

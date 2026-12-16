@@ -9,7 +9,7 @@ The repository workflow runs on pull requests:
 - `scripts`: `sh -n` and ShellCheck on the repository scripts, and `scripts/size-budget.sh`
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app, the behavioral tests, and `scripts/`, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), and the tests under `cargo llvm-cov`
-- `web`: from `web/`, `bun test src` with coverage, `bunx tsc --noEmit`, and `bunx vite build`
+- `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps)
 - `e2e`: the Playwright scenarios against the Compose sandbox
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow
 
@@ -18,6 +18,8 @@ Semgrep Guardian scans each file an agent writes, but with a smaller rule set th
 `main` requires the `scripts`, `rust`, `web`, and `lint` checks. Do not weaken any of them to land a change.
 
 A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. A workflow or `codecov.yml` change runs both suites, as does an empty diff. Other files run Rust.
+
+When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy in parallel with `rust-build`, which compiles and runs the full workspace test suite under coverage. The required `rust` check waits for both. The jobs cache their dependency builds separately. Main coverage also fills the instrumented build cache so pull requests can restore it; tests still run and produce a fresh report.
 
 Locally:
 

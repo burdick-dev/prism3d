@@ -97,6 +97,27 @@ jobs:
           echo "Rust build required: $rust"
           echo "Web tests required: $web"
 
+  rust-lint:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --check
+      - name: Cache Clippy dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
   rust-build:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -108,14 +129,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
-          components: rustfmt, clippy, llvm-tools-preview
+          components: llvm-tools-preview
       - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: cargo-llvm-cov@0.9.2
-      - name: Format
-        run: cargo fmt --check
-      - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+      - name: Cache coverage build dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-coverage
+          workspaces: . -> target/llvm-cov-target
+          cache-bin: false
       - name: Test with coverage
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info
       - name: Keep Rust coverage for the coverage job
@@ -127,23 +150,25 @@ jobs:
           retention-days: 1
 
   rust:
-    needs: [changes, rust-build]
+    needs: [changes, rust-lint, rust-build]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Report the Rust result
         env:
           CHANGES: ${{ needs.changes.result }}
-          RESULT: ${{ needs.rust-build.result }}
+          REQUIRED: ${{ needs.changes.outputs.rust }}
+          LINT: ${{ needs.rust-lint.result }}
+          BUILD: ${{ needs.rust-build.result }}
         run: |
           set -eu
           if [ "$CHANGES" != "success" ]; then
             echo "Could not tell whether a Rust build was required." >&2
             exit 1
           fi
-          case "$RESULT" in
-            success|skipped) exit 0 ;;
-            *) echo "Rust build result: $RESULT" >&2; exit 1 ;;
+          case "$REQUIRED:$LINT:$BUILD" in
+            true:success:success|false:skipped:skipped) exit 0 ;;
+            *) echo "Rust required: $REQUIRED; lint: $LINT; build: $BUILD" >&2; exit 1 ;;
           esac
 
   web-build:
@@ -157,13 +182,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - name: Test the workshop screen
+      - name: Test and build the web apps
         working-directory: web
         run: |
           bun install --frozen-lockfile
           bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage
-          bunx tsc --noEmit
-          bunx vite build
+          bun run build
       - name: Count untested screens at zero
         run: bun scripts/web-coverage.ts web/coverage/lcov.info
       - name: Keep web coverage for the coverage job
@@ -178,9 +202,9 @@ jobs:
   # report from a run whose tests passed, so it never judges a pull request on part of its
   # coverage. A flag whose tests were skipped is carried forward from the base commit.
   coverage:
-    needs: [changes, rust-build, web-build, e2e]
+    needs: [changes, rust, rust-build, web-build, e2e]
     if: >-
-      always() && needs.changes.result == 'success'
+      always() && needs.rust.result == 'success'
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
       && (needs.rust-build.result == 'success' || needs.web-build.result == 'success')
     runs-on: ubuntu-latest

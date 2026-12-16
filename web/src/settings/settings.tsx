@@ -1,6 +1,7 @@
 import { Appearance } from "./appearance";
 import { HomeAssistant } from "./home-assistant/section";
 import { People } from "./people/section";
+import { ProjectsSettings } from "./projects/section";
 import { SignInSettings } from "./sign-in/section";
 
 export function Settings() {
@@ -10,6 +11,7 @@ export function Settings() {
       <People />
       <Appearance />
       <HomeAssistant />
+      <ProjectsSettings />
     </>
   );
 }

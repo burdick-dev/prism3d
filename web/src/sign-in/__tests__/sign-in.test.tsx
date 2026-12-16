@@ -128,6 +128,14 @@ describe("the workshop's address", () => {
     expect(screen.queryByRole("textbox", { name: "Setup code" })).toBeNull();
   });
 
+  test("with an address it cannot read, offers its ways in rather than send anyone nowhere", async () => {
+    fakeApi({
+      "GET /api/sign-in": { body: { address: "not an address", passkeys: true, providers: [], setup: false } },
+    });
+    render(<SignIn />);
+    expect(await screen.findByRole("button", { name: "Sign in with a passkey" })).toBeTruthy();
+  });
+
   test("at the workshop's address, offers its ways in", async () => {
     fakeApi({
       "GET /api/sign-in": { body: { address: "http://localhost/", passkeys: true, providers: [], setup: false } },

@@ -16,11 +16,12 @@ use super::passkey_store;
 use super::passkeys::Ceremony;
 use super::passkeys::MadeBody;
 use super::passkeys::failed;
+use super::passkeys::found_code;
 use super::passkeys::made;
 use super::passkeys::refused;
 use super::passkeys::registering;
-use super::passkeys::relying_party;
 use super::passkeys::saved;
+use super::relying_party::available;
 use crate::app::AppState;
 
 #[derive(Deserialize)]
@@ -34,20 +35,20 @@ pub(super) async fn add_options(
     State(state): State<AppState>,
     Json(body): Json<AddOptionsBody>,
 ) -> Response {
-    let Some(party) = relying_party(&state.public_url) else {
-        return refused(StatusCode::NOT_FOUND, "unavailable");
-    };
-    let good = match device_codes::good(&state.pool, &body.code).await {
-        Ok(Some(good)) => good,
-        Ok(None) => return refused(StatusCode::CONFLICT, "code"),
-        Err(error) => return failed("device code", &error),
-    };
-    let held = match passkey_store::credential_ids(&state.pool, good.profile).await {
-        Ok(held) => held,
-        Err(error) => return failed("passkey options", &error),
-    };
-    registering(
-        &state,
+    adding(&state, body).await.unwrap_or_else(|refusal| refusal)
+}
+
+async fn adding(state: &AppState, body: AddOptionsBody) -> Result<Response, Response> {
+    let party = available(state)?;
+    let good = found_code(
+        device_codes::good(&state.pool, &body.code).await,
+        "device code",
+    )?;
+    let held = passkey_store::credential_ids(&state.pool, good.profile)
+        .await
+        .map_err(|error| failed("passkey options", &error))?;
+    Ok(registering(
+        state,
         &party,
         good.profile,
         &good.name,
@@ -57,7 +58,7 @@ pub(super) async fn add_options(
             profile: good.profile,
             registration,
         },
-    )
+    ))
 }
 
 /// Adds the passkey the browser just made to the code's profile, using up the code, and signs in

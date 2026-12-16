@@ -82,7 +82,7 @@ async fn login(
         Err(error) => return internal("profiles")(error).into_response(),
     };
     let next = safe_next(query.next.as_deref());
-    let passkeys = super::passkeys::relying_party(&state.public_url).is_some();
+    let passkeys = super::relying_party::relying_party(&state.public_url).is_some();
     if let Some(start) = straight_to(&providers, &query, setup || passkeys, &next) {
         return see_other(&start, None);
     }
@@ -173,7 +173,7 @@ async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignIn
         })
         .collect();
     Ok(Json(SignInChoices {
-        passkeys: super::passkeys::relying_party(&state.public_url).is_some(),
+        passkeys: super::relying_party::relying_party(&state.public_url).is_some(),
         providers,
         setup,
     }))

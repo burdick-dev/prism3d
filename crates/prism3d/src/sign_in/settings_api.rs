@@ -13,6 +13,9 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::cookie::Session;
+use super::passkey_store::hold_way;
+use super::passkeys::relying_party;
 use super::policy;
 use super::preset::Preset;
 use super::preset::presets;
@@ -22,7 +25,7 @@ use super::provider::all_providers;
 use super::provider::insert_provider_on;
 use super::provider::provider;
 use super::provider::save_provider;
-use super::session::current_profile;
+use super::session::current_session;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
@@ -97,13 +100,13 @@ async fn create_provider(
     provider
         .validate()
         .map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let caller = current_profile(&state, &headers).await;
+    let caller = current_session(&state, &headers).await;
     let mut tx = state
         .pool
         .begin()
         .await
         .map_err(internal("provider insert"))?;
-    hold_caller(&mut tx, caller).await?;
+    hold_caller(&mut tx, caller.as_ref()).await?;
     let id = insert_provider_on(&mut tx, &provider)
         .await
         .map_err(internal("provider insert"))?;
@@ -183,13 +186,13 @@ async fn change_provider(
     merged
         .validate()
         .map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let caller = current_profile(&state, &headers).await;
+    let caller = current_session(&state, &headers).await;
     let mut tx = state
         .pool
         .begin()
         .await
         .map_err(internal("provider change"))?;
-    let required = hold_caller(&mut tx, caller).await?;
+    let required = hold_caller(&mut tx, caller.as_ref()).await?;
     if required && !merged.enabled {
         let others = policy::enabled_providers(&mut tx, Some(id))
             .await
@@ -231,13 +234,14 @@ async fn change_sign_in_policy(
     headers: HeaderMap,
     Json(body): Json<SignInPolicyChange>,
 ) -> ApiResult<StatusCode> {
-    let caller = current_profile(&state, &headers).await;
+    let caller = current_session(&state, &headers).await;
     let mut tx = state
         .pool
         .begin()
         .await
         .map_err(internal("sign-in policy change"))?;
-    check_policy_change(&mut tx, caller, body.required).await?;
+    let passkeys = relying_party(&state.public_url).is_some();
+    check_policy_change(&mut tx, caller.as_ref(), body.required, passkeys).await?;
     policy::set_required(&mut tx, body.required)
         .await
         .map_err(internal("sign-in policy change"))?;
@@ -247,39 +251,46 @@ async fn change_sign_in_policy(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Requiring sign-in needs an enabled provider.
+/// Sign-in can be required only where browsers offer passkeys at the workshop's address.
 async fn check_policy_change(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    caller: Option<Uuid>,
+    caller: Option<&Session>,
     require: bool,
+    passkeys: bool,
 ) -> ApiResult<()> {
     hold_caller(tx, caller).await?;
-    let providers = policy::enabled_providers(tx, None)
-        .await
-        .map_err(internal("provider count"))?;
-    if require && providers == 0 {
-        return Err(ApiError::Status(StatusCode::CONFLICT));
+    if require && !passkeys {
+        return Err(ApiError::Conflict(
+            "Passkeys need the workshop at an https address with a domain name, or at localhost.",
+        ));
     }
     Ok(())
 }
 
-/// Holds the caller's profile, then the sign-in policy, until the transaction ends, and says
-/// whether sign-in is required. While it is, a caller removed after their request was let in is
-/// refused, so a change already under way cannot outlast their access. Profiles come before the
-/// policy everywhere, so writers cannot deadlock.
+/// Holds the caller's profile, then the sign-in policy, then the caller's way in, until the
+/// transaction ends, and says whether sign-in is required. While it is, a caller removed, or whose
+/// passkey or provider went, after their request was let in is refused, so a change already under
+/// way cannot outlast their access. Every writer takes profiles, then the policy, then passkeys and
+/// providers, so none waits on another.
 async fn hold_caller(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    caller: Option<Uuid>,
+    caller: Option<&Session>,
 ) -> ApiResult<bool> {
     let held: Option<Uuid> = sqlx::query_scalar("select id from profiles where id = $1 for share")
-        .bind(caller)
+        .bind(caller.map(|session| session.profile_id))
         .fetch_optional(&mut **tx)
         .await
         .map_err(internal("sign-in caller"))?;
     let required = policy::lock(tx)
         .await
         .map_err(internal("sign-in policy lock"))?;
-    if required && held.is_none() {
+    let way_in = match caller {
+        Some(session) => hold_way(tx, session.way, session.profile_id)
+            .await
+            .map_err(internal("sign-in caller way in"))?,
+        None => false,
+    };
+    if required && (held.is_none() || !way_in) {
         return Err(ApiError::Status(StatusCode::FORBIDDEN));
     }
     Ok(required)

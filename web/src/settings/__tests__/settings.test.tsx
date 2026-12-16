@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { description } from "../../__tests__/a11y";
 import { fakeApi } from "../../__tests__/fake-api";
 import { startAppearance } from "../../appearance";
-import { lastOne, lost, needProvider, rejected, unchanged, unread } from "../providers/providers";
+import { lastOne, lost, needPasskeys, rejected, unchanged, unread } from "../providers/providers";
 import { Settings } from "../settings";
 
 const github = {
@@ -119,12 +119,12 @@ describe("the sign-in settings", () => {
     await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]));
   });
 
-  test("turn sign-in on, and explain when no provider is enabled", async () => {
+  test("turn sign-in on, and explain when the address has no passkeys", async () => {
     const api = settings();
     api.route("POST /api/sign-in-policy", { status: 409 });
     const user = await shown();
     await user.click(screen.getByRole("switch", { name: "Require sign-in" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(needProvider);
+    expect((await screen.findByRole("alert")).textContent).toBe(needPasskeys);
     expect(api.sent("POST", "/api/sign-in-policy")[0].body).toEqual({ required: true });
   });
 

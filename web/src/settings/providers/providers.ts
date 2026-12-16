@@ -110,7 +110,8 @@ export const rejected = "The provider was not saved. Check the addresses, the cl
 export const lost = "The connection was lost. Check the provider list before trying again.";
 export const unchanged = "The provider could not be changed.";
 export const lastOne = "Sign-in is required, so the last provider stays on.";
-export const needProvider = "Add a sign-in provider before requiring sign-in.";
+export const needPasskeys =
+  "Sign-in needs passkeys, which browsers offer only at an https address with a domain name, or at localhost.";
 
 export type SaveResult = { kind: "saved" } | { kind: "unauthorized" } | { kind: "rejected" } | { kind: "lost" };
 

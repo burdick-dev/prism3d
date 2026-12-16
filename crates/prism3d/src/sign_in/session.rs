@@ -7,7 +7,9 @@ use axum::http::header;
 use uuid::Uuid;
 
 use super::cookie::Session;
+use super::cookie::Way;
 use super::cookie::open_session;
+use super::passkey_store::passkey_of;
 use super::profiles::profile_exists;
 use super::provider::provider;
 use crate::app::AppState;
@@ -16,8 +18,8 @@ pub const SESSION_COOKIE: &str = "prism3d_session";
 pub const LOGIN_COOKIE: &str = "prism3d_login";
 const SESSION_MAX_AGE: u64 = 14 * 24 * 60 * 60;
 
-/// True when sign-in is off, or the caller has a session for a profile that still exists, from a
-/// provider that is still enabled.
+/// True when sign-in is off, or the caller has a session for a profile that still exists, through
+/// a way in it still has.
 pub async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, StatusCode> {
     let required = super::policy::required(&state.pool)
         .await
@@ -25,26 +27,31 @@ pub async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, Sta
     Ok(!required || current_profile(state, headers).await.is_some())
 }
 
-/// The caller's profile: its session's, while that profile exists and its provider is enabled.
-/// Removing a profile ends its sessions.
+/// The caller's profile: its session's, while that profile exists and keeps the way in the session
+/// used. Removing a profile, its passkey or its provider ends its sessions.
 pub async fn current_profile(state: &AppState, headers: &HeaderMap) -> Option<Uuid> {
     current_session(state, headers)
         .await
         .map(|session| session.profile_id)
 }
 
-/// The caller's session, while its profile exists and its provider is enabled.
+/// The caller's session, while its profile exists and keeps the way in the session used.
 pub async fn current_session(state: &AppState, headers: &HeaderMap) -> Option<Session> {
     let value = named_cookie(headers, SESSION_COOKIE)?;
     let session = open_session(&state.session_key, &value)?;
-    let enabled = matches!(
-        provider(&state.pool, session.provider_id).await,
-        Ok(Some(provider)) if provider.enabled
-    );
+    let way_in = match session.way {
+        Way::Provider(id) => matches!(
+            provider(&state.pool, id).await,
+            Ok(Some(provider)) if provider.enabled
+        ),
+        Way::Passkey(id) => passkey_of(&state.pool, id, session.profile_id)
+            .await
+            .unwrap_or(false),
+    };
     let exists = profile_exists(&state.pool, session.profile_id)
         .await
         .unwrap_or(false);
-    (enabled && exists).then_some(session)
+    (way_in && exists).then_some(session)
 }
 
 /// The caller's session while sign-in is required. Once it is off, a session left from before

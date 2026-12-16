@@ -8,7 +8,7 @@ import {
   clearedDraft,
   lastOne,
   lost,
-  needProvider,
+  needPasskeys,
   type Preset,
   type Provider,
   type ProviderDraft,
@@ -91,7 +91,7 @@ export function IdentityProviders() {
       return;
     }
     if (result.kind === "conflict") {
-      setNotice(needProvider);
+      setNotice(needPasskeys);
       return;
     }
     if (result.kind === "failed") {

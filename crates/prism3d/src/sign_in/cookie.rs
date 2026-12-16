@@ -12,9 +12,17 @@ const LOGIN_SECONDS: u64 = 5 * 60;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
-    pub provider_id: Uuid,
+    pub way: Way,
     pub profile_id: Uuid,
     pub exp: u64,
+}
+
+/// How a session signed in. It lasts while that way in does: the passkey is still on the profile,
+/// or the provider is still enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Way {
+    Passkey(Uuid),
+    Provider(Uuid),
 }
 
 /// A code someone entered to make their profile, and the name they chose.
@@ -35,9 +43,14 @@ pub struct LoginState {
     pub exp: u64,
 }
 
+/// A session signed in through a provider.
 pub fn session_cookie(key: &[u8], provider_id: Uuid, profile_id: Uuid) -> String {
+    way_cookie(key, Way::Provider(provider_id), profile_id)
+}
+
+pub fn way_cookie(key: &[u8], way: Way, profile_id: Uuid) -> String {
     let session = Session {
-        provider_id,
+        way,
         profile_id,
         exp: now() + SESSION_SECONDS,
     };
@@ -84,6 +97,28 @@ pub fn open_login_state(key: &[u8], value: &str) -> Option<LoginState> {
         return None;
     }
     Some(state)
+}
+
+#[derive(Serialize, Deserialize)]
+struct Brief<T> {
+    value: T,
+    exp: u64,
+}
+
+/// Seals `value` for five minutes, such as a passkey ceremony between its two requests.
+pub fn seal_brief<T: Serialize>(key: &[u8], value: T) -> String {
+    seal(
+        key,
+        &Brief {
+            value,
+            exp: now() + LOGIN_SECONDS,
+        },
+    )
+}
+
+pub fn open_brief<T: for<'a> Deserialize<'a>>(key: &[u8], sealed: &str) -> Option<T> {
+    let brief: Brief<T> = open(key, sealed)?;
+    (brief.exp > now()).then_some(brief.value)
 }
 
 pub fn random_token() -> String {

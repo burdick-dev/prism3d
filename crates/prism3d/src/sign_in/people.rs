@@ -19,6 +19,7 @@ use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
 use super::cookie::Session;
+use super::passkey_store::hold_way;
 use super::profiles::new_code;
 use super::session::signed_in_session;
 use crate::app::AppState;
@@ -102,11 +103,11 @@ async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
 }
 
-/// Holds the caller's profile, then the sign-in policy, then the caller's provider, until `change`
-/// ends, and says whether the caller may still change who is in. Removing the caller, disabling
-/// their provider or turning sign-in off waits for the change, or the change sees it, so none slips
-/// between the first check and the write. Every writer takes profiles first, then the policy, then
-/// providers, so no two wait on each other.
+/// Holds the caller's profile, then the sign-in policy, then the caller's way in, until `change`
+/// ends, and says whether the caller may still change who is in. Removing the caller or their
+/// passkey, disabling their provider or turning sign-in off waits for the change, or the change sees
+/// it, so none slips between the first check and the write. Every writer takes profiles first, then
+/// the policy, then passkeys and providers, so no two wait on each other.
 async fn still_in(change: &mut PgConnection, caller: &Session) -> Result<bool, sqlx::Error> {
     let profile: Option<Uuid> =
         sqlx::query_scalar("select id from profiles where id = $1 for share")
@@ -116,12 +117,8 @@ async fn still_in(change: &mut PgConnection, caller: &Session) -> Result<bool, s
     let required: bool = sqlx::query_scalar("select required from sign_in_policy for share")
         .fetch_one(&mut *change)
         .await?;
-    let provider: Option<Uuid> =
-        sqlx::query_scalar("select id from identity_providers where id = $1 and enabled for share")
-            .bind(caller.provider_id)
-            .fetch_optional(&mut *change)
-            .await?;
-    Ok(profile.is_some() && required && provider.is_some())
+    let way_in = hold_way(change, caller.way, caller.profile_id).await?;
+    Ok(profile.is_some() && required && way_in)
 }
 
 const GONE: ApiError = ApiError::Status(StatusCode::FORBIDDEN);
@@ -141,12 +138,13 @@ async fn create_invite(
     let id = Uuid::new_v4();
     let code = new_code();
     let expires_at = sqlx::query_scalar(
-        "insert into join_codes (id, code_hash, kind, expires_at) \
-         values ($1, $2, 'invite', now() + make_interval(days => $3)) returning expires_at",
+        "insert into join_codes (id, code_hash, kind, expires_at, created_by) \
+         values ($1, $2, 'invite', now() + make_interval(days => $3), $4) returning expires_at",
     )
     .bind(id)
     .bind(super::profiles::code_hash(&code))
     .bind(INVITE_DAYS)
+    .bind(caller.profile_id)
     .fetch_one(&mut *change)
     .await
     .map_err(internal("invite"))?;
@@ -217,9 +215,9 @@ enum Removal {
     Last,
 }
 
-/// Removes a profile and its linked sign-ins, which ends its sessions. A profile stays while no
-/// other profile can sign in with an enabled provider, so a workshop is never left with no one who
-/// can. The caller must still be in, with sign-in still required, once every profile is held.
+/// Removes a profile with its passkeys, linked sign-ins and the invites it made, which ends its
+/// sessions. A profile stays while no other profile has a passkey or a sign-in with an enabled
+/// provider, so a workshop is never left with no one who can sign in. The caller must still be in, with sign-in still required, once every profile is held.
 async fn remove(pool: &PgPool, caller: &Session, id: Uuid) -> Result<Removal, sqlx::Error> {
     let mut change = pool.begin().await?;
     let everyone: Vec<Uuid> = sqlx::query_scalar("select id from profiles order by id for update")
@@ -232,10 +230,12 @@ async fn remove(pool: &PgPool, caller: &Session, id: Uuid) -> Result<Removal, sq
         return Ok(Removal::Missing);
     }
     let others: i64 = sqlx::query_scalar(
-        "select count(distinct s.profile_id) from profile_sign_ins s \
-         join identity_providers p on p.enabled and rtrim(s.issuer, '/') = \
-         rtrim(case p.protocol when 'oidc' then p.issuer_url else p.user_url end, '/') \
-         where s.profile_id <> $1",
+        "select count(*) from profiles f where f.id <> $1 and (\
+           exists (select 1 from passkeys k where k.profile_id = f.id) \
+           or exists (select 1 from profile_sign_ins s \
+             join identity_providers p on p.enabled and rtrim(s.issuer, '/') = \
+             rtrim(case p.protocol when 'oidc' then p.issuer_url else p.user_url end, '/') \
+             where s.profile_id = f.id))",
     )
     .bind(id)
     .fetch_one(&mut *change)

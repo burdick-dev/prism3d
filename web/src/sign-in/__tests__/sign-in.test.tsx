@@ -4,8 +4,9 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { signInError } from "../flow";
 import { SignIn } from "../sign-in";
 
+/** The sign-in choices at an address without passkeys, so only providers are offered. */
 function choices(providers: { id: string; name: string }[], setup = false) {
-  return fakeApi({ "GET /api/sign-in": { body: { providers, setup } } });
+  return fakeApi({ "GET /api/sign-in": { body: { passkeys: false, providers, setup } } });
 }
 
 describe("the sign-in page", () => {
@@ -40,16 +41,16 @@ describe("the sign-in page", () => {
     expect(api.navigations()).toEqual([]);
   });
 
-  test("says when no provider is enabled", async () => {
+  test("without passkeys or a provider, says what passkeys need", async () => {
     choices([]);
     render(<SignIn />);
-    expect(await screen.findByText("No identity providers are enabled.")).toBeTruthy();
+    expect(await screen.findByText(/Passkeys need this workshop at an https address/)).toBeTruthy();
   });
 
   test("says when the providers cannot be read", async () => {
     fakeApi({ "GET /api/sign-in": { status: 500 } });
     render(<SignIn />);
-    expect((await screen.findByRole("alert")).textContent).toBe("The sign-in providers could not be read.");
+    expect((await screen.findByRole("alert")).textContent).toBe("The ways to sign in could not be read.");
   });
 
   test("asks the first person for the setup code and a name, and joins with the provider pressed", async () => {

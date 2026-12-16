@@ -766,22 +766,6 @@ async fn create_provider(app: &App, name: &str, scope: Option<&str>) -> Uuid {
 }
 
 #[tokio::test]
-async fn sign_in_cannot_turn_on_without_an_enabled_provider() {
-    let db = common::database().await;
-    let app = common::serve(&db.pool).await;
-    let settings = fetch(format!("{}/settings", app.url), None).await;
-    assert_eq!(settings.status(), 200);
-    assert_eq!(set_required(&app, None, true).await, 409);
-
-    let id = create_provider(&app, "Workshop", None).await;
-    assert_eq!(set_enabled(&app, id, None, false).await, 204);
-    assert_eq!(set_required(&app, None, true).await, 409);
-
-    assert_eq!(set_enabled(&app, id, None, true).await, 204);
-    assert_eq!(set_required(&app, None, true).await, 204);
-}
-
-#[tokio::test]
 async fn once_on_sign_in_is_turned_off_only_by_a_signed_in_caller() {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;

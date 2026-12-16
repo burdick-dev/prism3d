@@ -203,7 +203,9 @@ describe("a filament's type", () => {
         .map((link) => link.getAttribute("href")),
     ).toEqual(["https://example.com/pla-guide"]);
   });
+});
 
+describe("a filament's page, with levels from its type", () => {
   test("an enclosure and drying the filament leaves out come from its type, naming it", async () => {
     const typeValue = polyterra.filament.type?.values.nozzle;
     if (!typeValue) throw new Error("the fixture's type has a nozzle");

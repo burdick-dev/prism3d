@@ -52,5 +52,5 @@ const measured = readFileSync(report, "utf8").replace(
 const covered = new Set([...measured.matchAll(/^SF:(.*)$/gm)].map((match) => match[1]));
 const missing = sourceFiles(sourceRoot).filter((path) => !covered.has(path));
 
-writeFileSync(report, [measured.trimEnd(), ...missing.map(untested)].join("\n") + "\n");
+writeFileSync(report, `${[measured.trimEnd(), ...missing.map(untested)].join("\n")}\n`);
 for (const path of missing) console.log(`no test imports ${relative(".", path)}; counted at 0%`);

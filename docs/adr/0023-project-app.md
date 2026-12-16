@@ -6,7 +6,7 @@
 
 ## Context and Problem Statement
 
-[ADR 0010](0010-running-services.md) names Projects as a profile that owns the plan and the model-site connectors, and [ADR 0009](0009-sliced-file-event.md) stores one sliced file. Neither says what a model is, how a CAD file, a 3MF and a sliced file relate, who may change them, or how the app runs without Prism3D. The path from idea to print (find or design, slice, print) needs those answers before the slicer (#32), CAD (#34), the print workflow (#31) and the plan (#33) can be built.
+[ADR 0010](0010-running-services.md) names Projects as a profile that owns the model-site connectors, and [ADR 0009](0009-sliced-file-event.md) stores one sliced file. Neither says what a model is, how a CAD file, a 3MF and a sliced file relate, who may change them, or how the app runs without Prism3D. The path from idea to print (find or design, slice, print) needs those answers before the slicer (#32), CAD (#34), the print workflow (#31) and the project and import (#33) can be built.
 
 ## Decision Drivers
 
@@ -29,12 +29,13 @@
 Chosen option: "A `project-service` program with immutable file revisions, each with an origin", because attribution and the relation between representations are stored data, not a naming convention.
 
 **The program and the products:**
-- A `project-service` crate owns projects, models, file revisions, locks, the plan and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is not a file manager and not a second file-service process.
+- A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is not a file manager and not a second file-service process.
 - It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history, its own build served at `/projects`, a session check from the proxy when bundled, and sign-in from the shared sign-in library when on its own.
 - Without a printer service it finds no printers and nothing fails. Printing is a feature that appears when Prism3D is present.
 
 **The shape of the data:**
-- A **project** belongs to a profile and has **members**. It holds a plan: plates, copies and material (#33).
+- A **project** belongs to a profile and has **members** and holds models. It holds nothing else.
+- Arrangement and material live in the print and sliced revisions, not in the project. Arranging parts on a plate changes the slice, so it is saved as a new revision of the 3MF. When a job finishes, the printer side records it against the sliced revision's id (an id, with no foreign key between the programs' tables). The project page shows that history read-only, for example "this plate was printed 3 times, last on the H3C". The printer service owns the count and the project service only displays it. Without a printer service there is no history and nothing fails.
 - A **model** belongs to one project. A duplicate, into the same or another project, is a new model whose origin names the one it came from.
 - A **file** belongs to a model and has a **kind**: `source` (CAD), `exchange` (STEP), `mesh` (STL, OBJ), `print` (3MF with plates and settings), or `sliced` (G-code or a sliced 3MF).
 - A file is a chain of **revisions**. A revision points at an immutable **blob** stored once by content hash. It records the profile that saved it, the time, its parent revision, and, for a derived file, the revision it was derived from, with the tool and settings.
@@ -70,7 +71,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - A test shows a second session refused the lock, and the first session's save kept.
 - A test imports a file, alters it, and finds the original URL through the revisions.
 - The product starts and passes its tests with no printer service and none of `prism3d`'s tables, as [ADR 0022](0022-filament-product.md) requires of filament.
-- Review rejects a browser holding storage credentials, a disk storage backend, a file saved without an origin, a copy made by sharing, and a second writer of these tables.
+- Review rejects a browser holding storage credentials, a disk storage backend, a file saved without an origin, a copy made by sharing, a second writer of these tables, and a plan, run counter or print count stored by the project service.
 
 ## Pros and Cons of the Options
 
@@ -98,7 +99,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 
 - [ADR 0024](0024-model-connectors.md) records how models come in from model sites.
 - [ADR 0010](0010-running-services.md) says "Object storage is RustFS". Read it as the recommended store, per this record.
-- #15 becomes the blob store and revisions in this service. #33 is the plan and the import. #32 and #34 save revisions through its API.
+- #15 becomes the blob store and revisions in this service. #33 is the project and the import. #32 and #34 save revisions through its API.
 - Look at this again when branches are built, and when someone asks for a disk backend.
 
 ## Amendments

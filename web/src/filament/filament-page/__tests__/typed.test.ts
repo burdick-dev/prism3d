@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Range } from "../../data/catalog";
 import type { FilamentType, TypeValue } from "../../data/filament-type";
 import { rangeOf } from "../../data/format";
-import { fromTypeOf, sourcesOf, typed, typedDrying, typedEnclosure, typeNote } from "../typed";
+import { dryingNotNeeded, fromTypeOf, sourcesOf, typed, typedDrying, typedEnclosure, typeNote } from "../typed";
 
 const value = (fields: Partial<TypeValue>): TypeValue => ({
   default: { min: 190, max: 220 },
@@ -115,6 +115,13 @@ describe("drying a type says is not needed", () => {
 
   test("the filament's own drying is kept", () => {
     expect(typedDrying(type(values), { temperature: 60, hours: null }).value).toBe("60 °C");
+  });
+
+  test("only a type that says it and a filament that gives no drying", () => {
+    expect(dryingNotNeeded(type(values), null)?.value).toBe("Not needed");
+    expect(dryingNotNeeded(type(values), { temperature: 60, hours: null })).toBeNull();
+    expect(dryingNotNeeded(type({}), null)).toBeNull();
+    expect(dryingNotNeeded(null, null)).toBeNull();
   });
 
   test("one half not needed is not enough", () => {

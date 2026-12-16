@@ -78,14 +78,20 @@ function dryingSources(halves: [string, Half][]): FromType[] {
   return filled.map(([part, half]) => ({ ...(half.fromType as FromType), part }));
 }
 
+/** "Not needed", naming the type, for a filament that gives no drying of a type that says drying
+ * is not needed, as PVDF's; else `null`. */
+export function dryingNotNeeded(type: FilamentType | null, drying: Drying): Typed | null {
+  const halves = [type?.values.drying_temp, type?.values.drying_hours];
+  const own = drying?.temperature ?? drying?.hours ?? null;
+  if (own !== null || !halves.every((half) => half?.default === null)) return null;
+  return { value: "Not needed", fromType: [fromTypeOf(halves[0] as TypeValue)] };
+}
+
 /** Drying, its temperature and hours each from the filament or else from its type. A filament
- * that gives neither reads "Not needed" when its type says drying is not needed, as PVDF's. */
+ * that gives neither reads "Not needed" when its type says drying is not needed. */
 export function typedDrying(type: FilamentType | null, drying: Drying): Typed {
-  const temp = type?.values.drying_temp;
-  const notNeeded = [temp, type?.values.drying_hours].every((value) => value && value.default === null);
-  if (temp && notNeeded && drying?.temperature == null && drying?.hours == null) {
-    return { value: "Not needed", fromType: [fromTypeOf(temp)] };
-  }
+  const notNeeded = dryingNotNeeded(type, drying);
+  if (notNeeded) return notNeeded;
   const temperature = dryingHalf(type?.values.drying_temp, drying?.temperature ?? null, "°C");
   const hours = dryingHalf(type?.values.drying_hours, drying?.hours ?? null, "h");
   const halves: [string, Half][] = [

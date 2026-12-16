@@ -133,9 +133,9 @@ pub(super) async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<
 
 /// Holds the caller's profile, then the sign-in policy, then the caller's way in, until `change`
 /// ends, and says whether the caller may still change who is in. Removing the caller or their
-/// passkey, disabling their provider or turning sign-in off waits for the change, or the change sees
-/// it, so none slips between the first check and the write. Every writer takes profiles first, then
-/// the policy, then passkeys and providers, so no two wait on each other.
+/// passkey, or turning sign-in off, waits for the change, or the change sees it, so none slips
+/// between the first check and the write. Every writer takes profiles first, then the policy, then
+/// passkeys, so no two wait on each other.
 pub(super) async fn still_in(
     change: &mut PgConnection,
     caller: &Session,
@@ -225,7 +225,7 @@ async fn remove_profile(
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     let caller = someone(&state, &headers).await?;
-    match remove(&state.pool, &caller, id)
+    match remove(&state.pool, &issuers(&state.providers), &caller, id)
         .await
         .map_err(internal("remove profile"))?
     {
@@ -247,9 +247,14 @@ enum Removal {
 }
 
 /// Removes a profile with its passkeys, linked sign-ins and the invites it made, which ends its
-/// sessions. A profile stays while no other profile has a passkey or a sign-in with an enabled
-/// provider, so a workshop is never left with no one who can sign in. The caller must still be in, with sign-in still required, once every profile is held.
-async fn remove(pool: &PgPool, caller: &Session, id: Uuid) -> Result<Removal, sqlx::Error> {
+/// sessions. A profile stays while no other profile has a passkey or a sign-in with a provider the
+/// deployment lists, so a workshop is never left with no one who can sign in. The caller must still be in, with sign-in still required, once every profile is held.
+async fn remove(
+    pool: &PgPool,
+    issuers: &[String],
+    caller: &Session,
+    id: Uuid,
+) -> Result<Removal, sqlx::Error> {
     let mut change = pool.begin().await?;
     let everyone: Vec<Uuid> = sqlx::query_scalar("select id from profiles order by id for update")
         .fetch_all(&mut *change)
@@ -264,11 +269,10 @@ async fn remove(pool: &PgPool, caller: &Session, id: Uuid) -> Result<Removal, sq
         "select count(*) from profiles f where f.id <> $1 and (\
            exists (select 1 from passkeys k where k.profile_id = f.id) \
            or exists (select 1 from profile_sign_ins s \
-             join identity_providers p on p.enabled and rtrim(s.issuer, '/') = \
-             rtrim(case p.protocol when 'oidc' then p.issuer_url else p.user_url end, '/') \
-             where s.profile_id = f.id))",
+             where s.profile_id = f.id and rtrim(s.issuer, '/') = any($2)))",
     )
     .bind(id)
+    .bind(issuers)
     .fetch_one(&mut *change)
     .await?;
     if others == 0 {
@@ -280,4 +284,12 @@ async fn remove(pool: &PgPool, caller: &Session, id: Uuid) -> Result<Removal, sq
         .await?;
     change.commit().await?;
     Ok(Removal::Removed)
+}
+
+/// Who vouches for each provider the deployment lists, as sign-ins are linked by.
+fn issuers(providers: &[super::provider::Provider]) -> Vec<String> {
+    providers
+        .iter()
+        .map(|provider| provider.issuer().to_string())
+        .collect()
 }

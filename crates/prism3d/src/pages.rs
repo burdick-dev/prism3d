@@ -122,7 +122,7 @@ fn settings_page() -> String {
 <body>
 <main>
 <h1>Settings</h1>
-<p>Sign-in providers are edited from the workshop screen.</p>
+<p>Whether sign-in is required is set from the workshop screen. Sign-in providers come from the deployment&#39;s providers file.</p>
 </main>
 </body>
 </html>"#

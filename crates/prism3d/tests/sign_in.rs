@@ -17,7 +17,6 @@ use common::Options;
 use jsonwebtoken::Algorithm;
 use jsonwebtoken::EncodingKey;
 use jsonwebtoken::Header;
-use prism3d::NewProvider;
 use rsa::PrivateKey;
 use rsa::pkcs8::EncodePrivateKey;
 use rsa::traits::PublicKeyParts;
@@ -189,13 +188,6 @@ fn header_cookie(headers: &axum::http::HeaderMap, name: &str) -> String {
         .expect("cookie")
 }
 
-async fn provider_id(pool: &PgPool) -> uuid::Uuid {
-    sqlx::query_scalar("select id from identity_providers where protocol = 'oidc'")
-        .fetch_one(pool)
-        .await
-        .expect("oidc provider")
-}
-
 const SECRET: &str = "client-secret-not-for-pages";
 
 /// The issuer's signing key, as PEM and as the JWKS modulus and exponent.
@@ -239,42 +231,70 @@ async fn start_issuer() -> String {
     url
 }
 
-fn oidc_provider(name: &str, issuer_url: &str, client_id: &str, secret: &str) -> NewProvider {
-    NewProvider {
-        name: name.to_string(),
-        protocol: "oidc".to_string(),
-        issuer_url: Some(issuer_url.to_string()),
-        authorize_url: None,
-        token_url: None,
-        user_url: None,
-        scope: None,
-        response_mode: "query".to_string(),
-        client_id: client_id.to_string(),
-        client_secret: secret.to_string(),
-        enabled: true,
-    }
-}
-
-/// The app with the bootstrapped "Workshop" OIDC provider, served by a fake issuer.
+/// The app with the "Workshop" OIDC provider in its providers file, served by a fake issuer, and
+/// with the "<Forge>" OAuth provider there too when a test asks for it.
 struct Workshop {
     app: App,
     issuer: String,
     provider: Uuid,
+    providers: Vec<prism3d::Provider>,
+}
+
+impl Workshop {
+    /// The listed provider named `name`.
+    fn listed(&self, name: &str) -> prism3d::Provider {
+        self.providers
+            .iter()
+            .find(|provider| provider.name == name)
+            .cloned()
+            .expect("listed provider")
+    }
+}
+
+/// The workshop's providers file, its secrets in environment variables.
+fn providers_file(issuer: &str, forge: bool) -> String {
+    let mut file = format!(
+        "[providers.workshop]\nname = \"Workshop\"\nissuer = \"{issuer}\"\nscope = \"openid\"\n\
+         client_id = \"client-id\"\nclient_secret_env = \"WORKSHOP_SECRET\"\n"
+    );
+    if forge {
+        file.push_str(&format!(
+            "[providers.forge]\nname = \"<Forge>\"\nprotocol = \"oauth2\"\n\
+             authorize_url = \"{issuer}/oauth/authorize\"\ntoken_url = \"{issuer}/oauth/token\"\n\
+             user_url = \"{issuer}/oauth/user\"\nclient_id = \"oauth-client\"\n\
+             client_secret_env = \"FORGE_SECRET\"\n"
+        ));
+    }
+    file
 }
 
 async fn workshop_with(db: &Database, options: Options) -> Workshop {
+    workshop_listing(db, options, false).await
+}
+
+async fn workshop_listing(db: &Database, options: Options, forge: bool) -> Workshop {
     let issuer = start_issuer().await;
-    let mut provider = oidc_provider("Workshop", &issuer, "client-id", SECRET);
-    provider.scope = Some("openid".to_string());
-    let inserted = prism3d::bootstrap_provider(&db.pool, &provider)
-        .await
-        .expect("bootstrap");
-    assert!(inserted);
-    Workshop {
+    let providers = common::providers(&providers_file(&issuer, forge), SECRET);
+    let options = Options {
+        providers: providers.clone(),
+        ..options
+    };
+    let mut workshop = Workshop {
         app: common::serve_with(&db.pool, options).await,
-        provider: provider_id(&db.pool).await,
+        provider: Uuid::nil(),
+        providers,
         issuer,
-    }
+    };
+    workshop.provider = workshop.listed("Workshop").id;
+    workshop
+}
+
+/// The Workshop app listing <Forge> too, with sign-in required and `user-1` linked to a profile.
+async fn signed_in_forge_workshop(db: &Database) -> Workshop {
+    let workshop = workshop_listing(db, Options::default(), true).await;
+    require_sign_in(&db.pool).await;
+    link(&db.pool, &workshop.issuer, "user-1").await;
+    workshop
 }
 
 /// The Workshop app with sign-in already required, and the issuer's `user-1` linked to a profile.
@@ -348,12 +368,6 @@ async fn set_required(app: &App, cookie: Option<&str>, required: bool) -> u16 {
     send_json(url, cookie, &body).await.status().as_u16()
 }
 
-async fn set_enabled(app: &App, id: Uuid, cookie: Option<&str>, enabled: bool) -> u16 {
-    let url = format!("{}/api/identity-providers/{id}", app.url);
-    let body = json!({ "enabled": enabled });
-    send_json(url, cookie, &body).await.status().as_u16()
-}
-
 fn location(response: &reqwest::Response) -> String {
     response
         .headers()
@@ -385,40 +399,6 @@ async fn authorize(start: &reqwest::Response) -> (String, String) {
         state_of(&authorize),
         header_cookie(start.headers(), "prism3d_login"),
     )
-}
-
-/// Adds the `<Forge>` OAuth provider and returns its id.
-async fn add_forge(workshop: &Workshop, cookie: &str) -> String {
-    let issuer = &workshop.issuer;
-    let body = json!({
-        "name": "<Forge>",
-        "protocol": "oauth2",
-        "authorize_url": format!("{issuer}/oauth/authorize"),
-        "token_url": format!("{issuer}/oauth/token"),
-        "user_url": format!("{issuer}/oauth/user"),
-        "client_id": "oauth-client",
-        "client_secret": SECRET
-    });
-    let url = format!("{}/api/identity-providers", workshop.app.url);
-    let created = send_json(url, Some(cookie), &body).await;
-    assert_eq!(created.status(), 201);
-    let created: Value = created.json().await.unwrap();
-    created["id"].as_str().unwrap().to_string()
-}
-
-#[tokio::test]
-async fn bootstrap_adds_a_provider_only_when_there_is_none() {
-    let db = common::database().await;
-    let first = oidc_provider("Workshop", "https://issuer.example", "client-id", SECRET);
-    let inserted = prism3d::bootstrap_provider(&db.pool, &first)
-        .await
-        .expect("bootstrap");
-    assert!(inserted);
-    let other = oidc_provider("Other", "https://issuer.example", "other", "other-secret");
-    let again = prism3d::bootstrap_provider(&db.pool, &other)
-        .await
-        .expect("bootstrap again");
-    assert!(!again);
 }
 
 #[tokio::test]
@@ -553,30 +533,19 @@ async fn the_session_check_lets_in_whoever_the_api_lets_in() {
     let cookie = common::session_cookie(&db.pool, provider).await;
     assert_eq!(fetch(url.clone(), Some(&cookie)).await.status(), 204);
 
-    sqlx::query("update identity_providers set enabled = false")
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(fetch(url, Some(&cookie)).await.status(), 401);
-}
-
-#[tokio::test]
-async fn the_last_enabled_provider_cannot_be_disabled_while_sign_in_is_required() {
-    let db = common::database().await;
-    let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
-    let cookie = common::session_cookie(&db.pool, provider).await;
-    assert_eq!(set_enabled(&app, provider, Some(&cookie), false).await, 409);
+    let restarted = common::serve(&db.pool).await;
+    let url = format!("{}/api/session/check", restarted.url);
+    assert_eq!(
+        fetch(url, Some(&cookie)).await.status(),
+        401,
+        "the deployment no longer lists its provider"
+    );
 }
 
 #[tokio::test]
 async fn the_login_page_lists_every_provider_escaped_and_keeps_next() {
     let db = common::database().await;
-    let workshop = signed_in_workshop(&db).await;
-    add_forge(
-        &workshop,
-        &common::session_cookie(&db.pool, workshop.provider).await,
-    )
-    .await;
+    let workshop = signed_in_forge_workshop(&db).await;
     let page = fetch(format!("{}/login?next=/printers", workshop.app.url), None).await;
     assert_eq!(page.status(), 200);
     let html = page.text().await.unwrap();
@@ -588,52 +557,71 @@ async fn the_login_page_lists_every_provider_escaped_and_keeps_next() {
 }
 
 #[tokio::test]
-async fn the_provider_list_shows_every_provider_without_secrets() {
+async fn the_provider_list_shows_every_listed_provider_by_name_and_protocol_only() {
     let db = common::database().await;
-    let workshop = signed_in_workshop(&db).await;
+    let workshop = signed_in_forge_workshop(&db).await;
     let cookie = common::session_cookie(&db.pool, workshop.provider).await;
-    add_forge(&workshop, &cookie).await;
     let url = format!("{}/api/identity-providers", workshop.app.url);
     let listed = fetch(url, Some(&cookie)).await;
     assert_eq!(listed.status(), 200);
-    let listed = listed.text().await.unwrap();
-    assert!(listed.contains("Workshop"));
-    assert!(listed.contains("<Forge>"));
-    assert!(!listed.contains(SECRET));
-    assert!(!listed.contains("client_secret"));
+    let listed: Value = listed.json().await.unwrap();
+    let shown: Vec<(&str, &str)> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|provider| {
+            (
+                provider["name"].as_str().unwrap(),
+                provider["protocol"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(shown, vec![("<Forge>", "oauth2"), ("Workshop", "oidc")]);
+    let text = listed.to_string();
+    for hidden in [
+        SECRET,
+        "client-id",
+        "oauth-client",
+        workshop.issuer.as_str(),
+    ] {
+        assert!(!text.contains(hidden), "{hidden} is not shown");
+    }
 }
 
 #[tokio::test]
-async fn provider_presets_are_shown_only_to_a_signed_in_caller() {
+async fn settings_cannot_add_change_or_offer_presets_for_a_provider() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
-    let url = format!("{}/api/identity-presets", app.url);
-    let presets = fetch(
-        url.clone(),
-        Some(&common::session_cookie(&db.pool, provider).await),
-    )
-    .await;
-    assert_eq!(presets.status(), 200);
-    let presets = presets.text().await.unwrap();
-    assert!(presets.contains("Google"));
-    assert!(presets.contains("Apple"));
-    assert!(presets.contains("GitHub"));
-    assert!(presets.contains("https://accounts.google.com"));
-    assert!(!presets.contains(SECRET));
-    assert!(!presets.contains("client_secret"));
-    let hidden = fetch(url, None).await;
-    assert_eq!(hidden.status(), 401);
+    let cookie = common::session_cookie(&db.pool, provider).await;
+    let body = json!({
+        "name": "Another",
+        "protocol": "oidc",
+        "issuer_url": "https://issuer.example",
+        "client_id": "prism3d",
+        "client_secret": "secret",
+        "enabled": false
+    });
+    let providers = format!("{}/api/identity-providers", app.url);
+    let added = send_json(providers.clone(), Some(&cookie), &body).await;
+    assert_eq!(added.status(), 405);
+    let changed = send_json(format!("{providers}/{provider}"), Some(&cookie), &body).await;
+    assert_eq!(changed.status(), 404);
+    let presets = fetch(format!("{}/api/identity-presets", app.url), Some(&cookie)).await;
+    assert_eq!(presets.status(), 404);
+    let listed: Value = fetch(providers, Some(&cookie)).await.json().await.unwrap();
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["name"], "Workshop");
 }
 
 #[tokio::test]
-async fn without_a_web_build_settings_says_where_providers_are_edited() {
+async fn without_a_web_build_settings_says_where_sign_in_is_set() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
     let cookie = common::session_cookie(&db.pool, provider).await;
     let screen = fetch(format!("{}/settings", app.url), Some(&cookie)).await;
     assert_eq!(screen.status(), 200);
     let screen = screen.text().await.unwrap();
-    assert!(screen.contains("Sign-in providers are edited"));
+    assert!(screen.contains("providers file"));
     assert!(!screen.contains("id=\"root\""));
     assert!(!screen.contains(SECRET));
 }
@@ -658,18 +646,20 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
     assert_eq!(built_settings.status(), 200);
     let built_settings = built_settings.text().await.unwrap();
     assert!(built_settings.contains("id=\"root\""));
-    assert!(!built_settings.contains("Sign-in providers are edited"));
+    assert!(!built_settings.contains("providers file"));
     assert!(!built_settings.contains(SECRET));
 }
 
 #[tokio::test]
-async fn a_disabled_provider_is_not_offered_and_its_sessions_are_refused() {
+async fn a_provider_the_deployment_stops_listing_is_not_offered_and_its_sessions_are_refused() {
     let db = common::database().await;
-    let workshop = signed_in_workshop(&db).await;
-    let (app, provider) = (&workshop.app, workshop.provider);
-    let cookie = common::session_cookie(&db.pool, provider).await;
-    add_forge(&workshop, &cookie).await;
-    assert_eq!(set_enabled(app, provider, Some(&cookie), false).await, 204);
+    let workshop = signed_in_forge_workshop(&db).await;
+    let cookie = common::session_cookie(&db.pool, workshop.provider).await;
+    let options = Options {
+        providers: vec![workshop.listed("<Forge>")],
+        ..Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
     let choices = fetch(format!("{}/api/sign-in", app.url), None).await;
     assert_eq!(choices.status(), 200);
     let choices: Value = choices.json().await.unwrap();
@@ -682,21 +672,11 @@ async fn a_disabled_provider_is_not_offered_and_its_sessions_are_refused() {
     assert_eq!(names, vec!["<Forge>"]);
     let rejected = fetch(format!("{}/api/printers", app.url), Some(&cookie)).await;
     assert_eq!(rejected.status(), 401);
-}
-
-#[tokio::test]
-async fn an_unsigned_caller_cannot_add_a_provider_once_sign_in_is_required() {
-    let db = common::database().await;
-    let Workshop { app, .. } = signed_in_workshop(&db).await;
-    let body = json!({
-        "name": "nope",
-        "protocol": "oidc",
-        "issuer_url": "https://issuer.example",
-        "client_id": "id",
-        "client_secret": "secret"
-    });
-    let refused = send_json(format!("{}/api/identity-providers", app.url), None, &body).await;
-    assert_eq!(refused.status(), 401);
+    let start = format!("{}/login/start?provider={}", app.url, workshop.provider);
+    assert_eq!(
+        location(&fetch(start, None).await),
+        "/login?error=unavailable"
+    );
 }
 
 #[tokio::test]
@@ -706,12 +686,8 @@ async fn an_oauth_sign_in_sets_a_session() {
     use tower::ServiceExt;
 
     let db = common::database().await;
-    let workshop = signed_in_workshop(&db).await;
-    let oauth_id = add_forge(
-        &workshop,
-        &common::session_cookie(&db.pool, workshop.provider).await,
-    )
-    .await;
+    let workshop = signed_in_forge_workshop(&db).await;
+    let oauth_id = workshop.listed("<Forge>").id;
     link(&db.pool, &format!("{}/oauth/user", workshop.issuer), "7").await;
     // Exercise both browser requests without sending the login state or cookie over HTTP.
     let router = prism3d::router(workshop.app.state.clone());
@@ -747,49 +723,10 @@ async fn the_login_page_fails_when_the_database_is_gone() {
 }
 
 #[tokio::test]
-async fn bootstrap_inserts_one_provider_when_two_starts_overlap() {
-    let db = common::database().await;
-    let provider = oidc_provider("Workshop", "https://issuer.example", "client", "secret");
-    let first = prism3d::bootstrap_provider(&db.pool, &provider);
-    let second = prism3d::bootstrap_provider(&db.pool, &provider);
-    let (first, second) = tokio::join!(first, second);
-    assert!(first.unwrap() ^ second.unwrap());
-    let count: i64 = sqlx::query_scalar("select count(*) from identity_providers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(count, 1);
-    let required: bool = sqlx::query_scalar("select required from sign_in_policy")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert!(!required);
-}
-
-/// Adds an OIDC provider through the API and returns its id.
-async fn create_provider(app: &App, name: &str, scope: Option<&str>) -> Uuid {
-    let mut body = json!({
-        "name": name,
-        "protocol": "oidc",
-        "issuer_url": "https://issuer.example",
-        "client_id": "client",
-        "client_secret": "secret"
-    });
-    if let Some(scope) = scope {
-        body["scope"] = scope.into();
-    }
-    let created = send_json(format!("{}/api/identity-providers", app.url), None, &body).await;
-    assert_eq!(created.status(), 201);
-    let created: Value = created.json().await.unwrap();
-    Uuid::parse_str(created["id"].as_str().unwrap()).unwrap()
-}
-
-#[tokio::test]
 async fn once_on_sign_in_is_turned_off_only_by_a_signed_in_caller() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
-    let id = create_provider(&app, "Workshop", None).await;
-    let cookie = common::session_cookie(&db.pool, id).await;
+    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
+    let cookie = common::session_cookie(&db.pool, provider).await;
     assert_eq!(set_required(&app, Some(&cookie), true).await, 204);
     let gated = fetch(format!("{}/settings", app.url), None).await;
     assert_eq!(gated.status(), 303);
@@ -802,7 +739,7 @@ async fn once_on_sign_in_is_turned_off_only_by_a_signed_in_caller() {
     assert_eq!(list.status(), 200);
     let list = list.text().await.unwrap();
     assert!(list.contains("Workshop"));
-    assert!(!list.contains("secret"));
+    assert!(!list.contains(SECRET));
 }
 
 #[tokio::test]
@@ -841,62 +778,6 @@ async fn a_configured_web_root_serves_its_page_and_asset() {
     assert_eq!(asset.status(), 200);
     assert_eq!(asset.text().await.unwrap(), "configured-asset");
     let _ = std::fs::remove_dir_all(&root);
-}
-
-async fn scope_of(pool: &PgPool, id: Uuid) -> Option<String> {
-    sqlx::query_scalar("select scope from identity_providers where id = $1")
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
-#[tokio::test]
-async fn null_clears_a_provider_field_and_leaving_it_out_keeps_it() {
-    let db = common::database().await;
-    let app = common::serve(&db.pool).await;
-    let alpha = create_provider(&app, "Alpha", Some("openid email")).await;
-    let beta = create_provider(&app, "Beta", Some("openid email")).await;
-    let url = |id| format!("{}/api/identity-providers/{id}", app.url);
-    let cleared = send_json(url(alpha), None, &json!({ "scope": null })).await;
-    assert_eq!(cleared.status(), 204);
-    assert_eq!(scope_of(&db.pool, alpha).await, None);
-    let renamed = send_json(url(beta), None, &json!({ "name": "Beta two" })).await;
-    assert_eq!(renamed.status(), 204);
-    assert_eq!(
-        scope_of(&db.pool, beta).await.as_deref(),
-        Some("openid email")
-    );
-}
-
-#[tokio::test]
-async fn two_simultaneous_disables_never_lock_everyone_out() {
-    let db = common::database().await;
-    let app = common::serve(&db.pool).await;
-    let alpha = create_provider(&app, "Alpha", Some("openid email")).await;
-    let beta = create_provider(&app, "Beta", Some("openid email")).await;
-    // With sign-in required, disabling both at once leaves one enabled.
-    let (alpha_cookie, beta_cookie) = (
-        common::session_cookie(&db.pool, alpha).await,
-        common::session_cookie(&db.pool, beta).await,
-    );
-    assert_eq!(set_required(&app, Some(&alpha_cookie), true).await, 204);
-    for _ in 0..20 {
-        let (a, b) = tokio::join!(
-            set_enabled(&app, alpha, Some(&beta_cookie), false),
-            set_enabled(&app, beta, Some(&alpha_cookie), false)
-        );
-        let enabled: i64 =
-            sqlx::query_scalar("select count(*) from identity_providers where enabled")
-                .fetch_one(&db.pool)
-                .await
-                .unwrap();
-        assert_eq!(enabled, 1, "statuses {a} and {b}");
-        sqlx::query("update identity_providers set enabled = true")
-            .execute(&db.pool)
-            .await
-            .unwrap();
-    }
 }
 
 // The proxy sends a signed-out browser opening a filament page here, with the page's path and
@@ -979,6 +860,7 @@ async fn an_identity_with_no_profile_is_refused_and_asked_for_a_code() {
         app,
         provider,
         issuer,
+        ..
     } = workshop_with(&db, Options::default()).await;
     require_sign_in(&db.pool).await;
     link(&db.pool, &issuer, "someone-else").await;
@@ -1149,21 +1031,12 @@ async fn removing_a_profile_ends_its_sessions_and_someone_who_can_sign_in_stays(
 }
 
 #[tokio::test]
-async fn a_profile_is_not_removed_when_everyone_left_signs_in_with_a_disabled_provider() {
+async fn a_profile_is_not_removed_when_everyone_left_signs_in_with_a_provider_no_longer_listed() {
     let db = common::database().await;
     let workshop = workshop_with(&db, Options::default()).await;
     require_sign_in(&db.pool).await;
     let app = &workshop.app;
     let (you, mine) = signed_in_as(&workshop, &db.pool, "ada").await;
-    sqlx::query(
-        "insert into identity_providers
-         (id, name, protocol, enabled, issuer_url, response_mode, client_id, client_secret)
-         values ($1, 'Old', 'oidc', false, 'https://old.example', 'query', 'id', 'secret')",
-    )
-    .bind(Uuid::new_v4())
-    .execute(&db.pool)
-    .await
-    .unwrap();
     let stranded = link(&db.pool, "https://old.example", "grace").await;
     let remove = |id: String| {
         common::client()
@@ -1207,6 +1080,7 @@ async fn a_setup_code_stops_working_once_someone_is_in() {
         app,
         provider,
         issuer,
+        ..
     } = workshop_with(&db, Options::default()).await;
     let code = prism3d::setup_code(&db.pool)
         .await
@@ -1312,21 +1186,11 @@ async fn someone_waits_on_a_lock(pool: &PgPool) {
     wait.commit().await.unwrap();
 }
 
-/// What ends while Ada's change is under way.
-enum Ending {
-    /// Ada's own profile is removed.
-    AdaRemoved,
-    /// The provider Ada signed in with is disabled.
-    ProviderDisabled,
-}
-
-/// Sends a change as Ada while the row `ending` changes is held, then lets that change finish.
-/// Grace is someone else in the workshop; Linus stays so removals are allowed. `change` gets the
-/// workshop URL, Grace's profile and the provider, and returns the request; this returns its
-/// status.
+/// Sends a change as Ada while her profile is held, then removes her. Grace is someone else in the
+/// workshop; Linus stays so removals are allowed. `change` gets the workshop URL and Grace's
+/// profile, and returns the request; this returns its status.
 async fn under_way_as(
-    ending: Ending,
-    change: impl FnOnce(&str, &str, Uuid) -> reqwest::RequestBuilder,
+    change: impl FnOnce(&str, &str) -> reqwest::RequestBuilder,
 ) -> (reqwest::StatusCode, Database) {
     let db = common::database().await;
     let workshop = workshop_with(&db, Options::default()).await;
@@ -1334,18 +1198,11 @@ async fn under_way_as(
     let (ada, cookie) = signed_in_as(&workshop, &db.pool, "ada").await;
     let (grace, _) = signed_in_as(&workshop, &db.pool, "grace").await;
     signed_in_as(&workshop, &db.pool, "linus").await;
-    let (hold, end, row) = match ending {
-        Ending::AdaRemoved => (
-            "select id from profiles where id = $1 for update",
-            "delete from profiles where id = $1",
-            ada.parse::<Uuid>().unwrap(),
-        ),
-        Ending::ProviderDisabled => (
-            "select id from identity_providers where id = $1 for update",
-            "update identity_providers set enabled = false where id = $1",
-            workshop.provider,
-        ),
-    };
+    let (hold, end, row) = (
+        "select id from profiles where id = $1 for update",
+        "delete from profiles where id = $1",
+        ada.parse::<Uuid>().unwrap(),
+    );
 
     let mut ended = db.pool.begin().await.unwrap();
     sqlx::query(hold)
@@ -1354,7 +1211,7 @@ async fn under_way_as(
         .await
         .unwrap();
     let sent = tokio::spawn(
-        change(&workshop.app.url, &grace, workshop.provider)
+        change(&workshop.app.url, &grace)
             .header("cookie", cookie)
             .send(),
     );
@@ -1377,18 +1234,8 @@ async fn invites(db: &Database) -> i64 {
 }
 
 #[tokio::test]
-async fn an_invite_under_way_is_refused_once_its_makers_provider_is_disabled() {
-    let (status, db) = under_way_as(Ending::ProviderDisabled, |url, _, _| {
-        common::client().post(format!("{url}/api/people/invites"))
-    })
-    .await;
-    assert_eq!(status, 403);
-    assert_eq!(invites(&db).await, 0);
-}
-
-#[tokio::test]
 async fn turning_sign_in_off_under_way_is_refused_once_its_caller_is_removed() {
-    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _, _| {
+    let (status, db) = under_way_as(|url, _| {
         common::client()
             .post(format!("{url}/api/sign-in-policy"))
             .json(&json!({ "required": false }))
@@ -1404,63 +1251,21 @@ async fn turning_sign_in_off_under_way_is_refused_once_its_caller_is_removed() {
 
 #[tokio::test]
 async fn an_invite_under_way_is_refused_once_its_maker_is_removed() {
-    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _, _| {
-        common::client().post(format!("{url}/api/people/invites"))
-    })
-    .await;
+    let (status, db) =
+        under_way_as(|url, _| common::client().post(format!("{url}/api/people/invites"))).await;
     assert_eq!(status, 403);
     assert_eq!(invites(&db).await, 0);
 }
 
 #[tokio::test]
 async fn a_removal_under_way_is_refused_once_its_caller_is_removed() {
-    let (status, db) = under_way_as(Ending::AdaRemoved, |url, grace, _| {
-        common::client().delete(format!("{url}/api/people/{grace}"))
-    })
-    .await;
+    let (status, db) =
+        under_way_as(|url, grace| common::client().delete(format!("{url}/api/people/{grace}")))
+            .await;
     assert_eq!(status, 403);
     let left: i64 = sqlx::query_scalar("select count(*) from profiles")
         .fetch_one(&db.pool)
         .await
         .unwrap();
     assert_eq!(left, 2, "Grace and Linus are still in");
-}
-
-#[tokio::test]
-async fn a_provider_change_under_way_is_refused_once_its_caller_is_removed() {
-    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _, provider| {
-        common::client()
-            .post(format!("{url}/api/identity-providers/{provider}"))
-            .json(&json!({ "name": "Renamed" }))
-    })
-    .await;
-    assert_eq!(status, 403);
-    let renamed: i64 =
-        sqlx::query_scalar("select count(*) from identity_providers where name = 'Renamed'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(renamed, 0, "the provider keeps its name");
-}
-
-#[tokio::test]
-async fn a_provider_added_under_way_is_refused_once_its_caller_is_removed() {
-    let (status, db) = under_way_as(Ending::AdaRemoved, |url, _, _| {
-        common::client()
-            .post(format!("{url}/api/identity-providers"))
-            .json(&json!({
-                "name": "Another",
-                "protocol": "oidc",
-                "issuer_url": "https://issuer.example",
-                "client_id": "prism3d",
-                "client_secret": SECRET,
-            }))
-    })
-    .await;
-    assert_eq!(status, 403);
-    let providers: i64 = sqlx::query_scalar("select count(*) from identity_providers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(providers, 1, "no provider is added");
 }

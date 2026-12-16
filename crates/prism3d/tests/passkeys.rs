@@ -36,15 +36,16 @@ async fn an_open_workshop_still_shows_the_sign_in_page() {
 #[tokio::test]
 async fn with_passkeys_offered_the_sign_in_page_does_not_skip_to_the_only_provider() {
     let db = common::database().await;
-    let (app, _, _) = ada_in(&db).await;
-    sqlx::query(
-        "insert into identity_providers (id, name, protocol, issuer_url, client_id, client_secret, enabled) \
-         values ($1, 'Workshop', 'oidc', 'https://issuer.example', 'client', 'secret', true)",
-    )
-    .bind(uuid::Uuid::new_v4())
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    let options = Options {
+        providers: vec![common::test_provider()],
+        ..Options::default()
+    };
+    let app = common::serve_with(&db.pool, options).await;
+    sqlx::query("insert into profiles (id, name) values ($1, 'Ada')")
+        .bind(uuid::Uuid::new_v4())
+        .execute(&db.pool)
+        .await
+        .unwrap();
     let page = common::client()
         .get(format!("{}/login", app.url))
         .send()
@@ -241,11 +242,7 @@ async fn removing_a_passkey_ends_the_sessions_it_signed_in() {
 async fn sign_in_can_be_required_with_passkeys_and_no_provider() {
     let db = common::database().await;
     let (app, _, session) = ada_in(&db).await;
-    let providers: i64 = sqlx::query_scalar("select count(*) from identity_providers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(providers, 0);
+    assert!(app.state.providers.is_empty());
     let anonymous = common::client()
         .get(format!("{}/api/people", app.url))
         .send()
@@ -253,38 +250,6 @@ async fn sign_in_can_be_required_with_passkeys_and_no_provider() {
         .unwrap();
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
     assert!(who(&app, Some(session)).await.is_some());
-}
-
-#[tokio::test]
-async fn with_a_passkey_held_the_last_provider_can_be_turned_off() {
-    let db = common::database().await;
-    let (app, _, session) = ada_in(&db).await;
-    let created = common::client()
-        .post(format!("{}/api/identity-providers", app.url))
-        .header("cookie", &session)
-        .json(&json!({
-            "name": "Workshop",
-            "protocol": "oidc",
-            "issuer_url": "https://issuer.example",
-            "client_id": "client",
-            "client_secret": "secret"
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(created.status(), StatusCode::CREATED);
-    let id = created.json::<Value>().await.unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let off = common::client()
-        .post(format!("{}/api/identity-providers/{id}", app.url))
-        .header("cookie", &session)
-        .json(&json!({ "enabled": false }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(off.status(), StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]

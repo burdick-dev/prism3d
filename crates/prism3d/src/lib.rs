@@ -15,10 +15,10 @@ pub use printers::Catalog;
 pub use printers::Changes;
 pub use printers::Sessions;
 pub use printers::resume;
-pub use sign_in::NewProvider;
-pub use sign_in::bootstrap_provider;
-pub use sign_in::presets;
+pub use sign_in::Provider;
+pub use sign_in::Secrets;
 pub use sign_in::public_origin;
+pub use sign_in::read_providers;
 pub use sign_in::session_cookie;
 pub use sign_in::setup_code;
 

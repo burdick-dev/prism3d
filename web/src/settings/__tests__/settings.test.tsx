@@ -1,53 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { description } from "../../__tests__/a11y";
 import { fakeApi } from "../../__tests__/fake-api";
 import { startAppearance } from "../../appearance";
-import { lastOne, lost, needPasskeys, rejected, unchanged, unread } from "../providers/providers";
 import { Settings } from "../settings";
+import { SignInSettings } from "../sign-in/section";
+import { httpsGuide, isOff, isOn, needPasskeys, unchanged, unread } from "../sign-in/sign-in";
 
-const github = {
-  name: "GitHub",
-  protocol: "oauth2",
-  issuer_url: null,
-  authorize_url: "https://github.com/login/oauth/authorize",
-  token_url: "https://github.com/login/oauth/access_token",
-  user_url: "https://api.github.com/user",
-  scope: "read:user",
-  response_mode: "query",
-};
+const workshop = { id: "p1", name: "Workshop", protocol: "oidc" };
+const forge = { id: "p2", name: "Forge", protocol: "oauth2" };
 
-const google = {
-  name: "Google",
-  protocol: "oidc",
-  issuer_url: "https://accounts.google.com",
-  authorize_url: null,
-  token_url: null,
-  user_url: null,
-  scope: "openid profile email",
-  response_mode: "query",
-};
-
-const workshop = {
-  id: "p1",
-  name: "Workshop",
-  protocol: "oidc",
-  enabled: true,
-  issuer_url: "https://idp.example",
-  authorize_url: null,
-  token_url: null,
-  user_url: null,
-  scope: null,
-  response_mode: "query",
-  client_id: "client-id-should-not-show",
-};
-
-function settings({ required = false, providers = [workshop] } = {}) {
+function settings({ required = false, passkeys = true, providers = [workshop] } = {}) {
   return fakeApi({
     "GET /api/sign-in-policy": { body: { required } },
     "GET /api/identity-providers": { body: providers },
-    "GET /api/identity-presets": { body: [google, github] },
+    "GET /api/sign-in": { body: { passkeys, providers, setup: false } },
     "GET /api/people": { body: { you: null, people: [], invites: [] } },
     "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
   });
@@ -100,7 +67,7 @@ describe("appearance settings", () => {
 });
 
 describe("the sign-in settings", () => {
-  test("say when the providers cannot be read", async () => {
+  test("say when they cannot be read", async () => {
     fakeApi({
       "GET /api/sign-in-policy": { status: 500 },
       "GET /api/people": { body: { you: null, people: [], invites: [] } },
@@ -119,121 +86,72 @@ describe("the sign-in settings", () => {
     await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]));
   });
 
-  test("turn sign-in on, and explain when the address has no passkeys", async () => {
+  test("left before they are read, send no one to sign in", async () => {
+    let answer: (reply: { status: number }) => void = () => {};
+    const api = settings();
+    api.route("GET /api/sign-in-policy", () => new Promise((resolve) => (answer = resolve)));
+    const view = render(<SignInSettings />);
+    await waitFor(() => expect(api.sent("GET", "/api/sign-in-policy")).toHaveLength(1));
+    view.unmount();
+    answer({ status: 401 });
+    // The read settles in a few turns of the microtask queue; no timer is involved.
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+    expect(api.navigations()).toEqual([]);
+  });
+
+  test("turn sign-in on and say what that means", async () => {
+    const api = settings();
+    api.route("POST /api/sign-in-policy", { status: 204 });
+    const user = await shown();
+    expect(screen.getByText(isOff)).toBeTruthy();
+    await user.click(screen.getByRole("switch", { name: "Require sign-in" }));
+    expect(await screen.findByRole("switch", { name: "Require sign-in", checked: true })).toBeTruthy();
+    expect(screen.getByText(isOn)).toBeTruthy();
+    expect(api.sent("POST", "/api/sign-in-policy")[0].body).toEqual({ required: true });
+  });
+
+  test("explain a refusal because the address has no passkeys", async () => {
     const api = settings();
     api.route("POST /api/sign-in-policy", { status: 409 });
     const user = await shown();
     await user.click(screen.getByRole("switch", { name: "Require sign-in" }));
     expect((await screen.findByRole("alert")).textContent).toBe(needPasskeys);
-    expect(api.sent("POST", "/api/sign-in-policy")[0].body).toEqual({ required: true });
   });
 
-  test("turn sign-in on when a provider is enabled", async () => {
+  test("report a change that failed", async () => {
     const api = settings();
-    api.route("POST /api/sign-in-policy", { status: 204 });
+    api.route("POST /api/sign-in-policy", { status: 500 });
     const user = await shown();
-    const toggle = screen.getByRole("switch", { name: "Require sign-in" });
-    await user.click(toggle);
-    expect(await screen.findByRole("switch", { name: "Require sign-in", checked: true })).toBeTruthy();
-  });
-
-  test("show each provider's name but never its client ID", async () => {
-    settings();
-    await shown();
-    expect(screen.getByRole("switch", { name: "Workshop" })).toBeTruthy();
-    expect(screen.queryByText(/client-id-should-not-show/)).toBeNull();
-  });
-
-  test("turn a provider off, reload, and report a refusal", async () => {
-    const second = { ...workshop, id: "p2", name: "Spare" };
-    const api = settings({ required: true, providers: [workshop, second] });
-    api.route("POST /api/identity-providers/p2", { status: 409 });
-    const user = await shown();
-    await user.click(screen.getByRole("switch", { name: "Spare" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(lastOne);
-    expect(api.sent("POST", "/api/identity-providers/p2")[0].body).toEqual({ enabled: false });
-  });
-
-  test("report a provider change that failed", async () => {
-    const api = settings();
-    api.route("POST /api/identity-providers/p1", { status: 500 });
-    const user = await shown();
-    await user.click(screen.getByRole("switch", { name: "Workshop" }));
+    await user.click(screen.getByRole("switch", { name: "Require sign-in" }));
     expect((await screen.findByRole("alert")).textContent).toBe(unchanged);
   });
-});
 
-describe("adding a provider", () => {
-  async function addGoogle(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole("button", { name: "Add provider" }));
-    await user.click(screen.getByRole("button", { name: "Google" }));
-    await user.type(screen.getByLabelText("Client ID"), "google-client");
-    await user.type(screen.getByLabelText("Client secret"), "google-secret");
-  }
-
-  test("a preset fills the addresses, and the saved provider is listed", async () => {
-    const api = settings();
-    api.route("POST /api/identity-providers", { status: 201, body: { id: "p3" } });
-    const user = await shown();
-    await addGoogle(user);
-    expect((screen.getByLabelText("Issuer") as HTMLInputElement).value).toBe("https://accounts.google.com");
-    expect(screen.getByRole("button", { name: "Google", pressed: true })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Save provider" }));
-    await screen.findByRole("switch", { name: "Require sign-in" });
-    expect(api.sent("POST", "/api/identity-providers")[0].body).toMatchObject({
-      name: "Google",
-      issuer_url: "https://accounts.google.com",
-      client_id: "google-client",
-      client_secret: "google-secret",
-    });
+  test("at an address without passkeys, cannot be turned on, say why, and link the guide", async () => {
+    const api = settings({ passkeys: false });
+    await shown();
+    const toggle = screen.getByRole("switch", { name: "Require sign-in" }) as HTMLButtonElement;
+    expect(toggle.disabled).toBe(true);
+    expect(screen.getByText(needPasskeys)).toBeTruthy();
+    const guide = screen.getByRole("link", { name: "Give the workshop an https address →" });
+    expect(guide.getAttribute("href")).toBe(httpsGuide);
+    expect(api.sent("POST", "/api/sign-in-policy")).toHaveLength(0);
   });
 
-  test("an OAuth preset asks for its three addresses instead of an issuer", async () => {
-    settings();
+  test("at an address without passkeys, can still be turned off", async () => {
+    const api = settings({ required: true, passkeys: false });
+    api.route("POST /api/sign-in-policy", { status: 204 });
     const user = await shown();
-    await user.click(screen.getByRole("button", { name: "Add provider" }));
-    await user.click(screen.getByRole("button", { name: "GitHub" }));
-    expect((screen.getByLabelText("Authorize") as HTMLInputElement).value).toBe(github.authorize_url);
-    expect(screen.getByLabelText("Token")).toBeTruthy();
-    expect(screen.getByLabelText("User")).toBeTruthy();
-    expect(screen.queryByLabelText("Issuer")).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Require sign-in", checked: true }));
+    expect(await screen.findByRole("switch", { name: "Require sign-in", checked: false })).toBeTruthy();
   });
 
-  test("the secret is masked and described as not shown again", async () => {
-    settings();
-    const user = await shown();
-    await user.click(screen.getByRole("button", { name: "Add provider" }));
-    const secret = screen.getByLabelText("Client secret") as HTMLInputElement;
-    expect(secret.type).toBe("password");
-    expect(description(secret)).toBe("Not shown again after it is saved.");
-  });
-
-  test("a refused provider keeps the form open", async () => {
-    const api = settings();
-    api.route("POST /api/identity-providers", { status: 400 });
-    const user = await shown();
-    await addGoogle(user);
-    await user.click(screen.getByRole("button", { name: "Save provider" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(rejected);
-  });
-
-  test("a lost connection is reported", async () => {
-    const api = settings();
-    api.route("POST /api/identity-providers", () => {
-      throw new Error("offline");
-    });
-    const user = await shown();
-    await addGoogle(user);
-    await user.click(screen.getByRole("button", { name: "Save provider" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(lost);
-  });
-
-  test("cancel forgets the draft, including the secret", async () => {
-    settings();
-    const user = await shown();
-    await addGoogle(user);
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await user.click(await screen.findByRole("button", { name: "Add provider" }));
-    expect((screen.getByLabelText("Client secret") as HTMLInputElement).value).toBe("");
+  test("list each provider the deployment configured, with nothing to change", async () => {
+    settings({ providers: [workshop, forge] });
+    await shown();
+    expect(screen.getByText("OIDC · from the deployment's configuration")).toBeTruthy();
+    expect(screen.getByText("Forge")).toBeTruthy();
+    expect(screen.getByText("OAuth · from the deployment's configuration")).toBeTruthy();
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Add provider" })).toBeNull();
   });
 });

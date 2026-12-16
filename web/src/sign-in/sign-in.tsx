@@ -1,6 +1,14 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Banner } from "../ui";
-import { joinError, type SignInChoices, safeNext, shouldSkipSignIn, signInError, signInStart } from "./flow";
+import {
+  joinError,
+  noPasskeys,
+  type SignInChoices,
+  safeNext,
+  shouldSkipSignIn,
+  signInError,
+  signInStart,
+} from "./flow";
 import { addPasskey, joinWithPasskey, type PasskeyResult, signInWithPasskey } from "./passkey";
 import "./sign-in.css";
 
@@ -78,7 +86,7 @@ function Intro({ setup, passkeys }: { setup: boolean; passkeys: boolean }) {
       <p>
         {setup
           ? `Enter the setup code printed in the server's log, choose the name people here will see, and ${how}. Prism3D does not keep a password.`
-          : "Use a passkey or an account this workshop already accepts. Prism3D does not keep a password."}
+          : `Use ${passkeys ? "a passkey or " : ""}an account this workshop already accepts. Prism3D does not keep a password.`}
       </p>
     </>
   );
@@ -87,12 +95,12 @@ function Intro({ setup, passkeys }: { setup: boolean; passkeys: boolean }) {
 /** While setup is due, only the setup form: anyone without a profile could only be refused. */
 function Choices({ choices, joining, next }: { choices: SignInChoices; joining: boolean; next: string }) {
   const { passkeys, providers, setup } = choices;
-  if (!passkeys && providers.length === 0) {
-    return <p>Passkeys need this workshop at an https address with a domain name, or at localhost.</p>;
-  }
+  const why = passkeys ? null : <p className="no-passkeys">{noPasskeys}</p>;
+  if (!passkeys && providers.length === 0) return why;
   if (setup) return <JoinForm choices={choices} next={next} />;
   return (
     <>
+      {why}
       <div className="continues">
         {passkeys ? <PasskeySignIn next={next} /> : null}
         {providers.map((provider) => (
@@ -140,7 +148,12 @@ function PasskeySignIn({ next }: { next: string }) {
   return (
     <>
       {error ? <Banner>{error}</Banner> : null}
-      <button type="button" className="continue" disabled={busy} onClick={() => void run(() => signInWithPasskey())}>
+      <button
+        type="button"
+        className="continue primary"
+        disabled={busy}
+        onClick={() => void run(() => signInWithPasskey())}
+      >
         Sign in with a passkey
       </button>
     </>
@@ -172,7 +185,7 @@ function JoinForm({ choices, next }: { choices: SignInChoices; next: string }) {
       </label>
       <div className="continues">
         {choices.passkeys ? (
-          <button type="submit" className="continue" data-passkey="" disabled={busy}>
+          <button type="submit" className="continue primary" data-passkey="" disabled={busy}>
             {verb} with a passkey
           </button>
         ) : null}
@@ -203,7 +216,7 @@ function AddForm({ next }: { next: string }) {
         <input name="code" required autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX" />
       </label>
       <div className="continues">
-        <button type="submit" className="continue" disabled={busy}>
+        <button type="submit" className="continue primary" disabled={busy}>
           Add a passkey
         </button>
       </div>

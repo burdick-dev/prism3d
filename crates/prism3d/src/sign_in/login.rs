@@ -33,8 +33,8 @@ use super::provider::consume_login_state;
 use super::provider::enabled_providers;
 use super::provider::provider;
 use super::session::LOGIN_COOKIE;
-use super::session::admitted;
 use super::session::clear_session;
+use super::session::current_profile;
 use super::session::named_cookie;
 use super::session::set_login;
 use super::session::set_session;
@@ -62,16 +62,16 @@ struct LoginQuery {
     stay: Option<String>,
 }
 
-/// With one provider and nothing to show, goes straight to that provider.
+/// With one provider and nothing to show, goes straight to that provider. Someone already signed
+/// in goes on to `next`. An open workshop still shows the page: it lets everyone in, but the first
+/// person sets up there, and anyone may sign in before sign-in is required (ADR 0004).
 async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<LoginQuery>,
 ) -> Response {
-    match admitted(&state, &headers).await {
-        Ok(true) => return see_other(&safe_next(query.next.as_deref()), None),
-        Ok(false) => {}
-        Err(status) => return status.into_response(),
+    if current_profile(&state, &headers).await.is_some() {
+        return see_other(&safe_next(query.next.as_deref()), None);
     }
     let providers = match enabled_providers(&state.pool).await {
         Ok(providers) => providers,

@@ -11,7 +11,7 @@ use sqlx::PgPool;
 
 pub const SESSION_KEY: &[u8; 32] = b"0123456789abcdef0123456789abcdef";
 
-/// A migrated Postgres that is removed when this value is dropped.
+/// A migrated, isolated database on disposable Postgres.
 pub struct Database {
     _postgres: test_support::Postgres,
     pub pool: PgPool,

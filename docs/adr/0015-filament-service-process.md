@@ -41,13 +41,13 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 - The foreign keys from `printers` and `job_events` to those tables stay. A new link from one program's table to the other's is stored as an id without a foreign key.
 
 **One origin:**
-- A proxy is the only way in. It sends `/filament`, `/api/filament/` and `/spoolman/` to the filament service, and everything else to `prism3d`.
+- A proxy is the only way in. It sends `/filament`, `/api/filament/` and `/spoolman/` to the filament service, `/projects` and `/api/projects/` to the project service ([ADR 0023](0023-project-app.md)), and everything else to `prism3d`.
 - The filament service is reachable only through the proxy. Its port is not published.
 - Compose runs the proxy as Caddy. A Helm chart, when it exists, uses the cluster's ingress with the same routes and the same session check.
 
 **Sign-in:**
 - `prism3d` answers one session check: `GET /api/session/check` returns 204 when the caller is let in, the same rule as its own API, and 401 when not.
-- For every request to `/filament` and `/api/filament/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.
+- For every request to `/filament`, `/api/filament/`, `/projects` and `/api/projects/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.
 - The check's 204 carries the signed-in profile's id in `X-Prism3D-Profile` ([ADR 0004](0004-oidc-sign-in.md)). The proxy removes any `X-Prism3D-Profile` the caller sent and forwards the check's, so the filament service knows whose settings to use, such as "Show developer tools". The filament service trusts that header only because it is reachable only through the proxy.
 - Bundled with Prism3D, the filament service has no sign-in, identity provider or session key of its own. Run on its own, it signs people in itself ([ADR 0022](0022-filament-product.md)).
 - `/spoolman/` skips the session check. The filament service checks its client-IP allowlist there, using the client address the proxy reports (ADR 0014).

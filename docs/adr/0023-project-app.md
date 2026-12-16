@@ -57,9 +57,9 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 
 **Size:**
 - The history is not git's tree. Nothing merges back, and a new line can start from any revision, including one in another project or one shared by someone else, through the derived-from link. Each revision still has one parent.
-- A 3MF is stored as its parts: each mesh, thumbnail and settings file is its own content-hashed blob, and the zip is assembled on download. A re-arranged branch then costs only the changed parts.
-- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Bytes a pending event still needs are kept until the job has been sent. Printed revisions are always kept, as the record of what was sent. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version.
-- Deleting a branch removes a blob only when no revision points at it.
+- A 3MF is stored as its parts: each mesh, thumbnail and settings file is its own content-hashed blob, and the zip is assembled on download. A 3MF's identity is a manifest listing its part hashes, and the manifest is itself hashed. A re-arranged branch then costs only the changed parts.
+- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Bytes a pending event still needs are kept until the job has ended. Printed revisions are always kept, as the record of what was sent. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version. A re-slice is a new revision on the same branch. It does not replace a dropped one, which stays as a record.
+- Deleting a branch removes a blob only when no revision points at it. A branch cannot be deleted while another revision, in any project, is derived from it. The app lists the dependents and offers to detach them: the dependent keeps its record and its origin, but loses the link. A deleted project's revisions that others derive from are kept.
 - The app shows storage used per project and per branch.
 
 **Storage:**
@@ -69,7 +69,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - There is no disk backend.
 
 **The sliced-file event:**
-- A sliced revision commits with the event from [ADR 0009](0009-sliced-file-event.md) in one transaction. The event carries the object key and the revision.
+- A sliced revision commits with the event from [ADR 0009](0009-sliced-file-event.md) in one transaction. The event carries the object key, which for a 3MF is the manifest's key, and the revision. Slicing never starts a print: a person starts one by choosing a revision and confirming.
 
 ### Consequences
 
@@ -96,6 +96,8 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - A test shows that a printed or pinned sliced revision keeps its bytes.
 - A test shows that a dropped sliced revision is re-sliced before printing.
 - A test shows that deleting a branch keeps a blob another revision uses.
+- A test shows that a branch with a dependent revision cannot be deleted until the dependent is detached.
+- A test shows that a sliced revision does not start a print.
 - The product starts and passes its tests with no printer service and none of `prism3d`'s tables, as [ADR 0022](0022-filament-product.md) requires of filament.
 - Review rejects an owner or manager role, a browser holding storage credentials, a disk storage backend, a file saved without an origin, a copy made by sharing, a second writer of these tables, a 3MF stored only as one opaque zip, and a plan, run counter or print count stored by the project service.
 
@@ -127,6 +129,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - [ADR 0010](0010-running-services.md) says "Object storage is RustFS". Read it as the recommended store, per this record.
 - #15 becomes the blob store and revisions in this service. #33 is the project and the import. #32 and #34 save revisions through its API.
 - A 3MF stored as parts saves space only if the slicer rewrites unchanged mesh parts byte for byte. Check this against real MakerWorld and Printables files before relying on it.
+- #31 builds the print start on this rule: choosing a revision and confirming.
 - Look at this again when someone asks for a disk backend.
 
 ## Amendments

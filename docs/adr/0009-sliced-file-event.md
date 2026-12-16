@@ -28,9 +28,11 @@ Chosen option: "The service stores the file and a Postgres event, then consumes 
 
 The slicer sends the sliced file through the API. That API stores the object in S3-compatible storage, records the file, and commits the event with that record. The pending event exists only after that commit. An object left behind by a crash during the upload is not a pending event, and recovering it is a separate mechanism.
 
-The print workflow reads pending events and asks the printer service to upload the file and start the job. The printer service does not consume the event. The workflow does not open a printer connection.
+The print workflow reads pending events. When a person has chosen the revision and confirmed, it asks the printer service to upload the file and start the job. The printer service does not consume the event. The workflow does not open a printer connection.
 
 The browser does not hold object-storage or queue credentials, and it does not publish the event.
+
+Slicing never starts a print. It saves a revision and its event. A person starts a print by choosing a revision and confirming.
 
 A desktop slicer can still send a job straight to the printer. Prism3D records that job. This event does not become the only way a print can start.
 

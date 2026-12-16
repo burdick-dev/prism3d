@@ -12,13 +12,12 @@ export function Search({ communities }: { communities: Community[] }) {
   const field = useRef<HTMLInputElement>(null);
   const search = useDiscoverSearch();
   const domains = communities.filter(({ domain }) => !excluded.includes(domain)).map(({ domain }) => domain);
-  const query = input.trim();
-  const canSubmit = Boolean(query) && domains.length > 0 && !search.isPending;
+  const scope = prepareSearch(input, domains, search.isPending);
   const submitted = search.variables;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canSubmit) search.mutate({ query, domains });
+    if (scope) search.mutate(scope);
   }
 
   function searchAll(query: string) {
@@ -59,7 +58,7 @@ export function Search({ communities }: { communities: Community[] }) {
             value={input}
             onChange={(event) => setInput(event.target.value)}
           />
-          <Button type="submit" disabled={!canSubmit}>
+          <Button type="submit" disabled={!scope}>
             Search
           </Button>
         </div>
@@ -78,6 +77,11 @@ export function Search({ communities }: { communities: Community[] }) {
       )}
     </>
   );
+}
+
+function prepareSearch(input: string, domains: string[], pending: boolean) {
+  const query = input.trim();
+  return query && domains.length > 0 && !pending ? { query, domains } : undefined;
 }
 
 function SearchExamples({ choose }: { choose: (example: string) => void }) {

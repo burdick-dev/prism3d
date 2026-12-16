@@ -1,0 +1,108 @@
+# Keep projects in a per-person app whose files carry their origin
+
+- Status: proposed
+- Deciders: coffeehorn
+- Date: 2026-12-15
+
+## Context and Problem Statement
+
+[ADR 0010](0010-running-services.md) names Projects as a profile that owns the plan and the model-site connectors, and [ADR 0009](0009-sliced-file-event.md) stores one sliced file. Neither says what a model is, how a CAD file, a 3MF and a sliced file relate, who may change them, or how the app runs without Prism3D. The path from idea to print (find or design, slice, print) needs those answers before the slicer (#32), CAD (#34), the print workflow (#31) and the plan (#33) can be built.
+
+## Decision Drivers
+
+- Every file must show where it came from, so attribution survives an edit.
+- The CAD file, its mesh, its 3MF and its sliced file are the same thing at different stages.
+- The app is per person. People share projects with each other.
+- Like the filament app ([ADR 0022](0022-filament-product.md)), it runs bundled with Prism3D or on its own, from one repository.
+- A browser holds no storage credentials ([ADR 0009](0009-sliced-file-event.md)).
+- A person who runs it on their own should not need to learn object storage first.
+
+## Considered Options
+
+- A `project-service` program with immutable file revisions, each with an origin, behind the same proxy pattern as the filament service
+- Files with a role tag in a flat list
+- Models in a shared library that projects reference
+- Part of the `prism3d` program
+
+## Decision Outcome
+
+Chosen option: "A `project-service` program with immutable file revisions, each with an origin", because attribution and the relation between representations are stored data, not a naming convention.
+
+**The program and the products:**
+- A `project-service` crate owns projects, models, file revisions, locks, the plan and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is not a file manager and not a second file-service process.
+- It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history, its own build served at `/projects`, a session check from the proxy when bundled, and sign-in from the shared sign-in library when on its own.
+- Without a printer service it finds no printers and nothing fails. Printing is a feature that appears when Prism3D is present.
+
+**The shape of the data:**
+- A **project** belongs to a profile and has **members**. It holds a plan: plates, copies and material (#33).
+- A **model** belongs to one project. A duplicate, into the same or another project, is a new model whose origin names the one it came from.
+- A **file** belongs to a model and has a **kind**: `source` (CAD), `exchange` (STEP), `mesh` (STL, OBJ), `print` (3MF with plates and settings), or `sliced` (G-code or a sliced 3MF).
+- A file is a chain of **revisions**. A revision points at an immutable **blob** stored once by content hash. It records the profile that saved it, the time, its parent revision, and, for a derived file, the revision it was derived from, with the tool and settings.
+- Every revision has an **origin**: an imported source (its URL, author, license, and the connector), a parent in this app, or "created here". A revision cannot be stored without one. A file altered from a download keeps the chain back to the download.
+
+**Sharing and editing:**
+- Sharing adds a member. There is no copy. Members work on the same files.
+- One editing session holds a file's lock at a time. Another member sees the file read-only, with the holder's name, and can still view, slice and download the latest saved revision. The lock is per file and per session, and an idle timeout releases it. Unsaved work becomes a draft revision.
+- No takeover. Live editing together is not built.
+- Later, when two saves from the same parent are allowed, they become two branches, and a person chooses the current one. Nothing is merged automatically.
+
+**Storage:**
+- Blobs are stored through the S3 API. Their object keys come from the content hash. The service uses presigned requests for browser transfers where it can, and the browser holds no credentials.
+- RustFS is the recommended deployment ([ADR 0010](0010-running-services.md)). Any S3-compatible store works.
+- Compose has an optional `rustfs` profile that runs a bucket with the app for people without an S3 of their own. Helm has the same switch.
+- There is no disk backend.
+
+**The sliced-file event:**
+- A sliced revision commits with the event from [ADR 0009](0009-sliced-file-event.md) in one transaction. The event carries the object key and the revision.
+
+### Consequences
+
+- Good, because attribution and "which 3MF came from which STEP" are queryable, and a changed source can mark what depends on it as stale.
+- Good, because sharing needs no copying, and history shows who saved what.
+- Good, because the app runs without Prism3D and without printers.
+- Bad, because every tool that saves a file, such as CAD or the slicer, must say what it was derived from.
+- Bad, because a lock and a draft are new things to build and explain.
+- Bad, because the storage layer has one backend, so a bare Postgres-and-a-folder install is not possible.
+
+### Confirmation
+
+- A test shows a revision with no origin refused.
+- A test shows a second session refused the lock, and the first session's save kept.
+- A test imports a file, alters it, and finds the original URL through the revisions.
+- The product starts and passes its tests with no printer service and none of `prism3d`'s tables, as [ADR 0022](0022-filament-product.md) requires of filament.
+- Review rejects a browser holding storage credentials, a disk storage backend, a file saved without an origin, a copy made by sharing, and a second writer of these tables.
+
+## Pros and Cons of the Options
+
+### A `project-service` program with immutable file revisions, each with an origin
+
+- Good, because provenance and lineage are data.
+- Bad, because every producer has to supply them.
+
+### Files with a role tag in a flat list
+
+- Good, because it is the simplest.
+- Bad, because the app cannot tell that a 3MF came from a STEP, and attribution is left to file names.
+
+### Models in a shared library that projects reference
+
+- Good, because one improvement reaches every project.
+- Bad, because it grows into the file manager that #15 and #33 rule out, and deleting a model needs a rule for every project that uses it.
+
+### Part of the `prism3d` program
+
+- Good, because it is the least work now.
+- Bad, because it contradicts [ADR 0010](0010-running-services.md) and cannot run on its own.
+
+## More Information
+
+- [ADR 0024](0024-model-connectors.md) records how models come in from model sites.
+- [ADR 0010](0010-running-services.md) says "Object storage is RustFS". Read it as the recommended store, per this record.
+- #15 becomes the blob store and revisions in this service. #33 is the plan and the import. #32 and #34 save revisions through its API.
+- Look at this again when branches are built, and when someone asks for a disk backend.
+
+## Amendments
+
+Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
+
+None.

@@ -1,0 +1,153 @@
+use std::path::Path;
+
+use super::Secrets;
+use super::read_providers;
+
+/// A deployment whose environment holds `KANIDM_SECRET` and whose disk holds `/run/secrets/github`.
+fn read(text: &str) -> Result<Vec<super::Provider>, String> {
+    let env = |name: &str| (name == "KANIDM_SECRET").then(|| "kanidm-secret".to_string());
+    let file = |path: &Path| {
+        if path == Path::new("/run/secrets/github") {
+            Ok("github-secret\n".to_string())
+        } else {
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        }
+    };
+    read_providers(
+        text,
+        &Secrets {
+            env: &env,
+            file: &file,
+        },
+    )
+}
+
+const GITHUB: &str = r#"
+[providers.github]
+preset = "github"
+client_id = "Iv1.abc"
+client_secret_file = "/run/secrets/github"
+"#;
+
+const KANIDM: &str = r#"
+[providers.kanidm]
+name = "Aurora"
+issuer = "https://idm.example/oauth2/openid/prism3d"
+client_id = "prism3d"
+client_secret_env = "KANIDM_SECRET"
+"#;
+
+#[test]
+fn a_preset_fills_the_protocol_and_the_secret_comes_from_its_file() {
+    let providers = read(GITHUB).unwrap();
+    let [github] = providers.as_slice() else {
+        panic!("one provider, not {providers:?}");
+    };
+    assert_eq!(github.name, "GitHub");
+    assert_eq!(github.protocol, "oauth2");
+    assert_eq!(
+        github.user_url.as_deref(),
+        Some("https://api.github.com/user")
+    );
+    assert_eq!(github.client_id, "Iv1.abc");
+    assert_eq!(github.client_secret, "github-secret");
+}
+
+#[test]
+fn any_issuer_works_with_its_secret_from_an_environment_variable() {
+    let providers = read(KANIDM).unwrap();
+    assert_eq!(providers[0].name, "Aurora");
+    assert_eq!(providers[0].protocol, "oidc");
+    assert_eq!(
+        providers[0].issuer(),
+        "https://idm.example/oauth2/openid/prism3d"
+    );
+    assert_eq!(providers[0].client_secret, "kanidm-secret");
+}
+
+#[test]
+fn a_key_gives_a_provider_the_same_id_on_every_start() {
+    let both = format!("{GITHUB}{KANIDM}");
+    let first = read(&both).unwrap();
+    let again = read(&both).unwrap();
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0].id, again[0].id);
+    assert_eq!(first[1].id, again[1].id);
+    assert_ne!(first[0].id, first[1].id);
+    let renamed = read(&GITHUB.replace("providers.github", "providers.gh")).unwrap();
+    assert_ne!(renamed[0].id, first[0].id);
+}
+
+#[test]
+fn no_file_contents_means_no_providers() {
+    assert!(read("").unwrap().is_empty());
+}
+
+#[test]
+fn a_provider_takes_its_secret_from_exactly_one_place() {
+    let both = GITHUB.replace(
+        "client_id",
+        "client_secret_env = \"KANIDM_SECRET\"\nclient_id",
+    );
+    assert_eq!(
+        read(&both).unwrap_err(),
+        "provider github: give client_secret_file or client_secret_env, not both"
+    );
+    let neither = GITHUB.replace("client_secret_file = \"/run/secrets/github\"\n", "");
+    assert_eq!(
+        read(&neither).unwrap_err(),
+        "provider github: client_secret_file or client_secret_env is required"
+    );
+}
+
+#[test]
+fn a_secret_that_cannot_be_read_stops_the_start_and_says_where_it_looked() {
+    let unset = KANIDM.replace("KANIDM_SECRET", "MISSING");
+    assert_eq!(
+        read(&unset).unwrap_err(),
+        "provider kanidm: client_secret_env MISSING is not set"
+    );
+    let missing = GITHUB.replace("/run/secrets/github", "/run/secrets/gone");
+    assert!(
+        read(&missing)
+            .unwrap_err()
+            .starts_with("provider github: client_secret_file /run/secrets/gone: ")
+    );
+}
+
+#[test]
+fn a_preset_is_not_overridden_by_protocol_fields() {
+    let overridden = GITHUB.replace(
+        "client_id",
+        "user_url = \"https://evil.example/user\"\nclient_id",
+    );
+    assert_eq!(
+        read(&overridden).unwrap_err(),
+        "provider github: the github preset sets user_url; leave it out"
+    );
+    let unknown = GITHUB.replace("\"github\"", "\"gitlab\"");
+    assert_eq!(
+        read(&unknown).unwrap_err(),
+        "provider github: preset gitlab is not google, apple or github"
+    );
+}
+
+#[test]
+fn a_provider_without_a_preset_is_checked_like_any_other() {
+    let nameless = KANIDM.replace("name = \"Aurora\"\n", "");
+    assert_eq!(
+        read(&nameless).unwrap_err(),
+        "provider kanidm: name is required without a preset"
+    );
+    let plain = KANIDM.replace("https://idm.example", "http://idm.example");
+    assert_eq!(
+        read(&plain).unwrap_err(),
+        "provider kanidm: issuer URL must be https, or http on localhost"
+    );
+}
+
+#[test]
+fn a_field_the_file_does_not_know_is_refused() {
+    let typo = KANIDM.replace("issuer =", "isuer =");
+    assert!(read(&typo).unwrap_err().contains("isuer"));
+}

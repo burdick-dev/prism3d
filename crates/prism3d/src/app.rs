@@ -25,6 +25,8 @@ pub struct AppState {
     pub pool: PgPool,
     pub session_key: Arc<Vec<u8>>,
     pub public_url: String,
+    /// The identity providers in the deployment's providers file, read at start (ADR 0004).
+    pub providers: Arc<Vec<sign_in::Provider>>,
     pub http: reqwest::Client,
     pub sessions: printers::Sessions,
     pub workshop_index: Option<String>,

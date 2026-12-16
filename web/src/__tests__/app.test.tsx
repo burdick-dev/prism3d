@@ -16,8 +16,8 @@ describe("the app", () => {
     window.history.replaceState(null, "", "/settings");
     fakeApi({
       "GET /api/sign-in-policy": { body: { required: false } },
+      "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } },
       "GET /api/identity-providers": { body: [] },
-      "GET /api/identity-presets": { body: [] },
       "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
     });
     render(<App />);

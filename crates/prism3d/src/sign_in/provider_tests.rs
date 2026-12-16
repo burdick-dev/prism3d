@@ -14,7 +14,6 @@ fn oidc() -> NewProvider {
         response_mode: "query".to_string(),
         client_id: "id".to_string(),
         client_secret: "secret".to_string(),
-        enabled: true,
     }
 }
 

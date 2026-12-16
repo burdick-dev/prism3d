@@ -14,8 +14,8 @@ export const token = "example-token-not-a-secret";
 export function homeAssistantApi(saved: string | null = null) {
   return fakeApi({
     "GET /api/sign-in-policy": { body: { required: false } },
+    "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } },
     "GET /api/identity-providers": { body: [] },
-    "GET /api/identity-presets": { body: [] },
     "GET /api/people": { body: { you: null, people: [], invites: [] } },
     "GET /api/printers": { body: [] },
     "GET /api/filament/places": { body: { places: [], not_placed: [] } },

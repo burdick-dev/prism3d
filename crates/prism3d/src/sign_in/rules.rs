@@ -8,8 +8,6 @@ pub enum Refusal {
     NotSignedIn,
     /// Browsers offer no passkeys at the workshop's address.
     NoPasskeys,
-    /// It would leave sign-in required with no way for anyone to sign in.
-    LastWayIn,
 }
 
 /// While sign-in is required, only a caller who is still signed in changes anything.
@@ -28,22 +26,11 @@ pub fn require_sign_in(require: bool, passkeys: bool, signed_in: bool) -> Option
     }
 }
 
-/// While sign-in is required, a provider is turned off only if another enabled provider or a
-/// passkey still lets someone sign in.
-pub fn turn_off_provider(
-    required: bool,
-    other_providers: i64,
-    any_passkey: bool,
-) -> Option<Refusal> {
-    (required && other_providers == 0 && !any_passkey).then_some(Refusal::LastWayIn)
-}
-
 #[cfg(test)]
 mod tests {
     use super::Refusal;
     use super::caller;
     use super::require_sign_in;
-    use super::turn_off_provider;
 
     #[test]
     fn while_sign_in_is_required_only_someone_signed_in_changes_anything() {
@@ -64,13 +51,5 @@ mod tests {
             Some(Refusal::NotSignedIn)
         );
         assert_eq!(require_sign_in(true, true, true), None);
-    }
-
-    #[test]
-    fn the_last_way_in_stays_while_sign_in_is_required() {
-        assert_eq!(turn_off_provider(false, 0, false), None);
-        assert_eq!(turn_off_provider(true, 1, false), None);
-        assert_eq!(turn_off_provider(true, 0, true), None);
-        assert_eq!(turn_off_provider(true, 0, false), Some(Refusal::LastWayIn));
     }
 }

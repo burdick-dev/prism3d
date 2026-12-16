@@ -24,3 +24,14 @@ button.continue {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* A passkey is the way in a workshop offers first (ADR 0004). */
+.continue.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+
+.no-passkeys {
+  margin-bottom: 0.4rem;
+}

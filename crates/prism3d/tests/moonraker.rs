@@ -154,30 +154,20 @@ async fn fake_moonraker(printing: bool) -> FakeMoonraker {
     }
 }
 
-async fn insert_provider(pool: &PgPool) -> Uuid {
-    let provider = Uuid::new_v4();
-    sqlx::query(
-        "insert into identity_providers
-         (id, name, protocol, enabled, issuer_url, response_mode, client_id, client_secret)
-         values ($1, 'Test', 'oidc', true, 'http://127.0.0.1', 'query', 'id', 'secret')",
-    )
-    .bind(provider)
-    .execute(pool)
-    .await
-    .unwrap();
-    provider
-}
-
 /// The app with sign-in required, and a session cookie for its one provider.
 async fn signed_in_app(db: &Database) -> (App, String) {
-    let provider = insert_provider(&db.pool).await;
+    let provider = common::test_provider();
     sqlx::query("update sign_in_policy set required = true")
         .execute(&db.pool)
         .await
         .unwrap();
+    let options = common::Options {
+        providers: vec![provider.clone()],
+        ..common::Options::default()
+    };
     (
-        common::serve(&db.pool).await,
-        common::session_cookie(&db.pool, provider).await,
+        common::serve_with(&db.pool, options).await,
+        common::session_cookie(&db.pool, provider.id).await,
     )
 }
 
@@ -465,7 +455,7 @@ async fn a_printer_keeps_its_last_readings_when_its_heaters_stop_answering() {
 #[tokio::test]
 async fn a_failed_printer_query_is_not_an_empty_workshop() {
     let db = common::database().await;
-    let provider = insert_provider(&db.pool).await;
+    let provider = common::test_provider();
     sqlx::query("alter table printers drop column address")
         .execute(&db.pool)
         .await
@@ -474,13 +464,17 @@ async fn a_failed_printer_query_is_not_an_empty_workshop() {
         &db.pool,
         common::Options {
             sessions: Sessions::default(),
+            providers: vec![provider.clone()],
             ..Default::default()
         },
     )
     .await;
     let page = common::client()
         .get(format!("{}/api/printers", app.url))
-        .header("cookie", common::session_cookie(&db.pool, provider).await)
+        .header(
+            "cookie",
+            common::session_cookie(&db.pool, provider.id).await,
+        )
         .send()
         .await
         .unwrap();

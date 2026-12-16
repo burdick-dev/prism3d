@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "vite",
     "dev:filament": "vite -c vite.filament.config.ts",
-    "build": "tsc --noEmit && vite build && vite build -c vite.filament.config.ts",
+    "dev:projects": "vite -c vite.projects.config.ts",
+    "build": "tsc --noEmit && vite build && vite build -c vite.filament.config.ts && bun run build:projects",
+    "build:projects": "vite build -c vite.projects.config.ts",
     "test": "bun test src"
   },
   "dependencies": {

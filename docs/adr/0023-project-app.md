@@ -58,7 +58,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 **Size:**
 - The history is not git's tree. Nothing merges back, and a new line can start from any revision, including one in another project or one shared by someone else, through the derived-from link. Each revision still has one parent.
 - A 3MF is stored as its parts: each mesh, thumbnail and settings file is its own content-hashed blob, and the zip is assembled on download. A re-arranged branch then costs only the changed parts.
-- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Printed revisions are always kept, as the record of what was sent. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version.
+- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Bytes a pending event still needs are kept until the job has been sent. Printed revisions are always kept, as the record of what was sent. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version.
 - Deleting a branch removes a blob only when no revision points at it.
 - The app shows storage used per project and per branch.
 

@@ -37,6 +37,68 @@ fn the_binary_rejects_bad_deployment_settings() {
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    use tokio::io::AsyncBufReadExt;
+    use tokio::io::BufReader;
+    use tokio::time::Instant;
+    use tokio::time::timeout;
+    use tokio::time::timeout_at;
+
+    let postgres = test_support::postgres().await;
+    let mut service = tokio::process::Command::new(env!("CARGO_BIN_EXE_project-service"))
+        .env("DATABASE_URL", &postgres.url)
+        .env("PROJECT_BIND", "127.0.0.1:0")
+        .env("RUST_LOG", "project_service=info")
+        .env("NO_COLOR", "1")
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("start project-service");
+
+    let mut output = BufReader::new(service.stdout.take().expect("stdout")).lines();
+    let ready_by = Instant::now() + Duration::from_secs(10);
+    let address = loop {
+        let line = timeout_at(ready_by, output.next_line())
+            .await
+            .expect("project-service should start listening")
+            .expect("startup log")
+            .expect("project-service exited before listening");
+        if let Some((_, address)) = line.split_once("address=Ok(") {
+            break address.trim_end_matches(')').to_owned();
+        }
+    };
+    let response = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .expect("client")
+        .get(format!("http://{address}/health"))
+        .send()
+        .await
+        .expect("health request");
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.text().await.expect("health body"), "ok");
+
+    let pid = service.id().expect("project-service PID").to_string();
+    let sent = Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .expect("send SIGTERM");
+    assert!(sent.success(), "could not signal project-service: {sent}");
+    let status = timeout(Duration::from_secs(5), service.wait())
+        .await
+        .expect("project-service should shut down")
+        .expect("wait for project-service");
+    assert!(
+        status.success(),
+        "project-service did not exit cleanly: {status}"
+    );
+}
+
 #[tokio::test]
 async fn it_applies_its_own_migration_history_and_answers() {
     let postgres = test_support::postgres().await;
@@ -54,7 +116,7 @@ async fn it_applies_its_own_migration_history_and_answers() {
         assert_eq!(histories, ["_project_migrations"]);
 
         let addr = listener.local_addr().expect("address");
-        let server = tokio::spawn(project_service::serve(listener, router));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await });
         let client = reqwest::Client::new();
         let health = client
             .get(format!("http://{addr}/health"))

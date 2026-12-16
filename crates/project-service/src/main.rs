@@ -22,7 +22,19 @@ async fn run() -> Result<(), String> {
         .parse()
         .map_err(|_| "PROJECT_BIND must be an ip:port address")?;
     let (listener, router) = project_service::start(&database_url, bind).await?;
-    project_service::serve(listener, router)
+    // Register before announcing readiness. Docker stops the service with SIGTERM.
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|error| format!("could not listen for SIGTERM: {error}"))?;
+    let shutdown = async move {
+        #[cfg(unix)]
+        terminate.recv().await;
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    tracing::info!(address = ?listener.local_addr(), "project service listening");
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown)
         .await
         .map_err(|error| format!("server failed: {error}"))
 }

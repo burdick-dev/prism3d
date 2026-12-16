@@ -9,7 +9,7 @@ description = "Prism3D project service."
 [dependencies]
 axum = "0.8"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate"] }
-tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread"] }
+tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = "1.29.3"
@@ -17,6 +17,7 @@ uuid = "1.29.3"
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false }
 test-support = { path = "../test-support" }
+tokio = { version = "1.54.1", features = ["io-util", "process", "time"] }
 
 [lints]
 workspace = true

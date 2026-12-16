@@ -32,11 +32,6 @@ pub async fn start(database_url: &str, bind: SocketAddr) -> Result<(TcpListener,
     Ok((listener, router))
 }
 
-pub async fn serve(listener: TcpListener, router: Router) -> Result<(), std::io::Error> {
-    tracing::info!(address = ?listener.local_addr(), "project service listening");
-    axum::serve(listener, router).await
-}
-
 /// The private listener is reachable through the trusted proxy. It receives
 /// the profile from the session check, never the browser's cookie or header.
 async fn project_health(headers: HeaderMap) -> Result<&'static str, StatusCode> {

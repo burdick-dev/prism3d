@@ -59,7 +59,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - A signed-in person links a configured provider to their own profile by signing in with it, and can unlink one while the profile keeps another way in.
 
 **Codes:**
-- While no profile exists, the service prints a setup code in its log at start, such as `Setup code: 7KQ-M2R-X9T`. The first person enters it with the name they chose and makes a passkey, or signs in with a configured provider. That makes the first profile. The code works once, and never after a profile exists.
+- While no profile exists, the service prints a setup code in its log at start, such as `Setup code: 7KQM-2RX9-TB4H`. The first person enters it with the name they chose and makes a passkey, or signs in with a configured provider. That makes the first profile. The code works once, and never after a profile exists.
 - A signed-in person can create an invite code. Whoever enters it gets a new profile the same way. An invite code works once, ends after seven days, and can be withdrawn before then.
 - A signed-in person can create a recovery code for someone else's profile, for when that person has lost every passkey. Entering it makes a new passkey on that profile, so their name and history stay. A recovery code works once and ends after one day.
 - Removing a profile withdraws the invite and recovery codes it made, and any code made for it.

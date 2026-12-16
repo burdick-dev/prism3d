@@ -32,7 +32,7 @@ The workshop then answers at `https://<machine>.<tailnet>.ts.net`, to devices on
 
 ## Then turn sign-in on
 
-A passkey works only at the name it was made at, and once Prism3D has its new address, a passkey made at the old one signs in nowhere. A session already open at the old address carries on, so move people over with those.
+A workshop that has no profile yet needs no moving: restart it with the new address and [make the first profile](first-sign-in.md) there. Otherwise, a passkey works only at the name it was made at, and once Prism3D has its new address, a passkey made at the old one signs in nowhere. A session already open at the old address carries on, so move people over with those.
 
 1. Before the restart, have each person sign in at the old address on a device they keep. Their session there outlasts the restart.
 2. Restart Prism3D with the new `PRISM3D_PUBLIC_URL`.

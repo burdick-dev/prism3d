@@ -14,7 +14,7 @@ CREATE TABLE sheet_reads( filament_id text not null, sha256 text not null, url t
 CREATE TABLE sizes( color_id text not null, diameter real not null, refill integer not null, weight real not null, empty_spool_weight real, barcode text, sku text, spool_outer_diameter real, spool_width real, spool_hole_diameter real, sources text, missing_since text, primary key(color_id, diameter, refill, weight));
 CREATE TABLE sources( id text not null, name text not null, license text not null, url text not null, credit text not null, primary key(id));
 CREATE TABLE store_links( color_id text not null, diameter real not null, refill integer not null, weight real not null, store text not null, url text not null, product_id text, source text not null, primary key(color_id, diameter, refill, weight, store));
-CREATE TABLE type_values( type_id text not null, property text not null, low real, high real, usual_low real, usual_high real, from_type text not null, source text not null, url text, count integer, primary key(type_id, property));
+CREATE TABLE type_values( type_id text not null, property text not null, low real, high real, usual_low real, usual_high real, from_type text not null, source text not null, url text, count integer, level text, primary key(type_id, property));
 CREATE TABLE types( id text not null, name text not null, base text not null, trait text, primary key(id));
 CREATE INDEX color_aliases_color on color_aliases(color_id);
 CREATE INDEX colors_filament on colors(filament_id);

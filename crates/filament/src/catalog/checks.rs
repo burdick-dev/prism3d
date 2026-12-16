@@ -9,6 +9,7 @@ use super::Family;
 use super::SCHEMA;
 use super::Source;
 use super::Unreadable;
+use super::filament_type::ENCLOSURE_LEVELS;
 use super::filament_type::TYPE_PROPERTIES;
 use super::filament_type::TypeSource;
 
@@ -271,8 +272,8 @@ fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
 
 /// Refuses a catalog whose filament types cannot be read as the filament page reads them: a
 /// filament, a type's value, or the type a value was taken for, naming a type the catalog lacks;
-/// a value for a property this Prism3D does not know; or a value from a source other than the
-/// catalog's table or its filaments.
+/// a value for a property this Prism3D does not know; a value from a source other than the
+/// catalog's table or its filaments; or an enclosure level this Prism3D does not know.
 fn types(db: &Connection) -> Result<(), Unreadable> {
     let unknown = "not in (select id from types)";
     for (table, column) in [
@@ -301,5 +302,13 @@ fn types(db: &Connection) -> Result<(), Unreadable> {
             quoted(TypeSource::ALL.map(|(name, _)| name))
         ),
         "type_values.source names sources this Prism3D does not know",
+    )?;
+    none(
+        db,
+        &format!(
+            "select distinct level from type_values where level not in ({})",
+            quoted(ENCLOSURE_LEVELS)
+        ),
+        "type_values.level names levels this Prism3D does not know",
     )
 }

@@ -8,6 +8,8 @@ export type SignInChoice = {
  * providers, and whether the workshop still needs setting up.
  */
 export type SignInChoices = {
+  /** The workshop's address. Passkeys and providers work only there. */
+  address?: string;
   passkeys: boolean;
   providers: SignInChoice[];
   setup: boolean;
@@ -21,6 +23,8 @@ const messages: Record<string, string> = {
   unknown: "That account or passkey is not part of this workshop yet. Enter an invite code from someone in it.",
   cancelled: "No passkey was used. Try again, or use your phone.",
   held: "This device already has a passkey for this profile. Sign in with it instead.",
+  address: "This browser will not make a passkey at this address. Open the workshop at its own address and try again.",
+  browser: "This browser could not make or use a passkey here. Try another browser, or use your phone.",
   code: "That code does not work. It may have been used, ended, or been withdrawn.",
   name: "Enter a name of up to 60 characters.",
 };
@@ -69,3 +73,18 @@ export function shouldSkipSignIn(choices: SignInChoices, error: string | null, s
 
 /** Why a workshop at this address offers no passkeys. */
 export const noPasskeys = "Passkeys need this workshop at an https address with a domain name, or at localhost.";
+
+/**
+ * Where this page should be opened instead, or null when it is at the workshop's address: a
+ * passkey made for `localhost` cannot be made or used at `127.0.0.1`, nor can a provider return.
+ */
+export function elsewhere(address: string | undefined, here: Location): string | null {
+  if (!address) return null;
+  let origin: string;
+  try {
+    origin = new URL(address).origin;
+  } catch {
+    return null;
+  }
+  return origin === here.origin ? null : `${origin}${here.pathname}${here.search}`;
+}

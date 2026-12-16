@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Banner } from "../ui";
+import { Elsewhere } from "./elsewhere";
 import {
+  elsewhere,
   joinError,
   noPasskeys,
   type SignInChoices,
@@ -65,6 +67,8 @@ export function SignInCard({
 }) {
   const setup = choices?.setup ?? false;
   const passkeys = choices?.passkeys ?? true;
+  const there = elsewhere(choices?.address, window.location);
+  if (there) return <Elsewhere there={there} />;
   return (
     <div className="gate">
       <main className="gate-card">

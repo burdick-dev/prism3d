@@ -13,6 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        mode: [separate, shared]
         sample: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,14 +30,18 @@ jobs:
         shell: bash
         env:
           PRISM3D_TEST_TIMINGS: ${{ runner.temp }}/rust-spans.tsv
+          MODE: ${{ matrix.mode }}
         run: |
           nproc
+          if [[ "$MODE" == shared ]]; then
+            export PRISM3D_TEST_SHARE_POSTGRES=1
+          fi
           cargo llvm-cov --workspace --lcov --output-path lcov.info 2>&1 | tee "$RUNNER_TEMP/rust-tests.log"
       - name: Keep profiling samples
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rust-profile-${{ matrix.sample }}
+          name: rust-profile-${{ matrix.mode }}-${{ matrix.sample }}
           path: |
             ${{ runner.temp }}/rust-spans.tsv
             ${{ runner.temp }}/rust-tests.log

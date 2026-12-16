@@ -6,6 +6,8 @@ mod timing;
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use sqlx::PgPool;
@@ -15,6 +17,7 @@ use testcontainers::ImageExt;
 use testcontainers::core::IntoContainerPort;
 use testcontainers::core::WaitFor;
 use testcontainers::runners::AsyncRunner;
+use tokio::sync::Mutex;
 
 pub use catalog::ROWS as CATALOG_ROWS;
 pub use catalog::SCHEMA as CATALOG_SCHEMA;
@@ -23,16 +26,85 @@ pub use catalog::pack as pack_catalog;
 pub use catalog::write as write_catalog;
 pub use timing::Timing;
 
-/// An empty Postgres 17 that is removed when this value is dropped. Each caller migrates it.
+/// An empty database on a disposable Postgres 17. Each caller migrates it.
 pub struct Postgres {
     // Record fixture use before the container is torn down.
     _in_use: Timing,
-    _container: ContainerAsync<GenericImage>,
     pub url: String,
     pub pool: PgPool,
+    _server: Arc<Server>,
+}
+
+struct Server {
+    _container: ContainerAsync<GenericImage>,
+    port: u16,
+    password: String,
+}
+
+impl Server {
+    fn database_url(&self, database: &str) -> String {
+        format!(
+            "postgres://postgres:{}@127.0.0.1:{}/{database}",
+            self.password, self.port
+        )
+    }
 }
 
 pub async fn postgres() -> Postgres {
+    let shared = std::env::var_os("PRISM3D_TEST_SHARE_POSTGRES").is_some();
+    let server = if shared {
+        shared_server().await
+    } else {
+        Arc::new(start_server().await)
+    };
+    let readiness = Timing::start("connect_ready");
+    let url = server.database_url("postgres");
+    let pool = connect_when_ready(&url).await;
+    drop(readiness);
+    let (url, pool) = if shared {
+        fresh_database(&server, pool).await
+    } else {
+        (url, pool)
+    };
+    Postgres {
+        _in_use: Timing::start("fixture_in_use"),
+        url,
+        pool,
+        _server: server,
+    }
+}
+
+async fn shared_server() -> Arc<Server> {
+    // Only live fixtures own the container. The last one dropping triggers Testcontainers cleanup.
+    static SERVER: Mutex<Weak<Server>> = Mutex::const_new(Weak::new());
+    let _acquire = Timing::start("shared_server_acquire");
+    let mut cached = SERVER.lock().await;
+    if let Some(server) = cached.upgrade() {
+        return server;
+    }
+    let server = Arc::new(start_server().await);
+    *cached = Arc::downgrade(&server);
+    server
+}
+
+async fn fresh_database(server: &Server, admin: PgPool) -> (String, PgPool) {
+    static NEXT_DATABASE: AtomicU64 = AtomicU64::new(0);
+    let _create = Timing::start("create_database");
+    // Generated identifier, never input. All fixture databases leave with their container.
+    let name = format!("test_{}", NEXT_DATABASE.fetch_add(1, Ordering::Relaxed));
+    sqlx::query(sqlx::AssertSqlSafe(format!("create database {name}")))
+        .execute(&admin)
+        .await
+        .expect("create isolated test database");
+    admin.close().await;
+    let url = server.database_url(&name);
+    let pool = PgPool::connect(&url)
+        .await
+        .expect("connect to test database");
+    (url, pool)
+}
+
+async fn start_server() -> Server {
     let startup = Timing::start("container_start");
     let password = one_time_password();
     let container = GenericImage::new("postgres", "17-alpine")
@@ -45,19 +117,14 @@ pub async fn postgres() -> Postgres {
         .await
         .expect("start disposable postgres");
     drop(startup);
-    let readiness = Timing::start("connect_ready");
     let port = container
         .get_host_port_ipv4(5432)
         .await
         .expect("postgres port");
-    let url = format!("postgres://postgres:{password}@127.0.0.1:{port}/postgres");
-    let pool = connect_when_ready(&url).await;
-    drop(readiness);
-    Postgres {
-        _in_use: Timing::start("fixture_in_use"),
+    Server {
         _container: container,
-        url,
-        pool,
+        port,
+        password,
     }
 }
 

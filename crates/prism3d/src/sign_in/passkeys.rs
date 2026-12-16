@@ -282,7 +282,25 @@ fn failed(what: &'static str, error: &dyn std::fmt::Debug) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use axum::http::StatusCode;
+
+    use super::failed;
     use super::relying_party;
+    use super::secure;
+
+    #[test]
+    fn the_ceremony_cookie_is_secure_only_over_https() {
+        assert_eq!(secure("https://workshop.example"), "; Secure");
+        assert_eq!(secure("http://localhost:8080"), "");
+    }
+
+    #[test]
+    fn a_failure_behind_a_ceremony_says_only_that_it_is_unavailable() {
+        assert_eq!(
+            failed("passkey use", &"database gone").status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
 
     #[test]
     fn passkeys_need_https_at_a_domain_name_or_localhost() {

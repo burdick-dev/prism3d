@@ -323,6 +323,68 @@ async fn with_passkeys_offered_the_sign_in_page_does_not_skip_to_the_only_provid
     );
 }
 
+/// Options no ceremony began, for answers the workshop must refuse.
+fn made_up_options() -> Value {
+    json!({ "publicKey": {
+        "challenge": "AAAA",
+        "rpId": "localhost",
+        "rp": { "id": "localhost" },
+        "user": { "id": "AAAA" },
+    } })
+}
+
+#[tokio::test]
+async fn a_join_needs_a_name_its_own_ceremony_and_a_passkey_made_for_it() {
+    let db = common::database().await;
+    let app = common::serve(&db.pool).await;
+    let code = setup_code(&db).await;
+    let mut key = Authenticator::new(&app.state.public_url);
+    let mut browser = Browser::new(&app);
+
+    let unnamed = json!({ "code": code, "name": " " });
+    let (status, body) = browser.post("/login/passkey/join/options", &unnamed).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("name"))
+    );
+
+    let stray = json!({ "credential": key.create(&made_up_options()) });
+    assert_eq!(
+        browser.post("/login/passkey/join", &stray).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    let named = json!({ "code": code, "name": "Ada" });
+    assert_eq!(
+        browser.post("/login/passkey/join/options", &named).await.0,
+        StatusCode::OK
+    );
+    let elsewhere = json!({ "credential": key.create(&made_up_options()) });
+    assert_eq!(
+        browser.post("/login/passkey/join", &elsewhere).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(who(&app, browser.session()).await, None);
+}
+
+#[tokio::test]
+async fn a_passkey_that_names_no_profile_signs_no_one_in() {
+    let db = common::database().await;
+    let (app, _, _) = ada_in(&db).await;
+    let mut stranger = Authenticator::new(&app.state.public_url);
+    let mut browser = Browser::new(&app);
+    let (status, options) = browser.post("/login/passkey/options", &json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    // A key that was never made here holds no user handle to name a profile by.
+    let answer = stranger.get(&options);
+    let (status, body) = browser.post("/login/passkey", &answer).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::FORBIDDEN, Some("denied"))
+    );
+    assert_eq!(who(&app, browser.session()).await, None);
+}
+
 #[tokio::test]
 async fn a_used_code_makes_no_second_profile() {
     let db = common::database().await;
@@ -511,6 +573,21 @@ async fn at_a_bare_address_there_are_no_passkeys_and_sign_in_stays_off() {
     let mut browser = Browser::new(&app);
     let (status, _) = browser.post("/login/passkey/options", &json!({})).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let mut key = Authenticator::new(&app.state.public_url);
+    let signed = key.get(&made_up_options());
+    let made = key.create(&made_up_options());
+    let join = json!({ "code": setup_code(&db).await, "name": "Ada" });
+    for (path, body) in [
+        ("/login/passkey", signed),
+        ("/login/passkey/join/options", join),
+        ("/login/passkey/join", json!({ "credential": made })),
+    ] {
+        assert_eq!(
+            browser.post(path, &body).await.0,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
 
     let required = common::client()
         .post(format!("{}/api/sign-in-policy", app.url))

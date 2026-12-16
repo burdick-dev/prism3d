@@ -45,26 +45,33 @@ function DiscoverSettingsPanel({
   settings: ReturnType<typeof useDiscoverSettings>;
   editor: ReturnType<typeof useEditor>;
 }) {
-  if (settings.isPending || (settings.isFetching && !editor.busy)) {
+  if (settings.isPending || refreshingOnOpen(settings, editor.busy)) {
     return <p role="status">Loading Discover settings…</p>;
   }
   if (settings.isError) {
-    return (
-      <div className="discover-settings-panels">
-        <Banner>
-          {editor.feedback?.kind === "reload-error" ? editor.feedback.message : "Projects settings are unavailable."}
-        </Banner>
-        <Button type="button" variant="secondary" disabled={editor.busy} onClick={editor.reload}>
-          Try again
-        </Button>
-      </div>
-    );
+    return <SettingsUnavailable editor={editor} />;
   }
   return (
     <div className="discover-settings-panels">
       <EditorStatus busy={editor.busy} feedback={editor.feedback} />
       <SearchProvider settings={settings.data} editor={editor} />
       <Communities settings={settings.data} editor={editor} />
+    </div>
+  );
+}
+
+function refreshingOnOpen(settings: ReturnType<typeof useDiscoverSettings>, editing: boolean) {
+  return settings.isFetching && !editing;
+}
+
+function SettingsUnavailable({ editor }: { editor: ReturnType<typeof useEditor> }) {
+  const { feedback, busy, reload } = editor;
+  return (
+    <div className="discover-settings-panels">
+      <Banner>{feedback?.kind === "reload-error" ? feedback.message : "Projects settings are unavailable."}</Banner>
+      <Button type="button" variant="secondary" disabled={busy} onClick={reload}>
+        Try again
+      </Button>
     </div>
   );
 }

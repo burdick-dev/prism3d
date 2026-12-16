@@ -13,7 +13,7 @@ export function SearchProvider({
 }) {
   const [selected, setSelected] = useState<string>();
   const [key, setKey] = useState("");
-  const { choice, reuse, save, test } = providerDraft(settings, selected, key);
+  const draft = providerDraft(settings, selected, key);
 
   async function apply(action: SettingsAction) {
     if (!(await editor.save(action))) return;
@@ -23,7 +23,7 @@ export function SearchProvider({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (save) void apply(save);
+    if (draft.save) void apply(draft.save);
   }
 
   return (
@@ -33,60 +33,112 @@ export function SearchProvider({
         <p>Choose how Discover searches the web for your profile.</p>
       </header>
       <CredentialNotice settings={settings} />
-      <Select
-        label="Provider"
-        value={choice?.id ?? ""}
-        disabled={editor.busy || settings.providers.length === 0}
-        onChange={(event) => {
-          setSelected(event.target.value);
+      <ProviderPicker
+        choice={draft.choice}
+        providers={settings.providers}
+        busy={editor.busy}
+        choose={(provider) => {
+          setSelected(provider);
           setKey("");
           editor.clear();
         }}
-      >
-        {!choice ? (
-          <option value="" disabled>
-            Disabled
-          </option>
-        ) : null}
-        {settings.providers.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </Select>
-      {choice ? (
-        <ProviderKey
-          choice={choice}
-          reuse={reuse}
-          disabled={editor.busy || !settings.credentials_available}
-          value={key}
-          change={(value) => {
-            setKey(value);
-            editor.clear();
-          }}
-        />
-      ) : null}
-      <div className="discover-settings-actions">
-        {choice ? (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!test || editor.busy}
-            onClick={() => {
-              if (test) void editor.test(test.provider, test.key);
-            }}
-          >
-            Test connection
-          </Button>
-        ) : null}
-        <Button type="submit" disabled={!save || editor.busy}>
-          Save settings
-        </Button>
-      </div>
+      />
+      <ProviderControls
+        draft={draft}
+        busy={editor.busy}
+        keyEditable={settings.credentials_available && !editor.busy}
+        keyValue={key}
+        change={(value) => {
+          setKey(value);
+          editor.clear();
+        }}
+        testConnection={editor.test}
+      />
       {settings.has_api_key ? (
         <RemoveKey busy={editor.busy} remove={() => void apply({ action: "remove_provider" })} />
       ) : null}
     </form>
+  );
+}
+
+function ProviderPicker({
+  choice,
+  providers,
+  busy,
+  choose,
+}: {
+  choice?: SearchProviderInfo;
+  providers: SearchProviderInfo[];
+  busy: boolean;
+  choose: (provider: string) => void;
+}) {
+  const value = choice ? choice.id : "";
+  return (
+    <Select
+      label="Provider"
+      value={value}
+      disabled={busy || providers.length === 0}
+      onChange={(event) => choose(event.target.value)}
+    >
+      {!value ? (
+        <option value="" disabled>
+          Disabled
+        </option>
+      ) : null}
+      {providers.map(({ id, name }) => (
+        <option key={id} value={id}>
+          {name}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+function ProviderControls({
+  draft,
+  busy,
+  keyEditable,
+  keyValue,
+  change,
+  testConnection,
+}: {
+  draft: ReturnType<typeof providerDraft>;
+  busy: boolean;
+  keyEditable: boolean;
+  keyValue: string;
+  change: (value: string) => void;
+  testConnection: ReturnType<typeof useEditor>["test"];
+}) {
+  const { choice, reuse } = draft;
+  if (!choice) {
+    return (
+      <div className="discover-settings-actions">
+        <Button type="submit" disabled>
+          Save settings
+        </Button>
+      </div>
+    );
+  }
+  const { save, test } = busy ? {} : draft;
+  return (
+    <>
+      <ProviderKey choice={choice} reuse={reuse} disabled={!keyEditable} value={keyValue} change={change} />
+      <div className="discover-settings-actions">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!test}
+          onClick={() => {
+            if (test) void testConnection(test.provider, test.key);
+          }}
+        >
+          Test connection
+        </Button>
+        <Button type="submit" disabled={!save}>
+          Save settings
+        </Button>
+      </div>
+    </>
   );
 }
 

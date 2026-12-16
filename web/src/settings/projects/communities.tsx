@@ -59,15 +59,9 @@ function AddCommunity({ communities, editor }: { communities: Community[]; edito
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const domain = host.trim().toLowerCase();
-    if (!hostName.test(domain)) {
-      setError("Enter a public domain such as models.example, without a path or https://.");
-      return;
-    }
-    if (communities.some((community) => community.domain === domain)) {
-      setError("That domain is already a Discover community.");
-      return;
-    }
-    setError("");
+    const problem = domainProblem(domain, communities);
+    setError(problem);
+    if (problem) return;
     const community = { name: name.trim(), domain };
     if (community.name && (await editor.save({ action: "add_community", community }))) {
       setName("");
@@ -111,3 +105,11 @@ function AddCommunity({ communities, editor }: { communities: Community[]; edito
 
 // A community is a hostname, not a provider URL. The server checks whether it can be saved.
 const hostName = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
+
+function domainProblem(domain: string, communities: Community[]) {
+  if (!hostName.test(domain)) return "Enter a public domain such as models.example, without a path or https://.";
+  if (communities.some((community) => community.domain === domain)) {
+    return "That domain is already a Discover community.";
+  }
+  return "";
+}

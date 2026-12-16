@@ -39,8 +39,8 @@ export function SearchResults({
   if (!results.length) {
     return (
       <NoResults
-        submitted={submitted}
-        communities={communities}
+        query={submitted.query}
+        empty={emptySearch(submitted, communities)}
         edit={edit}
         searchAll={() => searchAll(submitted.query)}
       />
@@ -81,29 +81,37 @@ function SearchUnavailable({ query, retry }: { query: string; retry: () => void 
   );
 }
 
+function emptySearch(submitted: SearchScope, communities: Community[]) {
+  if (submitted.domains.length >= communities.length) {
+    return { title: "No results found", advice: "Try a simpler or different search.", canBroaden: false };
+  }
+  const [only] = submitted.domains;
+  const community = submitted.domains.length === 1 ? communities.find(({ domain }) => domain === only) : undefined;
+  return {
+    title: community ? `No results from ${community.name}` : "No results found",
+    advice: "Try a simpler search or look across all model sites.",
+    canBroaden: true,
+  };
+}
+
 function NoResults({
-  submitted,
-  communities,
+  query,
+  empty,
   edit,
   searchAll,
 }: {
-  submitted: SearchScope;
-  communities: Community[];
+  query: string;
+  empty: ReturnType<typeof emptySearch>;
   edit: () => void;
   searchAll: () => void;
 }) {
-  const canBroaden = submitted.domains.length < communities.length;
-  const onlyDomain = submitted.domains.length === 1 ? submitted.domains[0] : undefined;
-  const site = canBroaden ? communities.find(({ domain }) => onlyDomain === domain) : undefined;
   return (
     <section className="card project-panel" aria-live="polite">
-      <h2>{site ? `No results from ${site.name}` : "No results found"}</h2>
-      <p>
-        {canBroaden ? "Try a simpler search or look across all model sites." : "Try a simpler or different search."}
-      </p>
-      <p className="project-query">Search: “{submitted.query}”</p>
+      <h2>{empty.title}</h2>
+      <p>{empty.advice}</p>
+      <p className="project-query">Search: “{query}”</p>
       <div className="project-chips">
-        {canBroaden ? (
+        {empty.canBroaden ? (
           <Button type="button" onClick={searchAll}>
             Search all model sites
           </Button>

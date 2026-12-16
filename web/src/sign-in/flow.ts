@@ -20,6 +20,7 @@ const messages: Record<string, string> = {
   unavailable: failed,
   unknown: "That account or passkey is not part of this workshop yet. Enter an invite code from someone in it.",
   cancelled: "No passkey was used. Try again, or use your phone.",
+  held: "This device already has a passkey for this profile. Sign in with it instead.",
   code: "That code does not work. It may have been used, ended, or been withdrawn.",
   name: "Enter a name of up to 60 characters.",
 };

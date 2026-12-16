@@ -24,16 +24,26 @@ export async function signInWithPasskey(credentials: Prompt = navigator.credenti
       },
     }),
   );
-  if (!credential) return { kind: "refused", error: "cancelled" };
+  if (typeof credential === "string") return { kind: "refused", error: credential };
   return finish(await postJson("/login/passkey", assertionJson(credential)));
 }
 
-export async function joinWithPasskey(
+export function joinWithPasskey(
   code: string,
   name: string,
   credentials: Prompt = navigator.credentials,
 ): Promise<PasskeyResult> {
-  const options = await postJson("/login/passkey/join/options", { code, name });
+  return register("/login/passkey/join", { code, name }, credentials);
+}
+
+/** Puts a new passkey on the profile an "Add a device" or recovery code is for, and signs in with it. */
+export function addPasskey(code: string, credentials: Prompt = navigator.credentials): Promise<PasskeyResult> {
+  return register("/login/passkey/add", { code }, credentials);
+}
+
+/** Makes a passkey: asks `path/options` with `body`, then sends the browser's answer to `path`. */
+async function register(path: string, body: Json, credentials: Prompt): Promise<PasskeyResult> {
+  const options = await postJson(`${path}/options`, body);
   const publicKey = optionsOf(options);
   const user = publicKey?.user;
   if (!publicKey || !isJson(user)) return refused(options.body);
@@ -43,12 +53,12 @@ export async function joinWithPasskey(
         ...(publicKey as unknown as PublicKeyCredentialCreationOptions),
         challenge: bytes(publicKey.challenge),
         user: { ...(user as unknown as PublicKeyCredentialUserEntity), id: bytes(user.id) },
-        excludeCredentials: [],
+        excludeCredentials: descriptors(publicKey.excludeCredentials),
       },
     }),
   );
-  if (!credential) return { kind: "refused", error: "cancelled" };
-  return finish(await postJson("/login/passkey/join", { credential: attestationJson(credential) }));
+  if (typeof credential === "string") return { kind: "refused", error: credential };
+  return finish(await postJson(path, { credential: attestationJson(credential) }));
 }
 
 /** The options a successful answer carries, or null when it carries none, as from a proxy's page. */
@@ -57,16 +67,30 @@ function optionsOf(answer: { ok: boolean; body: Json }): Json | null {
   return answer.ok && isJson(publicKey) ? publicKey : null;
 }
 
+/** The passkeys a device must not make again, with their ids as bytes; none when the server names none. */
+function descriptors(value: unknown): PublicKeyCredentialDescriptor[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(isJson)
+    .map((held) => ({ ...(held as unknown as PublicKeyCredentialDescriptor), id: bytes(held.id) }));
+}
+
 function isJson(value: unknown): value is Json {
   return typeof value === "object" && value !== null;
 }
 
-/** The browser's prompt, or null when the person closed it or no passkey answered. */
-export async function ask(prompt: () => Promise<Credential | null>): Promise<PublicKeyCredential | null> {
+/**
+ * The browser's answer, or why there is none: "held" when this device already holds one of the
+ * profile's passkeys, which it may not make again, and "cancelled" when the person closed the
+ * prompt or no passkey answered.
+ */
+export async function ask(
+  prompt: () => Promise<Credential | null>,
+): Promise<PublicKeyCredential | "held" | "cancelled"> {
   try {
-    return (await prompt()) as PublicKeyCredential | null;
-  } catch {
-    return null;
+    return ((await prompt()) as PublicKeyCredential | null) ?? "cancelled";
+  } catch (error) {
+    return error instanceof DOMException && error.name === "InvalidStateError" ? "held" : "cancelled";
   }
 }
 

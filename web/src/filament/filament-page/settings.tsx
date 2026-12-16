@@ -1,15 +1,16 @@
 import type { ReactNode } from "react";
-import type { Filament, Range, SizeSummary, Sources, Spool, StoreLink } from "../data/catalog";
+import type { Filament, Range, SizeSummary, Source, Sources, Spool, StoreLink } from "../data/catalog";
 import type { Note } from "../data/errata";
 import type { TypeProperty } from "../data/filament-type";
 import { amount, hardnessOf, NONE, rangeOf, sourceLine, sourceName, toleranceOf, weight } from "../data/format";
-import { propertyName } from "./datasheet";
+import { propertyName, reading } from "./datasheet";
 import { Marks } from "./errata";
 import { type FromType, sourcesOf, type Typed, typed, typedDrying, typedEnclosure } from "./typed";
 
 /** A setting, its value, and the field its catalog is recorded under (Figma 175:3339); with what
- * the filament's type says of it (Figma 337:3078). */
-export type Tile = { field: string; label: string } & Typed;
+ * the filament's type says of it (Figma 337:3078). A data sheet's result names its catalog itself,
+ * in `source`. */
+export type Tile = { field: string; label: string; source?: Source } & Typed;
 
 const range = (unit: string) => (value: Range) => rangeOf(value, unit);
 
@@ -32,6 +33,14 @@ export function printTiles(filament: Filament): Tile[] {
   ];
 }
 
+/** A temperature the plastic changes at, from the data sheet or else the type. A type whose plastic
+ * has none, such as ABS's melting point, reads "None". */
+function thermalTile(filament: Filament, field: "glass_transition" | "melting_temperature", label: string): Tile {
+  const result = filament.datasheet.find((measurement) => measurement.property === field);
+  const value = typed(filament.type, field, result?.value ?? null, reading(result), range("°C"), "None");
+  return { field, label, ...value, ...(result ? { source: result.source } : {}) };
+}
+
 /** The filament's material properties. */
 export function materialTiles(filament: Filament): Tile[] {
   const density = amount(filament.density, "g/cm³");
@@ -41,6 +50,8 @@ export function materialTiles(filament: Filament): Tile[] {
       label: "Density",
       ...typed(filament.type, "density", filament.density, density, range("g/cm³")),
     },
+    thermalTile(filament, "glass_transition", "Glass transition"),
+    thermalTile(filament, "melting_temperature", "Melting point"),
     { field: "diameter_tolerance", label: "Diameter", value: toleranceOf(filament.diameter_tolerance) },
     { field: "shore_hardness", label: "Shore hardness", value: hardnessOf(filament.shore_hardness) },
   ];
@@ -73,12 +84,17 @@ function TypeSource({ from }: { from: FromType }) {
   );
 }
 
+/** The catalog a tile's own value came from, or that no catalog has it. */
+function ownSource(tile: Tile, sources: Sources): string {
+  if (tile.source) return sourceName(tile.source);
+  return tile.value === NONE ? "No catalog has it" : sourceLine(sources, tile.field);
+}
+
 /** Where a tile's value came from: its catalog, its type with the table's page, or both. */
 function TileSource({ tile, sources }: { tile: Tile; sources: Sources }) {
-  const own = tile.value === NONE ? "No catalog has it" : sourceLine(sources, tile.field);
   return (
     <dd className="source">
-      {sourcesOf(tile, own).map((from, index) => (
+      {sourcesOf(tile, ownSource(tile, sources)).map((from, index) => (
         <span key={`${from.part}${from.text}`}>
           {index ? " · " : ""}
           <TypeSource from={from} />

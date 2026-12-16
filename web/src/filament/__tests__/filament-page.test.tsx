@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
@@ -202,6 +202,45 @@ describe("a filament's type", () => {
         .getAllByRole("link")
         .map((link) => link.getAttribute("href")),
     ).toEqual(["https://example.com/pla-guide"]);
+  });
+});
+
+describe("a filament's glass transition and melting point", () => {
+  test("come from the data sheet, or else its type", async () => {
+    const type = polyterra.filament.type;
+    const typeValue = type?.values.nozzle;
+    if (!type || !typeValue) throw new Error("the fixture's type has a nozzle");
+    const glass = { ...typeValue, default: { min: 60, max: 60 }, usual: { min: 55, max: 65 } };
+    const show = async (datasheet: typeof polyterra.filament.datasheet, values: typeof type.values) => {
+      cleanup();
+      const filament = { ...polyterra.filament, datasheet, type: { ...type, values } };
+      window.history.replaceState(null, "", "/filament/catalog/polymaker-polyterra-pla");
+      fakeApi({ [DETAIL]: { body: { ...polyterra, filament } }, [SHELF]: { body: shelf } });
+      render(<FilamentApp />);
+      return await screen.findByRole("region", { name: "Material" });
+    };
+
+    // The sheet's own result names the catalog it came from, and is marked when unusual.
+    const measured = {
+      property: "glass_transition",
+      direction: null,
+      value: 70,
+      plus_minus: null,
+      unit: "°C",
+      standard: null,
+      source: "maker" as const,
+    };
+    const own = await show([measured], { glass_transition: glass });
+    expect(within(own).getByText("Glass transition").parentElement?.textContent).toBe(
+      "Glass transition70 °CMaker's data sheet⚠ Unusual for PLA: usually 55–65 °C",
+    );
+    expect(tile(own, "Melting point")).toEqual(["—", "No catalog has it"]);
+
+    // Without one the type's default fills in; a plastic that does not melt says so.
+    const melting = { ...typeValue, default: null, usual: null };
+    const filled = await show([], { glass_transition: glass, melting_temperature: melting });
+    expect(tile(filled, "Glass transition")).toEqual(["60 °C", "Default for PLA · example.com ↗"]);
+    expect(tile(filled, "Melting point")).toEqual(["None", "Default for PLA · example.com ↗"]);
   });
 });
 

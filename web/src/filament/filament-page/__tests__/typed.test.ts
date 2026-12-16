@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Range } from "../../data/catalog";
 import type { FilamentType, TypeValue } from "../../data/filament-type";
 import { rangeOf } from "../../data/format";
-import { fromTypeOf, sourcesOf, typed, typedDrying, typeNote } from "../typed";
+import { dryingNotNeeded, fromTypeOf, sourcesOf, typed, typedDrying, typedEnclosure, typeNote } from "../typed";
 
 const value = (fields: Partial<TypeValue>): TypeValue => ({
   default: { min: 190, max: 220 },
@@ -11,6 +11,7 @@ const value = (fields: Partial<TypeValue>): TypeValue => ({
   source: "table",
   url: "https://example.com/pla",
   count: null,
+  level: null,
   ...fields,
 });
 const type = (values: FilamentType["values"]): FilamentType => ({
@@ -97,6 +98,55 @@ describe("drying with its type's say", () => {
     expect(typedDrying(type(values), { temperature: 80, hours: null }).unusual).toBe(
       "Unusual for PLA: usually 40–60 °C",
     );
+  });
+});
+
+describe("drying a type says is not needed", () => {
+  const none = value({ default: null, usual: null, from_type: { id: "pvdf", name: "PVDF" } });
+  const values = { drying_temp: none, drying_hours: none };
+
+  test("reads Not needed, naming the type, when the filament gives no drying", () => {
+    expect(typedDrying(type(values), null)).toEqual({
+      value: "Not needed",
+      fromType: [{ text: "Default for PVDF", url: "https://example.com/pla" }],
+    });
+    expect(typedDrying(type(values), { temperature: null, hours: null }).value).toBe("Not needed");
+  });
+
+  test("the filament's own drying is kept", () => {
+    expect(typedDrying(type(values), { temperature: 60, hours: null }).value).toBe("60 °C");
+  });
+
+  test("only a type that says it and a filament that gives no drying", () => {
+    expect(dryingNotNeeded(type(values), null)?.value).toBe("Not needed");
+    expect(dryingNotNeeded(type(values), { temperature: 60, hours: null })).toBeNull();
+    expect(dryingNotNeeded(type({}), null)).toBeNull();
+    expect(dryingNotNeeded(null, null)).toBeNull();
+  });
+
+  test("one half not needed is not enough", () => {
+    const half = { drying_temp: none, drying_hours: value({ default: { min: 4, max: 4 } }) };
+    expect(typedDrying(type(half), null).value).toBe("4 h");
+  });
+});
+
+describe("the enclosure with its type's say", () => {
+  const recommended = value({ default: null, usual: null, source: "catalog", count: 9, level: "recommended" });
+
+  test("the filament's own word is kept", () => {
+    expect(typedEnclosure(type({ enclosure: recommended }), "required")).toEqual({ value: "Required" });
+  });
+
+  test("the type's level fills in, naming where it came from", () => {
+    expect(typedEnclosure(type({ enclosure: recommended }), null)).toEqual({
+      value: "Recommended",
+      fromType: [{ text: "Default for PLA · 9 filaments", url: null }],
+    });
+  });
+
+  test("with neither, it reads as a dash", () => {
+    expect(typedEnclosure(type({}), null)).toEqual({ value: "—" });
+    expect(typedEnclosure(null, null)).toEqual({ value: "—" });
   });
 });
 

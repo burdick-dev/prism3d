@@ -2,9 +2,13 @@
 
 [`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main` and open a pull request. `main` requires that pull request and passing `scripts`, `rust`, `web`, and `lint` checks. It rejects a direct push, a force-push, and deletion. A second approving review is not required.
 
-The workspace members are `crates/prism3d`, `crates/filament-service`, `crates/filament`, and `crates/test-support`, the disposable Postgres and the test filament catalog the integration tests share. The filament service keeps its own migrations and history table ([ADR 0015](../adr/0015-filament-service-process.md)). The workshop screen is the React app in `web/`. A printer-protocol crate waits for its own issue. The checks are in [testing](testing.md), and the layout rules and size limits are in [code structure](code-structure.md).
+The workspace includes `crates/prism3d`, `crates/filament-service`, `crates/filament`, `crates/project-service`, and `crates/test-support`, the disposable Postgres and the test filament catalog the integration tests share. The filament and project services keep their own migrations and history tables ([ADR 0015](../adr/0015-filament-service-process.md)). The workshop screen is the React app in `web/`. A printer-protocol crate waits for its own issue. The checks are in [testing](testing.md), and the layout rules and size limits are in [code structure](code-structure.md).
 
 From the repository root, `bun install` once, then `bun run check` lints and checks formatting for the web app and behavioral tests, and `bun run fix` applies the safe fixes. `scripts/size-budget.sh` checks file sizes.
+
+## Projects service
+
+`docker compose --profile projects up --build` enables the optional service. Caddy routes `/projects` and `/api/projects/` to it without publishing its port. Those routes require a signed-in profile even if the workshop is open to guests. For now only `GET /api/projects/health` answers through the proxy; the Projects UI and file storage come later. The service starts against an empty Postgres with its own `_project_migrations` history. Standalone sign-in is not part of this first slice.
 
 ## Workshop screen
 

@@ -25,4 +25,5 @@ pub use provider::NewProvider;
 pub use provider::bootstrap_provider;
 pub use provider::public_origin;
 pub use session::admitted;
+pub use session::routes as session_routes;
 pub use settings_api::routes as settings_routes;

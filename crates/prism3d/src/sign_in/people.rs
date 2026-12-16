@@ -51,6 +51,19 @@ struct Person {
     name: String,
     /// The providers this person signs in with.
     sign_ins: Vec<String>,
+    /// The passkeys on this profile, oldest first.
+    #[sqlx(skip)]
+    passkeys: Vec<PasskeyView>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct PasskeyView {
+    id: Uuid,
+    #[serde(skip)]
+    profile_id: Uuid,
+    label: String,
+    created_at: DateTime<Utc>,
+    last_used_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -61,7 +74,7 @@ struct Invite {
 }
 
 async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<People>> {
-    let people = sqlx::query_as(
+    let mut people: Vec<Person> = sqlx::query_as(
         "select p.id, p.name, \
          coalesce(array_agg(s.provider_name order by s.created_at) \
          filter (where s.provider_name is not null), '{}') as sign_ins \
@@ -71,6 +84,21 @@ async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<
     .fetch_all(&state.pool)
     .await
     .map_err(internal("people"))?;
+    let passkeys: Vec<PasskeyView> = sqlx::query_as(
+        "select id, profile_id, label, created_at, last_used_at from passkeys \
+         order by created_at, id",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal("passkeys"))?;
+    for passkey in passkeys {
+        if let Some(person) = people
+            .iter_mut()
+            .find(|person| person.id == passkey.profile_id)
+        {
+            person.passkeys.push(passkey);
+        }
+    }
     let invites = sqlx::query_as(
         "select id, created_at, expires_at from join_codes \
          where kind = 'invite' and expires_at > now() order by created_at, id",
@@ -97,7 +125,7 @@ struct NewInvite {
 
 /// The caller's profile. Without one, sign-in is off and anyone who can reach the workshop could
 /// let someone in or put them out, so these changes are refused.
-async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
+pub(super) async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
     signed_in_session(state, headers)
         .await
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
@@ -108,7 +136,10 @@ async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
 /// passkey, disabling their provider or turning sign-in off waits for the change, or the change sees
 /// it, so none slips between the first check and the write. Every writer takes profiles first, then
 /// the policy, then passkeys and providers, so no two wait on each other.
-async fn still_in(change: &mut PgConnection, caller: &Session) -> Result<bool, sqlx::Error> {
+pub(super) async fn still_in(
+    change: &mut PgConnection,
+    caller: &Session,
+) -> Result<bool, sqlx::Error> {
     let profile: Option<Uuid> =
         sqlx::query_scalar("select id from profiles where id = $1 for share")
             .bind(caller.profile_id)
@@ -121,7 +152,7 @@ async fn still_in(change: &mut PgConnection, caller: &Session) -> Result<bool, s
     Ok(profile.is_some() && required && way_in)
 }
 
-const GONE: ApiError = ApiError::Status(StatusCode::FORBIDDEN);
+pub(super) const GONE: ApiError = ApiError::Status(StatusCode::FORBIDDEN);
 
 async fn create_invite(
     State(state): State<AppState>,

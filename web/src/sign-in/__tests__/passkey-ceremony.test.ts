@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fakeApi } from "../../__tests__/fake-api";
-import { joinWithPasskey, type Prompt, signInWithPasskey } from "../passkey";
+import { addPasskey, joinWithPasskey, type Prompt, signInWithPasskey } from "../passkey";
 
 // The ceremonies take the browser's prompt as an argument; here it is a stand-in that records what
 // it was asked and answers like a browser. Whether a real browser accepts those options is the
@@ -114,5 +114,22 @@ describe("passkey ceremonies", () => {
       error: "cancelled",
     });
     expect(api.sent("POST", "/login/passkey/join")).toHaveLength(0);
+  });
+
+  test("adding a device sends only the code, then the new passkey to the add ceremony", async () => {
+    const api = fakeApi({
+      "POST /login/passkey/add/options": {
+        body: { publicKey: { challenge: "AAEC", rp: { id: "localhost" }, user: { id: "CQ", name: "Ada" } } },
+      },
+      "POST /login/passkey/add": { status: 204 },
+    });
+    const { asked, stand } = prompt("yes");
+    expect(await addPasskey("7KQM-2RX9", stand)).toEqual({ kind: "signed-in" });
+    expect(api.sent("POST", "/login/passkey/add/options")[0].body).toEqual({ code: "7KQM-2RX9" });
+    expect(asked.create).toHaveLength(1);
+    expect(api.sent("POST", "/login/passkey/join")).toHaveLength(0);
+    expect((api.sent("POST", "/login/passkey/add")[0].body as { credential: { id: string } }).credential.id).toBe(
+      "AQI",
+    );
   });
 });

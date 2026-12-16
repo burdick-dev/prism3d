@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Banner } from "../ui";
 import { joinError, type SignInChoices, safeNext, shouldSkipSignIn, signInError, signInStart } from "./flow";
-import { joinWithPasskey, type PasskeyResult, signInWithPasskey } from "./passkey";
+import { addPasskey, joinWithPasskey, type PasskeyResult, signInWithPasskey } from "./passkey";
 import "./sign-in.css";
 
 export function SignIn() {
@@ -105,6 +105,12 @@ function Choices({ choices, joining, next }: { choices: SignInChoices; joining: 
         <summary>Have an invite code?</summary>
         <JoinForm choices={choices} next={next} />
       </details>
+      {passkeys ? (
+        <details className="join">
+          <summary>Adding a device?</summary>
+          <AddForm next={next} />
+        </details>
+      ) : null}
     </>
   );
 }
@@ -175,6 +181,31 @@ function JoinForm({ choices, next }: { choices: SignInChoices; next: string }) {
             {verb} with {provider.name}
           </button>
         ))}
+      </div>
+    </form>
+  );
+}
+
+/** A code from "Add a device" or a recovery code, then a passkey made here for that profile. */
+function AddForm({ next }: { next: string }) {
+  const { busy, error, run } = useCeremony(next);
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get("code") ?? "");
+    void run(() => addPasskey(code));
+  }
+  return (
+    <form className="join-form" onSubmit={submit}>
+      {error ? <Banner>{error}</Banner> : null}
+      <p>Enter the code from Add a device on a device you already use, or a recovery code someone made for you.</p>
+      <label>
+        Device or recovery code
+        <input name="code" required autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX" />
+      </label>
+      <div className="continues">
+        <button type="submit" className="continue" disabled={busy}>
+          Add a passkey
+        </button>
       </div>
     </form>
   );

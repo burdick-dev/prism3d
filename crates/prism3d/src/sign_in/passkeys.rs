@@ -45,6 +45,11 @@ pub fn routes() -> Router<AppState> {
         .route("/login/passkey", post(sign_in))
         .route("/login/passkey/join/options", post(join_options))
         .route("/login/passkey/join", post(join))
+        .route(
+            "/login/passkey/add/options",
+            post(super::passkey_codes::add_options),
+        )
+        .route("/login/passkey/add", post(super::passkey_codes::add))
 }
 
 /// The workshop as a passkey's relying party, when browsers offer passkeys at its address: https
@@ -66,11 +71,17 @@ pub fn relying_party(public_url: &str) -> Option<Webauthn> {
 
 /// What the second request of a ceremony needs from the first.
 #[derive(Serialize, Deserialize)]
-enum Ceremony {
+pub(super) enum Ceremony {
     SignIn(DiscoverableAuthentication),
     Join {
         code: Uuid,
         name: String,
+        profile: Uuid,
+        registration: PasskeyRegistration,
+    },
+    /// A device or recovery code adds a passkey to `profile`, which exists.
+    AddPasskey {
+        code: Uuid,
         profile: Uuid,
         registration: PasskeyRegistration,
     },
@@ -151,17 +162,14 @@ async fn join_options(
             Ok(started) => started,
             Err(error) => return failed("passkey options", &error),
         };
-    let mut options = json!(options);
-    // Sign-in asks for no name, so the passkey must be one the browser can find by itself.
-    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
-    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
+    let options = discoverable(options);
     let ceremony = Ceremony::Join {
         code,
         name,
         profile,
         registration,
     };
-    begun(&state, &ceremony, Json(options))
+    begun(&state, &ceremony, options)
 }
 
 #[derive(Deserialize)]
@@ -221,8 +229,17 @@ async fn make_profile(
     Ok(Some(id))
 }
 
+/// Registration options asking for a passkey the browser can find by itself, since sign-in asks
+/// for no name.
+pub(super) fn discoverable(options: impl Serialize) -> Json<serde_json::Value> {
+    let mut options = json!(options);
+    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
+    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
+    Json(options)
+}
+
 /// The ceremony this browser began, once: a sealed state is used up when it is opened.
-async fn ceremony(state: &AppState, headers: &HeaderMap) -> Option<Ceremony> {
+pub(super) async fn ceremony(state: &AppState, headers: &HeaderMap) -> Option<Ceremony> {
     let sealed = named_cookie(headers, CEREMONY_COOKIE)?;
     let ceremony = open_brief(&state.session_key, &sealed)?;
     consume_login_state(&state.pool, &sealed)
@@ -232,7 +249,7 @@ async fn ceremony(state: &AppState, headers: &HeaderMap) -> Option<Ceremony> {
 }
 
 /// The options for the browser, with the ceremony sealed in a cookie only these routes receive.
-fn begun(state: &AppState, ceremony: &Ceremony, options: impl IntoResponse) -> Response {
+pub(super) fn begun(state: &AppState, ceremony: &Ceremony, options: impl IntoResponse) -> Response {
     let sealed = seal_brief(&state.session_key, ceremony);
     let cookie = format!(
         "{CEREMONY_COOKIE}={sealed}; HttpOnly; SameSite=Strict; Path={CEREMONY_PATH}; Max-Age=300{}",
@@ -241,7 +258,7 @@ fn begun(state: &AppState, ceremony: &Ceremony, options: impl IntoResponse) -> R
     with_cookies(options.into_response(), &[cookie])
 }
 
-fn signed_in(state: &AppState, way: Way, profile: Uuid) -> Response {
+pub(super) fn signed_in(state: &AppState, way: Way, profile: Uuid) -> Response {
     let session = way_cookie(&state.session_key, way, profile);
     let done = format!(
         "{CEREMONY_COOKIE}=; HttpOnly; SameSite=Strict; Path={CEREMONY_PATH}; Max-Age=0{}",
@@ -271,11 +288,11 @@ fn secure(public_url: &str) -> &'static str {
 }
 
 /// A refusal the sign-in screen can explain: `error` is one word, such as `code` or `denied`.
-fn refused(status: StatusCode, error: &'static str) -> Response {
+pub(super) fn refused(status: StatusCode, error: &'static str) -> Response {
     (status, Json(json!({ "error": error }))).into_response()
 }
 
-fn failed(what: &'static str, error: &dyn std::fmt::Debug) -> Response {
+pub(super) fn failed(what: &'static str, error: &dyn std::fmt::Debug) -> Response {
     tracing::warn!(?error, "{what} failed");
     refused(StatusCode::SERVICE_UNAVAILABLE, "unavailable")
 }

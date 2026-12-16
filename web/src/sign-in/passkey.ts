@@ -28,12 +28,22 @@ export async function signInWithPasskey(credentials: Prompt = navigator.credenti
   return finish(await postJson("/login/passkey", assertionJson(credential)));
 }
 
-export async function joinWithPasskey(
+export function joinWithPasskey(
   code: string,
   name: string,
   credentials: Prompt = navigator.credentials,
 ): Promise<PasskeyResult> {
-  const options = await postJson("/login/passkey/join/options", { code, name });
+  return register("/login/passkey/join", { code, name }, credentials);
+}
+
+/** Puts a new passkey on the profile an "Add a device" or recovery code is for, and signs in with it. */
+export function addPasskey(code: string, credentials: Prompt = navigator.credentials): Promise<PasskeyResult> {
+  return register("/login/passkey/add", { code }, credentials);
+}
+
+/** Makes a passkey: asks `path/options` with `body`, then sends the browser's answer to `path`. */
+async function register(path: string, body: Json, credentials: Prompt): Promise<PasskeyResult> {
+  const options = await postJson(`${path}/options`, body);
   const publicKey = optionsOf(options);
   const user = publicKey?.user;
   if (!publicKey || !isJson(user)) return refused(options.body);
@@ -48,7 +58,7 @@ export async function joinWithPasskey(
     }),
   );
   if (!credential) return { kind: "refused", error: "cancelled" };
-  return finish(await postJson("/login/passkey/join", { credential: attestationJson(credential) }));
+  return finish(await postJson(path, { credential: attestationJson(credential) }));
 }
 
 /** The options a successful answer carries, or null when it carries none, as from a proxy's page. */

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page, test } from "@playwright/test";
 import { signIn } from "./sign-in";
 
 /** Gives the browser a place to keep passkeys, as a phone or password manager would, that says yes at once. */
@@ -50,4 +50,54 @@ test("someone invited joins with a passkey, then signs in with it again", async 
   await expect(grace.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
   expect(new URL(grace.url()).host).toBe(new URL(test.info().project.use.baseURL ?? "").host);
   await context.close();
+});
+
+/** A second browser, with its own place to keep passkeys, on the workshop's sign-in page. */
+async function newDevice(browser: Browser) {
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  const page = await context.newPage();
+  await holdsPasskeys(page);
+  await page.goto("/login");
+  return { context, page };
+}
+
+test("a code from Add a device puts a second passkey on the profile, and a lost one is removed", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  await page.goto("/settings");
+  await page.locator("section.people").getByRole("button", { name: "Create invite code" }).click();
+  const invite = (await page.locator("section.people").getByRole("status").locator("code").textContent()) ?? "";
+
+  const first = await newDevice(browser);
+  await first.page.getByText("Have an invite code?").click();
+  await first.page.getByRole("textbox", { name: "Invite code" }).fill(invite);
+  await first.page.getByRole("textbox", { name: "Your name" }).fill("Hedy");
+  await first.page.getByRole("button", { name: "Join with a passkey" }).click();
+  await expect(first.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+  await first.page.goto("/settings");
+  await first.page.getByRole("button", { name: "Add a device" }).click();
+  const code = (await first.page.locator("section.people").getByRole("status").locator("code").textContent()) ?? "";
+
+  const second = await newDevice(browser);
+  await second.page.getByText("Adding a device?").click();
+  await second.page.getByRole("textbox", { name: "Device or recovery code" }).fill(code);
+  await second.page.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(second.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+
+  // The new device signs in as Hedy, who now has two passkeys; it removes the first as lost.
+  await second.page.goto("/settings");
+  const keys = second.page.getByRole("list", { name: "Hedy's passkeys" }).getByRole("listitem");
+  await expect(keys).toHaveCount(2);
+  await keys.first().getByRole("button", { name: "Remove" }).click();
+  await second.page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+  await expect(keys).toHaveCount(1);
+  await expect(keys.first().getByRole("button", { name: "Remove" })).toHaveCount(0);
+
+  // The first device was signed in with the passkey removed, so its session is over.
+  await first.page.goto("/settings");
+  await expect(first.page).toHaveURL(/\/login/);
+  await first.context.close();
+  await second.context.close();
 });

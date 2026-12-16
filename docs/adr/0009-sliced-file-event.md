@@ -36,7 +36,7 @@ The browser does not hold object-storage or queue credentials, and it does not p
 
 Slicing never starts a print and commits no event. Pressing Print does.
 
-A print is recorded by the printer service, when its setting says so: when the printer accepts the job, when filament first flows (the default), or when the job finishes. A job cancelled before then leaves no print. When the printer service records a print, it commits an event carrying the revision's id, and the project service keeps that revision ([ADR 0023](0023-project-app.md)). Spool usage is the filament service's concern and is independent of this.
+A print is recorded by the printer service, when its setting says so: when the printer accepts the job, when filament first flows (the default), or when the job finishes. A job cancelled before then leaves no print. When the printer service records a print, it commits an event carrying the revision's id when the job has one (a job a desktop slicer sent has none), and the project service keeps that revision ([ADR 0023](0023-project-app.md)). Spool usage is the filament service's concern and is independent of this.
 
 A desktop slicer can still send a job straight to the printer. Prism3D records that job. This event does not become the only way a print can start.
 

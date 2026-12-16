@@ -1,12 +1,12 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Banner } from "../ui";
-import { joinError, type SignInChoices, shouldSkipSignIn, signInError, signInStart } from "./flow";
+import { joinError, type SignInChoices, safeNext, shouldSkipSignIn, signInError, signInStart } from "./flow";
 import { joinWithPasskey, type PasskeyResult, signInWithPasskey } from "./passkey";
 import "./sign-in.css";
 
 export function SignIn() {
   const params = new URLSearchParams(window.location.search);
-  const next = params.get("next") ?? "/";
+  const next = safeNext(params.get("next"));
   const queryError = params.get("error");
   const error = signInError(queryError);
   const stay = params.has("stay");

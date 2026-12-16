@@ -116,7 +116,7 @@ async fn sign_in(
         return refused(StatusCode::FORBIDDEN, "denied");
     };
     let id = stored.id;
-    if let Err(error) = passkey_store::used(&state.pool, stored, &result).await {
+    if let Err(error) = passkey_store::used(&state.pool, id, &result).await {
         return failed("passkey use", &error);
     }
     signed_in(&state, Way::Passkey(id), profile)

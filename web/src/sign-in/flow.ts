@@ -33,6 +33,21 @@ export function joinError(error: string | null): boolean {
   return error === "unknown" || error === "code" || error === "name";
 }
 
+/**
+ * A path on this site to go to after signing in, or `/`: never another site, a `javascript:`
+ * address, or the sign-in page again. The server checks a provider's `next` the same way.
+ */
+export function safeNext(value: string | null): string {
+  if (value === null) return "/";
+  const safe =
+    value.startsWith("/") &&
+    !value.startsWith("//") &&
+    !value.startsWith("/login") &&
+    !value.includes("\\") &&
+    !Array.from(value).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
+  return safe ? value : "/";
+}
+
 export function signInStart(id: string, next: string): string {
   const params = new URLSearchParams({ provider: id, next });
   return `/login/start?${params.toString()}`;

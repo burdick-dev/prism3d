@@ -424,6 +424,38 @@ async fn sign_in_can_be_required_with_passkeys_and_no_provider() {
 }
 
 #[tokio::test]
+async fn with_a_passkey_held_the_last_provider_can_be_turned_off() {
+    let db = common::database().await;
+    let (app, _, session) = ada_in(&db).await;
+    let created = common::client()
+        .post(format!("{}/api/identity-providers", app.url))
+        .header("cookie", &session)
+        .json(&json!({
+            "name": "Workshop",
+            "protocol": "oidc",
+            "issuer_url": "https://issuer.example",
+            "client_id": "client",
+            "client_secret": "secret"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let id = created.json::<Value>().await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let off = common::client()
+        .post(format!("{}/api/identity-providers/{id}", app.url))
+        .header("cookie", &session)
+        .json(&json!({ "enabled": false }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(off.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
 async fn at_a_bare_address_there_are_no_passkeys_and_sign_in_stays_off() {
     let db = common::database().await;
     let options = Options {

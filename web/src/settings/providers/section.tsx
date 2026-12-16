@@ -16,7 +16,6 @@ import {
   rejected,
   saveResult,
   toggleResult,
-  turnOffLocked,
   unchanged,
   unread,
 } from "./providers";
@@ -102,7 +101,6 @@ export function IdentityProviders() {
   }
 
   async function toggle(provider: Provider) {
-    if (turnOffLocked(required, providers ?? [], provider.id)) return;
     setNotice(null);
     const result = await post(`/api/identity-providers/${provider.id}`, {
       enabled: !provider.enabled,

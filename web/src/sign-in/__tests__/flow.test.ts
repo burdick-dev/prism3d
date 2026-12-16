@@ -12,6 +12,7 @@ describe("sign-in", () => {
       "/\\elsewhere",
       "/login",
       "/x\ny",
+      "/x\u0085y",
     ]) {
       expect(safeNext(unsafe)).toBe("/");
     }

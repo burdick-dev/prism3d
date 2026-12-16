@@ -3,11 +3,9 @@ import {
   applyPreset,
   clearedDraft,
   type Preset,
-  type Provider,
   providerBody,
   saveResult,
   toggleResult,
-  turnOffLocked,
 } from "../providers";
 
 const google: Preset = {
@@ -31,23 +29,6 @@ const github: Preset = {
   scope: "read:user",
   response_mode: "query",
 };
-
-function provider(overrides: Partial<Provider> = {}): Provider {
-  return {
-    id: "workshop",
-    name: "Workshop",
-    protocol: "oidc",
-    enabled: true,
-    issuer_url: "https://issuer.example",
-    authorize_url: null,
-    token_url: null,
-    user_url: null,
-    scope: "openid",
-    response_mode: "query",
-    client_id: "client-id-should-not-show",
-    ...overrides,
-  };
-}
 
 describe("provider settings", () => {
   test("a preset fills the addresses and leaves the secret blank", () => {
@@ -76,19 +57,10 @@ describe("provider settings", () => {
     expect(cleared.draft.name).toBe("");
   });
 
-  test("the last enabled provider stays on only while sign-in is required", () => {
-    expect(turnOffLocked(false, [provider()], provider().id)).toBe(false);
-    expect(turnOffLocked(true, [provider()], provider().id)).toBe(true);
-    const two = [provider(), provider({ id: "github", name: "GitHub", enabled: false })];
-    expect(turnOffLocked(true, two, "workshop")).toBe(true);
-    expect(turnOffLocked(true, two, "github")).toBe(false);
-    two[1].enabled = true;
-    expect(turnOffLocked(true, two, "workshop")).toBe(false);
-  });
-
   test("a refused save stays on the form and a lost connection says to check the list", () => {
     expect(saveResult(201)).toEqual({ kind: "saved" });
     expect(saveResult(401)).toEqual({ kind: "unauthorized" });
+    expect(saveResult(403)).toEqual({ kind: "unauthorized" });
     expect(saveResult(400)).toEqual({ kind: "rejected" });
     expect(saveResult(null)).toEqual({ kind: "lost" });
     expect(toggleResult(204)).toEqual({ kind: "saved" });

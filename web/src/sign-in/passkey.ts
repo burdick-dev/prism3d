@@ -1,0 +1,141 @@
+/**
+ * Passkey ceremonies in the browser (ADR 0004). The server sends options as JSON with binary
+ * fields in base64url; the browser's API wants bytes, and its answer goes back as JSON again.
+ */
+
+type Json = Record<string, unknown>;
+
+/** What a ceremony ended with: signed in, or one word the sign-in screen explains. */
+export type PasskeyResult = { kind: "signed-in" } | { kind: "refused"; error: string };
+
+/** The browser's passkey prompt: `navigator.credentials`, or a stand-in in a unit test. */
+export type Prompt = Pick<CredentialsContainer, "get" | "create">;
+
+export async function signInWithPasskey(credentials: Prompt = navigator.credentials): Promise<PasskeyResult> {
+  const options = await postJson("/login/passkey/options", {});
+  const publicKey = optionsOf(options);
+  if (!publicKey) return refused(options.body);
+  const credential = await ask(() =>
+    credentials.get({
+      publicKey: {
+        ...(publicKey as unknown as PublicKeyCredentialRequestOptions),
+        challenge: bytes(publicKey.challenge),
+        allowCredentials: [],
+      },
+    }),
+  );
+  if (!credential) return { kind: "refused", error: "cancelled" };
+  return finish(await postJson("/login/passkey", assertionJson(credential)));
+}
+
+export async function joinWithPasskey(
+  code: string,
+  name: string,
+  credentials: Prompt = navigator.credentials,
+): Promise<PasskeyResult> {
+  const options = await postJson("/login/passkey/join/options", { code, name });
+  const publicKey = optionsOf(options);
+  const user = publicKey?.user;
+  if (!publicKey || !isJson(user)) return refused(options.body);
+  const credential = await ask(() =>
+    credentials.create({
+      publicKey: {
+        ...(publicKey as unknown as PublicKeyCredentialCreationOptions),
+        challenge: bytes(publicKey.challenge),
+        user: { ...(user as unknown as PublicKeyCredentialUserEntity), id: bytes(user.id) },
+        excludeCredentials: [],
+      },
+    }),
+  );
+  if (!credential) return { kind: "refused", error: "cancelled" };
+  return finish(await postJson("/login/passkey/join", { credential: attestationJson(credential) }));
+}
+
+/** The options a successful answer carries, or null when it carries none, as from a proxy's page. */
+function optionsOf(answer: { ok: boolean; body: Json }): Json | null {
+  const publicKey = answer.body.publicKey;
+  return answer.ok && isJson(publicKey) ? publicKey : null;
+}
+
+function isJson(value: unknown): value is Json {
+  return typeof value === "object" && value !== null;
+}
+
+/** The browser's prompt, or null when the person closed it or no passkey answered. */
+export async function ask(prompt: () => Promise<Credential | null>): Promise<PublicKeyCredential | null> {
+  try {
+    return (await prompt()) as PublicKeyCredential | null;
+  } catch {
+    return null;
+  }
+}
+
+export function assertionJson(credential: PublicKeyCredential): Json {
+  const response = credential.response as AuthenticatorAssertionResponse;
+  return {
+    id: credential.id,
+    rawId: text(credential.rawId),
+    type: credential.type,
+    response: {
+      authenticatorData: text(response.authenticatorData),
+      clientDataJSON: text(response.clientDataJSON),
+      signature: text(response.signature),
+      userHandle: response.userHandle ? text(response.userHandle) : null,
+    },
+    clientExtensionResults: credential.getClientExtensionResults(),
+  };
+}
+
+export function attestationJson(credential: PublicKeyCredential): Json {
+  const response = credential.response as AuthenticatorAttestationResponse;
+  return {
+    id: credential.id,
+    rawId: text(credential.rawId),
+    type: credential.type,
+    response: {
+      attestationObject: text(response.attestationObject),
+      clientDataJSON: text(response.clientDataJSON),
+      transports: response.getTransports?.() ?? [],
+    },
+    clientExtensionResults: credential.getClientExtensionResults(),
+  };
+}
+
+async function postJson(path: string, body: unknown): Promise<{ ok: boolean; body: Json }> {
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+    });
+    const parsed = response.status === 204 ? {} : ((await response.json().catch(() => ({}))) as Json);
+    return { ok: response.ok, body: parsed };
+  } catch {
+    return { ok: false, body: { error: "unavailable" } };
+  }
+}
+
+function finish(result: { ok: boolean; body: Json }): PasskeyResult {
+  return result.ok ? { kind: "signed-in" } : refused(result.body);
+}
+
+function refused(body: Json): PasskeyResult {
+  return { kind: "refused", error: typeof body.error === "string" ? body.error : "unavailable" };
+}
+
+export function bytes(value: unknown): Uint8Array<ArrayBuffer> {
+  const base64 = String(value).replaceAll("-", "+").replaceAll("_", "/");
+  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+export function text(buffer: ArrayBuffer | ArrayBufferView): string {
+  const view =
+    buffer instanceof ArrayBuffer
+      ? new Uint8Array(buffer)
+      : new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  let binary = "";
+  for (const byte of view) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}

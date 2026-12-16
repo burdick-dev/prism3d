@@ -13,18 +13,18 @@ export default async function globalSetup(config: FullConfig) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ baseURL });
-    // The workshop is open until sign-in is required; then only a profile gets in. Only the
-    // sandbox offers the Sandbox provider, so nothing is switched on anywhere else.
-    await page.goto("/settings");
-    await expect(page.getByText("Sandbox", { exact: true })).toBeVisible();
-    await page.getByRole("switch", { name: "Require sign-in" }).click();
-    await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
+    // The first person sets up while the workshop is still open, then requires sign-in: only
+    // someone signed in can close it. Only the sandbox offers the Sandbox provider, so nothing is
+    // switched on anywhere else.
     await page.goto("/login");
     await expect(page.getByRole("heading", { name: "Set up this workshop" })).toBeVisible();
     await page.getByRole("textbox", { name: "Setup code" }).fill(code);
     await page.getByRole("textbox", { name: "Your name" }).fill("Ada");
     await page.getByRole("button", { name: "Set up with Sandbox" }).click();
     await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+    await page.goto("/settings");
+    await page.getByRole("switch", { name: "Require sign-in" }).click();
+    await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
   } finally {
     await browser.close();
   }

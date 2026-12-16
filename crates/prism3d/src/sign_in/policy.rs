@@ -26,6 +26,15 @@ pub async fn enabled_providers(
     .await
 }
 
+/// Whether any profile holds a passkey, so someone can still sign in with no provider at all.
+pub async fn any_passkey(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("select exists (select 1 from passkeys)")
+        .fetch_one(&mut **tx)
+        .await
+}
+
 pub async fn set_required(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     required: bool,

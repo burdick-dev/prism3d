@@ -92,6 +92,7 @@ describe("provider settings", () => {
     expect(saveResult(400)).toEqual({ kind: "rejected" });
     expect(saveResult(null)).toEqual({ kind: "lost" });
     expect(toggleResult(204)).toEqual({ kind: "saved" });
+    expect(toggleResult(403)).toEqual({ kind: "unauthorized" });
     expect(toggleResult(409)).toEqual({ kind: "conflict" });
     expect(toggleResult(500)).toEqual({ kind: "failed" });
     expect(toggleResult(null)).toEqual({ kind: "failed" });

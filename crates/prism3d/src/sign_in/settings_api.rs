@@ -192,7 +192,7 @@ async fn change_provider(
         .begin()
         .await
         .map_err(internal("provider change"))?;
-    let required = hold_caller(&mut tx, caller.as_ref()).await?;
+    let required = hold_caller(&mut tx, caller.as_ref()).await?.required;
     if required && !merged.enabled {
         let others = policy::enabled_providers(&mut tx, Some(id))
             .await
@@ -258,11 +258,15 @@ async fn check_policy_change(
     require: bool,
     passkeys: bool,
 ) -> ApiResult<()> {
-    hold_caller(tx, caller).await?;
+    let signed_in = hold_caller(tx, caller).await?.signed_in;
     if require && !passkeys {
         return Err(ApiError::Conflict(
             "Passkeys need the workshop at an https address with a domain name, or at localhost.",
         ));
+    }
+    if require && !signed_in {
+        // Only someone who can sign in closes the workshop, so it is never closed to everyone.
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
     }
     Ok(())
 }
@@ -275,7 +279,7 @@ async fn check_policy_change(
 async fn hold_caller(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     caller: Option<&Session>,
-) -> ApiResult<bool> {
+) -> ApiResult<Held> {
     let held: Option<Uuid> = sqlx::query_scalar("select id from profiles where id = $1 for share")
         .bind(caller.map(|session| session.profile_id))
         .fetch_optional(&mut **tx)
@@ -290,10 +294,21 @@ async fn hold_caller(
             .map_err(internal("sign-in caller way in"))?,
         None => false,
     };
-    if required && (held.is_none() || !way_in) {
+    let signed_in = held.is_some() && way_in;
+    if required && !signed_in {
         return Err(ApiError::Status(StatusCode::FORBIDDEN));
     }
-    Ok(required)
+    Ok(Held {
+        required,
+        signed_in,
+    })
+}
+
+/// What [`hold_caller`] holds: whether sign-in is required, and whether the caller is a profile
+/// that still has its way in.
+struct Held {
+    required: bool,
+    signed_in: bool,
 }
 
 /// A provider as settings shows it. The client secret is never sent back.

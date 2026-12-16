@@ -409,7 +409,7 @@ async fn bootstrap_adds_a_provider_only_when_there_is_none() {
 #[tokio::test]
 async fn sign_in_starts_off_and_once_on_gates_the_api_and_settings() {
     let db = common::database().await;
-    let Workshop { app, .. } = workshop_with(&db, Options::default()).await;
+    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
     let open = fetch(format!("{}/api/printers", app.url), None).await;
     assert_eq!(open.status(), 200);
     let required: bool = sqlx::query_scalar("select required from sign_in_policy")
@@ -417,7 +417,13 @@ async fn sign_in_starts_off_and_once_on_gates_the_api_and_settings() {
         .await
         .unwrap();
     assert!(!required);
-    assert_eq!(set_required(&app, None, true).await, 204);
+    assert_eq!(
+        set_required(&app, None, true).await,
+        403,
+        "only someone signed in turns it on"
+    );
+    let cookie = common::session_cookie(&db.pool, provider).await;
+    assert_eq!(set_required(&app, Some(&cookie), true).await, 204);
 
     let unsigned = fetch(format!("{}/api/printers", app.url), None).await;
     assert_eq!(unsigned.status(), 401);
@@ -757,12 +763,12 @@ async fn once_on_sign_in_is_turned_off_only_by_a_signed_in_caller() {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;
     let id = create_provider(&app, "Workshop", None).await;
-    assert_eq!(set_required(&app, None, true).await, 204);
+    let cookie = common::session_cookie(&db.pool, id).await;
+    assert_eq!(set_required(&app, Some(&cookie), true).await, 204);
     let gated = fetch(format!("{}/settings", app.url), None).await;
     assert_eq!(gated.status(), 303);
     assert_eq!(set_required(&app, None, false).await, 401);
 
-    let cookie = common::session_cookie(&db.pool, id).await;
     assert_eq!(set_required(&app, Some(&cookie), false).await, 204);
     let open = fetch(format!("{}/settings", app.url), None).await;
     assert_eq!(open.status(), 200);
@@ -844,11 +850,11 @@ async fn two_simultaneous_disables_never_lock_everyone_out() {
     let alpha = create_provider(&app, "Alpha", Some("openid email")).await;
     let beta = create_provider(&app, "Beta", Some("openid email")).await;
     // With sign-in required, disabling both at once leaves one enabled.
-    assert_eq!(set_required(&app, None, true).await, 204);
     let (alpha_cookie, beta_cookie) = (
         common::session_cookie(&db.pool, alpha).await,
         common::session_cookie(&db.pool, beta).await,
     );
+    assert_eq!(set_required(&app, Some(&alpha_cookie), true).await, 204);
     for _ in 0..20 {
         let (a, b) = tokio::join!(
             set_enabled(&app, alpha, Some(&beta_cookie), false),

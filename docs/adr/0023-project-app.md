@@ -12,7 +12,7 @@
 
 - Every file must show where it came from, so attribution survives an edit.
 - The CAD file, its mesh, its 3MF and its sliced file are the same thing at different stages.
-- The app is per person. People share projects with each other.
+- The app is per person. People share projects with each other, and a project belongs to its members, with no owner.
 - Like the filament app ([ADR 0022](0022-filament-product.md)), it runs bundled with Prism3D or on its own, from one repository.
 - A browser holds no storage credentials ([ADR 0009](0009-sliced-file-event.md)).
 - A person who runs it on their own should not need to learn object storage first.
@@ -34,7 +34,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - Without a printer service it finds no printers and nothing fails. Printing is a feature that appears when Prism3D is present.
 
 **The shape of the data:**
-- A **project** belongs to a profile and has **members** and holds models. It holds nothing else.
+- A **project** belongs to its **members** and holds models. It holds nothing else. There is no owner and no manager role. Each member has `read` or `write`. Write covers everything to do with files: import, slice, print, edit and branch.
 - Arrangement and material live in the print and sliced revisions, not in the project. Arranging parts on a plate changes the slice, so it is saved as a new revision of the 3MF. When a job finishes, the printer side records it against the sliced revision's id (an id, with no foreign key between the programs' tables). The project page shows that history read-only, for example "this plate was printed 3 times, last on the H3C". The printer service owns the count and the project service only displays it. Without a printer service there is no history and nothing fails.
 - A **model** belongs to one project. A duplicate, into the same or another project, is a new model whose origin names the one it came from.
 - A **file** belongs to a model and has a **kind**: `source` (CAD), `exchange` (STEP), `mesh` (STL, OBJ), `print` (3MF with plates and settings), or `sliced` (G-code or a sliced 3MF).
@@ -43,9 +43,24 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 
 **Sharing and editing:**
 - Sharing adds a member. There is no copy. Members work on the same files.
-- One editing session holds a file's lock at a time. Another member sees the file read-only, with the holder's name, and can still view, slice and download the latest saved revision. The lock is per file and per session, and an idle timeout releases it. Unsaved work becomes a draft revision.
+- Any writer may invite a person who has a profile. An invite is pending until the invited person accepts, and grants nothing until then. The inviter can cancel it before then.
+- A member can remove only themself. The project is deleted when its last member leaves. A member who leaves keeps their name on the revisions they saved, and the files stay with the project.
+- One editing session holds a file's lock at a time. Another member sees the file read-only, with the holder's name, and can still view and download the latest saved revision, and a writer can still slice it. The lock is per file and per session, and an idle timeout releases it. Unsaved work becomes a draft revision.
 - No takeover. Live editing together is not built.
-- Later, when two saves from the same parent are allowed, they become two branches, and a person chooses the current one. Nothing is merged automatically.
+- Branches are part of the model from the start. A revision has one parent. Saving from a revision that already has a child starts a new branch, and nothing is merged automatically. A branch is a line of revisions, and re-slicing stays on its branch as a new revision. A sliced file is printed by choosing a revision. There is no "out of date" state.
+
+**The two workflows:**
+- Print path: a downloaded 3MF is sliced and printed, usually as it is. Re-arranging it forks a new branch from that revision, and the old branch is untouched.
+- Alter path: export a mesh from the 3MF, edit it in CAD, and make a new 3MF on a new branch.
+- A mesh is exported from a 3MF only on request, choosing plate and objects. The choice is recorded on the revision.
+- Conversion may run in the browser or on the server as a job inside `project-service` (a Postgres job row, no broker). The derived revision records the tool and settings, not where it ran.
+
+**Size:**
+- The history is not git's tree. Nothing merges back, and a new line can start from any revision, including one in another project or one shared by someone else, through the derived-from link. Each revision still has one parent.
+- A 3MF is stored as its parts: each mesh, thumbnail and settings file is its own content-hashed blob, and the zip is assembled on download. A re-arranged branch then costs only the changed parts.
+- A sliced revision is a cache. Its record (settings, slicer version, branch position) stays. Its bytes may be dropped after a while unless the revision was printed or pinned. Printed revisions are always kept, as the record of what was sent. Choosing a dropped revision to print re-slices it first, with the recorded slicer version. Every sliced revision records the slicer version.
+- Deleting a branch removes a blob only when no revision points at it.
+- The app shows storage used per project and per branch.
 
 **Storage:**
 - Blobs are stored through the S3 API. Their object keys come from the content hash. The service uses presigned requests for browser transfers where it can, and the browser holds no credentials.
@@ -58,20 +73,31 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 
 ### Consequences
 
-- Good, because attribution and "which 3MF came from which STEP" are queryable, and a changed source can mark what depends on it as stale.
+- Good, because attribution and "which 3MF came from which STEP" are queryable.
 - Good, because sharing needs no copying, and history shows who saved what.
 - Good, because the app runs without Prism3D and without printers.
 - Bad, because every tool that saves a file, such as CAD or the slicer, must say what it was derived from.
+- Bad, because a dropped sliced file costs a re-slice and may not reproduce exactly under a newer slicer.
+- Bad, because someone who has accepted an invite cannot be removed by anyone else.
 - Bad, because a lock and a draft are new things to build and explain.
 - Bad, because the storage layer has one backend, so a bare Postgres-and-a-folder install is not possible.
 
 ### Confirmation
 
 - A test shows a revision with no origin refused.
+- A test shows that a pending invite grants nothing and can be cancelled.
+- A test shows that a member can remove only themself.
+- A test shows that the project is deleted with its last member.
+- A test shows that a leaver's revisions keep their name.
 - A test shows a second session refused the lock, and the first session's save kept.
 - A test imports a file, alters it, and finds the original URL through the revisions.
+- A test shows that saving from a revision that already has a child creates a branch and keeps both.
+- A test shows that a conversion records its plate and object choice.
+- A test shows that a printed or pinned sliced revision keeps its bytes.
+- A test shows that a dropped sliced revision is re-sliced before printing.
+- A test shows that deleting a branch keeps a blob another revision uses.
 - The product starts and passes its tests with no printer service and none of `prism3d`'s tables, as [ADR 0022](0022-filament-product.md) requires of filament.
-- Review rejects a browser holding storage credentials, a disk storage backend, a file saved without an origin, a copy made by sharing, a second writer of these tables, and a plan, run counter or print count stored by the project service.
+- Review rejects an owner or manager role, a browser holding storage credentials, a disk storage backend, a file saved without an origin, a copy made by sharing, a second writer of these tables, a 3MF stored only as one opaque zip, and a plan, run counter or print count stored by the project service.
 
 ## Pros and Cons of the Options
 
@@ -100,7 +126,8 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 - [ADR 0024](0024-model-connectors.md) records how models come in from model sites.
 - [ADR 0010](0010-running-services.md) says "Object storage is RustFS". Read it as the recommended store, per this record.
 - #15 becomes the blob store and revisions in this service. #33 is the project and the import. #32 and #34 save revisions through its API.
-- Look at this again when branches are built, and when someone asks for a disk backend.
+- A 3MF stored as parts saves space only if the slicer rewrites unchanged mesh parts byte for byte. Check this against real MakerWorld and Printables files before relying on it.
+- Look at this again when someone asks for a disk backend.
 
 ## Amendments
 

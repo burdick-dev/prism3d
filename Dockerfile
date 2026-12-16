@@ -2,11 +2,16 @@
 # docker/filament-catalog.Dockerfile, unless FILAMENT_CATALOG_REFERENCE names another reference.
 ARG FILAMENT_CATALOG_REFERENCE=
 
-FROM rust:1-bookworm AS rust
+FROM rust:1-bookworm AS rust-source
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates crates
+
+FROM rust-source AS rust
 RUN cargo build --release --locked -p prism3d -p filament-service
+
+FROM rust-source AS project-rust
+RUN cargo build --release --locked -p project-service
 
 FROM oven/bun:1 AS web
 WORKDIR /src/web
@@ -65,6 +70,18 @@ ENV FILAMENT_BIND=0.0.0.0:8080
 ENV FILAMENT_CATALOG=/usr/share/filament/catalog
 EXPOSE 8080
 ENTRYPOINT ["filament-service"]
+
+# Projects is an optional service, reached only through the proxy.
+FROM debian:bookworm-slim AS projects
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects
+COPY --from=project-rust /src/target/release/project-service /usr/local/bin/project-service
+USER projects
+ENV PROJECT_BIND=0.0.0.0:8080
+EXPOSE 8080
+ENTRYPOINT ["project-service"]
 
 # The printer service, and the image's default target.
 FROM debian:bookworm-slim AS prism3d

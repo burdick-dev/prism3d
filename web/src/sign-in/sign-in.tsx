@@ -117,7 +117,7 @@ function useCeremony(next: string) {
     if (busy) return;
     setBusy(true);
     setError(null);
-    const result = await ceremony();
+    const result = await ceremony().catch((): PasskeyResult => ({ kind: "refused", error: "unavailable" }));
     if (result.kind === "signed-in") {
       window.location.assign(next);
       return;

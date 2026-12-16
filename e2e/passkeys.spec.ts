@@ -34,9 +34,17 @@ test("someone invited joins with a passkey, then signs in with it again", async 
   await grace.getByRole("button", { name: "Join with a passkey" }).click();
   await expect(grace.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
 
+  // Signed out, the passkey signs back in and goes on to the page asked for.
   await context.clearCookies();
-  await grace.goto("/login");
+  await grace.goto("/login?next=/settings");
+  await grace.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(grace).toHaveURL(/\/settings$/);
+
+  // A return address off this site is never followed: sign-in lands on the workshop instead.
+  await context.clearCookies();
+  await grace.goto("/login?next=//example.com/");
   await grace.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(grace.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+  expect(new URL(grace.url()).host).toBe(new URL(test.info().project.use.baseURL ?? "").host);
   await context.close();
 });

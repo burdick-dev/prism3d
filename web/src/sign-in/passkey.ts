@@ -10,8 +10,8 @@ export type PasskeyResult = { kind: "signed-in" } | { kind: "refused"; error: st
 
 export async function signInWithPasskey(): Promise<PasskeyResult> {
   const options = await postJson("/login/passkey/options", {});
-  if (!options.ok) return refused(options.body);
-  const publicKey = options.body.publicKey as Json;
+  const publicKey = optionsOf(options);
+  if (!publicKey) return refused(options.body);
   const credential = await ask(() =>
     navigator.credentials.get({
       publicKey: {
@@ -27,9 +27,9 @@ export async function signInWithPasskey(): Promise<PasskeyResult> {
 
 export async function joinWithPasskey(code: string, name: string): Promise<PasskeyResult> {
   const options = await postJson("/login/passkey/join/options", { code, name });
-  if (!options.ok) return refused(options.body);
-  const publicKey = options.body.publicKey as Json;
-  const user = publicKey.user as Json;
+  const publicKey = optionsOf(options);
+  const user = publicKey?.user;
+  if (!publicKey || !isJson(user)) return refused(options.body);
   const credential = await ask(() =>
     navigator.credentials.create({
       publicKey: {
@@ -44,8 +44,18 @@ export async function joinWithPasskey(code: string, name: string): Promise<Passk
   return finish(await postJson("/login/passkey/join", { credential: attestationJson(credential) }));
 }
 
+/** The options a successful answer carries, or null when it carries none, as from a proxy's page. */
+function optionsOf(answer: { ok: boolean; body: Json }): Json | null {
+  const publicKey = answer.body.publicKey;
+  return answer.ok && isJson(publicKey) ? publicKey : null;
+}
+
+function isJson(value: unknown): value is Json {
+  return typeof value === "object" && value !== null;
+}
+
 /** The browser's prompt, or null when the person closed it or no passkey answered. */
-async function ask(prompt: () => Promise<Credential | null>): Promise<PublicKeyCredential | null> {
+export async function ask(prompt: () => Promise<Credential | null>): Promise<PublicKeyCredential | null> {
   try {
     return (await prompt()) as PublicKeyCredential | null;
   } catch {
@@ -53,7 +63,7 @@ async function ask(prompt: () => Promise<Credential | null>): Promise<PublicKeyC
   }
 }
 
-function assertionJson(credential: PublicKeyCredential): Json {
+export function assertionJson(credential: PublicKeyCredential): Json {
   const response = credential.response as AuthenticatorAssertionResponse;
   return {
     id: credential.id,
@@ -69,7 +79,7 @@ function assertionJson(credential: PublicKeyCredential): Json {
   };
 }
 
-function attestationJson(credential: PublicKeyCredential): Json {
+export function attestationJson(credential: PublicKeyCredential): Json {
   const response = credential.response as AuthenticatorAttestationResponse;
   return {
     id: credential.id,

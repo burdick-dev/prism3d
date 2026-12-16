@@ -26,10 +26,11 @@ People find models on MakerWorld, Printables, Thingiverse and Manyfold. How does
 
 Chosen option: "A browse screen of our own, backed by server-side connectors", because the person stays in the app and the file arrives with its origin.
 
-- A **connector** is a module in the `project-service`. It searches, reads a model's details and files, and fetches a file. It is not its own service ([ADR 0010](0010-running-services.md)).
+- A **connector** is a module in the `project-service`. It can search, read a model's details, and, only where the source permits it, fetch a file. A source with search and details but no fetch shows its results with an Open on site action, and the file arrives by the extension or by upload. A connector is not its own service ([ADR 0010](0010-running-services.md)).
 - The browse screen draws the results itself: thumbnail, title, author, license. "Add to project" has the server fetch the file into storage and record the origin: the model's URL, the author, the license, and the connector.
 - A **connection** belongs to one profile. The credential is stored encrypted, is read only for that profile's requests, and never reaches the browser. A source that allows anonymous use works with no connection.
-- **Paste a link** is the fallback for a site with no connector, as far as the site can be read. The server fetch of a pasted link allows only `http` and `https`. It refuses loopback, private and link-local addresses after DNS resolution, connects to the address it checked, and checks again after each redirect. It refuses a redirect to a different host, and it caps the response size and the time. Connectors use fixed hosts and are not subject to these paste rules.
+- A source whose terms bar automated access, MakerWorld's Terms of Use for one, gets no connector and no server fetch of its pages, metadata or thumbnails. A person browses it in their own browser. A browser extension sends the file they download with the site's own button, and the page's URL, to the project. Pasting a link and uploading the file by hand always work, with the origin recorded from what the person gives.
+- **Paste a link** to a source that permits it is fetched by the server. The server fetch of a pasted link allows only `http` and `https`. It refuses loopback, private and link-local addresses after DNS resolution, connects to the address it checked, and checks again after each redirect. It refuses a redirect to a different host, and it caps the response size and the time. Connectors for a fixed site use fixed hosts and are not subject to these paste rules. A connector for a self-hosted source, such as a Manyfold instance, uses an address the person gives, which is usually on the local network. Private addresses are allowed for it only after the person confirms that host when they save the connection. The server then connects to that host and no other, checks the address after DNS resolution, refuses a redirect to a different host, and caps the response size and the time.
 - A connector offers only what its site permits. A site with no supported way to search or download is listed as unsupported, not scraped around.
 - Imports store the license text or link with the revision, and the app shows it.
 
@@ -38,12 +39,14 @@ Chosen option: "A browse screen of our own, backed by server-side connectors", b
 - Good, because one consistent screen covers every source.
 - Good, because the server records who imported what, under which account.
 - Bad, because each connector is code that follows a site's changes.
-- Bad, because a site that forbids automated access gets no connector, and people use "paste a link" or add the file by hand with an origin they enter.
+- Bad, because a site that forbids automated access gets no connector, and people use the extension, "paste a link" or add the file by hand with an origin they enter.
+- Bad, because the sources checked so far (Manyfold, MyMiniFactory, Thingiverse) are not all confirmed to permit what a connector does, and their terms are not all read.
 
 ### Confirmation
 
 - A connector's tests run against recorded responses and a disposable fixture, not a live site ([ADR 0005](0005-testing-trophy.md)).
 - A test shows a connection's credential never appears in an API response.
+- A test shows a saved instance address reaches only its confirmed host, and that a redirect elsewhere is refused.
 - Tests show each paste-fetch refusal holds: a scheme other than `http` or `https`, a loopback, private or link-local address, a redirect to such an address, a redirect to a different host, an oversize response, and a timeout.
 - Review rejects an embedded site page, a connector that is its own process, a stored credential readable by another profile, and an import without an origin, and a fetch of a user-supplied URL that skips these checks.
 
@@ -66,8 +69,10 @@ Chosen option: "A browse screen of our own, backed by server-side connectors", b
 
 ## More Information
 
+- Manyfold is a source: a person can import a project from their instance, or their whole library, keeping each model's license, creator and a link back. The project app does what a model library does for the workflow, so a person has no reason to keep both, as with the filament app and Spoolman.
+- The sources and what is known of each are in the issue for the first connectors (#33). Read each site's own terms before building a connector for it.
 - Which sites get a connector first is a question for the issue, and depends on each site's published API and terms. Check them before the issue promises one.
-- #33 holds the plan and the first connectors.
+- #33 holds the project and the first connectors.
 
 ## Amendments
 

@@ -53,7 +53,7 @@ async function register(path: string, body: Json, credentials: Prompt): Promise<
         ...(publicKey as unknown as PublicKeyCredentialCreationOptions),
         challenge: bytes(publicKey.challenge),
         user: { ...(user as unknown as PublicKeyCredentialUserEntity), id: bytes(user.id) },
-        excludeCredentials: [],
+        excludeCredentials: descriptors(publicKey.excludeCredentials),
       },
     }),
   );
@@ -65,6 +65,14 @@ async function register(path: string, body: Json, credentials: Prompt): Promise<
 function optionsOf(answer: { ok: boolean; body: Json }): Json | null {
   const publicKey = answer.body.publicKey;
   return answer.ok && isJson(publicKey) ? publicKey : null;
+}
+
+/** The passkeys a device must not make again, with their ids as bytes; none when the server names none. */
+function descriptors(value: unknown): PublicKeyCredentialDescriptor[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(isJson)
+    .map((held) => ({ ...(held as unknown as PublicKeyCredentialDescriptor), id: bytes(held.id) }));
 }
 
 function isJson(value: unknown): value is Json {

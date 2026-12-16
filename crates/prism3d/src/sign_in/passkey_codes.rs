@@ -45,8 +45,12 @@ pub(super) async fn add_options(
         Ok(None) => return refused(StatusCode::CONFLICT, "code"),
         Err(error) => return failed("device code", &error),
     };
+    let held = match passkey_store::credential_ids(&state.pool, good.profile).await {
+        Ok(held) => held,
+        Err(error) => return failed("passkey options", &error),
+    };
     let (options, registration) =
-        match party.start_passkey_registration(good.profile, &good.name, &good.name, None) {
+        match party.start_passkey_registration(good.profile, &good.name, &good.name, Some(held)) {
             Ok(started) => started,
             Err(error) => return failed("passkey options", &error),
         };

@@ -96,11 +96,13 @@ export function stillOpen(shown: NewInvite | null, list: People): NewInvite | nu
   return shown && list.invites.some((open) => open.id === shown.id) ? shown : null;
 }
 
-/** The list without the person or invite `id`. */
+/** The list without the person, passkey or invite `id`. */
 export function without(list: People, id: string): People {
   return {
     ...list,
-    people: list.people.filter((person) => person.id !== id),
+    people: list.people
+      .filter((person) => person.id !== id)
+      .map((person) => ({ ...person, passkeys: person.passkeys.filter((passkey) => passkey.id !== id) })),
     invites: list.invites.filter((open) => open.id !== id),
   };
 }

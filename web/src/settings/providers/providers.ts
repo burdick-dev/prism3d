@@ -76,13 +76,6 @@ export function applyPreset(preset: Preset): ProviderDraft {
   };
 }
 
-export function turnOffLocked(required: boolean, providers: Pick<Provider, "id" | "enabled">[], id: string): boolean {
-  if (!required) return false;
-  const provider = providers.find((item) => item.id === id);
-  if (!provider?.enabled) return false;
-  return providers.filter((item) => item.enabled).length < 2;
-}
-
 function optional(value: string): string | null {
   const trimmed = value.trim();
   return trimmed === "" ? null : trimmed;
@@ -109,7 +102,7 @@ export const unread = "The sign-in providers could not be read.";
 export const rejected = "The provider was not saved. Check the addresses, the client ID, and the secret.";
 export const lost = "The connection was lost. Check the provider list before trying again.";
 export const unchanged = "The provider could not be changed.";
-export const lastOne = "Sign-in is required, so the last provider stays on.";
+export const lastOne = "Sign-in is required and no one has a passkey, so the last provider stays on.";
 export const needPasskeys =
   "Sign-in needs passkeys, which browsers offer only at an https address with a domain name, or at localhost.";
 
@@ -119,7 +112,8 @@ export type ToggleResult = { kind: "saved" } | { kind: "unauthorized" } | { kind
 
 export function saveResult(status: number | null): SaveResult {
   if (status === null) return { kind: "lost" };
-  if (status === 401) return { kind: "unauthorized" };
+  // 403, as in toggleResult: the caller is no longer signed in.
+  if (status === 401 || status === 403) return { kind: "unauthorized" };
   if (status === 201) return { kind: "saved" };
   return { kind: "rejected" };
 }

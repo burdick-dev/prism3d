@@ -144,14 +144,6 @@ describe("the sign-in settings", () => {
     expect(screen.queryByText(/client-id-should-not-show/)).toBeNull();
   });
 
-  test("keep the last provider on while sign-in is required", async () => {
-    settings({ required: true });
-    await shown();
-    const provider = screen.getByRole("switch", { name: "Workshop" }) as HTMLButtonElement;
-    expect(provider.disabled).toBe(true);
-    expect(screen.getByText(/this stays on/)).toBeTruthy();
-  });
-
   test("turn a provider off, reload, and report a refusal", async () => {
     const second = { ...workshop, id: "p2", name: "Spare" };
     const api = settings({ required: true, providers: [workshop, second] });

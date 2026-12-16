@@ -170,7 +170,7 @@ fn changed(sent: Option<Option<String>>, saved: Option<String>) -> Option<String
 }
 
 /// Holds the caller and the policy lock while it checks and saves, so two changes cannot together
-/// leave sign-in required with no enabled provider, and a change already under way when its
+/// leave sign-in required with no enabled provider and no passkey, and a change already under way when its
 /// caller is removed is refused.
 async fn change_provider(
     State(state): State<AppState>,
@@ -197,7 +197,10 @@ async fn change_provider(
         let others = policy::enabled_providers(&mut tx, Some(id))
             .await
             .map_err(internal("provider count"))?;
-        if others == 0 {
+        let passkeys = policy::any_passkey(&mut tx)
+            .await
+            .map_err(internal("passkey count"))?;
+        if others == 0 && !passkeys {
             return Err(ApiError::Status(StatusCode::CONFLICT));
         }
     }
@@ -228,7 +231,7 @@ struct SignInPolicyChange {
     required: bool,
 }
 
-/// Requiring sign-in is refused while no provider is enabled.
+/// Requiring sign-in is refused where browsers offer no passkeys, or to anyone not signed in.
 async fn change_sign_in_policy(
     State(state): State<AppState>,
     headers: HeaderMap,

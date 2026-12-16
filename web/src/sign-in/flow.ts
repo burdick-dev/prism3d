@@ -44,8 +44,13 @@ export function safeNext(value: string | null): string {
     !value.startsWith("//") &&
     !value.startsWith("/login") &&
     !value.includes("\\") &&
-    !Array.from(value).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
+    // Every control character, C1 (U+0080 to U+009F) included, as the server's safe_next refuses.
+    !Array.from(value).some((character) => isControl(character.charCodeAt(0)));
   return safe ? value : "/";
+}
+
+function isControl(code: number): boolean {
+  return code < 0x20 || (code >= 0x7f && code <= 0x9f);
 }
 
 export function signInStart(id: string, next: string): string {

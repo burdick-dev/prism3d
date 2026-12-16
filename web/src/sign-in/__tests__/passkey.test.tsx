@@ -84,6 +84,16 @@ describe("passkeys on the sign-in page", () => {
     });
   });
 
+  test("after a passkey, never follows a return address off this site", async () => {
+    window.history.replaceState(null, "", "/login?next=javascript:alert(1)");
+    fakePasskeys();
+    const api = workshop();
+    render(<SignIn />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with a passkey" }));
+
+    await waitFor(() => expect(api.navigations()).toEqual(["/"]));
+  });
+
   test("when the prompt is closed, says so and goes nowhere", async () => {
     const passkeys = fakePasskeys();
     passkeys.close();

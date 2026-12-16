@@ -71,19 +71,29 @@ pub async fn by_credential(
     }))
 }
 
-/// Records a sign-in with `stored`: when it happened, and the counter the passkey reported.
+/// Records a sign-in with passkey `id`: when it happened, and the counter the passkey reported.
+/// The saved passkey is held and read again first, so two sign-ins at once keep the higher counter.
 pub async fn used(
     pool: &PgPool,
-    mut stored: Stored,
+    id: Uuid,
     result: &AuthenticationResult,
 ) -> Result<(), sqlx::Error> {
-    stored.passkey.update_credential(result);
+    let mut change = pool.begin().await?;
+    let saved: Option<Json<Passkey>> =
+        sqlx::query_scalar("select credential from passkeys where id = $1 for update")
+            .bind(id)
+            .fetch_optional(&mut *change)
+            .await?;
+    let Some(Json(mut passkey)) = saved else {
+        return Ok(());
+    };
+    passkey.update_credential(result);
     sqlx::query("update passkeys set credential = $2, last_used_at = now() where id = $1")
-        .bind(stored.id)
-        .bind(Json(&stored.passkey))
-        .execute(pool)
+        .bind(id)
+        .bind(Json(&passkey))
+        .execute(&mut *change)
         .await?;
-    Ok(())
+    change.commit().await
 }
 
 /// Adds `passkey` to `profile` with its label, and returns its id.

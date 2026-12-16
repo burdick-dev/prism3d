@@ -19,6 +19,8 @@ Semgrep Guardian scans each file an agent writes, but with a smaller rule set th
 
 A documentation-only change installs neither toolchain. The `rust` and `web` checks still report success, so the pull request can merge. A change under `web/` runs the Bun checks and does not by itself run the Rust toolchain. A workflow or `codecov.yml` change runs both suites, as does an empty diff. Other files run Rust.
 
+When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy in parallel with `rust-build`, which compiles and runs the full workspace test suite under coverage. The required `rust` check waits for both. The jobs cache their dependency builds separately. Main coverage also fills the instrumented build cache so pull requests can restore it; tests still run and produce a fresh report.
+
 Locally:
 
 ```sh

@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Keep useful backtraces without transferring full debug information for every test binary.
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
 jobs:
   baseline:
     runs-on: ubuntu-latest
@@ -78,7 +82,9 @@ jobs:
         env:
           SHARD: ${{ matrix.number }}
           LLVM_PROFILE_FILE_NAME: shard-${{ matrix.number }}-%p-%4m.profraw
-        run: cargo llvm-cov nextest --archive-file tests.tar.zst --no-report --partition "slice:$SHARD/2"
+        run: |
+          mkdir -p target/llvm-cov-target
+          cargo llvm-cov nextest --archive-file tests.tar.zst --no-report --partition "slice:$SHARD/2"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shard-${{ matrix.number }}-profiles

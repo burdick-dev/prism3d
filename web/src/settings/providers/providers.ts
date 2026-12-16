@@ -126,7 +126,9 @@ export function saveResult(status: number | null): SaveResult {
 
 export function toggleResult(status: number | null): ToggleResult {
   if (status === 204) return { kind: "saved" };
-  if (status === 401) return { kind: "unauthorized" };
+  // 403: the caller is not signed in, or their way in has gone. Only someone signed in requires
+  // sign-in, so either way the answer is to sign in.
+  if (status === 401 || status === 403) return { kind: "unauthorized" };
   if (status === 409) return { kind: "conflict" };
   return { kind: "failed" };
 }

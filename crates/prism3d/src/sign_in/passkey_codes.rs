@@ -10,20 +10,18 @@ use axum::response::Response;
 use serde::Deserialize;
 use uuid::Uuid;
 use webauthn_rs::prelude::Passkey;
-use webauthn_rs::prelude::RegisterPublicKeyCredential;
 
-use super::cookie::Way;
 use super::device_codes;
 use super::passkey_store;
 use super::passkeys::Ceremony;
+use super::passkeys::MadeBody;
 use super::passkeys::begun;
-use super::passkeys::ceremony;
 use super::passkeys::discoverable;
 use super::passkeys::failed;
+use super::passkeys::made;
 use super::passkeys::refused;
 use super::passkeys::relying_party;
-use super::passkeys::signed_in;
-use super::profiles;
+use super::passkeys::saved;
 use crate::app::AppState;
 
 #[derive(Deserialize)]
@@ -62,43 +60,22 @@ pub(super) async fn add_options(
     begun(&state, &ceremony, discoverable(options))
 }
 
-#[derive(Deserialize)]
-pub(super) struct AddBody {
-    credential: RegisterPublicKeyCredential,
-    label: Option<String>,
-}
-
 /// Adds the passkey the browser just made to the code's profile, using up the code, and signs in
 /// with it.
 pub(super) async fn add(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<AddBody>,
+    Json(body): Json<MadeBody>,
 ) -> Response {
-    let Some(party) = relying_party(&state.public_url) else {
-        return refused(StatusCode::NOT_FOUND, "unavailable");
+    let made = match made(&state, &headers, body).await {
+        Ok(made) => made,
+        Err(refusal) => return refusal,
     };
-    let Some(Ceremony::AddPasskey {
-        code,
-        profile,
-        registration,
-    }) = ceremony(&state, &headers).await
-    else {
+    let Ceremony::AddPasskey { code, profile, .. } = made.ceremony else {
         return refused(StatusCode::FORBIDDEN, "denied");
     };
-    let Ok(passkey) = party.finish_passkey_registration(&body.credential, &registration) else {
-        return refused(StatusCode::FORBIDDEN, "denied");
-    };
-    let label = body
-        .label
-        .as_deref()
-        .and_then(profiles::profile_name)
-        .unwrap_or_else(|| "Passkey".to_string());
-    match add_with_code(&state, code, profile, &passkey, &label).await {
-        Ok(Some(id)) => signed_in(&state, Way::Passkey(id), profile),
-        Ok(None) => refused(StatusCode::CONFLICT, "code"),
-        Err(error) => failed("passkey add", &error),
-    }
+    let result = add_with_code(&state, code, profile, &made.passkey, &made.label).await;
+    saved(&state, result, profile, "passkey add")
 }
 
 /// Uses up the code and adds the passkey, holding the profile so it cannot be removed between the

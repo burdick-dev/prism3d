@@ -21,6 +21,7 @@ use uuid::Uuid;
 use webauthn_rs::Webauthn;
 use webauthn_rs::WebauthnBuilder;
 use webauthn_rs::prelude::DiscoverableAuthentication;
+use webauthn_rs::prelude::Passkey;
 use webauthn_rs::prelude::PasskeyRegistration;
 use webauthn_rs::prelude::PublicKeyCredential;
 use webauthn_rs::prelude::RegisterPublicKeyCredential;
@@ -172,43 +173,87 @@ async fn join_options(
     begun(&state, &ceremony, options)
 }
 
+/// The passkey a browser just made, with the name it asked for.
 #[derive(Deserialize)]
-struct JoinBody {
+pub(super) struct MadeBody {
     credential: RegisterPublicKeyCredential,
     label: Option<String>,
+}
+
+/// A passkey the browser made in the ceremony this browser began, checked, and its label.
+pub(super) struct Made {
+    pub ceremony: Ceremony,
+    pub passkey: Passkey,
+    pub label: String,
+}
+
+/// Checks the passkey in `body` against the ceremony this browser began, which it ends. Refused
+/// when there was none, it made no passkey, or the passkey does not answer it.
+pub(super) async fn made(
+    state: &AppState,
+    headers: &HeaderMap,
+    body: MadeBody,
+) -> Result<Made, Response> {
+    let denied = || refused(StatusCode::FORBIDDEN, "denied");
+    let party = relying_party(&state.public_url)
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "unavailable"))?;
+    let ceremony = ceremony(state, headers).await.ok_or_else(denied)?;
+    let (Ceremony::Join { registration, .. } | Ceremony::AddPasskey { registration, .. }) =
+        &ceremony
+    else {
+        return Err(denied());
+    };
+    let passkey = party
+        .finish_passkey_registration(&body.credential, registration)
+        .map_err(|_| denied())?;
+    let label = body
+        .label
+        .as_deref()
+        .and_then(profiles::profile_name)
+        .unwrap_or_else(|| "Passkey".to_string());
+    Ok(Made {
+        ceremony,
+        passkey,
+        label,
+    })
+}
+
+/// Signs in with the passkey just saved on `profile`, or says why it was not: its code went
+/// first, or saving failed.
+pub(super) fn saved(
+    state: &AppState,
+    saved: Result<Option<Uuid>, sqlx::Error>,
+    profile: Uuid,
+    what: &'static str,
+) -> Response {
+    match saved {
+        Ok(Some(id)) => signed_in(state, Way::Passkey(id), profile),
+        Ok(None) => refused(StatusCode::CONFLICT, "code"),
+        Err(error) => failed(what, &error),
+    }
 }
 
 /// Makes the profile with the passkey the browser just made, using up the code.
 async fn join(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<JoinBody>,
+    Json(body): Json<MadeBody>,
 ) -> Response {
-    let Some(party) = relying_party(&state.public_url) else {
-        return refused(StatusCode::NOT_FOUND, "unavailable");
+    let made = match made(&state, &headers, body).await {
+        Ok(made) => made,
+        Err(refusal) => return refusal,
     };
-    let Some(Ceremony::Join {
+    let Ceremony::Join {
         code,
         name,
         profile,
-        registration,
-    }) = ceremony(&state, &headers).await
+        ..
+    } = made.ceremony
     else {
         return refused(StatusCode::FORBIDDEN, "denied");
     };
-    let Ok(passkey) = party.finish_passkey_registration(&body.credential, &registration) else {
-        return refused(StatusCode::FORBIDDEN, "denied");
-    };
-    let label = body
-        .label
-        .as_deref()
-        .and_then(profiles::profile_name)
-        .unwrap_or_else(|| "Passkey".to_string());
-    match make_profile(&state, code, profile, &name, &passkey, &label).await {
-        Ok(Some(id)) => signed_in(&state, Way::Passkey(id), profile),
-        Ok(None) => refused(StatusCode::CONFLICT, "code"),
-        Err(error) => failed("passkey join", &error),
-    }
+    let result = make_profile(&state, code, profile, &name, &made.passkey, &made.label).await;
+    saved(&state, result, profile, "passkey join")
 }
 
 /// Uses up the code to make the profile with its first passkey. None when the code went first.
@@ -217,7 +262,7 @@ async fn make_profile(
     code: Uuid,
     profile: Uuid,
     name: &str,
-    passkey: &webauthn_rs::prelude::Passkey,
+    passkey: &Passkey,
     label: &str,
 ) -> Result<Option<Uuid>, sqlx::Error> {
     let mut change = state.pool.begin().await?;

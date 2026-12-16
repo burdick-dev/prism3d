@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { fakeApi } from "../../../__tests__/fake-api";
 import { badLabel, lastPasskey, unchanged } from "../people";
 import { People } from "../section";
+import { changes, workshop as openWorkshop } from "./workshop";
 
 const key = (id: string, label: string) => ({
   id,
@@ -15,7 +15,7 @@ const grace = { id: "grace", name: "Grace", sign_ins: ["GitHub"], passkeys: [key
 const code = { code: "7KQM-2RX9-TB4H", expires_at: "2026-12-15T12:10:00Z" };
 
 function workshop(people: unknown[] = [ada, grace], you: string | null = "ada") {
-  return fakeApi({ "GET /api/people": { body: { you, people, invites: [] } } });
+  return openWorkshop({ you, people, invites: [] });
 }
 
 const passkeysOf = (name: string) => screen.getByRole("list", { name: `${name}'s passkeys` });
@@ -51,16 +51,8 @@ describe("passkeys in the people list", () => {
 
   test("renames a passkey in place and shows the saved name", async () => {
     const api = workshop();
-    api.route("PATCH /api/people/passkeys/k2", () => {
-      api.route("GET /api/people", {
-        body: {
-          you: "ada",
-          people: [{ ...ada, passkeys: [key("k1", "Laptop"), key("k2", "Work phone")] }],
-          invites: [],
-        },
-      });
-      return { status: 204 };
-    });
+    const renamed = { ...ada, passkeys: [key("k1", "Laptop"), key("k2", "Work phone")] };
+    changes(api, "PATCH /api/people/passkeys/k2", { status: 204 }, { you: "ada", people: [renamed], invites: [] });
     render(<People />);
     const phone = (await screen.findByText("Phone")).closest("li") as HTMLElement;
     fireEvent.click(within(phone).getByRole("button", { name: "Rename" }));
@@ -102,10 +94,7 @@ describe("passkeys in the people list", () => {
 
 test("a removed passkey goes even when the list cannot be read again", async () => {
   const api = workshop();
-  api.route("DELETE /api/people/passkeys/k2", () => {
-    api.route("GET /api/people", { status: 500 });
-    return { status: 204 };
-  });
+  changes(api, "DELETE /api/people/passkeys/k2", { status: 204 }, null);
   render(<People />);
   const phone = (await screen.findByText("Phone")).closest("li") as HTMLElement;
   fireEvent.click(within(phone).getByRole("button", { name: "Remove" }));

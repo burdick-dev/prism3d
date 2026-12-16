@@ -289,3 +289,41 @@ async fn two_people_removing_each_others_lost_passkeys_at_once_both_succeed() {
         assert_eq!([one.0, two.0], [StatusCode::NO_CONTENT; 2]);
     }
 }
+
+#[tokio::test]
+async fn a_passkey_made_to_join_cannot_be_added_with_it_and_one_made_to_add_cannot_join() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (_, invite) = call(&app, &ada, Method::POST, "/api/people/invites", None).await;
+    let device = device_code(&app, &ada).await;
+    let crossed = [
+        (
+            "/login/passkey/join/options",
+            json!({ "code": invite["code"], "name": "Grace" }),
+            "/login/passkey/add",
+        ),
+        (
+            "/login/passkey/add/options",
+            json!({ "code": device }),
+            "/login/passkey/join",
+        ),
+    ];
+    for (begin, code, finish) in crossed {
+        let mut browser = Browser::new(&app);
+        let mut key = Authenticator::new(&browser.origin);
+        let (status, options) = browser.post(begin, &code).await;
+        assert_eq!(status, StatusCode::OK);
+        let credential = key.create(&options);
+        let (status, refusal) = browser
+            .post(finish, &json!({ "credential": credential }))
+            .await;
+        assert_eq!(
+            (status, refusal),
+            (StatusCode::FORBIDDEN, json!({ "error": "denied" }))
+        );
+        assert_eq!(browser.session(), None);
+    }
+    let (_, people) = call(&app, &ada, Method::GET, "/api/people", None).await;
+    assert_eq!(people["people"].as_array().unwrap().len(), 1);
+    assert_eq!(passkeys_of(&app, &ada, "Ada").await.len(), 1);
+}

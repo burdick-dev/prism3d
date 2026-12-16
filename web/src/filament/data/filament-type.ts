@@ -14,7 +14,11 @@ export type TypeProperty =
   | "drying_hours"
   | "density"
   | "glass_transition"
-  | "melting_temperature";
+  | "melting_temperature"
+  | "enclosure";
+
+/** Whether a filament needs an enclosed printer. */
+export type EnclosureLevel = "required" | "recommended" | "not_needed";
 
 /** A type's default and usual range for one setting or property. */
 export type TypeValue = {
@@ -31,6 +35,9 @@ export type TypeValue = {
   source: "table" | "catalog";
   url: string | null;
   count: number | null;
+  /** The default of a property given as a level rather than a number: `enclosure`'s. `null` for
+   * the rest. */
+  level: EnclosureLevel | null;
 };
 
 export type FilamentType = {

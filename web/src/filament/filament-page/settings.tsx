@@ -2,20 +2,10 @@ import type { ReactNode } from "react";
 import type { Filament, Range, SizeSummary, Sources, Spool, StoreLink } from "../data/catalog";
 import type { Note } from "../data/errata";
 import type { TypeProperty } from "../data/filament-type";
-import {
-  amount,
-  enclosureOf,
-  hardnessOf,
-  NONE,
-  rangeOf,
-  sourceLine,
-  sourceName,
-  toleranceOf,
-  weight,
-} from "../data/format";
+import { amount, hardnessOf, NONE, rangeOf, sourceLine, sourceName, toleranceOf, weight } from "../data/format";
 import { propertyName } from "./datasheet";
 import { Marks } from "./errata";
-import { type FromType, sourcesOf, type Typed, typed, typedDrying } from "./typed";
+import { type FromType, sourcesOf, type Typed, typed, typedDrying, typedEnclosure } from "./typed";
 
 /** A setting, its value, and the field its catalog is recorded under (Figma 175:3339); with what
  * the filament's type says of it (Figma 337:3078). */
@@ -37,7 +27,7 @@ export function printTiles(filament: Filament): Tile[] {
     { field: "fan", label: "Fan", value: rangeOf(filament.fan, "%") },
     { field: "max_flow", label: "Max flow", value: amount(filament.max_flow, "mm³/s") },
     { field: "print_speed", label: "Print speed", ...ranged("print_speed", filament.print_speed, "mm/s") },
-    { field: "enclosure", label: "Enclosure", value: enclosureOf(filament.enclosure) },
+    { field: "enclosure", label: "Enclosure", ...typedEnclosure(type, filament.enclosure) },
     { field: "min_nozzle", label: "Min nozzle", value: amount(filament.min_nozzle, "mm") },
   ];
 }

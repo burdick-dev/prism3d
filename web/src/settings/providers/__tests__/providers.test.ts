@@ -1,12 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  applyPreset,
-  clearedDraft,
-  type Preset,
-  providerBody,
-  saveResult,
-  toggleResult,
-} from "../providers";
+import { applyPreset, clearedDraft, type Preset, providerBody, saveResult, toggleResult } from "../providers";
 
 const google: Preset = {
   name: "Google",

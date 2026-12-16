@@ -1,7 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { joinError, loginPath, shouldSkipSignIn, signInError, signInStart } from "../flow";
+import { joinError, loginPath, safeNext, shouldSkipSignIn, signInError, signInStart } from "../flow";
 
 describe("sign-in", () => {
+  test("goes on only to a path on this site after signing in", () => {
+    expect(safeNext("/settings?tab=people")).toBe("/settings?tab=people");
+    expect(safeNext(null)).toBe("/");
+    for (const unsafe of [
+      "javascript:alert(1)",
+      "https://elsewhere.example",
+      "//elsewhere.example",
+      "/\\elsewhere",
+      "/login",
+      "/x\ny",
+      "/x\u0085y",
+    ]) {
+      expect(safeNext(unsafe)).toBe("/");
+    }
+  });
+
   test("sends the person to the provider and keeps the return path", () => {
     expect(signInStart("abc", "/settings")).toBe("/login/start?provider=abc&next=%2Fsettings");
     expect(loginPath("/settings")).toBe("/login?next=%2Fsettings");
@@ -20,15 +36,17 @@ describe("sign-in", () => {
   });
 
   test("skips the page only when one provider can be used immediately", () => {
-    const one = { providers: [{ id: "a", name: "A" }], setup: false };
+    const one = { passkeys: false, providers: [{ id: "a", name: "A" }], setup: false };
     expect(shouldSkipSignIn(one, null, false)).toBe(true);
     expect(shouldSkipSignIn({ ...one, setup: true }, null, false)).toBe(false);
     expect(shouldSkipSignIn(one, "denied", false)).toBe(false);
     expect(shouldSkipSignIn(one, "nope", false)).toBe(false);
     expect(shouldSkipSignIn(one, null, true)).toBe(false);
-    expect(shouldSkipSignIn({ providers: [...one.providers, { id: "b", name: "B" }], setup: false }, null, false)).toBe(
+    expect(shouldSkipSignIn({ ...one, providers: [...one.providers, { id: "b", name: "B" }] }, null, false)).toBe(
       false,
     );
-    expect(shouldSkipSignIn({ providers: [], setup: false }, null, false)).toBe(false);
+    expect(shouldSkipSignIn({ ...one, providers: [] }, null, false)).toBe(false);
+    // A passkey may be the way in, so the page stays.
+    expect(shouldSkipSignIn({ ...one, passkeys: true }, null, false)).toBe(false);
   });
 });

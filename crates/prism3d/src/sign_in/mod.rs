@@ -1,19 +1,23 @@
-//! Signing in through configured identity providers, and the settings that control it.
+//! Signing in with passkeys or configured identity providers, and the settings that control it.
 
 mod cookie;
 mod flow;
 mod jwks;
 mod login;
+mod passkey_store;
+mod passkeys;
 mod people;
 mod policy;
 mod preset;
 mod profiles;
 mod provider;
+mod rules;
 mod session;
 mod settings_api;
 
 pub use cookie::session_cookie;
 pub use login::routes as login_routes;
+pub use passkeys::routes as passkey_routes;
 pub use people::routes as people_routes;
 pub use preset::presets;
 pub use profiles::setup_code;

@@ -33,8 +33,8 @@ use super::provider::consume_login_state;
 use super::provider::enabled_providers;
 use super::provider::provider;
 use super::session::LOGIN_COOKIE;
-use super::session::admitted;
 use super::session::clear_session;
+use super::session::current_profile;
 use super::session::named_cookie;
 use super::session::set_login;
 use super::session::set_session;
@@ -62,16 +62,16 @@ struct LoginQuery {
     stay: Option<String>,
 }
 
-/// With one provider and nothing to show, goes straight to that provider.
+/// With one provider and nothing to show, goes straight to that provider. Someone already signed
+/// in goes on to `next`. An open workshop still shows the page: it lets everyone in, but the first
+/// person sets up there, and anyone may sign in before sign-in is required (ADR 0004).
 async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<LoginQuery>,
 ) -> Response {
-    match admitted(&state, &headers).await {
-        Ok(true) => return see_other(&safe_next(query.next.as_deref()), None),
-        Ok(false) => {}
-        Err(status) => return status.into_response(),
+    if current_profile(&state, &headers).await.is_some() {
+        return see_other(&safe_next(query.next.as_deref()), None);
     }
     let providers = match enabled_providers(&state.pool).await {
         Ok(providers) => providers,
@@ -82,7 +82,8 @@ async fn login(
         Err(error) => return internal("profiles")(error).into_response(),
     };
     let next = safe_next(query.next.as_deref());
-    if let Some(start) = straight_to(&providers, &query, setup, &next) {
+    let passkeys = super::passkeys::relying_party(&state.public_url).is_some();
+    if let Some(start) = straight_to(&providers, &query, setup || passkeys, &next) {
         return see_other(&start, None);
     }
     if let Some(index) = state.workshop_index.clone() {
@@ -92,16 +93,16 @@ async fn login(
 }
 
 /// The only provider's start, when there is nothing to show first: no error, no "stay", and no
-/// setup code to enter.
+/// other choice, such as a setup code to enter or a passkey to sign in with.
 fn straight_to(
     providers: &[super::provider::Provider],
     query: &LoginQuery,
-    setup: bool,
+    other_choice: bool,
     next: &str,
 ) -> Option<String> {
     let quiet = query.error.is_none() && query.stay.is_none();
     match providers {
-        [only] if quiet && !setup => Some(format!(
+        [only] if quiet && !other_choice => Some(format!(
             "/login/start?provider={}&next={}",
             only.id,
             urlencoding::encode(next)
@@ -144,6 +145,8 @@ async fn return_to(Path(page): Path<String>, RawQuery(query): RawQuery) -> Respo
 
 #[derive(Serialize)]
 struct SignInChoices {
+    /// True when browsers offer passkeys at the workshop's address.
+    passkeys: bool,
     providers: Vec<SignInChoice>,
     /// True while no profile exists: the first person enters the setup code from the log.
     setup: bool,
@@ -169,7 +172,11 @@ async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignIn
             name: provider.name,
         })
         .collect();
-    Ok(Json(SignInChoices { providers, setup }))
+    Ok(Json(SignInChoices {
+        passkeys: super::passkeys::relying_party(&state.public_url).is_some(),
+        providers,
+        setup,
+    }))
 }
 
 #[derive(Deserialize)]

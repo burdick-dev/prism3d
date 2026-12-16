@@ -107,3 +107,5 @@ Component tests run in a simulated DOM (happy-dom, preloaded by `web/bunfig.toml
 - It was not seen to fail when the behavior it checks was broken.
 
 Pure decision logic, such as request outcomes and provider drafts, is tested as plain functions without rendering.
+
+A standard browser API, such as `navigator.credentials` for passkeys, is a contract like the HTTP API, and a unit test of plain functions may stand in for it. The stand-in only shows what our code asks of the browser and does with its answer, not that a real browser accepts it, so a Playwright scenario must exercise the real API as well. Pass the stand-in to the function under test as an argument; do not replace the browser's own object.

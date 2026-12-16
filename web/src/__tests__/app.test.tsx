@@ -27,9 +27,9 @@ describe("the app", () => {
 
   test("shows the sign-in page at /login, outside the shell", async () => {
     window.history.replaceState(null, "", "/login?stay=1");
-    fakeApi({ "GET /api/sign-in": { body: { providers: [], setup: false } } });
+    fakeApi({ "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } } });
     render(<App />);
-    expect(await screen.findByText("No identity providers are enabled.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Sign in with a passkey" })).toBeTruthy();
     expect(screen.queryByRole("navigation")).toBeNull();
   });
 });

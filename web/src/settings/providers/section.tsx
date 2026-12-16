@@ -8,7 +8,7 @@ import {
   clearedDraft,
   lastOne,
   lost,
-  needProvider,
+  needPasskeys,
   type Preset,
   type Provider,
   type ProviderDraft,
@@ -16,7 +16,6 @@ import {
   rejected,
   saveResult,
   toggleResult,
-  turnOffLocked,
   unchanged,
   unread,
 } from "./providers";
@@ -91,7 +90,7 @@ export function IdentityProviders() {
       return;
     }
     if (result.kind === "conflict") {
-      setNotice(needProvider);
+      setNotice(needPasskeys);
       return;
     }
     if (result.kind === "failed") {
@@ -102,7 +101,6 @@ export function IdentityProviders() {
   }
 
   async function toggle(provider: Provider) {
-    if (turnOffLocked(required, providers ?? [], provider.id)) return;
     setNotice(null);
     const result = await post(`/api/identity-providers/${provider.id}`, {
       enabled: !provider.enabled,

@@ -58,6 +58,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .merge(pages::routes())
         .merge(sign_in::login_routes())
+        .merge(sign_in::passkey_routes())
         .nest_service("/assets", tower_http::services::ServeDir::new(assets));
     let signed_in = Router::new()
         .route("/api/session/check", get(session_check))

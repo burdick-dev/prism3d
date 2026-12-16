@@ -1,5 +1,5 @@
 import { Banner, Button, PageHeader } from "../../ui";
-import { type Provider, protocolLabel, turnOffLocked } from "./providers";
+import { type Provider, protocolLabel } from "./providers";
 
 export function ProviderList({
   providers,
@@ -33,8 +33,8 @@ export function ProviderList({
       <div className="section-head">
         <h2>Sign-in</h2>
         <p>
-          Turn this on to require a provider. Providers can be saved while it is off, and a saved secret is not shown
-          again.
+          Turn this on to require a passkey or a provider. Providers can be saved while it is off, and a saved secret is
+          not shown again.
         </p>
       </div>
       {error ? <Banner>{error}</Banner> : null}
@@ -56,15 +56,11 @@ export function ProviderList({
           />
         </article>
         {providers?.map((provider) => {
-          const locked = turnOffLocked(required, providers, provider.id);
           return (
             <article key={provider.id} className="provider">
               <div>
                 <p className="provider-name">{provider.name}</p>
-                <p>
-                  {protocolLabel(provider.protocol)}
-                  {locked ? " · Sign-in is required, so this stays on" : ""}
-                </p>
+                <p>{protocolLabel(provider.protocol)}</p>
               </div>
               <button
                 type="button"
@@ -72,7 +68,7 @@ export function ProviderList({
                 role="switch"
                 aria-checked={provider.enabled}
                 aria-label={provider.name}
-                disabled={locked || busy}
+                disabled={busy}
                 onClick={() => onToggle(provider)}
               />
             </article>

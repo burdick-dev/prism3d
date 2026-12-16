@@ -21,7 +21,8 @@ async fn run() -> Result<(), String> {
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
         .parse()
         .map_err(|_| "PROJECT_BIND must be an ip:port address")?;
-    let (listener, router) = project_service::start(&database_url, bind).await?;
+    let config = project_service::Config::from_lookup(|name| std::env::var(name).ok())?;
+    let (listener, router) = project_service::start_configured(&database_url, bind, config).await?;
     // Register before announcing readiness. Docker stops the service with SIGTERM.
     #[cfg(unix)]
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())

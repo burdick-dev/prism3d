@@ -5,10 +5,12 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::extract::Request;
 use axum::extract::State;
+use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header;
 use axum::middleware;
 use axum::middleware::Next;
+use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
@@ -25,6 +27,8 @@ use super::provider::Provider;
 use super::store;
 use crate::Config;
 use crate::Profile;
+
+mod settings;
 
 type Api<T> = Result<T, StatusCode>;
 
@@ -48,7 +52,10 @@ pub(crate) fn routes(pool: PgPool, config: Config) -> Result<Router, String> {
 
 fn router(state: Discover) -> Router {
     Router::new()
-        .route("/api/projects/discover/settings", get(settings).put(save))
+        .route(
+            "/api/projects/discover/settings",
+            get(settings::read).put(settings::update),
+        )
         .route("/api/projects/discover/test", post(test_connection))
         .route("/api/projects/discover/search", post(search))
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -60,71 +67,8 @@ async fn no_store(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     response
         .headers_mut()
-        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
-}
-
-#[derive(Serialize)]
-struct Settings {
-    provider: Option<Provider>,
-    has_api_key: bool,
-    credentials_available: bool,
-    communities: Vec<communities::Community>,
-    providers: [provider::Choice; 2],
-}
-
-async fn settings(State(state): State<Discover>, profile: Profile) -> Api<Json<Settings>> {
-    let current = store::read(&state.pool, profile.0)
-        .await
-        .map_err(database_failed)?;
-    Ok(Json(Settings {
-        provider: current.provider.as_deref().and_then(Provider::from_id),
-        has_api_key: current.credential.is_some(),
-        credentials_available: state.vault.is_some(),
-        communities: communities::list(&state.builtin, current.communities.0),
-        providers: provider::choices(),
-    }))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Save {
-    provider: Option<Provider>,
-    api_key: Option<String>,
-    custom_communities: Vec<Entry>,
-}
-
-async fn save(
-    State(state): State<Discover>,
-    profile: Profile,
-    Json(body): Json<Save>,
-) -> Api<StatusCode> {
-    let communities = communities::normalize(body.custom_communities, &state.builtin)
-        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
-    let provider = body.provider.map(Provider::id);
-    let encrypted = match body.api_key {
-        Some(key) if valid_key(&key) => {
-            let provider = provider.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
-            let vault = state
-                .vault
-                .as_deref()
-                .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-            Some(
-                vault
-                    .seal(profile.0, provider, &key)
-                    .ok_or_else(|| credential_failed("encrypt"))?,
-            )
-        }
-        Some(_) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
-        None => None,
-    };
-    if !store::save(&state.pool, profile.0, provider, encrypted, communities)
-        .await
-        .map_err(database_failed)?
-    {
-        return Err(StatusCode::UNPROCESSABLE_ENTITY);
-    }
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -180,16 +124,16 @@ async fn search(
     State(state): State<Discover>,
     profile: Profile,
     Json(body): Json<Search>,
-) -> Api<Json<SearchResults>> {
+) -> Result<Json<SearchResults>, SearchError> {
     let query = body.query.trim();
     if query.is_empty() || query.chars().count() > 200 || query.chars().any(char::is_control) {
-        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        return Err(StatusCode::UNPROCESSABLE_ENTITY.into());
     }
     let saved = store::read(&state.pool, profile.0)
         .await
         .map_err(database_failed)?;
     if !communities::valid_scope(&body.domains, &state.builtin, &saved.communities.0) {
-        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        return Err(StatusCode::UNPROCESSABLE_ENTITY.into());
     }
     let provider = saved
         .provider
@@ -204,8 +148,7 @@ async fn search(
     let results = state
         .web
         .search(provider, &key, query, &body.domains)
-        .await
-        .map_err(provider_failed)?;
+        .await?;
     Ok(Json(SearchResults { results }))
 }
 
@@ -218,7 +161,7 @@ fn open_key(
     let bytes = credential.ok_or(StatusCode::CONFLICT)?;
     vault
         .open(profile.0, provider.id(), &bytes)
-        .ok_or_else(|| credential_failed("decrypt"))
+        .ok_or(StatusCode::CONFLICT)
 }
 
 fn database_failed(error: sqlx::Error) -> StatusCode {
@@ -226,9 +169,43 @@ fn database_failed(error: sqlx::Error) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
-fn credential_failed(operation: &'static str) -> StatusCode {
-    tracing::error!(operation, "Discover credential error");
-    StatusCode::INTERNAL_SERVER_ERROR
+enum SearchError {
+    Status(StatusCode),
+    ScopeTooLong,
+}
+
+impl From<StatusCode> for SearchError {
+    fn from(status: StatusCode) -> Self {
+        Self::Status(status)
+    }
+}
+
+impl From<provider::Failure> for SearchError {
+    fn from(failure: provider::Failure) -> Self {
+        match failure {
+            provider::Failure::ScopeTooLong => Self::ScopeTooLong,
+            other => Self::Status(provider_failed(other)),
+        }
+    }
+}
+
+impl IntoResponse for SearchError {
+    fn into_response(self) -> Response {
+        #[derive(Serialize)]
+        struct Explanation {
+            code: &'static str,
+        }
+        match self {
+            Self::Status(status) => status.into_response(),
+            Self::ScopeTooLong => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(Explanation {
+                    code: "scope_too_long",
+                }),
+            )
+                .into_response(),
+        }
+    }
 }
 
 fn provider_failed(failure: provider::Failure) -> StatusCode {

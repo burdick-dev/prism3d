@@ -17,29 +17,34 @@ export function SearchResults({
   edit: () => void;
   searchAll: (query: string) => void;
 }) {
-  if (search.isPending) return <p role="status">Searching model sites…</p>;
   if (search.isError) {
+    return <SearchUnavailable query={submitted.query} retry={() => search.mutate(submitted)} />;
+  }
+  if (!search.isSuccess) return <p role="status">Searching model sites…</p>;
+  if (search.data.kind === "scope_too_long") {
     return (
       <section className="card project-panel">
         <div role="alert">
-          <h2>Web search is unavailable</h2>
-          <p>Your search is still here. Try again or go back to Library.</p>
+          <h2>Search scope is too long</h2>
+          <p>Shorten your query or select fewer communities, then search again.</p>
           <p className="project-query">Search: “{submitted.query}”</p>
         </div>
-        <div className="project-chips">
-          <Button type="button" onClick={() => search.mutate(submitted)}>
-            Try again
-          </Button>
-          <a className="project-chip" href={LIBRARY}>
-            Go to Library
-          </a>
-        </div>
+        <Button type="button" className="project-chip" onClick={edit}>
+          Edit search
+        </Button>
       </section>
     );
   }
-  const results = search.data?.results.filter((result) => isWebLink(result.url)) ?? [];
+  const { results } = search.data;
   if (!results.length) {
-    return <NoResults submitted={submitted} communities={communities} edit={edit} searchAll={searchAll} />;
+    return (
+      <NoResults
+        submitted={submitted}
+        communities={communities}
+        edit={edit}
+        searchAll={() => searchAll(submitted.query)}
+      />
+    );
   }
   return (
     <section className="project-results" aria-label="Search results">
@@ -56,6 +61,26 @@ export function SearchResults({
   );
 }
 
+function SearchUnavailable({ query, retry }: { query: string; retry: () => void }) {
+  return (
+    <section className="card project-panel">
+      <div role="alert">
+        <h2>Web search is unavailable</h2>
+        <p>Your search is still here. Try again or go back to Library.</p>
+        <p className="project-query">Search: “{query}”</p>
+      </div>
+      <div className="project-chips">
+        <Button type="button" onClick={retry}>
+          Try again
+        </Button>
+        <a className="project-chip" href={LIBRARY}>
+          Go to Library
+        </a>
+      </div>
+    </section>
+  );
+}
+
 function NoResults({
   submitted,
   communities,
@@ -65,18 +90,21 @@ function NoResults({
   submitted: SearchScope;
   communities: Community[];
   edit: () => void;
-  searchAll: (query: string) => void;
+  searchAll: () => void;
 }) {
-  const narrower = submitted.domains.length < communities.length;
-  const site = communities.find(({ domain }) => submitted.domains.length === 1 && submitted.domains[0] === domain);
+  const canBroaden = submitted.domains.length < communities.length;
+  const onlyDomain = submitted.domains.length === 1 ? submitted.domains[0] : undefined;
+  const site = canBroaden ? communities.find(({ domain }) => onlyDomain === domain) : undefined;
   return (
     <section className="card project-panel" aria-live="polite">
-      <h2>{narrower && site ? `No results from ${site.name}` : "No results found"}</h2>
-      <p>{narrower ? "Try a simpler search or look across all model sites." : "Try a simpler or different search."}</p>
+      <h2>{site ? `No results from ${site.name}` : "No results found"}</h2>
+      <p>
+        {canBroaden ? "Try a simpler search or look across all model sites." : "Try a simpler or different search."}
+      </p>
       <p className="project-query">Search: “{submitted.query}”</p>
       <div className="project-chips">
-        {narrower ? (
-          <Button type="button" onClick={() => searchAll(submitted.query)}>
+        {canBroaden ? (
+          <Button type="button" onClick={searchAll}>
             Search all model sites
           </Button>
         ) : null}
@@ -86,11 +114,6 @@ function NoResults({
       </div>
     </section>
   );
-}
-
-function isWebLink(value: string) {
-  const url = URL.parse(value);
-  return url && (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password;
 }
 
 function ResultCard({ result }: { result: SearchResult }) {

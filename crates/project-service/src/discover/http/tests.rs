@@ -118,7 +118,7 @@ async fn saved_credentials_and_selected_domains_drive_transient_search() {
             .send()
     };
     assert!(
-        save(json!({"provider":"brave","api_key":SEARCH_KEY,"custom_communities":[]}))
+        save(json!({"action":"save_provider","provider":"brave","api_key":SEARCH_KEY}))
             .await
             .unwrap()
             .status()
@@ -137,16 +137,16 @@ async fn saved_credentials_and_selected_domains_drive_transient_search() {
         );
     }
     assert_eq!(
-        save(json!({"provider":"mojeek","api_key":SEARCH_KEY,"custom_communities":[]}))
+        save(json!({"action":"save_provider","provider":"mojeek","api_key":SEARCH_KEY}))
             .await
             .unwrap()
             .status(),
         StatusCode::NO_CONTENT
     );
-    assert_eq!(save(json!({"provider":"mojeek","custom_communities":[{"name":"Models","domain":"models.example"}]}))
+    assert_eq!(save(json!({"action":"add_community","community":{"name":"Models","domain":"models.example"}}))
         .await.unwrap().status(), StatusCode::NO_CONTENT);
     assert_eq!(
-        save(json!({"provider":"brave","custom_communities":[]}))
+        save(json!({"action":"save_provider","provider":"brave"}))
             .await
             .unwrap()
             .status(),
@@ -164,8 +164,13 @@ async fn saved_credentials_and_selected_domains_drive_transient_search() {
             {"title":"Other clip","url":"https://models.example/items/2","domain":"models.example","snippet":null}
         ]})
     );
-    assert_eq!(save(json!({"provider":null,"custom_communities":[{"name":"Models","domain":"models.example"}]}))
-        .await.unwrap().status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        save(json!({"action":"remove_provider"}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
     assert_eq!(
         write("search", query).await.unwrap().status(),
         StatusCode::CONFLICT

@@ -51,13 +51,10 @@ function DiscoverSettingsPanel({
   if (settings.isError) {
     return (
       <div className="discover-settings-panels">
-        <Banner>{editor.feedback?.error ?? "Projects settings are unavailable."}</Banner>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={settings.isFetching}
-          onClick={() => void settings.refetch()}
-        >
+        <Banner>
+          {editor.feedback?.kind === "reload-error" ? editor.feedback.message : "Projects settings are unavailable."}
+        </Banner>
+        <Button type="button" variant="secondary" disabled={editor.busy} onClick={editor.reload}>
           Try again
         </Button>
       </div>
@@ -65,11 +62,16 @@ function DiscoverSettingsPanel({
   }
   return (
     <div className="discover-settings-panels">
-      {editor.feedback?.error ? <Banner>{editor.feedback.error}</Banner> : null}
-      {editor.feedback?.success ? <p role="status">{editor.feedback.success}</p> : null}
-      {editor.busy ? <p role="status">Updating Discover settings…</p> : null}
+      <EditorStatus busy={editor.busy} feedback={editor.feedback} />
       <SearchProvider settings={settings.data} editor={editor} />
       <Communities settings={settings.data} editor={editor} />
     </div>
   );
+}
+
+function EditorStatus({ busy, feedback }: Pick<ReturnType<typeof useEditor>, "busy" | "feedback">) {
+  if (busy) return <p role="status">Updating Discover settings…</p>;
+  if (feedback?.kind === "error") return <Banner>{feedback.message}</Banner>;
+  if (feedback?.kind === "success") return <p role="status">{feedback.message}</p>;
+  return null;
 }

@@ -1,33 +1,37 @@
 import { useRef, useState } from "react";
-import {
-  type DiscoverSettings,
-  putDiscoverSettings,
-  type SettingsUpdate,
-  testDiscoverConnection,
-} from "../../projects/data/api";
+import { putDiscoverSettings, type SettingsAction, testDiscoverConnection } from "../../projects/data/api";
 
-type Feedback = { success?: string; error?: string };
+type Feedback = { kind: "success" | "error" | "reload-error"; message: string };
 
-export function customCommunities(settings: DiscoverSettings) {
-  return settings.communities.filter(({ custom }) => custom).map(({ domain, name }) => ({ domain, name }));
-}
+const savedMessages: Record<SettingsAction["action"], string> = {
+  save_provider: "Discover settings saved.",
+  remove_provider: "Key removed. Discover search is disabled.",
+  add_community: "Community added.",
+  remove_community: "Community removed.",
+};
+const saveFailed = "Could not save Discover settings. Check your entries and try again.";
 
-/** Serialize changes: the settings API replaces the community list along with the provider. */
+/** Keep one operation in flight, including the reload that follows a write. */
 export function useEditor(refresh: () => Promise<{ isError: boolean }>) {
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
 
+  function clear() {
+    setFeedback(undefined);
+  }
+
   async function run(effect: () => Promise<Feedback>, fallback: string) {
     if (running.current) return false;
     running.current = true;
     setBusy(true);
-    setFeedback(undefined);
+    clear();
     try {
-      setFeedback(await effect());
-      return true;
+      const result = await effect();
+      setFeedback(result);
+      return result.kind !== "error";
     } catch {
-      setFeedback({ error: fallback });
+      setFeedback({ kind: "error", message: fallback });
       return false;
     } finally {
       running.current = false;
@@ -35,19 +39,34 @@ export function useEditor(refresh: () => Promise<{ isError: boolean }>) {
     }
   }
 
-  function save(update: SettingsUpdate, success: string) {
+  function save(update: SettingsAction) {
     return run(async () => {
-      await putDiscoverSettings(update);
-      return (await refresh()).isError ? { error: "Settings were saved, but could not be reloaded." } : { success };
-    }, "Could not save Discover settings. Check your entries and try again.");
+      const outcome = await putDiscoverSettings(update);
+      if (outcome !== "saved") return { kind: "error", message: saveRejection(update.action, outcome) };
+      if ((await refresh()).isError) {
+        return { kind: "reload-error", message: "Settings were saved, but could not be reloaded." };
+      }
+      return { kind: "success", message: savedMessages[update.action] };
+    }, saveFailed);
   }
 
   function test(provider: string, key?: string) {
     return run(async () => {
       await testDiscoverConnection(provider, key);
-      return { success: "Connection test passed. Testing does not save changes." };
+      return { kind: "success", message: "Connection test passed. Testing does not save changes." };
     }, "Could not test the connection. Check the provider and API key and try again.");
   }
 
-  return { busy, feedback, clear: () => setFeedback(undefined), save, test };
+  function reload() {
+    clear();
+    void refresh();
+  }
+
+  return { busy, feedback, clear, reload, save, test };
+}
+
+function saveRejection(action: SettingsAction["action"], outcome: "invalid" | "conflict") {
+  if (action !== "add_community") return saveFailed;
+  if (outcome === "conflict") return "That domain is already a Discover community, or your list is full.";
+  return "Could not add the community. Check the name and domain.";
 }

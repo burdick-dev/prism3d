@@ -1,7 +1,8 @@
-import { useState } from "react";
-import type { DiscoverSettings, SearchProviderInfo } from "../../projects/data/api";
-import { Button, Field, Select } from "../../ui";
-import { customCommunities, type useEditor } from "./use-editor";
+import { type FormEvent, useId, useState } from "react";
+import type { DiscoverSettings, SearchProviderInfo, SettingsAction } from "../../projects/data/api";
+import { Banner, Button, Field, Select } from "../../ui";
+import { providerDraft } from "./provider-draft";
+import type { useEditor } from "./use-editor";
 
 export function SearchProvider({
   settings,
@@ -10,126 +11,140 @@ export function SearchProvider({
   settings: DiscoverSettings;
   editor: ReturnType<typeof useEditor>;
 }) {
-  const draft = useProviderDraft(settings, editor);
+  const [selected, setSelected] = useState<string>();
+  const [key, setKey] = useState("");
+  const { choice, reuse, save, test } = providerDraft(settings, selected, key);
+
+  async function apply(action: SettingsAction) {
+    if (!(await editor.save(action))) return;
+    setSelected(undefined);
+    setKey("");
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (save) void apply(save);
+  }
+
   return (
-    <form
-      className="discover-settings-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (draft.canSave) void draft.save(draft.provider);
-      }}
-    >
+    <form className="discover-settings-form" onSubmit={submit}>
       <header>
         <h3>Search provider</h3>
         <p>Choose how Discover searches the web for your profile.</p>
       </header>
-      <Availability settings={settings} />
+      <CredentialNotice settings={settings} />
       <Select
         label="Provider"
-        value={draft.provider ?? ""}
+        value={choice?.id ?? ""}
         disabled={editor.busy || settings.providers.length === 0}
-        onChange={(event) => draft.choose(event.target.value || null)}
+        onChange={(event) => {
+          setSelected(event.target.value);
+          setKey("");
+          editor.clear();
+        }}
       >
-        <option value="">Disabled</option>
+        {!choice ? (
+          <option value="" disabled>
+            Disabled
+          </option>
+        ) : null}
         {settings.providers.map(({ id, name }) => (
           <option key={id} value={id}>
             {name}
           </option>
         ))}
       </Select>
-      {draft.choice ? (
-        <>
-          <ProviderHelp choice={draft.choice} />
-          <Field
-            label="Web search API key"
-            type="password"
-            autoComplete="off"
-            hint={draft.reuse ? "Leave blank to keep your saved key." : "Use a key issued for the selected provider."}
-            disabled={editor.busy || !settings.credentials_available}
-            value={draft.key}
-            onChange={(event) => draft.changeKey(event.target.value)}
-          />
-        </>
+      {choice ? (
+        <ProviderKey
+          choice={choice}
+          reuse={reuse}
+          disabled={editor.busy || !settings.credentials_available}
+          value={key}
+          change={(value) => {
+            setKey(value);
+            editor.clear();
+          }}
+        />
       ) : null}
-      {draft.reuse ? <p>Key saved</p> : null}
       <div className="discover-settings-actions">
-        {draft.choice ? (
-          <Button type="button" variant="secondary" disabled={!draft.canTest || editor.busy} onClick={draft.test}>
+        {choice ? (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!test || editor.busy}
+            onClick={() => {
+              if (test) void editor.test(test.provider, test.key);
+            }}
+          >
             Test connection
           </Button>
         ) : null}
-        <Button type="submit" disabled={!draft.canSave || editor.busy}>
+        <Button type="submit" disabled={!save || editor.busy}>
           Save settings
         </Button>
-        {settings.has_api_key ? (
-          <Button type="button" variant="secondary" disabled={editor.busy} onClick={() => void draft.save(null)}>
-            Remove key
-          </Button>
-        ) : null}
       </div>
+      {settings.has_api_key ? (
+        <RemoveKey busy={editor.busy} remove={() => void apply({ action: "remove_provider" })} />
+      ) : null}
     </form>
   );
 }
 
-function Availability({ settings }: { settings: DiscoverSettings }) {
+function CredentialNotice({ settings }: { settings: DiscoverSettings }) {
+  if (settings.key_needs_replacement) return <Banner>Your saved API key needs to be replaced.</Banner>;
   if (!settings.providers.length) return <p>No web search providers are available.</p>;
   if (!settings.credentials_available) return <p>This server cannot use search credentials.</p>;
   return null;
 }
 
-function ProviderHelp({ choice }: { choice: SearchProviderInfo }) {
+function RemoveKey({ busy, remove }: { busy: boolean; remove: () => void }) {
+  const warning = useId();
   return (
-    <div className="discover-provider-help">
-      <p>If saved, Discover sends your search queries to {choice.name}.</p>
-      <div className="discover-settings-actions">
-        <a href={choice.key_url} target="_blank" rel="noreferrer">
-          Get an API key
-        </a>
-        <a href={choice.terms_url} target="_blank" rel="noreferrer">
-          Terms
-        </a>
-      </div>
+    <div className="discover-key-removal">
+      <p id={warning}>Removing the key disables Discover search.</p>
+      <Button type="button" variant="secondary" disabled={busy} aria-describedby={warning} onClick={remove}>
+        Remove key
+      </Button>
     </div>
   );
 }
 
-function useProviderDraft(settings: DiscoverSettings, editor: ReturnType<typeof useEditor>) {
-  const [provider, setProvider] = useState(settings.provider);
-  const [key, setKey] = useState("");
-  const choice = settings.providers.find(({ id }) => id === provider);
-  const reuse = Boolean(choice) && provider === settings.provider && settings.has_api_key;
-  const newKey = key.trim() || undefined;
-  const canTest = settings.credentials_available && Boolean(choice) && (reuse || Boolean(newKey));
-  const canSave = provider === null ? settings.provider !== null : canTest && Boolean(newKey);
-
-  function choose(next: string | null) {
-    setProvider(next);
-    setKey("");
-    editor.clear();
-  }
-
-  function changeKey(value: string) {
-    setKey(value);
-    editor.clear();
-  }
-
-  async function save(next: string | null) {
-    const saved = await editor.save(
-      {
-        provider: next,
-        api_key: next ? newKey : undefined,
-        custom_communities: customCommunities(settings),
-      },
-      next ? "Discover settings saved." : "Key removed. Discover search is disabled.",
-    );
-    if (!saved) return;
-    setProvider(next);
-    setKey("");
-  }
-
-  function test() {
-    if (choice) void editor.test(choice.id, newKey);
-  }
-
-  return { provider, choice, key, reuse, canTest, canSave, choose, changeKey, save, test };
+function ProviderKey({
+  choice,
+  reuse,
+  disabled,
+  value,
+  change,
+}: {
+  choice: SearchProviderInfo;
+  reuse: boolean;
+  disabled: boolean;
+  value: string;
+  change: (value: string) => void;
+}) {
+  return (
+    <>
+      <div className="discover-provider-help">
+        <p>If saved, Discover sends your search queries to {choice.name}.</p>
+        <div className="discover-settings-actions">
+          <a href={choice.key_url} target="_blank" rel="noreferrer">
+            Get an API key
+          </a>
+          <a href={choice.terms_url} target="_blank" rel="noreferrer">
+            Terms
+          </a>
+        </div>
+      </div>
+      <Field
+        label="Web search API key"
+        type="password"
+        autoComplete="off"
+        hint={reuse ? "Leave blank to keep your saved key." : "Use a key issued for the selected provider."}
+        disabled={disabled}
+        value={value}
+        onChange={(event) => change(event.target.value)}
+      />
+      {reuse ? <p>Key saved</p> : null}
+    </>
+  );
 }

@@ -36,7 +36,7 @@ impl Config {
         if let Some(raw) = lookup("PROJECT_DISCOVER_COMMUNITIES").filter(|s| !s.is_empty()) {
             config.builtin = serde_json::from_str(&raw)
                 .ok()
-                .and_then(|entries| communities::normalize(entries, &[]))
+                .and_then(communities::normalize)
                 .ok_or(
                     "PROJECT_DISCOVER_COMMUNITIES must list distinct community names and domains",
                 )?;

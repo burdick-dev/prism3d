@@ -210,6 +210,7 @@ fn parse(provider: Provider, bytes: &[u8]) -> Result<Vec<Hit>, Failure> {
                 .response;
             match found.status.as_str() {
                 "OK" => Ok(found.results.results),
+                "Access Denied: invalid key/password" => Err(Failure::KeyRejected),
                 "ERROR: Daily Limit Reached" => Err(Failure::Limit),
                 _ => Err(Failure::Unavailable),
             }
@@ -222,12 +223,8 @@ fn scoped_results(hits: Vec<Hit>, domains: &[String]) -> Vec<ResultItem> {
     hits.into_iter()
         .filter_map(|hit| {
             let mut url = Url::parse(&hit.url).ok()?;
-            if !matches!(url.scheme(), "https" | "http")
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || url.port().is_some()
-                || hit.title.trim().is_empty()
-            {
+            let title = hit.title.trim();
+            if title.is_empty() || !web_link(&url) {
                 return None;
             }
             let host = url.host_str()?;
@@ -242,7 +239,7 @@ fn scoped_results(hits: Vec<Hit>, domains: &[String]) -> Vec<ResultItem> {
                 return None;
             }
             Some(ResultItem {
-                title: hit.title.trim().chars().take(200).collect(),
+                title: title.chars().take(200).collect(),
                 url,
                 domain,
                 snippet: hit
@@ -253,6 +250,13 @@ fn scoped_results(hits: Vec<Hit>, domains: &[String]) -> Vec<ResultItem> {
         })
         .take(10)
         .collect()
+}
+
+fn web_link(url: &Url) -> bool {
+    matches!(url.scheme(), "https" | "http")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
 }
 
 #[cfg(test)]
@@ -302,6 +306,10 @@ mod tests {
             (
                 r#"{"response":{"status":"ERROR: Daily Limit Reached"}}"#,
                 Failure::Limit,
+            ),
+            (
+                r#"{"response":{"status":"Access Denied: invalid key/password","results":[]}}"#,
+                Failure::KeyRejected,
             ),
             (
                 r#"{"response":{"status":"ERROR: service unavailable"}}"#,

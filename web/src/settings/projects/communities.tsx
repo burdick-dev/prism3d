@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import type { Community, DiscoverSettings } from "../../projects/data/api";
 import { Banner, Button, Field } from "../../ui";
-import { customCommunities, type useEditor } from "./use-editor";
+import type { useEditor } from "./use-editor";
 
 export function Communities({
   settings,
@@ -10,22 +10,8 @@ export function Communities({
   settings: DiscoverSettings;
   editor: ReturnType<typeof useEditor>;
 }) {
-  const personal = customCommunities(settings);
+  const personal = settings.communities.filter(({ custom }) => custom);
   const builtIn = settings.communities.filter(({ custom }) => !custom);
-
-  async function add(community: Community) {
-    return editor.save(
-      { provider: settings.provider, custom_communities: [...personal, community] },
-      "Community added.",
-    );
-  }
-
-  function remove(domain: string) {
-    return editor.save(
-      { provider: settings.provider, custom_communities: personal.filter((site) => site.domain !== domain) },
-      "Community removed.",
-    );
-  }
 
   return (
     <section className="card discover-community-panel">
@@ -52,7 +38,7 @@ export function Communities({
                 variant="secondary"
                 aria-label={`Remove ${name}`}
                 disabled={editor.busy}
-                onClick={() => void remove(domain)}
+                onClick={() => void editor.save({ action: "remove_community", domain })}
               >
                 Remove
               </Button>
@@ -60,20 +46,12 @@ export function Communities({
           ))}
         </ul>
       ) : null}
-      <AddCommunity communities={settings.communities} add={add} busy={editor.busy} />
+      <AddCommunity communities={settings.communities} editor={editor} />
     </section>
   );
 }
 
-function AddCommunity({
-  communities,
-  add,
-  busy,
-}: {
-  communities: Community[];
-  add: (community: Community) => Promise<boolean>;
-  busy: boolean;
-}) {
+function AddCommunity({ communities, editor }: { communities: Community[]; editor: ReturnType<typeof useEditor> }) {
   const [name, setName] = useState("");
   const [host, setHost] = useState("");
   const [error, setError] = useState("");
@@ -90,7 +68,8 @@ function AddCommunity({
       return;
     }
     setError("");
-    if (name.trim() && (await add({ name: name.trim(), domain }))) {
+    const community = { name: name.trim(), domain };
+    if (community.name && (await editor.save({ action: "add_community", community }))) {
       setName("");
       setHost("");
     }
@@ -100,13 +79,19 @@ function AddCommunity({
     <form className="discover-settings-form" onSubmit={(event) => void submit(event)}>
       <h4>Add a community</h4>
       <div className="discover-community-fields">
-        <Field label="Name" value={name} required disabled={busy} onChange={(event) => setName(event.target.value)} />
+        <Field
+          label="Name"
+          value={name}
+          required
+          disabled={editor.busy}
+          onChange={(event) => setName(event.target.value)}
+        />
         <Field
           label="Domain"
           value={host}
           placeholder="models.example"
           required
-          disabled={busy}
+          disabled={editor.busy}
           onChange={(event) => {
             setHost(event.target.value);
             setError("");
@@ -116,7 +101,7 @@ function AddCommunity({
       <p>This filters search results. It does not connect to the site or sign you in.</p>
       {error ? <Banner>{error}</Banner> : null}
       <div className="discover-settings-actions">
-        <Button type="submit" disabled={busy || !name.trim() || !host.trim()}>
+        <Button type="submit" disabled={editor.busy || !name.trim() || !host.trim()}>
           Add community
         </Button>
       </div>

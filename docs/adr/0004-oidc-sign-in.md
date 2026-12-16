@@ -42,7 +42,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 **The address:**
 - Sign-in can be required only at an address where browsers offer passkeys: HTTPS at a domain name, or `localhost`. A bare IP address, `127.0.0.1` included, is not one.
 - Prism3D does not make or install certificates.
-- A passkey works only at the domain name it was made at. A workshop that moves to a new domain name keeps answering at the old one until each person has added a passkey at the new one, with an "Add a device" code made at the old one. A provider sign-in is linked by issuer and subject, not by address, so it works at the new one once the deployment's public address and the provider's return address are changed together. A provider that gives each return address its own subject is the exception: there the person signs in another way and links the provider again.
+- A passkey works only at the domain name it was made at. A workshop that moves to a new domain name keeps answering at the old one until each person has added a passkey at the new one, with an "Add a device" code made at the old one, and has signed in there with it. A provider sign-in is linked by issuer and subject, not by address, so it works at the new one once the deployment's public address and the provider's return address are changed together. A provider that gives each return address its own subject is the exception: there the person signs in another way and links the provider again.
 - Whether sign-in is required is one workshop setting, not one for each address. A new workshop starts open, and while it is open its screens say so: anyone who can reach it can operate it.
 - The switch that requires sign-in can be turned on only from settings opened at an address where browsers offer passkeys. Opened at any other address, settings shows the switch as it is stored, does not let it be turned on, says why, and links the guide to giving the workshop such an address: a reverse proxy with a certificate, a Tailscale HTTPS name, or the Home Assistant add-on's address.
 - Only a signed-in person can turn the switch on, so a workshop is never closed with no one who can sign in. The first person makes their profile with the setup code while the workshop is still open, then turns it on. So sign-in and entering a code work while the workshop is open too: an open workshop lets everyone in, but does not stop anyone signing in.
@@ -84,7 +84,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - Good, because a deployment that already has an identity server can still use it.
 - Bad, because sign-in needs HTTPS at a domain name, which a workshop opened at a bare local address does not have.
 - Bad, because a new person needs a code from someone already in, and a person who loses every passkey needs a recovery code from someone else.
-- Bad, because moving the workshop to a new domain name means everyone adds a passkey there before the old name is retired.
+- Bad, because moving the workshop to a new domain name means everyone adds a passkey there, and signs in with it, before the old name is retired.
 - Bad, because, until roles exist, anyone signed in can remove anyone else or take over their profile with a recovery code.
 
 ### Confirmation

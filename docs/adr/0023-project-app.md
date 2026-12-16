@@ -29,7 +29,7 @@
 Chosen option: "A `project-service` program with immutable file revisions, each with an origin", because attribution and the relation between representations are stored data, not a naming convention.
 
 **The program and the products:**
-- A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is not a file manager and not a second file-service process.
+- A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is the file service: there is no second one. It does what a person needs to acquire, create and print a model, which overlaps with what a self-hosted model library such as Manyfold offers, so a person has no reason to run both.
 - It follows [ADR 0015](0015-filament-service-process.md) and [ADR 0022](0022-filament-product.md): its own migration history, its own build served at `/projects`, and, when bundled, the proxy routes `/projects` and `/api/projects/` to it with the session check of ADR 0015, and sign-in from the shared sign-in library when on its own.
 - Without a printer service it finds no printers and nothing fails. Printing is a feature that appears when Prism3D is present.
 
@@ -117,7 +117,7 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 ### Models in a shared library that projects reference
 
 - Good, because one improvement reaches every project.
-- Bad, because it grows into the file manager that #15 and #33 rule out, and deleting a model needs a rule for every project that uses it.
+- Bad, because a model shared by several projects needs a rule for every project that uses it when it is deleted, and it is a library whose scope the workflow does not set.
 
 ### Part of the `prism3d` program
 

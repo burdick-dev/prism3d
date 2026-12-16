@@ -559,34 +559,6 @@ async fn the_session_check_lets_in_whoever_the_api_lets_in() {
 }
 
 #[tokio::test]
-async fn a_profile_check_requires_a_session_even_in_an_open_workshop() {
-    let db = common::database().await;
-    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
-    let url = format!("{}/api/session/check?require_profile=true", app.url);
-    let check = |cookie: Option<String>| {
-        let mut request = common::client()
-            .get(&url)
-            .header("X-Prism3D-Profile", Uuid::nil().to_string());
-        if let Some(cookie) = cookie {
-            request = request.header("Cookie", cookie);
-        }
-        request.send()
-    };
-    let refused = check(None).await.expect("response");
-    assert_eq!(refused.status(), 401);
-    assert!(!refused.headers().contains_key("X-Prism3D-Profile"));
-
-    let cookie = common::session_cookie(&db.pool, provider).await;
-    let profile = sqlx::query_scalar::<_, Uuid>("select id from profiles where name = 'Ada'")
-        .fetch_one(&db.pool)
-        .await
-        .expect("signed-in profile");
-    let accepted = check(Some(cookie)).await.expect("response");
-    assert_eq!(accepted.status(), 204);
-    assert_eq!(accepted.headers()["X-Prism3D-Profile"], profile.to_string());
-}
-
-#[tokio::test]
 async fn the_last_enabled_provider_cannot_be_disabled_while_sign_in_is_required() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = signed_in_workshop(&db).await;

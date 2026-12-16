@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { signIn } from "./sign-in";
 
 test("Projects redirects unsigned visitors to sign-in and preserves the destination", async ({ request }) => {
   const response = await request.get("/projects?view=list", { maxRedirects: 0 });
@@ -11,17 +10,9 @@ test("Projects redirects unsigned visitors to sign-in and preserves the destinat
   expect(url.searchParams.get("next")).toBe("/projects?view=list");
 });
 
-test("the project API trusts a session, not a profile header from the browser", async ({ page }) => {
-  const path = "/api/projects/health";
-  const refused = await page.request.get(path, {
+test("the project API refuses a profile header without a Prism3D session", async ({ request }) => {
+  const refused = await request.get("/api/projects/health", {
     headers: { "X-Prism3D-Profile": "d4464fe5-f670-41c5-a3a0-becd71e938ff" },
   });
   expect(refused.status()).toBe(401);
-
-  await signIn(page);
-  const accepted = await page.request.get(path, {
-    headers: { "X-Prism3D-Profile": "not-a-profile" },
-  });
-  expect(accepted.status()).toBe(200);
-  expect(await accepted.text()).toBe("ok");
 });

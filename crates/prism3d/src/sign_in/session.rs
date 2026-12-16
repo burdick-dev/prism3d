@@ -33,24 +33,27 @@ struct Check {
     require_profile: bool,
 }
 
-/// The proxy asks this before forwarding. Projects always needs a profile even
-/// when the rest of the workshop is open without sign-in.
+/// The proxy asks this before forwarding. Routes that require a profile are
+/// unavailable while Prism3D sign-in is disabled.
 async fn check(
     State(state): State<AppState>,
     Query(check): Query<Check>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, HeaderMap), StatusCode> {
-    let require_profile = check.require_profile || sign_in_required(&state).await?;
-    let profile = current_profile(&state, &headers).await;
-    let mut forwarded = HeaderMap::new();
-    if let Some(profile) = profile {
-        forwarded.insert(
-            "x-prism3d-profile",
-            profile.to_string().parse().expect("UUID is a header value"),
-        );
-    } else if require_profile {
-        return Err(StatusCode::UNAUTHORIZED);
+    if !sign_in_required(&state).await? {
+        if check.require_profile {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        return Ok((StatusCode::NO_CONTENT, HeaderMap::new()));
     }
+    let profile = current_profile(&state, &headers)
+        .await
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let mut forwarded = HeaderMap::new();
+    forwarded.insert(
+        "x-prism3d-profile",
+        profile.to_string().parse().expect("UUID is a header value"),
+    );
     Ok((StatusCode::NO_CONTENT, forwarded))
 }
 

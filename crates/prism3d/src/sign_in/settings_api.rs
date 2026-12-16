@@ -15,7 +15,6 @@ use uuid::Uuid;
 
 use super::cookie::Session;
 use super::passkey_store::hold_way;
-use super::passkeys::relying_party;
 use super::policy;
 use super::preset::Preset;
 use super::preset::presets;
@@ -25,6 +24,7 @@ use super::provider::all_providers;
 use super::provider::insert_provider_on;
 use super::provider::provider;
 use super::provider::save_provider;
+use super::relying_party::relying_party;
 use super::rules;
 use super::rules::Refusal;
 use super::session::current_session;

@@ -16,10 +16,8 @@ use axum::routing::post;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
-use url::Url;
 use uuid::Uuid;
 use webauthn_rs::Webauthn;
-use webauthn_rs::WebauthnBuilder;
 use webauthn_rs::prelude::CredentialID;
 use webauthn_rs::prelude::DiscoverableAuthentication;
 use webauthn_rs::prelude::Passkey;
@@ -34,6 +32,8 @@ use super::cookie::way_cookie;
 use super::passkey_store;
 use super::profiles;
 use super::provider::consume_login_state;
+use super::relying_party::available;
+use super::relying_party::relying_party;
 use super::session::named_cookie;
 use super::session::set_session;
 use crate::app::AppState;
@@ -52,23 +52,6 @@ pub fn routes() -> Router<AppState> {
             post(super::passkey_codes::add_options),
         )
         .route("/login/passkey/add", post(super::passkey_codes::add))
-}
-
-/// The workshop as a passkey's relying party, when browsers offer passkeys at its address: https
-/// at a domain name, or `localhost`. None at a bare IP address or plain http elsewhere. At
-/// `localhost` any port is the workshop, so a development server in front of it works too.
-pub fn relying_party(public_url: &str) -> Option<Webauthn> {
-    let origin = Url::parse(public_url).ok()?;
-    let host = origin.domain()?;
-    if origin.scheme() != "https" && host != "localhost" {
-        return None;
-    }
-    WebauthnBuilder::new(host, &origin)
-        .ok()?
-        .rp_name("Prism3D")
-        .allow_any_port(host == "localhost")
-        .build()
-        .ok()
 }
 
 /// What the second request of a ceremony needs from the first.
@@ -147,20 +130,22 @@ async fn join_options(
     State(state): State<AppState>,
     Json(body): Json<JoinOptionsBody>,
 ) -> Response {
-    let Some(party) = relying_party(&state.public_url) else {
-        return refused(StatusCode::NOT_FOUND, "unavailable");
-    };
-    let Some(name) = profiles::profile_name(&body.name) else {
-        return refused(StatusCode::BAD_REQUEST, "name");
-    };
-    let code = match profiles::good_code(&state.pool, &body.code).await {
-        Ok(Some(code)) => code,
-        Ok(None) => return refused(StatusCode::CONFLICT, "code"),
-        Err(error) => return failed("join code", &error),
-    };
+    joining(&state, body)
+        .await
+        .unwrap_or_else(|refusal| refusal)
+}
+
+async fn joining(state: &AppState, body: JoinOptionsBody) -> Result<Response, Response> {
+    let party = available(state)?;
+    let name = profiles::profile_name(&body.name)
+        .ok_or_else(|| refused(StatusCode::BAD_REQUEST, "name"))?;
+    let code = found_code(
+        profiles::good_code(&state.pool, &body.code).await,
+        "join code",
+    )?;
     let profile = Uuid::new_v4();
-    registering(
-        &state,
+    Ok(registering(
+        state,
         &party,
         profile,
         &name.clone(),
@@ -171,7 +156,7 @@ async fn join_options(
             profile,
             registration,
         },
-    )
+    ))
 }
 
 /// Starts making a passkey for the profile, excluding the ones it holds, and answers with the
@@ -187,6 +172,18 @@ pub(super) fn registering(
     match party.start_passkey_registration(profile, name, name, held) {
         Ok((options, registration)) => begun(state, &ceremony(registration), discoverable(options)),
         Err(error) => failed("passkey options", &error),
+    }
+}
+
+/// What a code was made for, or a refusal when it is unknown, used or expired.
+pub(super) fn found_code<T>(
+    found: Result<Option<T>, sqlx::Error>,
+    what: &'static str,
+) -> Result<T, Response> {
+    match found {
+        Ok(Some(good)) => Ok(good),
+        Ok(None) => Err(refused(StatusCode::CONFLICT, "code")),
+        Err(error) => Err(failed(what, &error)),
     }
 }
 
@@ -212,8 +209,7 @@ pub(super) async fn made(
     body: MadeBody,
 ) -> Result<Made, Response> {
     let denied = || refused(StatusCode::FORBIDDEN, "denied");
-    let party = relying_party(&state.public_url)
-        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "unavailable"))?;
+    let party = available(state)?;
     let ceremony = ceremony(state, headers).await.ok_or_else(denied)?;
     let (Ceremony::Join { registration, .. } | Ceremony::AddPasskey { registration, .. }) =
         &ceremony
@@ -364,7 +360,6 @@ mod tests {
     use axum::http::StatusCode;
 
     use super::failed;
-    use super::relying_party;
     use super::secure;
 
     #[test]
@@ -379,15 +374,5 @@ mod tests {
             failed("passkey use", &"database gone").status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
-    }
-
-    #[test]
-    fn passkeys_need_https_at_a_domain_name_or_localhost() {
-        assert!(relying_party("https://workshop.example").is_some());
-        assert!(relying_party("https://workshop.example:8443").is_some());
-        assert!(relying_party("http://localhost:8080").is_some());
-        assert!(relying_party("http://127.0.0.1:8080").is_none());
-        assert!(relying_party("https://192.168.1.20").is_none());
-        assert!(relying_party("http://workshop.example").is_none());
     }
 }

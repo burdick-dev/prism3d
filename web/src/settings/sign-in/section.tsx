@@ -1,22 +1,8 @@
-import { useEffect, useState } from "react";
-import { loginPath } from "../../sign-in/flow";
 import { Banner, PageHeader } from "../../ui";
-import {
-  httpsGuide,
-  needPasskeys,
-  type Provider,
-  protocolLabel,
-  requireText,
-  type ToggleResult,
-  toggleResult,
-  unchanged,
-  unread,
-} from "./sign-in";
+import type { Read } from "./requests";
+import { httpsGuide, type Provider, protocolLabel, requireText } from "./sign-in";
 import "./sign-in.css";
-
-type Read = { required: boolean; passkeys: boolean; providers: Provider[] };
-
-const signIn = () => window.location.assign(loginPath("/settings"));
+import { useSignInSettings } from "./state";
 
 /**
  * Whether sign-in is required, and the providers the deployment lists, which are shown but never
@@ -24,33 +10,7 @@ const signIn = () => window.location.assign(loginPath("/settings"));
  * section says why.
  */
 export function SignInSettings() {
-  const [read, setRead] = useState<Read | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void readSettings().then((answer) => {
-      if (!active) return;
-      if (answer === "signed-out") signIn();
-      else if (answer === null) setNotice(unread);
-      else setRead(answer);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  async function toggle(current: Read) {
-    setBusy(true);
-    setNotice(null);
-    const result = await savePolicy(!current.required);
-    setBusy(false);
-    if (result.kind === "unauthorized") signIn();
-    else if (result.kind === "saved") setRead({ ...current, required: !current.required });
-    else setNotice(result.kind === "conflict" ? needPasskeys : unchanged);
-  }
-
+  const { read, notice, busy, toggle } = useSignInSettings();
   return (
     <section>
       <PageHeader title="Settings" />
@@ -62,23 +22,34 @@ export function SignInSettings() {
         </p>
       </div>
       {notice ? <Banner>{notice}</Banner> : null}
-      {read ? (
-        <div className="providers">
-          <RequireRow read={read} busy={busy} onToggle={() => void toggle(read)} />
-          {read.providers.map((provider) => (
-            <article key={provider.id} className="provider">
-              <div>
-                <p className="provider-name">{provider.name}</p>
-                <p>{protocolLabel(provider.protocol)} · from the deployment's configuration</p>
-              </div>
-            </article>
-          ))}
-          <a className="guide-link" href={httpsGuide}>
-            Give the workshop an https address →
-          </a>
-        </div>
-      ) : null}
+      {read ? <Rows read={read} busy={busy} onToggle={() => void toggle(read)} /> : null}
     </section>
+  );
+}
+
+function Rows({ read, busy, onToggle }: { read: Read; busy: boolean; onToggle: () => void }) {
+  return (
+    <div className="providers">
+      <RequireRow read={read} busy={busy} onToggle={onToggle} />
+      {read.providers.map((provider) => (
+        <ProviderRow key={provider.id} provider={provider} />
+      ))}
+      <a className="guide-link" href={httpsGuide}>
+        Give the workshop an https address →
+      </a>
+    </div>
+  );
+}
+
+/** A provider the deployment lists, with nothing to change. */
+function ProviderRow({ provider }: { provider: Provider }) {
+  return (
+    <article className="provider">
+      <div>
+        <p className="provider-name">{provider.name}</p>
+        <p>{protocolLabel(provider.protocol)} · from the deployment's configuration</p>
+      </div>
+    </article>
   );
 }
 
@@ -100,35 +71,5 @@ function RequireRow({ read, busy, onToggle }: { read: Read; busy: boolean; onTog
         onClick={onToggle}
       />
     </article>
-  );
-}
-
-/** The policy, the providers and whether passkeys are offered here; null when any cannot be read. */
-async function readSettings(): Promise<Read | "signed-out" | null> {
-  try {
-    const responses = await Promise.all(
-      ["/api/sign-in-policy", "/api/identity-providers", "/api/sign-in"].map((path) =>
-        fetch(path, { credentials: "same-origin" }),
-      ),
-    );
-    if (responses.some((response) => response.status === 401)) return "signed-out";
-    if (responses.some((response) => !response.ok)) return null;
-    const [policy, providers, choices] = await Promise.all(responses.map((response) => response.json()));
-    return { required: policy.required, passkeys: choices.passkeys, providers };
-  } catch {
-    return null;
-  }
-}
-
-/** Saves whether sign-in is required. */
-function savePolicy(required: boolean): Promise<ToggleResult> {
-  return fetch("/api/sign-in-policy", {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({ required }),
-    credentials: "same-origin",
-  }).then(
-    (response) => toggleResult(response.status),
-    () => toggleResult(null),
   );
 }

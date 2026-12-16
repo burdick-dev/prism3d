@@ -11,7 +11,22 @@ export type Person = {
   name: string;
   /** The providers this person signs in with. */
   sign_ins: string[];
+  /** The passkeys on this profile, oldest first. */
+  passkeys: Passkey[];
 };
+
+export type Passkey = {
+  id: string;
+  label: string;
+  created_at: string;
+  last_used_at: string | null;
+};
+
+/** An "Add a device" or recovery code. Shown once; only its hash is kept. */
+export type NewCode = { code: string; expires_at: string };
+
+/** A device or recovery code on screen: for whom, and the code. */
+export type ShownCode = { for: "you" | string; made: NewCode };
 
 export type Invite = {
   id: string;
@@ -29,9 +44,29 @@ export const unconfirmed =
 export const lastProfile = "No one else could sign in after this. Invite someone before removing it.";
 export const signInFirst = "Turn on Require sign-in to invite or remove people.";
 export const unreadCode = "The invite was made, but its code could not be shown. Withdraw it and make another.";
+export const unreadDeviceCode = "The code was made, but it could not be shown. Make another.";
+export const lastPasskey = "This is the last passkey on the profile. Remove the profile instead.";
+export const badLabel = "A passkey's name needs 1 to 60 characters.";
 
 export function signsInWith(person: Person): string {
-  return person.sign_ins.length ? `Signs in with ${person.sign_ins.join(", ")}` : "No sign-in linked";
+  const count = person.passkeys.length;
+  const ways = [...(count ? [count === 1 ? "a passkey" : `${count} passkeys`] : []), ...person.sign_ins];
+  return ways.length ? `Signs in with ${ways.join(", ")}` : "No way to sign in";
+}
+
+export function passkeyLine(passkey: Passkey): string {
+  const used = passkey.last_used_at ? `last used ${day(passkey.last_used_at)}` : "not used yet";
+  return `Added ${day(passkey.created_at)} · ${used}`;
+}
+
+/** When a device or recovery code ends, to the minute: a device code lasts only ten. */
+export function until(time: string): string {
+  return new Date(time).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 export function day(time: string): string {
@@ -61,11 +96,13 @@ export function stillOpen(shown: NewInvite | null, list: People): NewInvite | nu
   return shown && list.invites.some((open) => open.id === shown.id) ? shown : null;
 }
 
-/** The list without the person or invite `id`. */
+/** The list without the person, passkey or invite `id`. */
 export function without(list: People, id: string): People {
   return {
     ...list,
-    people: list.people.filter((person) => person.id !== id),
+    people: list.people
+      .filter((person) => person.id !== id)
+      .map((person) => ({ ...person, passkeys: person.passkeys.filter((passkey) => passkey.id !== id) })),
     invites: list.invites.filter((open) => open.id !== id),
   };
 }

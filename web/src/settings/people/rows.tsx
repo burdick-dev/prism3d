@@ -1,38 +1,100 @@
 import type { ReactNode } from "react";
 import { Button } from "../../ui";
-import { day, type Invite, inviteLine, type NewInvite, type People, type Person, signsInWith } from "./people";
+import { Passkeys } from "./passkeys";
+import {
+  day,
+  inviteLine,
+  type NewInvite,
+  type People,
+  type Person,
+  type ShownCode,
+  signsInWith,
+  until,
+} from "./people";
 
 /** A row's button, shown only to someone signed in: no one else may change who is in. */
-type Change = { label: string; busy: boolean; onClick: () => void } | null;
+type Change = { label: string; onClick: () => void };
 
-function Row({ title, detail, change }: { title: ReactNode; detail: string; change: Change }) {
+function Row({
+  title,
+  detail,
+  changes,
+  busy,
+  children,
+}: {
+  title: ReactNode;
+  detail: string;
+  changes: Change[];
+  busy: boolean;
+  children?: ReactNode;
+}) {
   return (
     <article className="provider">
       <div>
         <p className="provider-name">{title}</p>
         <p>{detail}</p>
       </div>
-      {change ? (
-        <Button type="button" variant="secondary" disabled={change.busy} onClick={change.onClick}>
-          {change.label}
-        </Button>
+      {changes.length ? (
+        <div className="row-actions">
+          {changes.map((change) => (
+            <Button key={change.label} type="button" variant="secondary" disabled={busy} onClick={change.onClick}>
+              {change.label}
+            </Button>
+          ))}
+        </div>
       ) : null}
+      {children}
     </article>
   );
 }
 
-function PersonRow({ person, you, change }: { person: Person; you: boolean; change: Change }) {
+/** What the people list asks the section to do. */
+export type Handlers = {
+  onRemove: (person: Person) => void;
+  onWithdraw: (id: string) => void;
+  /** Makes an "Add a device" code for you, or a recovery code for someone else. */
+  onCode: (person: Person) => void;
+  onRename: (id: string, label: string) => Promise<boolean>;
+  onRemovePasskey: (person: Person, id: string) => void;
+};
+
+function PersonRow({
+  person,
+  you,
+  signedIn,
+  busy,
+  handlers,
+}: {
+  person: Person;
+  you: boolean;
+  signedIn: boolean;
+  busy: boolean;
+  handlers: Handlers;
+}) {
   const title = (
     <>
       {person.name}
       {you ? <span className="you"> · You</span> : null}
     </>
   );
-  return <Row title={title} detail={signsInWith(person)} change={change} />;
-}
-
-function InviteRow({ invite, change }: { invite: Invite; change: Change }) {
-  return <Row title="Invite code" detail={inviteLine(invite)} change={change} />;
+  const changes = signedIn
+    ? [
+        { label: you ? "Add a device" : "Recovery code", onClick: () => handlers.onCode(person) },
+        { label: "Remove", onClick: () => handlers.onRemove(person) },
+      ]
+    : [];
+  return (
+    <Row title={title} detail={signsInWith(person)} changes={changes} busy={busy}>
+      <Passkeys
+        person={person}
+        own={you}
+        signedIn={signedIn}
+        busy={busy}
+        onRename={handlers.onRename}
+        onRemove={(id) => handlers.onRemovePasskey(person, id)}
+      />
+    </Row>
+  );
 }
 
 export function CreatedCode({ created }: { created: NewInvite }) {
@@ -47,19 +109,33 @@ export function CreatedCode({ created }: { created: NewInvite }) {
   );
 }
 
+/** A device or recovery code, shown once, with where it is entered. */
+export function MadeCode({ shown, name }: { shown: ShownCode; name: string }) {
+  const where = "On the sign-in page, under Adding a device?";
+  const ends = `It works once, until ${until(shown.made.expires_at)}, and is not shown again.`;
+  return (
+    <div className="invite-code" role="status">
+      <p>
+        {shown.for === "you"
+          ? `Enter this code on your new device. ${where} ${ends}`
+          : `Give this recovery code to ${name}, to add a passkey to their profile. ${where} ${ends}`}
+      </p>
+      <code>{shown.made.code}</code>
+    </div>
+  );
+}
+
 /** Everyone with a profile, then the invites still open. Only someone signed in sees the buttons. */
 export function Rows({
   list,
   busy,
   signedIn,
-  onRemove,
-  onWithdraw,
+  handlers,
 }: {
   list: People;
   busy: boolean;
   signedIn: boolean;
-  onRemove: (person: Person) => void;
-  onWithdraw: (id: string) => void;
+  handlers: Handlers;
 }) {
   return (
     <div className="providers">
@@ -68,14 +144,18 @@ export function Rows({
           key={person.id}
           person={person}
           you={person.id === list.you}
-          change={signedIn ? { label: "Remove", busy, onClick: () => onRemove(person) } : null}
+          signedIn={signedIn}
+          busy={busy}
+          handlers={handlers}
         />
       ))}
       {list.invites.map((open) => (
-        <InviteRow
+        <Row
           key={open.id}
-          invite={open}
-          change={signedIn ? { label: "Withdraw", busy, onClick: () => onWithdraw(open.id) } : null}
+          title="Invite code"
+          detail={inviteLine(open)}
+          busy={busy}
+          changes={signedIn ? [{ label: "Withdraw", onClick: () => handlers.onWithdraw(open.id) }] : []}
         />
       ))}
     </div>

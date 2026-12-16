@@ -23,3 +23,47 @@
 .people .actions {
   margin-top: 0.8rem;
 }
+
+.people .provider {
+  flex-wrap: wrap;
+}
+
+.people .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.people .passkeys {
+  flex-basis: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0.6rem 0 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 0.6rem;
+}
+
+.people .passkey {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.people .passkey p:not(.provider-name) {
+  color: var(--muted);
+}
+
+.people .rename {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+}
+
+.people .rename label {
+  display: grid;
+  gap: 0.3rem;
+}

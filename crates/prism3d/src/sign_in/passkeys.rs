@@ -16,11 +16,11 @@ use axum::routing::post;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
-use url::Url;
 use uuid::Uuid;
 use webauthn_rs::Webauthn;
-use webauthn_rs::WebauthnBuilder;
+use webauthn_rs::prelude::CredentialID;
 use webauthn_rs::prelude::DiscoverableAuthentication;
+use webauthn_rs::prelude::Passkey;
 use webauthn_rs::prelude::PasskeyRegistration;
 use webauthn_rs::prelude::PublicKeyCredential;
 use webauthn_rs::prelude::RegisterPublicKeyCredential;
@@ -32,6 +32,8 @@ use super::cookie::way_cookie;
 use super::passkey_store;
 use super::profiles;
 use super::provider::consume_login_state;
+use super::relying_party::available;
+use super::relying_party::relying_party;
 use super::session::named_cookie;
 use super::session::set_session;
 use crate::app::AppState;
@@ -45,32 +47,26 @@ pub fn routes() -> Router<AppState> {
         .route("/login/passkey", post(sign_in))
         .route("/login/passkey/join/options", post(join_options))
         .route("/login/passkey/join", post(join))
-}
-
-/// The workshop as a passkey's relying party, when browsers offer passkeys at its address: https
-/// at a domain name, or `localhost`. None at a bare IP address or plain http elsewhere. At
-/// `localhost` any port is the workshop, so a development server in front of it works too.
-pub fn relying_party(public_url: &str) -> Option<Webauthn> {
-    let origin = Url::parse(public_url).ok()?;
-    let host = origin.domain()?;
-    if origin.scheme() != "https" && host != "localhost" {
-        return None;
-    }
-    WebauthnBuilder::new(host, &origin)
-        .ok()?
-        .rp_name("Prism3D")
-        .allow_any_port(host == "localhost")
-        .build()
-        .ok()
+        .route(
+            "/login/passkey/add/options",
+            post(super::passkey_codes::add_options),
+        )
+        .route("/login/passkey/add", post(super::passkey_codes::add))
 }
 
 /// What the second request of a ceremony needs from the first.
 #[derive(Serialize, Deserialize)]
-enum Ceremony {
+pub(super) enum Ceremony {
     SignIn(DiscoverableAuthentication),
     Join {
         code: Uuid,
         name: String,
+        profile: Uuid,
+        registration: PasskeyRegistration,
+    },
+    /// A device or recovery code adds a passkey to `profile`, which exists.
+    AddPasskey {
+        code: Uuid,
         profile: Uuid,
         registration: PasskeyRegistration,
     },
@@ -133,74 +129,140 @@ struct JoinOptionsBody {
 async fn join_options(
     State(state): State<AppState>,
     Json(body): Json<JoinOptionsBody>,
-) -> Response {
-    let Some(party) = relying_party(&state.public_url) else {
-        return refused(StatusCode::NOT_FOUND, "unavailable");
-    };
-    let Some(name) = profiles::profile_name(&body.name) else {
-        return refused(StatusCode::BAD_REQUEST, "name");
-    };
-    let code = match profiles::good_code(&state.pool, &body.code).await {
-        Ok(Some(code)) => code,
-        Ok(None) => return refused(StatusCode::CONFLICT, "code"),
-        Err(error) => return failed("join code", &error),
-    };
+) -> Result<Response, Response> {
+    let state = &state;
+    let party = available(state)?;
+    let name = profiles::profile_name(&body.name)
+        .ok_or_else(|| refused(StatusCode::BAD_REQUEST, "name"))?;
+    let code = found_code(
+        profiles::good_code(&state.pool, &body.code).await,
+        "join code",
+    )?;
     let profile = Uuid::new_v4();
-    let (options, registration) =
-        match party.start_passkey_registration(profile, &name, &name, None) {
-            Ok(started) => started,
-            Err(error) => return failed("passkey options", &error),
-        };
-    let mut options = json!(options);
-    // Sign-in asks for no name, so the passkey must be one the browser can find by itself.
-    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
-    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
-    let ceremony = Ceremony::Join {
-        code,
-        name,
+    Ok(registering(
+        state,
+        &party,
         profile,
-        registration,
-    };
-    begun(&state, &ceremony, Json(options))
+        &name.clone(),
+        None,
+        |registration| Ceremony::Join {
+            code,
+            name,
+            profile,
+            registration,
+        },
+    ))
 }
 
+/// Starts making a passkey for the profile, excluding the ones it holds, and answers with the
+/// options and the sealed ceremony.
+pub(super) fn registering(
+    state: &AppState,
+    party: &Webauthn,
+    profile: Uuid,
+    name: &str,
+    held: Option<Vec<CredentialID>>,
+    ceremony: impl FnOnce(PasskeyRegistration) -> Ceremony,
+) -> Response {
+    match party.start_passkey_registration(profile, name, name, held) {
+        Ok((options, registration)) => begun(state, &ceremony(registration), discoverable(options)),
+        Err(error) => failed("passkey options", &error),
+    }
+}
+
+/// What a code was made for, or a refusal when it is unknown, used or expired.
+pub(super) fn found_code<T>(
+    found: Result<Option<T>, sqlx::Error>,
+    what: &'static str,
+) -> Result<T, Response> {
+    match found {
+        Ok(Some(good)) => Ok(good),
+        Ok(None) => Err(refused(StatusCode::CONFLICT, "code")),
+        Err(error) => Err(failed(what, &error)),
+    }
+}
+
+/// The passkey a browser just made, with the name it asked for.
 #[derive(Deserialize)]
-struct JoinBody {
+pub(super) struct MadeBody {
     credential: RegisterPublicKeyCredential,
     label: Option<String>,
+}
+
+/// A passkey the browser made in the ceremony this browser began, checked, and its label.
+pub(super) struct Made<T> {
+    pub asked: T,
+    pub passkey: Passkey,
+    pub label: String,
+}
+
+/// Checks the passkey in `body` against the ceremony this browser began, which it ends. Refused
+/// when there was none, it made no passkey, the passkey does not answer it, or `asked` finds the
+/// ceremony is not the kind this route ends.
+pub(super) async fn made<T>(
+    state: &AppState,
+    headers: &HeaderMap,
+    body: MadeBody,
+    asked: impl FnOnce(Ceremony) -> Option<T>,
+) -> Result<Made<T>, Response> {
+    let denied = || refused(StatusCode::FORBIDDEN, "denied");
+    let party = available(state)?;
+    let ceremony = ceremony(state, headers).await.ok_or_else(denied)?;
+    let (Ceremony::Join { registration, .. } | Ceremony::AddPasskey { registration, .. }) =
+        &ceremony
+    else {
+        return Err(denied());
+    };
+    let passkey = party
+        .finish_passkey_registration(&body.credential, registration)
+        .map_err(|_| denied())?;
+    let label = body
+        .label
+        .as_deref()
+        .and_then(profiles::profile_name)
+        .unwrap_or_else(|| "Passkey".to_string());
+    let asked = asked(ceremony).ok_or_else(denied)?;
+    Ok(Made {
+        asked,
+        passkey,
+        label,
+    })
+}
+
+/// Signs in with the passkey just saved on `profile`, or says why it was not: its code went
+/// first, or saving failed.
+pub(super) fn saved(
+    state: &AppState,
+    saved: Result<Option<Uuid>, sqlx::Error>,
+    profile: Uuid,
+    what: &'static str,
+) -> Response {
+    match saved {
+        Ok(Some(id)) => signed_in(state, Way::Passkey(id), profile),
+        Ok(None) => refused(StatusCode::CONFLICT, "code"),
+        Err(error) => failed(what, &error),
+    }
 }
 
 /// Makes the profile with the passkey the browser just made, using up the code.
 async fn join(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<JoinBody>,
-) -> Response {
-    let Some(party) = relying_party(&state.public_url) else {
-        return refused(StatusCode::NOT_FOUND, "unavailable");
-    };
-    let Some(Ceremony::Join {
-        code,
-        name,
-        profile,
-        registration,
-    }) = ceremony(&state, &headers).await
-    else {
-        return refused(StatusCode::FORBIDDEN, "denied");
-    };
-    let Ok(passkey) = party.finish_passkey_registration(&body.credential, &registration) else {
-        return refused(StatusCode::FORBIDDEN, "denied");
-    };
-    let label = body
-        .label
-        .as_deref()
-        .and_then(profiles::profile_name)
-        .unwrap_or_else(|| "Passkey".to_string());
-    match make_profile(&state, code, profile, &name, &passkey, &label).await {
-        Ok(Some(id)) => signed_in(&state, Way::Passkey(id), profile),
-        Ok(None) => refused(StatusCode::CONFLICT, "code"),
-        Err(error) => failed("passkey join", &error),
-    }
+    Json(body): Json<MadeBody>,
+) -> Result<Response, Response> {
+    let made = made(&state, &headers, body, |ceremony| match ceremony {
+        Ceremony::Join {
+            code,
+            name,
+            profile,
+            ..
+        } => Some((code, name, profile)),
+        _ => None,
+    })
+    .await?;
+    let (code, name, profile) = made.asked;
+    let result = make_profile(&state, code, profile, &name, &made.passkey, &made.label).await;
+    Ok(saved(&state, result, profile, "passkey join"))
 }
 
 /// Uses up the code to make the profile with its first passkey. None when the code went first.
@@ -209,7 +271,7 @@ async fn make_profile(
     code: Uuid,
     profile: Uuid,
     name: &str,
-    passkey: &webauthn_rs::prelude::Passkey,
+    passkey: &Passkey,
     label: &str,
 ) -> Result<Option<Uuid>, sqlx::Error> {
     let mut change = state.pool.begin().await?;
@@ -221,8 +283,17 @@ async fn make_profile(
     Ok(Some(id))
 }
 
+/// Registration options asking for a passkey the browser can find by itself, since sign-in asks
+/// for no name.
+fn discoverable(options: impl Serialize) -> Json<serde_json::Value> {
+    let mut options = json!(options);
+    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
+    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
+    Json(options)
+}
+
 /// The ceremony this browser began, once: a sealed state is used up when it is opened.
-async fn ceremony(state: &AppState, headers: &HeaderMap) -> Option<Ceremony> {
+pub(super) async fn ceremony(state: &AppState, headers: &HeaderMap) -> Option<Ceremony> {
     let sealed = named_cookie(headers, CEREMONY_COOKIE)?;
     let ceremony = open_brief(&state.session_key, &sealed)?;
     consume_login_state(&state.pool, &sealed)
@@ -241,7 +312,7 @@ fn begun(state: &AppState, ceremony: &Ceremony, options: impl IntoResponse) -> R
     with_cookies(options.into_response(), &[cookie])
 }
 
-fn signed_in(state: &AppState, way: Way, profile: Uuid) -> Response {
+pub(super) fn signed_in(state: &AppState, way: Way, profile: Uuid) -> Response {
     let session = way_cookie(&state.session_key, way, profile);
     let done = format!(
         "{CEREMONY_COOKIE}=; HttpOnly; SameSite=Strict; Path={CEREMONY_PATH}; Max-Age=0{}",
@@ -271,11 +342,11 @@ fn secure(public_url: &str) -> &'static str {
 }
 
 /// A refusal the sign-in screen can explain: `error` is one word, such as `code` or `denied`.
-fn refused(status: StatusCode, error: &'static str) -> Response {
+pub(super) fn refused(status: StatusCode, error: &'static str) -> Response {
     (status, Json(json!({ "error": error }))).into_response()
 }
 
-fn failed(what: &'static str, error: &dyn std::fmt::Debug) -> Response {
+pub(super) fn failed(what: &'static str, error: &dyn std::fmt::Debug) -> Response {
     tracing::warn!(?error, "{what} failed");
     refused(StatusCode::SERVICE_UNAVAILABLE, "unavailable")
 }
@@ -285,7 +356,6 @@ mod tests {
     use axum::http::StatusCode;
 
     use super::failed;
-    use super::relying_party;
     use super::secure;
 
     #[test]
@@ -300,15 +370,5 @@ mod tests {
             failed("passkey use", &"database gone").status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
-    }
-
-    #[test]
-    fn passkeys_need_https_at_a_domain_name_or_localhost() {
-        assert!(relying_party("https://workshop.example").is_some());
-        assert!(relying_party("https://workshop.example:8443").is_some());
-        assert!(relying_party("http://localhost:8080").is_some());
-        assert!(relying_party("http://127.0.0.1:8080").is_none());
-        assert!(relying_party("https://192.168.1.20").is_none());
-        assert!(relying_party("http://workshop.example").is_none());
     }
 }

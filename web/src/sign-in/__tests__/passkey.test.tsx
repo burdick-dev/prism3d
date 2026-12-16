@@ -59,6 +59,44 @@ describe("passkeys on the sign-in page", () => {
   });
 });
 
+describe("adding a device on the sign-in page", () => {
+  test("is offered folded away, and a code that no longer works is explained before any passkey is made", async () => {
+    window.history.replaceState(null, "", "/login");
+    const api = fakeApi({
+      "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } },
+      "POST /login/passkey/add/options": { status: 409, body: { error: "code" } },
+    });
+    render(<SignIn />);
+    const code = await screen.findByRole("textbox", { name: "Device or recovery code" });
+    expect(code.closest("details")?.open).toBe(false);
+    fireEvent.change(code, { target: { value: "OLD" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(signInError("code") ?? "");
+    expect(api.sent("POST", "/login/passkey/add/options")[0].body).toEqual({ code: "OLD" });
+    expect(api.sent("POST", "/login/passkey/add")).toHaveLength(0);
+    expect(api.navigations()).toEqual([]);
+  });
+
+  test("is not offered where passkeys are not", async () => {
+    fakeApi({
+      "GET /api/sign-in": {
+        body: {
+          passkeys: false,
+          providers: [
+            { id: "p1", name: "A" },
+            { id: "p2", name: "B" },
+          ],
+          setup: false,
+        },
+      },
+    });
+    render(<SignIn />);
+    await screen.findByRole("link", { name: "Continue with A" });
+    expect(screen.queryByText("Adding a device?")).toBeNull();
+  });
+});
+
 describe("passkey conversions", () => {
   test("base64url text and bytes turn into each other", () => {
     expect([...bytes("AAEC")]).toEqual([0, 1, 2]);
@@ -99,6 +137,7 @@ describe("passkey conversions", () => {
   });
 
   test("a closed prompt is no credential rather than an error", async () => {
-    expect(await ask(() => Promise.reject(new DOMException("closed", "NotAllowedError")))).toBeNull();
+    expect(await ask(() => Promise.reject(new DOMException("closed", "NotAllowedError")))).toBe("cancelled");
+    expect(await ask(() => Promise.resolve(null))).toBe("cancelled");
   });
 });

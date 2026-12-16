@@ -1,14 +1,17 @@
 import { loginPath } from "../../sign-in/flow";
 import {
+  badLabel,
   lastProfile,
   type NewInvite,
   type Outcome,
   outcome,
   type People,
+  type ShownCode,
   unchanged,
   unconfirmed,
   unread,
   unreadCode,
+  unreadDeviceCode,
 } from "./people";
 
 const signIn = () => window.location.assign(loginPath("/settings"));
@@ -19,6 +22,8 @@ export type Screen = {
   setError: (error: string | null) => void;
   setNotice: (notice: string) => void;
   setCreated: (created: NewInvite) => void;
+  /** Shows a device or recovery code once. */
+  setCode: (code: ShownCode) => void;
   /** Takes away a row the server confirmed is gone, before the list is read again. */
   forget: (id: string) => void;
 };
@@ -48,14 +53,53 @@ export async function invite(screen: Screen): Promise<void> {
   await load(screen);
 }
 
-const notices: Partial<Record<Outcome, string>> = {
-  last: lastProfile,
-  failed: unchanged,
-  unconfirmed,
-};
+/**
+ * Makes an "Add a device" code for `you`, or a recovery code for someone else, and shows it once.
+ * Nothing is listed for either: the list is read again only when the answer did not arrive.
+ */
+export async function makeCode(forWhom: ShownCode["for"], screen: Screen): Promise<void> {
+  const path = forWhom === "you" ? "/api/people/device-code" : `/api/people/${forWhom}/recovery-code`;
+  const response = await fetch(path, { method: "POST", credentials: "same-origin" }).catch(() => null);
+  if (!response) {
+    screen.setNotice(unconfirmed);
+    return load(screen);
+  }
+  if (response.status === 401) return signIn();
+  if (response.status === 404) return load(screen);
+  if (response.status !== 201) return screen.setNotice(unchanged);
+  const made = (await response.json().catch(() => null)) as ShownCode["made"] | null;
+  if (made) screen.setCode({ for: forWhom, made });
+  else screen.setNotice(unreadDeviceCode);
+}
 
-/** Removes a profile or withdraws an invite, by its id at `path`. True once it is gone. */
-export async function remove(path: string, screen: Screen): Promise<boolean> {
+/** Renames one of your own passkeys. True once the new name is saved. */
+export async function rename(id: string, label: string, screen: Screen): Promise<boolean> {
+  const response = await fetch(`/api/people/passkeys/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label }),
+    credentials: "same-origin",
+  }).catch(() => null);
+  if (response?.status === 401) {
+    signIn();
+    return false;
+  }
+  if (response?.status === 400) {
+    screen.setNotice(badLabel);
+    return false;
+  }
+  if (!response) screen.setNotice(unconfirmed);
+  else if (response.status !== 204 && response.status !== 404) screen.setNotice(unchanged);
+  await load(screen);
+  return response?.status === 204;
+}
+
+/**
+ * Removes a profile or a passkey, or withdraws an invite, by its id at `path`. True once it is
+ * gone. `last` says why the server kept the last way in.
+ */
+export async function remove(path: string, screen: Screen, last = lastProfile): Promise<boolean> {
+  const notices: Partial<Record<Outcome, string>> = { last, failed: unchanged, unconfirmed };
   const status = await fetch(path, { method: "DELETE", credentials: "same-origin" }).then(
     (response) => response.status,
     () => null,

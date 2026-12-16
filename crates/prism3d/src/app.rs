@@ -64,6 +64,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/session/check", get(session_check))
         .merge(sign_in::settings_routes())
         .merge(sign_in::people_routes())
+        .merge(sign_in::device_routes())
         .merge(home_assistant::routes())
         .merge(home_assistant::climate_routes())
         .merge(printers::routes())

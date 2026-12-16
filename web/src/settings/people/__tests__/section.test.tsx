@@ -3,19 +3,14 @@ import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within }
 import { fakeApi } from "../../../__tests__/fake-api";
 import { lastProfile, signInFirst, unconfirmed, unread, unreadCode } from "../people";
 import { People } from "../section";
+import { changes, type List, workshop as openWorkshop } from "./workshop";
 
 const ada = { id: "ada", name: "Ada", sign_ins: ["Workshop", "GitHub"], passkeys: [] };
 const grace = { id: "grace", name: "Grace", sign_ins: [], passkeys: [] };
 const invite = { id: "i1", created_at: "2026-12-10T12:00:00Z", expires_at: "2026-12-17T12:00:00Z" };
 
-function workshop(
-  list: { you: string | null; people: unknown[]; invites: unknown[] } = {
-    you: "ada",
-    people: [ada, grace],
-    invites: [invite],
-  },
-) {
-  return fakeApi({ "GET /api/people": { body: list } });
+function workshop(list: List = { you: "ada", people: [ada, grace], invites: [invite] }) {
+  return openWorkshop(list);
 }
 
 describe("the people section", () => {
@@ -40,10 +35,12 @@ describe("the people section", () => {
 
   test("shows a new invite code once, then lists the invite", async () => {
     const api = workshop({ you: "ada", people: [ada], invites: [] });
-    api.route("POST /api/people/invites", () => {
-      api.route("GET /api/people", { body: { you: "ada", people: [ada], invites: [invite] } });
-      return { status: 201, body: { ...invite, code: "7KQM-2RX9-TB4H" } };
-    });
+    changes(
+      api,
+      "POST /api/people/invites",
+      { status: 201, body: { ...invite, code: "7KQM-2RX9-TB4H" } },
+      { you: "ada", people: [ada], invites: [invite] },
+    );
     render(<People />);
     fireEvent.click(await screen.findByRole("button", { name: "Create invite code" }));
     const shown = await screen.findByRole("status");
@@ -54,10 +51,7 @@ describe("the people section", () => {
 
   test("withdraws an invite", async () => {
     const api = workshop();
-    api.route("DELETE /api/people/invites/i1", () => {
-      api.route("GET /api/people", { body: { you: "ada", people: [ada, grace], invites: [] } });
-      return { status: 204 };
-    });
+    changes(api, "DELETE /api/people/invites/i1", { status: 204 }, { you: "ada", people: [ada, grace], invites: [] });
     render(<People />);
     fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
     await waitForElementToBeRemoved(() => screen.queryByRole("button", { name: "Withdraw" }));
@@ -66,10 +60,7 @@ describe("the people section", () => {
 
   test("asks before removing someone, and removes them", async () => {
     const api = workshop();
-    api.route("DELETE /api/people/grace", () => {
-      api.route("GET /api/people", { body: { you: "ada", people: [ada], invites: [] } });
-      return { status: 204 };
-    });
+    changes(api, "DELETE /api/people/grace", { status: 204 }, { you: "ada", people: [ada], invites: [] });
     render(<People />);
     await screen.findByText("Grace");
     fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1]);
@@ -104,14 +95,13 @@ describe("the people section", () => {
 describe("invite codes on screen", () => {
   test("stops showing a code once its invite is withdrawn", async () => {
     const api = workshop({ you: "ada", people: [ada], invites: [] });
-    api.route("POST /api/people/invites", () => {
-      api.route("GET /api/people", { body: { you: "ada", people: [ada], invites: [invite] } });
-      return { status: 201, body: { ...invite, code: "7KQM-2RX9-TB4H" } };
-    });
-    api.route("DELETE /api/people/invites/i1", () => {
-      api.route("GET /api/people", { body: { you: "ada", people: [ada], invites: [] } });
-      return { status: 204 };
-    });
+    changes(
+      api,
+      "POST /api/people/invites",
+      { status: 201, body: { ...invite, code: "7KQM-2RX9-TB4H" } },
+      { you: "ada", people: [ada], invites: [invite] },
+    );
+    changes(api, "DELETE /api/people/invites/i1", { status: 204 }, { you: "ada", people: [ada], invites: [] });
     render(<People />);
     fireEvent.click(await screen.findByRole("button", { name: "Create invite code" }));
     expect(await screen.findByText("7KQM-2RX9-TB4H")).toBeTruthy();
@@ -121,14 +111,13 @@ describe("invite codes on screen", () => {
 
   test("a withdrawn invite and its code go even when the list cannot be read again", async () => {
     const api = workshop({ you: "ada", people: [ada], invites: [] });
-    api.route("POST /api/people/invites", () => {
-      api.route("GET /api/people", { body: { you: "ada", people: [ada], invites: [invite] } });
-      return { status: 201, body: { ...invite, code: "7KQM-2RX9-TB4H" } };
-    });
-    api.route("DELETE /api/people/invites/i1", () => {
-      api.route("GET /api/people", { status: 500 });
-      return { status: 204 };
-    });
+    changes(
+      api,
+      "POST /api/people/invites",
+      { status: 201, body: { ...invite, code: "7KQM-2RX9-TB4H" } },
+      { you: "ada", people: [ada], invites: [invite] },
+    );
+    changes(api, "DELETE /api/people/invites/i1", { status: 204 }, null);
     render(<People />);
     fireEvent.click(await screen.findByRole("button", { name: "Create invite code" }));
     fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
@@ -139,10 +128,7 @@ describe("invite codes on screen", () => {
 
   test("says when an invite was made but its code could not be read, and lists the invite", async () => {
     const api = workshop({ you: "ada", people: [ada], invites: [] });
-    api.route("POST /api/people/invites", () => {
-      api.route("GET /api/people", { body: { you: "ada", people: [ada], invites: [invite] } });
-      return { status: 201 };
-    });
+    changes(api, "POST /api/people/invites", { status: 201 }, { you: "ada", people: [ada], invites: [invite] });
     render(<People />);
     fireEvent.click(await screen.findByRole("button", { name: "Create invite code" }));
     expect((await screen.findByRole("alert")).textContent).toBe(unreadCode);
@@ -164,10 +150,12 @@ describe("invite codes on screen", () => {
 
   test("stops showing a code once the list no longer has its invite, even when the withdrawal's answer was lost", async () => {
     const api = workshop({ you: "ada", people: [ada], invites: [] });
-    api.route("POST /api/people/invites", () => {
-      api.route("GET /api/people", { body: { you: "ada", people: [ada], invites: [invite] } });
-      return { status: 201, body: { ...invite, code: "7KQM-2RX9-TB4H" } };
-    });
+    changes(
+      api,
+      "POST /api/people/invites",
+      { status: 201, body: { ...invite, code: "7KQM-2RX9-TB4H" } },
+      { you: "ada", people: [ada], invites: [invite] },
+    );
     api.route("DELETE /api/people/invites/i1", () => {
       api.route("GET /api/people", { body: { you: "ada", people: [ada], invites: [] } });
       throw new TypeError("Failed to fetch");

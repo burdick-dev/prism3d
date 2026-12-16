@@ -15,7 +15,7 @@ Scripts, scales, slicer plugins, dryers and other integrations need a contract t
 - A client builds against the contract and relies on it. Within a version it does not change.
 - The filament service is the only writer of spools and places ([ADR 0010](0010-running-services.md)). A public API is another way in, not another writer.
 - Spool codes are permanent and are what a person sees and a label carries. Spool numbers are internal ([ADR 0014](0014-spoolman-compatible-api.md)).
-- People sign in with OIDC providers such as Google and Apple, and the app stores no passwords ([ADR 0004](0004-oidc-sign-in.md)). Those providers sign people in; they issue no tokens for another app's API.
+- People sign in with passkeys, or with an identity provider the deployment configures, and the app stores no passwords ([ADR 0004](0004-oidc-sign-in.md)). Those sign people in; they issue no tokens for another app's API.
 - The web app is being regionalized. The API gets the same units a person can choose.
 - Spoolman's clients cannot be changed and send no credentials.
 

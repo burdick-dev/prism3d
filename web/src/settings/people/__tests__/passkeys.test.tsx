@@ -110,7 +110,8 @@ test("a removed passkey goes even when the list cannot be read again", async () 
   const phone = (await screen.findByText("Phone")).closest("li") as HTMLElement;
   fireEvent.click(within(phone).getByRole("button", { name: "Remove" }));
   fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" }));
-  await waitFor(() => expect(screen.queryByText("Phone")).toBeNull());
+  // A count, not the element: a failed check would print the whole element on every retry.
+  await waitFor(() => expect(screen.queryAllByText("Phone").length).toBe(0));
   expect(screen.getByText("Signs in with a passkey")).toBeTruthy();
 });
 
@@ -139,7 +140,7 @@ describe("device and recovery codes", () => {
 
     fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(screen.queryByText(code.code)).toBeNull());
+    await waitFor(() => expect(screen.queryAllByText(code.code).length).toBe(0));
   });
 
   test("a code that could not be made says nothing changed", async () => {

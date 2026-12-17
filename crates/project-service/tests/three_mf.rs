@@ -107,6 +107,17 @@ fn reuse_is_keyed_by_content_regardless_of_part_path() {
 }
 
 #[test]
+fn a_key_from_another_upload_does_not_open_a_staged_blob() {
+    let first = stage(archive(&[(MODEL, b"one")]), Limits::default()).unwrap();
+    let second = stage(archive(&[(MODEL, b"two")]), Limits::default()).unwrap();
+    let missing = model_digest(second.manifest());
+    assert_eq!(
+        first.open_blob(missing).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound,
+    );
+}
+
+#[test]
 fn rejects_bad_paths_ambiguous_names_and_missing_model_parts() {
     for (parts, expected) in [
         (

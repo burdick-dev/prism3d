@@ -14,8 +14,7 @@ export function ProjectsSettings() {
   const storage = useStorageSettings();
   const editor = useEditor(settings.refetch);
   const title = useId();
-  // Deployments can omit Projects, but a storage response is enough to show the section without Discover.
-  const discoverUnavailable = !settings.data && settings.error instanceof ProjectsUnavailable;
+  const discoverUnavailable = isDiscoverUnavailable(settings);
   if (discoverUnavailable && !storage.data) return null;
   return (
     <section className="discover-settings" aria-labelledby={title} hidden={!settings.isFetched && !storage.data}>
@@ -23,19 +22,26 @@ export function ProjectsSettings() {
         <h2 id={title}>Projects</h2>
         <p>Manage workshop storage and Discover search for your profile.</p>
       </header>
-      {discoverUnavailable ? null : <DiscoverSettingsPanel settings={settings} editor={editor} />}
+      <DiscoverSettingsPanel settings={settings} editor={editor} unavailable={discoverUnavailable} />
       <StoragePanel storage={storage} />
     </section>
   );
 }
 
+function isDiscoverUnavailable({ data, error }: ReturnType<typeof useDiscoverSettings>) {
+  return !data && error instanceof ProjectsUnavailable;
+}
+
 function DiscoverSettingsPanel({
   settings,
   editor,
+  unavailable,
 }: {
   settings: ReturnType<typeof useDiscoverSettings>;
   editor: ReturnType<typeof useEditor>;
+  unavailable: boolean;
 }) {
+  if (unavailable) return null;
   if (settings.isPending) return <p>Loading Discover settings…</p>;
   if (settings.isError) {
     return <SettingsUnavailable editor={editor} retrying={settings.isFetching} />;

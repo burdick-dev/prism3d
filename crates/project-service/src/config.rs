@@ -69,14 +69,13 @@ mod tests {
 
     fn bundled_credentials() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["access-key", "secret-key"] {
-            std::fs::write(
-                dir.path().join(name),
-                uuid::Uuid::new_v4().simple().to_string(),
-            )
-            .unwrap();
-        }
+        write_test_key(dir.path(), "access-key");
+        write_test_key(dir.path(), "secret-key");
         dir
+    }
+
+    fn write_test_key(dir: &std::path::Path, name: &str) {
+        std::fs::write(dir.join(name), uuid::Uuid::new_v4().simple().to_string()).unwrap();
     }
 
     #[test]

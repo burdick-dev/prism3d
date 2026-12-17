@@ -99,8 +99,12 @@ async fn requires_a_trusted_profile_and_never_edits_explicit_deployment_storage(
 async fn switches_before_import_and_keeps_only_encrypted_credentials_in_postgres() {
     let storage = Rustfs::start().await;
     let keys = tempfile::tempdir().unwrap();
-    std::fs::write(keys.path().join("access-key"), "not-used").unwrap();
-    std::fs::write(keys.path().join("secret-key"), "not-used").unwrap();
+    tokio::fs::write(keys.path().join("access-key"), "not-used")
+        .await
+        .unwrap();
+    tokio::fs::write(keys.path().join("secret-key"), "not-used")
+        .await
+        .unwrap();
     let key = key_file();
     let config = || {
         Config::from_lookup(|name| match name {

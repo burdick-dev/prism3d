@@ -22,36 +22,40 @@ export type StorageUpdate = { revision: string } & (
 export class StorageConflict extends Error {}
 
 function isDestination(value: Partial<Destination> | null | undefined): value is Destination {
+  if (value == null) return false;
+  const { endpoint, bucket, region } = value;
   return (
-    value != null &&
-    (value.endpoint === null || typeof value.endpoint === "string") &&
-    typeof value.bucket === "string" &&
-    typeof value.region === "string"
+    (endpoint === null || typeof endpoint === "string") && [bucket, region].every((part) => typeof part === "string")
   );
 }
 
 async function request(options: RequestInit): Promise<StorageSettings> {
   const response = await fetch(path, { credentials: "same-origin", redirect: "error", ...options });
-  if (response.status === 409 && options.method === "PUT") throw new StorageConflict();
-  // An upstream error can contain request data. Never display its body or redirect on a failed save.
-  if (!response.ok) throw new Error(`Project storage request failed (${response.status})`);
+  requireSuccess(response, options.method);
   const data: Partial<StorageSettings> | null = await response.json();
   if (!isStorageSettings(data)) throw new Error("Unexpected project storage response");
   return data;
 }
 
-function isStorageSettings(data: Partial<StorageSettings> | null): data is StorageSettings {
-  if (!data?.mode || !modes.includes(data.mode) || !hasEditState(data)) return false;
-  return data.external === null ? data.mode !== "external" : isDestination(data.external);
+function requireSuccess(response: Response, method?: string) {
+  if (response.ok) return;
+  if (method === "PUT" && response.status === 409) throw new StorageConflict();
+  // An upstream error can contain request data. Never display its body.
+  throw new Error(`Project storage request failed (${response.status})`);
 }
 
-function hasEditState(data: Partial<StorageSettings>) {
-  return (
-    typeof data.can_configure === "boolean" &&
-    typeof data.destination_locked === "boolean" &&
-    typeof data.revision === "string" &&
-    typeof data.has_credentials === "boolean"
-  );
+function isStorageSettings(data: Partial<StorageSettings> | null): data is StorageSettings {
+  if (!data) return false;
+  return modes.some((mode) => mode === data.mode) && hasEditState(data) && hasExpectedDestination(data);
+}
+
+function hasExpectedDestination({ mode, external }: Partial<StorageSettings>) {
+  return external === null ? mode !== "external" : isDestination(external);
+}
+
+function hasEditState({ can_configure, destination_locked, revision, has_credentials }: Partial<StorageSettings>) {
+  const flags = [can_configure, destination_locked, has_credentials];
+  return typeof revision === "string" && flags.every((flag) => typeof flag === "boolean");
 }
 
 export function useStorageSettings() {

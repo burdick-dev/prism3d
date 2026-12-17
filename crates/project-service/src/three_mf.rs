@@ -5,16 +5,16 @@
 //! gzip blobs need to be stored. We preserve part paths and payloads, not ZIP
 //! container metadata, and don't interpret meshes or slicer settings.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::path::Path;
 
 use flate2::{Compression, bufread::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tempfile::{NamedTempFile, TempDir};
+use tempfile::{NamedTempFile, TempDir, TempPath};
 use zip::{CompressionMethod, ZipArchive, ZipWriter, result::ZipError, write::SimpleFileOptions};
 
 const MIB: u64 = 1024 * 1024;
@@ -103,8 +103,17 @@ impl Manifest {
 }
 
 pub struct StagedPackage {
-    directory: TempDir,
+    blobs: BTreeMap<BlobKey, StagedBlob>,
     manifest: Manifest,
+    _directory: TempDir,
+}
+
+struct StagedBlob(TempPath);
+
+impl StagedBlob {
+    fn open(&self) -> io::Result<File> {
+        File::open(&self.0)
+    }
 }
 
 impl StagedPackage {
@@ -114,40 +123,57 @@ impl StagedPackage {
 
     /// Read a gzip blob for upload. The staging directory is removed on drop.
     pub fn open_blob(&self, key: BlobKey) -> io::Result<File> {
-        File::open(self.blob_path(key))
+        self.blobs
+            .get(&key)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "3MF blob is not staged"))?
+            .open()
     }
 
-    pub(crate) fn blob_path(&self, key: BlobKey) -> PathBuf {
-        self.directory.path().join(key.to_string())
+    /// Only the tempfile generator chooses local paths; keys identify S3 objects.
+    pub(crate) fn blobs(&self) -> impl Iterator<Item = (BlobKey, &Path)> {
+        self.blobs.iter().map(|(&key, file)| (key, file.0.as_ref()))
     }
 }
 
-pub fn stage<R: Read + Seek>(mut input: R, limits: Limits) -> Result<StagedPackage, Error> {
+pub fn stage<R: Read + Seek>(input: R, limits: Limits) -> Result<StagedPackage, Error> {
+    let mut archive = check_archive(input, limits)?;
+    let directory = tempfile::tempdir()?;
+    let mut blobs = BTreeMap::new();
+    let parts = stage_parts(&mut archive, &directory, &mut blobs, limits.expanded_bytes)?;
+    check_paths(parts.iter().map(|part| part.path.as_str()))?;
+    Ok(StagedPackage {
+        blobs,
+        manifest: Manifest { parts },
+        _directory: directory,
+    })
+}
+
+fn check_archive<R: Read + Seek>(mut input: R, limits: Limits) -> Result<ZipArchive<R>, Error> {
     if input.seek(SeekFrom::End(0))? > limits.archive_bytes {
         return Err(Error::Limit("archive size"));
     }
     let mut archive = ZipArchive::new(input)?;
-    if archive.has_duplicate_names() {
-        return Err(Error::Invalid("duplicate part path"));
-    }
     if archive.len() > limits.entries {
         return Err(Error::Limit("entry count"));
+    }
+    check_entry_layout(&mut archive)?;
+    Ok(archive)
+}
+
+fn check_entry_layout<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<(), Error> {
+    if archive.has_duplicate_names() {
+        return Err(Error::Invalid("duplicate part path"));
     }
     if archive.has_overlapping_entries()? {
         return Err(Error::Invalid("overlapping ZIP entries"));
     }
-    let directory = tempfile::tempdir()?;
-    let parts = stage_parts(&mut archive, &directory, limits.expanded_bytes)?;
-    check_paths(parts.iter().map(|part| part.path.as_str()))?;
-    Ok(StagedPackage {
-        directory,
-        manifest: Manifest { parts },
-    })
+    Ok(())
 }
 
 fn stage_parts<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     directory: &TempDir,
+    blobs: &mut BTreeMap<BlobKey, StagedBlob>,
     mut remaining: u64,
 ) -> Result<Vec<Part>, Error> {
     let mut parts = Vec::new();
@@ -165,7 +191,8 @@ fn stage_parts<R: Read + Seek>(
         remaining = remaining
             .checked_sub(size)
             .ok_or(Error::Limit("expanded size"))?;
-        let digest = stage_blob(&mut entry, directory, &path, size)?;
+        let (digest, staged) = stage_blob(&mut entry, directory, &path, size)?;
+        blobs.entry(digest).or_insert(staged);
         parts.push(Part { path, size, digest });
     }
     Ok(parts)
@@ -176,18 +203,13 @@ fn stage_blob(
     directory: &TempDir,
     path: &str,
     size: u64,
-) -> Result<BlobKey, Error> {
+) -> Result<(BlobKey, StagedBlob), Error> {
     let staged = NamedTempFile::new_in(directory.path())?;
     let mut compressed = GzEncoder::new(BufWriter::new(staged.as_file()), Compression::default());
     let digest = copy_and_hash(entry, &mut compressed, path, size)?;
     compressed.finish()?.flush()?;
-    let destination = directory.path().join(digest.to_string());
-    if !destination.exists() {
-        staged
-            .persist_noclobber(destination)
-            .map_err(|error| error.error)?;
-    }
-    Ok(digest)
+    // Retain the generated path, but don't keep a descriptor open per part.
+    Ok((digest, StagedBlob(staged.into_temp_path())))
 }
 
 /// Build a new ZIP by opening the gzip blob named by each part's hash. Check
@@ -242,30 +264,44 @@ fn copy_and_hash(
 
 fn check_path(path: &str) -> Result<(), Error> {
     if path.len() > MAX_PATH_BYTES
-        || path.contains(['\\', ':'])
-        || path.chars().any(char::is_control)
-        || path
-            .split('/')
-            .any(|segment| matches!(segment, "" | "." | ".."))
+        || path.chars().any(forbidden_path_character)
+        || path.split('/').any(forbidden_path_segment)
     {
         return Err(Error::Invalid("unsafe or unsupported part path"));
     }
     Ok(())
 }
 
+fn forbidden_path_character(character: char) -> bool {
+    character.is_control() || matches!(character, '\\' | ':')
+}
+
+fn forbidden_path_segment(segment: &str) -> bool {
+    matches!(segment, "" | "." | "..")
+}
+
 fn check_paths<'a>(paths: impl Iterator<Item = &'a str>) -> Result<(), Error> {
-    let mut seen = HashSet::new();
-    let mut has_model = false;
-    for path in paths {
-        check_path(path)?;
-        let key = path.to_ascii_lowercase();
-        has_model |= key.starts_with("3d/") && key.ends_with(".model");
-        if !seen.insert(key) {
-            return Err(Error::Invalid("duplicate part path"));
-        }
-    }
-    if !has_model || !seen.contains("[content_types].xml") || !seen.contains("_rels/.rels") {
+    let names = part_names(paths)?;
+    let has_packaging = ["[content_types].xml", "_rels/.rels"]
+        .iter()
+        .all(|name| names.contains(*name));
+    if !has_packaging || !names.iter().any(|path| is_model_part(path)) {
         return Err(Error::Invalid("missing required 3MF package parts"));
     }
     Ok(())
+}
+
+fn part_names<'a>(paths: impl Iterator<Item = &'a str>) -> Result<HashSet<String>, Error> {
+    let mut names = HashSet::new();
+    for path in paths {
+        check_path(path)?;
+        if !names.insert(path.to_ascii_lowercase()) {
+            return Err(Error::Invalid("duplicate part path"));
+        }
+    }
+    Ok(names)
+}
+
+fn is_model_part(path: &str) -> bool {
+    path.starts_with("3d/") && path.ends_with(".model")
 }

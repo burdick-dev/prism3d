@@ -1,28 +1,34 @@
 import { useRef, useState } from "react";
 import { Button } from "../../ui";
-import type { Project } from "../data/library-api";
+import type { Library, Project } from "../data/library-api";
 import { useLibrary } from "../data/use-library";
 import { webUrl } from "../data/web-url";
 import { DISCOVER, projectAddress } from "../location";
 import { ProjectLink } from "../project-link";
-import { ImportLink, LibraryError, LibraryHeading, NoObjectStorage } from "./parts";
+import { ImportLink, LibraryHeading, LibraryReadFeedback, NoObjectStorage } from "./parts";
 
 export function LibraryPage({ focus }: { focus: boolean }) {
   const library = useLibrary();
-  const canImport = library.data?.storage_configured;
   return (
     <>
-      <LibraryHeading title="Library" focus={focus} action={canImport ? <ImportLink /> : null} />
-      {library.isPending ? <p role="status">Loading Library…</p> : null}
-      {library.isError ? (
-        <LibraryError busy={library.isFetching} retry={() => void library.refetch()}>
-          {library.data
-            ? "Could not refresh the Library. Saved projects shown may be out of date."
-            : "Could not load the Library."}
-        </LibraryError>
-      ) : null}
-      {canImport === false ? <NoObjectStorage /> : null}
-      {library.data ? <SavedProjects projects={library.data.projects} canImport={canImport === true} /> : null}
+      <LibraryHeading title="Library" focus={focus} action={library.data?.storage_configured && <ImportLink />} />
+      <LibraryReadFeedback
+        query={library}
+        loading="Loading Library…"
+        failure="Could not load the Library."
+        stale="Could not refresh the Library. Saved projects shown may be out of date."
+      />
+      <LibraryContents library={library.data} />
+    </>
+  );
+}
+
+function LibraryContents({ library }: { library?: Library }) {
+  if (!library) return null;
+  return (
+    <>
+      {library.storage_configured === false && <NoObjectStorage />}
+      <SavedProjects projects={library.projects} canImport={library.storage_configured === true} />
     </>
   );
 }
@@ -34,21 +40,7 @@ function SavedProjects({ projects, canImport }: { projects: Project[]; canImport
   const matches = projects.filter(({ title, creator, license, source_url }) =>
     [title, creator, license, source_url].some((value) => value?.toLowerCase().includes(needle)),
   );
-  if (!projects.length) {
-    return (
-      <section className="card project-panel">
-        <h3 className="library-subtitle">No saved projects yet</h3>
-        <p>
-          {canImport
-            ? "Import a 3MF file from your device to keep it in your Library."
-            : "Once object storage is configured, you can import a 3MF file from your device."}
-        </p>
-        <ProjectLink className="project-chip" href={DISCOVER}>
-          Go to Discover
-        </ProjectLink>
-      </section>
-    );
-  }
+  if (!projects.length) return <EmptyLibrary canImport={canImport} />;
   return (
     <section className="project-results" aria-label="Saved projects">
       <div className="card project-panel library-search">
@@ -88,6 +80,22 @@ function SavedProjects({ projects, canImport }: { projects: Project[]; canImport
           </Button>
         </div>
       )}
+    </section>
+  );
+}
+
+function EmptyLibrary({ canImport }: { canImport: boolean }) {
+  return (
+    <section className="card project-panel">
+      <h3 className="library-subtitle">No saved projects yet</h3>
+      <p>
+        {canImport
+          ? "Import a 3MF file from your device to keep it in your Library."
+          : "Once object storage is configured, you can import a 3MF file from your device."}
+      </p>
+      <ProjectLink className="project-chip" href={DISCOVER}>
+        Go to Discover
+      </ProjectLink>
     </section>
   );
 }

@@ -209,18 +209,31 @@ test("an incomplete PUT response does not count as a successful bundled save", a
   expect(choice).toHaveProperty("checked", true);
 });
 
+test("an external storage reply missing the endpoint cannot enable the editor", async () => {
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { body: discover },
+    [`GET ${path}`]: { body: { ...external, external: { ...destination, endpoint: undefined } } },
+  });
+  const { user, storage } = await openSettings();
+  expect(await storage.findByText("Could not load storage settings.")).toBeTruthy();
+  expect(storage.queryByRole("button", { name: "Test and save" })).toBeNull();
+  api.route(`GET ${path}`, { body: external });
+  await user.click(storage.getByRole("button", { name: "Retry storage settings" }));
+  expect(await storage.findByLabelText("Bucket")).toHaveProperty("value", destination.bucket);
+});
+
 test.each([
-  ["managed", /managed by your deployment/i],
-  ["unavailable", /no project storage is configured/i],
-  ["external", /storage settings are disabled/i],
-] as const)("read-only %s mode shows status without exposing configuration", async (mode, status) => {
+  ["managed", "Managed", /managed by your deployment/i],
+  ["unavailable", "Unavailable", /no project storage is configured/i],
+  ["external", "External bucket", /storage settings are disabled/i],
+] as const)("read-only %s mode shows status without exposing configuration", async (mode, label, status) => {
   fakeApi({
     [`GET ${settingsPath}`]: { status: 403 },
     [`GET ${path}`]: { body: { ...external, mode, can_configure: false } },
   });
   const { storage } = await openSettings();
   expect(await storage.findByText(status)).toBeTruthy();
-  expect(storage.getByText(new RegExp(`current storage: ${mode}`, "i"))).toBeTruthy();
+  expect(storage.getByText(`Current storage: ${label}`)).toBeTruthy();
   expect(storage.queryByRole("radio")).toBeNull();
   expect(storage.queryByLabelText("Bucket")).toBeNull();
   expect(storage.queryByLabelText("Access key ID")).toBeNull();

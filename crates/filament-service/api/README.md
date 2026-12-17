@@ -22,16 +22,16 @@ The token endpoint, spools and their tags, places, moving a spool, usage reports
 
 ## What the service serves so far
 
-The token endpoint, the catalog's three reads, and reading spools and places: `GET /spools`, `/spools/{code}`, `/places` and `/places/{place_code}`. Every other address under `/api/filament/v1` answers a `not-found` problem.
+The token endpoint, the catalog's three reads, reading spools and places (`GET /spools`, `/spools/{code}`, `/places` and `/places/{place_code}`), and a spool's actions: `used-up`, `in-stock`, adding and taking off tags, `move` and `return`. Every other address under `/api/filament/v1` answers a `not-found` problem.
 
 No spool is removed yet, since removing a spool arrives with the spool actions, so `removed_at` is always `null` and `?removed=true` changes nothing.
 
-The service's tests check each answer they get from it against this document: `tests/support/contract.rs` finds the operation's response for the status and content type, and validates the body against its schema. An answer the document does not describe fails the test that got it, and so does a status it does not list for the operation.
+The service's tests check each answer they get from it against this document: `tests/support/contract.rs` finds the operation's response for the status and content type, and validates the body against its schema. An answer the document does not describe fails the test that got it, and so does a status it does not list for the operation. Each request body a test sends is checked against the operation's `requestBody` too, except one sent on purpose to be refused.
 
 ## Still to come
 
 These are the ADR's other checks, which arrive with the service that meets the document:
 
-- the requests the service's tests send are checked against it too, and a schema-driven fuzzer drives the running service;
+- a schema-driven fuzzer drives the running service;
 - a client generated from it runs the ADR's scenarios against the real service;
 - once `v1` is first published, each change is compared with it, and a breaking change fails the build.

@@ -239,10 +239,16 @@ pub async fn put(
     form: Result<Json<Destination>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
-    let mut change = state.pool.begin().await?;
-    move_to(&mut change, &code, &form).await?;
-    change.commit().await?;
+    move_spool(&state, &code, &form).await?;
     finishing::answer(&state, &code).await
+}
+
+/// Moves the spool `code` to `to`, for the app and the public API alike.
+pub async fn move_spool(state: &AppState, code: &str, to: &Destination) -> Result<(), Failure> {
+    let mut change = state.pool.begin().await?;
+    move_to(&mut change, code, to).await?;
+    change.commit().await?;
+    Ok(())
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -257,8 +263,14 @@ pub async fn put_back(
     State(state): State<AppState>,
     Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
+    go_home(&state, &code).await?;
+    finishing::answer(&state, &code).await
+}
+
+/// Puts the spool `code` back in its home spot, for the app and the public API alike.
+pub async fn go_home(state: &AppState, code: &str) -> Result<(), Failure> {
     let mut change = state.pool.begin().await?;
-    let spool = history::current(&mut change, &code).await?;
+    let spool = history::current(&mut change, code).await?;
     let home: Home = sqlx::query_as(
         "select h.code as home_code, s.home_column, s.home_row \
              from spools s left join places h on h.id = s.home_place_id where s.id = $1",
@@ -275,7 +287,7 @@ pub async fn put_back(
         row: home.home_row,
         position: None,
     };
-    move_to(&mut change, &code, &destination).await?;
+    move_to(&mut change, code, &destination).await?;
     change.commit().await?;
-    finishing::answer(&state, &code).await
+    Ok(())
 }

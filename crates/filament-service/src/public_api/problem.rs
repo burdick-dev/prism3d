@@ -32,6 +32,15 @@ pub struct FieldError {
 }
 
 impl FieldError {
+    /// A request body value's problem, at the JSON Pointer `pointer`, such as `/remaining/unit`;
+    /// `""` is the whole body.
+    pub fn body(pointer: &str, detail: impl Into<String>) -> Self {
+        Self {
+            pointer: format!("#{pointer}"),
+            detail: detail.into(),
+        }
+    }
+
     /// A query parameter's problem.
     pub fn parameter(name: &str, detail: impl Into<String>) -> Self {
         Self {
@@ -80,6 +89,17 @@ impl Problem {
             title: "A value is not right.",
             detail: None,
             errors: Some(errors),
+        }
+    }
+
+    /// The resource's state does not allow the request, such as marking a used-up spool used up.
+    pub fn conflict(detail: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::CONFLICT,
+            kind: "state",
+            title: "The spool's state does not allow this.",
+            detail: Some(detail.into()),
+            errors: None,
         }
     }
 
@@ -136,6 +156,9 @@ impl From<Failure> for Problem {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::NotFound(detail) => Self::not_found(detail),
+            Failure::Conflict(detail) => Self::conflict(detail),
+            // The service's own check of the request, which names no one value.
+            Failure::Refused(detail) => Self::invalid(vec![FieldError::body("", detail)]),
             Failure::Catalog(filament::catalog::Error::Refused(detail)) => {
                 Self::invalid(vec![FieldError::parameter("q", detail)])
             }

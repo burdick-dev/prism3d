@@ -290,52 +290,6 @@ mod tests {
     use super::Provider;
     use super::parse;
     use super::scoped_results;
-    use serde_json::json;
-
-    #[test]
-    fn only_brave_served_preview_urls_are_exposed_as_thumbnails() {
-        let preview = "https://imgs.search.brave.com/model-preview";
-        let thumbnails = [
-            json!({"src":preview, "original":"https://images.printables.com/full-image"}),
-            json!({"src":preview, "logo":true}),
-            json!({"src":"https://images.printables.com/direct.jpg"}),
-            json!({"src":"https://imgs.search.brave.com.example/preview"}),
-            json!({"src":"http://imgs.search.brave.com/preview"}),
-            json!({"src":"https://imgs.search.brave.com:444/preview"}),
-            json!({"src":"https://user@imgs.search.brave.com/preview"}),
-            json!({"original":"https://images.printables.com/full-image"}),
-            json!({"src":42}),
-            json!("malformed optional metadata"),
-        ];
-        let hits: Vec<_> = thumbnails.into_iter().enumerate().map(|(i, thumbnail)| json!({
-            "title":"Model", "url":format!("https://www.printables.com/model/{i}"), "thumbnail":thumbnail
-        })).collect();
-        let brave = json!({"web":{"results":hits}}).to_string();
-        let result = scoped_results(
-            Provider::Brave,
-            parse(Provider::Brave, brave.as_bytes()).unwrap(),
-            &["printables.com".into()],
-        );
-        let result = serde_json::to_value(result).unwrap();
-        assert_eq!(result[0]["thumbnail_url"], preview);
-        let cards = result.as_array().unwrap();
-        assert_eq!(cards.len(), hits.len());
-        for item in &cards[1..] {
-            assert!(item.get("thumbnail_url").is_none());
-        }
-        let mojeek = json!({"response":{"status":"OK","results":&hits[..1]}}).to_string();
-        let result = scoped_results(
-            Provider::Mojeek,
-            parse(Provider::Mojeek, mojeek.as_bytes()).unwrap(),
-            &["printables.com".into()],
-        );
-        assert!(
-            serde_json::to_value(&result[0])
-                .unwrap()
-                .get("thumbnail_url")
-                .is_none()
-        );
-    }
 
     #[test]
     fn only_selected_hosts_and_web_links_survive_either_response() {

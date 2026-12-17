@@ -251,6 +251,7 @@ async fn a_wrong_request_names_each_thing_wrong_and_a_missing_one_is_not_found()
     let (status, _) = public::get(&service, token, COLOR, "/catalog/colors/unknown").await;
     assert_eq!(status, 404);
 
+    let client = reqwest::Client::new();
     for (method, path) in [
         (reqwest::Method::GET, "/nowhere"),
         (reqwest::Method::POST, SEARCH),
@@ -259,7 +260,7 @@ async fn a_wrong_request_names_each_thing_wrong_and_a_missing_one_is_not_found()
             "/catalog/filaments/bambu-pla-basic",
         ),
     ] {
-        let response = reqwest::Client::new()
+        let response = client
             .request(method.clone(), service.url(&format!("{PREFIX}{path}")))
             .bearer_auth(&reader.token)
             .send()

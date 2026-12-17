@@ -34,9 +34,11 @@ cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
 
-`docker compose up` is the throwaway workshop. It is the real printer service and Postgres, with no mocks. `e2e/run.sh` starts that same file plus `e2e/compose.yaml`, runs Playwright, and removes it. The extra file serves the Mock Service Worker handlers. It is not a substitute for `cargo test`, and `cargo test` does not use that database.
+`docker compose up` is the throwaway workshop. It uses real services, Postgres, and a private RustFS bucket, with no mocks. `e2e/run.sh` starts that same file plus `e2e/compose.yaml`, runs Playwright, and removes the sandbox. The extra file serves the Mock Service Worker handlers. It is not a substitute for `cargo test`, which uses its own disposable Postgres and object store.
 
 A test must not talk to a live workshop.
+
+Before relying on Projects' 3MF part storage, [check round-trips with real MakerWorld and Printables files](3mf-round-trip.md).
 
 ## Coverage
 

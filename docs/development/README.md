@@ -8,13 +8,15 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 ## Projects service
 
-`docker compose up --build -d` builds and starts Projects with the workshop. Projects only waits for Postgres; the proxy does not wait for Projects. Caddy routes `/projects` and `/api/projects/` to it without publishing its port. Bundled Projects uses the existing Prism3D session, so a person who has signed in with a passkey does not sign in again. The bundled build opens Discover at `/projects/`; file storage and the Library come later. See [Set up Projects Discover](../guides/discover.md) for the keys needed to enable search.
+`docker compose up --build -d` starts Projects and its private RustFS bucket with the workshop. Compose generates and keeps the bucket credentials locally. Projects does not wait for RustFS to accept requests, so Discover still works when storage is unavailable. The proxy does not wait for Projects. Caddy routes `/projects` and `/api/projects/` to it without publishing its port. Bundled Projects uses the existing Prism3D session, so a person who has signed in with a passkey does not sign in again. The bundled build opens [Discover](../guides/discover.md) at `/projects/` and [Library](../guides/projects-library.md) at `/projects/library`.
 
 The service starts against an empty Postgres with its own `_project_migrations` history. Standalone Projects will sign people in with its own profiles and sessions, like the standalone filament app. That sign-in is not part of the bundled service skeleton.
 
 Discover shows transient web results only. It passes along available Brave Web Search thumbnails served by Brave's image proxy; it does not make a separate image search, persist queries or results, or fetch pages from the communities. Read the provider's terms before using it, including any end-user obligations if you operate access on behalf of others.
 
 Optionally set `PROJECT_DISCOVER_COMMUNITIES` to a JSON array of `{ "name": "...", "domain": "..." }` entries to replace the default MakerWorld, Printables and Thingiverse filters. Custom communities added in Settings are private to each profile. `PROJECT_WEB_ROOT` points the binary at the built Projects app when running outside the image.
+
+Library accepts a local 3MF and its listing URL to create a project's first file revision. The `project-service` 3MF codec stages package parts as gzip blobs keyed by the SHA-256 of their uncompressed bytes. Projects writes the blobs to a private S3 bucket and records the part paths, hashes, and sizes in the revision manifest in Postgres. Rebuilding verifies the size and hash of each part; it doesn't rewrite slicer settings or geometry. ZIP container metadata can change. See [3MF round-trip testing](3mf-round-trip.md) for the comparison on real downloads.
 
 ## Workshop screen
 

@@ -155,7 +155,7 @@ async fn saved_credentials_and_selected_domains_drive_transient_search() {
     let query = json!({"query":"clip","domains":["printables.com","models.example"]});
     let response = write("search", query.clone()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()["Cache-Control"], "no-store");
+    assert_eq!(response.headers()["Cache-Control"], "private, no-store");
     let body: Value = response.json().await.unwrap();
     assert_eq!(
         body,

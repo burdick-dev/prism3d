@@ -2,7 +2,8 @@ import { useId, useState } from "react";
 import { Button } from "../ui";
 import type { Community, SearchResult, SearchScope } from "./data/api";
 import type { useDiscoverSearch } from "./data/use-discover";
-import { LIBRARY } from "./sections";
+import { LIBRARY } from "./location";
+import { ProjectLink } from "./project-link";
 
 export function SearchResults({
   search,
@@ -73,9 +74,9 @@ function SearchUnavailable({ query, retry }: { query: string; retry: () => void 
         <Button type="button" onClick={retry}>
           Try again
         </Button>
-        <a className="project-chip" href={LIBRARY}>
+        <ProjectLink className="project-chip" href={LIBRARY}>
           Go to Library
-        </a>
+        </ProjectLink>
       </div>
     </section>
   );

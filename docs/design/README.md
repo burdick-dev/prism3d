@@ -34,6 +34,12 @@ A spool code opens that spool in the filament app. A location code files the spo
 
 A dryer is a place. Putting a spool there only changes where it sits. Drying is a separate entry: when, how hot, how long, and which spools were inside. A person can type that entry. An AMS writes the same kind of entry for the spools loaded in it, and a finished print reduces what remains. A live sale price is not part of this screen.
 
+## Projects
+
+[Import and reopen a 3MF](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=398-599) keeps Discover and Library separate. Discover opens the original listing. Library imports a file the person downloaded, saves its listing URL and any creator and license supplied, and opens the new project. A failed upload leaves the form and chosen file in place for retry.
+
+[Settings → Projects → Storage](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=402-724) shows one active bucket for the workshop, with bundled storage ready without setup. **Test and save** checks an existing bucket before changing the connection and clears the credential fields on success. The first import locks the destination; replacing credentials for that destination still works.
+
 ## Not on the screen yet
 
-Virtual printers and tag placement are not part of this workshop. MakerWorld and the other model sites are connectors of the projects service. In-browser slicing and CAD are the remotes above.
+Virtual printers and tag placement are not part of this workshop. Direct model-site connectors, in-browser slicing, and CAD come later.

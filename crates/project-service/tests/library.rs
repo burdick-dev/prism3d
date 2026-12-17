@@ -1,0 +1,445 @@
+//! The bundled Library API, backed by disposable Postgres and RustFS.
+
+#[path = "library/settings.rs"]
+mod settings;
+
+use std::collections::BTreeMap;
+use std::io::{Cursor, Read, Write};
+use std::sync::Arc;
+use std::time::Duration;
+
+use aws_sdk_s3::Client as S3;
+use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+use aws_sdk_s3::primitives::ByteStream;
+use project_service::{Config, start_configured};
+use reqwest::multipart::{Form, Part};
+use reqwest::{Client, Response};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use testcontainers::core::wait::HttpWaitStrategy;
+use testcontainers::core::{IntoContainerPort, WaitFor};
+use testcontainers::runners::AsyncRunner;
+use testcontainers::{ContainerAsync, GenericImage, ImageExt};
+use uuid::Uuid;
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+const BUCKET: &str = "projects-library-test";
+const SOURCE: &str = "https://Models.Example:8443/listing?id=12#files";
+const FILE_NAME: &str = "café print.3mf";
+const PARTS: &[(&str, &str)] = &[
+    ("[Content_Types].xml", "<Types/>"),
+    ("_rels/.rels", "<Relationships/>"),
+    ("3D/model.model", "<model/>"),
+    ("Metadata/plate.config", "<config/>"),
+    ("Metadata/same.config", "<config/>"),
+];
+
+struct Rustfs {
+    _container: ContainerAsync<GenericImage>,
+    s3: S3,
+    endpoint: String,
+    access: String,
+    secret: String,
+}
+
+impl Rustfs {
+    async fn start() -> Self {
+        let access = Uuid::new_v4().simple().to_string();
+        let secret = Uuid::new_v4().simple().to_string();
+        let container = GenericImage::new(
+            "rustfs/rustfs",
+            "1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
+        )
+        .with_exposed_port(9000.tcp())
+        .with_wait_for(WaitFor::http(
+            HttpWaitStrategy::new("/health/ready")
+                .with_port(9000.tcp())
+                .with_expected_status_code(200_u16),
+        ))
+        .with_env_var("RUSTFS_ACCESS_KEY", &access)
+        .with_env_var("RUSTFS_SECRET_KEY", &secret)
+        .start()
+        .await
+        .expect("start disposable RustFS");
+        let port = container.get_host_port_ipv4(9000).await.unwrap();
+        let endpoint = format!("http://127.0.0.1:{port}");
+        let s3 = S3::from_conf(
+            aws_sdk_s3::Config::builder()
+                .behavior_version(BehaviorVersion::latest())
+                .region(Region::new("us-east-1"))
+                .credentials_provider(Credentials::new(&access, &secret, None, None, "fixture"))
+                .endpoint_url(&endpoint)
+                .force_path_style(true)
+                .build(),
+        );
+        s3.create_bucket().bucket(BUCKET).send().await.unwrap();
+        Self {
+            _container: container,
+            s3,
+            endpoint,
+            access,
+            secret,
+        }
+    }
+
+    fn config(&self, bucket: &str) -> Config {
+        Config::from_lookup(|key| {
+            Some(
+                match key {
+                    "PROJECT_S3_BUCKET" => bucket,
+                    "PROJECT_S3_ENDPOINT" => &self.endpoint,
+                    "PROJECT_S3_ACCESS_KEY_ID" => &self.access,
+                    "PROJECT_S3_SECRET_ACCESS_KEY" => &self.secret,
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        })
+        .unwrap()
+    }
+}
+
+struct Api {
+    postgres: Arc<test_support::Postgres>,
+    server: tokio::task::JoinHandle<Result<(), std::io::Error>>,
+    endpoint: String,
+    client: Client,
+}
+
+impl Api {
+    async fn start(config: Config) -> Self {
+        Self::start_on(Arc::new(test_support::postgres().await), config).await
+    }
+
+    async fn start_on(postgres: Arc<test_support::Postgres>, config: Config) -> Self {
+        let (listener, router) =
+            start_configured(&postgres.url, "127.0.0.1:0".parse().unwrap(), config)
+                .await
+                .unwrap();
+        Self {
+            postgres,
+            endpoint: format!(
+                "http://{}/api/projects/library",
+                listener.local_addr().unwrap()
+            ),
+            server: tokio::spawn(async move { axum::serve(listener, router).await }),
+            client: Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .unwrap(),
+        }
+    }
+
+    fn pool(&self) -> &PgPool {
+        &self.postgres.pool
+    }
+
+    async fn get(&self, path: &str, profile: Option<Uuid>) -> Response {
+        let request = self.client.get(format!("{}{path}", self.endpoint));
+        let request = match profile {
+            Some(id) => request.header("X-Prism3D-Profile", id.to_string()),
+            None => request,
+        };
+        request.send().await.unwrap()
+    }
+
+    async fn import(&self, profile: Uuid, form: Form) -> Response {
+        self.client
+            .post(&self.endpoint)
+            .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Upload", "1")
+            .multipart(form)
+            .send()
+            .await
+            .unwrap()
+    }
+}
+
+impl Drop for Api {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+fn fixture() -> Vec<u8> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for &(path, bytes) in PARTS {
+        zip.start_file(path, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+fn form(import_id: Uuid, title: &str, url: &str, file: Vec<u8>) -> Form {
+    Form::new()
+        .text("import_id", import_id.to_string())
+        .text("title", title.to_owned())
+        .text("source_url", url.to_owned())
+        .part("file", Part::bytes(file).file_name(FILE_NAME))
+}
+
+async fn response_json(response: Response, status: u16) -> Value {
+    let actual = response.status();
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    let text = response.text().await.unwrap();
+    assert_eq!(actual, status, "{text}");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    if status >= 400 {
+        assert!(value["error"].is_string(), "{value}");
+    }
+    value
+}
+
+#[tokio::test]
+async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config(BUCKET)).await;
+    let profile = Uuid::new_v4();
+    let stranger = Uuid::new_v4();
+    let import_id = Uuid::new_v4();
+    let request = form(import_id, "  Desk bracket  ", SOURCE, fixture())
+        .text("creator", "  Maker & Co.  ")
+        .text("license", "Custom license – see listing");
+    let project = response_json(api.import(profile, request).await, 201).await;
+    let id = project["id"].as_str().unwrap();
+    let revision = project["revision_id"].as_str().unwrap();
+    assert!(Uuid::parse_str(id).is_ok());
+    assert!(Uuid::parse_str(revision).is_ok());
+    assert_eq!(
+        project,
+        json!({
+            "id": id, "revision_id": revision, "title": "Desk bracket", "source_url": SOURCE,
+            "creator": "  Maker & Co.  ", "license": "Custom license – see listing",
+            "file_name": FILE_NAME,
+        }),
+    );
+    let detail = format!("/{id}");
+    let download = format!("{detail}/revisions/{revision}/download");
+    let mine = response_json(api.get("", Some(profile)).await, 200).await;
+    assert_eq!(
+        mine,
+        json!({ "storage_configured": true, "projects": [&project] })
+    );
+    assert_eq!(
+        response_json(api.get(&detail, Some(profile)).await, 200).await,
+        project
+    );
+    let others = response_json(api.get("", Some(stranger)).await, 200).await;
+    assert_eq!(others["projects"], json!([]));
+    for path in [&detail, &download] {
+        response_json(api.get(path, None).await, 401).await;
+        response_json(api.get(path, Some(stranger)).await, 404).await;
+    }
+    let wrong_revision = format!("{detail}/revisions/{}/download", Uuid::new_v4());
+    response_json(api.get(&wrong_revision, Some(profile)).await, 404).await;
+
+    assert_roundtrip(api.get(&download, Some(profile)).await).await;
+    let part_key = assert_blob_storage(&storage.s3).await;
+    let retry = form(import_id, "Changed title must not win", SOURCE, fixture());
+    assert_eq!(
+        response_json(api.import(profile, retry).await, 200).await,
+        project
+    );
+    let second = form(
+        import_id,
+        "Another profile can reuse the ID",
+        SOURCE,
+        fixture(),
+    );
+    let second = response_json(api.import(stranger, second).await, 201).await;
+    assert_ne!(second["id"], project["id"]);
+    assert!(second["creator"].is_null());
+    assert!(second["license"].is_null());
+    assert_eq!(
+        response_json(api.get("", Some(profile)).await, 200).await,
+        mine
+    );
+    assert_blob_not_overwritten(&storage.s3, &part_key).await;
+
+    storage
+        .s3
+        .put_object()
+        .bucket(BUCKET)
+        .key(&part_key)
+        .body(ByteStream::from_static(b"damaged gzip"))
+        .send()
+        .await
+        .unwrap();
+    response_json(api.get(&download, Some(profile)).await, 503).await;
+}
+
+async fn assert_roundtrip(response: Response) {
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["content-type"], "model/3mf");
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    let attachment = response.headers()["content-disposition"].to_str().unwrap();
+    assert!(attachment.starts_with("attachment; "));
+    assert!(attachment.contains("filename*=UTF-8''caf%C3%A9%20print.3mf"));
+    let mut zip = ZipArchive::new(Cursor::new(response.bytes().await.unwrap())).unwrap();
+    let mut parts = BTreeMap::new();
+    for index in 0..zip.len() {
+        let mut part = zip.by_index(index).unwrap();
+        let mut contents = String::new();
+        part.read_to_string(&mut contents).unwrap();
+        parts.insert(part.name().unwrap().into_owned(), contents);
+    }
+    assert_eq!(
+        parts,
+        PARTS
+            .iter()
+            .map(|&(path, value)| (path.to_owned(), value.to_owned()))
+            .collect()
+    );
+}
+
+async fn assert_blob_storage(s3: &S3) -> String {
+    use sha2::{Digest, Sha256};
+    let listing = s3.list_objects_v2().bucket(BUCKET).send().await.unwrap();
+    let keys: Vec<_> = listing
+        .contents()
+        .iter()
+        .map(|object| object.key().unwrap())
+        .collect();
+    assert_eq!(keys.len(), PARTS.len() - 1, "same part bytes stored once");
+    for &(_, part) in PARTS {
+        let digest = hex::encode(Sha256::digest(part));
+        assert!(
+            keys.iter().any(|key| key.ends_with(&digest)),
+            "missing {digest}"
+        );
+    }
+    let key = keys[0];
+    let gzip = s3
+        .get_object()
+        .bucket(BUCKET)
+        .key(key)
+        .send()
+        .await
+        .unwrap()
+        .body
+        .collect()
+        .await
+        .unwrap()
+        .into_bytes();
+    let mut part = String::new();
+    flate2::read::GzDecoder::new(gzip.as_ref())
+        .read_to_string(&mut part)
+        .unwrap();
+    assert!(PARTS.iter().any(|&(_, payload)| payload == part));
+    s3.put_object()
+        .bucket(BUCKET)
+        .key(key)
+        .body(ByteStream::from(gzip))
+        .metadata("existing", "keep")
+        .send()
+        .await
+        .unwrap();
+    key.to_owned()
+}
+
+async fn assert_blob_not_overwritten(s3: &S3, key: &str) {
+    let head = s3
+        .head_object()
+        .bucket(BUCKET)
+        .key(key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(head.metadata().unwrap()["existing"], "keep");
+}
+
+#[tokio::test]
+async fn the_listing_url_is_preserved_without_making_an_http_request() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let listing = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "http://{}/listing?model=12#files",
+        listing.local_addr().unwrap()
+    );
+    let contacted = Arc::new(AtomicBool::new(false));
+    let seen = contacted.clone();
+    let server = tokio::spawn(async move {
+        axum::serve(
+            listing,
+            axum::Router::new().fallback(move || async move {
+                seen.store(true, Ordering::Relaxed);
+                "The listing should never be read"
+            }),
+        )
+        .await
+    });
+
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config(BUCKET)).await;
+    let request = form(Uuid::new_v4(), "Desk bracket", &url, fixture());
+    let response = api.import(Uuid::new_v4(), request).await;
+    assert!(!contacted.load(Ordering::Relaxed));
+    assert_eq!(response_json(response, 201).await["source_url"], url);
+    server.abort();
+}
+
+#[tokio::test]
+async fn failed_imports_leave_no_library_records_and_can_retry_the_attempt() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config("no-such-project-bucket")).await;
+    let profile = Uuid::new_v4();
+    let import_id = Uuid::new_v4();
+    for url in [
+        "file:///local.3mf",
+        "https://user:secret@models.example/a",
+        "https://@models.example/a",
+        "https:///models.example",
+    ] {
+        let response = api
+            .import(profile, form(import_id, "Desk bracket", url, fixture()))
+            .await;
+        response_json(response, 422).await;
+    }
+    for request in [
+        form(import_id, " \t ", SOURCE, fixture()),
+        form(import_id, "Desk bracket", SOURCE, b"invalid ZIP".to_vec()),
+    ] {
+        response_json(api.import(profile, request).await, 422).await;
+    }
+    let response = api
+        .import(profile, form(import_id, "Desk bracket", SOURCE, fixture()))
+        .await;
+    let error = response_json(response, 503).await.to_string();
+    assert!(!error.contains(&storage.access));
+    assert!(!error.contains(&storage.secret));
+    assert_eq!(
+        response_json(api.get("", Some(profile)).await, 200).await["projects"],
+        json!([])
+    );
+
+    let api = Api::start(storage.config(BUCKET)).await;
+    sqlx::query("alter table project_file_revisions add constraint reject_import check (false)")
+        .execute(api.pool())
+        .await
+        .unwrap();
+    let request = || form(import_id, "Desk bracket", SOURCE, fixture());
+    response_json(api.import(profile, request()).await, 500).await;
+    let project_count: i64 = sqlx::query_scalar("select count(*) from projects")
+        .fetch_one(api.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        project_count, 0,
+        "late SQL failure must roll back the project row"
+    );
+    sqlx::query("alter table project_file_revisions drop constraint reject_import")
+        .execute(api.pool())
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(
+        api.import(profile, request()),
+        api.import(profile, request())
+    );
+    let (created, replayed) = if a.status() == 201 { (a, b) } else { (b, a) };
+    assert_eq!(
+        response_json(created, 201).await,
+        response_json(replayed, 200).await
+    );
+}

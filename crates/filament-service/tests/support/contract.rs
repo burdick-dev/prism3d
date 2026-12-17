@@ -69,12 +69,38 @@ pub fn check(method: &str, template: &str, status: u16, content_type: &str, body
         response.is_object(),
         "the contract does not let {method} {template} answer {status}"
     );
+    if status == 204 {
+        assert!(
+            response.get("content").is_none(),
+            "the contract gives {method} {template}'s {status} a body"
+        );
+        return;
+    }
     let media = content_type.split(';').next().unwrap_or_default().trim();
     let schema = response["content"][media]["schema"].clone();
     assert!(
         schema.is_object(),
         "the contract does not let {method} {template} answer {status} as {media}"
     );
+    let what = format!("{method} {template} answered {status}");
+    valid(schema, body, &what);
+}
+
+/// Checks a request the tests send to `method` at `template` against its `requestBody`, so a test
+/// that sends what the contract does not describe fails, rather than passing on a lenient service.
+/// A request a test sends on purpose to be refused is sent without this check.
+pub fn check_request(method: &str, template: &str, body: &Value) {
+    let operation = &document()["paths"][template][method];
+    let content = &operation["requestBody"]["content"];
+    let schema = content["application/json"]["schema"].clone();
+    assert!(
+        schema.is_object(),
+        "the contract takes no JSON body at {method} {template}"
+    );
+    valid(schema, body, &format!("{method} {template} was sent"));
+}
+
+fn valid(schema: Value, body: &Value, what: &str) {
     let mut root = document().clone();
     root["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
     root["$defs"] = json!({ "answer": schema });
@@ -86,7 +112,7 @@ pub fn check(method: &str, template: &str, status: u16, content_type: &str, body
         .collect();
     assert!(
         wrong.is_empty(),
-        "{method} {template} answered {status} outside the contract:\n{}\n{body:#}",
+        "{what} outside the contract:\n{}\n{body:#}",
         wrong.join("\n")
     );
 }

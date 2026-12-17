@@ -32,18 +32,25 @@ pub async fn add(
     form: Result<Json<NewTag>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
-    let value = form.value.trim();
+    add_nfc(&state, &code, &form.value).await?;
+    finishing::answer(&state, &code).await
+}
+
+/// Links the NFC tag `value` to the spool `code`, for the app and the public API alike, and
+/// answers the tag's id.
+pub async fn add_nfc(state: &AppState, code: &str, value: &str) -> Result<Uuid, Failure> {
+    let value = value.trim();
     if value.is_empty() {
         return Err(Failure::Refused("Type the tag's ID.".to_string()));
     }
     let mut change = state.pool.begin().await?;
-    let spool = history::current(&mut change, &code).await?;
+    let spool = history::current(&mut change, code).await?;
     spool.in_use()?;
-    link_tag(&mut change, spool.id, "nfc", value).await?;
+    let id = link_tag(&mut change, spool.id, "nfc", value).await?;
     let detail = json!({ "kind": "nfc", "value": value });
     history::record(&mut change, spool.id, "tag_added", detail).await?;
     change.commit().await?;
-    finishing::answer(&state, &code).await
+    Ok(id)
 }
 
 /// Takes an NFC or RFID tag off the spool, such as a mistyped ID, a tag peeled off or an RFID tag
@@ -52,8 +59,14 @@ pub async fn remove(
     State(state): State<AppState>,
     Path((code, id)): Path<(SpoolCode, Uuid)>,
 ) -> Result<Response, Failure> {
+    take_off(&state, &code, id).await?;
+    finishing::answer(&state, &code).await
+}
+
+/// Takes the tag `id` off the spool `code`, for the app and the public API alike.
+pub async fn take_off(state: &AppState, code: &str, id: Uuid) -> Result<(), Failure> {
     let mut change = state.pool.begin().await?;
-    let spool = history::current(&mut change, &code).await?;
+    let spool = history::current(&mut change, code).await?;
     let removed: Option<(String, String)> = sqlx::query_as(
         "delete from spool_tags where id = $1 and spool_id = $2 returning kind, value",
     )
@@ -66,5 +79,5 @@ pub async fn remove(
     let detail = json!({ "kind": kind, "value": value });
     history::record(&mut change, spool.id, "tag_removed", detail).await?;
     change.commit().await?;
-    finishing::answer(&state, &code).await
+    Ok(())
 }

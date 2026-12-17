@@ -2,7 +2,6 @@
 //! contract's `Spool`. Needs `spools:read`. A spool's filament is what the app shows on its page:
 //! its copy of the catalog, with the values a person edited in place of the copied ones.
 
-use std::collections::BTreeSet;
 use std::collections::HashMap;
 
 use axum::Json;
@@ -19,8 +18,8 @@ use serde_json::json;
 
 use super::Params;
 use super::caller::Caller;
+use super::catalog::hex_list;
 use super::catalog::range;
-use super::catalog::rgb;
 use super::problem::FieldError;
 use super::problem::Problem;
 use super::spool_reads;
@@ -57,18 +56,7 @@ fn edited(edits: &Edits) -> Vec<&'static str> {
 }
 
 fn hexes(details: &Details) -> Vec<String> {
-    let color = &details.color;
-    let hexes = if color.hexes.is_empty() {
-        color.hex.iter().collect::<Vec<_>>()
-    } else {
-        color.hexes.iter().collect()
-    };
-    let mut seen = BTreeSet::new();
-    hexes
-        .into_iter()
-        .filter_map(|hex| rgb(hex))
-        .filter(|hex| seen.insert(hex.clone()))
-        .collect()
+    hex_list(&details.color.hexes, details.color.hex.as_ref())
 }
 
 fn filament(read: &Read, units: Units) -> Value {
@@ -245,6 +233,16 @@ pub async fn one(
     caller.needs(SCOPE)?;
     let units = Params(params).only_units()?;
     caught_up(&state).await?;
+    answered(&state, &code, units).await
+}
+
+/// The spool `code` as the contract's `Spool`, in `units`, with its `ETag`: the answer to reading
+/// it and to each change made to it.
+pub(super) async fn answered(
+    state: &AppState,
+    code: &str,
+    units: Units,
+) -> Result<Response, Problem> {
     let read = spool_reads::read(&state.pool, &[code.to_string()])
         .await?
         .pop()

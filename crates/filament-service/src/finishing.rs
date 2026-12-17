@@ -96,12 +96,18 @@ pub async fn used_up(
     State(state): State<AppState>,
     Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
+    mark_used_up(&state, &code).await?;
+    answer(&state, &code).await
+}
+
+/// Marks the spool `code` used up, for the app and the public API alike.
+pub async fn mark_used_up(state: &AppState, code: &str) -> Result<(), Failure> {
     let mut change = state.pool.begin().await?;
-    let spool = current(&mut change, &code).await?;
+    let spool = current(&mut change, code).await?;
     spool.in_use()?;
     use_up(&mut change, &spool, "marked").await?;
     change.commit().await?;
-    answer(&state, &code).await
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -140,12 +146,19 @@ pub async fn restore(
     weighing: Result<Json<Weighing>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(weighing) = weighing?;
+    bring_back(&state, &code, &weighing).await?;
+    answer(&state, &code).await
+}
+
+/// Brings the used-up spool `code` back with what `weighing` says is left, for the app and the
+/// public API alike.
+pub async fn bring_back(state: &AppState, code: &str, weighing: &Weighing) -> Result<(), Failure> {
     let mut change = state.pool.begin().await?;
-    let spool = current(&mut change, &code).await?;
+    let spool = current(&mut change, code).await?;
     if !spool.archived {
         return Err(Failure::Conflict("This spool is not used up.".to_string()));
     }
-    let remaining = weighed(&weighing, &spool)?;
+    let remaining = weighed(weighing, &spool)?;
     if remaining.is_zero() {
         return Err(Failure::Refused(
             "Give the weight it has left; a spool put back has more than 0 g.".to_string(),
@@ -168,7 +181,7 @@ pub async fn restore(
     )
     .await?;
     change.commit().await?;
-    answer(&state, &code).await
+    Ok(())
 }
 
 /// A used-up spool keeps its spot and its home's spot, but its place may have been made smaller

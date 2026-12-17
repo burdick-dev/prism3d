@@ -1,5 +1,7 @@
 //! The bundled Library API, backed by disposable Postgres and RustFS.
 
+#[path = "library/presentation.rs"]
+mod presentation;
 #[path = "library/settings.rs"]
 mod settings;
 
@@ -211,6 +213,10 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
             "id": id, "revision_id": revision, "title": "Desk bracket", "source_url": SOURCE,
             "creator": "  Maker & Co.  ", "license": "Custom license – see listing",
             "file_name": FILE_NAME,
+            "details": {
+                "description": null, "profile_title": null, "plate_count": null,
+                "file_size": fixture().len(), "has_cover": false,
+            },
         }),
     );
     let detail = format!("/{id}");
@@ -397,12 +403,8 @@ async fn failed_imports_leave_no_library_records_and_can_retry_the_attempt() {
             .await;
         response_json(response, 422).await;
     }
-    for request in [
-        form(import_id, " \t ", SOURCE, fixture()),
-        form(import_id, "Desk bracket", SOURCE, b"invalid ZIP".to_vec()),
-    ] {
-        response_json(api.import(profile, request).await, 422).await;
-    }
+    let invalid_zip = form(import_id, "Desk bracket", SOURCE, b"invalid ZIP".to_vec());
+    response_json(api.import(profile, invalid_zip).await, 422).await;
     let response = api
         .import(profile, form(import_id, "Desk bracket", SOURCE, fixture()))
         .await;

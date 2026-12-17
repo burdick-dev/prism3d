@@ -1,14 +1,21 @@
 import { type FormEvent, useRef, useState } from "react";
 import { Button } from "../ui";
 import type { Community } from "./data/api";
-import { useDiscoverSearch } from "./data/use-discover";
+import type { useDiscoverSearch } from "./data/use-discover";
 import { SearchResults } from "./search-results";
 
-export function Search({ communities }: { communities: Community[] }) {
+export function Search({
+  communities,
+  canImport,
+  search,
+}: {
+  communities: Community[];
+  canImport: boolean;
+  search: ReturnType<typeof useDiscoverSearch>;
+}) {
   const [input, setInput] = useState("");
   const [excluded, setExcluded] = useState<string[]>([]);
   const field = useRef<HTMLInputElement>(null);
-  const search = useDiscoverSearch();
   const domains = communities.filter(({ domain }) => !excluded.includes(domain)).map(({ domain }) => domain);
   const scope = prepareSearch(input, domains, search.isPending);
   const submitted = search.variables;
@@ -62,6 +69,7 @@ export function Search({ communities }: { communities: Community[] }) {
           search={search}
           submitted={submitted}
           communities={communities}
+          canImport={canImport}
           edit={edit}
           searchAll={searchAll}
         />

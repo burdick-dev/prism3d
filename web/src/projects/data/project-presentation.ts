@@ -1,0 +1,33 @@
+import type { Project } from "./library-api";
+import { webUrl } from "./web-url";
+
+const siteNames = new Map([
+  ["makerworld.com", "MakerWorld"],
+  ["printables.com", "Printables"],
+  ["thingiverse.com", "Thingiverse"],
+]);
+
+export function projectSource(source: string) {
+  const url = webUrl(source);
+  const host = url?.hostname.replace(/^www\./, "");
+  return { href: url?.href, name: host ? (siteNames.get(host) ?? host) : source };
+}
+
+export function projectDescription({ details, discovery }: Project) {
+  if (details?.description?.trim()) return details.description;
+  return discovery?.snippet?.trim() ? discovery.snippet : undefined;
+}
+
+export function projectPlates(count: number | null | undefined) {
+  return count == null ? undefined : `${count} ${count === 1 ? "plate" : "plates"}`;
+}
+
+const decimal = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+
+export function projectSize(bytes: number | null | undefined) {
+  if (bytes == null) return undefined;
+  if (bytes >= 1e9) return `${decimal.format(bytes / 1e9)} GB`;
+  if (bytes >= 1e6) return `${decimal.format(bytes / 1e6)} MB`;
+  if (bytes >= 1e3) return `${decimal.format(bytes / 1e3)} kB`;
+  return `${bytes} B`;
+}

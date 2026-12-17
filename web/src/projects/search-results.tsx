@@ -2,19 +2,21 @@ import { useId, useState } from "react";
 import { Button } from "../ui";
 import type { Community, SearchResult, SearchScope } from "./data/api";
 import type { useDiscoverSearch } from "./data/use-discover";
-import { LIBRARY } from "./location";
+import { IMPORT_PROJECT, type ImportContext, LIBRARY } from "./location";
 import { ProjectLink } from "./project-link";
 
 export function SearchResults({
   search,
   submitted,
   communities,
+  canImport,
   edit,
   searchAll,
 }: {
   search: ReturnType<typeof useDiscoverSearch>;
   submitted: SearchScope;
   communities: Community[];
+  canImport: boolean;
   edit: () => void;
   searchAll: (query: string) => void;
 }) {
@@ -56,7 +58,11 @@ export function SearchResults({
         </p>
       </header>
       {results.map((result) => (
-        <ResultCard key={result.url} result={result} />
+        <ResultCard
+          key={result.url}
+          result={result}
+          importContext={canImport ? { results, source: result.url } : undefined}
+        />
       ))}
     </section>
   );
@@ -125,7 +131,7 @@ function NoResults({
   );
 }
 
-function ResultCard({ result }: { result: SearchResult }) {
+function ResultCard({ result, importContext }: { result: SearchResult; importContext?: ImportContext }) {
   const title = useId();
   const [copyStatus, setCopyStatus] = useState("");
 
@@ -155,6 +161,11 @@ function ResultCard({ result }: { result: SearchResult }) {
         <Button type="button" className="project-chip" onClick={() => void copy()}>
           Copy source link
         </Button>
+        {importContext ? (
+          <ProjectLink className="project-chip" href={IMPORT_PROJECT} importContext={importContext}>
+            Import this model
+          </ProjectLink>
+        ) : null}
         <p role="status">{copyStatus}</p>
       </div>
     </article>

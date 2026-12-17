@@ -1,0 +1,25 @@
+import { useState } from "react";
+import { type Project, projectCover } from "../data/library-api";
+
+export function ProjectCover({ project, thumbnail = false }: { project: Project; thumbnail?: boolean }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const embedded = project.details?.has_cover ? projectCover(project.id) : undefined;
+  const source = [embedded, project.discovery?.thumbnail_url].find((url) => url && !failed.includes(url));
+  return (
+    <div className="library-cover">
+      {source ? (
+        <img
+          key={source}
+          src={source}
+          alt={`Cover for ${project.title}`}
+          loading={thumbnail ? "lazy" : undefined}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed((previous) => [...previous, source])}
+        />
+      ) : (
+        <span aria-hidden="true">3MF</span>
+      )}
+    </div>
+  );
+}

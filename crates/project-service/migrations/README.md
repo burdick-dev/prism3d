@@ -11,3 +11,7 @@ object storage, not Postgres. An import receipt makes retries idempotent per
 profile. The storage settings migration stores the workshop-wide bucket
 connection with encrypted credentials and takes the destination lock with the
 first committed import.
+
+The Library presentation migration adds optional display data derived from a
+saved 3MF and, for imports started in Discover, the selected result's fallback
+text and preview URL. It doesn't change any stored revision or its manifest.

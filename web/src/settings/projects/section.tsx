@@ -11,7 +11,7 @@ export function ProjectsSettings() {
   const settings = useDiscoverSettings();
   const editor = useEditor(settings.refetch);
   const title = useId();
-  // Projects is optional. Keep a section seen earlier so an interrupted edit can still be retried.
+  // Some deployments omit Projects. Keep a section seen earlier so an interrupted edit can still be retried.
   if (!settings.data && settings.error instanceof ProjectsUnavailable) return null;
   return (
     <section className="discover-settings" aria-labelledby={title} hidden={!settings.isFetched}>

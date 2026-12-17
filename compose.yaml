@@ -58,7 +58,6 @@ services:
     restart: on-failure
 
   projects:
-    profiles: [projects]
     build:
       context: .
       target: projects

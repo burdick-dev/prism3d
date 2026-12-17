@@ -419,6 +419,24 @@ test("appearance follows the system or a saved theme across Prism3D", async ({ p
   await expect(body).toHaveCSS("background-color", dark);
 });
 
+test("every app uses the saved dark canvas before its bundles load", async ({ page }) => {
+  await signIn(page);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+
+  // A slow load should not show a light page while waiting for the app styles or module.
+  await page.route("**/assets/*.{js,css}", (route) => route.abort());
+  for (const path of ["/", "/filament/", "/projects/"]) {
+    const document = await page.goto(path, { waitUntil: "load" });
+    expect(document?.ok(), path).toBe(true);
+    const canvas = page.locator("html");
+    await expect(canvas, path).toHaveCSS("color-scheme", "dark");
+    await expect(canvas, path).toHaveCSS("background-color", "rgb(31, 36, 44)");
+  }
+});
+
 // The change stream (ADR 0020): a printer added in another tab shows in the workshop without a
 // reload, and without the list being read again: the stream carries the printer itself.
 test("a printer added in another tab shows in the workshop without reading the list again", async ({

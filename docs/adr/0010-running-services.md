@@ -34,7 +34,9 @@ The filament service owns places, spools, and drying entries. It is the only wri
 
 The print workflow consumes a committed sliced-file event and asks the printer service to upload and start. It does not open a connection. [ADR 0009](0009-sliced-file-event.md) records that handoff.
 
-The slicer runs a slice. Projects is the `project-service`: it owns the model-site connectors, and the stored files and their revisions ([ADR 0023](0023-project-app.md), [ADR 0024](0024-model-connectors.md)). CAD saves a model from the browser kernel and does not slice or print. Object storage is any S3-compatible store, and RustFS is the recommended one. The event carries the object key. These four, and the workflow, are profiles. The deployment can omit a profile. The printer service and the filament service are not profiles.
+Projects is the `project-service`: it owns the model-site connectors, and the stored files and their revisions ([ADR 0023](0023-project-app.md), [ADR 0024](0024-model-connectors.md)). It ships by default with the printer and filament services.
+
+The slicer runs a slice. CAD saves a model from the browser kernel and does not slice or print. Object storage is any S3-compatible store, and RustFS is the recommended one. The event carries the object key. The slicer, CAD, object storage, and the print workflow are profiles that a deployment can omit.
 
 Settings, notification delivery, and power readings are not processes. Sign-in is part of `prism3d` ([ADR 0004](0004-oidc-sign-in.md)), and an identity provider a deployment configures is not a process this repository runs. Obico stays an external service.
 

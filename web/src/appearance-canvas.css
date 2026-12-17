@@ -1,0 +1,11 @@
+/* Inlined in each app's HTML so the first canvas uses the page background token. */
+:root {
+  color-scheme: light;
+  --bg: #f6f1e7;
+  background: var(--bg);
+}
+
+:root[data-color-scheme="dark"] {
+  color-scheme: dark;
+  --bg: #1f242c;
+}

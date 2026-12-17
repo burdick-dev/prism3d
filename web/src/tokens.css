@@ -1,9 +1,6 @@
 /* Design tokens from the Prism3D foundations (#89). docs/design/tokens.md lists each one and
-   what it is for. The web entry points apply the light or dark scheme before rendering. */
+   what it is for. The initial canvas is in appearance-canvas.css. */
 :root {
-  color-scheme: light;
-
-  --bg: #f6f1e7;
   --surface: #fffdf8;
   --sunken: #efe8da;
   --ink: #23262d;
@@ -64,9 +61,6 @@
 
 /* The foundations' Dark mode. The spectrum, the scrim and type are the same in both. */
 :root[data-color-scheme="dark"] {
-  color-scheme: dark;
-
-  --bg: #1f242c;
   --surface: #272d37;
   --sunken: #313844;
   --ink: #eceef1;

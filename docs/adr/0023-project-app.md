@@ -6,7 +6,7 @@
 
 ## Context and Problem Statement
 
-[ADR 0010](0010-running-services.md) names Projects as a profile that owns the model-site connectors, and [ADR 0009](0009-sliced-file-event.md) stores one sliced file. Neither says what a model is, how a CAD file, a 3MF and a sliced file relate, who may change them, or how the app runs without Prism3D. The path from idea to print (find or design, slice, print) needs those answers before the slicer (#32), CAD (#34), the print workflow (#31) and the project and import (#33) can be built.
+[ADR 0010](0010-running-services.md) names Projects as the service that owns the model-site connectors, and [ADR 0009](0009-sliced-file-event.md) stores one sliced file. Neither says what a model is, how a CAD file, a 3MF and a sliced file relate, who may change them, or how the app runs without Prism3D. The path from idea to print (find or design, slice, print) needs those answers before the slicer (#32), CAD (#34), the print workflow (#31) and the project and import (#33) can be built.
 
 ## Decision Drivers
 

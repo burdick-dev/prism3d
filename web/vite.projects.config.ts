@@ -1,11 +1,12 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { appearanceHead } from "./vite.appearance.ts";
 
 // Bundled Projects is a separate build, but uses the workshop's shell and sign-in.
 export default defineConfig({
   root: "projects",
   base: "/projects/",
-  plugins: [react()],
+  plugins: [appearanceHead(), react()],
   build: {
     outDir: "../dist-projects",
     emptyOutDir: true,

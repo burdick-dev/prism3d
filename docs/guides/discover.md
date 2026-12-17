@@ -1,6 +1,8 @@
 # Set up Projects Discover
 
-Bundled Projects reuses your Prism3D sign-in. Discover needs **two different keys**:
+From your Prism3D checkout, `docker compose up --build -d` builds and starts the workshop, including Projects. Open `/projects/` at your workshop address. Bundled Projects reuses your Prism3D sign-in.
+
+Discover search needs **two different keys**:
 
 | Key | Who sets it and where |
 | --- | --- |
@@ -9,9 +11,9 @@ Bundled Projects reuses your Prism3D sign-in. Discover needs **two different key
 
 Without `PROJECT_DISCOVER_KEY`, Projects can open, but Settings says **This server cannot use search credentials** and the API key field is disabled.
 
-## Enable Projects in Docker Compose
+## Enable Discover search in Docker Compose
 
-Run the Compose commands from the checkout you use to run Prism3D, on a revision that includes Discover. If your workshop already has a `PROJECT_DISCOVER_KEY`, keep using that secret. Otherwise, create one once and save it outside the repository:
+If your workshop already has a `PROJECT_DISCOVER_KEY`, keep using that secret. Otherwise, create one once and save it outside the repository:
 
 ```sh
 (
@@ -29,12 +31,12 @@ Keep a secure copy separate from the database backup. Changing the encryption ke
 
 ```sh
 export PROJECT_DISCOVER_KEY="$(cat "$HOME/.config/prism3d/discover.key")"
-docker compose --profile projects up -d --build
+docker compose up --build -d
 ```
 
-If Projects is already running and all you changed is the encryption key, load it as above, then run `docker compose --profile projects up -d --no-deps --wait projects` instead. It applies the new configuration without restarting the printer or filament service.
+If Projects is already running and all you changed is the encryption key, load it as above, then run `docker compose up -d --no-deps --wait projects` instead. It applies the new configuration without restarting the printer or filament service.
 
-If `/projects/` returns **404 after an upgrade**, check that `docker compose --profile projects ps projects` shows the service running. If your bundled Caddy proxy was already running before the upgrade, recreate just the proxy to load the current routes: `docker compose up -d --no-deps --force-recreate proxy`. The workshop address is briefly unavailable while Caddy restarts.
+If `/projects/` returns **404 after an upgrade**, check that `docker compose ps projects` shows the service running. If your bundled Caddy proxy was already running before the upgrade, recreate just the proxy to load the current routes: `docker compose up -d --no-deps --force-recreate proxy`. The workshop address is briefly unavailable while Caddy restarts.
 
 ## Configure your search provider
 

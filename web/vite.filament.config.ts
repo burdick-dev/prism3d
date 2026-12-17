@@ -1,12 +1,13 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { appearanceHead } from "./vite.appearance.ts";
 
 // The filament app is its own build (ADR 0008), served by the filament service at /filament. It
 // shares the workshop's frame, tokens and parts from src/.
 export default defineConfig({
   root: "filament",
   base: "/filament/",
-  plugins: [react()],
+  plugins: [appearanceHead(), react()],
   build: {
     outDir: "../dist-filament",
     emptyOutDir: true,

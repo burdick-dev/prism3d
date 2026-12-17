@@ -71,7 +71,7 @@ ENV FILAMENT_CATALOG=/usr/share/filament/catalog
 EXPOSE 8080
 ENTRYPOINT ["filament-service"]
 
-# Projects is an optional service, reached only through the proxy.
+# Bundled Projects is reached only through the proxy.
 FROM debian:bookworm-slim AS projects
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \

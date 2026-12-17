@@ -2,7 +2,6 @@
 set -eu
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 export COMPOSE_PROJECT_NAME=prism3d-e2e
-export COMPOSE_PROFILES=projects
 cleanup() {
   docker compose -f "$root/compose.yaml" -f "$root/e2e/compose.yaml" down -v
 }

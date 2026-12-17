@@ -87,7 +87,7 @@
 		reverse_proxy prism3d:8080
 	}
 
-	# The Projects link stays visible even when the optional service is not running.
+	# The Projects link stays visible even when its upstream is unavailable.
 	# Only change the response for the Projects app, not the API or other apps.
 	handle_errors 502 {
 	        @projectsPage path /projects /projects/*

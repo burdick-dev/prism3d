@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { startAppearance } from "../../appearance";
+import { Appearance } from "../appearance";
 import { Settings } from "../settings";
 import { SignInSettings } from "../sign-in/section";
 import { httpsGuide, isOff, isOn, needPasskeys, unchanged, unread } from "../sign-in/sign-in";
@@ -37,6 +38,27 @@ describe("appearance settings", () => {
     localStorage.setItem("prism3d.appearance", "dark");
     startAppearance();
     expect(document.documentElement.dataset.colorScheme).toBe("dark");
+  });
+
+  test("can change the current theme when the browser blocks storage", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "localStorage");
+    if (!original) throw new Error("The test browser has no localStorage property");
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Storage is blocked", "SecurityError");
+      },
+    });
+    try {
+      startAppearance();
+      render(<Appearance />);
+      expect(screen.getByRole("radio", { name: "System", checked: true })).toBeTruthy();
+
+      await userEvent.setup().click(screen.getByRole("radio", { name: "Dark" }));
+      expect(screen.getByRole("radio", { name: "Dark", checked: true })).toBeTruthy();
+      expect(document.documentElement.dataset.colorScheme).toBe("dark");
+    } finally {
+      Object.defineProperty(window, "localStorage", original);
+    }
   });
 
   test.each([null, "unknown"])("defaults to System with saved preference %s", async (saved) => {

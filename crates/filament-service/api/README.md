@@ -14,7 +14,7 @@
 
 The token endpoint follows OAuth (RFC 6749) rather than these conventions, and the ruleset leaves it out.
 
-Run `bun run api:lint`. CI runs it on every pull request, and fails on any warning.
+Run `bun run api:lint`. CI runs it on every pull request, and fails on any warning. `__tests__/spectral.test.ts` breaks the document one way per rule and checks that the rule says so; run it with `bun test crates/filament-service/api`.
 
 ## What it covers so far
 

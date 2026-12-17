@@ -86,3 +86,40 @@ pub async fn get(
     contract::check("get", template, status, &content_type, &body);
     (status, body)
 }
+
+/// `method` of `path` under the API with `token` and `body`, checked as a call of the operation at
+/// `template`: the body against its request, when `checked`, and the answer against its
+/// responses. Answers the status and the body, `null` for none.
+pub async fn send(
+    service: &Service,
+    token: &str,
+    method: reqwest::Method,
+    (template, path): (&str, &str),
+    body: Option<(Value, bool)>,
+) -> (u16, Value) {
+    let name = method.as_str().to_ascii_lowercase();
+    let mut request = reqwest::Client::new()
+        .request(method, service.url(&format!("{PREFIX}{path}")))
+        .bearer_auth(token);
+    if let Some((body, checked)) = body {
+        if checked {
+            contract::check_request(&name, template, &body);
+        }
+        request = request.json(&body);
+    }
+    let response = request.send().await.expect("request");
+    let status = response.status().as_u16();
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .map(|value| value.to_str().expect("content type").to_string())
+        .unwrap_or_default();
+    let text = response.text().await.expect("an answer");
+    let body: Value = if text.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(&text).expect("a JSON answer")
+    };
+    contract::check(&name, template, status, &content_type, &body);
+    (status, body)
+}

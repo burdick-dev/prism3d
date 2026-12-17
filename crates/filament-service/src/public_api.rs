@@ -8,6 +8,7 @@ mod catalog;
 mod page;
 mod places;
 mod problem;
+mod spool_actions;
 mod spool_reads;
 mod spools;
 mod units;
@@ -21,7 +22,9 @@ use axum::http::header::ETAG;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::any;
+use axum::routing::delete;
 use axum::routing::get;
+use axum::routing::post;
 use serde_json::Value;
 use sha2::Digest;
 use sha2::Sha256;
@@ -53,6 +56,30 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/filament/v1/spools/{code}",
             get(spools::one).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/spools/{code}/used-up",
+            post(spool_actions::used_up).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/spools/{code}/in-stock",
+            post(spool_actions::in_stock).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/spools/{code}/tags",
+            post(spool_actions::add_tag).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/spools/{code}/tags/{tag_id}",
+            delete(spool_actions::remove_tag).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/spools/{code}/move",
+            post(spool_actions::move_spool).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/spools/{code}/return",
+            post(spool_actions::return_spool).fallback(no_such_operation),
         )
         .route(
             "/api/filament/v1/places",

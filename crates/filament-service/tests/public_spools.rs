@@ -395,7 +395,7 @@ async fn a_list_pages_with_its_cursor_and_names_each_wrong_parameter() {
     assert_eq!(paged, [finished.as_str()]);
     assert!(next.is_string(), "{next}");
 
-    let wrong = format!("{LIST}?state=gone&limit=0&removed=maybe");
+    let wrong = format!("{LIST}?state=gone&limit=0&removed=maybe&tag=::");
     let (status, problem) = public::get(&service, Some(&token), LIST, &wrong).await;
     assert_eq!(status, 422, "{problem}");
     let mut named: Vec<&str> = problem["errors"]
@@ -408,5 +408,39 @@ async fn a_list_pages_with_its_cursor_and_names_each_wrong_parameter() {
         })
         .unwrap_or_default();
     named.sort_unstable();
-    assert_eq!(named, ["#/limit", "#/removed", "#/state"], "{problem}");
+    assert_eq!(
+        named,
+        ["#/limit", "#/removed", "#/state", "#/tag"],
+        "{problem}"
+    );
+}
+
+#[tokio::test]
+async fn a_spool_without_a_copy_of_its_color_reads_what_is_known() {
+    let service = service().await;
+    let reader = public::client(&service, &["spools:read"]).await;
+    let rack = shelf(&service, "Shelf A").await;
+    let code = red(&service, &rack).await;
+    let forgotten = sqlx::query("update spools set details = null where code = $1")
+        .bind(&code)
+        .execute(&service.pool)
+        .await;
+    assert!(forgotten.is_ok(), "{forgotten:?}");
+
+    let path = format!("/spools/{code}");
+    let (status, spool) = public::get(&service, Some(&reader.token), ONE, &path).await;
+    assert_eq!(status, 200, "{spool}");
+    let filament = &spool["filament"];
+    assert_eq!(filament["color_id"], BASIC_RED);
+    assert_eq!(filament["brand"], Value::Null);
+    assert_eq!(filament["color"], json!({ "name": null, "hex": [] }));
+    assert_eq!(filament["diameter"], Value::Null);
+    assert_eq!(
+        filament["nozzle_temperature"],
+        json!({ "min": null, "max": null })
+    );
+    assert_eq!(
+        spool["amount"]["remaining"],
+        json!({ "value": 812.4, "unit": "g" })
+    );
 }

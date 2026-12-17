@@ -26,18 +26,28 @@ use crate::catalog::owned;
 
 const SCOPE: &str = "catalog:read";
 
-/// A color's hexes as `#RRGGBB`: each of a multicolor filament's, or its one. A hex with alpha
-/// keeps its color, and one that is not a color is left out.
 fn hexes(color: &Color) -> Vec<String> {
-    let hexes = if color.hexes.is_empty() {
-        color.hex.iter().collect::<Vec<_>>()
-    } else {
-        color.hexes.iter().collect()
-    };
-    hexes.into_iter().filter_map(|hex| rgb(hex)).collect()
+    hex_list(&color.hexes, color.hex.as_ref())
 }
 
-pub(super) fn rgb(hex: &str) -> Option<String> {
+/// A color's hexes as `#RRGGBB`, once each: each of a multicolor filament's `hexes`, or its one
+/// `hex`. A hex with alpha keeps its color, and one that is not a color is left out. A spool's
+/// copy of a color and the catalog's color answer the same way.
+pub(super) fn hex_list(hexes: &[String], hex: Option<&String>) -> Vec<String> {
+    let given: Vec<&String> = if hexes.is_empty() {
+        hex.into_iter().collect()
+    } else {
+        hexes.iter().collect()
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    given
+        .into_iter()
+        .filter_map(|hex| rgb(hex))
+        .filter(|hex| seen.insert(hex.clone()))
+        .collect()
+}
+
+fn rgb(hex: &str) -> Option<String> {
     let digits = hex.trim().trim_start_matches('#').get(..6)?;
     digits
         .chars()
@@ -197,7 +207,17 @@ pub async fn color(
 
 #[cfg(test)]
 mod tests {
+    use super::hex_list;
     use super::rgb;
+
+    #[test]
+    fn a_multicolor_filament_answers_each_hex_once_and_a_plain_one_its_one() {
+        let hexes = ["#5fb8a6", "#C9E7E1", "#5FB8A6", "nope"].map(str::to_string);
+        assert_eq!(hex_list(&hexes, None), ["#5FB8A6", "#C9E7E1"]);
+        let one = "#2b2b2e".to_string();
+        assert_eq!(hex_list(&[], Some(&one)), ["#2B2B2E"]);
+        assert!(hex_list(&[], None).is_empty());
+    }
 
     #[test]
     fn a_hex_is_answered_as_six_upper_case_digits_or_not_at_all() {

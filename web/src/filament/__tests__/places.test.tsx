@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { PlaceCard, Places } from "../data/places";
-import { AMS, at, CABINET, chip, DETACHED, DRYER, place, places, SHELF_A } from "./place-fixtures";
+import { AMS, at, CABINET, chip, DETACHED, DRYER, place, places, RIGHT, SHELF_A } from "./place-fixtures";
 
 const PLACES = "/api/filament/places";
 
@@ -178,7 +178,7 @@ describe("Printers on Places", () => {
     let reads = 0;
     const { api, user } = await open(places, {
       [`GET ${PLACES}`]: () => ({ body: reads++ ? renamed : places }),
-      [`PATCH ${PLACES}/${DETACHED}`]: { body: { id: DETACHED } },
+      [`PATCH ${PLACES}/${DETACHED}`]: { body: { code: DETACHED } },
     });
 
     const unplugged = card("H2D Workshop B");
@@ -193,6 +193,18 @@ describe("Printers on Places", () => {
 
     expect(api.sent("PATCH", `${PLACES}/${DETACHED}`)[0]?.body).toEqual({ name: "Spare AMS" });
     expect(await screen.findByRole("region", { name: "Spare AMS" })).toBeTruthy();
+  });
+
+  test("an external holder whose printer was removed keeps its spools in its own card, with nothing to rename", async () => {
+    await open(changed(RIGHT, { printer: null }));
+
+    const removed = card("H2D Workshop External right");
+    expect(within(removed).getByText("External holder · printer removed")).toBeTruthy();
+    expect(within(removed).getByText("White")).toBeTruthy();
+    expect(within(removed).getByRole("link", { name: "H2D Workshop External right" }).getAttribute("href")).toBe(
+      `/filament/places/${RIGHT}`,
+    );
+    expect(within(removed).queryByRole("button", { name: /^Rename/ })).toBeNull();
   });
 
   test("on a laptop the printers column ends with what a printer records", async () => {
@@ -233,7 +245,7 @@ describe("Adding and editing places", () => {
     let reads = 0;
     const { api, user } = await open(places, {
       [`GET ${PLACES}`]: () => ({ body: reads++ ? added : places }),
-      [`POST ${PLACES}`]: { status: 201, body: { id: "new" } },
+      [`POST ${PLACES}`]: { status: 201, body: { code: "NW2" } },
     });
 
     await user.click(screen.getByRole("button", { name: "Add a place" }));
@@ -260,7 +272,7 @@ describe("Adding and editing places", () => {
   });
 
   test("adding a dryer asks for no columns or rows and sends none", async () => {
-    const { api, user } = await open(places, { [`POST ${PLACES}`]: { status: 201, body: { id: "new" } } });
+    const { api, user } = await open(places, { [`POST ${PLACES}`]: { status: 201, body: { code: "NW2" } } });
 
     await user.click(screen.getByRole("button", { name: "Add a place" }));
     const dialog = screen.getByRole("dialog", { name: "Add a place" });
@@ -274,7 +286,7 @@ describe("Adding and editing places", () => {
   });
 
   test("editing a cabinet keeps its dehumidifier", async () => {
-    const { api, user } = await open(places, { [`PATCH ${PLACES}/${CABINET}`]: { body: { id: CABINET } } });
+    const { api, user } = await open(places, { [`PATCH ${PLACES}/${CABINET}`]: { body: { code: CABINET } } });
 
     await user.click(within(card("Dry cabinet")).getByRole("button", { name: "Edit" }));
     const dialog = screen.getByRole("dialog", { name: "Edit Dry cabinet" });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { polyterra } from "../../__tests__/fixtures";
 import type { RfidTag } from "../../data/rfid-tags";
-import { amount, blank, request, withBoughtAs } from "../form";
+import { amount, blank, request, withBoughtAs, withSize } from "../form";
 
 const black = polyterra.filament.colors[0];
 if (!black) throw new Error("the fixture has a color");
@@ -12,6 +12,16 @@ describe("the Add a spool form", () => {
     expect(amount("1,000", "g")).toBe(1000);
     expect(amount("$24.99", "$")).toBe(24.99);
     expect(amount("  ", "$")).toBeNull();
+  });
+
+  test("choosing a size makes its weight the starting weight, and a refill size is bought as a refill", () => {
+    const [spool] = black.sizes;
+    if (!spool) throw new Error("the fixture has a size");
+    const color = { ...black, sizes: [spool, { ...spool, weight: 750, refill: true, empty_spool_weight: null }] };
+    const refill = withSize(blank(color), color, 1);
+    expect(refill).toMatchObject({ size: 1, starting: "750 g", boughtAs: "refill" });
+    expect(withSize(refill, color, 0)).toMatchObject({ size: 0, starting: "1000 g", boughtAs: "refill" });
+    expect(withSize(refill, color, 5)).toBe(refill);
   });
 
   test("sends the size sold the way the spool was bought, or none", () => {

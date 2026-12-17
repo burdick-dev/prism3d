@@ -204,3 +204,67 @@ async fn a_place_is_deleted_only_once_empty_and_places_keep_your_order() {
     let places = service.get("/api/filament/places").await;
     assert_eq!(names(&places), ["Sunlu", "Shelf B"]);
 }
+
+/// The place where finished spools go, with the code `UZD`.
+async fn used_up(service: &Service) {
+    let added = sqlx::query(
+        "insert into places (id, code, kind, name) values (gen_random_uuid(), 'UZD', 'used', \
+         'Used up')",
+    )
+    .execute(&service.pool)
+    .await;
+    assert!(added.is_ok(), "{added:?}");
+}
+
+#[tokio::test]
+async fn a_spool_moves_only_to_a_place_you_have_and_a_move_to_where_it_is_changes_nothing() {
+    let service = service().await;
+    let shelf = place(&service, json!({ "name": "Shelf A", "kind": "shelf" })).await;
+    let code = spool_at(&service, Some(&shelf)).await;
+    let path = format!("/api/filament/spools/{code}");
+    used_up(&service).await;
+
+    for (to, error) in [
+        ("OOO", "No place has that code."),
+        (
+            "uzd",
+            "Use Finished with it to put a spool with the used ones.",
+        ),
+    ] {
+        let (status, body) = service
+            .send(
+                Method::PUT,
+                &format!("{path}/place"),
+                Some(json!({ "place": to })),
+            )
+            .await;
+        assert_eq!((status, body["error"].as_str()), (422, Some(error)), "{to}");
+    }
+
+    let (status, body) = service
+        .send(
+            Method::PUT,
+            &format!("{path}/place"),
+            Some(json!({ "place": shelf.to_lowercase() })),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let spool = service.get(&path).await;
+    assert_eq!(spool["place"]["name"], "Shelf A");
+    assert_eq!(kinds(&spool), ["added"]);
+}
+
+#[tokio::test]
+async fn a_place_the_service_keeps_is_not_changed_here() {
+    let service = service().await;
+    used_up(&service).await;
+    let (status, body) = service
+        .send(
+            Method::PATCH,
+            "/api/filament/places/UZD",
+            Some(json!({ "name": "Gone" })),
+        )
+        .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"], "This place is not changed here.");
+}

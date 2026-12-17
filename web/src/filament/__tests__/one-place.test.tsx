@@ -180,7 +180,7 @@ describe("Editing from One place", () => {
       }),
       [`PATCH /api/filament/places/${RACK_C}`]: () => {
         edited = true;
-        return { body: { id: RACK_C } };
+        return { body: { code: RACK_C } };
       },
     });
     render(<FilamentApp />);
@@ -233,7 +233,7 @@ describe("Editing from One place", () => {
       [`GET /api/filament/places/${RACK_C}`]: {
         body: { ...rack, place: { ...rack.place, kind: "ams", columns: null, rows: null } },
       },
-      [`PATCH /api/filament/places/${RACK_C}`]: { body: { id: RACK_C } },
+      [`PATCH /api/filament/places/${RACK_C}`]: { body: { code: RACK_C } },
     });
     render(<FilamentApp />);
     await screen.findByRole("heading", { level: 1, name: "Rack C" });

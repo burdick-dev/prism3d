@@ -84,8 +84,8 @@ async fn workshop(service: &Service) -> (String, String) {
     for statement in [
         "insert into printers (id, name, model) values \
          ('00000000-0000-0000-0000-000000000001', 'H3C', 'H3C')",
-        "insert into places (id, kind, name, printer_id, unit_id, position_count) values \
-         ('00000000-0000-0000-0000-00000000000a', 'ams', 'H3C A', \
+        "insert into places (id, code, kind, name, printer_id, unit_id, position_count) values \
+         ('00000000-0000-0000-0000-00000000000a', 'HAM', 'ams', 'H3C A', \
           '00000000-0000-0000-0000-000000000001', 0, 4)",
     ] {
         sqlx::query(statement)
@@ -96,11 +96,9 @@ async fn workshop(service: &Service) -> (String, String) {
     // Reading the places adds the printer's External holder now, before a test counts what is
     // stored, rather than whenever the service's background watch gets to it.
     service.get("/api/filament/places").await;
-    let ams: String = sqlx::query_scalar("select code from places where kind = 'ams'")
-        .fetch_one(&service.pool)
-        .await
-        .expect("the AMS");
-    (rack["code"].as_str().expect("code").to_string(), ams)
+    let code = rack["code"].as_str().unwrap_or_default();
+    assert_eq!(code.len(), 3, "{rack}");
+    (code.to_string(), "HAM".to_string())
 }
 
 async fn preview(service: &Service, file: &str) -> Value {

@@ -5,17 +5,17 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { settings, settingsPath, testPath } from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
 
-function openSettings() {
+async function openSettings() {
   window.history.replaceState(null, "", "/settings");
   const user = userEvent.setup();
   render(<Settings />);
-  const projects = within(screen.getByRole("region", { name: "Projects" }));
+  const projects = within(await screen.findByRole("region", { name: "Projects" }));
   return { user, projects };
 }
 
 test("Projects shows the provider and communities when Settings opens", async () => {
   fakeApi({ [`GET ${settingsPath}`]: { body: settings } });
-  const { projects } = openSettings();
+  const { projects } = await openSettings();
   expect(await projects.findByRole("combobox", { name: "Provider" })).toBeTruthy();
   expect(projects.getByRole("heading", { name: "Discover communities" })).toBeTruthy();
   expect(projects.queryByRole("button", { name: /^Discover$/ })).toBeNull();
@@ -30,7 +30,7 @@ test("tests a replacement without saving it, then saves only the chosen provider
       return { status: 204 };
     },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   const provider = await projects.findByRole("combobox", { name: "Provider" });
   await user.selectOptions(provider, "another");
   const key = projects.getByLabelText<HTMLInputElement>("Web search API key");
@@ -63,7 +63,7 @@ test("test with a saved key omits the key, and removal disables the provider wit
       return { status: 204 };
     },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   await user.click(await projects.findByRole("button", { name: "Test connection" }));
   expect(await projects.findByText(/connection test passed/i)).toBeTruthy();
   expect(api.sent("POST", testPath)[0].body).toEqual({ provider: "brave" });
@@ -86,7 +86,7 @@ test("a key that needs replacement cannot be reused for a connection test", asyn
     [`GET ${settingsPath}`]: { body: { ...settings, key_needs_replacement: true } },
     [`POST ${testPath}`]: { status: 204 },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   const key = await projects.findByLabelText("Web search API key");
   expect(projects.getByText(/saved API key needs to be replaced/i)).toBeTruthy();
   expect(projects.queryByText("Key saved")).toBeNull();
@@ -110,7 +110,7 @@ test("personal community changes leave the saved provider and key alone", async 
       return { status: 204 };
     },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   await user.type(await projects.findByLabelText("Name"), "Bench Models");
   await user.type(projects.getByLabelText("Domain"), "HTTPS://bench.example/recent");
   await user.click(projects.getByRole("button", { name: "Add community" }));
@@ -147,7 +147,7 @@ test.each([
     [`GET ${settingsPath}`]: { body: settings },
     [`PUT ${settingsPath}`]: { status },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   await user.type(await projects.findByLabelText("Name"), "Bench Models");
   await user.type(projects.getByLabelText("Domain"), "bench.example");
   await user.click(projects.getByRole("button", { name: "Add community" }));
@@ -164,7 +164,7 @@ test("retrying a failed reload replaces the stale post-save error with the saved
       return { status: 204 };
     },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   await user.click(await projects.findByRole("button", { name: "Remove key" }));
   expect((await projects.findByRole("alert")).textContent).toMatch(/saved, but could not be reloaded/i);
   api.route(`GET ${settingsPath}`, { body: { ...settings, provider: null, has_api_key: false } });
@@ -179,7 +179,7 @@ test("provider failures keep the entered key private and do not report success",
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${testPath}`]: { status: 502, body: { error: "Provider refused example-key" } },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   await user.type(await projects.findByLabelText("Web search API key"), "example-key");
   await user.click(projects.getByRole("button", { name: "Test connection" }));
   expect((await projects.findByRole("alert")).textContent).not.toContain("example-key");
@@ -192,7 +192,7 @@ test.each([422, 200])("a provider save without a 204 does not clear the key draf
     [`GET ${settingsPath}`]: { body: settings },
     [`PUT ${settingsPath}`]: { status },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   const key = await projects.findByLabelText("Web search API key");
   await user.type(key, "example-key");
   await user.click(projects.getByRole("button", { name: "Save settings" }));
@@ -204,24 +204,37 @@ test("no supported providers leaves settings available for managing personal com
   fakeApi({
     [`GET ${settingsPath}`]: { body: { ...settings, providers: [], provider: null, has_api_key: false } },
   });
-  const { projects } = openSettings();
+  const { projects } = await openSettings();
   expect(await projects.findByText("No web search providers are available.")).toBeTruthy();
   expect(projects.queryByRole("button", { name: "Test connection" })).toBeNull();
   expect(projects.getByRole("button", { name: "Remove Model Club" })).toBeTruthy();
 });
 
-test.each([403, 502, 503])("unavailable bundled Projects (%i) does not redirect Prism3D Settings", async (status) => {
-  const api = fakeApi({ [`GET ${settingsPath}`]: { status } });
-  const { projects } = openSettings();
-  expect(await projects.findByText(/projects settings are unavailable/i)).toBeTruthy();
-  expect(projects.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
-  expect(api.navigations()).toEqual([]);
+test.each([403, 404, 502, 503])(
+  "unavailable bundled Projects (%i) leaves the rest of Settings in place without a Projects panel",
+  async (status) => {
+    const api = fakeApi({ [`GET ${settingsPath}`]: { status } });
+    window.history.replaceState(null, "", "/settings");
+    render(<Settings />);
+    await waitFor(() => expect(api.sent("GET", settingsPath)).not.toHaveLength(0));
+    await waitFor(() => expect(Boolean(screen.queryByRole("region", { name: "Projects" }))).toBe(false));
+    expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
+    expect(api.navigations()).toEqual([]);
+  },
+);
+
+test("an unexpected Projects settings error offers a retry", async () => {
+  const api = fakeApi({ [`GET ${settingsPath}`]: { status: 500 } });
+  const { user, projects } = await openSettings();
+  expect(projects.getByText("Projects settings are unavailable.")).toBeTruthy();
+  api.route(`GET ${settingsPath}`, { body: settings });
+  await user.click(projects.getByRole("button", { name: "Retry Projects settings" }));
+  expect(await projects.findByRole("combobox", { name: "Provider" })).toBeTruthy();
 });
 
 test("a disabled API key field points the operator to the encryption-key setup guide", async () => {
   fakeApi({ [`GET ${settingsPath}`]: { body: { ...settings, credentials_available: false } } });
-  const { projects } = openSettings();
+  const { projects } = await openSettings();
   expect(await projects.findByLabelText("Web search API key")).toHaveProperty("disabled", true);
   expect(projects.getByText("PROJECT_DISCOVER_KEY")).toBeTruthy();
   expect(projects.getByRole("link", { name: /set up projects discover/i }).getAttribute("href")).toBe(
@@ -234,7 +247,7 @@ test("a non-204 connection response does not report success", async () => {
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${testPath}`]: { body: { unexpected: "A test must return 204" } },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   await user.click(await projects.findByRole("button", { name: "Test connection" }));
   expect((await projects.findByRole("alert")).textContent).toMatch(/could not test/i);
   expect(projects.queryByText(/connection test passed/i)).toBeNull();
@@ -244,7 +257,7 @@ test("provider key help and terms follow the selected provider", async () => {
   fakeApi({
     [`GET ${settingsPath}`]: { body: { ...settings, provider: null, has_api_key: false } },
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   const provider = await projects.findByRole<HTMLSelectElement>("combobox", { name: "Provider" });
   expect(provider.value).toBe("");
   expect(projects.queryByRole("link", { name: "Get an API key" })).toBeNull();
@@ -269,7 +282,7 @@ test("settings stay visible and block edits while removing a key", async () => {
         };
       }),
   });
-  const { user, projects } = openSettings();
+  const { user, projects } = await openSettings();
   const remove = await projects.findByRole("button", { name: "Remove key" });
   await user.click(remove);
   try {

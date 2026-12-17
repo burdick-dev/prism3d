@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { ProjectsUnavailable } from "../../projects/data/api";
 import { useDiscoverSettings } from "../../projects/data/use-discover";
 import { Banner, Button } from "../../ui";
 import { Communities } from "./communities";
@@ -10,6 +11,9 @@ export function ProjectsSettings() {
   const settings = useDiscoverSettings();
   const editor = useEditor(settings.refetch);
   const title = useId();
+  // Projects is optional. Keep a section seen earlier so an interrupted edit can still be retried.
+  if (!settings.isFetched) return null;
+  if (!settings.data && settings.error instanceof ProjectsUnavailable) return null;
   return (
     <section className="discover-settings" aria-labelledby={title}>
       <header className="section-head">
@@ -28,11 +32,9 @@ function DiscoverSettingsPanel({
   settings: ReturnType<typeof useDiscoverSettings>;
   editor: ReturnType<typeof useEditor>;
 }) {
-  if (settings.isPending || refreshingOutsideEdit(settings, editor.busy)) {
-    return <p>Loading Discover settings…</p>;
-  }
+  if (settings.isPending) return <p>Loading Discover settings…</p>;
   if (settings.isError) {
-    return <SettingsUnavailable editor={editor} />;
+    return <SettingsUnavailable editor={editor} retrying={settings.isFetching} />;
   }
   return (
     <div className="discover-settings-panels">
@@ -43,11 +45,7 @@ function DiscoverSettingsPanel({
   );
 }
 
-function refreshingOutsideEdit(settings: ReturnType<typeof useDiscoverSettings>, editing: boolean) {
-  return settings.isFetching && !editing;
-}
-
-function SettingsUnavailable({ editor }: { editor: ReturnType<typeof useEditor> }) {
+function SettingsUnavailable({ editor, retrying }: { editor: ReturnType<typeof useEditor>; retrying: boolean }) {
   const { feedback, busy, reload } = editor;
   return (
     <div className="discover-settings-panels">
@@ -56,7 +54,7 @@ function SettingsUnavailable({ editor }: { editor: ReturnType<typeof useEditor> 
       ) : (
         <p>Projects settings are unavailable.</p>
       )}
-      <Button type="button" variant="secondary" disabled={busy} onClick={reload}>
+      <Button type="button" variant="secondary" disabled={busy || retrying} onClick={reload}>
         Retry Projects settings
       </Button>
     </div>

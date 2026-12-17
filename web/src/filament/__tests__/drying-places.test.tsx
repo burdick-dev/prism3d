@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { OnePlace, Places } from "../data/places";
-import { DRYER, places, RACK_C } from "./place-fixtures";
+import { CODES, DRYER, places, RACK_C } from "./place-fixtures";
 import { shelf } from "./spool-fixtures";
 
 const PLACES = "/api/filament/places";
@@ -66,6 +66,7 @@ describe("Drying from One place", () => {
   const sunlu: OnePlace = {
     place: {
       id: DRYER,
+      code: CODES[DRYER],
       name: "Sunlu dryer",
       kind: "dryer",
       path: "Sunlu dryer",
@@ -114,7 +115,16 @@ describe("Drying from One place", () => {
       [`GET ${PLACES}/${RACK_C}`]: {
         body: {
           ...sunlu,
-          place: { ...sunlu.place, id: RACK_C, name: "Rack C", path: "Rack C", kind: "shelf", columns: 1, rows: 1 },
+          place: {
+            ...sunlu.place,
+            id: RACK_C,
+            code: CODES[RACK_C],
+            name: "Rack C",
+            path: "Rack C",
+            kind: "shelf",
+            columns: 1,
+            rows: 1,
+          },
         },
       },
     });

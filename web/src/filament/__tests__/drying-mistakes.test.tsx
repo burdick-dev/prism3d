@@ -5,7 +5,7 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { OnePlace } from "../data/places";
 import { dryingCard, inDryer, openSpool, run, SPOOL_PATH } from "./drying-fixtures";
-import { DRYER, places } from "./place-fixtures";
+import { CODES, DRYER, places } from "./place-fixtures";
 import { shelf, spool12 } from "./spool-fixtures";
 
 const recordDialog = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -135,6 +135,7 @@ describe("Drying says when a read fails", () => {
     const sunlu: OnePlace = {
       place: {
         id: DRYER,
+        code: CODES[DRYER],
         name: "Sunlu dryer",
         kind: "dryer",
         path: "Sunlu dryer",
@@ -146,9 +147,9 @@ describe("Drying says when a read fails", () => {
       shelf,
     };
     let saved = false;
-    window.history.replaceState(null, "", `/filament/places/${DRYER}`);
+    window.history.replaceState(null, "", `/filament/places/${CODES[DRYER]}`);
     fakeApi({
-      [`GET /api/filament/places/${DRYER}`]: () => (saved ? { status: 500 } : { body: sunlu }),
+      [`GET /api/filament/places/${CODES[DRYER]}`]: () => (saved ? { status: 500 } : { body: sunlu }),
       "GET /api/filament/places": { status: 500 },
       "GET /api/filament/spools": { body: shelf },
       "POST /api/filament/drying": () => {

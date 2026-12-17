@@ -45,6 +45,7 @@ export const at = (column: number, row: number) => ({ column, row });
 export function place(id: string, name: string, more: Partial<PlaceCard> = {}): PlaceCard {
   return {
     id,
+    code: CODES[id] ?? "ZZZ",
     name,
     kind: "shelf",
     columns: 1,
@@ -72,6 +73,18 @@ export const AMS = "0f6c2f6e-0000-4000-8000-00000000000e";
 export const LEFT = "0f6c2f6e-0000-4000-8000-00000000000f";
 export const RIGHT = "0f6c2f6e-0000-4000-8000-000000000010";
 export const DETACHED = "0f6c2f6e-0000-4000-8000-000000000011";
+
+/** Each place's code, which its page address and label use. */
+export const CODES: Record<string, string> = {
+  [SHELF_A]: "SH2",
+  [CABINET]: "CB3",
+  [RACK_C]: "RC4",
+  [DRYER]: "DR5",
+  [AMS]: "AM6",
+  [LEFT]: "EX7",
+  [RIGHT]: "EY8",
+  [DETACHED]: "DT9",
+};
 
 export const h2d = { id: "printer-h2d", name: "H2D Workshop", model: "Bambu Lab H2D", offline: false };
 

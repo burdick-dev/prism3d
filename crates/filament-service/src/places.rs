@@ -65,6 +65,7 @@ pub struct TakenOut {
 #[derive(Debug, sqlx::FromRow)]
 struct PlaceRow {
     id: Uuid,
+    code: String,
     name: String,
     kind: String,
     column_count: Option<i32>,
@@ -95,6 +96,8 @@ pub struct Printer {
 #[derive(Debug, Serialize)]
 pub struct PlaceCard {
     id: Uuid,
+    /// What its page address and label use, such as `R7K`.
+    code: String,
     name: String,
     kind: String,
     /// For a shelf or cabinet, how many columns stand side by side and how many rows each has.
@@ -152,8 +155,8 @@ fn chip(row: &Row) -> Chip {
 /// longer reports it and nothing is in it.
 async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
     sqlx::query_as(concat!(
-        "select p.id, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
-         p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
+        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
+         p.column_count, p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
          pr.model as printer_model, p.label, p.unit_model, p.position_count, ",
         attached!(),
         " as attached, pr.offline_since is not null as printer_offline \
@@ -191,6 +194,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
             notes: notes.remove(&place.id).unwrap_or_default(),
             printer: printer(&place),
             id: place.id,
+            code: place.code,
             name: place.name,
             kind: place.kind,
             columns: place.column_count,
@@ -218,6 +222,7 @@ fn printer(place: &PlaceRow) -> Option<Printer> {
 #[derive(Debug, sqlx::FromRow)]
 struct OnePlace {
     id: Uuid,
+    code: String,
     name: String,
     kind: String,
     column_count: Option<i32>,
@@ -225,18 +230,38 @@ struct OnePlace {
     dehumidifier: bool,
 }
 
-/// One place: My spools for the spools in it.
-pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
+/// The place `key` names: its code in any case, such as `r7k`, or its id, which addresses from
+/// before places had codes carry. `None` when no place has it.
+pub async fn find(pool: &PgPool, key: &str) -> Result<Option<Uuid>, sqlx::Error> {
+    if let Ok(id) = key.parse::<Uuid>() {
+        return sqlx::query_scalar("select id from places where id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await;
+    }
+    sqlx::query_scalar("select id from places where code = $1")
+        .bind(key.trim().to_ascii_uppercase())
+        .fetch_optional(pool)
+        .await
+}
+
+/// One place, by its code or its id: My spools for the spools in it.
+pub async fn one(
+    State(state): State<AppState>,
+    Path(key): Path<String>,
+) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
+    let missing = || Failure::NotFound("No place has that code.".to_string());
+    let id = find(&state.pool, &key).await?.ok_or_else(missing)?;
     let place: Option<OnePlace> = sqlx::query_as(
-        "select p.id, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
-         p.row_count, p.dehumidifier from places p left join printers pr on pr.id = p.printer_id \
-         where p.id = $1",
+        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
+         p.column_count, p.row_count, p.dehumidifier \
+         from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
     )
     .bind(id)
     .fetch_optional(&state.pool)
     .await?;
-    let place = place.ok_or_else(|| Failure::NotFound("No place has that id.".to_string()))?;
+    let place = place.ok_or_else(missing)?;
     let rows: Vec<Row> = rows(&state.pool)
         .await?
         .into_iter()
@@ -247,6 +272,7 @@ pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<
     Ok(Json(json!({
         "place": {
             "id": place.id,
+            "code": place.code,
             "name": place.name,
             "kind": place.kind,
             "path": place.name,

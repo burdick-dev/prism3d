@@ -28,6 +28,7 @@ use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
+use crate::places;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -144,15 +145,18 @@ async fn spool(
 pub(crate) async fn home_name(pool: &PgPool, id: Uuid) -> Result<Option<String>, sqlx::Error> {
     Ok(place_facts(pool, id)
         .await?
-        .filter(|(kind, _)| crate::spools::HOME_KINDS.contains(&kind.as_str()))
-        .map(|(_, name)| name))
+        .filter(|(_, kind, _)| crate::spools::HOME_KINDS.contains(&kind.as_str()))
+        .map(|(_, _, name)| name))
 }
 
-/// The kind and the name, as its page heads it, of the place with `id`, or `None` when no place
-/// has it.
-async fn place_facts(pool: &PgPool, id: Uuid) -> Result<Option<(String, String)>, sqlx::Error> {
+/// The code, the kind and the name, as its page heads it, of the place with `id`, or `None` when no
+/// place has it.
+async fn place_facts(
+    pool: &PgPool,
+    id: Uuid,
+) -> Result<Option<(String, String, String)>, sqlx::Error> {
     sqlx::query_as(
-        "select p.kind, place_name(p.name, p.label, pr.name) \
+        "select p.code, p.kind, place_name(p.name, p.label, pr.name) \
          from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
     )
     .bind(id)
@@ -160,17 +164,18 @@ async fn place_facts(pool: &PgPool, id: Uuid) -> Result<Option<(String, String)>
     .await
 }
 
-/// A place code. It has no choices; only `download` is read.
+/// A place code, by the place's code or its id. It has no choices; only `download` is read. Its QR
+/// code opens the place's page at its code.
 async fn place(
     State(state): State<AppState>,
     Path(file): Path<String>,
     Query(picks): Query<Picks>,
 ) -> Result<Response, Failure> {
-    let missing = || Failure::NotFound("No place has that id.".into());
-    let (id, format) = split(&file).ok_or_else(missing)?;
-    let id: Uuid = id.parse().map_err(|_| missing())?;
-    let (kind, name) = place_facts(&state.pool, id).await?.ok_or_else(missing)?;
-    let link = format!("{}/filament/places/{id}", state.public_url);
+    let missing = || Failure::NotFound("No place has that code.".into());
+    let (key, format) = split(&file).ok_or_else(missing)?;
+    let id = places::find(&state.pool, key).await?.ok_or_else(missing)?;
+    let (code, kind, name) = place_facts(&state.pool, id).await?.ok_or_else(missing)?;
+    let link = format!("{}/filament/places/{code}", state.public_url);
     let label = PlaceLabel::new(&kind, &name, link);
     let draw = move || render_place(&label, format);
     Ok(answer(

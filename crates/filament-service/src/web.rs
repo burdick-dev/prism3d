@@ -8,7 +8,8 @@
 //! page kept from before an upgrade would load assets that are gone.
 //!
 //! A spool's address from before spools had codes, `/filament/spools/12` or a label's short link
-//! `/filament/s/12`, is sent on to its code's, so labels printed then still open the spool.
+//! `/filament/s/12`, is sent on to its code's, so labels printed then still open the spool. So is a
+//! place's address from before places had codes, `/filament/places/{id}`.
 
 use std::path::Path;
 
@@ -38,26 +39,33 @@ pub fn routes(root: &Path, state: AppState) -> Router<AppState> {
         .route_service("/filament", page.clone())
         .route_service("/filament/", page.clone())
         .route_service("/filament/{*page}", page)
-        .route_layer(middleware::from_fn_with_state(state, numbered))
+        .route_layer(middleware::from_fn_with_state(state, old_address))
         .nest_service("/filament/assets", ServeDir::new(root.join("assets")))
 }
 
-/// Sends a spool's numbered address on to its code's, with its query. Every code has a letter, so
-/// an address of only digits is always a number. Any other address, and the number of a spool
-/// deleted since, is the app's.
-async fn numbered(
+/// Sends a spool's numbered address, or a place's address by its id, on to its code's, with its
+/// query. Every spool code has a letter, so an address of only digits is always a number. Any
+/// other address, and one for a spool or place deleted since, is the app's.
+async fn old_address(
     State(state): State<AppState>,
     request: Request,
     next: Next,
 ) -> Result<Response, Failure> {
-    let Some(number) = spool_number(request.uri().path()) else {
-        return Ok(next.run(request).await);
+    let path = request.uri().path();
+    let moved = if let Some(number) = spool_number(path) {
+        sqlx::query_scalar("select '/filament/spools/' || code from spools where number = $1")
+            .bind(number)
+            .fetch_optional(&state.pool)
+            .await?
+    } else if let Some(id) = place_id(path) {
+        sqlx::query_scalar("select '/filament/places/' || code from places where id = $1")
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?
+    } else {
+        None
     };
-    let code: Option<String> = sqlx::query_scalar("select code from spools where number = $1")
-        .bind(number)
-        .fetch_optional(&state.pool)
-        .await?;
-    let Some(code) = code else {
+    let Some(moved): Option<String> = moved else {
         return Ok(next.run(request).await);
     };
     let query = request
@@ -65,7 +73,12 @@ async fn numbered(
         .query()
         .map(|query| format!("?{query}"))
         .unwrap_or_default();
-    Ok(Redirect::temporary(&format!("/filament/spools/{code}{query}")).into_response())
+    Ok(Redirect::temporary(&format!("{moved}{query}")).into_response())
+}
+
+/// The id in `/filament/places/{id}`.
+fn place_id(path: &str) -> Option<uuid::Uuid> {
+    path.strip_prefix("/filament/places/")?.parse().ok()
 }
 
 /// The number in `/filament/spools/12` or `/filament/s/12`.

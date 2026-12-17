@@ -2,6 +2,17 @@ use super::*;
 
 const BRAVE_PREVIEW: &str = "https://imgs.search.brave.com/example-preview";
 const IMAGE: &str = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63d09d16ff1f0004380222fe06365c0000000049454e44ae426082";
+const ROOT_MODEL_START: &[u8] =
+    br#"<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+    <metadata name="Title">Embedded chameleon</metadata>
+    <metadata name="Designer">Embedded designer</metadata>
+    <metadata name="License">Embedded license</metadata>
+    <metadata name="ProfileTitle">Large and small</metadata>
+    <metadata name="Description">&lt;p&gt;Printing notes&lt;/p&gt;</metadata>
+    <resources><!--"#;
+const MODEL_RELATIONSHIP: &[u8] = br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/model.model"/>
+</Relationships>"#;
 
 fn rich_fixture() -> Vec<u8> {
     rich_fixture_with_model_tail(&[])
@@ -10,40 +21,23 @@ fn rich_fixture() -> Vec<u8> {
 fn rich_fixture_with_model_tail(tail: &[u8]) -> Vec<u8> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default();
-    for &(path, bytes) in PARTS {
-        let bytes = match path {
-            "3D/model.model" => {
-                r#"<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
-    <metadata name="Title">Embedded chameleon</metadata>
-    <metadata name="Designer">Embedded designer</metadata>
-    <metadata name="License">Embedded license</metadata>
-    <metadata name="ProfileTitle">Large and small</metadata>
-    <metadata name="Description">&lt;p&gt;Printing notes&lt;/p&gt;</metadata>
-    <resources>"#
-            }
-            "_rels/.rels" => {
-                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/model.model"/>
-</Relationships>"#
-            }
-            _ => bytes,
-        };
+    let image = hex::decode(IMAGE).unwrap();
+    let plate = br#"{"bbox_objects":[]}"#;
+    let parts: &[(&str, &[u8])] = &[
+        ("[Content_Types].xml", b"<Types/>"),
+        ("_rels/.rels", MODEL_RELATIONSHIP),
+        ("Auxiliaries/Model Pictures/cover.png", &image),
+        ("Metadata/plate_1.json", plate),
+        ("Metadata/plate_2.json", plate),
+    ];
+    for &(path, bytes) in parts {
         zip.start_file(path, options).unwrap();
-        zip.write_all(bytes.as_bytes()).unwrap();
-        if path == "3D/model.model" {
-            zip.write_all(b"<!--").unwrap();
-            zip.write_all(tail).unwrap();
-            zip.write_all(b"--></resources><build/></model>").unwrap();
-        }
+        zip.write_all(bytes).unwrap();
     }
-    zip.start_file("Auxiliaries/Model Pictures/cover.png", options)
-        .unwrap();
-    zip.write_all(&hex::decode(IMAGE).unwrap()).unwrap();
-    for index in 1..=2 {
-        zip.start_file(format!("Metadata/plate_{index}.json"), options)
-            .unwrap();
-        zip.write_all(br#"{"bbox_objects":[]}"#).unwrap();
-    }
+    zip.start_file("3D/model.model", options).unwrap();
+    zip.write_all(ROOT_MODEL_START).unwrap();
+    zip.write_all(tail).unwrap();
+    zip.write_all(b"--></resources><build/></model>").unwrap();
     zip.finish().unwrap().into_inner()
 }
 

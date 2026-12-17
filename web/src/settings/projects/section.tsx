@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { useDiscoverSettings } from "../../projects/data/use-discover";
 import { Banner, Button } from "../../ui";
 import { Communities } from "./communities";
@@ -7,33 +7,16 @@ import { useEditor } from "./use-editor";
 import "./settings.css";
 
 export function ProjectsSettings() {
-  const [open, setOpen] = useState(false);
-  const settings = useDiscoverSettings(open);
+  const settings = useDiscoverSettings();
   const editor = useEditor(settings.refetch);
   const title = useId();
-  const panel = useId();
   return (
     <section className="discover-settings" aria-labelledby={title}>
       <header className="section-head">
         <h2 id={title}>Projects</h2>
         <p>Manage Discover search for your profile.</p>
       </header>
-      <Button
-        aria-expanded={open}
-        aria-controls={panel}
-        type="button"
-        variant="secondary"
-        disabled={editor.busy}
-        onClick={() => {
-          editor.clear();
-          setOpen(!open);
-        }}
-      >
-        Discover
-      </Button>
-      <div id={panel} hidden={!open}>
-        {open ? <DiscoverSettingsPanel settings={settings} editor={editor} /> : null}
-      </div>
+      <DiscoverSettingsPanel settings={settings} editor={editor} />
     </section>
   );
 }
@@ -45,8 +28,8 @@ function DiscoverSettingsPanel({
   settings: ReturnType<typeof useDiscoverSettings>;
   editor: ReturnType<typeof useEditor>;
 }) {
-  if (settings.isPending || refreshingOnOpen(settings, editor.busy)) {
-    return <p role="status">Loading Discover settings…</p>;
+  if (settings.isPending || refreshingOutsideEdit(settings, editor.busy)) {
+    return <p>Loading Discover settings…</p>;
   }
   if (settings.isError) {
     return <SettingsUnavailable editor={editor} />;
@@ -60,7 +43,7 @@ function DiscoverSettingsPanel({
   );
 }
 
-function refreshingOnOpen(settings: ReturnType<typeof useDiscoverSettings>, editing: boolean) {
+function refreshingOutsideEdit(settings: ReturnType<typeof useDiscoverSettings>, editing: boolean) {
   return settings.isFetching && !editing;
 }
 
@@ -68,9 +51,13 @@ function SettingsUnavailable({ editor }: { editor: ReturnType<typeof useEditor> 
   const { feedback, busy, reload } = editor;
   return (
     <div className="discover-settings-panels">
-      <Banner>{feedback?.kind === "reload-error" ? feedback.message : "Projects settings are unavailable."}</Banner>
+      {feedback?.kind === "reload-error" ? (
+        <Banner>{feedback.message}</Banner>
+      ) : (
+        <p>Projects settings are unavailable.</p>
+      )}
       <Button type="button" variant="secondary" disabled={busy} onClick={reload}>
-        Try again
+        Retry Projects settings
       </Button>
     </div>
   );

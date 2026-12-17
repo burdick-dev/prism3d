@@ -145,7 +145,16 @@ function ProviderControls({
 function CredentialNotice({ settings }: { settings: DiscoverSettings }) {
   if (settings.key_needs_replacement) return <Banner>Your saved API key needs to be replaced.</Banner>;
   if (!settings.providers.length) return <p>No web search providers are available.</p>;
-  if (!settings.credentials_available) return <p>This server cannot use search credentials.</p>;
+  if (!settings.credentials_available) {
+    return (
+      <p>
+        This server cannot use search credentials until the workshop operator sets <code>PROJECT_DISCOVER_KEY</code>.{" "}
+        <a className="guide-link" href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md">
+          Set up Projects Discover →
+        </a>
+      </p>
+    );
+  }
   return null;
 }
 

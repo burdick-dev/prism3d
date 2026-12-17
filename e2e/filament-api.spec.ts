@@ -38,3 +38,24 @@ test("a client registered by a signed-in person gets a token without a session",
   expect(revoked.status()).toBe(401);
   expect((await revoked.json()).error).toBe("invalid_client");
 });
+
+test("a client registered in Settings shows its secret once and can be revoked there", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/settings");
+  const section = page.locator("section.api-clients");
+  await section.getByRole("button", { name: "Register a client" }).click();
+  const name = `Kitchen scale ${Date.now()}`;
+  await section.getByRole("textbox", { name: "Name" }).fill(name);
+  await section.getByRole("checkbox", { name: "Condition: write" }).check();
+  await section.getByRole("button", { name: "Register", exact: true }).click();
+
+  const shown = section.getByRole("status");
+  await expect(shown).toContainText(`Copy these into ${name} now.`);
+  await expect(shown).toContainText("/api/filament/v1/token");
+  await section.getByRole("button", { name: "Done" }).click();
+  await expect(shown).toHaveCount(0);
+
+  await section.getByRole("button", { name: `Revoke ${name}` }).click();
+  await page.getByRole("alertdialog", { name: `Revoke ${name}?` }).getByRole("button", { name: "Revoke" }).click();
+  await expect(section.getByRole("button", { name: `Revoke ${name}` })).toHaveCount(0);
+});

@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
-import { settings, settingsPath } from "./fixtures";
+import { searchPath, settings, settingsPath } from "./fixtures";
 
 const libraryApi = "/api/projects/library";
 const libraryPath = "/projects/library";
@@ -19,6 +19,22 @@ const project = {
   revision_id: "rev-1",
 };
 const empty = { storage_configured: true, projects: [] };
+const richProject = {
+  ...project,
+  source_url: "https://makerworld.com/en/models/42",
+  details: {
+    description: "First line\n  Indented line\n\n<b>Plain text only</b>",
+    profile_title: "Two-plate profile",
+    file_size: 44_800_000,
+    plate_count: 2,
+    has_cover: true,
+  },
+  discovery: {
+    title: "Title from Discover",
+    snippet: "Excerpt from Discover",
+    thumbnail_url: "https://imgs.search.brave.com/model-cover",
+  },
+};
 
 function openPage(path: string, options?: Parameters<typeof userEvent.setup>[0]) {
   window.history.replaceState(null, "", path);
@@ -178,14 +194,191 @@ test("a direct project address shows its saved file, revision download, and attr
   expect(await screen.findByRole("heading", { name: "Desk bracket" })).toBeTruthy();
   expect(projectNav().getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
   expect(screen.getByText("desk-bracket.3mf")).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "Revision 1" })).toBeTruthy();
+  const files = within(screen.getByRole("region", { name: "Files" }));
+  expect(files.getByText("Revision 1", { exact: false })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Download 3MF" }).getAttribute("href")).toBe(
     "/api/projects/library/proj-1/revisions/rev-1/download",
   );
-  const attribution = within(screen.getByRole("region", { name: "Attribution" }));
-  expect(attribution.getByText("Ada Workshop")).toBeTruthy();
-  expect(attribution.getByText("CC BY-SA")).toBeTruthy();
-  expect(attribution.getByRole("link", { name: "Original listing" }).getAttribute("href")).toBe(project.source_url);
+  expect(screen.getByText("by Ada Workshop")).toBeTruthy();
+  expect(screen.getByText("CC BY-SA")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "View on models.example" }).getAttribute("href")).toBe(project.source_url);
+  expect(screen.queryByRole("region", { name: "About this project" })).toBeNull();
+  expect(files.queryByText(/plates|MB/)).toBeNull();
+});
+
+test("project detail displays a non-web source as attribution without linking to it", async () => {
+  const source = "file:///local-model.3mf";
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: { ...project, source_url: source } } });
+  openPage(projectPath);
+  expect(await screen.findByText(source)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /View on/ })).toBeNull();
+});
+
+test("each saved project has one scannable row using its resolved title and available file facts", async () => {
+  fakeApi({ [`GET ${libraryApi}`]: { body: { ...empty, projects: [richProject, { ...project, id: "another" }] } } });
+  openPage(libraryPath);
+  const saved = within(await screen.findByRole("region", { name: "Saved projects" }));
+  const rows = saved.getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  const row = within(rows[0]);
+  expect(row.getByRole("link", { name: project.title }).getAttribute("href")).toBe(projectPath);
+  expect(row.getByText("MakerWorld · Ada Workshop")).toBeTruthy();
+  expect(row.getByText("First line", { exact: false })).toBeTruthy();
+  expect(row.queryByText(richProject.discovery.snippet)).toBeNull();
+  expect(row.getByText("1 file · 2 plates")).toBeTruthy();
+  expect(row.getByRole("img").getAttribute("src")).toBe(`${libraryApi}/proj-1/cover`);
+  const legacy = within(rows[1]);
+  expect(legacy.getByText("1 file")).toBeTruthy();
+  expect(legacy.queryByRole("img")).toBeNull();
+});
+
+test("the detail uses the embedded description as literal text and preserves its line breaks", async () => {
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: richProject } });
+  openPage(projectPath);
+  const about = await screen.findByRole("region", { name: "About this project" });
+  expect(within(about).getByText(/<b>Plain text only<\/b>/).textContent).toBe(richProject.details.description);
+  const files = within(screen.getByRole("region", { name: "Files" }));
+  expect(files.getByRole("heading", { name: "Two-plate profile" })).toBeTruthy();
+  expect(files.getByText("desk-bracket.3mf · Revision 1 · 44.8 MB · 2 plates")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "View on MakerWorld" }).getAttribute("href")).toBe(richProject.source_url);
+});
+
+test("a broken embedded cover falls back to Discover, then to the file format if both fail", async () => {
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: richProject } });
+  openPage(projectPath);
+  const cover = await screen.findByRole("img", { name: `Cover for ${project.title}` });
+  expect(cover.getAttribute("src")).toBe(`${libraryApi}/proj-1/cover`);
+  fireEvent.error(cover);
+  const fallback = screen.getByRole("img", { name: `Cover for ${project.title}` });
+  expect(fallback.getAttribute("src")).toBe(richProject.discovery.thumbnail_url);
+  expect(fallback.getAttribute("referrerpolicy")).toBe("no-referrer");
+  fireEvent.error(fallback);
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+test("Discover supplies the initial cover and About text when embedded details are absent", async () => {
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: { ...richProject, details: null } } });
+  openPage(projectPath);
+  const about = await screen.findByRole("region", { name: "About this project" });
+  expect(within(about).getByText(richProject.discovery.snippet)).toBeTruthy();
+  expect(screen.getByRole("img").getAttribute("src")).toBe(richProject.discovery.thumbnail_url);
+  expect(screen.getByRole("heading", { name: project.title })).toBeTruthy();
+});
+
+test("reopening an incomplete project picks up recovered details without waiting for the cache to expire", async () => {
+  const detailRoute = `GET ${libraryApi}/proj-1`;
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: { ...empty, projects: [project] } },
+    [detailRoute]: { body: { ...project, details: null } },
+  });
+  const user = openPage(projectPath);
+  expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "About this project" })).toBeNull();
+
+  await user.click(screen.getByRole("link", { name: "Back to Library" }));
+  api.route(detailRoute, { body: richProject });
+  await user.click(await screen.findByRole("link", { name: project.title }));
+  expect(await screen.findByRole("region", { name: "About this project" })).toBeTruthy();
+});
+
+test("reopening a completed project within 30 seconds reuses its cached details", async () => {
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: { ...empty, projects: [project] } },
+    [`GET ${libraryApi}/proj-1`]: { body: richProject },
+  });
+  const user = openPage(projectPath);
+  expect(await screen.findByRole("region", { name: "About this project" })).toBeTruthy();
+
+  await user.click(screen.getByRole("link", { name: "Back to Library" }));
+  await user.click(await screen.findByRole("link", { name: project.title }));
+  expect(screen.getByRole("region", { name: "About this project" })).toBeTruthy();
+  expect(api.sent("GET", `${libraryApi}/proj-1`)).toHaveLength(1);
+});
+
+describe("pending project details", () => {
+  const detailPath = `${libraryApi}/proj-1`;
+  const detailRoute = `GET ${detailPath}`;
+  const pending = { ...project, details: null, details_pending: true };
+  const recovered = { ...richProject, title: "Embedded bracket", details_pending: false };
+  const advancePoll = () => act(async () => jest.advanceTimersByTime(1_500));
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("the open detail picks up recovered presentation and stops polling", async () => {
+    const api = fakeApi({ [detailRoute]: { body: pending } });
+    openPage(projectPath);
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: project.title })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "About this project" })).toBeNull();
+
+    api.route(detailRoute, { body: recovered });
+    await advancePoll();
+    expect(screen.getByRole("heading", { name: recovered.title })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "About this project" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: `Cover for ${recovered.title}` }).getAttribute("src")).toBe(
+      `${detailPath}/cover`,
+    );
+
+    await advancePoll();
+    expect(api.sent("GET", detailPath)).toHaveLength(2);
+  });
+
+  test.each([
+    { flag: "false", details_pending: false },
+    { flag: "omitted", details_pending: undefined },
+  ])("incomplete details don't poll when details_pending is $flag", async ({ details_pending }) => {
+    const api = fakeApi({ [detailRoute]: { body: { ...pending, details_pending } } });
+    openPage(projectPath);
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: project.title })).toBeTruthy();
+
+    await advancePoll();
+    expect(api.sent("GET", detailPath)).toHaveLength(1);
+  });
+
+  test("the open detail recovers from a failed poll without hiding the saved project", async () => {
+    const api = fakeApi({ [detailRoute]: { body: pending } });
+    openPage(projectPath);
+    await act(async () => {});
+
+    api.route(detailRoute, { status: 503 });
+    await advancePoll();
+    expect(screen.getByRole("alert").textContent).toMatch(/could not refresh this project/i);
+    expect(screen.getByRole("heading", { name: project.title })).toBeTruthy();
+
+    api.route(detailRoute, { body: recovered });
+    await advancePoll();
+    expect(screen.getByRole("heading", { name: recovered.title })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("leaving the detail stops polling even while enrichment is pending", async () => {
+    const api = fakeApi({ [detailRoute]: { body: pending }, [`GET ${libraryApi}`]: { body: empty } });
+    openPage(projectPath);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("link", { name: "Back to Library" }));
+    await advancePoll();
+    expect(screen.getByRole("heading", { name: "Library" })).toBeTruthy();
+    expect(api.sent("GET", detailPath)).toHaveLength(1);
+  });
+
+  test.each([
+    { outcome: "still pending", reply: { body: pending } },
+    { outcome: "failing", reply: { status: 503 } },
+  ])("the detail stops after 22 polls when each one is $outcome", async ({ reply }) => {
+    const api = fakeApi({ [detailRoute]: { body: pending } });
+    openPage(projectPath);
+    await act(async () => {});
+    api.route(detailRoute, reply);
+
+    for (let interval = 0; interval < 25; interval++) await advancePoll();
+    expect(api.sent("GET", detailPath)).toHaveLength(23);
+  });
 });
 
 test("missing project detail stays in Library with a way back", async () => {
@@ -200,12 +393,13 @@ test("a temporary detail error can be retried without going back to Library", as
   const api = fakeApi({ [`GET ${libraryApi}/proj-1`]: { status: 503 } });
   const user = openPage(projectPath);
   expect((await screen.findByRole("alert")).textContent).toMatch(/could not load this project/i);
+  expect(screen.getByRole("heading", { name: "Project" })).toBeTruthy();
   api.route(`GET ${libraryApi}/proj-1`, { body: project });
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("heading", { name: "Desk bracket" })).toBeTruthy();
 });
 
-test("an import requires a 3MF, a name and a web URL without replacing an edited name", async () => {
+test("an import requires a 3MF and a web URL without requiring or replacing an edited name", async () => {
   fakeApi({ [`GET ${libraryApi}`]: { body: empty } });
   const user = openPage(importPath, { applyAccept: false });
   const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
@@ -220,8 +414,8 @@ test("an import requires a 3MF, a name and a web URL without replacing an edited
   await user.upload(file, new File(["mesh"], "not-a-3mf.stl"));
   expect((await screen.findByRole("alert")).textContent).toMatch(/choose a \.3mf file/i);
   await user.upload(file, new File(["mesh"], "desk-bracket.3MF"));
-  expect(title.value).toBe("desk-bracket");
-  await user.clear(title);
+  expect(title.value).toBe("");
+  expect(title.placeholder).toBe("desk-bracket");
   await user.type(title, "My bracket");
   await user.upload(file, new File(["mesh"], "other.3mf"));
   expect(title.value).toBe("My bracket");
@@ -231,7 +425,7 @@ test("an import requires a 3MF, a name and a web URL without replacing an edited
   await user.type(url, project.source_url);
   expect(save.disabled).toBe(false);
   await user.clear(title);
-  expect(save.disabled).toBe(true);
+  expect(save.disabled).toBe(false);
 });
 
 test("a failed import keeps the draft and resends the same multipart attempt on retry", async () => {
@@ -297,15 +491,92 @@ test("a pending manual save stays on import and a 201 opens the saved project", 
   const request = api.sent("POST", libraryApi)[0];
   expect(request.headers.has("Content-Type")).toBe(false);
   const body = request.body as FormData;
+  expect(body.has("title")).toBe(false);
+  expect(body.has("search_title")).toBe(false);
+  expect(body.has("search_snippet")).toBe(false);
+  expect(body.has("search_thumbnail_url")).toBe(false);
+  expect(screen.queryByText(/from Discover/i)).toBeNull();
   expect(body.has("creator")).toBe(false);
   expect(body.has("license")).toBe(false);
   pending.resolve({ status: 201, body: saved });
   const title = await screen.findByRole("heading", { name: project.title });
   expect(window.location.pathname).toBe(projectPath);
   expect(document.activeElement).toBe(title);
-  const attribution = within(screen.getByRole("region", { name: "Attribution" }));
-  expect(attribution.queryByText("Creator")).toBeNull();
-  expect(attribution.queryByText("License")).toBeNull();
+  expect(screen.queryByText("License")).toBeNull();
+  expect(screen.queryByText(/by Ada Workshop/)).toBeNull();
+});
+
+const discoverMetadata = {
+  search_title: richProject.discovery.title,
+  search_snippet: richProject.discovery.snippet,
+  search_thumbnail_url: richProject.discovery.thumbnail_url,
+};
+
+test.each([
+  {
+    entry: "selected result",
+    link: "Import this model",
+    initialSource: richProject.source_url,
+    source: richProject.source_url,
+    metadata: discoverMetadata,
+  },
+  {
+    entry: "pasted matching URL",
+    link: "Import 3MF",
+    initialSource: "",
+    source: richProject.source_url,
+    metadata: discoverMetadata,
+  },
+  {
+    entry: "edited URL",
+    link: "Import this model",
+    initialSource: richProject.source_url,
+    source: `${richProject.source_url}0`,
+    metadata: { search_title: null, search_snippet: null, search_thumbnail_url: null },
+  },
+])("imports from Discover with $entry", async ({ link, initialSource, source, metadata }) => {
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: empty },
+    [`GET ${settingsPath}`]: { body: settings },
+    [`POST ${searchPath}`]: {
+      body: {
+        results: [
+          { ...richProject.discovery, url: richProject.source_url, domain: "makerworld.com" },
+          {
+            title: "Another model",
+            url: "https://makerworld.com/en/models/4200",
+            domain: "makerworld.com",
+            snippet: null,
+          },
+        ],
+      },
+    },
+    [`POST ${libraryApi}`]: { status: 201, body: richProject },
+  });
+  const user = openPage("/projects/");
+  await user.type(await screen.findByRole("searchbox"), "bracket{Enter}");
+  const result = within(await screen.findByRole("article", { name: richProject.discovery.title }));
+  const importControls = link === "Import 3MF" ? screen : result;
+  await user.click(importControls.getByRole("link", { name: link }));
+  const url = await screen.findByRole<HTMLInputElement>("textbox", { name: "Original listing URL" });
+  expect(url.value).toBe(initialSource);
+  if (initialSource !== source) {
+    await user.clear(url);
+    await user.type(url, source);
+  }
+  expect(Boolean(screen.queryByText(/using the matching Discover result/i))).toBe(metadata.search_title !== null);
+  await user.upload(screen.getByLabelText("3MF file"), new File(["mesh"], project.file_name));
+  await user.click(screen.getByRole("button", { name: "Save project" }));
+  expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
+  const body = api.sent("POST", libraryApi)[0].body as FormData;
+  expect(body.get("source_url")).toBe(source);
+  expect(body.get("title")).toBeNull();
+  expect({
+    search_title: body.get("search_title"),
+    search_snippet: body.get("search_snippet"),
+    search_thumbnail_url: body.get("search_thumbnail_url"),
+  }).toEqual(metadata);
+  expect(api.sent("POST", searchPath)).toHaveLength(1);
 });
 
 test.each([

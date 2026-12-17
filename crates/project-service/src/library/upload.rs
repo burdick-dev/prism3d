@@ -10,10 +10,11 @@ use tokio::io::AsyncWriteExt;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use super::presentation::Discovery;
 use super::{ApiError, Import, credential_free_http_url};
+use crate::MAX_IMPORT_TEXT_BYTES;
 use crate::three_mf::Limits;
 
-const MAX_TEXT: usize = 4096;
 const MAX_NAME: usize = 255;
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -40,8 +41,10 @@ async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, StdF
                 let name = file_name(&field)?;
                 file = Some((name, spool(field, limits.archive_bytes).await?));
             }
-            Some(name @ ("import_id" | "title" | "source_url" | "creator" | "license"))
-                if field.file_name().is_none() && !fields.contains_key(name) =>
+            Some(name)
+                if import_field(name)
+                    && field.file_name().is_none()
+                    && !fields.contains_key(name) =>
             {
                 let name = name.to_owned();
                 fields.insert(name, read_text(field).await?);
@@ -54,11 +57,6 @@ async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, StdF
         .remove("import_id")
         .and_then(|id| Uuid::parse_str(&id).ok())
         .ok_or_else(|| ApiError::invalid("An import ID (UUID) is required."))?;
-    let title = fields.remove("title").unwrap_or_default();
-    let title = title.trim();
-    if title.is_empty() {
-        return Err(ApiError::invalid("A project title is required."));
-    }
     let source_url = fields
         .remove("source_url")
         .filter(|url| credential_free_http_url(url).is_some())
@@ -68,14 +66,58 @@ async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, StdF
     Ok((
         Import {
             import_id,
-            title: title.to_owned(),
+            title: fields.remove("title").and_then(|title| non_empty(&title)),
             source_url,
-            creator: fields.remove("creator"),
-            license: fields.remove("license"),
+            creator: fields
+                .remove("creator")
+                .filter(|text| !text.trim().is_empty()),
+            license: fields
+                .remove("license")
+                .filter(|text| !text.trim().is_empty()),
             file_name,
+            discovery: discovery(&mut fields),
         },
         file,
     ))
+}
+
+fn import_field(name: &str) -> bool {
+    matches!(
+        name,
+        "import_id"
+            | "title"
+            | "source_url"
+            | "creator"
+            | "license"
+            | "search_title"
+            | "search_snippet"
+            | "search_thumbnail_url"
+    )
+}
+
+fn non_empty(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn discovery(fields: &mut HashMap<String, String>) -> Option<Discovery> {
+    let title = fields
+        .remove("search_title")
+        .and_then(|text| non_empty(&text));
+    let snippet = fields
+        .remove("search_snippet")
+        .and_then(|text| non_empty(&text));
+    let thumbnail_url = fields
+        .remove("search_thumbnail_url")
+        .and_then(|url| crate::discover::brave_preview_url(&url));
+    if title.is_none() && snippet.is_none() && thumbnail_url.is_none() {
+        return None;
+    }
+    Some(Discovery {
+        title,
+        snippet,
+        thumbnail_url,
+    })
 }
 
 fn file_name(field: &Field<'_>) -> Result<String, ApiError> {
@@ -121,7 +163,7 @@ async fn spool(mut field: Field<'_>, mut remaining: u64) -> Result<StdFile, ApiE
 async fn read_text(mut field: Field<'_>) -> Result<String, ApiError> {
     let mut bytes = Vec::new();
     while let Some(chunk) = field.chunk().await.map_err(multipart_failed)? {
-        if chunk.len() > MAX_TEXT - bytes.len() {
+        if chunk.len() > MAX_IMPORT_TEXT_BYTES - bytes.len() {
             return Err(ApiError::invalid(
                 "Import text fields must be at most 4096 bytes.",
             ));

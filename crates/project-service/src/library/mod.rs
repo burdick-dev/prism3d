@@ -1,3 +1,4 @@
+mod presentation;
 mod settings;
 mod storage;
 mod store;
@@ -31,8 +32,10 @@ use store::Project;
 
 use crate::Profile;
 use crate::three_mf::{self, Limits};
+use presentation::{Backfills, Discovery, Embedded};
 
 const CONCURRENT_TRANSFERS: usize = 2;
+const CONCURRENT_COVERS: usize = 8;
 const STORAGE_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Clone)]
@@ -41,6 +44,8 @@ struct Library {
     storage: Storage,
     storage_key: Option<StorageKey>,
     slots: Arc<Semaphore>,
+    cover_slots: Arc<Semaphore>,
+    backfills: Backfills,
     limits: Limits,
 }
 
@@ -48,11 +53,12 @@ type Lease = Arc<OwnedSemaphorePermit>;
 
 struct Import {
     import_id: Uuid,
-    title: String,
+    title: Option<String>,
     source_url: String,
     creator: Option<String>,
     license: Option<String>,
     file_name: String,
+    discovery: Option<Discovery>,
 }
 
 impl Library {
@@ -73,7 +79,8 @@ impl Library {
         &self,
         profile: Uuid,
         destination: DestinationId,
-        metadata: Import,
+        upload: Import,
+        embedded: Embedded,
         manifest: &three_mf::Manifest,
     ) -> Result<(StatusCode, Json<Project>), ApiError> {
         let digest =
@@ -81,7 +88,7 @@ impl Library {
         let mut tx = self.pool.begin().await?;
         // Settings and imports serialize only at commit, after all S3 I/O.
         let snapshot = settings::lock(&mut tx).await?;
-        if let Some(project) = store::replay(&mut *tx, profile, metadata.import_id).await? {
+        if let Some(project) = store::replay(&mut *tx, profile, upload.import_id).await? {
             tx.rollback().await?;
             return Ok((StatusCode::OK, Json(project)));
         }
@@ -91,7 +98,7 @@ impl Library {
                 "Project storage changed during the import. Try the import again.",
             ));
         }
-        let project = store::insert(&mut tx, profile, metadata, manifest, digest).await?;
+        let project = store::insert(&mut tx, profile, upload, embedded, manifest, digest).await?;
         settings::bind(&mut tx, destination).await?;
         tx.commit().await?;
         Ok((StatusCode::CREATED, Json(project)))
@@ -103,6 +110,7 @@ pub(crate) fn routes(pool: PgPool, storage: Storage, storage_key: Option<Storage
     Router::new()
         .route("/api/projects/library", get(list).post(import))
         .route("/api/projects/library/{id}", get(detail))
+        .route("/api/projects/library/{id}/cover", get(presentation::cover))
         .route(
             "/api/projects/library/{id}/revisions/{revision_id}/download",
             get(download),
@@ -125,6 +133,8 @@ pub(crate) fn routes(pool: PgPool, storage: Storage, storage_key: Option<Storage
             storage,
             storage_key,
             slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
+            cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
+            backfills: Backfills::default(),
             limits,
         })
 }
@@ -148,10 +158,12 @@ async fn detail(
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<Project>, ApiError> {
     let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    store::get(&state.pool, profile.0, id)
+    let project = store::get(&state.pool, profile.0, id)
         .await?
-        .map(Json)
-        .ok_or_else(ApiError::not_found)
+        .ok_or_else(ApiError::not_found)?;
+    Ok(Json(
+        presentation::hydrate(&state, profile.0, project).await,
+    ))
 }
 
 async fn import(
@@ -175,22 +187,25 @@ async fn import(
             "Send the import as multipart form data.",
         )
     })?;
-    let (metadata, file) = upload::receive(multipart, state.limits).await?;
-    let import_id = metadata.import_id;
+    let (upload, file) = upload::receive(multipart, state.limits).await?;
+    let import_id = upload.import_id;
     if let Some(project) = store::replay(&state.pool, profile.0, import_id).await? {
         return Ok((StatusCode::OK, Json(project)));
     }
     let bucket = settings::read(&state.pool).await?.bucket(&state)?;
     let limits = state.limits;
-    let staged = with_codec(lease.clone(), move || {
-        three_mf::stage(file, limits).map_err(stage_error)
+    let (staged, embedded) = with_codec(lease.clone(), move || {
+        let size = file.metadata().ok().map(|metadata| metadata.len());
+        let staged = three_mf::stage(file, limits).map_err(stage_error)?;
+        let embedded = Embedded::from_staged(&staged, size);
+        Ok((staged, embedded))
     })
     .await?;
     tokio::time::timeout(STORAGE_TIMEOUT, bucket.put(&staged))
         .await
         .map_err(|_| ApiError::storage("time out storing package"))??;
     state
-        .publish_import(profile.0, bucket.id, metadata, staged.manifest())
+        .publish_import(profile.0, bucket.id, upload, embedded, staged.manifest())
         .await
 }
 
@@ -249,7 +264,7 @@ async fn download(
 }
 
 async fn with_codec<T: Send + 'static>(
-    lease: Lease,
+    lease: impl Send + 'static,
     job: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(move || {

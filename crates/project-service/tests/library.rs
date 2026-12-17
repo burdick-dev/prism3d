@@ -1,5 +1,7 @@
 //! The bundled Library API, backed by disposable Postgres and RustFS.
 
+#[path = "library/presentation.rs"]
+mod presentation;
 #[path = "library/settings.rs"]
 mod settings;
 
@@ -83,11 +85,15 @@ impl Rustfs {
     }
 
     fn config(&self, bucket: &str) -> Config {
+        self.config_at(bucket, &self.endpoint)
+    }
+
+    fn config_at(&self, bucket: &str, endpoint: &str) -> Config {
         Config::from_lookup(|key| {
             Some(
                 match key {
                     "PROJECT_S3_BUCKET" => bucket,
-                    "PROJECT_S3_ENDPOINT" => &self.endpoint,
+                    "PROJECT_S3_ENDPOINT" => endpoint,
                     "PROJECT_S3_ACCESS_KEY_ID" => &self.access,
                     "PROJECT_S3_SECRET_ACCESS_KEY" => &self.secret,
                     _ => return None,
@@ -211,6 +217,10 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
             "id": id, "revision_id": revision, "title": "Desk bracket", "source_url": SOURCE,
             "creator": "  Maker & Co.  ", "license": "Custom license – see listing",
             "file_name": FILE_NAME,
+            "details": {
+                "description": null, "profile_title": null, "plate_count": null,
+                "file_size": fixture().len(), "has_cover": false,
+            },
         }),
     );
     let detail = format!("/{id}");
@@ -397,12 +407,8 @@ async fn failed_imports_leave_no_library_records_and_can_retry_the_attempt() {
             .await;
         response_json(response, 422).await;
     }
-    for request in [
-        form(import_id, " \t ", SOURCE, fixture()),
-        form(import_id, "Desk bracket", SOURCE, b"invalid ZIP".to_vec()),
-    ] {
-        response_json(api.import(profile, request).await, 422).await;
-    }
+    let invalid_zip = form(import_id, "Desk bracket", SOURCE, b"invalid ZIP".to_vec());
+    response_json(api.import(profile, invalid_zip).await, 422).await;
     let response = api
         .import(profile, form(import_id, "Desk bracket", SOURCE, fixture()))
         .await;

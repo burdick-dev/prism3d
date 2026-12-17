@@ -1,0 +1,45 @@
+# Set up Projects Discover
+
+Bundled Projects reuses your Prism3D sign-in. Discover needs **two different keys**:
+
+| Key | Who sets it and where |
+| --- | --- |
+| `PROJECT_DISCOVER_KEY` | The workshop operator sets this encryption key on the Projects service. It protects everyone's saved search credentials. It is not sent to a search provider. |
+| Web search API key | Each person gets their own key from [Brave Search](https://api-dashboard.search.brave.com/documentation/quickstart) or [Mojeek](https://docs.mojeek.com/quickstart) and enters it in Prism3D Settings. |
+
+Without `PROJECT_DISCOVER_KEY`, Projects can open, but Settings says **This server cannot use search credentials** and the API key field is disabled.
+
+## Enable Projects in Docker Compose
+
+Run the Compose commands from the checkout you use to run Prism3D, on a revision that includes Discover. If your workshop already has a `PROJECT_DISCOVER_KEY`, keep using that secret. Otherwise, create one once and save it outside the repository:
+
+```sh
+(
+  set -euC
+  umask 077
+  key_dir="$HOME/.config/prism3d"
+  mkdir -p "$key_dir"
+  if [ ! -e "$key_dir/discover.key" ]; then
+    openssl rand -base64 32 > "$key_dir/discover.key"
+  fi
+)
+```
+
+Keep a secure copy separate from the database backup. Changing the encryption key makes saved API keys unreadable until each person enters their key again. In a new shell, load the same secret before running Compose:
+
+```sh
+export PROJECT_DISCOVER_KEY="$(cat "$HOME/.config/prism3d/discover.key")"
+docker compose --profile projects up -d --build
+```
+
+If Projects is already running and all you changed is the encryption key, load it as above, then run `docker compose --profile projects up -d --no-deps --wait projects` instead. It applies the new configuration without restarting the printer or filament service.
+
+If `/projects/` returns **404 after an upgrade**, check that `docker compose --profile projects ps projects` shows the service running. If your bundled Caddy proxy was already running before the upgrade, recreate just the proxy to load the current routes: `docker compose up -d --no-deps --force-recreate proxy`. The workshop address is briefly unavailable while Caddy restarts.
+
+## Configure your search provider
+
+1. Sign in at your workshop address. Bundled Projects requires the workshop's **Require sign-in** setting to be on. See [first sign-in](first-sign-in.md) if you haven't set that up.
+2. Open **Settings → Projects**. Under **Search provider**, choose the provider with which you've activated API access, paste that provider's **Web search API key**, then use **Test connection** and **Save settings**. Don't paste `PROJECT_DISCOVER_KEY` into this form.
+3. Open **Projects → Discover**, select which communities to search, and enter a query. Results open on the original site. You can add custom community domains in Settings; they don't need separate accounts or keys.
+
+Your queries go to the provider you choose. Check its API plans, costs, and terms before setting up access; you only need one provider. When Brave Web Search supplies a thumbnail through Brave's image proxy, your browser loads it from Brave. Results without a thumbnail still show their title and any available excerpt. Prism3D does not make a separate image search, save queries or results, or download files from the source sites.

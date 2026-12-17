@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
@@ -46,6 +46,35 @@ test("submits only on request with the selected domains and offers the original 
   await user.click(screen.getByRole("button", { name: "Copy source link" }));
   expect(await navigator.clipboard.readText()).toBe(url);
   expect(await screen.findByText("Source link copied.")).toBeTruthy();
+});
+
+test("Discover shows available thumbnails and falls back to text if an image fails", async () => {
+  const thumbnail = "https://imgs.search.brave.com/cable-guide-preview";
+  const source = "https://models.example/cable-guide";
+  fakeApi({
+    [`GET ${settingsPath}`]: { body: settings },
+    [`POST ${searchPath}`]: {
+      body: {
+        results: [
+          { title: "Cable guide", url: source, domain: "models.example", snippet: null, thumbnail_url: thumbnail },
+          { title: "Cable bracket", url: "https://models.example/bracket", domain: "models.example", snippet: null },
+        ],
+      },
+    },
+  });
+  const user = openPage();
+  await user.type(await screen.findByRole("searchbox"), "cable{Enter}");
+  const card = within(await screen.findByRole("article", { name: "Cable guide" }));
+  const image = card.getByAltText("");
+  expect(image.getAttribute("src")).toBe(thumbnail);
+  expect(image.getAttribute("loading")).toBe("lazy");
+  expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");
+  const textOnly = within(screen.getByRole("article", { name: "Cable bracket" }));
+  expect(textOnly.queryByAltText("")).toBeNull();
+
+  fireEvent.error(image);
+  expect(card.queryByAltText("")).toBeNull();
+  expect(card.getByRole("link", { name: /open on site/i }).getAttribute("href")).toBe(source);
 });
 
 test("refuses an empty selection instead of broadening the search", async () => {
@@ -142,7 +171,7 @@ test("setup guidance is plain text when no provider is configured", async () => 
   });
   openPage();
   const guidance = await screen.findByRole("region", { name: "Set up Discover" });
-  expect(within(guidance).getByText(/settings → projects → discover/i)).toBeTruthy();
+  expect(within(guidance).getByText("Web search is configured in Prism3D Settings → Projects.")).toBeTruthy();
   expect(within(guidance).queryByRole("link")).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(api.sent("POST", searchPath)).toHaveLength(0);
@@ -155,7 +184,7 @@ test("a stored key that needs replacement shows setup guidance instead of search
   openPage();
   const guidance = await screen.findByRole("region", { name: "Set up Discover" });
   expect(within(guidance).getByText(/replace your saved API key/i)).toBeTruthy();
-  expect(within(guidance).getByText(/settings → projects → discover/i)).toBeTruthy();
+  expect(within(guidance).getByText("Web search is configured in Prism3D Settings → Projects.")).toBeTruthy();
   expect(within(guidance).queryByRole("link")).toBeNull();
   expect(screen.queryByRole("searchbox")).toBeNull();
 });
@@ -180,7 +209,7 @@ test("the Library chip is a placeholder and makes no Discover requests", () => {
   expect(api.sent("GET", settingsPath)).toHaveLength(0);
 });
 
-test("examples fill the search without sending it, and results cannot open non-web URLs", async () => {
+test("Discover opens without example searches and results cannot open non-web URLs", async () => {
   const api = fakeApi({
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${searchPath}`]: {
@@ -200,7 +229,10 @@ test("examples fill the search without sending it, and results cannot open non-w
     },
   });
   const user = openPage("/projects/discover");
-  await user.click(await screen.findByRole("button", { name: "Snap-fit enclosure" }));
+  const query = await screen.findByRole("searchbox", { name: "Search model sites" });
+  expect(screen.queryByRole("heading", { name: "Try a search" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Snap-fit enclosure" })).toBeNull();
+  await user.type(query, "globe");
   expect(api.sent("POST", searchPath)).toHaveLength(0);
   await user.keyboard("{Enter}");
   expect(await screen.findByRole("heading", { name: "Example model" })).toBeTruthy();
@@ -208,7 +240,7 @@ test("examples fill the search without sending it, and results cannot open non-w
   expect(screen.queryByRole("heading", { name: "Credentialed URL" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Malformed URL" })).toBeNull();
   expect(api.sent("POST", searchPath)[0].body).toEqual({
-    query: "Snap-fit enclosure",
+    query: "globe",
     domains: ["printables.com", "models.example"],
   });
 });

@@ -18,7 +18,13 @@ export type SettingsAction =
   | { action: "add_community"; community: Community }
   | { action: "remove_community"; domain: string };
 export type SearchScope = { query: string; domains: string[] };
-export type SearchResult = { title: string; url: string; domain: string; snippet: string | null };
+export type SearchResult = {
+  title: string;
+  url: string;
+  domain: string;
+  snippet: string | null;
+  thumbnail_url?: string;
+};
 type SearchReply = { kind: "results"; results: SearchResult[] } | { kind: "scope_too_long" };
 
 export async function getDiscoverSettings(signal: AbortSignal): Promise<DiscoverSettings> {

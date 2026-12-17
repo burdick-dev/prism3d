@@ -1,3 +1,4 @@
+import { ApiClients } from "./api-clients/section";
 import { Appearance } from "./appearance";
 import { HomeAssistant } from "./home-assistant/section";
 import { People } from "./people/section";
@@ -11,6 +12,7 @@ export function Settings() {
       <People />
       <Appearance />
       <HomeAssistant />
+      <ApiClients />
       <ProjectsSettings />
     </>
   );

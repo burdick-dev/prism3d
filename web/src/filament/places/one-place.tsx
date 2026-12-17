@@ -19,7 +19,7 @@ import "../my-spools/my-spools.css";
 import "./one-place.css";
 import "./places.css";
 
-/** One place, by its code or id, read again by `reload`; its last answer stays on screen meanwhile. */
+/** One place, by its code, read again by `reload`; its last answer stays on screen meanwhile. */
 function usePlace(which: string) {
   const { value, error } = useRead<Answer>(keys.place(which), () => getPlace(which));
   return { answer: value, error, reload: () => void refresh(keys.place(which)) };

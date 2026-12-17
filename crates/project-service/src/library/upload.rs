@@ -12,9 +12,9 @@ use uuid::Uuid;
 
 use super::presentation::Discovery;
 use super::{ApiError, Import, credential_free_http_url};
+use crate::MAX_IMPORT_TEXT_BYTES;
 use crate::three_mf::Limits;
 
-const MAX_TEXT: usize = 4096;
 const MAX_NAME: usize = 255;
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -163,7 +163,7 @@ async fn spool(mut field: Field<'_>, mut remaining: u64) -> Result<StdFile, ApiE
 async fn read_text(mut field: Field<'_>) -> Result<String, ApiError> {
     let mut bytes = Vec::new();
     while let Some(chunk) = field.chunk().await.map_err(multipart_failed)? {
-        if chunk.len() > MAX_TEXT - bytes.len() {
+        if chunk.len() > MAX_IMPORT_TEXT_BYTES - bytes.len() {
             return Err(ApiError::invalid(
                 "Import text fields must be at most 4096 bytes.",
             ));

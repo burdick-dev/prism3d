@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
@@ -263,6 +263,122 @@ test("Discover supplies the initial cover and About text when embedded details a
   expect(within(about).getByText(richProject.discovery.snippet)).toBeTruthy();
   expect(screen.getByRole("img").getAttribute("src")).toBe(richProject.discovery.thumbnail_url);
   expect(screen.getByRole("heading", { name: project.title })).toBeTruthy();
+});
+
+test("reopening an incomplete project picks up recovered details without waiting for the cache to expire", async () => {
+  const detailRoute = `GET ${libraryApi}/proj-1`;
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: { ...empty, projects: [project] } },
+    [detailRoute]: { body: { ...project, details: null } },
+  });
+  const user = openPage(projectPath);
+  expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "About this project" })).toBeNull();
+
+  await user.click(screen.getByRole("link", { name: "Back to Library" }));
+  api.route(detailRoute, { body: richProject });
+  await user.click(await screen.findByRole("link", { name: project.title }));
+  expect(await screen.findByRole("region", { name: "About this project" })).toBeTruthy();
+});
+
+test("reopening a completed project within 30 seconds reuses its cached details", async () => {
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: { ...empty, projects: [project] } },
+    [`GET ${libraryApi}/proj-1`]: { body: richProject },
+  });
+  const user = openPage(projectPath);
+  expect(await screen.findByRole("region", { name: "About this project" })).toBeTruthy();
+
+  await user.click(screen.getByRole("link", { name: "Back to Library" }));
+  await user.click(await screen.findByRole("link", { name: project.title }));
+  expect(screen.getByRole("region", { name: "About this project" })).toBeTruthy();
+  expect(api.sent("GET", `${libraryApi}/proj-1`)).toHaveLength(1);
+});
+
+describe("pending project details", () => {
+  const detailPath = `${libraryApi}/proj-1`;
+  const detailRoute = `GET ${detailPath}`;
+  const pending = { ...project, details: null, details_pending: true };
+  const recovered = { ...richProject, title: "Embedded bracket", details_pending: false };
+  const advancePoll = () => act(async () => jest.advanceTimersByTime(1_500));
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("the open detail picks up recovered presentation and stops polling", async () => {
+    const api = fakeApi({ [detailRoute]: { body: pending } });
+    openPage(projectPath);
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: project.title })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "About this project" })).toBeNull();
+
+    api.route(detailRoute, { body: recovered });
+    await advancePoll();
+    expect(screen.getByRole("heading", { name: recovered.title })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "About this project" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: `Cover for ${recovered.title}` }).getAttribute("src")).toBe(
+      `${detailPath}/cover`,
+    );
+
+    await advancePoll();
+    expect(api.sent("GET", detailPath)).toHaveLength(2);
+  });
+
+  test.each([
+    { flag: "false", details_pending: false },
+    { flag: "omitted", details_pending: undefined },
+  ])("incomplete details don't poll when details_pending is $flag", async ({ details_pending }) => {
+    const api = fakeApi({ [detailRoute]: { body: { ...pending, details_pending } } });
+    openPage(projectPath);
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: project.title })).toBeTruthy();
+
+    await advancePoll();
+    expect(api.sent("GET", detailPath)).toHaveLength(1);
+  });
+
+  test("the open detail recovers from a failed poll without hiding the saved project", async () => {
+    const api = fakeApi({ [detailRoute]: { body: pending } });
+    openPage(projectPath);
+    await act(async () => {});
+
+    api.route(detailRoute, { status: 503 });
+    await advancePoll();
+    expect(screen.getByRole("alert").textContent).toMatch(/could not refresh this project/i);
+    expect(screen.getByRole("heading", { name: project.title })).toBeTruthy();
+
+    api.route(detailRoute, { body: recovered });
+    await advancePoll();
+    expect(screen.getByRole("heading", { name: recovered.title })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("leaving the detail stops polling even while enrichment is pending", async () => {
+    const api = fakeApi({ [detailRoute]: { body: pending }, [`GET ${libraryApi}`]: { body: empty } });
+    openPage(projectPath);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("link", { name: "Back to Library" }));
+    await advancePoll();
+    expect(screen.getByRole("heading", { name: "Library" })).toBeTruthy();
+    expect(api.sent("GET", detailPath)).toHaveLength(1);
+  });
+
+  test.each([
+    { outcome: "still pending", reply: { body: pending } },
+    { outcome: "failing", reply: { status: 503 } },
+  ])("the detail stops after 22 polls when each one is $outcome", async ({ reply }) => {
+    const api = fakeApi({ [detailRoute]: { body: pending } });
+    openPage(projectPath);
+    await act(async () => {});
+    api.route(detailRoute, reply);
+
+    for (let interval = 0; interval < 25; interval++) await advancePoll();
+    expect(api.sent("GET", detailPath)).toHaveLength(23);
+  });
 });
 
 test("missing project detail stays in Library with a way back", async () => {

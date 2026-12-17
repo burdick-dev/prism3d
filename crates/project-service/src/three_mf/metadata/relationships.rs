@@ -68,9 +68,14 @@ fn internal_part<'a>(link: roxmltree::Node<'_, '_>, manifest: &'a Manifest) -> O
     if target.contains(['?', '#']) || target.starts_with("//") {
         return None;
     }
-    let path = percent_decode_str(target.trim_start_matches('/'))
-        .decode_utf8()
-        .ok()?;
+    // Normalize literal current-directory segments, not percent-encoded ones.
+    let target = target
+        .strip_prefix('/')
+        .unwrap_or(target)
+        .split_inclusive('/')
+        .filter(|segment| *segment != "./")
+        .collect::<String>();
+    let path = percent_decode_str(&target).decode_utf8().ok()?;
     check_path(&path).ok()?;
     find_part(manifest, &path)
 }

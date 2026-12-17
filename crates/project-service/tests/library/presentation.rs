@@ -214,16 +214,24 @@ async fn a_slow_legacy_read_finishes_after_the_detail_returns_without_starting_t
             .await
             .unwrap();
     });
-    assert!(response_json(response, 200).await["details"].is_null());
+    let incomplete = response_json(response, 200).await;
+    assert!(incomplete["details"].is_null());
+    assert_eq!(incomplete["details_pending"], true);
     let opened_again = response_json(api.get(&detail, Some(profile)).await, 200).await;
     assert!(
         opened_again["details"].is_null(),
         "a second open started a duplicate read"
     );
+    assert_eq!(opened_again["details_pending"], true);
     resume.notify_one();
     let enriched = wait_for_projection(&api, profile).await;
     assert_eq!(enriched["title"], "Embedded chameleon");
     assert_eq!(enriched["details"]["has_cover"], true);
+    assert_eq!(
+        response_json(api.get(&detail, Some(profile)).await, 200).await,
+        enriched,
+        "completed details no longer ask the client to poll"
+    );
     relay.abort();
 }
 

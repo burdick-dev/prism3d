@@ -164,6 +164,36 @@ fn follows_the_package_relationship_to_root_model_and_thumbnail() {
 }
 
 #[test]
+fn follows_canonical_and_current_directory_relationship_targets() {
+    for (model, thumbnail) in [
+        ("3D/Primary.model", "Thumbnails/cover.png"),
+        ("./3D/Primary.model", "./Thumbnails/cover.png"),
+        ("/./3D/./Primary.model", "/./Thumbnails/./cover.png"),
+    ] {
+        let staged = package(
+            &relationships(&format!(
+                r#"<Relationship Id="model" Type="{MODEL_REL}" Target="{model}"/>
+                   <Relationship Id="thumbnail" Type="{THUMB_REL}" Target="{thumbnail}"/>"#
+            )),
+            &[
+                (
+                    "3D/Primary.model",
+                    br#"<model><metadata name="Title">Primary</metadata></model>"#,
+                ),
+                ("Thumbnails/cover.png", &png()),
+            ],
+        );
+        let actual = read(&staged);
+        assert_eq!(actual.title.as_deref(), Some("Primary"), "target {model}");
+        assert_eq!(
+            actual.cover.as_ref().map(|cover| cover.path.as_str()),
+            Some("Thumbnails/cover.png"),
+            "target {thumbnail}",
+        );
+    }
+}
+
+#[test]
 fn keeps_only_the_first_model_and_four_distinct_linked_thumbnails() {
     let staged = package(
         &relationships(&format!(
@@ -285,7 +315,12 @@ fn rejects_unsafe_relationship_targets_and_fakes_but_keeps_an_embedded_fallback(
         &relationships(&format!(
             r#"<Relationship Id="external" Type="{THUMB_REL}" TargetMode="External" Target="/content/external.png"/>
                <Relationship Id="url" Type="{THUMB_REL}" Target="//remote.invalid/image.png"/>
+               <Relationship Id="scheme" Type="{THUMB_REL}" Target="https://remote.invalid/content/external.png"/>
+               <Relationship Id="parent" Type="{THUMB_REL}" Target="./content/../private.png"/>
                <Relationship Id="traversal" Type="{THUMB_REL}" Target="/content/%2e%2e/private.png"/>
+               <Relationship Id="encoded-dot" Type="{THUMB_REL}" Target="/content/%2e/external.png"/>
+               <Relationship Id="empty" Type="{THUMB_REL}" Target="./content//external.png"/>
+               <Relationship Id="encoded-backslash" Type="{THUMB_REL}" Target="./content%5cexternal.png"/>
                <Relationship Id="svg" Type="{THUMB_REL}" Target="/content/cover.svg"/>
                <Relationship Id="fake" Type="{THUMB_REL}" Target="/content/fake.png"/>"#
         )),

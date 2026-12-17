@@ -21,16 +21,28 @@ const MAX_RELATIONSHIPS: u64 = 72 * 1024;
 pub(crate) struct Backfills(Arc<Mutex<BTreeSet<Uuid>>>);
 
 impl Backfills {
-    fn start(&self, revision: Uuid) -> Option<Arc<Flight>> {
-        let mut active = self.0.lock().ok()?;
-        if active.len() >= CONCURRENT_BACKFILLS || !active.insert(revision) {
-            return None;
+    fn start(&self, revision: Uuid) -> Start {
+        let Ok(mut active) = self.0.lock() else {
+            return Start::Unavailable;
+        };
+        if active.contains(&revision) {
+            return Start::Running;
         }
-        Some(Arc::new(Flight {
+        if active.len() >= CONCURRENT_BACKFILLS {
+            return Start::Unavailable;
+        }
+        active.insert(revision);
+        Start::Started(Arc::new(Flight {
             active: self.clone(),
             revision,
         }))
     }
+}
+
+enum Start {
+    Started(Arc<Flight>),
+    Running,
+    Unavailable,
 }
 
 struct Flight {
@@ -54,20 +66,34 @@ pub(crate) async fn hydrate(
     mut project: store::Project,
 ) -> store::Project {
     if project.embedded.is_none() {
-        project.embedded = backfill(state, profile, project.id, project.revision_id)
-            .await
-            .map(Json);
+        let result = backfill(state, profile, project.id, project.revision_id).await;
+        project.embedded = result.embedded.map(Json);
+        project.details_pending = result.pending;
     }
     project.with_presentation()
 }
 
-async fn backfill(
-    state: &Library,
-    profile: Uuid,
-    project: Uuid,
-    revision: Uuid,
-) -> Option<Embedded> {
-    let flight = state.backfills.start(revision)?;
+#[derive(Default)]
+struct BackfillResult {
+    embedded: Option<Embedded>,
+    pending: bool,
+}
+
+impl BackfillResult {
+    fn pending() -> Self {
+        Self {
+            embedded: None,
+            pending: true,
+        }
+    }
+}
+
+async fn backfill(state: &Library, profile: Uuid, project: Uuid, revision: Uuid) -> BackfillResult {
+    let flight = match state.backfills.start(revision) {
+        Start::Started(flight) => flight,
+        Start::Running => return BackfillResult::pending(),
+        Start::Unavailable => return BackfillResult::default(),
+    };
     let state = state.clone();
     // The page may stop waiting, but the job can still populate Library. It has
     // its own deadline and slots, so it never consumes upload or download capacity.
@@ -78,7 +104,18 @@ async fn backfill(
             .ok()?
             .ok()
     });
-    tokio::time::timeout(DETAIL_WAIT, job).await.ok()?.ok()?
+    wait_for_backfill(job).await
+}
+
+async fn wait_for_backfill(job: tokio::task::JoinHandle<Option<Embedded>>) -> BackfillResult {
+    match tokio::time::timeout(DETAIL_WAIT, job).await {
+        Ok(Ok(embedded)) => BackfillResult {
+            embedded,
+            pending: false,
+        },
+        Err(_) => BackfillResult::pending(),
+        Ok(Err(_)) => BackfillResult::default(),
+    }
 }
 
 async fn read_saved_details(
@@ -205,4 +242,23 @@ fn open_cached(cached: &Blobs, key: BlobKey) -> io::Result<Cursor<&[u8]>> {
         .get(&key)
         .map(|bytes| Cursor::new(bytes.as_slice()))
         .ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_backfill_pool_distinguishes_running_from_unavailable() {
+        let pool = Backfills::default();
+        let existing = Uuid::new_v4();
+        let first = pool.start(existing);
+        let second = pool.start(Uuid::new_v4());
+        assert!(matches!(first, Start::Started(_)));
+        assert!(matches!(second, Start::Started(_)));
+        assert!(matches!(pool.start(existing), Start::Running));
+        assert!(matches!(pool.start(Uuid::new_v4()), Start::Unavailable));
+        drop(first);
+        assert!(matches!(pool.start(existing), Start::Started(_)));
+    }
 }

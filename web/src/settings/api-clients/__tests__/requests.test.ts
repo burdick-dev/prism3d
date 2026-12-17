@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fakeApi } from "../../../__tests__/fake-api";
-import { type Client, type Registered, unchanged, unconfirmed, unread, unshown } from "../clients";
+import { type Client, lostRegistration, type Registered, unchanged, unconfirmed, unread, unshown } from "../clients";
 import { load, register, revoke, type Screen } from "../requests";
 
 const path = "/api/filament/clients";
@@ -33,12 +33,19 @@ describe("API client requests", () => {
     expect(empty.told).toEqual([`error ${unread}`]);
   });
 
-  test("a register whose answer is lost says so and reads the list again", async () => {
+  test("a register whose answer is lost says the secret may be lost, reads the list again and is not sent again", async () => {
     const api = fakeApi({ [`GET ${path}`]: { body: { clients: [] } } });
     api.route(`POST ${path}`, unreachable);
     const { told, screen } = recorder();
-    expect(await register("Scale", ["condition:write"], screen)).toBe(false);
-    expect(told).toEqual([`notice ${unconfirmed}`, "show 0", "error null"]);
+    expect(await register("Scale", ["condition:write"], screen)).toBe(true);
+    expect(told).toEqual([`notice ${lostRegistration}`, "show 0", "error null"]);
+  });
+
+  test("a revoke refused because sign-in went off closes the section and the dialog", async () => {
+    fakeApi({ [`DELETE ${path}/c1`]: { status: 403 } });
+    const { told, screen } = recorder();
+    expect(await revoke("c1", screen)).toBe(true);
+    expect(told).toEqual(["close"]);
   });
 
   test("a register refused because sign-in went off closes the section", async () => {

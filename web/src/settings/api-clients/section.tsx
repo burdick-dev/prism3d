@@ -31,7 +31,7 @@ export function ApiClients() {
       {/* The dialog shows its own notice while it is open. */}
       <Notices messages={[error, revoking ? null : notice]} />
       <Listing clients={clients} closed={closed} busy={busy} onRevoke={setRevoking} />
-      <ShownSecret registered={registered} onDone={() => setRegistered(null)} />
+      <ShownSecret key={registered?.id} registered={registered} onDone={() => setRegistered(null)} />
       <Registering
         open={clients !== null}
         adding={adding}

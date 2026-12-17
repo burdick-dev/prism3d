@@ -17,6 +17,33 @@ pub(super) struct Links<'a> {
     pub thumbnails: Vec<&'a Part>,
 }
 
+impl<'a> Links<'a> {
+    fn add(&mut self, link: roxmltree::Node<'_, '_>, manifest: &'a Manifest) {
+        match link.attribute("Type") {
+            Some(MODEL_TYPE) => self.add_model(link, manifest),
+            Some(THUMBNAIL_TYPE) => self.add_thumbnail(link, manifest),
+            _ => {}
+        }
+    }
+
+    fn add_model(&mut self, link: roxmltree::Node<'_, '_>, manifest: &'a Manifest) {
+        if let Some(part) = internal_part(link, manifest)
+            .filter(|part| part.path().to_ascii_lowercase().ends_with(".model"))
+        {
+            self.model.get_or_insert(part);
+        }
+    }
+
+    fn add_thumbnail(&mut self, link: roxmltree::Node<'_, '_>, manifest: &'a Manifest) {
+        if self.thumbnails.len() >= MAX_LINKED_THUMBNAILS {
+            return;
+        }
+        if let Some(part) = internal_part(link, manifest).filter(|part| cover::eligible(part)) {
+            push_new(&mut self.thumbnails, part);
+        }
+    }
+}
+
 pub(super) fn read<'a>(bytes: &[u8], manifest: &'a Manifest) -> Option<Links<'a>> {
     let document = roxmltree::Document::parse(std::str::from_utf8(bytes).ok()?).ok()?;
     let root = document.root_element();
@@ -28,24 +55,7 @@ pub(super) fn read<'a>(bytes: &[u8], manifest: &'a Manifest) -> Option<Links<'a>
         .children()
         .filter(|node| node.has_tag_name((PACKAGE_NS, "Relationship")))
     {
-        let kind = link.attribute("Type");
-        if !matches!(kind, Some(MODEL_TYPE | THUMBNAIL_TYPE)) {
-            continue;
-        }
-        let Some(part) = internal_part(link, manifest) else {
-            continue;
-        };
-        match kind {
-            Some(MODEL_TYPE) if part.path().to_ascii_lowercase().ends_with(".model") => {
-                links.model.get_or_insert(part);
-            }
-            Some(THUMBNAIL_TYPE)
-                if links.thumbnails.len() < MAX_LINKED_THUMBNAILS && cover::eligible(part) =>
-            {
-                push_new(&mut links.thumbnails, part);
-            }
-            _ => {}
-        }
+        links.add(link, manifest);
     }
     Some(links)
 }

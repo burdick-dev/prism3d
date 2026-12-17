@@ -228,7 +228,7 @@ impl Bucket {
         key: BlobKey,
         remaining: u64,
     ) -> Result<u64, ApiError> {
-        let response = self.object(key).await?;
+        let response = self.object(key, None).await?;
         let size = compressed_size(&response)?
             .filter(|size| *size <= remaining)
             .ok_or_else(|| ApiError::storage("check compressed part size"))?;
@@ -253,33 +253,61 @@ impl Bucket {
         key: BlobKey,
         maximum: u64,
     ) -> Result<Option<Vec<u8>>, ApiError> {
-        let response = self.object(key).await?;
+        let response = self.object(key, None).await?;
         let Some(size) = compressed_size(&response)?.filter(|size| *size <= maximum) else {
             return Ok(None);
         };
-        let mut bytes = Vec::with_capacity(size as usize);
-        response
-            .body
-            .into_async_read()
-            .take(size + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(|_| ApiError::storage("read preview part"))?;
-        if bytes.len() as u64 != size {
-            return Err(ApiError::storage("check compressed part size"));
-        }
-        Ok(Some(bytes))
+        read_preview(response, size, size + 1).await.map(Some)
     }
 
-    async fn object(&self, key: BlobKey) -> Result<GetObjectOutput, ApiError> {
+    pub(super) async fn read_part_prefix(
+        &self,
+        key: BlobKey,
+        maximum: u64,
+    ) -> Result<Vec<u8>, ApiError> {
+        let response = self
+            .object(key, Some(format!("bytes=0-{}", maximum - 1)))
+            .await?;
+        // Also bound the stream if an S3-compatible server ignores Range.
+        let size = compressed_size(&response)?
+            .ok_or_else(|| ApiError::storage("check compressed part size"))?
+            .min(maximum);
+        read_preview(response, size, size).await
+    }
+
+    async fn object(
+        &self,
+        key: BlobKey,
+        range: Option<String>,
+    ) -> Result<GetObjectOutput, ApiError> {
         self.client
             .get_object()
             .bucket(&self.name)
             .key(object_key(key))
+            .set_range(range)
             .send()
             .await
             .map_err(|_| ApiError::storage("read part"))
     }
+}
+
+async fn read_preview(
+    response: GetObjectOutput,
+    size: u64,
+    limit: u64,
+) -> Result<Vec<u8>, ApiError> {
+    let mut bytes = Vec::with_capacity(size as usize);
+    response
+        .body
+        .into_async_read()
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| ApiError::storage("read preview part"))?;
+    if bytes.len() as u64 != size {
+        return Err(ApiError::storage("check compressed part size"));
+    }
+    Ok(bytes)
 }
 
 fn compressed_size(response: &GetObjectOutput) -> Result<Option<u64>, ApiError> {

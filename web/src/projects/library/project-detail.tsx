@@ -13,7 +13,7 @@ export function ProjectDetail({ id, focus }: { id: string; focus: boolean }) {
       <div>
         <BackToLibrary />
       </div>
-      {!project.isPending && !project.data ? <LibraryHeading title="Project" focus={focus} /> : null}
+      {project.isLoadingError ? <LibraryHeading title="Project" focus={focus} /> : null}
       <LibraryReadFeedback
         query={project}
         loading="Loading project…"
@@ -25,8 +25,8 @@ export function ProjectDetail({ id, focus }: { id: string; focus: boolean }) {
   );
 }
 
-function isMissingProject({ data, error }: ReturnType<typeof useProject>) {
-  return !data && error instanceof LibraryReadError && error.status === 404;
+function isMissingProject({ isLoadingError, error }: ReturnType<typeof useProject>) {
+  return isLoadingError && error instanceof LibraryReadError && error.status === 404;
 }
 
 function ProjectRecord({ project, focus }: { project: Project; focus: boolean }) {

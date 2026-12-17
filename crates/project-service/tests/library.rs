@@ -85,11 +85,15 @@ impl Rustfs {
     }
 
     fn config(&self, bucket: &str) -> Config {
+        self.config_at(bucket, &self.endpoint)
+    }
+
+    fn config_at(&self, bucket: &str, endpoint: &str) -> Config {
         Config::from_lookup(|key| {
             Some(
                 match key {
                     "PROJECT_S3_BUCKET" => bucket,
-                    "PROJECT_S3_ENDPOINT" => &self.endpoint,
+                    "PROJECT_S3_ENDPOINT" => endpoint,
                     "PROJECT_S3_ACCESS_KEY_ID" => &self.access,
                     "PROJECT_S3_SECRET_ACCESS_KEY" => &self.secret,
                     _ => return None,

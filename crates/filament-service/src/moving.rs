@@ -29,6 +29,7 @@ use crate::places;
 
 #[derive(Debug, sqlx::FromRow)]
 struct PlaceFacts {
+    id: Uuid,
     kind: String,
     column_count: Option<i32>,
     row_count: Option<i32>,
@@ -45,11 +46,12 @@ impl PlaceFacts {
 }
 
 /// Reads a place's kind and size, holding the row so a resize waits until this move is stored.
-async fn facts(change: &mut Change<'_>, id: Uuid) -> Result<Option<PlaceFacts>, sqlx::Error> {
+async fn facts(change: &mut Change<'_>, code: &str) -> Result<Option<PlaceFacts>, sqlx::Error> {
     sqlx::query_as(
-        "select kind, column_count, row_count, position_count from places where id = $1 for share",
+        "select id, kind, column_count, row_count, position_count from places where code = $1 \
+         for share",
     )
-    .bind(id)
+    .bind(places::normal(code))
     .fetch_optional(&mut **change)
     .await
 }
@@ -144,17 +146,9 @@ async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Resul
     .bind(spool.id)
     .fetch_one(&mut **change)
     .await?;
-    let target = match &to.place {
-        Some(code) => Some(
-            places::id_of(&mut **change, code)
-                .await?
-                .ok_or_else(|| Failure::Refused("No place has that code.".to_string()))?,
-        ),
-        None => None,
-    };
-    let (place, spot, position) = match target {
-        Some(id) => {
-            let place = facts(change, id)
+    let (place, spot, position) = match &to.place {
+        Some(code) => {
+            let place = facts(change, code)
                 .await?
                 .ok_or_else(|| Failure::Refused("No place has that code.".to_string()))?;
             let spot = check_spot(place.grid(), to.column, to.row).map_err(Failure::Refused)?;
@@ -164,6 +158,7 @@ async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Resul
         }
         None => (None, None, None),
     };
+    let target = place.as_ref().map(|place| place.id);
     if from.place_id == target && from.spot() == spot && from.position == position {
         return Ok(());
     }

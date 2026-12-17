@@ -210,6 +210,7 @@ async fn a_run_is_refused_for_no_spools_a_used_up_spool_a_shelf_or_impossible_va
         (json!({ "spools": [used] }), 422),
         (json!({ "spools": ["00000"] }), 404),
         (json!({ "place": shelf }), 422),
+        (json!({ "place": "OOO" }), 404),
         (json!({ "temperature_celsius": 0 }), 422),
         (json!({ "hours": 0 }), 422),
         (json!({ "started_at": "2999-01-01T00:00:00Z" }), 422),

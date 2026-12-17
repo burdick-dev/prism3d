@@ -1,15 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { Spool } from "../data/spools";
+import { dryingCard, openSpool as openDrying } from "./drying-fixtures";
 import { DRYER, places } from "./place-fixtures";
 import { spool12 } from "./spool-fixtures";
 
 const PATH = "/api/filament/spools/K7Q2M";
 
 type Reply = { status?: number; body?: unknown };
+
+/** Escape on a dialog, which the browser sends it as a cancel. */
+const pressEscape = (dialog: HTMLElement) => fireEvent(dialog, new Event("cancel", { cancelable: true }));
 
 /** A reply the test sends when it chooses, so a request stays on its way until then. */
 function held() {
@@ -91,7 +95,7 @@ describe("a change on its way", () => {
     expect(screen.getByText("500 g", left)).toBeTruthy();
   });
 
-  test("a move on its way keeps Cancel until it lands; Escape is checked in Playwright", async () => {
+  test("a move on its way keeps Cancel and Escape until it lands", async () => {
     const moving = held();
     const user = await openSpool({ [`PUT ${PATH}/place`]: moving.route });
 
@@ -101,12 +105,14 @@ describe("a change on its way", () => {
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
     expect((within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+    pressEscape(dialog);
+    expect(screen.getByRole("dialog")).toBe(dialog);
 
     moving.send({
       body: {
         ...spool12,
         place: {
-          id: DRYER,
+          code: DRYER,
           name: "Sunlu dryer",
           kind: "dryer",
           path: "Sunlu dryer",
@@ -122,7 +128,7 @@ describe("a change on its way", () => {
 });
 
 describe("a place saving", () => {
-  test("keeps Cancel until the save lands", async () => {
+  test("keeps Cancel and Escape until the save lands", async () => {
     const saving = held();
     window.history.replaceState(null, "", "/filament/places");
     fakeApi({
@@ -140,9 +146,29 @@ describe("a place saving", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add place" }));
 
     expect((within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+    pressEscape(dialog);
+    expect(screen.getByRole("dialog")).toBe(dialog);
 
-    saving.send({ status: 201, body: { id: "new" } });
+    saving.send({ status: 201, body: { code: "NW2" } });
     await screen.findByRole("region", { name: "Not placed" });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("a drying run saving", () => {
+  test("keeps Escape until the save lands", async () => {
+    const saving = held();
+    const { api, user } = await openDrying(spool12, { "POST /api/filament/drying": saving.route });
+
+    await user.click(within(dryingCard()).getByRole("button", { name: "Record drying" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record drying" });
+    fireEvent.change(within(dialog).getByLabelText("Started"), { target: { value: "2026-12-08T14:00" } });
+    await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
+    expect(api.sent("POST", "/api/filament/drying")).toHaveLength(1);
+    pressEscape(dialog);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+
+    saving.send({ status: 201, body: { id: "new" } });
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
   });
 });

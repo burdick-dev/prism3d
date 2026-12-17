@@ -29,7 +29,9 @@ async fn dryer(service: &Service, name: &str) -> String {
         .await;
     assert_eq!(status, 201, "{body}");
     assert!(body.get("id").is_none(), "{body}");
-    body["code"].as_str().expect("code").to_string()
+    let code = body["code"].as_str().unwrap_or_default();
+    assert_eq!(code.len(), 3, "{body}");
+    code.to_string()
 }
 
 #[tokio::test]

@@ -120,7 +120,7 @@ fn preset(placing: &Placing, printer: Option<Target>) -> Option<Target> {
     }
 }
 
-/// The place `id`, when it is one of your shelves, cabinets or dryers.
+/// The place with `code`, in any case, when it is one of your shelves, cabinets or dryers.
 fn storage(yours: &Yours, code: &str) -> Result<Target, Error> {
     yours
         .places

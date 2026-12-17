@@ -224,6 +224,7 @@ async fn a_spool_that_cannot_be_added_is_refused_and_nothing_is_stored() {
             "That color is not in the catalog.",
         ),
         (json!({ "place": "OOO" }), "No place has that code."),
+        (json!({ "position": 2 }), "Choose the AMS for its position."),
         (
             json!({ "price": 10 }),
             "A price needs a currency, and a currency a price.",

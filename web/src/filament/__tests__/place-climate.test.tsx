@@ -152,3 +152,20 @@ test.each([
   expect(climate.getAllByText("Unavailable")).toHaveLength(2);
   expect(climate.queryByText("41% RH")).toBeNull();
 });
+
+test("One place shows its climate as unavailable when the readings cannot be reached", async () => {
+  window.history.replaceState(null, "", `/filament/places/${SHELF_A}`);
+  const api = fakeApi({
+    [`GET /api/filament/places/${SHELF_A}`]: {
+      body: { place: { ...places.places[0], path: "Shelf A" }, shelf },
+    },
+    ...routes(),
+    [`POST ${readingsPath}`]: () => {
+      throw new TypeError("offline");
+    },
+  });
+  render(<FilamentApp />);
+  const climate = within(await screen.findByRole("list", { name: "External climate" }));
+  expect(climate.getAllByText("Unavailable")).toHaveLength(2);
+  expect(api.sent("POST", readingsPath).length).toBeGreaterThan(0);
+});

@@ -107,6 +107,26 @@ impl Units {
     }
 }
 
+/// A weight a request sends, such as `{"value": 1, "unit": "kg"}`, in grams; or what is wrong with
+/// it, at the JSON Pointer `pointer`. A request may send any unit of weight.
+pub fn grams(weight: Option<&Value>, pointer: &str) -> Result<f64, FieldError> {
+    let wrong = |detail: &str| FieldError::body(pointer, detail);
+    let weight =
+        weight.ok_or_else(|| wrong("Send a weight, such as {\"value\": 120, \"unit\": \"g\"}."))?;
+    let value = weight["value"]
+        .as_f64()
+        .filter(|value| value.is_finite())
+        .ok_or_else(|| wrong("A weight's value is a number."))?;
+    let per_unit = match weight["unit"].as_str() {
+        Some("g") => 1.0,
+        Some("kg") => 1000.0,
+        Some("oz") => 28.349_523_125,
+        Some("lb") => 453.592_37,
+        _ => return Err(wrong("A weight's unit is g, kg, oz or lb.")),
+    };
+    Ok(value * per_unit)
+}
+
 /// An amount, kept to six significant digits so a conversion does not answer
 /// 0.30000000000000004, and a small one, such as a diameter in meters, keeps its digits.
 fn amount(value: f64, unit: &str) -> Value {
@@ -165,6 +185,27 @@ mod tests {
         let feet = Units::parse(Some("length:ft")).unwrap().length(304.8);
         assert_eq!(feet, json!({ "value": 1.0, "unit": "ft" }));
         assert_eq!(Units::parse(None).unwrap(), Units::default());
+    }
+
+    #[test]
+    fn a_requests_weight_is_read_in_grams_from_any_unit_of_weight() {
+        let read = |weight: serde_json::Value| super::grams(Some(&weight), "/remaining");
+        assert_eq!(read(json!({ "value": 120, "unit": "g" })), Ok(120.0));
+        assert_eq!(read(json!({ "value": 1.5, "unit": "kg" })), Ok(1500.0));
+        assert_eq!(read(json!({ "value": 2, "unit": "lb" })), Ok(907.184_74));
+        for wrong in [
+            json!({ "value": 1, "unit": "m" }),
+            json!({ "value": "1", "unit": "g" }),
+            json!({ "unit": "g" }),
+            json!(120),
+        ] {
+            let error = read(wrong.clone()).unwrap_err();
+            assert_eq!(error.pointer, "#/remaining", "{wrong}");
+        }
+        assert_eq!(
+            super::grams(None, "/remaining").unwrap_err().pointer,
+            "#/remaining"
+        );
     }
 
     #[test]

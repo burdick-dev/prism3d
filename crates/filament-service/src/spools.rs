@@ -240,13 +240,14 @@ pub async fn link_tag(
     spool: Uuid,
     kind: &str,
     tag: &str,
-) -> Result<(), Failure> {
+) -> Result<Uuid, Failure> {
     if nfc_taken(transaction, kind, tag).await? {
         return Err(taken(kind));
     }
+    let id = Uuid::new_v4();
     let linked =
         sqlx::query("insert into spool_tags (id, spool_id, kind, value) values ($1, $2, $3, $4)")
-            .bind(Uuid::new_v4())
+            .bind(id)
             .bind(spool)
             .bind(kind)
             .bind(tag)
@@ -254,7 +255,7 @@ pub async fn link_tag(
             .await;
     match linked {
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Err(taken(kind)),
-        other => other.map(|_| ()).map_err(Failure::from),
+        other => other.map(|_| id).map_err(Failure::from),
     }
 }
 

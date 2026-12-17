@@ -206,6 +206,14 @@ test("a direct project address shows its saved file, revision download, and attr
   expect(files.queryByText(/plates|MB/)).toBeNull();
 });
 
+test("project detail displays a non-web source as attribution without linking to it", async () => {
+  const source = "file:///local-model.3mf";
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: { ...project, source_url: source } } });
+  openPage(projectPath);
+  expect(await screen.findByText(source)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /View on/ })).toBeNull();
+});
+
 test("each saved project has one scannable row using its resolved title and available file facts", async () => {
   fakeApi({ [`GET ${libraryApi}`]: { body: { ...empty, projects: [richProject, { ...project, id: "another" }] } } });
   openPage(libraryPath);
@@ -269,6 +277,7 @@ test("a temporary detail error can be retried without going back to Library", as
   const api = fakeApi({ [`GET ${libraryApi}/proj-1`]: { status: 503 } });
   const user = openPage(projectPath);
   expect((await screen.findByRole("alert")).textContent).toMatch(/could not load this project/i);
+  expect(screen.getByRole("heading", { name: "Project" })).toBeTruthy();
   api.route(`GET ${libraryApi}/proj-1`, { body: project });
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("heading", { name: "Desk bracket" })).toBeTruthy();
@@ -381,11 +390,35 @@ test("a pending manual save stays on import and a 201 opens the saved project", 
   expect(screen.queryByText(/by Ada Workshop/)).toBeNull();
 });
 
+const discoverMetadata = {
+  search_title: richProject.discovery.title,
+  search_snippet: richProject.discovery.snippet,
+  search_thumbnail_url: richProject.discovery.thumbnail_url,
+};
+
 test.each([
-  { entry: "selected result", source: richProject.source_url, expectMetadata: true },
-  { entry: "pasted matching URL", source: richProject.source_url, expectMetadata: true },
-  { entry: "edited URL", source: `${richProject.source_url}0`, expectMetadata: false },
-])("imports from Discover with $entry", async ({ entry, source, expectMetadata }) => {
+  {
+    entry: "selected result",
+    link: "Import this model",
+    initialSource: richProject.source_url,
+    source: richProject.source_url,
+    metadata: discoverMetadata,
+  },
+  {
+    entry: "pasted matching URL",
+    link: "Import 3MF",
+    initialSource: "",
+    source: richProject.source_url,
+    metadata: discoverMetadata,
+  },
+  {
+    entry: "edited URL",
+    link: "Import this model",
+    initialSource: richProject.source_url,
+    source: `${richProject.source_url}0`,
+    metadata: { search_title: null, search_snippet: null, search_thumbnail_url: null },
+  },
+])("imports from Discover with $entry", async ({ link, initialSource, source, metadata }) => {
   const api = fakeApi({
     [`GET ${libraryApi}`]: { body: empty },
     [`GET ${settingsPath}`]: { body: settings },
@@ -407,28 +440,26 @@ test.each([
   const user = openPage("/projects/");
   await user.type(await screen.findByRole("searchbox"), "bracket{Enter}");
   const result = within(await screen.findByRole("article", { name: richProject.discovery.title }));
-  const generic = entry === "pasted matching URL";
-  await user.click(
-    generic
-      ? screen.getByRole("link", { name: "Import 3MF" })
-      : result.getByRole("link", { name: "Import this model" }),
-  );
+  const importControls = link === "Import 3MF" ? screen : result;
+  await user.click(importControls.getByRole("link", { name: link }));
   const url = await screen.findByRole<HTMLInputElement>("textbox", { name: "Original listing URL" });
-  expect(url.value).toBe(generic ? "" : richProject.source_url);
-  if (entry !== "selected result") {
+  expect(url.value).toBe(initialSource);
+  if (initialSource !== source) {
     await user.clear(url);
     await user.type(url, source);
   }
-  expect(Boolean(screen.queryByText(/using the matching Discover result/i))).toBe(expectMetadata);
+  expect(Boolean(screen.queryByText(/using the matching Discover result/i))).toBe(metadata.search_title !== null);
   await user.upload(screen.getByLabelText("3MF file"), new File(["mesh"], project.file_name));
   await user.click(screen.getByRole("button", { name: "Save project" }));
   expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
   const body = api.sent("POST", libraryApi)[0].body as FormData;
   expect(body.get("source_url")).toBe(source);
   expect(body.get("title")).toBeNull();
-  expect(body.get("search_title")).toBe(expectMetadata ? richProject.discovery.title : null);
-  expect(body.get("search_snippet")).toBe(expectMetadata ? richProject.discovery.snippet : null);
-  expect(body.get("search_thumbnail_url")).toBe(expectMetadata ? richProject.discovery.thumbnail_url : null);
+  expect({
+    search_title: body.get("search_title"),
+    search_snippet: body.get("search_snippet"),
+    search_thumbnail_url: body.get("search_thumbnail_url"),
+  }).toEqual(metadata);
   expect(api.sent("POST", searchPath)).toHaveLength(1);
 });
 

@@ -3,8 +3,7 @@ import { type Project, projectCover } from "../data/library-api";
 
 export function ProjectCover({ project, thumbnail = false }: { project: Project; thumbnail?: boolean }) {
   const [failed, setFailed] = useState<string[]>([]);
-  const embedded = project.details?.has_cover ? projectCover(project.id) : undefined;
-  const source = [embedded, project.discovery?.thumbnail_url].find((url) => url && !failed.includes(url));
+  const source = availableCoverSource(project, failed);
   return (
     <div className="library-cover">
       {source ? (
@@ -22,4 +21,9 @@ export function ProjectCover({ project, thumbnail = false }: { project: Project;
       )}
     </div>
   );
+}
+
+function availableCoverSource({ id, details, discovery }: Project, failed: string[]) {
+  const embedded = details?.has_cover ? projectCover(id) : undefined;
+  return [embedded, discovery?.thumbnail_url].find((url) => url && !failed.includes(url));
 }

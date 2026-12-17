@@ -22,6 +22,8 @@ const SETTINGS_LIMIT: u64 = 512 * 1024;
 const PLATE_JSON_LIMIT: u64 = 64 * 1024;
 /// Maximum uncompressed prefix examined for a root model's metadata.
 pub const MODEL_PREFIX_LIMIT: u64 = 256 * 1024;
+/// Allow room for the gzip framing and incompressible data in that prefix.
+pub const COMPRESSED_MODEL_PREFIX_LIMIT: u64 = MODEL_PREFIX_LIMIT + GZIP_OVERHEAD;
 /// Maximum uncompressed byte size of a cover image.
 pub const COVER_LIMIT: u64 = 4 * MIB;
 const GZIP_OVERHEAD: u64 = 64 * 1024;
@@ -59,7 +61,7 @@ pub fn read<R: Read>(
         .find_map(|part| {
             let gzip = open(part.digest())
                 .ok()?
-                .take(MODEL_PREFIX_LIMIT + GZIP_OVERHEAD);
+                .take(COMPRESSED_MODEL_PREFIX_LIMIT);
             model::read(BufReader::new(
                 GzDecoder::new(gzip).take(MODEL_PREFIX_LIMIT),
             ))

@@ -191,4 +191,4 @@ pub(super) async fn cover(
         .into_response())
 }
 
-pub(super) use legacy::hydrate;
+pub(super) use legacy::{Backfills, hydrate};

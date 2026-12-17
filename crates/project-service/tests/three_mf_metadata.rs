@@ -164,6 +164,46 @@ fn follows_the_package_relationship_to_root_model_and_thumbnail() {
 }
 
 #[test]
+fn keeps_only_the_first_model_and_four_distinct_linked_thumbnails() {
+    let staged = package(
+        &relationships(&format!(
+            r#"<Relationship Id="ignored" Type="other" Target="3D/Ignored.model"/>
+               <Relationship Id="first" Type="{MODEL_REL}" Target="3D/First.model"/>
+               <Relationship Id="second" Type="{MODEL_REL}" Target="3D/Second.model"/>
+               <Relationship Id="thumb1" Type="{THUMB_REL}" Target="one.png"/>
+               <Relationship Id="duplicate" Type="{THUMB_REL}" Target="ONE.png"/>
+               <Relationship Id="thumb2" Type="{THUMB_REL}" Target="two.png"/>
+               <Relationship Id="thumb3" Type="{THUMB_REL}" Target="three.png"/>
+               <Relationship Id="thumb4" Type="{THUMB_REL}" Target="four.png"/>
+               <Relationship Id="thumb5" Type="{THUMB_REL}" Target="five.png"/>"#
+        )),
+        &[
+            ("3D/Ignored.model", b"<model/>"),
+            ("3D/First.model", b"<model/>"),
+            ("3D/Second.model", b"<model/>"),
+            ("one.png", b"not a PNG"),
+            ("two.png", b"not a PNG"),
+            ("three.png", b"not a PNG"),
+            ("four.png", &png()),
+            ("five.png", &png()),
+        ],
+    );
+    let parts = metadata::candidate_parts(staged.manifest(), |key| staged.open_blob(key));
+    assert_eq!(
+        parts.iter().map(|part| part.path()).collect::<Vec<_>>(),
+        [
+            RELS,
+            "3D/First.model",
+            "one.png",
+            "two.png",
+            "three.png",
+            "four.png"
+        ]
+    );
+    assert_eq!(read(&staged).cover.unwrap().path, "four.png");
+}
+
+#[test]
 fn reads_model_metadata_before_a_mesh_without_opening_object_parts() {
     let mut model =
         br#"<model><metadata name="Title">Front of big model</metadata><resources>"#.to_vec();
@@ -337,6 +377,34 @@ fn plain_description_preserves_newlines_and_isolates_invalid_metadata_values() {
         actual.description.as_deref(),
         Some("No HTML here & no guess.\n\nSecond paragraph.\nLast line.")
     );
+}
+
+#[test]
+fn drops_overlong_fields_and_keeps_metadata_precedence() {
+    let long_label = "é".repeat(1024);
+    let description = "x".repeat(32 * 1024);
+    let model = format!(
+        r#"<model>
+            <metadata name="Title">{long_label}!</metadata>
+            <metadata name="Title">{long_label}</metadata>
+            <metadata name="Title">Later title</metadata>
+            <metadata name="Creator">First creator</metadata>
+            <metadata name="Designer">Old designer</metadata>
+            <metadata name="Designer">New<!-- comment --> designer<?ignore me?></metadata>
+            <metadata name="Designer">   </metadata>
+            <metadata name="Author">Later author</metadata>
+            <metadata name="License">Invalid<embedded/></metadata>
+            <metadata name="LicenseTerms"> Later&#32;license </metadata>
+            <metadata name="Description">{description}!</metadata>
+            <metadata name="Description">{description}</metadata>
+        </model>"#
+    );
+    let staged = package("", &[(MODEL, model.as_bytes())]);
+    let actual = read(&staged);
+    assert_eq!(actual.title.as_deref(), Some(long_label.as_str()));
+    assert_eq!(actual.creator.as_deref(), Some("New designer"));
+    assert_eq!(actual.license.as_deref(), Some("Later license"));
+    assert_eq!(actual.description.as_deref(), Some(description.as_str()));
 }
 
 #[test]

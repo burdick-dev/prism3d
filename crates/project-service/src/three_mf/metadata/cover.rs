@@ -95,17 +95,13 @@ fn limits() -> Limits {
 }
 
 fn decodes(mut decoder: impl ImageDecoder) -> bool {
-    let (width, height) = decoder.dimensions();
-    if width == 0
-        || height == 0
-        || width.saturating_mul(height) > MAX_PIXELS
-        || decoder.set_limits(limits()).is_err()
-    {
+    if !valid_pixel_count(decoder.dimensions()) || decoder.set_limits(limits()).is_err() {
         return false;
     }
     let size = decoder.total_bytes();
-    if size > MAX_RASTER_ALLOC {
-        return false;
-    }
-    decoder.read_image(&mut vec![0; size as usize]).is_ok()
+    size <= MAX_RASTER_ALLOC && decoder.read_image(&mut vec![0; size as usize]).is_ok()
+}
+
+fn valid_pixel_count((width, height): (u32, u32)) -> bool {
+    width != 0 && height != 0 && width.saturating_mul(height) <= MAX_PIXELS
 }

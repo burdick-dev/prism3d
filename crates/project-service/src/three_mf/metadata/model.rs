@@ -5,7 +5,7 @@ use std::io::BufRead;
 use quick_xml::{
     NsReader, XmlVersion,
     escape::resolve_xml_entity,
-    events::{BytesStart, Event},
+    events::{BytesRef, BytesStart, Event},
     name::ResolveResult,
 };
 
@@ -84,26 +84,33 @@ enum Field {
 
 impl Field {
     fn set(self, metadata: &mut Metadata, raw: &str) {
-        let value = if matches!(self, Self::Description) {
-            description::plain_text(raw)
-        } else {
-            raw.split_whitespace().collect::<Vec<_>>().join(" ")
-        };
+        let value = self.normalize(raw);
         if value.is_empty() {
             return;
         }
-        let dest = match self {
+        let dest = self.destination(metadata);
+        if matches!(self, Self::Designer) {
+            *dest = Some(value);
+        } else {
+            dest.get_or_insert(value);
+        }
+    }
+
+    fn normalize(self, raw: &str) -> String {
+        match self {
+            Self::Description => description::plain_text(raw),
+            _ => raw.split_whitespace().collect::<Vec<_>>().join(" "),
+        }
+    }
+
+    fn destination(self, metadata: &mut Metadata) -> &mut Option<String> {
+        match self {
             Self::Title => &mut metadata.title,
-            Self::Designer => {
-                metadata.creator = Some(value);
-                return;
-            }
-            Self::Creator => &mut metadata.creator,
+            Self::Designer | Self::Creator => &mut metadata.creator,
             Self::License => &mut metadata.license,
             Self::Description => &mut metadata.description,
             Self::ProfileTitle => &mut metadata.profile_title,
-        };
-        dest.get_or_insert(value);
+        }
     }
 
     fn limit(self) -> usize {
@@ -143,20 +150,14 @@ fn read_value(
         reader.read_to_end_into(tag.name(), scratch)?;
         return Ok(None);
     };
+    let limit = field.limit();
     let mut output = Some(String::new());
     loop {
         scratch.clear();
         match reader.read_event_into(scratch)? {
-            Event::Text(text) => append(&mut output, &text.xml10_content(), field.limit()),
-            Event::CData(text) => append(&mut output, &text.xml10_content(), field.limit()),
-            Event::GeneralRef(reference) => match reference.resolve_char_ref() {
-                Ok(Some(ch)) => append(&mut output, ch.encode_utf8(&mut [0; 4]), field.limit()),
-                Ok(None) => match resolve_xml_entity(&reference) {
-                    Some(text) => append(&mut output, text, field.limit()),
-                    None => output = None,
-                },
-                Err(_) => output = None,
-            },
+            Event::Text(text) => append(&mut output, &text.xml10_content(), limit),
+            Event::CData(text) => append(&mut output, &text.xml10_content(), limit),
+            Event::GeneralRef(reference) => append_reference(&mut output, &reference, limit),
             Event::Comment(_) | Event::PI(_) => {}
             Event::Start(child) => {
                 reader.read_to_end_into(child.name(), &mut Vec::new())?;
@@ -166,6 +167,17 @@ fn read_value(
             Event::End(_) => return Ok(output),
             _ => return Ok(None),
         }
+    }
+}
+
+fn append_reference(output: &mut Option<String>, reference: &BytesRef<'_>, limit: usize) {
+    match reference.resolve_char_ref() {
+        Ok(Some(ch)) => append(output, ch.encode_utf8(&mut [0; 4]), limit),
+        Ok(None) => match resolve_xml_entity(reference) {
+            Some(text) => append(output, text, limit),
+            None => *output = None,
+        },
+        Err(_) => *output = None,
     }
 }
 

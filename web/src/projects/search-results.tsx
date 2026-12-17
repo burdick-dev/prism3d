@@ -5,21 +5,16 @@ import type { useDiscoverSearch } from "./data/use-discover";
 import { IMPORT_PROJECT, type ImportContext, LIBRARY } from "./location";
 import { ProjectLink } from "./project-link";
 
-export function SearchResults({
-  search,
-  submitted,
-  communities,
-  canImport,
-  edit,
-  searchAll,
-}: {
-  search: ReturnType<typeof useDiscoverSearch>;
+type SearchViewProps = {
   submitted: SearchScope;
   communities: Community[];
   canImport: boolean;
   edit: () => void;
   searchAll: (query: string) => void;
-}) {
+};
+
+export function SearchResults({ search, ...view }: SearchViewProps & { search: ReturnType<typeof useDiscoverSearch> }) {
+  const { submitted, edit } = view;
   if (search.isError) {
     return <SearchUnavailable query={submitted.query} retry={() => search.mutate(submitted)} />;
   }
@@ -38,21 +33,32 @@ export function SearchResults({
       </section>
     );
   }
-  const { results } = search.data;
+  return <SearchMatches {...view} results={search.data.results} />;
+}
+
+function SearchMatches({
+  results,
+  submitted,
+  communities,
+  canImport,
+  edit,
+  searchAll,
+}: SearchViewProps & { results: SearchResult[] }) {
+  const { query } = submitted;
   if (!results.length) {
     return (
       <NoResults
-        query={submitted.query}
+        query={query}
         empty={emptySearch(submitted, communities)}
         edit={edit}
-        searchAll={() => searchAll(submitted.query)}
+        searchAll={() => searchAll(query)}
       />
     );
   }
   return (
     <section className="project-results" aria-label="Search results">
       <header className="project-result-heading">
-        <h2>Results for “{submitted.query}”</h2>
+        <h2>Results for “{query}”</h2>
         <p role="status">
           {results.length} {results.length === 1 ? "result" : "results"}. Opens the original site in a new tab.
         </p>

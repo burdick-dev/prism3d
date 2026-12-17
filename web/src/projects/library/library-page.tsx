@@ -46,6 +46,11 @@ function SavedProjects({ projects, canImport }: { projects: Project[]; canImport
   const matches = projects.filter(({ title, creator, license, source_url }) =>
     [title, creator, license, source_url].some((value) => value?.toLowerCase().includes(needle)),
   );
+  function clearSearch() {
+    setQuery("");
+    search.current?.focus();
+  }
+
   if (!projects.length) return <EmptyLibrary canImport={canImport} />;
   return (
     <section className="project-results" aria-label="Saved projects">
@@ -61,37 +66,37 @@ function SavedProjects({ projects, canImport }: { projects: Project[]; canImport
           />
         </label>
       </div>
-      <div className="card library-results">
-        <header className="library-list-heading project-label">
-          <span role="status">
-            {matches.length} {matches.length === 1 ? "project" : "projects"}
-          </span>
-          {matches.length ? <span>Saved file</span> : null}
-        </header>
-        {matches.length ? (
-          <ul className="library-list">
-            {matches.map((project) => (
-              <SavedProject key={project.id} project={project} />
-            ))}
-          </ul>
-        ) : (
-          <div className="project-panel">
-            <h3 className="library-subtitle">No matching projects</h3>
-            <p>Try a different search or clear the filter to see all saved projects.</p>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setQuery("");
-                search.current?.focus();
-              }}
-            >
-              Clear search
-            </Button>
-          </div>
-        )}
-      </div>
+      <SavedProjectResults matches={matches} clearSearch={clearSearch} />
     </section>
+  );
+}
+
+function SavedProjectResults({ matches, clearSearch }: { matches: Project[]; clearSearch: () => void }) {
+  const count = matches.length;
+  return (
+    <div className="card library-results">
+      <header className="library-list-heading project-label">
+        <span role="status">
+          {count} {count === 1 ? "project" : "projects"}
+        </span>
+        {count > 0 && <span>Saved file</span>}
+      </header>
+      {count > 0 ? (
+        <ul className="library-list">
+          {matches.map((project) => (
+            <SavedProject key={project.id} project={project} />
+          ))}
+        </ul>
+      ) : (
+        <div className="project-panel">
+          <h3 className="library-subtitle">No matching projects</h3>
+          <p>Try a different search or clear the filter to see all saved projects.</p>
+          <Button type="button" variant="secondary" onClick={clearSearch}>
+            Clear search
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 

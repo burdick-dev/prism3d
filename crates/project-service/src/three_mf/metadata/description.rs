@@ -114,21 +114,31 @@ impl Text {
     }
 
     fn append(&mut self, ch: char) {
-        if ch == '\n' && !self.markup {
-            self.pending = if self.pending >= Separator::Line {
+        if ch.is_whitespace() {
+            self.defer_whitespace(ch);
+        } else if !ch.is_control() {
+            self.push_text(ch);
+        }
+    }
+
+    fn defer_whitespace(&mut self, ch: char) {
+        self.pending = if ch == '\n' && !self.markup {
+            if self.pending >= Separator::Line {
                 Separator::Paragraph
             } else {
                 Separator::Line
-            };
-        } else if ch.is_whitespace() {
-            self.pending = self.pending.max(Separator::Space);
-        } else if !ch.is_control() {
-            if !self.output.is_empty() {
-                self.output.push_str(self.pending.as_str());
             }
-            self.output.push(ch);
-            self.pending = Separator::None;
+        } else {
+            self.pending.max(Separator::Space)
+        };
+    }
+
+    fn push_text(&mut self, ch: char) {
+        if !self.output.is_empty() {
+            self.output.push_str(self.pending.as_str());
         }
+        self.output.push(ch);
+        self.pending = Separator::None;
     }
 }
 

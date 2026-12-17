@@ -32,7 +32,7 @@ use store::Project;
 
 use crate::Profile;
 use crate::three_mf::{self, Limits};
-use presentation::{Discovery, Embedded};
+use presentation::{Backfills, Discovery, Embedded};
 
 const CONCURRENT_TRANSFERS: usize = 2;
 const CONCURRENT_COVERS: usize = 8;
@@ -45,6 +45,7 @@ struct Library {
     storage_key: Option<StorageKey>,
     slots: Arc<Semaphore>,
     cover_slots: Arc<Semaphore>,
+    backfills: Backfills,
     limits: Limits,
 }
 
@@ -133,6 +134,7 @@ pub(crate) fn routes(pool: PgPool, storage: Storage, storage_key: Option<Storage
             storage_key,
             slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
             cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
+            backfills: Backfills::default(),
             limits,
         })
 }
@@ -262,7 +264,7 @@ async fn download(
 }
 
 async fn with_codec<T: Send + 'static>(
-    lease: Lease,
+    lease: impl Send + 'static,
     job: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(move || {

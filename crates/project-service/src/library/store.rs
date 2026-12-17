@@ -34,11 +34,8 @@ pub(super) struct Project {
 impl Project {
     pub(super) fn with_presentation(mut self) -> Self {
         if let Some(Json(embedded)) = &self.embedded {
-            if embedded.legacy
-                && self.title == filename_title(&self.file_name)
-                && let Some(title) = &embedded.title
-            {
-                self.title = title.clone();
+            if let Some(title) = legacy_title(embedded, &self.title, &self.file_name) {
+                self.title = title.to_owned();
             }
             self.creator = self.creator.or_else(|| embedded.creator.clone());
             self.license = self.license.or_else(|| embedded.license.clone());
@@ -46,6 +43,13 @@ impl Project {
         }
         self
     }
+}
+
+fn legacy_title<'a>(embedded: &'a Embedded, title: &str, file_name: &str) -> Option<&'a str> {
+    if embedded.legacy && title == filename_title(file_name) {
+        return embedded.title.as_deref();
+    }
+    None
 }
 
 #[derive(sqlx::FromRow)]

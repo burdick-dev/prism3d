@@ -4,6 +4,10 @@ const BRAVE_PREVIEW: &str = "https://imgs.search.brave.com/example-preview";
 const IMAGE: &str = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63d09d16ff1f0004380222fe06365c0000000049454e44ae426082";
 
 fn rich_fixture() -> Vec<u8> {
+    rich_fixture_with_model_tail(&[])
+}
+
+fn rich_fixture_with_model_tail(tail: &[u8]) -> Vec<u8> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default();
     for &(path, bytes) in PARTS {
@@ -15,8 +19,7 @@ fn rich_fixture() -> Vec<u8> {
     <metadata name="License">Embedded license</metadata>
     <metadata name="ProfileTitle">Large and small</metadata>
     <metadata name="Description">&lt;p&gt;Printing notes&lt;/p&gt;</metadata>
-    <resources/><build/>
-</model>"#
+    <resources>"#
             }
             "_rels/.rels" => {
                 r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -27,6 +30,11 @@ fn rich_fixture() -> Vec<u8> {
         };
         zip.start_file(path, options).unwrap();
         zip.write_all(bytes.as_bytes()).unwrap();
+        if path == "3D/model.model" {
+            zip.write_all(b"<!--").unwrap();
+            zip.write_all(tail).unwrap();
+            zip.write_all(b"--></resources><build/></model>").unwrap();
+        }
     }
     zip.start_file("Auxiliaries/Model Pictures/cover.png", options)
         .unwrap();
@@ -141,12 +149,7 @@ async fn opening_an_older_project_recovers_the_cover_without_reimporting_the_fil
     let saved = response_json(api.import(profile, upload).await, 201).await;
     assert_eq!(saved["title"], "café print");
     assert_eq!(saved["creator"], "Workshop attribution");
-    let revision = Uuid::parse_str(saved["revision_id"].as_str().unwrap()).unwrap();
-    sqlx::query("delete from project_revision_presentations where revision_id = $1")
-        .bind(revision)
-        .execute(api.pool())
-        .await
-        .unwrap();
+    remove_projection(&api, &saved).await;
     let detail = format!("/{}", saved["id"].as_str().unwrap());
     let upgraded = response_json(api.get(&detail, Some(profile)).await, 200).await;
     assert_eq!(upgraded["title"], "Embedded chameleon");
@@ -156,4 +159,99 @@ async fn opening_an_older_project_recovers_the_cover_without_reimporting_the_fil
     assert!(upgraded["details"]["file_size"].is_null());
     let list = response_json(api.get("", Some(profile)).await, 200).await;
     assert_eq!(list["projects"][0], upgraded);
+}
+
+#[tokio::test]
+async fn a_large_older_model_is_enriched_from_its_prefix() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config(BUCKET)).await;
+    let profile = Uuid::new_v4();
+    let archive = rich_fixture_with_model_tail(&model_tail());
+    let upload = form(Uuid::new_v4(), "café print", SOURCE, archive);
+    let saved = response_json(api.import(profile, upload).await, 201).await;
+    let objects = storage
+        .s3
+        .list_objects_v2()
+        .bucket(BUCKET)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        objects
+            .contents()
+            .iter()
+            .any(|part| part.size().unwrap() > 4_718_592)
+    );
+    remove_projection(&api, &saved).await;
+    let detail = format!("/{}", saved["id"].as_str().unwrap());
+    let upgraded = response_json(api.get(&detail, Some(profile)).await, 200).await;
+    assert_eq!(upgraded["title"], "Embedded chameleon");
+    assert_eq!(upgraded["creator"], "Embedded designer");
+    assert_eq!(upgraded["license"], "Embedded license");
+    assert_eq!(upgraded["details"]["description"], "Printing notes");
+}
+
+fn model_tail() -> Vec<u8> {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut seed = 0x12345678_u32;
+    (0..8 * 1024 * 1024)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            alphabet[seed as usize % alphabet.len()]
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_slow_legacy_read_finishes_after_the_detail_returns_without_starting_twice() {
+    let storage = Rustfs::start().await;
+    let (endpoint, relay, blocked, resume) =
+        settings::gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::GET).await;
+    let api = Api::start(storage.config_at(BUCKET, &endpoint)).await;
+    let profile = Uuid::new_v4();
+    let upload = form(Uuid::new_v4(), "café print", SOURCE, rich_fixture());
+    let saved = response_json(api.import(profile, upload).await, 201).await;
+    remove_projection(&api, &saved).await;
+    let detail = format!("/{}", saved["id"].as_str().unwrap());
+    let (response, ()) = tokio::join!(api.get(&detail, Some(profile)), async {
+        tokio::time::timeout(Duration::from_secs(5), blocked.notified())
+            .await
+            .unwrap();
+    });
+    assert!(response_json(response, 200).await["details"].is_null());
+    let opened_again = response_json(api.get(&detail, Some(profile)).await, 200).await;
+    assert!(
+        opened_again["details"].is_null(),
+        "a second open started a duplicate read"
+    );
+    resume.notify_one();
+    let enriched = wait_for_projection(&api, profile).await;
+    assert_eq!(enriched["title"], "Embedded chameleon");
+    assert_eq!(enriched["details"]["has_cover"], true);
+    relay.abort();
+}
+
+async fn wait_for_projection(api: &Api, profile: Uuid) -> Value {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let list = response_json(api.get("", Some(profile)).await, 200).await;
+            if list["projects"][0]["details"]["has_cover"] == true {
+                return list["projects"][0].clone();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the pending backfill should publish without another detail request")
+}
+
+async fn remove_projection(api: &Api, project: &Value) {
+    let revision = Uuid::parse_str(project["revision_id"].as_str().unwrap()).unwrap();
+    sqlx::query("delete from project_revision_presentations where revision_id = $1")
+        .bind(revision)
+        .execute(api.pool())
+        .await
+        .unwrap();
 }

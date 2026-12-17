@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { settings, settingsPath, testPath } from "../../projects/__tests__/fixtures";
@@ -213,11 +213,17 @@ test("no supported providers leaves settings available for managing personal com
 test.each([403, 404, 502, 503])(
   "unavailable bundled Projects (%i) leaves the rest of Settings in place without a Projects panel",
   async (status) => {
-    const api = fakeApi({ [`GET ${settingsPath}`]: { status } });
+    let answer = () => {};
+    const reply = new Promise<{ status: number }>((resolve) => {
+      answer = () => resolve({ status });
+    });
+    const api = fakeApi({ [`GET ${settingsPath}`]: () => reply });
     window.history.replaceState(null, "", "/settings");
     render(<Settings />);
-    await waitFor(() => expect(api.sent("GET", settingsPath)).not.toHaveLength(0));
-    await waitFor(() => expect(Boolean(screen.queryByRole("region", { name: "Projects" }))).toBe(false));
+    const settled = waitForElementToBeRemoved(screen.getByText("Loading Discover settings…"));
+    answer();
+    await settled;
+    expect(Boolean(screen.queryByRole("region", { name: "Projects" }))).toBe(false);
     expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
     expect(api.navigations()).toEqual([]);
   },

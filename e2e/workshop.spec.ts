@@ -81,9 +81,13 @@ test("a person pauses, resumes, lights, and stops a print, then clears the plate
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Lit", exact: true }) });
 
   const pause = card.getByRole("button", { name: "Pause" });
+  // Keyboard focus, so its tooltip shows: over to Stop and back. Stop always follows Pause in the
+  // job actions, while the card above them still fills in as the printer's first reports arrive,
+  // so a step back from Pause could land on a control that then appears in between.
   await pause.focus();
-  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
+  await expect(card.getByRole("button", { name: "Stop" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
   await expect(pause).toBeFocused();
   await expect(card.getByRole("tooltip", { name: "Pause print" })).toBeVisible();
   await page.keyboard.press("Escape");

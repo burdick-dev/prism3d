@@ -17,6 +17,8 @@ use sha2::{Digest, Sha256};
 use tempfile::{NamedTempFile, TempDir, TempPath};
 use zip::{CompressionMethod, ZipArchive, ZipWriter, result::ZipError, write::SimpleFileOptions};
 
+pub mod metadata;
+
 const MIB: u64 = 1024 * 1024;
 const MAX_PATH_BYTES: usize = 1024;
 
@@ -57,6 +59,12 @@ pub enum Error {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct BlobKey(#[serde(with = "hex::serde")] [u8; 32]);
 
+impl BlobKey {
+    pub(crate) fn bytes(self) -> [u8; 32] {
+        self.0
+    }
+}
+
 impl fmt::Display for BlobKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         for byte in self.0 {
@@ -80,6 +88,10 @@ impl Part {
 
     pub fn digest(&self) -> BlobKey {
         self.digest
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
     }
 }
 

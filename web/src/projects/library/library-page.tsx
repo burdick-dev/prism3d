@@ -1,17 +1,23 @@
 import { useRef, useState } from "react";
 import { Button } from "../../ui";
 import type { Library, Project } from "../data/library-api";
+import { projectDescription, projectPlates, projectSource } from "../data/project-presentation";
 import { useLibrary } from "../data/use-library";
-import { webUrl } from "../data/web-url";
 import { DISCOVER, projectAddress } from "../location";
 import { ProjectLink } from "../project-link";
 import { ImportLink, LibraryHeading, LibraryReadFeedback, NoObjectStorage } from "./parts";
+import { ProjectCover } from "./project-cover";
 
 export function LibraryPage({ focus }: { focus: boolean }) {
   const library = useLibrary();
   return (
     <>
-      <LibraryHeading title="Library" focus={focus} action={library.data?.storage_configured && <ImportLink />} />
+      <LibraryHeading
+        title="Library"
+        detail="Browse the projects you’ve saved."
+        focus={focus}
+        action={library.data?.storage_configured && <ImportLink />}
+      />
       <LibraryReadFeedback
         query={library}
         loading="Loading Library…"
@@ -43,7 +49,7 @@ function SavedProjects({ projects, canImport }: { projects: Project[]; canImport
   if (!projects.length) return <EmptyLibrary canImport={canImport} />;
   return (
     <section className="project-results" aria-label="Saved projects">
-      <div className="card project-panel library-search">
+      <div className="library-search">
         <label>
           Search projects
           <input
@@ -54,32 +60,37 @@ function SavedProjects({ projects, canImport }: { projects: Project[]; canImport
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
         </label>
-        <p role="status">
-          {matches.length} {matches.length === 1 ? "project" : "projects"}
-        </p>
       </div>
-      {matches.length ? (
-        <ul className="library-list">
-          {matches.map((project) => (
-            <SavedProject key={project.id} project={project} />
-          ))}
-        </ul>
-      ) : (
-        <div className="card project-panel">
-          <h3 className="library-subtitle">No matching projects</h3>
-          <p>Try a different search or clear the filter to see all saved projects.</p>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setQuery("");
-              search.current?.focus();
-            }}
-          >
-            Clear search
-          </Button>
-        </div>
-      )}
+      <div className="card library-results">
+        <header className="library-list-heading project-label">
+          <span role="status">
+            {matches.length} {matches.length === 1 ? "project" : "projects"}
+          </span>
+          {matches.length ? <span>Saved file</span> : null}
+        </header>
+        {matches.length ? (
+          <ul className="library-list">
+            {matches.map((project) => (
+              <SavedProject key={project.id} project={project} />
+            ))}
+          </ul>
+        ) : (
+          <div className="project-panel">
+            <h3 className="library-subtitle">No matching projects</h3>
+            <p>Try a different search or clear the filter to see all saved projects.</p>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setQuery("");
+                search.current?.focus();
+              }}
+            >
+              Clear search
+            </Button>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -101,14 +112,26 @@ function EmptyLibrary({ canImport }: { canImport: boolean }) {
 }
 
 function SavedProject({ project }: { project: Project }) {
-  const source = webUrl(project.source_url);
+  const source = projectSource(project.source_url);
+  const description = projectDescription(project);
   return (
-    <li className="card project-panel library-record">
-      <h3 className="library-subtitle">
-        <ProjectLink href={projectAddress(project.id)}>{project.title}</ProjectLink>
-      </h3>
-      <p>{project.file_name}</p>
-      <p>{[project.creator, project.license, source?.hostname].filter(Boolean).join(" · ")}</p>
+    <li className="library-record">
+      <ProjectCover project={project} thumbnail />
+      <div className="library-summary">
+        <h3 className="library-subtitle">
+          <ProjectLink className="library-text-link" href={projectAddress(project.id)}>
+            {project.title}
+          </ProjectLink>
+        </h3>
+        <p>{[source.name, project.creator].filter(Boolean).join(" · ")}</p>
+        {description ? <p className="library-excerpt">{description}</p> : null}
+      </div>
+      <div className="library-file-facts">
+        <p>3MF</p>
+        <p className="library-file-meta">
+          {["1 file", projectPlates(project.details?.plate_count)].filter(Boolean).join(" · ")}
+        </p>
+      </div>
     </li>
   );
 }

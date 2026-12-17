@@ -266,7 +266,10 @@ fn brave_thumbnail(thumbnail: &Value) -> Option<String> {
     if thumbnail.get("logo").and_then(Value::as_bool) == Some(true) {
         return None;
     }
-    let src = thumbnail.get("src")?.as_str()?;
+    brave_preview_url(thumbnail.get("src")?.as_str()?)
+}
+
+pub(crate) fn brave_preview_url(src: &str) -> Option<String> {
     let url = Url::parse(src).ok()?;
     let from_brave = url.scheme() == "https" && url.host_str() == Some(BRAVE_IMAGE_HOST);
     (from_brave && web_link(&url)).then(|| url.into())

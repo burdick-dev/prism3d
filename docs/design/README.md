@@ -36,7 +36,9 @@ A dryer is a place. Putting a spool there only changes where it sits. Drying is 
 
 ## Projects
 
-[Import and reopen a 3MF](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=398-599) keeps Discover and Library separate. Discover opens the original listing. Library imports a file the person downloaded, saves its listing URL and any creator and license supplied, and opens the new project. A failed upload leaves the form and chosen file in place for retry.
+[Import and reopen a 3MF](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=398-599) keeps Discover and Library separate. Discover opens the original listing. **Import this model** takes the result into Library with the listing already filled in; the person still chooses the downloaded file. Saving opens the new project. A failed upload leaves the form and chosen file in place for retry.
+
+The [Library list and project detail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=406-757) are different views. The list uses one thumbnail row per project. The detail puts the cover and attribution above Files and the description. Use the 3MF's display details when present, honoring title or attribution the person entered. Use the selected Discover result only to fill gaps. Unknown details stay absent; the page doesn't fetch the source listing, display raw embedded HTML, or modify the saved file.
 
 [Settings → Projects → Storage](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=402-724) shows one active bucket for the workshop, with bundled storage ready without setup. **Test and save** checks an existing bucket before changing the connection and clears the credential fields on success. The first import locks the destination; replacing credentials for that destination still works.
 

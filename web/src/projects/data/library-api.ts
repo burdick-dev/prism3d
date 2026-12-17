@@ -8,6 +8,22 @@ export type Project = {
   license: string | null;
   file_name: string;
   revision_id: string;
+  details?: ProjectDetails | null;
+  discovery?: ProjectDiscovery | null;
+};
+
+type ProjectDetails = {
+  description?: string | null;
+  profile_title?: string | null;
+  file_size?: number | null;
+  plate_count?: number | null;
+  has_cover?: boolean | null;
+};
+
+type ProjectDiscovery = {
+  title?: string | null;
+  snippet?: string | null;
+  thumbnail_url?: string | null;
 };
 
 export type Library = {
@@ -22,6 +38,7 @@ export type ProjectImport = {
   creator: string;
   license: string;
   file: File;
+  discovery?: ProjectDiscovery;
 };
 
 export class LibraryReadError extends Error {
@@ -40,6 +57,10 @@ export function getProject(id: string, signal: AbortSignal): Promise<Project> {
 
 export function projectDownload({ id, revision_id }: Project) {
   return `${projectApi(id)}/revisions/${encodeURIComponent(revision_id)}/download`;
+}
+
+export function projectCover(id: string) {
+  return `${projectApi(id)}/cover`;
 }
 
 function projectApi(id: string) {
@@ -65,11 +86,22 @@ export async function saveProject(project: ProjectImport): Promise<Project> {
   return readSaveReply(response);
 }
 
-function importForm({ creator, license, ...required }: ProjectImport) {
+function importForm({ import_id, source_url, file, title, creator, license, discovery }: ProjectImport) {
   const body = new FormData();
-  for (const [name, value] of Object.entries(required)) body.set(name, value);
-  if (creator) body.set("creator", creator);
-  if (license) body.set("license", license);
+  body.set("import_id", import_id);
+  body.set("source_url", source_url);
+  body.set("file", file);
+  const optional = {
+    title,
+    creator,
+    license,
+    search_title: discovery?.title,
+    search_snippet: discovery?.snippet,
+    search_thumbnail_url: discovery?.thumbnail_url,
+  };
+  for (const [name, value] of Object.entries(optional)) {
+    if (value) body.set(name, value);
+  }
   return body;
 }
 

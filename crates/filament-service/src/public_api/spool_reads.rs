@@ -156,12 +156,13 @@ fn grouped<T>(rows: Vec<Related<T>>) -> HashMap<Uuid, Vec<T>> {
     grouped
 }
 
-/// What a list of spools is filtered by. Material is compared on the values shown, so it is not
-/// here: [`super::spools`] applies it to what this reads.
+/// What a list of spools is filtered by. A filter left out keeps every spool.
 pub struct Filter<'a> {
     pub state: Option<&'a str>,
     pub place: Option<String>,
     pub color_id: Option<&'a str>,
+    /// Compared without regard to case with the material shown: the spool's edit, else its copy.
+    pub material: Option<&'a str>,
     /// A tag's letters and digits in upper case, as tags are compared.
     pub tag: Option<String>,
 }
@@ -169,7 +170,8 @@ pub struct Filter<'a> {
 /// The codes of the spools `filter` keeps, newest first.
 pub async fn codes(pool: &PgPool, filter: &Filter<'_>) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "select s.code from spools s left join places p on p.id = s.place_id \
+        "select s.code from spools s \
+         left join places p on p.id = s.place_id and p.kind <> 'used' \
          where ($1::text is null \
              or (case when s.archived_at is null then 'in_stock' else 'used_up' end) = $1) \
          and ($2::text is null or p.code = $2) \
@@ -177,12 +179,15 @@ pub async fn codes(pool: &PgPool, filter: &Filter<'_>) -> Result<Vec<String>, sq
          and ($4::text is null or exists (select 1 from spool_tags t where t.spool_id = s.id \
              and t.released_at is null \
              and upper(regexp_replace(t.value, '[^0-9A-Za-z]', '', 'g')) = $4)) \
+         and ($5::text is null or lower(btrim(coalesce(s.details_edited ->> 'filament.material', \
+             s.details -> 'filament' ->> 'material'))) = lower(btrim($5))) \
          order by s.created_at desc, s.number desc",
     )
     .bind(filter.state)
     .bind(&filter.place)
     .bind(filter.color_id)
     .bind(&filter.tag)
+    .bind(filter.material)
     .fetch_all(pool)
     .await
 }

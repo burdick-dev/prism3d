@@ -77,22 +77,28 @@ async fn only_a_token_with_places_read_reads_places() {
     assert_eq!(status, 403);
 }
 
-#[tokio::test]
-async fn places_read_in_the_workshops_order_with_what_each_holds() {
-    let service = service().await;
-    let reader = public::client(&service, &["places:read"]).await;
+/// A shelf with one spool, a cabinet with a dehumidifier and a dryer, put in the order dryer,
+/// shelf, cabinet; and an AMS on the printer answered.
+struct Workshop {
+    shelf: String,
+    cabinet: String,
+    dryer: String,
+    printer: Uuid,
+}
+
+async fn workshop(service: &Service) -> Workshop {
     let shelf = add(
-        &service,
+        service,
         json!({ "name": "Shelf A", "kind": "shelf", "columns": 3, "rows": 4 }),
     )
     .await;
     let cabinet = add(
-        &service,
+        service,
         json!({ "name": "Dry box", "kind": "cabinet", "columns": 1, "rows": 2, "dehumidifier": true }),
     )
     .await;
-    let dryer = add(&service, json!({ "name": "Sunlu S4", "kind": "dryer" })).await;
-    let printer = ams(&service).await;
+    let dryer = add(service, json!({ "name": "Sunlu S4", "kind": "dryer" })).await;
+    let printer = ams(service).await;
     service
         .add(json!({
             "color_id": BASIC_RED,
@@ -109,17 +115,35 @@ async fn places_read_in_the_workshops_order_with_what_each_holds() {
         )
         .await;
     assert_eq!(status, 204);
+    Workshop {
+        shelf,
+        cabinet,
+        dryer,
+        printer,
+    }
+}
+
+#[tokio::test]
+async fn places_read_in_the_workshops_order_with_what_each_holds() {
+    let service = service().await;
+    let reader = public::client(&service, &["places:read"]).await;
+    let Workshop {
+        shelf,
+        cabinet,
+        dryer,
+        printer,
+    } = workshop(&service).await;
 
     let (status, page) = public::get(&service, Some(&reader.token), LIST, LIST).await;
     assert_eq!(status, 200, "{page}");
-    let listed = codes(&page);
-    assert_eq!(
-        listed[..3],
-        [dryer.as_str(), shelf.as_str(), cabinet.as_str()]
-    );
-    assert!(listed.contains(&"AM2".to_string()), "{page}");
-    assert!(!listed.contains(&"UZD".to_string()), "{page}");
     assert_eq!(page["next"], Value::Null);
+    let listed = codes(&page);
+    let yours: Vec<&String> = listed
+        .iter()
+        .filter(|code| [&dryer, &shelf, &cabinet].contains(code))
+        .collect();
+    assert_eq!(yours, [&dryer, &shelf, &cabinet], "in your order: {page}");
+    assert!(!listed.contains(&"UZD".to_string()), "{page}");
     let items = page["items"].as_array().cloned().unwrap_or_default();
     let named = |code: &str| {
         items
@@ -147,6 +171,20 @@ async fn places_read_in_the_workshops_order_with_what_each_holds() {
     assert_eq!(unit["kind"], "ams");
     assert_eq!(unit["positions"], 4);
     assert_eq!(unit["printer"], json!({ "id": printer, "name": "H2D" }));
+    let holders: Vec<&Value> = items
+        .iter()
+        .filter(|place| place["kind"] == "external")
+        .collect();
+    assert_eq!(holders.len(), 1, "the printer's External holder: {page}");
+    assert_eq!(holders[0]["printer"]["name"], "H2D");
+}
+
+#[tokio::test]
+async fn places_are_filtered_by_kind_and_paged() {
+    let service = service().await;
+    let reader = public::client(&service, &["places:read"]).await;
+    let Workshop { dryer, .. } = workshop(&service).await;
+    let (_, all) = public::get(&service, Some(&reader.token), LIST, LIST).await;
 
     let (status, dryers) =
         public::get(&service, Some(&reader.token), LIST, "/places?kind=dryer").await;
@@ -154,7 +192,7 @@ async fn places_read_in_the_workshops_order_with_what_each_holds() {
     assert_eq!(codes(&dryers), [dryer.as_str()]);
     let (status, first) = public::get(&service, Some(&reader.token), LIST, "/places?limit=2").await;
     assert_eq!(status, 200, "{first}");
-    assert_eq!(codes(&first), [dryer.as_str(), shelf.as_str()]);
+    assert_eq!(codes(&first), codes(&all)[..2]);
     assert!(first["next"].is_string(), "{first}");
     let (status, problem) =
         public::get(&service, Some(&reader.token), LIST, "/places?kind=used").await;

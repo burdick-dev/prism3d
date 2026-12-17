@@ -174,14 +174,18 @@ async fn caught_up(state: &AppState) -> Result<(), Problem> {
     Ok(())
 }
 
-/// The filter the query asks for, with the material and page, or each thing wrong with them.
-fn filter_of(
-    params: &Params,
-) -> Result<(Filter<'_>, Option<&str>, super::page::Page, Units), Problem> {
+/// A query parameter's value, or `None` when it is left out or blank, so `?material=` keeps
+/// every spool as leaving it out does.
+fn given<'a>(params: &'a Params, name: &str) -> Option<&'a str> {
+    params.get(name).filter(|value| !value.trim().is_empty())
+}
+
+/// The filter and page the query asks for, or each thing wrong with them.
+fn filter_of(params: &Params) -> Result<(Filter<'_>, super::page::Page, Units), Problem> {
     let mut errors = Vec::new();
     let units = params.units(&mut errors);
     let page = params.page(&mut errors);
-    let state = params.get("state");
+    let state = given(params, "state");
     if let Some(state) = state.filter(|state| !["in_stock", "used_up"].contains(state)) {
         errors.push(FieldError::parameter(
             "state",
@@ -190,7 +194,7 @@ fn filter_of(
     }
     // No spool is removed yet, so asking for removed ones changes nothing; it is still checked.
     params.flag("removed", &mut errors);
-    let tag = params.get("tag").map(tag_key);
+    let tag = given(params, "tag").map(tag_key);
     if tag.as_deref() == Some("") {
         errors.push(FieldError::parameter(
             "tag",
@@ -202,11 +206,12 @@ fn filter_of(
     }
     let filter = Filter {
         state,
-        place: params.get("place").map(crate::places::normal),
-        color_id: params.get("color_id"),
+        place: given(params, "place").map(crate::places::normal),
+        color_id: given(params, "color_id"),
+        material: given(params, "material"),
         tag,
     };
-    Ok((filter, params.get("material"), page, units))
+    Ok((filter, page, units))
 }
 
 pub async fn list(
@@ -216,48 +221,19 @@ pub async fn list(
 ) -> Result<Json<Value>, Problem> {
     caller.needs(SCOPE)?;
     let params = Params(params);
-    let (filter, material, page, units) = filter_of(&params)?;
+    let (filter, page, units) = filter_of(&params)?;
     caught_up(&state).await?;
     let codes = spool_reads::codes(&state.pool, &filter).await?;
-    let (shown, total) = match material {
-        // Material is compared on the values shown, so every spool the rest keeps is read.
-        Some(material) => {
-            let kept: Vec<Read> = spool_reads::read(&state.pool, &codes)
-                .await?
-                .into_iter()
-                .filter(|read| same_material(read, material))
-                .collect();
-            let total = kept.len();
-            let shown: Vec<Read> = kept
-                .into_iter()
-                .skip(page.offset)
-                .take(page.limit)
-                .collect();
-            (shown, total)
-        }
-        None => {
-            let wanted: Vec<String> = codes
-                .iter()
-                .skip(page.offset)
-                .take(page.limit)
-                .cloned()
-                .collect();
-            (spool_reads::read(&state.pool, &wanted).await?, codes.len())
-        }
-    };
+    let wanted: Vec<String> = codes
+        .iter()
+        .skip(page.offset)
+        .take(page.limit)
+        .cloned()
+        .collect();
+    let shown = spool_reads::read(&state.pool, &wanted).await?;
     let items: Vec<Value> = shown.iter().map(|read| answer(read, units)).collect();
-    let next = page.next(items.len(), total);
+    let next = page.next(items.len(), codes.len());
     Ok(Json(json!({ "items": items, "next": next })))
-}
-
-fn same_material(read: &Read, material: &str) -> bool {
-    read.row.details.0.shown().is_some_and(|details| {
-        details
-            .filament
-            .material
-            .trim()
-            .eq_ignore_ascii_case(material.trim())
-    })
 }
 
 pub async fn one(

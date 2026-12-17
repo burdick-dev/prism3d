@@ -67,17 +67,17 @@ async fn etag(service: &Service, token: &str, code: &str, units: &str) -> String
         .bearer_auth(token)
         .send()
         .await;
-    let response = match response {
-        Ok(response) => response,
-        Err(error) => panic!("request: {error}"),
-    };
-    assert_eq!(response.status().as_u16(), 200);
+    assert!(
+        response
+            .as_ref()
+            .is_ok_and(|response| response.status().as_u16() == 200),
+        "{response:?}"
+    );
     let etag = response
-        .headers()
-        .get("etag")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_string();
+        .ok()
+        .and_then(|response| response.headers().get("etag").cloned())
+        .and_then(|value| value.to_str().ok().map(str::to_string))
+        .unwrap_or_default();
     assert!(etag.starts_with('"') && etag.ends_with('"'), "{etag:?}");
     etag
 }
@@ -341,9 +341,37 @@ async fn a_list_is_newest_first_and_filtered_as_asked() {
     let on_rack = format!("?place={}", rack.to_lowercase());
     assert_eq!(read(on_rack).await, [tagged.as_str()]);
     assert_eq!(read(format!("?color_id={BASIC_RED}")).await.len(), 3);
-    assert_eq!(read("?material=pla".into()).await.len(), 3);
-    assert!(read("?material=PETG".into()).await.is_empty());
     assert_eq!(read("?tag=04a219b25c6180".into()).await, [tagged.as_str()]);
+    assert_eq!(
+        read("?place=&material=%20".into()).await.len(),
+        3,
+        "blank is left out"
+    );
+
+    let path = format!("/api/filament/spools/{loose}/details");
+    let edit = json!({ "filament.material": "PLA-CF" });
+    let (status, body) = service.send(Method::PATCH, &path, Some(edit)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        read("?material=pla".into()).await,
+        [finished.as_str(), tagged.as_str()]
+    );
+    assert_eq!(read("?material=pla-cf".into()).await, [loose.as_str()]);
+    assert!(read("?material=PETG".into()).await.is_empty());
+
+    let used = sqlx::query(
+        "with used as (insert into places (id, code, kind, name) \
+         values (gen_random_uuid(), 'UZD', 'used', 'Used up') returning id) \
+         update spools set place_id = (select id from used) where code = $1",
+    )
+    .bind(&finished)
+    .execute(&service.pool)
+    .await;
+    assert!(used.is_ok(), "{used:?}");
+    assert!(
+        read("?place=UZD".into()).await.is_empty(),
+        "the used-up place is not a place"
+    );
 }
 
 #[tokio::test]

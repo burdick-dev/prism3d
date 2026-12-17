@@ -33,31 +33,46 @@ export function HeaderAction({
   );
   // A removed spool offers only Restore, in its banner.
   if (spool.removed_at) return null;
-  if (spool.archived_at) return <div className="spool-head-actions">{more}</div>;
-  const weigh = () => {
-    const field = document.getElementById(SCALE_FIELD);
-    field?.scrollIntoView?.({ block: "center" });
-    field?.focus();
-  };
   return (
     <div className="spool-head-actions">
       {more}
+      {spool.archived_at ? null : <InStock spool={spool} moving={moving} onPutOn={onPutOn} onMove={onMove} />}
+    </div>
+  );
+}
+
+/** Brings the scale field into view and puts the cursor in it. */
+function weigh() {
+  const field = document.getElementById(SCALE_FIELD);
+  field?.scrollIntoView?.({ block: "center" });
+  field?.focus();
+}
+
+/** What a spool in stock offers beside More. */
+function InStock({
+  spool,
+  moving,
+  onPutOn,
+  onMove,
+}: {
+  spool: Spool;
+  moving: boolean;
+  onPutOn: () => void;
+  onMove: () => void;
+}) {
+  const weighable = spool.holder || spool.bought_as !== "refill";
+  return (
+    <>
       <button type="button" className="pill secondary" onClick={toLabel}>
         Print label
       </button>
       <button type="button" className="pill secondary" disabled={moving} onClick={onMove}>
         Move
       </button>
-      {spool.holder || spool.bought_as !== "refill" ? (
-        <button type="button" className="pill primary" onClick={weigh}>
-          Update weight
-        </button>
-      ) : (
-        <button type="button" className="pill primary" onClick={onPutOn}>
-          Put on a reusable spool
-        </button>
-      )}
-    </div>
+      <button type="button" className="pill primary" onClick={weighable ? weigh : onPutOn}>
+        {weighable ? "Update weight" : "Put on a reusable spool"}
+      </button>
+    </>
   );
 }
 

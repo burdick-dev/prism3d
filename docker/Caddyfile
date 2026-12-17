@@ -42,6 +42,41 @@
 		}
 	}
 
+	# The public filament API (ADR 0021): its callers are integrations, not people, so it skips
+	# the session check and the filament service checks the tokens it issued (ADR 0015). It is
+	# offered only while sign-in is required: prism3d answers 204, or the 404 problem the caller
+	# then receives. The check sees neither the token nor a cookie.
+	@filamentPublic path /api/filament/v1/*
+	handle @filamentPublic {
+		forward_auth prism3d:8080 {
+			uri /api/session/public-api
+			header_up -Authorization
+			header_up -Cookie
+		}
+		reverse_proxy filament:8080 {
+			header_up -Cookie
+			header_up -X-Prism3D-Profile
+		}
+	}
+
+	# The public API's clients are registered in settings by a signed-in person, so these routes
+	# are refused while the workshop runs without sign-in (ADR 0021). The filament service
+	# refuses a request without the profile the check copies.
+	@filamentClients path /api/filament/clients /api/filament/clients/*
+	handle @filamentClients {
+		route {
+			request_header -X-Prism3D-Profile
+			forward_auth prism3d:8080 {
+				uri /api/session/check?require_profile=true
+				copy_headers X-Prism3D-Profile
+			}
+			reverse_proxy filament:8080 {
+				header_up -Cookie
+			}
+		}
+	}
+
+	# Only the client routes above pass a profile on; one a caller sends is dropped here.
 	@filament path /api/filament/*
 	handle @filament {
 		forward_auth prism3d:8080 {
@@ -49,6 +84,7 @@
 		}
 		reverse_proxy filament:8080 {
 			header_up -Cookie
+			header_up -X-Prism3D-Profile
 		}
 	}
 

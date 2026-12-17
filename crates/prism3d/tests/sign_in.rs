@@ -546,6 +546,31 @@ async fn the_session_check_lets_in_whoever_the_api_lets_in() {
 }
 
 #[tokio::test]
+async fn the_public_filament_api_is_offered_only_while_sign_in_is_required() {
+    let db = common::database().await;
+    let Workshop { app, .. } = workshop_with(&db, Options::default()).await;
+    let url = format!("{}/api/session/public-api", app.url);
+    let open = fetch(url.clone(), None).await;
+    assert_eq!(open.status(), 404);
+    assert_eq!(
+        open.headers()["content-type"],
+        "application/problem+json",
+        "the proxy hands this answer to the API's caller"
+    );
+    let problem: Value = open.json().await.unwrap();
+    assert_eq!(problem["type"], "urn:prism3d:problem:unavailable");
+    assert_eq!(problem["status"], 404);
+    assert!(problem["instance"].is_null() && problem["errors"].is_null());
+
+    require_sign_in(&db.pool).await;
+    assert_eq!(
+        fetch(url, None).await.status(),
+        204,
+        "callers bring the filament service's tokens, not a session"
+    );
+}
+
+#[tokio::test]
 async fn the_login_page_lists_every_provider_escaped_and_keeps_next() {
     let db = common::database().await;
     let workshop = signed_in_forge_workshop(&db).await;

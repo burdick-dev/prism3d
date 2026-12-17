@@ -39,8 +39,8 @@ describe("the public filament API's document", () => {
 
   test("describes every refusal", async () => {
     const text = broken(
-      '        "403":\n          $ref: "#/components/responses/Forbidden"\n        "404":\n          $ref: "#/components/responses/Unavailable"\n        "422":\n          $ref: "#/components/responses/Invalid"\n    post:',
-      '        "404":\n          $ref: "#/components/responses/Unavailable"\n        "422":\n          $ref: "#/components/responses/Invalid"\n    post:',
+      '                  $ref: "#/components/examples/SpoolList"\n        "401":\n          $ref: "#/components/responses/Unauthorized"\n        "403":\n          $ref: "#/components/responses/Forbidden"\n',
+      '                  $ref: "#/components/examples/SpoolList"\n        "401":\n          $ref: "#/components/responses/Unauthorized"\n',
     );
     expect(await lint(text)).toEqual(["prism3d-refusals"]);
   });
@@ -60,10 +60,19 @@ describe("the public filament API's document", () => {
     expect(await lint(wrong)).toEqual(["oas3-valid-media-example"]);
   });
 
+  test("asks no example of a label's image", async () => {
+    const text = broken(
+      "        application/pdf:\n          schema:\n            type: string\n            contentMediaType: application/pdf\n",
+      "        application/pdf:\n          schema:\n            type: string\n            contentMediaType: application/pdf\n        application/problem+json:\n          schema:\n            $ref: \"#/components/schemas/Problem\"\n",
+    );
+    // A JSON body beside the images still needs one.
+    expect(await lint(text)).toEqual(["prism3d-examples"]);
+  });
+
   test("pages lists with a cursor", async () => {
     const text = broken(
-      '        - $ref: "#/components/parameters/Cursor"\n        - $ref: "#/components/parameters/Units"',
-      '        - $ref: "#/components/parameters/Units"',
+      '        - $ref: "#/components/parameters/Cursor"\n        - $ref: "#/components/parameters/Units"\n        - name: state',
+      '        - $ref: "#/components/parameters/Units"\n        - name: state',
     );
     expect(await lint(text)).toEqual(["prism3d-cursor-lists"]);
   });

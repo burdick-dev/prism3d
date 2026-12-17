@@ -39,6 +39,10 @@ tags:
     description: Spools and their tags.
   - name: Places
     description: Shelves, cabinets, dryers, AMS units and external holders, and moving spools between them.
+  - name: Catalog
+    description: The published catalog's filaments and colors, and how many of each you own.
+  - name: Labels
+    description: Spool, color and place labels, as PNG, SVG or PDF.
   - name: Condition
     description: What is observed about a spool, such as the filament a print used and what it weighs.
 
@@ -688,6 +692,380 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /drying:
+    get:
+      operationId: listDryingRuns
+      tags: [Condition]
+      summary: List drying runs
+      description: Drying runs newest first, whether a person recorded them or an AMS that dries did.
+      security:
+        - client: [condition:read]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Units"
+        - name: spool
+          in: query
+          description: Only runs this spool was in.
+          schema:
+            $ref: "#/components/schemas/SpoolCode"
+        - name: place
+          in: query
+          description: Only runs in the dryer or AMS with this code.
+          schema:
+            $ref: "#/components/schemas/PlaceCode"
+        - name: since
+          in: query
+          description: Only runs started at or after this time.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: A page of drying runs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DryingRunList"
+              examples:
+                page:
+                  $ref: "#/components/examples/DryingRunList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/Unavailable"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    post:
+      operationId: recordDrying
+      tags: [Condition]
+      summary: Record a drying run
+      description: |
+        Records that these spools were dried: when, how hot and how long, and in which dryer, or `null` for somewhere
+        else such as an oven. It moves no spool. A used-up spool, a place that is not a dryer, a start in the future,
+        a temperature outside 1 to 150 °C and a run longer than 168 hours are refused.
+      security:
+        - client: [condition:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewDryingRunRequest"
+            examples:
+              dryer:
+                $ref: "#/components/examples/NewDryingRunRequest"
+      responses:
+        "201":
+          description: The run, as it was recorded.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DryingRun"
+              examples:
+                recorded:
+                  $ref: "#/components/examples/DryingRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /drying/{run_id}:
+    parameters:
+      - name: run_id
+        in: path
+        required: true
+        description: The drying run's id.
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getDryingRun
+      tags: [Condition]
+      summary: Read a drying run
+      description: A drying run by its id.
+      security:
+        - client: [condition:read]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      responses:
+        "200":
+          $ref: "#/components/responses/DryingRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    patch:
+      operationId: correctDryingRun
+      tags: [Condition]
+      summary: Correct a drying run
+      description: |
+        A JSON Merge Patch of when the run started, how hot and how long it was, and its notes. A run an AMS recorded
+        cannot be corrected, and is refused with 409.
+      security:
+        - client: [condition:write]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/DryingRunPatchRequest"
+            examples:
+              longer:
+                $ref: "#/components/examples/DryingRunPatchRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/DryingRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/Changed"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /catalog/filaments:
+    get:
+      operationId: searchCatalog
+      tags: [Catalog]
+      summary: Search the catalog's filaments
+      description: The published catalog's filaments, each with its colors and how many spools of each you own.
+      security:
+        - client: [catalog:read]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Units"
+        - name: q
+          in: query
+          description: Words to find in a filament's brand, name or material.
+          schema:
+            type: string
+        - name: material
+          in: query
+          description: Only this material, such as `PETG`.
+          schema:
+            type: string
+        - name: brand
+          in: query
+          description: Only this brand.
+          schema:
+            type: string
+        - name: color_family
+          in: query
+          description: Only filaments with a color in this family.
+          schema:
+            $ref: "#/components/schemas/ColorFamily"
+        - name: owned
+          in: query
+          description: Only filaments you have a spool of.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: A page of filaments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogFilamentList"
+              examples:
+                page:
+                  $ref: "#/components/examples/CatalogFilamentList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/Unavailable"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /catalog/filaments/{filament_id}:
+    parameters:
+      - name: filament_id
+        in: path
+        required: true
+        description: The catalog's id for the filament.
+        schema:
+          type: string
+    get:
+      operationId: getCatalogFilament
+      tags: [Catalog]
+      summary: Read a catalog filament
+      description: A filament by the catalog's id, with all its colors.
+      security:
+        - client: [catalog:read]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      responses:
+        "200":
+          description: The filament.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogFilament"
+              examples:
+                filament:
+                  $ref: "#/components/examples/CatalogFilament"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /catalog/colors/{color_id}:
+    parameters:
+      - name: color_id
+        in: path
+        required: true
+        description: The catalog's id for the color, as a spool's `filament.color_id` names it.
+        schema:
+          type: string
+    get:
+      operationId: getCatalogColor
+      tags: [Catalog]
+      summary: Read a catalog color
+      description: A color by the catalog's id, with its filament and how many spools of it you own.
+      security:
+        - client: [catalog:read]
+      parameters:
+        - $ref: "#/components/parameters/Units"
+      responses:
+        "200":
+          description: The color.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogColor"
+              examples:
+                color:
+                  $ref: "#/components/examples/CatalogColor"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /labels/spools/{code}:
+    parameters:
+      - $ref: "#/components/parameters/SpoolCode"
+    get:
+      operationId: drawSpoolLabel
+      tags: [Labels]
+      summary: Draw a spool's label
+      description: The spool's 40 × 30 mm library label, whose QR code opens the spool. `home` is a slot only this label shows.
+      security:
+        - client: [labels:read]
+      parameters:
+        - $ref: "#/components/parameters/LabelFormat"
+        - $ref: "#/components/parameters/LabelRgb"
+        - $ref: "#/components/parameters/LabelSlots"
+      responses:
+        "200":
+          $ref: "#/components/responses/Label"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /labels/colors/{color_id}:
+    parameters:
+      - name: color_id
+        in: path
+        required: true
+        description: The catalog's id for the color.
+        schema:
+          type: string
+    get:
+      operationId: drawColorLabel
+      tags: [Labels]
+      summary: Draw a catalog color's label
+      description: A 40 × 30 mm catalog label, whose QR code opens the color's page.
+      security:
+        - client: [labels:read]
+      parameters:
+        - $ref: "#/components/parameters/LabelFormat"
+        - $ref: "#/components/parameters/LabelRgb"
+        - $ref: "#/components/parameters/LabelSlots"
+      responses:
+        "200":
+          $ref: "#/components/responses/Label"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /labels/places/{place_code}:
+    parameters:
+      - name: place_code
+        in: path
+        required: true
+        description: The place's three-character code.
+        schema:
+          $ref: "#/components/schemas/PlaceCode"
+    get:
+      operationId: drawPlaceLabel
+      tags: [Labels]
+      summary: Draw a place's label
+      description: A 40 × 30 mm place code, whose QR code opens the place.
+      security:
+        - client: [labels:read]
+      parameters:
+        - $ref: "#/components/parameters/LabelFormat"
+      responses:
+        "200":
+          $ref: "#/components/responses/Label"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
 components:
   securitySchemes:
     client:
@@ -746,6 +1124,30 @@ components:
       schema:
         type: string
 
+    LabelFormat:
+      name: format
+      in: query
+      description: The file to draw.
+      schema:
+        type: string
+        enum: [png, svg, pdf]
+        default: png
+    LabelRgb:
+      name: rgb
+      in: query
+      description: What beside the color's name shows its color, `#5EBDDB`, `94, 189, 219` or nothing.
+      schema:
+        type: string
+        enum: [hex, rgb, none]
+        default: hex
+    LabelSlots:
+      name: slots
+      in: query
+      description: The four slots' values, in order, such as `nozzle,bed,dry,chamber`. Leave it out for those.
+      schema:
+        type: string
+        pattern: "^(nozzle|bed|dry|td|fan|chamber|max_flow|density|home|empty)(,(nozzle|bed|dry|td|fan|chamber|max_flow|density|home|empty)){3}$"
+      example: nozzle,bed,dry,home
   headers:
     ETag:
       description: The resource's version, to send as `If-Match` with an edit.
@@ -771,6 +1173,33 @@ components:
           examples:
             spool:
               $ref: "#/components/examples/Spool"
+    DryingRun:
+      description: The drying run, as it now is.
+      headers:
+        ETag:
+          $ref: "#/components/headers/ETag"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/DryingRun"
+          examples:
+            run:
+              $ref: "#/components/examples/DryingRun"
+    Label:
+      description: The label, as the file `format` asks for.
+      content:
+        image/png:
+          schema:
+            type: string
+            contentMediaType: image/png
+        image/svg+xml:
+          schema:
+            type: string
+            contentMediaType: image/svg+xml
+        application/pdf:
+          schema:
+            type: string
+            contentMediaType: application/pdf
     Unauthorized:
       description: No valid access token was sent, or the client was revoked.
       content:
@@ -1408,6 +1837,215 @@ components:
           description: Whether the weight includes the empty spool, as a scale weighing the whole spool gives it.
           type: boolean
 
+    DryingRun:
+      type: object
+      required: [id, source, started_at, duration, temperature, place, spools, notes, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          description: Whether a person recorded the run, or an AMS that dries reported it. Only a person's can be corrected.
+          type: string
+          enum: [person, ams]
+        started_at:
+          type: string
+          format: date-time
+        duration:
+          description: How long it ran, or `null` when an AMS did not say.
+          oneOf:
+            - $ref: "#/components/schemas/Duration"
+            - type: "null"
+        temperature:
+          description: How hot it was, or `null` when an AMS did not say.
+          oneOf:
+            - $ref: "#/components/schemas/Temperature"
+            - type: "null"
+        place:
+          description: The dryer or AMS, or `null` for somewhere else, such as an oven.
+          oneOf:
+            - $ref: "#/components/schemas/PlaceRef"
+            - type: "null"
+        spools:
+          description: The codes of the spools in the run.
+          type: array
+          items:
+            $ref: "#/components/schemas/SpoolCode"
+        notes:
+          type: [string, "null"]
+        updated_at:
+          type: string
+          format: date-time
+    DryingRunList:
+      type: object
+      required: [items, next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DryingRun"
+        next:
+          description: The cursor for the next page, or `null` on the last page.
+          type: [string, "null"]
+
+    ColorFamily:
+      type: string
+      enum: [red, orange, yellow, green, blue, purple, black, white, gray]
+    CatalogDrying:
+      description: The catalog's drying advice for a filament.
+      type: object
+      required: [temperature, duration]
+      properties:
+        temperature:
+          oneOf:
+            - $ref: "#/components/schemas/Temperature"
+            - type: "null"
+        duration:
+          oneOf:
+            - $ref: "#/components/schemas/Duration"
+            - type: "null"
+    CatalogFilament:
+      type: object
+      required:
+        [id, brand, name, material, diameters, density, nozzle_temperature, bed_temperature, drying, discontinued, colors, owned]
+      properties:
+        id:
+          type: string
+        brand:
+          type: string
+        name:
+          type: string
+        material:
+          type: string
+        diameters:
+          type: array
+          items:
+            $ref: "#/components/schemas/Length"
+        density:
+          oneOf:
+            - $ref: "#/components/schemas/Density"
+            - type: "null"
+        nozzle_temperature:
+          $ref: "#/components/schemas/TemperatureRange"
+        bed_temperature:
+          $ref: "#/components/schemas/TemperatureRange"
+        drying:
+          oneOf:
+            - $ref: "#/components/schemas/CatalogDrying"
+            - type: "null"
+        discontinued:
+          type: boolean
+        colors:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogColorSummary"
+        owned:
+          description: How many spools of this filament you have in stock.
+          type: integer
+          minimum: 0
+    CatalogColorSummary:
+      type: object
+      required: [id, name, hex, owned]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        hex:
+          type: array
+          items:
+            type: string
+            pattern: "^#[0-9A-F]{6}$"
+        owned:
+          description: How many spools of this color you have in stock.
+          type: integer
+          minimum: 0
+    CatalogColor:
+      type: object
+      required: [id, name, hex, transmission_distance, filament, owned]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        hex:
+          type: array
+          items:
+            type: string
+            pattern: "^#[0-9A-F]{6}$"
+        transmission_distance:
+          description: How far light passes through the filament, as HueForge measures it, or `null` when not known.
+          oneOf:
+            - $ref: "#/components/schemas/Length"
+            - type: "null"
+        filament:
+          $ref: "#/components/schemas/CatalogFilamentRef"
+        owned:
+          description: How many spools of this color you have in stock.
+          type: integer
+          minimum: 0
+    CatalogFilamentRef:
+      type: object
+      required: [id, brand, name, material]
+      properties:
+        id:
+          type: string
+        brand:
+          type: string
+        name:
+          type: string
+        material:
+          type: string
+    CatalogFilamentList:
+      type: object
+      required: [items, next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogFilament"
+        next:
+          description: The cursor for the next page, or `null` on the last page.
+          type: [string, "null"]
+
+    NewDryingRunRequest:
+      type: object
+      required: [spools, place, started_at, temperature, duration]
+      properties:
+        spools:
+          description: The codes of the spools that were dried.
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/SpoolCode"
+        place:
+          description: The dryer's code, or `null` for somewhere else, such as an oven.
+          oneOf:
+            - $ref: "#/components/schemas/PlaceCode"
+            - type: "null"
+        started_at:
+          type: string
+          format: date-time
+        temperature:
+          $ref: "#/components/schemas/Temperature"
+        duration:
+          $ref: "#/components/schemas/Duration"
+        notes:
+          type: string
+    DryingRunPatchRequest:
+      description: A JSON Merge Patch. A member left out is unchanged.
+      type: object
+      properties:
+        started_at:
+          type: string
+          format: date-time
+        temperature:
+          $ref: "#/components/schemas/Temperature"
+        duration:
+          $ref: "#/components/schemas/Duration"
+        notes:
+          type: [string, "null"]
+
     TokenRequest:
       type: object
       required: [grant_type, client_id, client_secret]
@@ -1733,3 +2371,105 @@ components:
         errors:
           - pointer: /starting/value
             detail: A starting weight is more than 0 g.
+    DryingRun:
+      value:
+        id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+        source: person
+        started_at: "2026-12-10T20:00:00Z"
+        duration: { value: 240, unit: min }
+        temperature: { value: 50, unit: C }
+        place:
+          code: D4X
+          name: Sunlu S4
+          spot: { column: null, row: null, position: null }
+        spools: [K7Q2M, R4T9X]
+        notes: null
+        updated_at: "2026-12-10T20:01:12Z"
+    DryingRunList:
+      value:
+        items:
+          - id: 7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918
+            source: ams
+            started_at: "2026-12-12T07:30:00Z"
+            duration: { value: 8, unit: h }
+            temperature: null
+            place:
+              code: M3T
+              name: H2D A
+              spot: { column: null, row: null, position: null }
+            spools: [P9WZT]
+            notes: null
+            updated_at: "2026-12-12T15:30:00Z"
+        next: null
+    NewDryingRunRequest:
+      value:
+        spools: [K7Q2M, R4T9X]
+        place: D4X
+        started_at: "2026-12-10T20:00:00Z"
+        temperature: { value: 50, unit: C }
+        duration: { value: 4, unit: h }
+    DryingRunPatchRequest:
+      value:
+        duration: { value: 300, unit: min }
+    CatalogFilament:
+      value:
+        id: prusament-pla-galaxy
+        brand: Prusament
+        name: PLA Galaxy
+        material: PLA
+        diameters:
+          - { value: 1.75, unit: mm }
+        density: { value: 1.24, unit: g/cm3 }
+        nozzle_temperature:
+          min: { value: 205, unit: C }
+          max: { value: 225, unit: C }
+        bed_temperature:
+          min: { value: 40, unit: C }
+          max: { value: 60, unit: C }
+        drying:
+          temperature: { value: 50, unit: C }
+          duration: { value: 240, unit: min }
+        discontinued: false
+        colors:
+          - id: 6b3c0d5e-2f1a-4c8e-9d7b-0a1e2f3c4d5e
+            name: Galaxy Black
+            hex: ["#2B2B2E"]
+            owned: 2
+        owned: 2
+    CatalogFilamentList:
+      value:
+        items:
+          - id: prusament-pla-galaxy
+            brand: Prusament
+            name: PLA Galaxy
+            material: PLA
+            diameters:
+              - { value: 1.75, unit: mm }
+            density: { value: 1.24, unit: g/cm3 }
+            nozzle_temperature:
+              min: { value: 205, unit: C }
+              max: { value: 225, unit: C }
+            bed_temperature:
+              min: { value: 40, unit: C }
+              max: { value: 60, unit: C }
+            drying: null
+            discontinued: false
+            colors:
+              - id: 6b3c0d5e-2f1a-4c8e-9d7b-0a1e2f3c4d5e
+                name: Galaxy Black
+                hex: ["#2B2B2E"]
+                owned: 2
+            owned: 2
+        next: eyJvZmZzZXQiOjUwfQ
+    CatalogColor:
+      value:
+        id: 6b3c0d5e-2f1a-4c8e-9d7b-0a1e2f3c4d5e
+        name: Galaxy Black
+        hex: ["#2B2B2E"]
+        transmission_distance: { value: 0.3, unit: mm }
+        filament:
+          id: prusament-pla-galaxy
+          brand: Prusament
+          name: PLA Galaxy
+          material: PLA
+        owned: 2

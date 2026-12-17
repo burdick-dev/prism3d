@@ -1,0 +1,14 @@
+rules:
+  - id: prism3d-archive-path-from-blob-key
+    message: >-
+      Semgrep CI flags filesystem opens that derive a path from a blob key
+      (rust.actix.path-traversal.tainted-path.tainted-path). Look up and reopen
+      the temporary file that staging already created instead.
+    severity: ERROR
+    languages: [rust]
+    paths:
+      include:
+        - "**/three_mf.rs"
+    pattern-either:
+      - pattern: File::open($STAGED.blob_path($KEY))
+      - pattern: File::open($DIRECTORY.join($KEY.to_string()))

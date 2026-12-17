@@ -5,6 +5,7 @@ import { fromSaved, type StorageChoice, type StorageDraft, storageUpdate } from 
 import { StorageConflict, type StorageSettings, type useStorageSettings } from "./requests";
 
 type Feedback = "saved" | "failed" | "conflict" | "reload-failed";
+const reloadRequired: readonly (Feedback | undefined)[] = ["conflict", "reload-failed"];
 
 export function StorageEditor({
   settings,
@@ -15,8 +16,9 @@ export function StorageEditor({
   const [feedback, setFeedback] = useState<Feedback>();
   const { busy, run } = useOneAtATime();
   const draft = edits ?? fromSaved(settings);
-  const conflicted = feedback === "conflict" || feedback === "reload-failed";
+  const conflicted = reloadRequired.includes(feedback);
   const update = !conflicted && storageUpdate(settings, draft);
+  const external = draft.mode === "external";
 
   function change(values: Partial<StorageDraft>) {
     setEdits({ ...draft, ...values });
@@ -51,23 +53,57 @@ export function StorageEditor({
 
   return (
     <form className="project-storage-form" onSubmit={submit} autoComplete="off">
-      <fieldset disabled={busy} className="project-storage-fields">
-        <legend className="project-storage-label">Storage destination</legend>
-        {!settings.destination_locked && <StorageChoices mode={draft.mode} choose={(mode) => change({ mode })} />}
-        {draft.mode === "external" && <ExternalFields draft={draft} change={change} settings={settings} />}
-      </fieldset>
-      <StorageFeedback feedback={feedback} busy={busy} external={draft.mode === "external"} />
-      <div className="project-storage-actions">
-        <Button type="submit" disabled={busy || !update}>
-          {draft.mode === "external" ? "Test and save" : "Save storage"}
-        </Button>
-        {conflicted && (
-          <Button type="button" variant="secondary" disabled={busy} onClick={reloadLatest}>
-            Reload storage settings
-          </Button>
-        )}
-      </div>
+      <StorageFields busy={busy} draft={draft} change={change} settings={settings} />
+      <StorageFeedback feedback={feedback} busy={busy} external={external} />
+      <StorageActions
+        busy={busy}
+        canSave={Boolean(update)}
+        external={external}
+        reload={conflicted ? reloadLatest : undefined}
+      />
     </form>
+  );
+}
+
+type StorageFieldsProps = {
+  draft: StorageDraft;
+  change: (values: Partial<StorageDraft>) => void;
+  settings: StorageSettings;
+};
+
+function StorageFields({ busy, ...fields }: StorageFieldsProps & { busy: boolean }) {
+  const { draft, change, settings } = fields;
+  return (
+    <fieldset disabled={busy} className="project-storage-fields">
+      <legend className="project-storage-label">Storage destination</legend>
+      {!settings.destination_locked && <StorageChoices mode={draft.mode} choose={(mode) => change({ mode })} />}
+      {draft.mode === "external" && <ExternalFields {...fields} />}
+    </fieldset>
+  );
+}
+
+function StorageActions({
+  busy,
+  canSave,
+  external,
+  reload,
+}: {
+  busy: boolean;
+  canSave: boolean;
+  external: boolean;
+  reload?: () => void;
+}) {
+  return (
+    <div className="project-storage-actions">
+      <Button type="submit" disabled={busy || !canSave}>
+        {external ? "Test and save" : "Save storage"}
+      </Button>
+      {reload && (
+        <Button type="button" variant="secondary" disabled={busy} onClick={reload}>
+          Reload storage settings
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -86,15 +122,7 @@ function StorageChoices({ mode, choose }: { mode?: StorageChoice; choose: (mode:
   );
 }
 
-function ExternalFields({
-  draft,
-  change,
-  settings,
-}: {
-  draft: StorageDraft;
-  change: (values: Partial<StorageDraft>) => void;
-  settings: StorageSettings;
-}) {
+function ExternalFields({ draft, change, settings }: StorageFieldsProps) {
   const readOnly = settings.destination_locked;
   return (
     <>

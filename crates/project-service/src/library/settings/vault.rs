@@ -21,14 +21,19 @@ pub(super) struct CredentialPair {
 
 impl CredentialPair {
     pub fn valid(&self) -> bool {
-        (1..=512).contains(&self.access_key_id.len())
-            && self
-                .access_key_id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-            && (1..=512).contains(&self.secret_access_key.len())
-            && self.secret_access_key.bytes().all(|b| b.is_ascii_graphic())
+        valid_access_id(&self.access_key_id) && valid_secret(&self.secret_access_key)
     }
+}
+
+fn valid_access_id(value: &str) -> bool {
+    (1..=512).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+fn valid_secret(value: &str) -> bool {
+    (1..=512).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic())
 }
 
 impl StorageKey {

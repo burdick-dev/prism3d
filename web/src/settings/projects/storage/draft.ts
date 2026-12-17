@@ -22,20 +22,31 @@ export function fromSaved({ mode, external }: StorageSettings): StorageDraft {
 }
 
 export function storageUpdate(settings: StorageSettings, draft: StorageDraft): StorageUpdate | null {
-  if (draft.mode === "bundled") {
-    if (settings.destination_locked || settings.mode === "bundled") return null;
-    return { revision: settings.revision, mode: "bundled" };
+  switch (draft.mode) {
+    case "bundled":
+      return bundledUpdate(settings);
+    case "external":
+      return externalUpdate(settings, draft);
+    default:
+      return null;
   }
-  return draft.mode === "external" ? externalUpdate(settings, draft) : null;
+}
+
+function bundledUpdate({ destination_locked, mode, revision }: StorageSettings): StorageUpdate | null {
+  if (destination_locked || mode === "bundled") return null;
+  return { revision, mode: "bundled" };
 }
 
 function externalUpdate(settings: StorageSettings, draft: StorageDraft): StorageUpdate | null {
-  const { endpoint, bucket, region, access_key_id, secret_access_key } = draft;
+  const { access_key_id, secret_access_key } = draft;
   const { revision, destination_locked } = settings;
-  if (!access_key_id.trim() || !secret_access_key.trim()) return null;
-  const destination = destination_locked
-    ? settings.external
-    : { endpoint: endpoint.trim() || null, bucket: bucket.trim(), region: region.trim() };
-  if (!destination?.bucket || !destination.region) return null;
+  const destination = destination_locked ? settings.external : draftDestination(draft);
+  if (!destination) return null;
+  const required = [destination.bucket, destination.region, access_key_id.trim(), secret_access_key.trim()];
+  if (!required.every(Boolean)) return null;
   return { revision, mode: "external", ...destination, access_key_id, secret_access_key };
+}
+
+function draftDestination({ endpoint, bucket, region }: StorageDraft) {
+  return { endpoint: endpoint.trim() || null, bucket: bucket.trim(), region: region.trim() };
 }

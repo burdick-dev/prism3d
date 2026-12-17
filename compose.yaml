@@ -81,6 +81,8 @@ services:
         condition: service_healthy
       project-storage-init:
         condition: service_completed_successfully
+        # Read generated credentials on first boot, but keep Discover available if init fails.
+        required: false
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 2s
@@ -117,6 +119,9 @@ services:
     depends_on:
       project-storage-init:
         condition: service_completed_successfully
+        # A required failure aborts the whole Compose startup, including the proxy.
+        # The pinned RustFS entrypoint refuses missing or empty _FILE credentials before serving.
+        required: false
     configs:
       - source: project_buckets
         target: /etc/rustfs/bootstrap/buckets.json

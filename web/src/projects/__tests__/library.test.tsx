@@ -106,6 +106,20 @@ test("a failed Library read can be retried and is not shown as an empty Library"
   expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
 });
 
+test("a failed Library refresh keeps the last saved projects visible", async () => {
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: { ...empty, projects: [project] } },
+    [`GET ${libraryApi}/proj-1`]: { body: project },
+  });
+  const user = openPage(libraryPath);
+  await user.click(await screen.findByRole("link", { name: project.title }));
+  api.route(`GET ${libraryApi}`, { status: 503 });
+  await user.click(await screen.findByRole("link", { name: "Back to Library" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/could not refresh the library/i);
+  expect(screen.getByRole("link", { name: project.title })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Import 3MF" })).toBeTruthy();
+});
+
 test("Library searches title, creator, license and source across saved projects", async () => {
   fakeApi({
     [`GET ${libraryApi}`]: {
@@ -294,17 +308,20 @@ test("a pending manual save stays on import and a 201 opens the saved project", 
   expect(attribution.queryByText("License")).toBeNull();
 });
 
-test.each([{ status: 502 }, { status: 200, body: { error: "Unrelated proxy reply" } }])(
-  "a non-project response to saving (%p) leaves the user on the import form",
-  async (reply) => {
-    fakeApi({ [`GET ${libraryApi}`]: { body: empty }, [`POST ${libraryApi}`]: reply });
-    const user = openPage(importPath);
-    const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
-    await user.upload(file, new File(["mesh"], project.file_name));
-    await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
-    await user.click(screen.getByRole("button", { name: "Save project" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Could not save the project. Try again.");
-    expect(window.location.pathname).toBe(importPath);
-    expect(file.files?.[0]?.name).toBe(project.file_name);
-  },
-);
+test.each([
+  ["no JSON", { status: 502 }],
+  ["an error instead of the project", { status: 200, body: { error: "Unrelated proxy reply" } }],
+  ["no revision ID", { status: 201, body: { ...project, revision_id: "" } }],
+  ["a missing nullable field", { status: 201, body: { ...project, creator: undefined } }],
+  ["an unconfirmed save", { status: 202, body: project }],
+] as const)("a save reply with %s leaves the user on the import form", async (_, reply) => {
+  fakeApi({ [`GET ${libraryApi}`]: { body: empty }, [`POST ${libraryApi}`]: reply });
+  const user = openPage(importPath);
+  const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
+  await user.upload(file, new File(["mesh"], project.file_name));
+  await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
+  await user.click(screen.getByRole("button", { name: "Save project" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not save the project. Try again.");
+  expect(window.location.pathname).toBe(importPath);
+  expect(file.files?.[0]?.name).toBe(project.file_name);
+});

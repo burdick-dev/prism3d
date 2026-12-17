@@ -1,3 +1,4 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Banner, Button } from "../../ui";
 import { IMPORT_PROJECT, LIBRARY } from "../location";
@@ -42,11 +43,23 @@ export function NoObjectStorage() {
   );
 }
 
-export function LibraryError({ children, retry, busy }: { children: ReactNode; retry: () => void; busy: boolean }) {
+export function LibraryReadFeedback({
+  query,
+  loading,
+  failure,
+  stale = failure,
+}: {
+  query: UseQueryResult;
+  loading: string;
+  failure: string;
+  stale?: string;
+}) {
+  if (query.isPending) return <p role="status">{loading}</p>;
+  if (!query.isError) return null;
   return (
     <section className="card project-panel">
-      <Banner>{children}</Banner>
-      <Button type="button" variant="secondary" disabled={busy} onClick={retry}>
+      <Banner>{query.data ? stale : failure}</Banner>
+      <Button type="button" variant="secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>
         Try again
       </Button>
     </section>

@@ -80,16 +80,22 @@ async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, StdF
 
 fn file_name(field: &Field<'_>) -> Result<String, ApiError> {
     let name = field.file_name().unwrap_or_default();
-    if name.len() > MAX_NAME
-        || name.contains(['/', '\\', ':'])
-        || name.chars().any(char::is_control)
-        || !name.rsplit_once('.').is_some_and(|(stem, extension)| {
-            !stem.trim().is_empty() && extension.eq_ignore_ascii_case("3mf")
-        })
-    {
+    if !simple_file_name(name) || !has_3mf_extension(name) {
         return Err(ApiError::invalid("Choose one .3mf file with a valid name."));
     }
     Ok(name.to_owned())
+}
+
+fn simple_file_name(name: &str) -> bool {
+    name.len() <= MAX_NAME
+        && !name.contains(['/', '\\', ':'])
+        && !name.chars().any(char::is_control)
+}
+
+fn has_3mf_extension(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.trim().is_empty() && extension.eq_ignore_ascii_case("3mf")
+    })
 }
 
 async fn spool(mut field: Field<'_>, mut remaining: u64) -> Result<StdFile, ApiError> {

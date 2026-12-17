@@ -1,9 +1,10 @@
 import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
+import type { ProjectImport } from "../data/library-api";
 import { useLibrary, useSaveProject } from "../data/use-library";
 import { webUrl } from "../data/web-url";
 import { LIBRARY, navigateProjects, projectAddress } from "../location";
-import { LibraryError, LibraryHeading, NoObjectStorage } from "./parts";
+import { LibraryHeading, LibraryReadFeedback, NoObjectStorage } from "./parts";
 
 export function ImportPage({ focus }: { focus: boolean }) {
   const library = useLibrary();
@@ -15,12 +16,11 @@ export function ImportPage({ focus }: { focus: boolean }) {
         <ImportForm />
       ) : (
         <>
-          {library.isPending ? <p role="status">Checking object storage…</p> : null}
-          {library.isError ? (
-            <LibraryError busy={library.isFetching} retry={() => void library.refetch()}>
-              Could not check if object storage is configured.
-            </LibraryError>
-          ) : null}
+          <LibraryReadFeedback
+            query={library}
+            loading="Checking object storage…"
+            failure="Could not check if object storage is configured."
+          />
           {canImport === false ? <NoObjectStorage /> : null}
           <div>
             <Cancel />
@@ -40,14 +40,11 @@ function ImportForm() {
   const importId = useRef<string | null>(null);
   const save = useSaveProject();
   const title = editedTitle ?? file?.name.replace(/\.3mf$/i, "").trim() ?? "";
-  const draft =
-    file && title.trim() && webUrl(source.trim())
-      ? { file, title: title.trim(), source_url: source.trim(), creator: creator.trim(), license: license.trim() }
-      : null;
+  const draft = save.isPending ? null : importDraft(file, { title, source_url: source, creator, license });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || save.isPending) return;
+    if (!draft) return;
     importId.current ??= newImportId();
     save.mutate(
       { ...draft, import_id: importId.current },
@@ -95,16 +92,28 @@ function ImportForm() {
           />
         </div>
       </fieldset>
-      {save.isError ? <Banner>{save.error.message}</Banner> : null}
-      {save.isPending ? <p role="status">Saving project…</p> : null}
+      <ImportFeedback save={save} />
       <div className="project-chips">
         <Cancel disabled={save.isPending} />
-        <Button type="submit" disabled={!draft || save.isPending}>
+        <Button type="submit" disabled={!draft}>
           Save project
         </Button>
       </div>
     </form>
   );
+}
+
+function importDraft(file: File | null, fields: Omit<ProjectImport, "file" | "import_id">) {
+  const title = fields.title.trim();
+  const source_url = fields.source_url.trim();
+  if (!file || !title || !webUrl(source_url)) return null;
+  return { file, title, source_url, creator: fields.creator.trim(), license: fields.license.trim() };
+}
+
+function ImportFeedback({ save }: { save: ReturnType<typeof useSaveProject> }) {
+  if (save.isError) return <Banner>{save.error.message}</Banner>;
+  if (save.isPending) return <p role="status">Saving project…</p>;
+  return null;
 }
 
 function ImportFile({ onSelect }: { onSelect: (file: File | null) => void }) {

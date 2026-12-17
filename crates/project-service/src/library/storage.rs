@@ -177,8 +177,8 @@ impl Bucket {
     }
 
     pub(super) async fn put(&self, staged: &StagedPackage) -> Result<(), ApiError> {
-        for key in staged.manifest().blob_keys() {
-            let body = ByteStream::from_path(staged.blob_path(key))
+        for (key, path) in staged.blobs() {
+            let body = ByteStream::from_path(path)
                 .await
                 .map_err(|_| ApiError::local("read staged part"))?;
             let result = self

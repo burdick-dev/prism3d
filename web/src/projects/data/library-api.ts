@@ -75,21 +75,27 @@ function importForm({ creator, license, ...required }: ProjectImport) {
 
 async function readSaveReply(response: Response): Promise<Project> {
   const reply: (Partial<Project> & { error?: unknown }) | null = await response.json().catch(() => null);
-  if (response.status === 201 || response.status === 200) {
-    if (!isProject(reply)) throw new Error(saveFallback);
-    return reply;
-  }
-  const error = typeof reply?.error === "string" ? reply.error.trim() : "";
-  throw new Error(error || saveFallback);
+  if (![200, 201].includes(response.status)) throw new Error(saveErrorMessage(reply?.error));
+  if (!isProject(reply)) throw new Error(saveFallback);
+  return reply;
+}
+
+function saveErrorMessage(error: unknown) {
+  return (typeof error === "string" ? error.trim() : "") || saveFallback;
 }
 
 function isProject(reply: Partial<Project> | null): reply is Project {
-  return (
-    !!reply &&
-    [reply.id, reply.title, reply.file_name, reply.source_url, reply.revision_id].every(
-      (value) => typeof value === "string" && value.length > 0,
-    ) &&
-    (reply.creator === null || typeof reply.creator === "string") &&
-    (reply.license === null || typeof reply.license === "string")
-  );
+  if (!reply) return false;
+  const { id, title, file_name, source_url, revision_id, creator, license } = reply;
+  const required = [id, title, file_name, source_url, revision_id];
+  const attribution = [creator, license];
+  return required.every(isNonEmptyString) && attribution.every(isNullableString);
+}
+
+function isNonEmptyString(value: unknown) {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isNullableString(value: unknown) {
+  return value === null || typeof value === "string";
 }

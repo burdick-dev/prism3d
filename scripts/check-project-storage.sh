@@ -2,17 +2,40 @@
 set -eu
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 project=prism3d-project-storage-check-$$
+override=$(mktemp)
 compose() {
-  docker compose --env-file /dev/null -f "$root/compose.yaml" -p "$project" "$@"
+  docker compose --env-file /dev/null -f "$root/compose.yaml" -f "$override" -p "$project" "$@"
 }
 cleanup() {
-  compose down -v
+  compose down -v -t 1
+  rm -f "$override"
 }
 trap cleanup EXIT
 
+# Exercise the real dependency graph and mounts without building the Projects app in scripts CI.
+PROJECTS_PROBE_IMAGE=$(docker compose --env-file /dev/null -f "$root/compose.yaml" config --images project-storage-init)
+export PROJECTS_PROBE_IMAGE
+cat > "$override" <<'EOF'
+services:
+  projects:
+    image: ${PROJECTS_PROBE_IMAGE}
+    user: "10001:10001"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        test -s "$$PROJECT_BUILTIN_S3_CREDENTIALS_DIR/access-key"
+        test -s "$$PROJECT_STORAGE_SETTINGS_KEY_FILE"
+        exec sleep infinity
+    healthcheck:
+      test: ["CMD", "true"]
+    restart: "no"
+  rustfs:
+    restart: "no"
+EOF
+
 check_bucket() {
   # RustFS's authenticated health check waits for bootstrap, not just the S3 listener.
-  compose up -d --wait --wait-timeout 60 "$@" rustfs
+  compose up -d --no-build --wait --wait-timeout 60 "$@" projects rustfs
   # Expand these variables inside RustFS, not in the caller's shell.
   # shellcheck disable=SC2016
   compose exec -T rustfs sh -eu -c '
@@ -51,30 +74,44 @@ if [ "$before" != "$after" ] || [ "$settings_before" != "$settings_after" ]; the
 fi
 
 # Losing the independent Settings key must not silently replace it or prevent local storage startup.
+# shellcheck disable=SC2016
 compose run --rm -T --entrypoint /bin/sh project-storage-init -eu -c '
-  rm /run/project-settings/credentials/key
+  key=/run/project-settings/credentials/key
+  mv "$key" "$key.saved"
   sh /provision-project-storage.sh
-  test ! -e /run/project-settings/credentials/key
+  test ! -e "$key"
+  mv "$key.saved" "$key"
 '
 
-# Damage only the disposable test volume. The initializer must not replace either key.
-compose run --rm -T --entrypoint /bin/sh project-storage-init \
-  -c 'rm /run/project-storage/credentials/secret-key'
-if error=$(compose run --rm -T project-storage-init 2>&1); then
-  echo "The initializer accepted an incomplete credential pair." >&2
+container_state() {
+  docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$(compose ps -aq "$1")"
+}
+
+# Cold restart with a damaged pair: a failed init must not block Projects.
+compose stop -t 1
+compose rm -f project-storage-init projects rustfs
+compose run --rm -T --entrypoint /bin/sh project-storage-init -ec '
+  rm /run/project-storage/credentials/secret-key
+'
+compose up -d --no-build projects rustfs
+compose exec -T projects true
+compose up -d --no-build --no-deps --wait --wait-timeout 30 projects
+if [ "$(container_state project-storage-init)" != "exited 1" ]; then
+  echo "The initializer did not reject the incomplete credential pair." >&2
   exit 1
 fi
-case "$error" in
-  *"Bundled Projects storage credential files are incomplete."*) ;;
-  *) printf '%s\n' "$error" >&2; exit 1 ;;
-esac
-# shellcheck disable=SC2016
-remaining=$(compose exec -T rustfs sh -eu -c '
-  test ! -e "$RUSTFS_SECRET_KEY_FILE"
-  sha256sum "$RUSTFS_ACCESS_KEY_FILE"
+if [ "$(container_state rustfs)" != "exited 1" ] ||
+  ! compose logs rustfs | grep -q 'RUSTFS_SECRET_KEY_FILE points to an unreadable file'; then
+  echo "RustFS did not fail closed on the missing credential." >&2
+  exit 1
+fi
+remaining=$(compose run --rm -T --entrypoint /bin/sh project-storage-init -eu -c '
+  test ! -e /run/project-storage/credentials/secret-key
+  sha256sum /run/project-storage/credentials/access-key
 ')
-if [ "$remaining" != "$(printf '%s\n' "$before" | sed -n '1p')" ]; then
-  echo "The initializer replaced the surviving access key." >&2
+if [ "$remaining" != "$(printf '%s\n' "$before" | sed -n '1p')" ] ||
+  [ "$(check_settings_key)" != "$settings_before" ]; then
+  echo "The initializer replaced a surviving key." >&2
   exit 1
 fi
-echo "Bundled Projects storage bootstrapped a private bucket, retained its credentials and separate Settings key, and did not replace lost keys."
+echo "Bundled Projects storage bootstrapped a private bucket and retained its keys. An incomplete pair blocked RustFS, not Projects."

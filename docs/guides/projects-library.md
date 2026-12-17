@@ -18,7 +18,7 @@ Library uses your Prism3D profile and requires sign-in.
 2. Open **Projects → Library → Import 3MF**, choose the file, paste the listing URL, and enter the creator and license if you know them. The URL is attribution: Prism3D doesn't fetch the listing or download the file from the site.
 3. Save the project. Use **Download 3MF** on its page to open the saved revision in your slicer.
 
-If Library says storage is unavailable, run `docker compose ps projects rustfs` to check that both services are running. Discover doesn't depend on the bucket and its [search keys](discover.md) are separate.
+If Library says storage is unavailable, run `docker compose ps -a projects rustfs` and `docker compose logs project-storage-init rustfs`. If an existing credential pair is incomplete, RustFS refuses to serve the bucket. Restore the original credentials from backup; Compose does not replace them. Discover still starts and its [search keys](discover.md) are separate. `docker compose up --wait` reports the failed storage startup even when Discover is available.
 
 The `projects_blobs` Compose volume holds the files and Postgres holds the Library records. Back up both and keep the `project_storage_keys` credentials volume with the workshop. Don't run `docker compose down -v` on a workshop you want to keep.
 

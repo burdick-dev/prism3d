@@ -2,36 +2,43 @@
 set -eu
 umask 077
 
-provision() (
+write_keys() {
+  pending=$1
+  shift
+  for spec do
+    hexdump -v -n "${spec#*:}" -e '1/1 "%02x"' /dev/urandom > "$pending/${spec%:*}" || return 1
+  done
+}
+
+publish_keys() {
+  pending=$1
+  keys=$2
+  shift 2
+  # The runtime services read these files as UID 10001, not root.
+  write_keys "$pending" "$@" && chown -R 10001:10001 "$pending" && mv -T "$pending" "$keys"
+}
+
+# Generate only for a new credential directory; an existing directory is never repaired.
+provision_new() (
   keys=$1
   shift
-  if [ -d "$keys" ]; then
-    # Do not replace previously provisioned credentials if a file is lost.
-    while [ "$#" -gt 0 ]; do
-      [ -s "$keys/$1" ] || exit 1
-      shift 2
-    done
-    exit 0
-  fi
+  [ ! -d "$keys" ] || exit 0
 
   # Publish the whole directory so an interrupted first start leaves no partial credentials.
   pending=$(mktemp -d "${keys%/*}/.pending.XXXXXX") || exit 1
   trap 'rm -rf "$pending"' EXIT
-  while [ "$#" -gt 0 ]; do
-    hexdump -v -n "$2" -e '1/1 "%02x"' /dev/urandom > "$pending/$1" || exit 1
-    shift 2
-  done
-  # The runtime services read these files as UID 10001, not root.
-  chown -R 10001:10001 "$pending" || exit 1
-  mv -T "$pending" "$keys"
+  publish_keys "$pending" "$keys" "$@"
 )
 
-if ! provision /run/project-storage/credentials access-key 16 secret-key 32; then
+bundled=/run/project-storage/credentials
+if ! provision_new "$bundled" access-key:16 secret-key:32 ||
+  [ ! -s "$bundled/access-key" ] || [ ! -s "$bundled/secret-key" ]; then
   echo "Bundled Projects storage credential files are incomplete." >&2
   exit 1
 fi
 
 # RustFS never mounts this volume. A missing Settings key must not block bundled storage.
-if ! provision /run/project-settings/credentials key 32; then
+settings=/run/project-settings/credentials
+if ! provision_new "$settings" key:32 || [ ! -s "$settings/key" ]; then
   echo "Projects storage Settings encryption key is unavailable." >&2
 fi

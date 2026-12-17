@@ -4,12 +4,18 @@ import { StorageEditor } from "./editor";
 import type { StorageSettings, useStorageSettings } from "./requests";
 import "./storage.css";
 
-const modeLabels: Record<StorageSettings["mode"], string> = {
-  bundled: "Bundled storage (private RustFS bucket)",
-  external: "External bucket",
-  managed: "Managed",
-  unavailable: "Unavailable",
-};
+const lockedDestination = "Storage is locked after the first import because there is no file migration.";
+const modeDetails: Record<StorageSettings["mode"], { label: string; disabledReason?: string; lockedReason?: string }> =
+  {
+    bundled: { label: "Bundled storage (private RustFS bucket)", lockedReason: lockedDestination },
+    external: { label: "External bucket" },
+    managed: { label: "Managed" },
+    unavailable: {
+      label: "Unavailable",
+      disabledReason: "No project storage is configured. Storage settings are disabled for this deployment.",
+      lockedReason: lockedDestination,
+    },
+  };
 
 export function StoragePanel({ storage }: { storage: ReturnType<typeof useStorageSettings> }) {
   const heading = useId();
@@ -48,7 +54,7 @@ function StorageDetails({
   const readOnly = readOnlyReason(settings);
   return (
     <>
-      <p>Current storage: {modeLabels[settings.mode]}</p>
+      <p>Current storage: {modeDetails[settings.mode].label}</p>
       {readOnly ? (
         <p className="quiet" role="status">
           {readOnly}
@@ -57,7 +63,7 @@ function StorageDetails({
         <>
           <p className="quiet">
             {settings.destination_locked
-              ? "Storage is locked after the first import because there is no file migration. You can replace credentials for the same destination."
+              ? `${lockedDestination} You can replace credentials for the same destination.`
               : lockExplanation}
           </p>
           <StorageEditor settings={settings} save={storage.save} reload={storage.reload} />
@@ -72,13 +78,7 @@ const lockExplanation =
 
 function readOnlyReason({ mode, can_configure, destination_locked }: StorageSettings) {
   if (mode === "managed") return "Project storage is managed by your deployment, not in Settings.";
-  if (!can_configure) {
-    return mode === "unavailable"
-      ? "No project storage is configured. Storage settings are disabled for this deployment."
-      : "Storage settings are disabled for this deployment.";
-  }
-  if (destination_locked && mode !== "external") {
-    return "Storage is locked after the first import because there is no file migration.";
-  }
-  return null;
+  const { disabledReason = "Storage settings are disabled for this deployment.", lockedReason } = modeDetails[mode];
+  if (!can_configure) return disabledReason;
+  return destination_locked ? lockedReason : undefined;
 }

@@ -6,7 +6,7 @@
 
 - every operation names a scope, and describes 401, 403 and 404;
 - errors are `application/problem+json`;
-- every request and answer body has an example, and Spectral checks each example against its schema;
+- every JSON request and answer body has an example, and Spectral checks each example against its schema; a label's PNG, SVG or PDF needs none;
 - a list answers `items` and `next`, and takes `limit` and `cursor`;
 - every property of an answer is required, so a missing value is `null`, never left out;
 - a measured value is an amount with its unit, never a bare number;
@@ -18,7 +18,7 @@ Run `bun run api:lint`. CI runs it on every pull request, and fails on any warni
 
 ## What it covers so far
 
-The token endpoint, spools and their tags, places, moving a spool, usage reports and weighings: the scenarios the ADR names. Drying runs, the catalog and labels are added next. Until the service serves this document, its `info.version` stays `1.0.0-draft`, and nothing promises it to a client.
+The token endpoint, spools and their tags, places, moving a spool, usage reports, weighings, drying runs, the catalog and labels: every scope the ADR names. Until the service serves this document, its `info.version` stays `1.0.0-draft`, and nothing promises it to a client.
 
 ## Still to come
 

@@ -56,7 +56,7 @@ export type RefillWeight = {
   reusable_spools: ReusableType[];
 };
 
-export type PlaceRef = { id: string; name: string; kind: string };
+export type PlaceRef = { code: string; name: string; kind: string };
 
 export type Location = { text: string; spools: number } & (
   | { kind: "yours"; place: PlaceRef }
@@ -96,7 +96,7 @@ export type Preview = {
 };
 
 /** A location's choice, as the import takes it. */
-export type PlaceChoice = { place_id: string } | { create: true; name?: string } | { not_placed: true };
+export type PlaceChoice = { place: string } | { create: true; name?: string } | { not_placed: true };
 
 /** The person's choices, kept while they move between the steps. */
 export type Draft = {
@@ -133,7 +133,7 @@ export function draftOf(preview: Preview): Draft {
     differences: keyed([]),
     refills: keyed(refills),
     places: keyed(places),
-    onPrinter: preview.places.printer_destination?.id ?? "",
+    onPrinter: preview.places.printer_destination?.code ?? "",
     skip: [],
   };
 }
@@ -166,7 +166,7 @@ export function importBody(source: ImportSource, file: string, preview: Preview,
     differences: chosenValues(preview, draft.differences),
     refills: refillChoices(preview, draft.refills),
     places: draft.places,
-    ...(onPrinter ? { on_printer: draft.onPrinter ? { place_id: draft.onPrinter } : { not_placed: true } } : {}),
+    ...(onPrinter ? { on_printer: draft.onPrinter ? { place: draft.onPrinter } : { not_placed: true } } : {}),
     ...(draft.skip.length > 0 ? { skip: draft.skip } : {}),
   };
 }

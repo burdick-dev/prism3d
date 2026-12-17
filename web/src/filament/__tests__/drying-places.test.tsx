@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { OnePlace, Places } from "../data/places";
-import { CODES, DRYER, places, RACK_C } from "./place-fixtures";
+import { DRYER, places, RACK_C } from "./place-fixtures";
 import { shelf } from "./spool-fixtures";
 
 const PLACES = "/api/filament/places";
@@ -12,7 +12,7 @@ const PLACES = "/api/filament/places";
 const dried: Places = {
   ...places,
   places: places.places.map((place) =>
-    place.id === DRYER ? { ...place, last_dried: new Date("2026-12-08T14:00").toISOString() } : place,
+    place.code === DRYER ? { ...place, last_dried: new Date("2026-12-08T14:00").toISOString() } : place,
   ),
 };
 
@@ -41,7 +41,7 @@ describe("Drying from Places", () => {
     await within(dialog).findByRole("option", { name: "Sunlu dryer" });
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
 
-    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER, spools: ["M2FZC"] });
+    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place: DRYER, spools: ["M2FZC"] });
     expect(
       await within(screen.getByRole("region", { name: "Sunlu dryer" })).findByText(
         "Dryer · 1 spool · last dried Dec 8",
@@ -65,8 +65,7 @@ describe("Drying from Places", () => {
 describe("Drying from One place", () => {
   const sunlu: OnePlace = {
     place: {
-      id: DRYER,
-      code: CODES[DRYER],
+      code: DRYER,
       name: "Sunlu dryer",
       kind: "dryer",
       path: "Sunlu dryer",
@@ -102,7 +101,7 @@ describe("Drying from One place", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
 
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({
-      place_id: DRYER,
+      place: DRYER,
       spools: ["K7Q2M", "B3XR9", "M2FZC"],
     });
     expect(await screen.findByText("Dryer · 3 spools · last dried Dec 8")).toBeTruthy();
@@ -118,7 +117,7 @@ describe("Drying from One place", () => {
           place: {
             ...sunlu.place,
             id: RACK_C,
-            code: CODES[RACK_C],
+            code: RACK_C,
             name: "Rack C",
             path: "Rack C",
             kind: "shelf",

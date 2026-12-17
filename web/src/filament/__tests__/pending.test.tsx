@@ -22,7 +22,7 @@ function held() {
 
 const atHome: Spool = {
   ...spool12,
-  place: { id: "a", name: "Shelf A", kind: "shelf", path: "Shelf A", column: null, row: null, position: null },
+  place: { code: "a", name: "Shelf A", kind: "shelf", path: "Shelf A", column: null, row: null, position: null },
   history: [
     ...spool12.history,
     { kind: "moved", detail: { from: "H2D Workshop", to: "Shelf A" }, at: "2026-12-11T10:00:00Z" },

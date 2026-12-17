@@ -98,7 +98,7 @@ async fn spool_in(service: &Service, place: &Value, position: Option<i32>) -> St
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
-            "place_id": place["id"],
+            "place": place["code"],
             "position": position,
         }))
         .await
@@ -252,35 +252,30 @@ async fn a_spool_moves_into_an_ams_position_or_onto_a_holder_and_keeps_its_home(
         )
         .await;
     let places = places(&service).await;
-    let ams = named(&places, "H2D A")["id"].clone();
-    let holder = named(&places, "H2D External right")["id"].clone();
+    let ams = named(&places, "H2D A")["code"].clone();
+    let holder = named(&places, "H2D External right")["code"].clone();
     let code = service
         .add(json!({
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
-            "place_id": shelf["id"],
+            "place": shelf["code"],
         }))
         .await;
-    move_to(
-        &service,
-        &code,
-        json!({ "place_id": shelf["id"], "row": 2 }),
-    )
-    .await;
+    move_to(&service, &code, json!({ "place": shelf["code"], "row": 2 })).await;
 
     for (to, why) in [
         (
-            json!({ "place_id": ams, "position": 5 }),
+            json!({ "place": ams, "position": 5 }),
             "past the last position",
         ),
         (
-            json!({ "place_id": holder, "position": 1 }),
+            json!({ "place": holder, "position": 1 }),
             "a position on a holder",
         ),
-        (json!({ "place_id": ams, "row": 1 }), "a row in an AMS"),
+        (json!({ "place": ams, "row": 1 }), "a row in an AMS"),
         (
-            json!({ "place_id": shelf["id"], "position": 1 }),
+            json!({ "place": shelf["code"], "position": 1 }),
             "a position on a shelf",
         ),
     ] {
@@ -288,14 +283,14 @@ async fn a_spool_moves_into_an_ams_position_or_onto_a_holder_and_keeps_its_home(
         assert_eq!(status, 422, "{why}: {body}");
     }
 
-    let (status, spool) = move_to(&service, &code, json!({ "place_id": ams, "position": 3 })).await;
+    let (status, spool) = move_to(&service, &code, json!({ "place": ams, "position": 3 })).await;
     assert_eq!(status, 200, "{spool}");
     let path = format!("/api/filament/spools/{code}");
     let spool = service.get(&path).await;
     assert_eq!(spool["place"]["path"], "H2D A, position 3");
     assert_eq!(spool["place"]["position"], 3);
     assert_eq!(spool["home"]["path"], "Rack, row 2", "an AMS is not a home");
-    let (status, _) = move_to(&service, &code, json!({ "place_id": holder })).await;
+    let (status, _) = move_to(&service, &code, json!({ "place": holder })).await;
     assert_eq!(status, 200);
     let spool = service.get(&path).await;
     assert_eq!(spool["place"]["path"], "H2D External right");
@@ -321,11 +316,13 @@ async fn an_ams_is_renamed_but_not_reshaped_and_a_holder_is_not_renamed() {
     let places = places(&service).await;
     let ams = format!(
         "/api/filament/places/{}",
-        named(&places, "H2D A")["id"].as_str().unwrap()
+        named(&places, "H2D A")["code"].as_str().unwrap()
     );
     let holder = format!(
         "/api/filament/places/{}",
-        named(&places, "H2D External right")["id"].as_str().unwrap()
+        named(&places, "H2D External right")["code"]
+            .as_str()
+            .unwrap()
     );
 
     let (status, body) = service
@@ -393,8 +390,7 @@ async fn a_slot_without_a_tag_names_the_spool_a_person_put_in_its_place() {
     let code = service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
-    let (status, moved) =
-        move_to(&service, &code, json!({ "place_id": slot["place"]["id"] })).await;
+    let (status, moved) = move_to(&service, &code, json!({ "place": slot["place"]["code"] })).await;
     assert_eq!(status, 200, "{moved}");
     let slot = service.get(&url).await;
     assert_eq!(slot["placed"]["code"], json!(code));
@@ -411,7 +407,7 @@ async fn a_spool_put_in_a_slot_takes_the_place_of_the_one_there() {
     printer(&service, H2D, "H2D", "H2D").await;
     external(&service, H2D, "external:254", "External left").await;
     let url = format!("/api/filament/printer-slot?printer={H2D}&holder=external:254");
-    let holder = service.get(&url).await["place"]["id"].clone();
+    let holder = service.get(&url).await["place"]["code"].clone();
     let first = service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
@@ -419,7 +415,7 @@ async fn a_spool_put_in_a_slot_takes_the_place_of_the_one_there() {
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
     for code in [&first, &second] {
-        let (status, moved) = move_to(&service, code, json!({ "place_id": holder })).await;
+        let (status, moved) = move_to(&service, code, json!({ "place": holder })).await;
         assert_eq!(status, 200, "{moved}");
     }
     let slot = service.get(&url).await;
@@ -435,14 +431,14 @@ async fn two_spools_put_in_one_slot_at_once_leave_one_there() {
     printer(&service, H2D, "H2D", "H2D").await;
     external(&service, H2D, "external:254", "External left").await;
     let url = format!("/api/filament/printer-slot?printer={H2D}&holder=external:254");
-    let holder = service.get(&url).await["place"]["id"].clone();
+    let holder = service.get(&url).await["place"]["code"].clone();
     let add = || {
         service.add(
             json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }),
         )
     };
     let (first, second) = (add().await, add().await);
-    let to = json!({ "place_id": holder });
+    let to = json!({ "place": holder });
     let ((one, _), (two, _)) = tokio::join!(
         move_to(&service, &first, to.clone()),
         move_to(&service, &second, to.clone())
@@ -492,7 +488,12 @@ async fn a_printer_place_becomes_its_printers_external_holder_with_its_spools() 
 
     let places = places(&service).await;
     let holder = named(&places, "H2D External");
-    assert_eq!(holder["id"], json!(place));
+    let code: String = sqlx::query_scalar("select code from places where id = $1")
+        .bind(place)
+        .fetch_one(&service.pool)
+        .await
+        .expect("code");
+    assert_eq!(holder["code"], code.as_str(), "it is the same place");
     assert_eq!(holder["kind"], "external");
     assert_eq!(
         holder["spools"].as_array().map(Vec::len),

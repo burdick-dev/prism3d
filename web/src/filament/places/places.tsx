@@ -141,10 +141,10 @@ function StorageCards({
 }) {
   return places.map((place) => (
     <StorageCard
-      key={place.id}
+      key={place.code}
       place={place}
       narrow={narrow}
-      climate={climate.get(place.id)}
+      climate={climate.get(place.code)}
       onEdit={(chosen) => open({ kind: "edit", place: chosen })}
       onDry={(dryer, spools) => open({ kind: "dry", place: dryer, spools })}
     />
@@ -153,7 +153,7 @@ function StorageCards({
 
 function OpenDialog({ open, onSaved, onClose }: { open: NonNullable<Open>; onSaved: () => void; onClose: () => void }) {
   if (open.kind === "dry") {
-    return <RecordDrying placeId={open.place.id} spools={open.spools} onSaved={onSaved} onClose={onClose} />;
+    return <RecordDrying dryer={open.place.code} spools={open.spools} onSaved={onSaved} onClose={onClose} />;
   }
   return <PlaceDialog place={open.kind === "edit" ? open.place : null} onSaved={onSaved} onClose={onClose} />;
 }

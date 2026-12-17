@@ -1,7 +1,7 @@
--- The code a place shows, on its label and in its address (ADR 0021): three characters from the
--- spool codes' alphabet, capitals and digits without 0, O, 1, I and L. Its length tells it from a
--- spool's code. The id stays the place's key, and the app's API still takes it. A shipped
--- migration is never edited; a change is a new file.
+-- The code that names a place (ADR 0021): three characters from the spool codes' alphabet,
+-- capitals and digits without 0, O, 1, I and L. Requests, answers, the change stream, a place's
+-- page address and its label name a place by its code. The id stays the key other rows point at,
+-- inside the service. A shipped migration is never edited; a change is a new file.
 
 -- The codes of deleted places. A code is never given to another place, so an old label or an open
 -- page can only ever open the place it was made for, or nothing.
@@ -38,7 +38,7 @@ do $$
 declare
     place uuid;
 begin
-    for place in select id from places order by position, id loop
+    for place in select id from places loop
         update places set code = place_code() where id = place;
     end loop;
 end
@@ -73,3 +73,48 @@ $$;
 
 create trigger places_refuse_retired_code before insert or update of code on places
     for each row execute function refuse_retired_place_code();
+
+-- The change stream (0018) names a place by its code, as the app's pages read it. A place deleted
+-- in the same transaction announces its own code; a row that points at it then names none.
+create function changed_place_code(place uuid) returns text
+language sql stable as $$
+    select code from places where id = place;
+$$;
+
+create or replace function place_changed() returns trigger
+language plpgsql as $$
+begin
+    if tg_op = 'UPDATE' and old is not distinct from new then
+        return null;
+    end if;
+    perform announce_filament_change('places', old.code, new.code);
+    return null;
+end
+$$;
+
+create or replace function place_part_changed() returns trigger
+language plpgsql as $$
+begin
+    if tg_op = 'UPDATE' and old is not distinct from new then
+        return null;
+    end if;
+    perform announce_filament_change(
+        'places', changed_place_code(old.place_id), changed_place_code(new.place_id));
+    return null;
+end
+$$;
+
+create or replace function drying_entry_changed() returns trigger
+language plpgsql as $$
+begin
+    if tg_op = 'UPDATE' and old is not distinct from new then
+        return null;
+    end if;
+    perform notify_filament_change('drying', s.code)
+        from drying_entry_spools d join spools s on s.id = d.spool_id
+        where d.drying_entry_id = coalesce(new.id, old.id);
+    perform announce_filament_change(
+        'places', changed_place_code(old.place_id), changed_place_code(new.place_id));
+    return null;
+end
+$$;

@@ -22,7 +22,7 @@ export type Binding = {
 };
 type CommonBinding = { revision: string; device_id: string; device_name: string; entities: LinkedEntities };
 type PowerBinding = CommonBinding & { printer_id: string };
-type ClimateBinding = CommonBinding & DiscoverySource & { place_id: string };
+type ClimateBinding = CommonBinding & DiscoverySource & { place: string };
 
 export type Link = DiscoverySource & {
   target: string;
@@ -34,12 +34,12 @@ export type Link = DiscoverySource & {
 
 function toBinding(dto: PowerBinding | ClimateBinding): Binding {
   return {
-    target: "printer_id" in dto ? dto.printer_id : dto.place_id,
+    target: "printer_id" in dto ? dto.printer_id : dto.place,
     revision: dto.revision,
     deviceId: dto.device_id,
     deviceName: dto.device_name,
     entities: Object.fromEntries(Object.entries(dto.entities).filter(([, id]) => id)),
-    source: "place_id" in dto ? { source: dto.source, source_id: dto.source_id } : undefined,
+    source: "place" in dto ? { source: dto.source, source_id: dto.source_id } : undefined,
   };
 }
 
@@ -73,8 +73,11 @@ export function readPrinters(signal: AbortSignal): Promise<Result<Destination[]>
 
 export async function readPlaces(signal: AbortSignal): Promise<Result<Destination[]>> {
   const result = await requestJson<Places>("/api/filament/places", "Could not read filament places.", { signal });
+  // A place is a sensor's target by its code.
   return mapped(result, ({ places }) =>
-    places.filter(({ kind }) => kind === "shelf" || kind === "cabinet" || kind === "ams" || kind === "external"),
+    places
+      .filter(({ kind }) => kind === "shelf" || kind === "cabinet" || kind === "ams" || kind === "external")
+      .map(({ code, name }) => ({ id: code, name })),
   );
 }
 

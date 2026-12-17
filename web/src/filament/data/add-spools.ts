@@ -36,7 +36,8 @@ export type NewSpools = {
   /** Grams left now, when the spool is not new. */
   remaining_weight_grams?: number;
   rfid_tag?: RfidTag;
-  place_id?: string;
+  /** The code of the place it goes in. */
+  place?: string;
   /** Its position in that place, when the place is an AMS. */
   position?: number;
   size?: { weight: number; diameter: number; refill: boolean };

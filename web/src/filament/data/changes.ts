@@ -34,8 +34,7 @@ export function affected(kind: Kind, ids: string[] | null): QueryKey[] {
         keys.catalog,
       ];
     case "places":
-      // A place's page is read by its code, and an event names its id, so every open place is read again.
-      return [["place"], keys.places, keys.shelf, ["spool"]];
+      return [...each(ids, keys.place, ["place"]), keys.places, keys.shelf, ["spool"]];
     case "drying":
       return [...each(ids, keys.spool, ["spool"]), keys.shelf, keys.places, ["place"]];
     case "reusable":

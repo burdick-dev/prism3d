@@ -7,7 +7,7 @@ import type { Slot } from "../../data/printers";
 import { PrinterCard } from "../printer-card";
 
 export const slot: Slot = { index: 3, loaded: true, material: "PLA", color: "#F8F81C", unit: 0 };
-export const place = { id: "place-a", name: "H2D Workshop A", position: 3 };
+export const place = { code: "place-a", name: "H2D Workshop A", position: 3 };
 
 export const listed = (code: string, name: string, hex: string, material = "PLA") => ({
   filament: { brand: "Bambu Lab", name, material },

@@ -97,7 +97,7 @@ const SLOT = new URLSearchParams({
 const MATCHED: PrinterSlot = {
   spool: null,
   color: { filament_id: "polymaker-polyterra-pla", color_id: "polyterra-black" },
-  place: { id: "place-h2d", name: "h3c A", position: 3 },
+  place: { code: "place-h2d", name: "h3c A", position: 3 },
 };
 const seven: UntaggedSpool = {
   code: "G7QXA",

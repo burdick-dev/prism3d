@@ -48,7 +48,7 @@ async fn place(service: &Service, kind: &str) -> String {
         )
         .await;
     assert_eq!(status, 201, "{body}");
-    body["id"].as_str().expect("id").to_string()
+    body["code"].as_str().expect("code").to_string()
 }
 
 fn device() -> Value {
@@ -92,7 +92,7 @@ async fn updates_to_the_same_device_replace_both_entity_slots() {
     assert_eq!(
         saved,
         json!({
-            "place_id": shelf,
+            "place": shelf,
             "revision": revision,
             "device_id": "device-1",
             "device_name": "Workshop hygrometer",
@@ -118,7 +118,7 @@ async fn updates_to_the_same_device_replace_both_entity_slots() {
     assert_eq!(status, 200, "{saved}");
     let revision = saved["revision"].as_str().expect("binding revision");
     let expected = json!({
-        "place_id": shelf,
+        "place": shelf,
         "revision": revision,
         "device_id": "device-1",
         "device_name": "Shelf thermometer",
@@ -303,9 +303,10 @@ async fn a_connection_switch_waits_for_a_binding_to_commit() {
     // Delay the upsert after it has checked the source.
     let mut hold_binding = service.pool.begin().await.expect("binding transaction");
     let blocker: i32 = sqlx::query_scalar(
-        "select pg_backend_pid() from place_climate_bindings where place_id = $1 for update",
+        "select pg_backend_pid() from place_climate_bindings \
+         where place_id = (select id from places where code = $1) for update",
     )
-    .bind(Uuid::parse_str(&shelf).expect("place id"))
+    .bind(&shelf)
     .fetch_one(&mut *hold_binding)
     .await
     .expect("lock existing binding");
@@ -424,17 +425,17 @@ async fn deleting_a_place_removes_only_its_binding() {
 #[tokio::test]
 async fn a_missing_place_a_dryer_and_used_up_cannot_bind_sensors() {
     let service = connected_service().await;
-    let missing = Uuid::from_u128(1);
-    assert_eq!(put(&service, &missing.to_string(), device()).await.0, 404);
+    assert_eq!(put(&service, "OOO", device()).await.0, 404);
     let dryer = place(&service, "dryer").await;
     assert_eq!(put(&service, &dryer, device()).await.0, 422);
-    let used = Uuid::new_v4();
-    sqlx::query("insert into places (id, kind, name) values ($1, 'used', 'Used up')")
-        .bind(used)
-        .execute(&service.pool)
-        .await
-        .expect("used up");
-    assert_eq!(put(&service, &used.to_string(), device()).await.0, 422);
+    let used: String = sqlx::query_scalar(
+        "insert into places (id, kind, name) values (gen_random_uuid(), 'used', 'Used up') \
+         returning code",
+    )
+    .fetch_one(&service.pool)
+    .await
+    .expect("used up");
+    assert_eq!(put(&service, &used, device()).await.0, 422);
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
 }
 
@@ -448,30 +449,31 @@ async fn an_ams_and_an_external_holder_can_each_bind_external_climate() {
         .execute(&service.pool)
         .await
         .unwrap();
-    sqlx::query(
+    let ams: String = sqlx::query_scalar(
         "insert into places (id, kind, name, printer_id, unit_id, position_count) \
-         values ($1, 'ams', 'AMS A', $2, 0, 4)",
+         values ($1, 'ams', 'AMS A', $2, 0, 4) returning code",
     )
     .bind(ams)
     .bind(printer)
-    .execute(&service.pool)
+    .fetch_one(&service.pool)
     .await
     .unwrap();
     // The service's own sync may add the printer's external holder first.
-    let holder: Uuid = sqlx::query_scalar(
+    let holder: String = sqlx::query_scalar(
         "insert into places (id, kind, name, printer_id, holder, label) \
          values (gen_random_uuid(), 'external', 'External', $1, 'external', 'External') \
          on conflict (printer_id, holder) where kind = 'external' \
-         do update set label = excluded.label returning id",
+         do update set label = excluded.label returning code",
     )
     .bind(printer)
     .fetch_one(&service.pool)
     .await
     .unwrap();
-    for id in [ams, holder] {
-        let (status, binding) = put(&service, &id.to_string(), device()).await;
+    for code in [ams, holder] {
+        let (status, binding) = put(&service, &code, device()).await;
         assert_eq!(status, 200, "{binding}");
-        assert_eq!(binding["place_id"], id.to_string());
+        assert_eq!(binding["place"], code);
+        assert!(binding.get("place_id").is_none(), "{binding}");
     }
 }
 

@@ -76,7 +76,7 @@ describe("the Add a spool form", () => {
     expect(priced).toMatchObject({ ok: true, body: { price: 24.99, currency: "USD" } });
     const plain = request(blank(black), black);
     if (!plain.ok) throw new Error(`refused: ${plain.error}`);
-    for (const key of ["price", "currency", "remaining_weight_grams", "rfid_tag", "place_id"]) {
+    for (const key of ["price", "currency", "remaining_weight_grams", "rfid_tag", "place"]) {
       expect(key in plain.body).toBe(false);
     }
   });

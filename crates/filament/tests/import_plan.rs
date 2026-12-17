@@ -51,6 +51,7 @@ fn grams(value: i64) -> Decimal {
 fn place(name: &str, kind: &str, spools: i64) -> YourPlace {
     YourPlace {
         id: Uuid::new_v5(&Uuid::NAMESPACE_OID, name.as_bytes()),
+        code: name.to_uppercase().chars().take(3).collect(),
         name: name.to_string(),
         kind: kind.to_string(),
         spools,

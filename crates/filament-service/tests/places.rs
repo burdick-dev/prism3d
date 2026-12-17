@@ -12,11 +12,11 @@ use support::kinds;
 use support::service;
 use uuid::Uuid;
 
-/// Adds a place and answers its id.
+/// Adds a place and answers its code.
 async fn place(service: &Service, form: Value) -> String {
     let (status, body) = service.post("/api/filament/places", form).await;
     assert_eq!(status, 201, "{body}");
-    body["id"].as_str().expect("id").to_string()
+    body["code"].as_str().expect("code").to_string()
 }
 
 async fn spool_at(service: &Service, place: Option<&str>) -> String {
@@ -25,7 +25,7 @@ async fn spool_at(service: &Service, place: Option<&str>) -> String {
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
-            "place_id": place,
+            "place": place,
         }))
         .await
 }
@@ -74,7 +74,7 @@ async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it
         json!({ "id": printer, "name": "Voron", "model": "Voron 2.4", "offline": false })
     );
 
-    let id = holder["id"].as_str().expect("id").to_string();
+    let id = holder["code"].as_str().expect("code").to_string();
     let code = spool_at(&service, Some(&id)).await;
     sqlx::query("update printers set name = 'Big Voron' where id = $1")
         .bind(printer)
@@ -119,7 +119,7 @@ async fn a_spool_moved_to_a_dryer_keeps_its_home_and_returns_to_it() {
         .send(
             Method::PUT,
             &format!("{path}/place"),
-            Some(json!({ "place_id": dryer })),
+            Some(json!({ "place": dryer })),
         )
         .await;
     assert_eq!(status, 200, "{body}");
@@ -180,7 +180,7 @@ async fn a_place_is_deleted_only_once_empty_and_places_keep_your_order() {
         .send(
             Method::PUT,
             &format!("/api/filament/spools/{code}/place"),
-            Some(json!({ "place_id": other })),
+            Some(json!({ "place": other })),
         )
         .await;
     assert_eq!(status, 200);
@@ -197,7 +197,7 @@ async fn a_place_is_deleted_only_once_empty_and_places_keep_your_order() {
         .send(
             Method::PUT,
             "/api/filament/places/order",
-            Some(json!({ "ids": [dryer, other] })),
+            Some(json!({ "codes": [dryer, other] })),
         )
         .await;
     assert_eq!(status, 204);

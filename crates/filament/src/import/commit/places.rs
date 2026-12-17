@@ -4,8 +4,6 @@
 
 use std::collections::BTreeMap;
 
-use uuid::Uuid;
-
 use super::Choices;
 use super::PlaceChoice;
 use super::PrinterChoice;
@@ -79,7 +77,7 @@ impl Places {
         yours: &Yours,
     ) -> Result<Option<Target>, Error> {
         match choice {
-            PlaceChoice::Yours { place_id } => storage(yours, *place_id).map(Some),
+            PlaceChoice::Yours { place } => storage(yours, place).map(Some),
             PlaceChoice::Create { name, .. } => self.create(name.as_deref(), location).map(Some),
             PlaceChoice::NotPlaced { .. } => Ok(None),
         }
@@ -106,7 +104,7 @@ fn printer(
 ) -> Result<Option<Target>, Error> {
     let preset = preview.places.printer_destination.as_ref();
     match choice {
-        Some(PrinterChoice::Yours { place_id }) => storage(yours, *place_id).map(Some),
+        Some(PrinterChoice::Yours { place }) => storage(yours, place).map(Some),
         Some(PrinterChoice::NotPlaced { .. }) => Ok(None),
         None => Ok(preset.map(|place| Target::Yours(place.id))),
     }
@@ -123,13 +121,13 @@ fn preset(placing: &Placing, printer: Option<Target>) -> Option<Target> {
 }
 
 /// The place `id`, when it is one of your shelves, cabinets or dryers.
-fn storage(yours: &Yours, id: Uuid) -> Result<Target, Error> {
+fn storage(yours: &Yours, code: &str) -> Result<Target, Error> {
     yours
         .places
         .iter()
-        .find(|place| place.id == id)
+        .find(|place| place.code.eq_ignore_ascii_case(code.trim()))
         .filter(|place| matches!(place.kind.as_str(), "shelf" | "cabinet" | "dryer"))
-        .map(|_| Target::Yours(id))
+        .map(|place| Target::Yours(place.id))
         .ok_or_else(|| {
             refused("Spools go on one of your shelves, cabinets or dryers, not into a printer.")
         })

@@ -55,7 +55,10 @@ pub enum Placing {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PlaceRef {
+    /// Only the import reads it; the person's choices name the place by `code`.
+    #[serde(skip)]
     pub id: Uuid,
+    pub code: String,
     pub name: String,
     pub kind: String,
 }
@@ -64,6 +67,7 @@ impl From<&YourPlace> for PlaceRef {
     fn from(place: &YourPlace) -> Self {
         Self {
             id: place.id,
+            code: place.code.clone(),
             name: place.name.clone(),
             kind: place.kind.clone(),
         }

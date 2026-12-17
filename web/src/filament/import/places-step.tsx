@@ -71,7 +71,7 @@ export function PlacesStep({ preview, draft, change }: { preview: Preview; draft
 
 /** Your places, with the preset destination while they load. */
 const withPlace = (storage: PlaceRef[], place: PlaceRef | null) =>
-  !place || storage.some((each) => each.id === place.id) ? storage : [place, ...storage];
+  !place || storage.some((each) => each.code === place.code) ? storage : [place, ...storage];
 
 function Named({ title, detail }: { title: string; detail: string }) {
   return (
@@ -109,12 +109,12 @@ function PlaceRow({ location, choice, storage, choose }: RowProps) {
 /** A choice as a select's value: one of your places' ids, "new" to create it, or "" for not placed. */
 function selected(choice: PlaceChoice | undefined): string {
   if (!choice || "not_placed" in choice) return "";
-  return "place_id" in choice ? choice.place_id : "new";
+  return "place" in choice ? choice.place : "new";
 }
 
 function choiceOf(value: string): PlaceChoice {
   if (value === "new") return { create: true };
-  return value ? { place_id: value } : { not_placed: true };
+  return value ? { place: value } : { not_placed: true };
 }
 
 const nameOf = (choice: PlaceChoice | undefined) => (choice && "create" in choice ? (choice.name ?? "") : "");
@@ -136,7 +136,7 @@ function PlaceSelect({ location, choice, choose, children }: SelectProps) {
 
 const options = (places: PlaceRef[]) =>
   places.map((place) => (
-    <option key={place.id} value={place.id}>
+    <option key={place.code} value={place.code}>
       {place.name}
     </option>
   ));
@@ -145,7 +145,7 @@ type WhichProps = RowProps & { close: PlaceRef[] };
 
 /** A location close to some of yours: those first, then your other places, or a new place. */
 function WhichPlace({ location, close, choice, storage, choose }: WhichProps) {
-  const others = storage.filter((place) => !close.some((near) => near.id === place.id));
+  const others = storage.filter((place) => !close.some((near) => near.code === place.code));
   return (
     <PlaceSelect location={location} choice={choice} choose={choose}>
       <option value="">Which place?</option>
@@ -219,7 +219,7 @@ function OnPrinters({ printers, storage, draft, change }: PrinterProps) {
         onChange={(event) => change({ onPrinter: event.target.value })}
       >
         {storage.map((place) => (
-          <option key={place.id} value={place.id}>
+          <option key={place.code} value={place.code}>
             {place.name}
           </option>
         ))}

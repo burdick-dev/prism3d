@@ -93,7 +93,12 @@ describe("the spool in a slot", () => {
   test("names the slot's AMS and position once the filament service has that place", async () => {
     const api = fakeApi({
       "GET /api/filament/printer-slot": {
-        body: { spool: null, placed: null, color: null, place: { id: "place-a", name: "H2D Workshop A", position: 3 } },
+        body: {
+          spool: null,
+          placed: null,
+          color: null,
+          place: { code: "place-a", name: "H2D Workshop A", position: 3 },
+        },
       },
     });
     const shown = await open({ ...orange, tag: undefined }, 0);
@@ -113,7 +118,7 @@ describe("the spool in a slot", () => {
   test("names an untagged external holder by its place, asking only by its holder", async () => {
     const api = fakeApi({
       "GET /api/filament/printer-slot": {
-        body: { spool: null, color: null, place: { id: "left", name: "H2D Workshop External left", position: null } },
+        body: { spool: null, color: null, place: { code: "left", name: "H2D Workshop External left", position: null } },
       },
     });
     const user = userEvent.setup();

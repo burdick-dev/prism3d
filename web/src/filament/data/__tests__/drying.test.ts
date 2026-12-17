@@ -3,7 +3,7 @@ import { type DryingRun, runSource, runTitle, runValue, soFar } from "../drying"
 
 const going: DryingRun = {
   id: "ams",
-  place: { id: "h3c-a", name: "h3c A" },
+  place: { code: "h3c-a", name: "h3c A" },
   started_at: new Date(2026, 11, 12, 9, 0).toISOString(),
   temperature_celsius: 55,
   hours: null,

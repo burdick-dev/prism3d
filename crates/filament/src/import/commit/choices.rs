@@ -82,8 +82,8 @@ pub enum HolderChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
 pub enum PlaceChoice {
-    /// One of your shelves, cabinets or dryers.
-    Yours { place_id: Uuid },
+    /// One of your shelves, cabinets or dryers, by its code.
+    Yours { place: String },
     /// A new shelf, named `name` or as the file names it.
     Create {
         create: Yes,
@@ -99,7 +99,7 @@ pub enum PlaceChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
 pub enum PrinterChoice {
-    Yours { place_id: Uuid },
+    Yours { place: String },
     NotPlaced { not_placed: Yes },
 }
 

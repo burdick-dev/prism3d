@@ -32,7 +32,7 @@ const monitor = {
   ],
 };
 const printer = { id: "printer-1", name: "Prism printer" };
-const place = { id: "shelf-1", name: "Cube shelf", kind: "shelf" };
+const place = { id: "SH2", name: "Cube shelf", kind: "shelf" };
 const savedPower = {
   printer_id: printer.id,
   revision: "a66e5083-870b-46fe-8409-35c84bcb0610",
@@ -41,7 +41,7 @@ const savedPower = {
   entities: { plug_state: null, power: "sensor.plug_power" },
 };
 const savedClimate = {
-  place_id: place.id,
+  place: place.id,
   revision: "7646da72-d488-4d79-a834-42ffa511dc1a",
   device_id: monitor.id,
   device_name: monitor.name,
@@ -57,14 +57,14 @@ function setupApi() {
   api.route("GET /api/filament/places", {
     body: {
       places: [
-        place,
-        { id: "cabinet-1", name: "Dry cabinet", kind: "cabinet" },
-        { id: "ams-1", name: "Workshop AMS A", kind: "ams" },
-        { id: "holder-1", name: "External left", kind: "external" },
-        { id: "box-1", name: "Sealed bin", kind: "box" },
-        { id: "dryer-1", name: "Spool dryer", kind: "dryer" },
-        { id: printer.id, name: printer.name, kind: "printer" },
-        { id: "used", name: "Used up", kind: "used" },
+        { code: place.id, name: place.name, kind: place.kind },
+        { code: "CB2", name: "Dry cabinet", kind: "cabinet" },
+        { code: "AM2", name: "Workshop AMS A", kind: "ams" },
+        { code: "EX2", name: "External left", kind: "external" },
+        { code: "BX2", name: "Sealed bin", kind: "box" },
+        { code: "DR2", name: "Spool dryer", kind: "dryer" },
+        { code: "PR2", name: printer.name, kind: "printer" },
+        { code: "UU2", name: "Used up", kind: "used" },
       ],
       not_placed: [],
     },

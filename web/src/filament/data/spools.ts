@@ -13,7 +13,7 @@ export type PlaceKind = "shelf" | "cabinet" | "dryer" | "ams" | "external" | "us
  * spot, and `position` outside an AMS or with no position yet.
  */
 export type SpoolPlace = {
-  id: string;
+  code: string;
   name: string;
   kind: PlaceKind;
   path: string;
@@ -131,7 +131,7 @@ export type Spool = ListedSpool & {
   archived_at: string | null;
   archive_reason: string | null;
   /** The storage Return takes it back to; kept while it is in an AMS, on a holder or in a dryer. */
-  home: { id: string; path: string; column: number | null; row: number | null } | null;
+  home: { code: string; path: string; column: number | null; row: number | null } | null;
   /** Oldest first. The QR label is not listed: every spool has one. */
   tags: SpoolTag[];
   /** The drying runs it was in, newest first. */

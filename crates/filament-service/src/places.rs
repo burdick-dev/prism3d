@@ -95,8 +95,7 @@ pub struct Printer {
 
 #[derive(Debug, Serialize)]
 pub struct PlaceCard {
-    id: Uuid,
-    /// What its page address and label use, such as `R7K`.
+    /// What names it in every request and answer, its page address and its label, such as `R7K`.
     code: String,
     name: String,
     kind: String,
@@ -193,7 +192,6 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
             reported: reported.remove(&place.id).unwrap_or_default(),
             notes: notes.remove(&place.id).unwrap_or_default(),
             printer: printer(&place),
-            id: place.id,
             code: place.code,
             name: place.name,
             kind: place.kind,
@@ -230,29 +228,40 @@ struct OnePlace {
     dehumidifier: bool,
 }
 
-/// The place `key` names: its code in any case, such as `r7k`, or its id, which addresses from
-/// before places had codes carry. `None` when no place has it.
-pub async fn find(pool: &PgPool, key: &str) -> Result<Option<Uuid>, sqlx::Error> {
-    if let Ok(id) = key.parse::<Uuid>() {
-        return sqlx::query_scalar("select id from places where id = $1")
-            .bind(id)
-            .fetch_optional(pool)
-            .await;
-    }
+/// A place's code as a person types or scans it, in capitals, so `r7k` finds `R7K`.
+pub fn normal(code: &str) -> String {
+    code.trim().to_ascii_uppercase()
+}
+
+/// The refusal for a code no place has.
+pub fn no_place() -> Failure {
+    Failure::NotFound("No place has that code.".to_string())
+}
+
+/// The id of the place with `code`, in any case. The id stays inside the service: requests and
+/// answers name a place by its code (ADR 0021).
+pub async fn id_of(
+    executor: impl sqlx::PgExecutor<'_>,
+    code: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar("select id from places where code = $1")
-        .bind(key.trim().to_ascii_uppercase())
-        .fetch_optional(pool)
+        .bind(normal(code))
+        .fetch_optional(executor)
         .await
 }
 
-/// One place, by its code or its id: My spools for the spools in it.
+/// The id of the place with `code`, or the refusal that no place has it.
+pub async fn known(executor: impl sqlx::PgExecutor<'_>, code: &str) -> Result<Uuid, Failure> {
+    id_of(executor, code).await?.ok_or_else(no_place)
+}
+
+/// One place, by its code: My spools for the spools in it.
 pub async fn one(
     State(state): State<AppState>,
-    Path(key): Path<String>,
+    Path(code): Path<String>,
 ) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
-    let missing = || Failure::NotFound("No place has that code.".to_string());
-    let id = find(&state.pool, &key).await?.ok_or_else(missing)?;
+    let id = known(&state.pool, &code).await?;
     let place: Option<OnePlace> = sqlx::query_as(
         "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
          p.column_count, p.row_count, p.dehumidifier \
@@ -261,7 +270,7 @@ pub async fn one(
     .bind(id)
     .fetch_optional(&state.pool)
     .await?;
-    let place = place.ok_or_else(missing)?;
+    let place = place.ok_or_else(no_place)?;
     let rows: Vec<Row> = rows(&state.pool)
         .await?
         .into_iter()
@@ -271,7 +280,6 @@ pub async fn one(
     let last_dried = drying::last_dried(&state.pool).await?.remove(&place.id);
     Ok(Json(json!({
         "place": {
-            "id": place.id,
             "code": place.code,
             "name": place.name,
             "kind": place.kind,

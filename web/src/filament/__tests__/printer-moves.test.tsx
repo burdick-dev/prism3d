@@ -13,8 +13,8 @@ function changedPlaces(
 ): Places {
   return {
     places: places.places.map((entry) => {
-      if (entry.id === AMS) return { ...entry, ...ams };
-      if (entry.id === RIGHT) return { ...entry, ...holder };
+      if (entry.code === AMS) return { ...entry, ...ams };
+      if (entry.code === RIGHT) return { ...entry, ...holder };
       return entry;
     }),
     not_placed: notPlaced,

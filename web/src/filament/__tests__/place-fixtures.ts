@@ -42,10 +42,9 @@ export function chip(code: string, color: string, more: Partial<Chip> = {}): Chi
 /** A spool chip at a column and row. */
 export const at = (column: number, row: number) => ({ column, row });
 
-export function place(id: string, name: string, more: Partial<PlaceCard> = {}): PlaceCard {
+export function place(code: string, name: string, more: Partial<PlaceCard> = {}): PlaceCard {
   return {
-    id,
-    code: CODES[id] ?? "ZZZ",
+    code,
     name,
     kind: "shelf",
     columns: 1,
@@ -65,32 +64,21 @@ export function place(id: string, name: string, more: Partial<PlaceCard> = {}): 
   };
 }
 
-export const SHELF_A = "0f6c2f6e-0000-4000-8000-00000000000a";
-export const CABINET = "0f6c2f6e-0000-4000-8000-00000000000b";
-export const RACK_C = "0f6c2f6e-0000-4000-8000-00000000000c";
-export const DRYER = "0f6c2f6e-0000-4000-8000-00000000000d";
-export const AMS = "0f6c2f6e-0000-4000-8000-00000000000e";
-export const LEFT = "0f6c2f6e-0000-4000-8000-00000000000f";
-export const RIGHT = "0f6c2f6e-0000-4000-8000-000000000010";
-export const DETACHED = "0f6c2f6e-0000-4000-8000-000000000011";
-
-/** Each place's code, which its page address and label use. */
-export const CODES: Record<string, string> = {
-  [SHELF_A]: "SH2",
-  [CABINET]: "CB3",
-  [RACK_C]: "RC4",
-  [DRYER]: "DR5",
-  [AMS]: "AM6",
-  [LEFT]: "EX7",
-  [RIGHT]: "EY8",
-  [DETACHED]: "DT9",
-};
+/** Each place's code, which names it in every request and answer. */
+export const SHELF_A = "SH2";
+export const CABINET = "CB3";
+export const RACK_C = "RC4";
+export const DRYER = "DR5";
+export const AMS = "AM6";
+export const LEFT = "EX7";
+export const RIGHT = "EY8";
+export const DETACHED = "DT9";
 
 export const h2d = { id: "printer-h2d", name: "H2D Workshop", model: "Bambu Lab H2D", offline: false };
 
 /** An AMS attached to H2D Workshop. */
-function ams(id: string, name: string, more: Partial<PlaceCard> = {}): PlaceCard {
-  return place(id, name, {
+function ams(code: string, name: string, more: Partial<PlaceCard> = {}): PlaceCard {
+  return place(code, name, {
     kind: "ams",
     columns: null,
     rows: null,
@@ -103,8 +91,8 @@ function ams(id: string, name: string, more: Partial<PlaceCard> = {}): PlaceCard
 }
 
 /** One of H2D Workshop's external holders. */
-const holder = (id: string, label: string, more: Partial<PlaceCard> = {}) =>
-  place(id, `H2D Workshop ${label}`, { kind: "external", columns: null, rows: null, printer: h2d, label, ...more });
+const holder = (code: string, label: string, more: Partial<PlaceCard> = {}) =>
+  place(code, `H2D Workshop ${label}`, { kind: "external", columns: null, rows: null, printer: h2d, label, ...more });
 
 /** Thirteen spools, one more than a card lists one by one. */
 const crowd = Array.from({ length: 13 }, (_, index) =>

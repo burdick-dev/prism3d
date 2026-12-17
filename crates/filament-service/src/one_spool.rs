@@ -56,14 +56,14 @@ struct Row {
     added_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
     archive_reason: Option<String>,
-    place_id: Option<Uuid>,
+    place_code: Option<String>,
     place_name: Option<String>,
     place_kind: Option<String>,
     place_path: Option<String>,
     spot_column: Option<i32>,
     spot_row: Option<i32>,
     position: Option<i32>,
-    home_id: Option<Uuid>,
+    home_code: Option<String>,
     home_path: Option<String>,
     home_column: Option<i32>,
     home_row: Option<i32>,
@@ -75,7 +75,7 @@ struct Row {
 /// Where a spool goes back to: the last shelf, rack or box it sat in.
 #[derive(Debug, Serialize)]
 pub struct Home {
-    id: Uuid,
+    code: String,
     path: String,
     /// The spot in it, when the home has one.
     column: Option<i32>,
@@ -238,11 +238,11 @@ async fn read_rows(connection: &mut PgConnection, codes: &[&str]) -> Result<Vec<
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, s.order_number, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
-         s.archived_at, s.archive_reason, p.id as place_id, \
+         s.archived_at, s.archive_reason, p.code as place_code, \
          place_name(p.name, p.label, pr.name) as place_name, p.kind as place_kind, \
          spot_text(place_name(p.name, p.label, pr.name), p.column_count, s.spot_column, \
          s.spot_row, s.position) as place_path, \
-         s.spot_column, s.spot_row, s.position, h.id as home_id, \
+         s.spot_column, s.spot_row, s.position, h.code as home_code, \
          spot_text(h.name, h.column_count, s.home_column, s.home_row) as home_path, \
          s.home_column, s.home_row, r.id as reusable_id, r.name as reusable_name, \
          r.empty_weight_grams::float8 as reusable_grams \
@@ -318,9 +318,14 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
         density: entry.filament.density,
     });
     let holder = holder(&row);
-    let place = match (row.place_id, row.place_name, row.place_kind, row.place_path) {
-        (Some(id), Some(name), Some(kind), Some(path)) => Some(Place {
-            id,
+    let place = match (
+        row.place_code,
+        row.place_name,
+        row.place_kind,
+        row.place_path,
+    ) {
+        (Some(code), Some(name), Some(kind), Some(path)) => Some(Place {
+            code,
             name,
             kind,
             path,
@@ -330,9 +335,9 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
         }),
         _ => None,
     };
-    let home = match (row.home_id, row.home_path) {
-        (Some(id), Some(path)) => Some(Home {
-            id,
+    let home = match (row.home_code, row.home_path) {
+        (Some(code), Some(path)) => Some(Home {
+            code,
             path,
             column: row.home_column,
             row: row.home_row,

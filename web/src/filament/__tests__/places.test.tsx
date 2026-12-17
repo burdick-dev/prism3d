@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { PlaceCard, Places } from "../data/places";
-import { AMS, at, CABINET, CODES, chip, DETACHED, DRYER, place, places, SHELF_A } from "./place-fixtures";
+import { AMS, at, CABINET, chip, DETACHED, DRYER, place, places, SHELF_A } from "./place-fixtures";
 
 const PLACES = "/api/filament/places";
 
@@ -25,7 +25,7 @@ async function open(answer: Places = places, routes: Parameters<typeof fakeApi>[
 /** Places with one place changed. */
 const changed = (id: string, more: Partial<PlaceCard>): Places => ({
   ...places,
-  places: places.places.map((entry) => (entry.id === id ? { ...entry, ...more } : entry)),
+  places: places.places.map((entry) => (entry.code === id ? { ...entry, ...more } : entry)),
 });
 
 /** A phone-width window, for as long as a test needs it. */
@@ -159,7 +159,7 @@ describe("Printers on Places", () => {
     const ams = within(printer).getByRole("region", { name: "H2D Workshop A" });
     expect(within(ams).getByText("AMS 2 Pro")).toBeTruthy();
     expect(within(ams).getByRole("link", { name: "H2D Workshop A" }).getAttribute("href")).toBe(
-      `/filament/places/${CODES[AMS]}`,
+      `/filament/places/${AMS}`,
     );
     const position = (n: number) => within(ams).getByRole("region", { name: `H2D Workshop A, position ${n}` });
     expect(within(position(1)).getByText("Bambu Green").textContent).toBe("Bambu Green · C3MWP");
@@ -296,8 +296,8 @@ describe("Adding and editing places", () => {
     await user.click(screen.getByRole("button", { name: "Move Sunlu dryer up" }));
     await user.click(screen.getByRole("button", { name: "Save order" }));
 
-    const ids = places.places.map((entry) => entry.id);
-    expect(api.sent("PUT", `${PLACES}/order`)[0]?.body).toEqual({ ids: [ids[0], ids[1], ids[3], ids[2]] });
+    const codes = places.places.map((entry) => entry.code);
+    expect(api.sent("PUT", `${PLACES}/order`)[0]?.body).toEqual({ codes: [codes[0], codes[1], codes[3], codes[2]] });
   });
 });
 

@@ -16,7 +16,7 @@ const filament = (brand: string, name: string, material = "PLA") => ({
 });
 
 const place = (kind: PlaceKind, name: string): SpoolPlace => ({
-  id: name,
+  code: name,
   name,
   kind,
   path: name,

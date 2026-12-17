@@ -84,7 +84,7 @@ export function Move({
   const [failure, setFailure] = useState<{ chosen: string; error: string } | null>(null);
   const error = failure?.chosen === chosen ? failure.error : null;
   const [busy, setBusy] = useState(false);
-  const target = value?.places.find((place) => place.id === choice.chosen) ?? null;
+  const target = value?.places.find((place) => place.code === choice.chosen) ?? null;
   const grid = target ? gridOf(target) : null;
   const finish = (moved: Awaited<ReturnType<typeof returnSpool>>) => {
     setBusy(false);
@@ -107,13 +107,13 @@ export function Move({
     if (!busy) onClose();
   };
   const radio = (place: PlaceCard | null, detail: string | null) => (
-    <label key={place?.id ?? "none"} className="reusable-option">
+    <label key={place?.code ?? "none"} className="reusable-option">
       <input
         type="radio"
         name="place"
-        value={place?.id ?? ""}
-        checked={choice.chosen === (place?.id ?? null)}
-        onChange={() => choice.choose(place?.id ?? null)}
+        value={place?.code ?? ""}
+        checked={choice.chosen === (place?.code ?? null)}
+        onChange={() => choice.choose(place?.code ?? null)}
       />
       <span>
         <strong>{place?.name ?? "Not placed"}</strong>
@@ -142,7 +142,7 @@ export function Move({
             grid={grid}
             column={choice.column}
             row={choice.row}
-            note={homeNote(spool, grid, target.id)}
+            note={homeNote(spool, grid, target.code)}
             onColumn={choice.setColumn}
             onRow={choice.setRow}
           />

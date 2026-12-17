@@ -5,7 +5,6 @@ use filament_service::Settings;
 use serde_json::Value;
 use serde_json::json;
 use sqlx::PgPool;
-use uuid::Uuid;
 
 /// Colors in the test catalog.
 const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
@@ -79,25 +78,23 @@ impl Service {
             .collect()
     }
 
-    async fn place(&self, kind: &str, name: &str) -> Uuid {
-        let id = Uuid::new_v4();
+    /// Adds a place of `kind` named `name` and answers its code.
+    async fn place(&self, kind: &str, name: &str) -> String {
         // An external holder belongs to a printer; this one's printer is not in the workshop.
-        sqlx::query(
+        sqlx::query_scalar(
             "insert into places (id, kind, name, column_count, row_count, printer_id, holder, \
-             label) values ($1, $2, $3, \
-             case when $2 in ('shelf', 'cabinet') then 1 end, \
-             case when $2 in ('shelf', 'cabinet') then 1 end, \
-             case when $2 = 'external' then gen_random_uuid() end, \
-             case when $2 = 'external' then 'external' end, \
-             case when $2 = 'external' then 'External' end)",
+             label) values (gen_random_uuid(), $1, $2, \
+             case when $1 in ('shelf', 'cabinet') then 1 end, \
+             case when $1 in ('shelf', 'cabinet') then 1 end, \
+             case when $1 = 'external' then gen_random_uuid() end, \
+             case when $1 = 'external' then 'external' end, \
+             case when $1 = 'external' then 'External' end) returning code",
         )
-        .bind(id)
         .bind(kind)
         .bind(name)
-        .execute(&self.pool)
+        .fetch_one(&self.pool)
         .await
-        .expect("place");
-        id
+        .expect("place")
     }
 
     async fn sql(&self, statement: &'static str) {
@@ -108,12 +105,12 @@ impl Service {
     }
 }
 
-fn spool(color: &str, place: Option<Uuid>) -> Value {
+fn spool(color: &str, place: Option<String>) -> Value {
     json!({
         "color_id": color,
         "starting_weight_grams": 1000,
         "bought_as": "spool",
-        "place_id": place,
+        "place": place,
     })
 }
 
@@ -253,7 +250,7 @@ async fn one_spool_opens_by_its_code_with_everything_bought() {
             "starting_weight_grams": 1000,
             "bought_as": "spool",
             "empty_spool_weight_grams": 145,
-            "place_id": shelf,
+            "place": shelf,
             "price": 24.99,
             "currency": "USD",
             "seller": "Polymaker",

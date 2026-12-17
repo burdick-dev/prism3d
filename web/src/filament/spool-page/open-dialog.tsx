@@ -70,7 +70,7 @@ export function OpenDialog({
     case "drying":
       return (
         <RecordDrying
-          placeId={spool.place?.kind === "dryer" ? spool.place.id : null}
+          dryer={spool.place?.kind === "dryer" ? spool.place.code : null}
           spools={[spool]}
           onSaved={onDried}
           onClose={onClose}

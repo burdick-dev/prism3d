@@ -11,7 +11,7 @@ const bindingsRoute = `GET ${bindingsPath}`;
 const source = "http://home-assistant.example";
 const sourceId = "e5c948c1-a1c7-4c2c-8211-c045e61af28e";
 const binding = {
-  place_id: SHELF_A,
+  place: SHELF_A,
   device_id: "shelf-monitor",
   device_name: "Shelf monitor",
   source,
@@ -42,8 +42,8 @@ test("Places shows humidity once on its bound shelf without a dehumidifier", asy
 
 test("Places renders readings on both sides of the 200-entity snapshot limit", async () => {
   const shelves = Array.from({ length: 201 }, (_, index) => place(`shelf-${index}`, `Climate shelf ${index}`));
-  const bindings = shelves.map(({ id }, index) => ({
-    place_id: id,
+  const bindings = shelves.map(({ code }, index) => ({
+    place: code,
     source,
     source_id: sourceId,
     entities: { humidity: `sensor.humidity_${index}` },

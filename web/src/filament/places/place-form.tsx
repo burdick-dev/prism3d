@@ -5,7 +5,7 @@ import { addPlace, deletePlace, editPlace, type PlaceCard, type PlaceForm, type 
 import { SpoolDialog } from "../spool-page/dialog";
 
 /** What Edit place needs of the place it edits. */
-export type Editable = Pick<PlaceCard, "id" | "name" | "kind" | "columns" | "rows" | "dehumidifier">;
+export type Editable = Pick<PlaceCard, "code" | "name" | "kind" | "columns" | "rows" | "dehumidifier">;
 
 const KINDS: [StoredKind, string][] = [
   ["shelf", "Shelf"],
@@ -80,7 +80,7 @@ export function PlaceDialog({
     const form = formOf({ name, kind, columns, rows, dehumidifier }, place === null, ams);
     if (typeof form === "string") return setError(form);
     setBusy(true);
-    finish(place ? await editPlace(place.id, form) : await addPlace(form));
+    finish(place ? await editPlace(place.code, form) : await addPlace(form));
   };
   // A save on its way finishes in this dialog, so it cannot close a dialog opened after it.
   const close = () => {
@@ -89,7 +89,7 @@ export function PlaceDialog({
   const remove = async () => {
     if (!place) return;
     setBusy(true);
-    finish(await deletePlace(place.id), onDeleted);
+    finish(await deletePlace(place.code), onDeleted);
   };
   return (
     <SpoolDialog title={titleOf(place)} detail={ams ? RENAME : ADD} className="place-dialog" onClose={close}>

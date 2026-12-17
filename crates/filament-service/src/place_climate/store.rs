@@ -6,8 +6,9 @@ use crate::Failure;
 
 pub(super) async fn list(pool: &PgPool) -> Result<Vec<Binding>, sqlx::Error> {
     sqlx::query_as(
-        "select place_id, revision, device_id, device_name, source, source_id, humidity, temperature \
-         from place_climate_bindings order by place_id",
+        "select b.place_id, p.code as place, b.revision, b.device_id, b.device_name, b.source, \
+         b.source_id, b.humidity, b.temperature \
+         from place_climate_bindings b join places p on p.id = b.place_id order by p.code",
     )
     .fetch_all(pool)
     .await
@@ -25,7 +26,7 @@ pub(super) async fn save(
             .bind(binding.place_id)
             .fetch_optional(&mut *change)
             .await?;
-    let kind = kind.ok_or_else(|| Failure::NotFound("No place has that id.".into()))?;
+    let kind = kind.ok_or_else(crate::places::no_place)?;
     if !matches!(kind.as_str(), "shelf" | "cabinet" | "ams" | "external") {
         return Err(Failure::Refused(
             "Choose a shelf, cabinet, AMS unit, or external holder for a climate sensor.".into(),

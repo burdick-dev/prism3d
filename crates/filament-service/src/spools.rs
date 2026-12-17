@@ -148,14 +148,14 @@ async fn add(
         }
     };
     let mut transaction = state.pool.begin().await?;
-    if let Some(place) = spools.place_id {
+    if let Some(place) = &spools.place {
         let positions: Option<Option<i32>> =
-            sqlx::query_scalar("select position_count from places where id = $1")
-                .bind(place)
+            sqlx::query_scalar("select position_count from places where code = $1")
+                .bind(crate::places::normal(place))
                 .fetch_optional(&mut *transaction)
                 .await?;
         let positions =
-            positions.ok_or_else(|| Failure::Refused("That place does not exist.".to_string()))?;
+            positions.ok_or_else(|| Failure::Refused("No place has that code.".to_string()))?;
         check_position(positions, spools.position).map_err(Failure::Refused)?;
     } else if spools.position.is_some() {
         return Err(Failure::Refused(
@@ -196,13 +196,14 @@ async fn insert(
     let code: String = sqlx::query_scalar(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
-         bought_on, lot, position, details, details_edited, order_number) values ($1, $2, $3, \
-         (select id from places where id = $3 and kind = any($16)), \
+         bought_on, lot, position, details, details_edited, order_number) values ($1, $2, \
+         (select id from places where code = $3), \
+         (select id from places where code = $3 and kind = any($16)), \
          $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17) returning code",
     )
     .bind(id)
     .bind(link)
-    .bind(spools.place_id)
+    .bind(spools.place.as_deref().map(crate::places::normal))
     .bind(spools.starting_weight_grams)
     .bind(spools.bought_as.as_str())
     .bind(spools.own_spool_weight_grams)

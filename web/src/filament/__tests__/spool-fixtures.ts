@@ -41,7 +41,7 @@ export const groups: Group[] = [
     spools: [
       listed("K7Q2M", "Aqua Blue", {
         place: {
-          id: "h2d",
+          code: "h2d",
           name: "H2D Workshop A",
           kind: "ams",
           path: "H2D Workshop A, position 2",
@@ -58,7 +58,7 @@ export const groups: Group[] = [
     filament: petg,
     spools: [
       listed("M2FZC", "Prusa Orange", {
-        place: { id: "a", name: "Shelf A", kind: "shelf", path: "Shelf A", column: null, row: null, position: null },
+        place: { code: "a", name: "Shelf A", kind: "shelf", path: "Shelf A", column: null, row: null, position: null },
       }),
     ],
   },
@@ -73,7 +73,7 @@ export const shelf: Shelf = {
 export const spool12: Spool = {
   ...listed("K7Q2M", "Aqua Blue", {
     place: {
-      id: "h2d",
+      code: "h2d",
       name: "H2D Workshop A",
       kind: "ams",
       path: "H2D Workshop A, position 2",
@@ -110,7 +110,7 @@ export const spool12: Spool = {
   added_at: "2026-12-01T10:00:00Z",
   archived_at: null,
   archive_reason: null,
-  home: { id: "a", path: "Shelf A", column: null, row: null },
+  home: { code: "a", path: "Shelf A", column: null, row: null },
   tags: [
     {
       id: "rfid",

@@ -75,14 +75,10 @@ function scannedSpool(path: string): string | null {
   return new RegExp(`^/filament/s/${CODE}$`, "i").exec(path)?.[1].toUpperCase() ?? null;
 }
 
-/**
- * The place in a place's address: its code, such as /filament/places/R7K, in capitals, or its id,
- * which an address from before place codes carries (ADR 0021).
- */
+/** The place code in a place's address, such as /filament/places/R7K, in capitals (ADR 0021). */
 function placeKey(path: string): string | null {
-  const match = /^\/filament\/places\/([A-HJKMNP-Z2-9]{3}|[0-9a-f-]{36})$/i.exec(path);
-  if (!match) return null;
-  return match[1].length === 3 ? match[1].toUpperCase() : match[1];
+  const match = /^\/filament\/places\/([A-HJKMNP-Z2-9]{3})$/i.exec(path);
+  return match ? match[1].toUpperCase() : null;
 }
 
 /**

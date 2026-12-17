@@ -16,7 +16,6 @@ use filament::label::render;
 use filament::spool::Custom;
 use filament::spool_code::SpoolCode;
 use serde::Deserialize;
-use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
@@ -56,9 +55,12 @@ pub async fn preview(
     let grams = of.grams.unwrap_or_default();
     let values = values(&state, &of, grams).await?;
     // No home yet, or a place that is not there, prints the dash.
-    let home = match of.place.as_deref().map(Uuid::parse_str) {
-        Some(Ok(id)) => crate::labels::home_name(&state.pool, id).await?,
-        _ => None,
+    let home = match of.place.as_deref() {
+        Some(code) => match crate::places::id_of(&state.pool, code).await? {
+            Some(id) => crate::labels::home_name(&state.pool, id).await?,
+            None => None,
+        },
+        None => None,
     };
     let choices = picks.choices(Choices::SPOOL, true)?;
     let link = format!("{}/filament/s/{UNDRAWN}", state.public_url);

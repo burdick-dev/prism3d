@@ -164,16 +164,18 @@ async fn place_facts(
     .await
 }
 
-/// A place code, by the place's code or its id. It has no choices; only `download` is read. Its QR
-/// code opens the place's page at its code.
+/// A place code, by the place's code. It has no choices; only `download` is read. Its QR code
+/// opens the place's page at its code.
 async fn place(
     State(state): State<AppState>,
     Path(file): Path<String>,
     Query(picks): Query<Picks>,
 ) -> Result<Response, Failure> {
     let missing = || Failure::NotFound("No place has that code.".into());
-    let (key, format) = split(&file).ok_or_else(missing)?;
-    let id = places::find(&state.pool, key).await?.ok_or_else(missing)?;
+    let (code, format) = split(&file).ok_or_else(missing)?;
+    let id = places::id_of(&state.pool, code)
+        .await?
+        .ok_or_else(missing)?;
     let (code, kind, name) = place_facts(&state.pool, id).await?.ok_or_else(missing)?;
     let link = format!("{}/filament/places/{code}", state.public_url);
     let label = PlaceLabel::new(&kind, &name, link);

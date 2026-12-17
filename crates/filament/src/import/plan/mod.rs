@@ -65,6 +65,8 @@ pub struct Yours {
 #[derive(Debug, Clone, PartialEq)]
 pub struct YourPlace {
     pub id: Uuid,
+    /// What names it to the person and in their choices.
+    pub code: String,
     /// As a person reads it: an external holder by its printer and label.
     pub name: String,
     /// `shelf`, `cabinet`, `dryer`, `ams` or `external`.

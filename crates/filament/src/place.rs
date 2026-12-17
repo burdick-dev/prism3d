@@ -5,7 +5,6 @@
 
 use serde::Deserialize;
 use serde::Serialize;
-use uuid::Uuid;
 
 /// The places you add. AMS units and external holders are not among them: they come from what
 /// the printers report.
@@ -148,8 +147,8 @@ pub struct Spot {
 /// Where a spool is going, as a move sends it: a place, and a spot or position in it or none.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Destination {
-    /// The place; none takes the spool out of every place.
-    pub place_id: Option<Uuid>,
+    /// The place's code; none takes the spool out of every place.
+    pub place: Option<String>,
     /// Left out when the place has one column.
     pub column: Option<i32>,
     pub row: Option<i32>,

@@ -16,7 +16,7 @@ const prusa: Slot = {
   unreported: true,
   holder: "external",
 };
-const place = { id: "place-p", name: "Core One External", position: null };
+const place = { code: "place-p", name: "Core One External", position: null };
 
 describe("a printer that cannot say whether its external holder has filament", () => {
   test("shows it empty until a spool is assigned", async () => {

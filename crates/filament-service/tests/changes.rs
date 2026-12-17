@@ -124,7 +124,7 @@ async fn add_shelf(service: &Service, name: &str) -> String {
         )
         .await;
     assert_eq!(status, 201, "{body}");
-    body["id"].as_str().expect("id").to_string()
+    body["code"].as_str().expect("code").to_string()
 }
 
 #[tokio::test]
@@ -200,7 +200,7 @@ async fn a_drying_run_moved_to_another_dryer_is_announced_on_both() {
         .post(
             "/api/filament/drying",
             json!({
-                "place_id": first,
+                "place": first,
                 "spools": [code],
                 "temperature_celsius": 50,
                 "hours": 8,
@@ -213,7 +213,7 @@ async fn a_drying_run_moved_to_another_dryer_is_announced_on_both() {
     stream.naming("drying", &code).await;
     stream.naming("places", &first).await;
 
-    sqlx::query("update drying_entries set place_id = $1::uuid")
+    sqlx::query("update drying_entries set place_id = (select id from places where code = $1)")
         .bind(&second)
         .execute(&service.pool)
         .await
@@ -232,7 +232,7 @@ async fn add_dryer(service: &Service, name: &str) -> String {
         )
         .await;
     assert_eq!(status, 201, "{body}");
-    body["id"].as_str().expect("id").to_string()
+    body["code"].as_str().expect("code").to_string()
 }
 
 #[tokio::test]
@@ -242,7 +242,7 @@ async fn an_update_that_changes_nothing_is_never_announced() {
     let first = add_shelf(&service, "Shelf A").await;
     stream.naming("places", &first).await;
 
-    sqlx::query("update places set name = name where id = $1::uuid")
+    sqlx::query("update places set name = name where code = $1")
         .bind(&first)
         .execute(&service.pool)
         .await
@@ -265,7 +265,7 @@ async fn a_spools_new_color_is_announced_to_the_spools_dried_with_it() {
         .post(
             "/api/filament/drying",
             json!({
-                "place_id": dryer,
+                "place": dryer,
                 "spools": [edited, other],
                 "temperature_celsius": 50,
                 "hours": 8,

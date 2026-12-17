@@ -31,7 +31,7 @@ function usePlace(which: string) {
  */
 export function OnePlace({ which, search }: { which: string; search: string }) {
   const { answer, error, reload } = usePlace(which);
-  const id = answer?.place.id;
+  const id = answer?.place.code;
   const climate = usePlaceClimate(id).get(id ?? "");
   const [drying, setDrying] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -98,7 +98,7 @@ export function OnePlace({ which, search }: { which: string; search: string }) {
       ) : null}
       {drying ? (
         <RecordDrying
-          placeId={place.id}
+          dryer={place.code}
           spools={shelf.groups.flatMap((group) =>
             group.spools.map((spool) => ({ code: spool.code, color: spool.color, filament: group.filament })),
           )}

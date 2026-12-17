@@ -1,6 +1,6 @@
 # Design tokens
 
-The colors, type and logo come from the Prism3D foundations in the design file (Foundations page), agreed in #89. `web/src/tokens.css` defines them as custom properties. Stylesheets use the property, never the hex value.
+The colors, type and logo come from the Prism3D foundations in the design file (Foundations page), agreed in #89. `web/src/tokens.css` defines them as custom properties, except for the page background in `web/src/appearance-canvas.css`. That stylesheet is inlined in each app's HTML so the canvas already has the chosen color before the bundles load. Stylesheets use the property, never the hex value.
 
 ## Color
 
@@ -32,7 +32,7 @@ The colors, type and logo come from the Prism3D foundations in the design file (
 
 A status color always comes with its word ("Printing", "Paused"), never on its own. The spectrum is not a status palette or a chart palette.
 
-[Settings → Appearance](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=274-2) shows three labeled choices side by side: Light (sun), Dark (moon), and System (monitor). System is the default and follows the device's `prefers-color-scheme` live. Light and Dark override it immediately. The choice is saved in this browser and applies to the workshop, sign-in and filament screens on the same origin. Both palettes use the same layouts and the Foundations page's tokens.
+[Settings → Appearance](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=274-2) shows three labeled choices side by side: Light (sun), Dark (moon), and System (monitor). System is the default and follows the device's `prefers-color-scheme` live. Light and Dark override it immediately. The choice is saved in this browser and applies to the workshop, sign-in, Filament and Projects screens on the same origin. Both palettes use the same layouts and the Foundations page's tokens.
 
 ## Type
 

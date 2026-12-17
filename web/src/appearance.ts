@@ -1,28 +1,21 @@
-type Appearance = "system" | "light" | "dark";
+import {
+  type Appearance,
+  appearanceKey,
+  asAppearance,
+  colorScheme,
+  darkPreference,
+  storedAppearance,
+} from "./appearance-preference";
 
-const key = "prism3d.appearance";
-const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+const systemDark = window.matchMedia(darkPreference);
 let appearance: Appearance = "system";
 
-function asAppearance(value: string | null | undefined): Appearance {
-  return value === "light" || value === "dark" ? value : "system";
-}
-
-function withStorage<T>(use: (storage: Storage) => T): T | undefined {
-  try {
-    return use(window.localStorage);
-  } catch {
-    // The page can still apply a theme when the browser blocks storage.
-  }
-}
-
 export function readAppearance(): Appearance {
-  return asAppearance(withStorage((storage) => storage.getItem(key)));
+  return asAppearance(storedAppearance(appearanceKey));
 }
 
 function applyAppearance() {
-  const scheme = appearance === "system" ? (systemDark.matches ? "dark" : "light") : appearance;
-  document.documentElement.dataset.colorScheme = scheme;
+  document.documentElement.dataset.colorScheme = colorScheme(appearance, systemDark.matches);
 }
 
 export function startAppearance() {
@@ -34,6 +27,10 @@ export function startAppearance() {
 export function saveAppearance(value: string): Appearance {
   appearance = asAppearance(value);
   applyAppearance();
-  withStorage((storage) => storage.setItem(key, appearance));
+  try {
+    window.localStorage.setItem(appearanceKey, appearance);
+  } catch {
+    // The current page can still apply the choice when the browser blocks storage.
+  }
   return appearance;
 }

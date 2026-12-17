@@ -18,12 +18,18 @@ Run `bun run api:lint`. CI runs it on every pull request, and fails on any warni
 
 ## What it covers so far
 
-The token endpoint, spools and their tags, places, moving a spool, usage reports, weighings, drying runs, the catalog and labels: every scope the ADR names. Until the service serves this document, its `info.version` stays `1.0.0-draft`, and nothing promises it to a client.
+The token endpoint, spools and their tags, places, moving a spool, usage reports, weighings, drying runs, the catalog and labels: every scope the ADR names. Until the service serves all of this document, its `info.version` stays `1.0.0-draft`, and nothing promises it to a client.
+
+## What the service serves so far
+
+The token endpoint and the catalog's three reads. Every other address under `/api/filament/v1` answers a `not-found` problem.
+
+The service's tests check each answer they get from it against this document: `tests/support/contract.rs` finds the operation's response for the status and content type, and validates the body against its schema. An answer the document does not describe fails the test that got it, and so does a status it does not list for the operation.
 
 ## Still to come
 
 These are the ADR's other checks, which arrive with the service that meets the document:
 
-- the service's tests check every request and answer against it, and a schema-driven fuzzer drives the running service;
+- the requests the service's tests send are checked against it too, and a schema-driven fuzzer drives the running service;
 - a client generated from it runs the ADR's scenarios against the real service;
 - once `v1` is first published, each change is compared with it, and a breaking change fails the build.

@@ -1,0 +1,84 @@
+//! The public filament API at `/api/filament/v1` (ADR 0021): a versioned contract for integrations,
+//! described by `api/v1.yaml`, beside the app's own API, which may change with its screens. Each
+//! operation calls the same code the app's routes do; only the shape, the units and who may call
+//! differ. The proxy forwards it only while sign-in is required.
+
+mod caller;
+mod catalog;
+mod page;
+mod problem;
+mod units;
+
+use std::collections::HashMap;
+
+use axum::Router;
+use axum::routing::any;
+use axum::routing::get;
+
+use crate::AppState;
+use page::Page;
+use problem::FieldError;
+use problem::Problem;
+use units::Units;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/filament/v1/catalog/filaments", get(catalog::search))
+        .route(
+            "/api/filament/v1/catalog/filaments/{filament_id}",
+            get(catalog::filament),
+        )
+        .route(
+            "/api/filament/v1/catalog/colors/{color_id}",
+            get(catalog::color),
+        )
+        .route("/api/filament/v1/{*rest}", any(no_such_operation))
+}
+
+/// Any other address under the public API, so a client is told in the API's own format.
+async fn no_such_operation() -> Problem {
+    Problem::not_found("The public API has no operation at this address.")
+}
+
+/// A request's query parameters, read so that every wrong one is named in a single 422.
+struct Params(HashMap<String, String>);
+
+impl Params {
+    fn get(&self, name: &str) -> Option<&str> {
+        self.0.get(name).map(String::as_str)
+    }
+
+    fn units(&self, errors: &mut Vec<FieldError>) -> Units {
+        Units::parse(self.get("units")).unwrap_or_else(|error| {
+            errors.push(error);
+            Units::default()
+        })
+    }
+
+    fn page(&self, errors: &mut Vec<FieldError>) -> Page {
+        Page::parse(self.get("limit"), self.get("cursor")).unwrap_or_else(|wrong| {
+            errors.extend(wrong);
+            Page {
+                offset: 0,
+                limit: 0,
+            }
+        })
+    }
+
+    /// A `true` or `false` parameter; left out is `false`.
+    fn flag(&self, name: &str, errors: &mut Vec<FieldError>) -> bool {
+        match self.get(name) {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(_) => {
+                errors.push(FieldError::parameter(name, "Send true or false."));
+                false
+            }
+        }
+    }
+
+    /// The units, for an operation whose only parameter is `units`.
+    fn only_units(&self) -> Result<Units, Problem> {
+        Units::parse(self.get("units")).map_err(|error| Problem::invalid(vec![error]))
+    }
+}

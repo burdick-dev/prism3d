@@ -106,3 +106,41 @@ describe("the sign-in page", () => {
     expect(api.navigations()).toEqual([]);
   });
 });
+
+describe("the workshop's address", () => {
+  test("opened away from the workshop's address, sends the person there instead of offering a passkey", async () => {
+    window.history.replaceState(null, "", "/login?next=%2Fsettings");
+    fakeApi({
+      "GET /api/sign-in": {
+        body: {
+          address: "http://localhost:8080",
+          passkeys: true,
+          providers: [{ id: "p1", name: "Workshop" }],
+          setup: true,
+        },
+      },
+    });
+    render(<SignIn />);
+    expect(await screen.findByRole("heading", { name: "Open the workshop at localhost:8080" })).toBeTruthy();
+    const go = screen.getByRole("link", { name: "Go to localhost:8080" });
+    expect(go.getAttribute("href")).toBe("http://localhost:8080/login?next=%2Fsettings");
+    expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Setup code" })).toBeNull();
+  });
+
+  test("with an address it cannot read, offers its ways in rather than send anyone nowhere", async () => {
+    fakeApi({
+      "GET /api/sign-in": { body: { address: "not an address", passkeys: true, providers: [], setup: false } },
+    });
+    render(<SignIn />);
+    expect(await screen.findByRole("button", { name: "Sign in with a passkey" })).toBeTruthy();
+  });
+
+  test("at the workshop's address, offers its ways in", async () => {
+    fakeApi({
+      "GET /api/sign-in": { body: { address: "http://localhost/", passkeys: true, providers: [], setup: false } },
+    });
+    render(<SignIn />);
+    expect(await screen.findByRole("button", { name: "Sign in with a passkey" })).toBeTruthy();
+  });
+});

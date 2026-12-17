@@ -52,13 +52,14 @@ struct Slot {
 /// The place a slot is, and its position in it, if an AMS.
 struct SlotPlace {
     id: uuid::Uuid,
+    code: String,
     name: String,
     position: Option<i32>,
 }
 
 impl SlotPlace {
     fn json(&self) -> serde_json::Value {
-        json!({ "id": self.id, "name": self.name, "position": self.position })
+        json!({ "code": self.code, "name": self.name, "position": self.position })
     }
 }
 
@@ -72,8 +73,8 @@ async fn slot_place(
     printer_places::sync(pool).await?;
     if let Some(unit) = slot.unit_id {
         // An AMS that was unplugged keeps its printer and unit id, so the one attached wins.
-        let ams: Option<(uuid::Uuid, String)> = sqlx::query_as(concat!(
-            "select p.id, p.name from places p where p.kind = 'ams' and p.printer_id = $1 \
+        let ams: Option<(uuid::Uuid, String, String)> = sqlx::query_as(concat!(
+            "select p.id, p.code, p.name from places p where p.kind = 'ams' and p.printer_id = $1 \
              and p.unit_id = $2 order by ",
             attached!(),
             " desc limit 1",
@@ -82,14 +83,15 @@ async fn slot_place(
         .bind(unit)
         .fetch_optional(pool)
         .await?;
-        return Ok(ams.map(|(id, name)| SlotPlace {
+        return Ok(ams.map(|(id, code, name)| SlotPlace {
             id,
+            code,
             name,
             position: slot.slot,
         }));
     }
-    let holder: Option<(uuid::Uuid, String)> = sqlx::query_as(
-        "select p.id, place_name(p.name, p.label, pr.name) from places p \
+    let holder: Option<(uuid::Uuid, String, String)> = sqlx::query_as(
+        "select p.id, p.code, place_name(p.name, p.label, pr.name) from places p \
          left join printers pr on pr.id = p.printer_id \
          where p.kind = 'external' and p.printer_id = $1 and p.holder = coalesce($2, 'external')",
     )
@@ -97,8 +99,9 @@ async fn slot_place(
     .bind(&slot.holder)
     .fetch_optional(pool)
     .await?;
-    Ok(holder.map(|(id, name)| SlotPlace {
+    Ok(holder.map(|(id, code, name)| SlotPlace {
         id,
+        code,
         name,
         position: None,
     }))

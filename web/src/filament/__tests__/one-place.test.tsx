@@ -10,7 +10,7 @@ import { groups, shelf } from "./spool-fixtures";
 
 /** Rack C, at a spot or at none. */
 const inRack = (column: number | null, row: number | null): SpoolPlace => ({
-  id: RACK_C,
+  code: RACK_C,
   name: "Rack C",
   kind: "shelf",
   path: row === null ? "Rack C" : `Rack C, column ${column}, row ${row}`,
@@ -33,7 +33,7 @@ const racked: Group[] = [
 
 const rack: OnePlace = {
   place: {
-    id: RACK_C,
+    code: RACK_C,
     name: "Rack C",
     kind: "shelf",
     path: "Rack C",
@@ -180,7 +180,7 @@ describe("Editing from One place", () => {
       }),
       [`PATCH /api/filament/places/${RACK_C}`]: () => {
         edited = true;
-        return { body: { id: RACK_C } };
+        return { body: { code: RACK_C } };
       },
     });
     render(<FilamentApp />);
@@ -233,7 +233,7 @@ describe("Editing from One place", () => {
       [`GET /api/filament/places/${RACK_C}`]: {
         body: { ...rack, place: { ...rack.place, kind: "ams", columns: null, rows: null } },
       },
-      [`PATCH /api/filament/places/${RACK_C}`]: { body: { id: RACK_C } },
+      [`PATCH /api/filament/places/${RACK_C}`]: { body: { code: RACK_C } },
     });
     render(<FilamentApp />);
     await screen.findByRole("heading", { level: 1, name: "Rack C" });

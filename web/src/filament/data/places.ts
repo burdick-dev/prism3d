@@ -50,7 +50,8 @@ export type PositionNote = {
 };
 
 export type PlaceCard = {
-  id: string;
+  /** Its three-character code, which names it in every request and answer, its page address and label: "R7K". */
+  code: string;
   name: string;
   kind: StoredKind | "ams" | "external";
   /** For a shelf or cabinet, how many columns stand side by side and how many rows each has. */
@@ -81,7 +82,7 @@ export type Places = { places: PlaceCard[]; not_placed: Chip[] };
 
 export type OnePlace = {
   place: {
-    id: string;
+    code: string;
     name: string;
     kind: PlaceCard["kind"];
     path: string;
@@ -108,23 +109,23 @@ export type PlaceForm = {
 
 export const getPlaces = () => read<Places>("/api/filament/places");
 
-export const getPlace = (id: string) => read<OnePlace>(`/api/filament/places/${encodeURIComponent(id)}`);
+export const getPlace = (code: string) => read<OnePlace>(`/api/filament/places/${encodeURIComponent(code)}`);
 
-export const addPlace = (form: PlaceForm) => send<{ id: string }>("POST", "/api/filament/places", form);
+export const addPlace = (form: PlaceForm) => send<{ code: string }>("POST", "/api/filament/places", form);
 
-export const editPlace = (id: string, form: PlaceForm) =>
-  send<{ id: string }>("PATCH", `/api/filament/places/${encodeURIComponent(id)}`, form);
+export const editPlace = (code: string, form: PlaceForm) =>
+  send<{ code: string }>("PATCH", `/api/filament/places/${encodeURIComponent(code)}`, form);
 
-export const deletePlace = (id: string) => send<null>("DELETE", `/api/filament/places/${encodeURIComponent(id)}`);
+export const deletePlace = (code: string) => send<null>("DELETE", `/api/filament/places/${encodeURIComponent(code)}`);
 
-export const orderPlaces = (ids: string[]) => send<null>("PUT", "/api/filament/places/order", { ids });
+export const orderPlaces = (codes: string[]) => send<null>("PUT", "/api/filament/places/order", { codes });
 
 /** A spot a move asks for; `column` is left out in a place with one column. An AMS has positions instead. */
 export type SpotChoice = { column?: number; row?: number; position?: number };
 
-/** Moves the spool; `placeId` null takes it out of every place, and no spot leaves it at none. */
-export const moveSpool = (code: string, placeId: string | null, spot: SpotChoice | null = null) =>
-  send<Spool>("PUT", `/api/filament/spools/${code}/place`, { place_id: placeId, ...spot });
+/** Moves the spool to the place with code `place`; null takes it out of every place, and no spot leaves it at none. */
+export const moveSpool = (code: string, place: string | null, spot: SpotChoice | null = null) =>
+  send<Spool>("PUT", `/api/filament/spools/${code}/place`, { place, ...spot });
 
 export const returnSpool = (code: string) => send<Spool>("POST", `/api/filament/spools/${code}/return`);
 
@@ -207,7 +208,7 @@ export function whereLines(spool: Spool): { line: string; explain: string | null
       home,
     };
   }
-  const there = spool.home?.id === place.id && spool.home.column === place.column && spool.home.row === place.row;
+  const there = spool.home?.code === place.code && spool.home.column === place.column && spool.home.row === place.row;
   const home = spool.home && !there ? spool.home.path : null;
   return { line: place.path, explain: home ? `Back to ${home} when it comes out.` : null, home };
 }

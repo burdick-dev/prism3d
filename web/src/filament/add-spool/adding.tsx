@@ -93,7 +93,7 @@ export function Adding({ filament, color, back, from, held = false, notice, init
           )}
         </div>
         <div className="add-side">
-          <NewLabel of={{ color: color.id, like: form.like }} grams={amount(form.starting, "g")} place={form.placeId} />
+          <NewLabel of={{ color: color.id, like: form.like }} grams={amount(form.starting, "g")} place={form.place} />
           {notice}
           {failure ? <Banner>{failure}</Banner> : null}
           <SaveButtons saving={saving} held={held} onPrint={() => void save(true)} />

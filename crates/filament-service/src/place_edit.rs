@@ -24,22 +24,19 @@ use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
 use crate::history::Change;
+use crate::places;
 use crate::printer_places::attached;
 use crate::printer_places::shown_holder;
 use crate::spool_name::spool_name;
 
-fn no_place() -> Failure {
-    Failure::NotFound("No place has that id.".to_string())
-}
-
-/// The kind of the place with `id`, locked until `change` ends.
-async fn kind_of(change: &mut Change<'_>, id: Uuid) -> Result<String, Failure> {
-    let kind: Option<String> =
-        sqlx::query_scalar("select kind from places where id = $1 for update")
-            .bind(id)
+/// The id and kind of the place with `code`, locked until `change` ends.
+async fn locked(change: &mut Change<'_>, code: &str) -> Result<(Uuid, String), Failure> {
+    let found: Option<(Uuid, String)> =
+        sqlx::query_as("select id, kind from places where code = $1 for update")
+            .bind(places::normal(code))
             .fetch_optional(&mut **change)
             .await?;
-    kind.ok_or_else(no_place)
+    found.ok_or_else(places::no_place)
 }
 
 fn checked(form: PlaceForm, kind: Option<PlaceKind>) -> Result<CheckedPlace, Failure> {
@@ -52,21 +49,21 @@ pub async fn add(
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
     let place = checked(form, None)?;
-    let id = Uuid::new_v4();
     // A new place goes last.
-    sqlx::query(
+    let code: String = sqlx::query_scalar(
         "insert into places (id, kind, name, column_count, row_count, dehumidifier, position) \
-         values ($1, $2, $3, $4, $5, $6, (select coalesce(max(position), 0) + 1 from places))",
+         values ($1, $2, $3, $4, $5, $6, (select coalesce(max(position), 0) + 1 from places)) \
+         returning code",
     )
-    .bind(id)
+    .bind(Uuid::new_v4())
     .bind(place.kind.as_str())
     .bind(&place.name)
     .bind(place.grid.map(|grid| grid.columns))
     .bind(place.grid.map(|grid| grid.rows))
     .bind(place.dehumidifier)
-    .execute(&state.pool)
+    .fetch_one(&state.pool)
     .await?;
-    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+    Ok((StatusCode::CREATED, Json(json!({ "code": code }))).into_response())
 }
 
 fn editable(kind: &str) -> Result<PlaceKind, Failure> {
@@ -81,8 +78,12 @@ fn editable(kind: &str) -> Result<PlaceKind, Failure> {
     })
 }
 
-/// Renames the AMS with `id`, the one thing about it a person changes.
-async fn rename(mut change: Change<'_>, id: Uuid, form: PlaceForm) -> Result<Response, Failure> {
+/// Renames the AMS with `id` and `code`, the one thing about it a person changes.
+async fn rename(
+    mut change: Change<'_>,
+    (id, code): (Uuid, String),
+    form: PlaceForm,
+) -> Result<Response, Failure> {
     let name = form.rename().map_err(Failure::Refused)?;
     sqlx::query("update places set name = $2 where id = $1")
         .bind(id)
@@ -90,7 +91,7 @@ async fn rename(mut change: Change<'_>, id: Uuid, form: PlaceForm) -> Result<Res
         .execute(&mut *change)
         .await?;
     change.commit().await?;
-    Ok(Json(json!({ "id": id })).into_response())
+    Ok(Json(json!({ "code": code })).into_response())
 }
 
 /// Refuses to delete an AMS or external holder a printer still reports: it would come back.
@@ -145,14 +146,15 @@ async fn check_size(change: &mut Change<'_>, id: Uuid, grid: Grid) -> Result<(),
 
 pub async fn edit(
     State(state): State<AppState>,
-    Path(id): Path<Uuid>,
+    Path(code): Path<String>,
     form: Result<Json<PlaceForm>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
     let mut change = state.pool.begin().await?;
-    let kind = kind_of(&mut change, id).await?;
+    let (id, kind) = locked(&mut change, &code).await?;
+    let code = places::normal(&code);
     if kind == "ams" {
-        return rename(change, id, form).await;
+        return rename(change, (id, code), form).await;
     }
     let place = checked(form, Some(editable(&kind)?))?;
     if let Some(grid) = place.grid {
@@ -170,17 +172,17 @@ pub async fn edit(
     .execute(&mut *change)
     .await?;
     change.commit().await?;
-    Ok(Json(json!({ "id": id })).into_response())
+    Ok(Json(json!({ "code": code })).into_response())
 }
 
 /// Deletes an empty place. Used up spools that were last in it keep their history, not the
 /// place.
 pub async fn delete(
     State(state): State<AppState>,
-    Path(id): Path<Uuid>,
+    Path(code): Path<String>,
 ) -> Result<Response, Failure> {
     let mut change = state.pool.begin().await?;
-    let kind = kind_of(&mut change, id).await?;
+    let (id, kind) = locked(&mut change, &code).await?;
     if matches!(kind.as_str(), "ams" | "external") {
         check_unreported(&mut change, id).await?;
     } else {
@@ -218,7 +220,7 @@ pub async fn delete(
 
 #[derive(Debug, Deserialize)]
 pub struct Order {
-    ids: Vec<Uuid>,
+    codes: Vec<String>,
 }
 
 /// Puts the places in the order given. Places left out keep their place after them.
@@ -227,16 +229,16 @@ pub async fn order(
     form: Result<Json<Order>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
-    let count = i32::try_from(form.ids.len())
+    let count = i32::try_from(form.codes.len())
         .map_err(|_| Failure::Refused("Too many places to order at once.".to_string()))?;
     let mut change = state.pool.begin().await?;
     sqlx::query("update places set position = position + $1")
         .bind(count)
         .execute(&mut *change)
         .await?;
-    for (position, id) in (0..count).zip(&form.ids) {
-        sqlx::query("update places set position = $2 where id = $1")
-            .bind(id)
+    for (position, code) in (0..count).zip(&form.codes) {
+        sqlx::query("update places set position = $2 where code = $1")
+            .bind(places::normal(code))
             .bind(position)
             .execute(&mut *change)
             .await?;

@@ -28,7 +28,7 @@ async fn dryer(service: &Service, kind: &str) -> String {
         )
         .await;
     assert_eq!(status, 201, "{body}");
-    body["id"].as_str().expect("id").to_string()
+    body["code"].as_str().expect("code").to_string()
 }
 
 async fn page(service: &Service, code: &str) -> Value {
@@ -55,7 +55,7 @@ async fn a_run_in_a_dryer_shows_on_each_spool_and_the_dryer_without_moving_them(
         .post(
             "/api/filament/drying",
             json!({
-                "place_id": place,
+                "place": place,
                 "spools": [second, first, first],
                 "temperature_celsius": 50,
                 "hours": 8,
@@ -89,7 +89,7 @@ async fn a_run_in_a_dryer_shows_on_each_spool_and_the_dryer_without_moving_them(
         .as_array()
         .expect("places")
         .iter()
-        .find(|card| card["id"] == place.as_str())
+        .find(|card| card["code"] == place.as_str())
         .expect("the dryer's card");
     assert_eq!(card["last_dried"], "2026-12-08T14:00:00Z");
     let one = service.get(&format!("/api/filament/places/{place}")).await;
@@ -102,7 +102,7 @@ async fn a_run_somewhere_else_names_no_place_and_runs_list_newest_first() {
     let code = spool(&service).await;
     let run = |started: &str| {
         json!({
-            "place_id": null,
+            "place": null,
             "spools": [code],
             "temperature_celsius": 65,
             "hours": 4.5,
@@ -209,7 +209,8 @@ async fn a_run_is_refused_for_no_spools_a_used_up_spool_a_shelf_or_impossible_va
         (json!({ "spools": [] }), 422),
         (json!({ "spools": [used] }), 422),
         (json!({ "spools": ["00000"] }), 404),
-        (json!({ "place_id": shelf }), 422),
+        (json!({ "place": shelf }), 422),
+        (json!({ "place": "OOO" }), 404),
         (json!({ "temperature_celsius": 0 }), 422),
         (json!({ "hours": 0 }), 422),
         (json!({ "started_at": "2999-01-01T00:00:00Z" }), 422),

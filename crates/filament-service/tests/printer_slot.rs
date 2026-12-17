@@ -109,6 +109,6 @@ async fn a_slot_without_a_holder_names_its_printers_external_holder() {
         .as_array()
         .expect("places")
         .iter()
-        .any(|place| place["id"] == slot["place"]["id"]);
+        .any(|place| place["code"] == slot["place"]["code"]);
     assert!(listed, "{places}");
 }

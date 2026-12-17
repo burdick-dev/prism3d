@@ -86,7 +86,7 @@ describe("Drying says when a read fails", () => {
     expect(await within(dialog).findByText(/Your dryers and spools could not be read/)).toBeTruthy();
     expect(within(dialog).getByRole("combobox", { name: "Where" })).toHaveProperty("value", "");
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
-    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: null, spools: ["K7Q2M"] });
+    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place: null, spools: ["K7Q2M"] });
   });
 
   test("a run saved but not read back says so, and its old runs can't be edited from there", async () => {
@@ -128,13 +128,13 @@ describe("Drying says when a read fails", () => {
     release();
     await within(dialog).findByRole("option", { name: "Sunlu dryer" });
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
-    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place_id: DRYER });
+    expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({ place: DRYER });
   });
 
   test("a dryer's page read again after drying keeps its spools and says it could not be read", async () => {
     const sunlu: OnePlace = {
       place: {
-        id: DRYER,
+        code: DRYER,
         name: "Sunlu dryer",
         kind: "dryer",
         path: "Sunlu dryer",

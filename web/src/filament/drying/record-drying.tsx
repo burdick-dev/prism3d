@@ -23,7 +23,7 @@ import "../places/places.css";
 /** Where the run was: a dryer place, or "" for somewhere else. */
 const ELSEWHERE = "";
 
-type Dryer = { id: string; name: string };
+type Dryer = { code: string; name: string };
 
 /** Without the dryers and spools, only Somewhere else and the spools it opened with can be picked. */
 const UNREAD = "Your dryers and spools could not be read, so only Somewhere else is listed. Close and try again.";
@@ -32,7 +32,7 @@ const UNREAD = "Your dryers and spools could not be read, so only Somewhere else
 async function choices(): Promise<{ dryers: Dryer[]; spools: DryingSpool[] }> {
   const [places, shelf] = await Promise.all([getPlaces(), getShelf()]);
   return {
-    dryers: places.places.filter((place) => place.kind === "dryer").map(({ id, name }) => ({ id, name })),
+    dryers: places.places.filter((place) => place.kind === "dryer").map(({ code, name }) => ({ code, name })),
     spools: shelf.groups.flatMap((group) =>
       group.spools.map((spool) => ({ code: spool.code, color: spool.color, filament: group.filament })),
     ),
@@ -56,20 +56,20 @@ function useChoices() {
  * until the person types their own.
  */
 export function RecordDrying({
-  placeId,
+  dryer,
   spools,
   onSaved,
   onClose,
 }: {
-  /** The dryer it opened from, if any. */
-  placeId: string | null;
+  /** The code of the dryer it opened from, if any. */
+  dryer: string | null;
   spools: DryingSpool[];
   /** Reads the runs again; the dialog stays open until it is done. */
   onSaved: () => void | Promise<void>;
   onClose: () => void;
 }) {
   const { dryers, spools: shelved, unread, pending } = useChoices();
-  const [where, setWhere] = useState<string | null>(placeId);
+  const [where, setWhere] = useState<string | null>(dryer);
   const [picked, setPicked] = useState<DryingSpool[]>(spools);
   const [picking, setPicking] = useState(false);
   const [temperature, setTemperature] = useState<string | null>(null);
@@ -81,8 +81,8 @@ export function RecordDrying({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Only a listed dryer is sent, so what is saved is what Where shows.
-  const chosen = where ?? dryers[0]?.id ?? ELSEWHERE;
-  const place = dryers.some((dryer) => dryer.id === chosen) ? chosen : ELSEWHERE;
+  const chosen = where ?? dryers[0]?.code ?? ELSEWHERE;
+  const place = dryers.some((dryer) => dryer.code === chosen) ? chosen : ELSEWHERE;
   const suggested = suggestion(picked);
   const shownTemperature = temperature ?? (suggested?.temperature == null ? "" : String(suggested.temperature));
   const shownHours = hours ?? (suggested?.hours == null ? "" : String(suggested.hours));
@@ -98,7 +98,7 @@ export function RecordDrying({
     setBusy(true);
     const saved = await recordDrying({
       ...timing.value,
-      place_id: place === ELSEWHERE ? null : place,
+      place: place === ELSEWHERE ? null : place,
       spools: picked.map((spool) => spool.code),
       notes: notes.trim() || null,
     });
@@ -123,7 +123,7 @@ export function RecordDrying({
           <span>Where</span>
           <select value={place} onChange={(event) => setWhere(event.target.value)}>
             {dryers.map((dryer) => (
-              <option key={dryer.id} value={dryer.id}>
+              <option key={dryer.code} value={dryer.code}>
                 {dryer.name}
               </option>
             ))}

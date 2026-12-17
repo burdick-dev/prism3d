@@ -24,7 +24,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/place-climate", get(list))
         .route(
-            "/api/filament/place-climate/{place_id}",
+            "/api/filament/place-climate/{place}",
             put(save).delete(remove),
         )
 }
@@ -36,7 +36,10 @@ struct Bindings {
 
 #[derive(Serialize, sqlx::FromRow)]
 struct Binding {
+    /// The place's id, which the bindings table keys on; answers name it by `place`, its code.
+    #[serde(skip)]
     place_id: Uuid,
+    place: String,
     revision: Uuid,
     #[serde(flatten)]
     #[sqlx(flatten)]
@@ -75,14 +78,16 @@ struct Edit {
 
 async fn save(
     State(state): State<AppState>,
-    Path(place_id): Path<Uuid>,
+    Path(place): Path<String>,
     Query(edit): Query<Edit>,
     form: Result<Json<Device>, JsonRejection>,
 ) -> Result<Json<Binding>, Failure> {
     let Json(device) = form?;
     device.validate()?;
+    let place_id = crate::places::known(&state.pool, &place).await?;
     let binding = Binding {
         place_id,
+        place: crate::places::normal(&place),
         revision: Uuid::new_v4(),
         device,
     };
@@ -97,9 +102,10 @@ struct Removal {
 
 async fn remove(
     State(state): State<AppState>,
-    Path(place_id): Path<Uuid>,
+    Path(place): Path<String>,
     Query(removal): Query<Removal>,
 ) -> Result<StatusCode, Failure> {
+    let place_id = crate::places::known(&state.pool, &place).await?;
     if !store::remove(&state.pool, place_id, removal.revision).await? {
         return Err(Failure::Conflict(
             "This sensor binding changed. Review it before removing it.".into(),

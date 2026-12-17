@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
-import { candidatesOf } from "../slot-assign";
+import { afterEach, describe, expect, test } from "bun:test";
+import { fakeApi, resetFakeApi } from "../../../__tests__/fake-api";
+import { assignSpool, candidatesOf } from "../slot-assign";
 import { colorDistance, matches, searched } from "../slot-match";
 
 const spool = (code: string, kind: string | null, hex: string | null, grams = 800) => ({
@@ -89,5 +90,28 @@ describe("color distance and search", () => {
     expect(searched("4rnpp", "Bambu Lab PLA Basic Black", "4RNPP")).toBe(true);
     expect(searched("bambu green", "Bambu Lab PLA Basic Black", "4RNPP")).toBe(false);
     expect(searched("  ", "anything")).toBe(true);
+  });
+});
+
+describe("assigning a spool to a slot", () => {
+  afterEach(resetFakeApi);
+  const path = "PUT /api/filament/spools/YEL01/place";
+  const external = { code: "EXL", name: "External left", position: null };
+
+  test("an external holder is sent without a position, and a refusal reads as the service says", async () => {
+    const api = fakeApi({ [path]: { status: 422, body: { error: "No place has that code." } } });
+    expect(await assignSpool("YEL01", external)).toBe("No place has that code.");
+    expect(api.sent("PUT", "/api/filament/spools/YEL01/place")[0]?.body).toEqual({ place: "EXL" });
+  });
+
+  test("a request that never arrives, or an answer with no words, reads as one that could not be assigned", async () => {
+    fakeApi({
+      [path]: () => {
+        throw new TypeError("offline");
+      },
+    });
+    expect(await assignSpool("YEL01", external)).toBe("The spool could not be assigned.");
+    fakeApi({ [path]: { status: 500 } });
+    expect(await assignSpool("YEL01", external)).toBe("The spool could not be assigned.");
   });
 });

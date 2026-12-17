@@ -11,7 +11,7 @@ const bindingsRoute = `GET ${bindingsPath}`;
 const source = "http://home-assistant.example";
 const sourceId = "e5c948c1-a1c7-4c2c-8211-c045e61af28e";
 const binding = {
-  place_id: SHELF_A,
+  place: SHELF_A,
   device_id: "shelf-monitor",
   device_name: "Shelf monitor",
   source,
@@ -42,8 +42,8 @@ test("Places shows humidity once on its bound shelf without a dehumidifier", asy
 
 test("Places renders readings on both sides of the 200-entity snapshot limit", async () => {
   const shelves = Array.from({ length: 201 }, (_, index) => place(`shelf-${index}`, `Climate shelf ${index}`));
-  const bindings = shelves.map(({ id }, index) => ({
-    place_id: id,
+  const bindings = shelves.map(({ code }, index) => ({
+    place: code,
     source,
     source_id: sourceId,
     entities: { humidity: `sensor.humidity_${index}` },
@@ -151,4 +151,21 @@ test.each([
   const climate = within(await screen.findByRole("list", { name: "External climate" }));
   expect(climate.getAllByText("Unavailable")).toHaveLength(2);
   expect(climate.queryByText("41% RH")).toBeNull();
+});
+
+test("One place shows its climate as unavailable when the readings cannot be reached", async () => {
+  window.history.replaceState(null, "", `/filament/places/${SHELF_A}`);
+  const api = fakeApi({
+    [`GET /api/filament/places/${SHELF_A}`]: {
+      body: { place: { ...places.places[0], path: "Shelf A" }, shelf },
+    },
+    ...routes(),
+    [`POST ${readingsPath}`]: () => {
+      throw new TypeError("offline");
+    },
+  });
+  render(<FilamentApp />);
+  const climate = within(await screen.findByRole("list", { name: "External climate" }));
+  expect(climate.getAllByText("Unavailable")).toHaveLength(2);
+  expect(api.sent("POST", readingsPath).length).toBeGreaterThan(0);
 });

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Preview } from "../data/import";
-import { DRYER, FILE, IMPORT, openImport, PETG_CABINET, PREVIEW, preview } from "./import-fixtures";
+import { DRYER, FILE, IMPORT, openImport, PETG_CABINET, PREVIEW, preview, RACK } from "./import-fixtures";
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -50,7 +50,7 @@ async function choosePlaces(user: User) {
   expect(within(places).getByText("Same as your Rack A")).toBeTruthy();
   expect(within(places).getByText("2 spools · close to 2 of yours")).toBeTruthy();
   expect(within(places).getByText(/^1 spool · Printer: H3C · Prism3D never puts/)).toBeTruthy();
-  expect(select("Place for spools on a printer").value).toBe("11111111-1111-4111-8111-111111111111");
+  expect(select("Place for spools on a printer").value).toBe(RACK);
   await user.selectOptions(select("Place for Cabinet"), "PETG cabinet");
   expect(select("Place for Attic").value).toBe("new");
   await user.selectOptions(select("Place for Attic"), "Not placed");
@@ -153,9 +153,9 @@ describe("importing spools: Back and Import", () => {
       places: {
         Garage: { create: true, name: "Garage shelf" },
         Attic: { not_placed: true },
-        Cabinet: { place_id: PETG_CABINET },
+        Cabinet: { place: PETG_CABINET },
       },
-      on_printer: { place_id: DRYER },
+      on_printer: { place: DRYER },
     });
   });
 });
@@ -424,6 +424,6 @@ describe("importing spools: a new place", () => {
     await user.click(button(/^Import \d+ spools$/));
 
     await screen.findByRole("heading", { level: 1, name: "Filament" });
-    expect(sentImport(api)).toMatchObject({ places: { Garage: { place_id: DRYER }, Attic: { create: true } } });
+    expect(sentImport(api)).toMatchObject({ places: { Garage: { place: DRYER }, Attic: { create: true } } });
   });
 });

@@ -15,7 +15,7 @@ export const local = (text: string) => new Date(text).toISOString();
 
 export const run = (id: string, more: Partial<DryingRun> = {}): DryingRun => ({
   id,
-  place: { id: DRYER, name: "Sunlu dryer" },
+  place: { code: DRYER, name: "Sunlu dryer" },
   started_at: local("2026-12-08T14:00"),
   temperature_celsius: 55,
   hours: 6,
@@ -33,7 +33,7 @@ export const run = (id: string, more: Partial<DryingRun> = {}): DryingRun => ({
 export const inDryer: Spool = {
   ...spool12,
   place: {
-    id: DRYER,
+    code: DRYER,
     name: "Sunlu dryer",
     kind: "dryer",
     path: "Sunlu dryer",

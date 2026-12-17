@@ -62,7 +62,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 
 **Identifiers:**
 - A spool is its code: `/api/filament/v1/spools/K7Q2M`.
-- A place gets a code too: three characters from the spool codes' alphabet (capitals and digits without 0, O, 1, I and L), such as `R7K`. The length alone tells a place code from a spool code. A place code is never given to another place, a deleted place's included. A place's label, page address and API path use it; an old `/filament/places/{uuid}` address redirects, so printed place labels keep working.
+- A place gets a code too: three characters from the spool codes' alphabet (capitals and digits without 0, O, 1, I and L), such as `R7K`. The length alone tells a place code from a spool code. A place code is never given to another place, a deleted place's included. A place's label, page address, API path and the app's own API name a place only by its code; the place's database id never leaves the service.
 - A catalog filament or color is the catalog's own id.
 - Anything else with no code, such as a drying run, is its UUID. Internal keys stay UUIDv4.
 
@@ -128,7 +128,7 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 - Bad, because two route sets reach the same operations, and both have to be kept right.
 - Bad, because the filament service keeps client registrations and issues tokens: an authorization server to keep secure.
 - Bad, because amount objects are more to read for a client than a number with its unit in the name.
-- Bad, because places need codes, a migration and redirects for their old addresses.
+- Bad, because places need codes, and every place reference in the app's API moves from an id to a code.
 
 ### Confirmation
 

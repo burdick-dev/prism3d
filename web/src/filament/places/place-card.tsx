@@ -10,7 +10,8 @@ import { PlaceClimate } from "./climate";
 import { PLACE_CODE } from "./place-code";
 import { Chips, PlaceGrid } from "./place-grid";
 
-export const placeHref = (id: string) => `/filament/places/${encodeURIComponent(id)}`;
+/** A place's page, at its code. */
+export const placeHref = (code: string) => `/filament/places/${encodeURIComponent(code)}`;
 
 export function Head({
   name,
@@ -53,7 +54,7 @@ function Materials({ place, note }: { place: PlaceCard; note: string }) {
         {byMaterial(place.spools).map((row) => (
           <li key={row.material ?? ""}>
             <Link
-              href={placeHref(place.id) + materialSearch(row.material)}
+              href={placeHref(place.code) + materialSearch(row.material)}
               aria-label={`${row.material ? materialName(row.material) : OTHER} in ${place.name}: ${row.count}`}
             >
               <strong>{row.material ? materialName(row.material) : OTHER}</strong>
@@ -73,7 +74,7 @@ function Materials({ place, note }: { place: PlaceCard; note: string }) {
       </ul>
       <footer className="place-crowded">
         <p>{note}</p>
-        <Link href={placeHref(place.id)}>Open {place.name} →</Link>
+        <Link href={placeHref(place.code)}>Open {place.name} →</Link>
       </footer>
     </>
   );
@@ -102,7 +103,7 @@ export function StorageCard({
 }) {
   const links = (
     <p className="place-links">
-      <Link className="text-link" href={placeHref(place.id) + PLACE_CODE} aria-label={`Code for ${place.name}`}>
+      <Link className="text-link" href={placeHref(place.code) + PLACE_CODE} aria-label={`Code for ${place.name}`}>
         Code
       </Link>
       {place.kind === "dryer" ? (
@@ -122,7 +123,7 @@ export function StorageCard({
   );
   return (
     <section className={`place-card ${place.kind}`} aria-label={place.name}>
-      <Head name={place.name} href={placeHref(place.id)} summary={placeSummary(place)} links={links} />
+      <Head name={place.name} href={placeHref(place.code)} summary={placeSummary(place)} links={links} />
       <PlaceClimate climate={climate} />
       <StoredSpools place={place} narrow={narrow} />
       {place.kind === "dryer" ? <p className="place-note">Putting a spool in a dryer does not record drying.</p> : null}

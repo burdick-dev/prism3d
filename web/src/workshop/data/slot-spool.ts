@@ -16,7 +16,7 @@ export type TaggedSpool = {
 };
 
 /** The place the filament service has for a slot: "H2D Workshop A" and its position. */
-export type SlotPlace = { id: string; name: string; position: number | null };
+export type SlotPlace = { code: string; name: string; position: number | null };
 
 export type SlotSpool =
   | { state: "reading" }

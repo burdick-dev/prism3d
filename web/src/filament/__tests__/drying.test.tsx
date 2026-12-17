@@ -55,7 +55,7 @@ describe("Drying on a spool's page", () => {
 describe("Drying an AMS recorded", () => {
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const ams = (more: Partial<DryingRun>) =>
-    run("ams", { from_ams: true, place: { id: "h2d-a", name: "H2D A" }, notes: null, ...more });
+    run("ams", { from_ams: true, place: { code: "h2d-a", name: "H2D A" }, notes: null, ...more });
   const ended = ams({ started_at: local("2026-12-10T08:00"), temperature_celsius: 50, hours: 8 });
 
   test("a run going on shows the time so far from the AMS, and neither it nor an ended one has Edit", async () => {
@@ -64,7 +64,7 @@ describe("Drying an AMS recorded", () => {
       started_at: minutesAgo(80.5),
       hours: null,
       unit: "AMS 3H",
-      place: { id: "h3c-a", name: "h3c A" },
+      place: { code: "h3c-a", name: "h3c A" },
     });
     await open({ ...spool12, drying: [going, ended, run("sunlu")] });
 
@@ -106,7 +106,7 @@ describe("Record drying from a spool's page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
 
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toEqual({
-      place_id: DRYER,
+      place: DRYER,
       spools: ["K7Q2M"],
       temperature_celsius: 55,
       hours: 6,
@@ -137,7 +137,7 @@ describe("Record drying from a spool's page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save drying" }));
 
     expect(api.sent("POST", "/api/filament/drying")[0]?.body).toMatchObject({
-      place_id: null,
+      place: null,
       spools: ["K7Q2M", "M2FZC"],
       temperature_celsius: 55,
       hours: 8,

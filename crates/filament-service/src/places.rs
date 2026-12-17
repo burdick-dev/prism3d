@@ -65,6 +65,7 @@ pub struct TakenOut {
 #[derive(Debug, sqlx::FromRow)]
 struct PlaceRow {
     id: Uuid,
+    code: String,
     name: String,
     kind: String,
     column_count: Option<i32>,
@@ -94,7 +95,8 @@ pub struct Printer {
 
 #[derive(Debug, Serialize)]
 pub struct PlaceCard {
-    id: Uuid,
+    /// What names it in every request and answer, its page address and its label, such as `R7K`.
+    code: String,
     name: String,
     kind: String,
     /// For a shelf or cabinet, how many columns stand side by side and how many rows each has.
@@ -152,8 +154,8 @@ fn chip(row: &Row) -> Chip {
 /// longer reports it and nothing is in it.
 async fn place_rows(pool: &PgPool) -> Result<Vec<PlaceRow>, sqlx::Error> {
     sqlx::query_as(concat!(
-        "select p.id, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
-         p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
+        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
+         p.column_count, p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
          pr.model as printer_model, p.label, p.unit_model, p.position_count, ",
         attached!(),
         " as attached, pr.offline_since is not null as printer_offline \
@@ -190,7 +192,7 @@ pub async fn overview(State(state): State<AppState>) -> Result<Response, Failure
             reported: reported.remove(&place.id).unwrap_or_default(),
             notes: notes.remove(&place.id).unwrap_or_default(),
             printer: printer(&place),
-            id: place.id,
+            code: place.code,
             name: place.name,
             kind: place.kind,
             columns: place.column_count,
@@ -218,6 +220,7 @@ fn printer(place: &PlaceRow) -> Option<Printer> {
 #[derive(Debug, sqlx::FromRow)]
 struct OnePlace {
     id: Uuid,
+    code: String,
     name: String,
     kind: String,
     column_count: Option<i32>,
@@ -225,18 +228,49 @@ struct OnePlace {
     dehumidifier: bool,
 }
 
-/// One place: My spools for the spools in it.
-pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
+/// A place's code as a person types or scans it, in capitals, so `r7k` finds `R7K`.
+pub fn normal(code: &str) -> String {
+    code.trim().to_ascii_uppercase()
+}
+
+/// The refusal for a code no place has.
+pub fn no_place() -> Failure {
+    Failure::NotFound("No place has that code.".to_string())
+}
+
+/// The id of the place with `code`, in any case. The id stays inside the service: requests and
+/// answers name a place by its code (ADR 0021).
+pub async fn id_of(
+    executor: impl sqlx::PgExecutor<'_>,
+    code: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("select id from places where code = $1")
+        .bind(normal(code))
+        .fetch_optional(executor)
+        .await
+}
+
+/// The id of the place with `code`, or the refusal that no place has it.
+pub async fn known(executor: impl sqlx::PgExecutor<'_>, code: &str) -> Result<Uuid, Failure> {
+    id_of(executor, code).await?.ok_or_else(no_place)
+}
+
+/// One place, by its code: My spools for the spools in it.
+pub async fn one(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
+    let id = known(&state.pool, &code).await?;
     let place: Option<OnePlace> = sqlx::query_as(
-        "select p.id, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
-         p.row_count, p.dehumidifier from places p left join printers pr on pr.id = p.printer_id \
-         where p.id = $1",
+        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
+         p.column_count, p.row_count, p.dehumidifier \
+         from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
     )
     .bind(id)
     .fetch_optional(&state.pool)
     .await?;
-    let place = place.ok_or_else(|| Failure::NotFound("No place has that id.".to_string()))?;
+    let place = place.ok_or_else(no_place)?;
     let rows: Vec<Row> = rows(&state.pool)
         .await?
         .into_iter()
@@ -246,7 +280,7 @@ pub async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<
     let last_dried = drying::last_dried(&state.pool).await?.remove(&place.id);
     Ok(Json(json!({
         "place": {
-            "id": place.id,
+            "code": place.code,
             "name": place.name,
             "kind": place.kind,
             "path": place.name,

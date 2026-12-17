@@ -25,9 +25,11 @@ use crate::Failure;
 use crate::finishing;
 use crate::history;
 use crate::history::Change;
+use crate::places;
 
 #[derive(Debug, sqlx::FromRow)]
 struct PlaceFacts {
+    id: Uuid,
     kind: String,
     column_count: Option<i32>,
     row_count: Option<i32>,
@@ -44,11 +46,12 @@ impl PlaceFacts {
 }
 
 /// Reads a place's kind and size, holding the row so a resize waits until this move is stored.
-async fn facts(change: &mut Change<'_>, id: Uuid) -> Result<Option<PlaceFacts>, sqlx::Error> {
+async fn facts(change: &mut Change<'_>, code: &str) -> Result<Option<PlaceFacts>, sqlx::Error> {
     sqlx::query_as(
-        "select kind, column_count, row_count, position_count from places where id = $1 for share",
+        "select id, kind, column_count, row_count, position_count from places where code = $1 \
+         for share",
     )
-    .bind(id)
+    .bind(places::normal(code))
     .fetch_optional(&mut **change)
     .await
 }
@@ -143,11 +146,11 @@ async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Resul
     .bind(spool.id)
     .fetch_one(&mut **change)
     .await?;
-    let (place, spot, position) = match to.place_id {
-        Some(id) => {
-            let place = facts(change, id)
+    let (place, spot, position) = match &to.place {
+        Some(code) => {
+            let place = facts(change, code)
                 .await?
-                .ok_or_else(|| Failure::Refused("That place does not exist.".to_string()))?;
+                .ok_or_else(|| Failure::Refused("No place has that code.".to_string()))?;
             let spot = check_spot(place.grid(), to.column, to.row).map_err(Failure::Refused)?;
             let position =
                 check_position(place.position_count, to.position).map_err(Failure::Refused)?;
@@ -155,7 +158,8 @@ async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Resul
         }
         None => (None, None, None),
     };
-    if from.place_id == to.place_id && from.spot() == spot && from.position == position {
+    let target = place.as_ref().map(|place| place.id);
+    if from.place_id == target && from.spot() == spot && from.position == position {
         return Ok(());
     }
     if place.as_ref().is_some_and(|place| place.kind == "used") {
@@ -164,15 +168,18 @@ async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Resul
         ));
     }
     let landing = Landing {
+        target,
         place,
         spot,
         position,
     };
-    store(change, spool.id, &from, to, &landing).await
+    store(change, spool.id, &from, &landing).await
 }
 
 /// Where a move lands: the place, and the spot or position in it.
 struct Landing {
+    /// The place's id, or none for out of every place.
+    target: Option<Uuid>,
     place: Option<PlaceFacts>,
     spot: Option<Spot>,
     position: Option<i32>,
@@ -183,10 +190,10 @@ async fn store(
     change: &mut Change<'_>,
     spool: Uuid,
     from: &Where,
-    to: &Destination,
     landing: &Landing,
 ) -> Result<(), Failure> {
     let Landing {
+        target,
         place,
         spot,
         position,
@@ -201,19 +208,19 @@ async fn store(
          where id = $1",
     )
     .bind(spool)
-    .bind(to.place_id)
+    .bind(target)
     .bind(spot.map(|spot| spot.column))
     .bind(spot.map(|spot| spot.row))
     .bind(storage)
     .bind(position)
     .execute(&mut **change)
     .await?;
-    if let (Some(id), Some(place)) = (to.place_id, place.as_ref()) {
+    if let (Some(id), Some(place)) = (*target, place.as_ref()) {
         crate::displace::displace(change, id, &place.kind, position, spool).await?;
     }
     let from_text = from_text(change, from).await?;
-    let to_text = match to.place_id {
-        Some(id) => spot_text(change, id, spot, position).await?,
+    let to_text = match target {
+        Some(id) => spot_text(change, *id, spot, position).await?,
         None => None,
     };
     history::record(
@@ -240,7 +247,7 @@ pub async fn put(
 
 #[derive(Debug, sqlx::FromRow)]
 struct Home {
-    home_place_id: Option<Uuid>,
+    home_code: Option<String>,
     home_column: Option<i32>,
     home_row: Option<i32>,
 }
@@ -252,16 +259,18 @@ pub async fn put_back(
 ) -> Result<Response, Failure> {
     let mut change = state.pool.begin().await?;
     let spool = history::current(&mut change, &code).await?;
-    let home: Home =
-        sqlx::query_as("select home_place_id, home_column, home_row from spools where id = $1")
-            .bind(spool.id)
-            .fetch_one(&mut *change)
-            .await?;
-    let place = home.home_place_id.ok_or_else(|| {
+    let home: Home = sqlx::query_as(
+        "select h.code as home_code, s.home_column, s.home_row \
+             from spools s left join places h on h.id = s.home_place_id where s.id = $1",
+    )
+    .bind(spool.id)
+    .fetch_one(&mut *change)
+    .await?;
+    let place = home.home_code.ok_or_else(|| {
         Failure::Conflict("It has no storage place to go back to. Use Move.".to_string())
     })?;
     let destination = Destination {
-        place_id: Some(place),
+        place: Some(place),
         column: home.home_column,
         row: home.home_row,
         position: None,

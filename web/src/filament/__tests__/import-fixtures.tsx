@@ -5,14 +5,14 @@ import { FilamentApp } from "../app";
 import type { ImportFilament, Preview } from "../data/import";
 import { shelf } from "./spool-fixtures";
 
-export const RACK = "11111111-1111-4111-8111-111111111111";
-export const PLA_CABINET = "22222222-2222-4222-8222-222222222222";
-export const PETG_CABINET = "33333333-3333-4333-8333-333333333333";
-export const DRYER = "44444444-4444-4444-8444-444444444444";
+export const RACK = "RKA";
+export const PLA_CABINET = "PC2";
+export const PETG_CABINET = "PC3";
+export const DRYER = "DR4";
 
 export const FILE = "short_code,brand,material,color\nm1,Acme,PLA,Moss\n";
 
-const rack = { id: RACK, name: "Rack A", kind: "shelf" };
+const rack = { code: RACK, name: "Rack A", kind: "shelf" };
 
 function custom(key: string, brand: string, color: string, spools = 1): ImportFilament {
   return {
@@ -148,8 +148,8 @@ export const preview: Preview = {
         spools: 2,
         kind: "close",
         places: [
-          { id: PLA_CABINET, name: "PLA cabinet", kind: "cabinet" },
-          { id: PETG_CABINET, name: "PETG cabinet", kind: "cabinet" },
+          { code: PLA_CABINET, name: "PLA cabinet", kind: "cabinet" },
+          { code: PETG_CABINET, name: "PETG cabinet", kind: "cabinet" },
         ],
       },
       { text: "Garage", spools: 2, kind: "new" },
@@ -188,10 +188,10 @@ export const preview: Preview = {
 const places = {
   places: [
     { ...rack, spools: [] },
-    { id: PLA_CABINET, name: "PLA cabinet", kind: "cabinet", spools: [] },
-    { id: PETG_CABINET, name: "PETG cabinet", kind: "cabinet", spools: [] },
-    { id: DRYER, name: "Dryer", kind: "dryer", spools: [] },
-    { id: "55555555-5555-4555-8555-555555555555", name: "H3C AMS 1", kind: "ams", spools: [] },
+    { code: PLA_CABINET, name: "PLA cabinet", kind: "cabinet", spools: [] },
+    { code: PETG_CABINET, name: "PETG cabinet", kind: "cabinet", spools: [] },
+    { code: DRYER, name: "Dryer", kind: "dryer", spools: [] },
+    { code: "AM5", name: "H3C AMS 1", kind: "ams", spools: [] },
   ],
   not_placed: [],
 };

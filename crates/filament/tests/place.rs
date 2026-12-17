@@ -159,3 +159,13 @@ fn an_ams_is_renamed_and_nothing_else() {
     assert!(resized.rename().is_err());
     assert!(form("H2D A", Some(PlaceKind::Shelf)).rename().is_err());
 }
+
+#[test]
+fn a_kind_you_add_reads_back_from_how_it_is_stored() {
+    for kind in [PlaceKind::Shelf, PlaceKind::Cabinet, PlaceKind::Dryer] {
+        assert_eq!(PlaceKind::parse(kind.as_str()), Some(kind));
+    }
+    for stored in ["ams", "external", "used", "printer", ""] {
+        assert_eq!(PlaceKind::parse(stored), None, "{stored}");
+    }
+}

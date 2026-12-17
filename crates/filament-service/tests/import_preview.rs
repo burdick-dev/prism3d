@@ -29,7 +29,7 @@ async fn red_spool(service: &Service, place: Option<&str>) -> String {
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "spool",
-            "place_id": place,
+            "place": place,
         }))
         .await
 }
@@ -70,7 +70,7 @@ async fn workshop(service: &Service) -> String {
         )
         .await;
     assert_eq!(status, 201, "{rack}");
-    let rack = rack["id"].as_str().expect("id").to_string();
+    let rack = rack["code"].as_str().expect("code").to_string();
     red_spool(service, Some(&rack)).await;
     let second = red_spool(service, Some(&rack)).await;
     let (status, tagged) = service
@@ -172,8 +172,8 @@ async fn the_preview_compares_the_file_with_what_you_have_and_stores_nothing() {
             kind("Garage", "new"),
         ]
     );
-    assert_eq!(places["locations"][0]["place"]["id"], rack.as_str());
-    assert_eq!(places["printer_destination"]["id"], rack.as_str());
+    assert_eq!(places["locations"][0]["place"]["code"], rack.as_str());
+    assert_eq!(places["printer_destination"]["code"], rack.as_str());
     assert_eq!(preview["summary"]["already_here"], 2);
     assert_eq!(preview["summary"]["places_to_create"], 1);
 }

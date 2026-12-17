@@ -26,7 +26,7 @@ export function EditOrder({
     });
   const save = async () => {
     setBusy(true);
-    const saved = await orderPlaces(order.map((place) => place.id));
+    const saved = await orderPlaces(order.map((place) => place.code));
     setBusy(false);
     if (!saved.ok) return setError(saved.error);
     onSaved();
@@ -42,7 +42,7 @@ export function EditOrder({
       </header>
       <ol>
         {order.map((place, index) => (
-          <li key={place.id}>
+          <li key={place.code}>
             <strong>{place.name}</strong>
             <button
               type="button"

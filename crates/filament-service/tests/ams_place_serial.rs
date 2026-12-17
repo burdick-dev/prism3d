@@ -69,7 +69,7 @@ async fn units(service: &Service) -> Vec<(String, Option<String>, Uuid)> {
     .expect("units")
 }
 
-async fn ams_id(service: &Service) -> Value {
+async fn ams_code(service: &Service) -> Value {
     let places = service.get("/api/filament/places").await;
     let ams: Vec<&Value> = places["places"]
         .as_array()
@@ -78,7 +78,7 @@ async fn ams_id(service: &Service) -> Value {
         .filter(|place| place["kind"] == "ams")
         .collect();
     assert_eq!(ams.len(), 1, "one AMS: {ams:?}");
-    ams[0]["id"].clone()
+    ams[0]["code"].clone()
 }
 
 async fn spool(service: &Service, place: Option<&Value>, position: Option<i32>) -> String {
@@ -88,7 +88,7 @@ async fn spool(service: &Service, place: Option<&Value>, position: Option<i32>) 
             "starting_weight_grams": 1000,
             "remaining_weight_grams": 800,
             "bought_as": "refill",
-            "place_id": place,
+            "place": place,
             "position": position,
         }))
         .await
@@ -172,7 +172,7 @@ async fn an_ams_that_reports_its_serial_later_keeps_its_place_and_what_was_recor
     let pool = &service.pool;
     printer(pool, H2D, "H2D").await;
     ams(pool, H2D, None).await;
-    let place = ams_id(&service).await;
+    let place = ams_code(&service).await;
     let dried = spool(&service, Some(&place), Some(2)).await;
     let later = spool(&service, Some(&place), Some(3)).await;
     let run = drying_run(pool).await;
@@ -197,7 +197,7 @@ async fn an_ams_that_reports_its_serial_later_keeps_its_place_and_what_was_recor
         [("H2D A".to_string(), Some(SERIAL.to_string()), H2D)],
         "one AMS, which took the serial"
     );
-    assert_eq!(ams_id(&service).await, place, "it keeps its id");
+    assert_eq!(ams_code(&service).await, place, "it keeps its code");
     let dried = one(&service, &dried).await;
     assert_eq!(dried["place"]["path"], "H2D A, position 2");
     assert_eq!(drying_place(&dried), "H2D A");
@@ -262,7 +262,7 @@ async fn a_print_recorded_before_the_serial_came_finds_the_place_that_took_it() 
     let pool = &service.pool;
     printer(pool, H2D, "H2D").await;
     ams(pool, H2D, None).await;
-    let place = ams_id(&service).await;
+    let place = ams_code(&service).await;
     let fed = spool(&service, Some(&place), Some(2)).await;
 
     // The place takes the serial before a job the printer service recorded without it is read.

@@ -72,8 +72,8 @@ impl Timing {
 
 #[derive(Debug, Deserialize)]
 pub struct NewRun {
-    /// A dryer place, or none for somewhere else.
-    place_id: Option<Uuid>,
+    /// A dryer's code, or none for somewhere else.
+    place: Option<String>,
     /// The spools in it, by code.
     spools: Vec<SpoolCode>,
     #[serde(flatten)]
@@ -100,15 +100,16 @@ pub async fn record(
         .map(str::trim)
         .filter(|notes| !notes.is_empty());
     let mut change = state.pool.begin().await?;
-    if let Some(place) = form.place_id {
-        dryer(&mut change, place).await?;
-    }
+    let place = match &form.place {
+        Some(code) => Some(dryer(&mut change, code).await?),
+        None => None,
+    };
     let spools = in_use(&mut change, &codes).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into drying_entries (id, place_id, started_at, temperature_celsius, \
          duration_seconds, notes) values (gen_random_uuid(), $1, $2, $3, $4, $5) returning id",
     )
-    .bind(form.place_id)
+    .bind(place)
     .bind(form.timing.started_at)
     .bind(form.timing.temperature_celsius)
     .bind(seconds)
@@ -160,15 +161,17 @@ pub async fn edit(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Refuses a place that is not a dryer. A run somewhere else names no place.
-async fn dryer(change: &mut PgConnection, place: Uuid) -> Result<(), Failure> {
-    let kind: Option<String> = sqlx::query_scalar("select kind from places where id = $1")
-        .bind(place)
-        .fetch_optional(&mut *change)
-        .await?;
-    match kind.as_deref() {
-        None => Err(Failure::NotFound("No place has that id.".to_string())),
-        Some("dryer") => Ok(()),
+/// The id of the dryer with `code`, refusing a place that is not a dryer. A run somewhere else
+/// names no place.
+async fn dryer(change: &mut PgConnection, code: &str) -> Result<Uuid, Failure> {
+    let found: Option<(Uuid, String)> =
+        sqlx::query_as("select id, kind from places where code = $1")
+            .bind(crate::places::normal(code))
+            .fetch_optional(&mut *change)
+            .await?;
+    match found {
+        None => Err(crate::places::no_place()),
+        Some((id, kind)) if kind == "dryer" => Ok(id),
         Some(_) => Err(Failure::Refused(
             "Pick a dryer, or Somewhere else.".to_string(),
         )),
@@ -206,7 +209,7 @@ async fn in_use(change: &mut PgConnection, codes: &[&str]) -> Result<Vec<Uuid>, 
 struct RunRow {
     id: Uuid,
     requested_spools: Vec<Uuid>,
-    place_id: Option<Uuid>,
+    place_code: Option<String>,
     place_name: Option<String>,
     started_at: DateTime<Utc>,
     temperature_celsius: Option<i32>,
@@ -250,7 +253,7 @@ pub struct Run {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RunPlace {
-    id: Uuid,
+    code: String,
     name: String,
 }
 
@@ -260,7 +263,7 @@ pub async fn runs(
     spools: &[Uuid],
 ) -> Result<HashMap<Uuid, Vec<Run>>, sqlx::Error> {
     let rows: Vec<RunRow> = sqlx::query_as(concat!(
-        "select e.id, e.place_id, p.name as place_name, e.started_at, e.temperature_celsius, \
+        "select e.id, p.code as place_code, p.name as place_name, e.started_at, e.temperature_celsius, \
          e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
          e.ams_spot_id is not null as from_ams, r.unit_name as unit, \
          array_agg(des.spool_id) filter (where des.spool_id = any($1)) as requested_spools, \
@@ -275,7 +278,7 @@ pub async fn runs(
          left join ams_drying_spots ads on ads.id = e.ams_spot_id \
          left join ams_drying_runs r on r.id = ads.run_id \
          where e.id in (select drying_entry_id from drying_entry_spools where spool_id = any($1)) \
-         group by e.id, p.name, r.unit_name order by e.started_at desc, e.id",
+         group by e.id, p.code, p.name, r.unit_name order by e.started_at desc, e.id",
     ))
     .bind(spools)
     .fetch_all(&mut *connection)
@@ -285,9 +288,9 @@ pub async fn runs(
         let run = Run {
             id: row.id,
             place: row
-                .place_id
+                .place_code
                 .zip(row.place_name)
-                .map(|(id, name)| RunPlace { id, name }),
+                .map(|(code, name)| RunPlace { code, name }),
             started_at: row.started_at,
             temperature_celsius: row.temperature_celsius,
             hours: row.hours,

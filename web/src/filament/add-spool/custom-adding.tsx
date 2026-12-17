@@ -68,7 +68,7 @@ export function CustomAdding({ intro, startFrom, start, loaded }: Props) {
           <NewLabel
             of={{ custom: customPreview(loaded.values, typed, start) }}
             grams={amount(form.starting, "g")}
-            place={form.placeId}
+            place={form.place}
           />
           {failure ? <Banner>{failure}</Banner> : null}
           <SaveButtons saving={saving} onPrint={() => void save(true)} />

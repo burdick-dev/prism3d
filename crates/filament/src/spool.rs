@@ -55,7 +55,8 @@ pub struct NewSpools {
     pub bought_as: BoughtAs,
     /// The empty weight of its own spool, from the catalog unless the person changed it.
     pub empty_spool_weight_grams: Option<Decimal>,
-    pub place_id: Option<Uuid>,
+    /// The code of the place it goes in.
+    pub place: Option<String>,
     /// Its position in that place, when the place is an AMS, such as for a spool added from an
     /// AMS slot.
     pub position: Option<i32>,
@@ -179,7 +180,7 @@ pub struct Checked {
     pub starting_weight_grams: Decimal,
     pub bought_as: BoughtAs,
     pub own_spool_weight_grams: Option<Decimal>,
-    pub place_id: Option<Uuid>,
+    pub place: Option<String>,
     pub position: Option<i32>,
     pub price: Option<Price>,
     pub seller: Option<String>,
@@ -301,7 +302,7 @@ impl NewSpools {
             starting_weight_grams,
             bought_as: self.bought_as,
             own_spool_weight_grams,
-            place_id: self.place_id,
+            place: self.place,
             position: self.position,
             price: price(self.price, filled(self.currency))?,
             seller: filled(self.seller),

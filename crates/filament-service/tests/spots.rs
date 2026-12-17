@@ -15,7 +15,7 @@ use support::service;
 async fn place(service: &Service, form: Value) -> String {
     let (status, body) = service.post("/api/filament/places", form).await;
     assert_eq!(status, 201, "{body}");
-    body["id"].as_str().expect("id").to_string()
+    body["code"].as_str().expect("code").to_string()
 }
 
 async fn spool_at(service: &Service, place: &str) -> String {
@@ -24,7 +24,7 @@ async fn spool_at(service: &Service, place: &str) -> String {
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
-            "place_id": place,
+            "place": place,
         }))
         .await
 }
@@ -122,14 +122,11 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
 
     for (to, why) in [
         (
-            json!({ "place_id": cube, "column": 4, "row": 1 }),
+            json!({ "place": cube, "column": 4, "row": 1 }),
             "past the last column",
         ),
-        (
-            json!({ "place_id": cube, "row": 1 }),
-            "a row without a column",
-        ),
-        (json!({ "place_id": dryer, "row": 1 }), "a row in a dryer"),
+        (json!({ "place": cube, "row": 1 }), "a row without a column"),
+        (json!({ "place": dryer, "row": 1 }), "a row in a dryer"),
     ] {
         let (status, body) = move_to(&service, &code, to).await;
         assert_eq!(status, 422, "{why}: {body}");
@@ -138,7 +135,7 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
     let (status, body) = move_to(
         &service,
         &code,
-        json!({ "place_id": cube, "column": 3, "row": 1 }),
+        json!({ "place": cube, "column": 3, "row": 1 }),
     )
     .await;
     assert_eq!(status, 200, "{body}");
@@ -152,12 +149,12 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
     let chip = &named(&places, "Cube shelf")["spools"][0];
     assert_eq!((&chip["column"], &chip["row"]), (&json!(3), &json!(1)));
 
-    let (status, _) = move_to(&service, &code, json!({ "place_id": dryer })).await;
+    let (status, _) = move_to(&service, &code, json!({ "place": dryer })).await;
     assert_eq!(status, 200);
     let home = &service.get(&path).await["home"];
     assert_eq!(home["path"], "Cube shelf, column 3, row 1");
     assert_eq!((&home["column"], &home["row"]), (&json!(3), &json!(1)));
-    let (status, _) = move_to(&service, &code, json!({ "place_id": null })).await;
+    let (status, _) = move_to(&service, &code, json!({ "place": null })).await;
     assert_eq!(status, 200);
     let places = service.get("/api/filament/places").await;
     assert_eq!(
@@ -171,7 +168,7 @@ async fn a_spool_goes_to_a_spot_and_returns_to_it_from_a_dryer() {
         "Cube shelf, column 3, row 1"
     );
 
-    let (status, _) = move_to(&service, &code, json!({ "place_id": bookcase, "row": 2 })).await;
+    let (status, _) = move_to(&service, &code, json!({ "place": bookcase, "row": 2 })).await;
     assert_eq!(status, 200, "a place with one column needs only the row");
     let spool = service.get(&path).await;
     assert_eq!(spool["place"]["path"], "Bookshelf, row 2");
@@ -199,10 +196,10 @@ async fn a_shelf_is_not_made_smaller_past_a_spool_or_its_home() {
     move_to(
         &service,
         &code,
-        json!({ "place_id": cube, "column": 3, "row": 1 }),
+        json!({ "place": cube, "column": 3, "row": 1 }),
     )
     .await;
-    move_to(&service, &code, json!({ "place_id": dryer })).await;
+    move_to(&service, &code, json!({ "place": dryer })).await;
     let edit = format!("/api/filament/places/{cube}");
 
     let (status, refused) = service
@@ -248,7 +245,7 @@ async fn a_used_up_spool_put_back_loses_a_spot_its_shelf_no_longer_has() {
     move_to(
         &service,
         &code,
-        json!({ "place_id": cube, "column": 3, "row": 2 }),
+        json!({ "place": cube, "column": 3, "row": 2 }),
     )
     .await;
     let path = format!("/api/filament/spools/{code}");

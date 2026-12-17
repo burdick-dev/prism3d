@@ -53,7 +53,7 @@ async fn service() -> (Service, Value) {
         .expect("places")
         .iter()
         .find(|place| place["kind"] == "ams")
-        .expect("the AMS")["id"]
+        .expect("the AMS")["code"]
         .clone();
     (service, ams)
 }
@@ -65,7 +65,7 @@ async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>)
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
-            "place_id": ams,
+            "place": ams,
             "position": position,
         }))
         .await;

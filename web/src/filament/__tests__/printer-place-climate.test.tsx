@@ -19,7 +19,7 @@ test("attached and detached AMS units and external holders show their own climat
     "GET /api/filament/place-climate": {
       body: {
         bindings: targets.map(({ id, value }) => ({
-          place_id: id,
+          place: id,
           source,
           source_id,
           entities: { temperature: sensor(value) },

@@ -37,7 +37,7 @@ fn hexes(color: &Color) -> Vec<String> {
     hexes.into_iter().filter_map(|hex| rgb(hex)).collect()
 }
 
-fn rgb(hex: &str) -> Option<String> {
+pub(super) fn rgb(hex: &str) -> Option<String> {
     let digits = hex.trim().trim_start_matches('#').get(..6)?;
     digits
         .chars()
@@ -49,7 +49,7 @@ fn owned_of(color: &Color, owned: &Owned) -> usize {
     owned.get(&color.id).copied().unwrap_or(0)
 }
 
-fn range(range: Option<Range>, units: Units) -> Value {
+pub(super) fn range(range: Option<Range>, units: Units) -> Value {
     let end = |value: Option<f64>| value.map(|celsius| units.temperature(celsius));
     let range = range.unwrap_or(Range {
         min: None,

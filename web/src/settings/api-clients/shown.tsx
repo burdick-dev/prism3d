@@ -26,8 +26,9 @@ function Copyable({ label, value, onCopied }: { label: string; value: string; on
 }
 
 /** A new client's id, secret and token address, shown once. */
-export function ShownSecret({ registered, onDone }: { registered: Registered; onDone: () => void }) {
+export function ShownSecret({ registered, onDone }: { registered: Registered | null; onDone: () => void }) {
   const [said, setSaid] = useState("");
+  if (!registered) return null;
   return (
     <>
       <div className="shown-secret" role="status">

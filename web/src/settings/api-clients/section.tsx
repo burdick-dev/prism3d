@@ -28,50 +28,71 @@ export function ApiClients() {
           to the workshop: anyone here can revoke it.
         </p>
       </div>
-      {[error, revoking ? null : notice].map((message) => (message ? <Banner key={message}>{message}</Banner> : null))}
-      {closed ? <p className="hint">{signInFirst}</p> : null}
-      {clients?.length ? <ClientRows clients={clients} busy={busy} onRevoke={setRevoking} /> : null}
-      {registered ? <ShownSecret registered={registered} onDone={() => setRegistered(null)} /> : null}
-      {clients ? (
-        <Registering
-          adding={adding}
-          setAdding={setAdding}
-          hidden={Boolean(registered)}
-          busy={busy}
-          onRegister={async (name, scopes) => Boolean(await write(() => register(name, scopes, screen)))}
-        />
-      ) : null}
-      {revoking ? (
-        <RevokeDialog
-          client={revoking}
-          notice={notice}
-          busy={busy}
-          write={write}
-          screen={screen}
-          onClose={() => {
-            setRevoking(null);
-            setNotice(null);
-          }}
-        />
-      ) : null}
+      {/* The dialog shows its own notice while it is open. */}
+      <Notices messages={[error, revoking ? null : notice]} />
+      <Listing clients={clients} closed={closed} busy={busy} onRevoke={setRevoking} />
+      <ShownSecret registered={registered} onDone={() => setRegistered(null)} />
+      <Registering
+        open={clients !== null}
+        adding={adding}
+        setAdding={setAdding}
+        hidden={registered !== null}
+        busy={busy}
+        onRegister={async (name, scopes) => Boolean(await write(() => register(name, scopes, screen)))}
+      />
+      <RevokeDialog
+        client={revoking}
+        notice={notice}
+        busy={busy}
+        write={write}
+        screen={screen}
+        onClose={() => {
+          setRevoking(null);
+          setNotice(null);
+        }}
+      />
     </section>
   );
 }
 
+function Notices({ messages }: { messages: (string | null)[] }) {
+  return messages.map((message) => (message ? <Banner key={message}>{message}</Banner> : null));
+}
+
+/** The clients, or, while the workshop runs without sign-in, why there are none. */
+function Listing({
+  clients,
+  closed,
+  busy,
+  onRevoke,
+}: {
+  clients: Client[] | null;
+  closed: boolean;
+  busy: boolean;
+  onRevoke: (client: Client) => void;
+}) {
+  if (closed) return <p className="hint">{signInFirst}</p>;
+  return clients?.length ? <ClientRows clients={clients} busy={busy} onRevoke={onRevoke} /> : null;
+}
+
 /** The form while it is open; otherwise the button that opens it, unless a secret is on screen. */
 function Registering({
+  open,
   adding,
   setAdding,
   hidden,
   busy,
   onRegister,
 }: {
+  /** False until the clients are read, and while the workshop runs without sign-in. */
+  open: boolean;
   adding: boolean;
   setAdding: (adding: boolean) => void;
   hidden: boolean;
   busy: boolean;
   onRegister: (name: string, scopes: string[]) => Promise<boolean>;
 }) {
+  if (!open) return null;
   if (adding) return <RegisterForm busy={busy} onRegister={onRegister} onCancel={() => setAdding(false)} />;
   if (hidden) return null;
   return (
@@ -91,13 +112,14 @@ function RevokeDialog({
   screen,
   onClose,
 }: {
-  client: Client;
+  client: Client | null;
   notice: string | null;
   busy: boolean;
   write: Write;
   screen: Screen;
   onClose: () => void;
 }) {
+  if (!client) return null;
   return (
     <ConfirmDialog
       title={`Revoke ${client.name}?`}

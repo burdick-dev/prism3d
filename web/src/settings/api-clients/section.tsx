@@ -1,30 +1,22 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
+import { useWrite } from "../people/state";
 import { type Client, clientLine, scopeLine, signInFirst } from "./clients";
 import { RegisterForm } from "./form";
-import { register, revoke } from "./requests";
+import { register, revoke, type Screen } from "./requests";
 import { ShownSecret } from "./shown";
 import { useClientsScreen } from "./state";
 import "./api-clients.css";
 
+type Write = ReturnType<typeof useWrite>["write"];
+
 /** The public filament API's clients (ADR 0021): registered here by a signed-in person, and revocable by anyone. */
 export function ApiClients() {
   const { hidden, clients, closed, error, notice, setNotice, registered, setRegistered, screen } = useClientsScreen();
-  const [busy, setBusy] = useState(false);
+  const { busy, write } = useWrite(() => setNotice(null));
   const [adding, setAdding] = useState(false);
   const [revoking, setRevoking] = useState<Client | null>(null);
-
-  async function write<T>(work: () => Promise<T>): Promise<T | undefined> {
-    if (busy) return undefined;
-    setBusy(true);
-    setNotice(null);
-    try {
-      return await work();
-    } finally {
-      setBusy(false);
-    }
-  }
 
   if (hidden) return null;
   return (
@@ -40,43 +32,91 @@ export function ApiClients() {
       {closed ? <p className="hint">{signInFirst}</p> : null}
       {clients?.length ? <ClientRows clients={clients} busy={busy} onRevoke={setRevoking} /> : null}
       {registered ? <ShownSecret registered={registered} onDone={() => setRegistered(null)} /> : null}
-      {clients && adding ? (
-        <RegisterForm
+      {clients ? (
+        <Registering
+          adding={adding}
+          setAdding={setAdding}
+          hidden={Boolean(registered)}
           busy={busy}
           onRegister={async (name, scopes) => Boolean(await write(() => register(name, scopes, screen)))}
-          onCancel={() => setAdding(false)}
         />
       ) : null}
-      {clients && !adding && !registered ? (
-        <div className="actions">
-          <Button type="button" disabled={busy} onClick={() => setAdding(true)}>
-            Register a client
-          </Button>
-        </div>
-      ) : null}
       {revoking ? (
-        <ConfirmDialog
-          title={`Revoke ${revoking.name}?`}
-          confirm="Revoke"
-          busyConfirm="Revoking…"
+        <RevokeDialog
+          client={revoking}
           notice={notice}
           busy={busy}
-          onConfirm={() =>
-            void write(async () => {
-              if (await revoke(revoking.id, screen)) setRevoking(null);
-            })
-          }
-          onCancel={() => {
-            if (busy) return;
+          write={write}
+          screen={screen}
+          onClose={() => {
             setRevoking(null);
             setNotice(null);
           }}
-        >
-          It stops working at once: its token ends and it can't get another. To connect it again, register a new client
-          and give it the new secret.
-        </ConfirmDialog>
+        />
       ) : null}
     </section>
+  );
+}
+
+/** The form while it is open; otherwise the button that opens it, unless a secret is on screen. */
+function Registering({
+  adding,
+  setAdding,
+  hidden,
+  busy,
+  onRegister,
+}: {
+  adding: boolean;
+  setAdding: (adding: boolean) => void;
+  hidden: boolean;
+  busy: boolean;
+  onRegister: (name: string, scopes: string[]) => Promise<boolean>;
+}) {
+  if (adding) return <RegisterForm busy={busy} onRegister={onRegister} onCancel={() => setAdding(false)} />;
+  if (hidden) return null;
+  return (
+    <div className="actions">
+      <Button type="button" disabled={busy} onClick={() => setAdding(true)}>
+        Register a client
+      </Button>
+    </div>
+  );
+}
+
+function RevokeDialog({
+  client,
+  notice,
+  busy,
+  write,
+  screen,
+  onClose,
+}: {
+  client: Client;
+  notice: string | null;
+  busy: boolean;
+  write: Write;
+  screen: Screen;
+  onClose: () => void;
+}) {
+  return (
+    <ConfirmDialog
+      title={`Revoke ${client.name}?`}
+      confirm="Revoke"
+      busyConfirm="Revoking…"
+      notice={notice}
+      busy={busy}
+      onConfirm={() =>
+        void write(async () => {
+          if (await revoke(client.id, screen)) onClose();
+        })
+      }
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
+    >
+      It stops working at once: its token ends and it can't get another. To connect it again, register a new client and
+      give it the new secret.
+    </ConfirmDialog>
   );
 }
 

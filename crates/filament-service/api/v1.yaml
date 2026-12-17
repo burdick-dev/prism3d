@@ -49,8 +49,10 @@ paths:
       tags: [Tokens]
       summary: Get an access token
       description: |
-        The OAuth 2.0 client-credentials grant (RFC 6749 section 4.4). Answers and errors follow OAuth, not the
-        problem format the rest of the API uses. A wrong, unknown or revoked client is refused.
+        The OAuth 2.0 client-credentials grant (RFC 6749 section 4.4). Its answer and its 400 and 401 refusals
+        follow OAuth, not the problem format the rest of the API uses. A wrong, unknown or revoked client is
+        refused with 401. A workshop that does not offer the public API at all answers 404 as every other operation
+        does, with a problem: there is no OAuth server to answer.
       security: []
       requestBody:
         required: true

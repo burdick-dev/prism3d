@@ -82,6 +82,33 @@ async fn the_library_reads_embedded_details_and_keeps_the_cover_private() {
 }
 
 #[tokio::test]
+async fn saved_descriptions_do_not_show_escaped_spacing() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config(BUCKET)).await;
+    let profile = Uuid::new_v4();
+    let upload = form(Uuid::new_v4(), "", SOURCE, rich_fixture());
+    let saved = response_json(api.import(profile, upload).await, 201).await;
+    let revision = Uuid::parse_str(saved["revision_id"].as_str().unwrap()).unwrap();
+    sqlx::query(
+        "update project_revision_presentations
+         set embedded = jsonb_set(embedded, '{description}', to_jsonb($1::text))
+         where revision_id = $2",
+    )
+    .bind("&nbsp;\n\nPrinting&nbsp;notes\n\n&nbsp;\n\nKeep <example> as text.\n\n&nbsp;")
+    .bind(revision)
+    .execute(api.pool())
+    .await
+    .unwrap();
+
+    let expected = "Printing notes\n\nKeep <example> as text.";
+    let detail = format!("/{}", saved["id"].as_str().unwrap());
+    let response = response_json(api.get(&detail, Some(profile)).await, 200).await;
+    assert_eq!(response["details"]["description"], expected);
+    let list = response_json(api.get("", Some(profile)).await, 200).await;
+    assert_eq!(list["projects"][0]["details"]["description"], expected);
+}
+
+#[tokio::test]
 async fn library_uses_selected_search_text_as_fallback_without_loading_the_listing() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config(BUCKET)).await;

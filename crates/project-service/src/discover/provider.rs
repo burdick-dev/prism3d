@@ -7,11 +7,13 @@ use reqwest::Client;
 use reqwest::Response;
 use serde::Deserialize;
 use serde::Serialize;
+use serde_json::Value;
 use url::Url;
 
 use super::communities::contains_host;
 
 const BRAVE: &str = "https://api.search.brave.com/res/v1/web/search";
+const BRAVE_IMAGE_HOST: &str = "imgs.search.brave.com";
 const MOJEEK: &str = "https://api.mojeek.com/search";
 const MAX_REPLY: usize = 512 * 1024;
 
@@ -68,6 +70,7 @@ struct Hit {
     url: String,
     #[serde(alias = "desc")]
     description: Option<String>,
+    thumbnail: Option<Value>,
 }
 
 #[derive(Serialize)]
@@ -76,6 +79,8 @@ pub struct ResultItem {
     url: String,
     domain: String,
     snippet: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thumbnail_url: Option<String>,
 }
 
 #[derive(Debug)]
@@ -159,7 +164,7 @@ impl WebSearch {
         let response = request.send().await.map_err(|_| Failure::Unavailable)?;
         let bytes = read_response(response).await?;
         let hits = parse(provider, &bytes)?;
-        Ok(scoped_results(hits, domains))
+        Ok(scoped_results(provider, hits, domains))
     }
 }
 
@@ -218,7 +223,7 @@ fn parse(provider: Provider, bytes: &[u8]) -> Result<Vec<Hit>, Failure> {
     }
 }
 
-fn scoped_results(hits: Vec<Hit>, domains: &[String]) -> Vec<ResultItem> {
+fn scoped_results(provider: Provider, hits: Vec<Hit>, domains: &[String]) -> Vec<ResultItem> {
     let mut seen = HashSet::new();
     hits.into_iter()
         .filter_map(|hit| {
@@ -246,10 +251,25 @@ fn scoped_results(hits: Vec<Hit>, domains: &[String]) -> Vec<ResultItem> {
                     .description
                     .map(|s| s.trim().chars().take(400).collect::<String>())
                     .filter(|s| !s.is_empty()),
+                thumbnail_url: match provider {
+                    Provider::Brave => hit.thumbnail.as_ref().and_then(brave_thumbnail),
+                    Provider::Mojeek => None,
+                },
             })
         })
         .take(10)
         .collect()
+}
+
+/// Use Brave's served preview only, not the original image or a site logo.
+fn brave_thumbnail(thumbnail: &Value) -> Option<String> {
+    if thumbnail.get("logo").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let src = thumbnail.get("src")?.as_str()?;
+    let url = Url::parse(src).ok()?;
+    let from_brave = url.scheme() == "https" && url.host_str() == Some(BRAVE_IMAGE_HOST);
+    (from_brave && web_link(&url)).then(|| url.into())
 }
 
 fn web_link(url: &Url) -> bool {
@@ -264,6 +284,52 @@ mod tests {
     use super::Provider;
     use super::parse;
     use super::scoped_results;
+    use serde_json::json;
+
+    #[test]
+    fn only_brave_served_preview_urls_are_exposed_as_thumbnails() {
+        let preview = "https://imgs.search.brave.com/model-preview";
+        let thumbnails = [
+            json!({"src":preview, "original":"https://images.printables.com/full-image"}),
+            json!({"src":preview, "logo":true}),
+            json!({"src":"https://images.printables.com/direct.jpg"}),
+            json!({"src":"https://imgs.search.brave.com.example/preview"}),
+            json!({"src":"http://imgs.search.brave.com/preview"}),
+            json!({"src":"https://imgs.search.brave.com:444/preview"}),
+            json!({"src":"https://user@imgs.search.brave.com/preview"}),
+            json!({"original":"https://images.printables.com/full-image"}),
+            json!({"src":42}),
+            json!("malformed optional metadata"),
+        ];
+        let hits: Vec<_> = thumbnails.into_iter().enumerate().map(|(i, thumbnail)| json!({
+            "title":"Model", "url":format!("https://www.printables.com/model/{i}"), "thumbnail":thumbnail
+        })).collect();
+        let brave = json!({"web":{"results":hits}}).to_string();
+        let result = scoped_results(
+            Provider::Brave,
+            parse(Provider::Brave, brave.as_bytes()).unwrap(),
+            &["printables.com".into()],
+        );
+        let result = serde_json::to_value(result).unwrap();
+        assert_eq!(result[0]["thumbnail_url"], preview);
+        let cards = result.as_array().unwrap();
+        assert_eq!(cards.len(), hits.len());
+        for item in &cards[1..] {
+            assert!(item.get("thumbnail_url").is_none());
+        }
+        let mojeek = json!({"response":{"status":"OK","results":&hits[..1]}}).to_string();
+        let result = scoped_results(
+            Provider::Mojeek,
+            parse(Provider::Mojeek, mojeek.as_bytes()).unwrap(),
+            &["printables.com".into()],
+        );
+        assert!(
+            serde_json::to_value(&result[0])
+                .unwrap()
+                .get("thumbnail_url")
+                .is_none()
+        );
+    }
 
     #[test]
     fn only_selected_hosts_and_web_links_survive_either_response() {
@@ -288,6 +354,7 @@ mod tests {
             ),
         ] {
             let results = scoped_results(
+                provider,
                 parse(provider, payload.as_bytes()).unwrap(),
                 &["printables.com".into()],
             );

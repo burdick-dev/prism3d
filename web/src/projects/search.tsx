@@ -4,8 +4,6 @@ import type { Community } from "./data/api";
 import { useDiscoverSearch } from "./data/use-discover";
 import { SearchResults } from "./search-results";
 
-const examples = ["Snap-fit enclosure", "Cable organizer", "Articulated dinosaur", "Caliper holder"];
-
 export function Search({ communities }: { communities: Community[] }) {
   const [input, setInput] = useState("");
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -32,11 +30,6 @@ export function Search({ communities }: { communities: Community[] }) {
 
   function edit() {
     field.current?.focus();
-  }
-
-  function chooseExample(example: string) {
-    setInput(example);
-    edit();
   }
 
   return (
@@ -72,9 +65,7 @@ export function Search({ communities }: { communities: Community[] }) {
           edit={edit}
           searchAll={searchAll}
         />
-      ) : (
-        <SearchExamples choose={chooseExample} />
-      )}
+      ) : null}
     </>
   );
 }
@@ -82,22 +73,6 @@ export function Search({ communities }: { communities: Community[] }) {
 function prepareSearch(input: string, domains: string[], pending: boolean) {
   const query = input.trim();
   return query && domains.length > 0 && !pending ? { query, domains } : undefined;
-}
-
-function SearchExamples({ choose }: { choose: (example: string) => void }) {
-  return (
-    <section className="card project-panel">
-      <h2>Try a search</h2>
-      <p>Pick an example or describe the part you need.</p>
-      <div className="project-chips">
-        {examples.map((example) => (
-          <Button type="button" className="project-chip" key={example} onClick={() => choose(example)}>
-            {example}
-          </Button>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 function SiteChips({

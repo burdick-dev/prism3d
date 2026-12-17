@@ -24,4 +24,6 @@ The printer service's filament details also read the Open Filament Database dire
 
 The filament app links FilamentColors.xyz's swatch photos rather than copying them.
 
+[Set up Projects Discover](docs/guides/discover.md) to search model communities from Prism3D.
+
 Developer documentation starts at [docs/README.md](docs/README.md).

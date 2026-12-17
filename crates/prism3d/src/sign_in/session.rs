@@ -6,8 +6,11 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::header;
+use axum::response::IntoResponse;
+use axum::response::Response;
 use axum::routing::get;
 use serde::Deserialize;
+use serde_json::json;
 
 use uuid::Uuid;
 
@@ -24,7 +27,33 @@ pub const LOGIN_COOKIE: &str = "prism3d_login";
 const SESSION_MAX_AGE: u64 = 14 * 24 * 60 * 60;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/session/check", get(check))
+    Router::new()
+        .route("/api/session/check", get(check))
+        .route("/api/session/public-api", get(public_api))
+}
+
+/// The proxy asks this before it forwards anything under `/api/filament/v1/`, whose callers bring
+/// the filament service's own tokens rather than a session (ADR 0015, ADR 0021). The public API is
+/// offered only while sign-in is required. Otherwise the proxy hands the caller this answer, in the
+/// problem format the public API uses.
+async fn public_api(State(state): State<AppState>) -> Result<Response, StatusCode> {
+    if sign_in_required(&state).await? {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    let problem = json!({
+        "type": "urn:prism3d:problem:unavailable",
+        "title": "This workshop does not offer the public API.",
+        "status": 404,
+        "detail": "The workshop runs without sign-in.",
+        "instance": null,
+        "errors": null,
+    });
+    Ok((
+        StatusCode::NOT_FOUND,
+        [(header::CONTENT_TYPE, "application/problem+json")],
+        problem.to_string(),
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]

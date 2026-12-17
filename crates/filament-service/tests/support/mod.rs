@@ -123,6 +123,13 @@ impl Service {
         (response.status().as_u16(), location)
     }
 
+    /// The full address of `path` on this service, for a request the helpers here do not make.
+    /// Only the API client tests use it.
+    #[allow(dead_code)]
+    pub fn url(&self, path: &str) -> String {
+        format!("http://{}{path}", self.address)
+    }
+
     /// Every test but the change stream's reads answers with it.
     #[allow(dead_code)]
     pub async fn get(&self, path: &str) -> Value {

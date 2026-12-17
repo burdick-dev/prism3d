@@ -1,0 +1,285 @@
+//! The public filament API's clients and their tokens (#123 step 6, ADR 0021): a signed-in person
+//! registers a client with a name and scopes and is shown its secret once; the client trades its id
+//! and secret for a short-lived token with the OAuth client-credentials grant; revoking the client
+//! refuses it a token and ends the tokens it had.
+
+// The API client tests need only part of the shared service helper.
+#[allow(dead_code)]
+mod support;
+
+use reqwest::Response;
+use serde_json::Value;
+use serde_json::json;
+use support::Service;
+use support::service;
+
+const PROFILE: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
+const CLIENTS: &str = "/api/filament/clients";
+const TOKEN: &str = "/api/filament/v1/token";
+
+/// A token request's fields.
+type Form<'a> = &'a [(&'a str, &'a str)];
+
+/// A request to the client settings as the proxy forwards it for a signed-in person.
+async fn settings(
+    service: &Service,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<Value>,
+) -> (u16, Value) {
+    let mut request = reqwest::Client::new()
+        .request(method, service.url(path))
+        .header("x-prism3d-profile", PROFILE);
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    let response = request.send().await.expect("request");
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
+async fn register(service: &Service, name: &str, scopes: &[&str]) -> (u16, Value) {
+    settings(
+        service,
+        reqwest::Method::POST,
+        CLIENTS,
+        Some(json!({ "name": name, "scopes": scopes })),
+    )
+    .await
+}
+
+async fn ask(service: &Service, form: &[(&str, &str)]) -> Response {
+    reqwest::Client::new()
+        .post(service.url(TOKEN))
+        .form(form)
+        .send()
+        .await
+        .expect("token request")
+}
+
+/// Asks for a token with `client`'s id and secret, and `extra` fields.
+async fn token_for(service: &Service, client: &Value, extra: &[(&str, &str)]) -> Response {
+    let mut form = vec![
+        ("grant_type", "client_credentials"),
+        ("client_id", client["id"].as_str().expect("id")),
+        ("client_secret", client["secret"].as_str().expect("secret")),
+    ];
+    form.extend_from_slice(extra);
+    ask(service, &form).await
+}
+
+async fn refusal(response: Response) -> (u16, String) {
+    let status = response.status().as_u16();
+    let body: Value = response.json().await.expect("an OAuth error");
+    assert!(body.get("error_description").is_some(), "{body}");
+    (status, body["error"].as_str().expect("error").to_string())
+}
+
+#[tokio::test]
+async fn only_a_signed_in_person_registers_lists_or_revokes_a_client() {
+    let service = service().await;
+    for (method, path) in [
+        (reqwest::Method::GET, CLIENTS.to_string()),
+        (reqwest::Method::POST, CLIENTS.to_string()),
+        (
+            reqwest::Method::DELETE,
+            format!("{CLIENTS}/{}", uuid::Uuid::new_v4()),
+        ),
+    ] {
+        let body = (method == reqwest::Method::POST)
+            .then(|| json!({ "name": "Scale", "scopes": ["spools:read"] }));
+        let (status, _) = service.send(method.clone(), &path, body).await;
+        assert_eq!(status, 403, "{method} {path} without a profile");
+    }
+    let (status, listed) = settings(&service, reqwest::Method::GET, CLIENTS, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(listed["clients"], json!([]));
+    assert_eq!(listed["scopes"].as_array().expect("scopes").len(), 8);
+}
+
+#[tokio::test]
+async fn a_client_is_shown_its_secret_once_and_kept_only_as_a_hash() {
+    let service = service().await;
+    let (status, client) = register(
+        &service,
+        "  Home Assistant ",
+        &["condition:write", "spools:read"],
+    )
+    .await;
+    assert_eq!(status, 201, "{client}");
+    assert_eq!(client["name"], "Home Assistant");
+    assert_eq!(client["scopes"], json!(["spools:read", "condition:write"]));
+    assert!(client["last_token_at"].is_null());
+    let secret = client["secret"].as_str().expect("secret");
+
+    let (_, listed) = settings(&service, reqwest::Method::GET, CLIENTS, None).await;
+    let listed = &listed["clients"][0];
+    assert_eq!(listed["id"], client["id"]);
+    assert!(listed.get("secret").is_none(), "{listed}");
+    let hashed: bool =
+        sqlx::query_scalar("select secret_hash = sha256(convert_to($1, 'UTF8')) from api_clients")
+            .bind(secret)
+            .fetch_one(&service.pool)
+            .await
+            .expect("stored");
+    assert!(hashed, "only the secret's hash is stored");
+}
+
+#[tokio::test]
+async fn a_client_needs_a_free_name_and_at_least_one_known_scope() {
+    let service = service().await;
+    for (name, scopes) in [
+        ("  ", vec!["spools:read"]),
+        (&*"x".repeat(81), vec!["spools:read"]),
+        ("Scale", vec![]),
+        ("Scale", vec!["spools:admin"]),
+    ] {
+        let (status, body) = register(&service, name, &scopes).await;
+        assert_eq!(status, 422, "{name:?} {scopes:?}: {body}");
+    }
+    let (_, first) = register(&service, "Scale", &["condition:write"]).await;
+    let (status, _) = register(&service, "scale", &["condition:write"]).await;
+    assert_eq!(status, 409, "a client in use has that name");
+
+    let path = format!("{CLIENTS}/{}", first["id"].as_str().expect("id"));
+    let (status, _) = settings(&service, reqwest::Method::DELETE, &path, None).await;
+    assert_eq!(status, 204);
+    let (status, _) = register(&service, "Scale", &["condition:write"]).await;
+    assert_eq!(status, 201, "a revoked client's name is free again");
+}
+
+#[tokio::test]
+async fn a_client_gets_a_token_with_the_scopes_it_asks_for_or_all_it_has() {
+    let service = service().await;
+    let (_, client) = register(&service, "Scale", &["spools:read", "condition:write"]).await;
+
+    let answer = token_for(&service, &client, &[]).await;
+    assert_eq!(answer.status(), 200);
+    assert_eq!(answer.headers()["cache-control"], "no-store");
+    let token: Value = answer.json().await.expect("token");
+    assert_eq!(token["token_type"], "Bearer");
+    assert_eq!(token["expires_in"], 3600);
+    assert_eq!(token["scope"], "spools:read condition:write");
+    let access = token["access_token"].as_str().expect("access token");
+
+    let narrowed: Value = token_for(&service, &client, &[("scope", "condition:write")])
+        .await
+        .json()
+        .await
+        .expect("token");
+    assert_eq!(narrowed["scope"], "condition:write");
+    assert_ne!(narrowed["access_token"], access, "each token is new");
+
+    let kept: Vec<Vec<String>> =
+        sqlx::query_scalar("select scopes from api_tokens order by expires_at")
+            .fetch_all(&service.pool)
+            .await
+            .expect("tokens");
+    assert_eq!(kept.len(), 2);
+    let hashed: i64 = sqlx::query_scalar(
+        "select count(*) from api_tokens where token_hash = sha256(convert_to($1, 'UTF8'))",
+    )
+    .bind(access)
+    .fetch_one(&service.pool)
+    .await
+    .expect("hashed");
+    assert_eq!(hashed, 1, "only the token's hash is stored");
+    let (_, listed) = settings(&service, reqwest::Method::GET, CLIENTS, None).await;
+    assert!(listed["clients"][0]["last_token_at"].is_string());
+
+    let (status, error) =
+        refusal(token_for(&service, &client, &[("scope", "places:write")]).await).await;
+    assert_eq!((status, error.as_str()), (400, "invalid_scope"));
+}
+
+#[tokio::test]
+async fn a_token_request_that_is_not_a_good_grant_is_refused_the_oauth_way() {
+    let service = service().await;
+    let (_, client) = register(&service, "Scale", &["spools:read"]).await;
+    let id = client["id"].as_str().expect("id");
+    let cases: [(Form, u16, &str); 6] = [
+        (
+            &[("client_id", id), ("client_secret", "x")],
+            400,
+            "invalid_request",
+        ),
+        (
+            &[
+                ("grant_type", "password"),
+                ("client_id", id),
+                ("client_secret", "x"),
+            ],
+            400,
+            "unsupported_grant_type",
+        ),
+        (
+            &[("grant_type", "client_credentials"), ("client_id", id)],
+            400,
+            "invalid_request",
+        ),
+        (
+            &[
+                ("grant_type", "client_credentials"),
+                ("client_id", id),
+                ("client_secret", "wrong"),
+            ],
+            401,
+            "invalid_client",
+        ),
+        (
+            &[
+                ("grant_type", "client_credentials"),
+                ("client_id", "scale"),
+                ("client_secret", "x"),
+            ],
+            401,
+            "invalid_client",
+        ),
+        (
+            &[
+                ("grant_type", "client_credentials"),
+                ("client_id", PROFILE),
+                ("client_secret", "x"),
+            ],
+            401,
+            "invalid_client",
+        ),
+    ];
+    for (form, status, error) in cases {
+        assert_eq!(
+            refusal(ask(&service, form).await).await,
+            (status, error.to_string()),
+            "{form:?}"
+        );
+    }
+    let json = reqwest::Client::new()
+        .post(service.url(TOKEN))
+        .json(&json!({ "grant_type": "client_credentials", "client_id": id, "client_secret": client["secret"] }))
+        .send()
+        .await
+        .expect("json");
+    assert_eq!(refusal(json).await, (400, "invalid_request".to_string()));
+}
+
+#[tokio::test]
+async fn a_revoked_client_gets_no_token_and_its_tokens_end() {
+    let service = service().await;
+    let (_, client) = register(&service, "Scale", &["spools:read"]).await;
+    assert_eq!(token_for(&service, &client, &[]).await.status(), 200);
+
+    let path = format!("{CLIENTS}/{}", client["id"].as_str().expect("id"));
+    let (status, _) = settings(&service, reqwest::Method::DELETE, &path, None).await;
+    assert_eq!(status, 204);
+    let tokens: i64 = sqlx::query_scalar("select count(*) from api_tokens")
+        .fetch_one(&service.pool)
+        .await
+        .expect("tokens");
+    assert_eq!(tokens, 0);
+    let (status, error) = refusal(token_for(&service, &client, &[]).await).await;
+    assert_eq!((status, error.as_str()), (401, "invalid_client"));
+
+    let (status, _) = settings(&service, reqwest::Method::DELETE, &path, None).await;
+    assert_eq!(status, 404, "it is no longer in use");
+    let (_, listed) = settings(&service, reqwest::Method::GET, CLIENTS, None).await;
+    assert_eq!(listed["clients"], json!([]));
+}

@@ -1,5 +1,5 @@
 import { loginPath } from "../../sign-in/flow";
-import { type Client, type Registered, unchanged, unconfirmed, unread, unshown } from "./clients";
+import { type Client, lostRegistration, type Registered, unchanged, unconfirmed, unread, unshown } from "./clients";
 
 const path = "/api/filament/clients";
 const signIn = () => window.location.assign(loginPath("/settings"));
@@ -35,7 +35,11 @@ async function refusal(response: Response): Promise<string> {
   return body?.error ?? unchanged;
 }
 
-/** Registers a client and shows its secret once. True once it is registered. */
+/**
+ * Registers a client and shows its secret once. True once the form is done with: the client is
+ * registered, or the answer was lost and the client may be. Sending it again would only be refused
+ * for its name, so a lost answer closes the form too.
+ */
 export async function register(name: string, scopes: string[], screen: Screen): Promise<boolean> {
   const response = await fetch(path, {
     method: "POST",
@@ -44,9 +48,9 @@ export async function register(name: string, scopes: string[], screen: Screen): 
     credentials: "same-origin",
   }).catch(() => null);
   if (!response) {
-    screen.setNotice(unconfirmed);
+    screen.setNotice(lostRegistration);
     await load(screen);
-    return false;
+    return true;
   }
   if (response.status === 401) {
     signIn();
@@ -67,7 +71,10 @@ export async function register(name: string, scopes: string[], screen: Screen): 
   return true;
 }
 
-/** Revokes a client. True once it is gone, including when someone else revoked it first. */
+/**
+ * Revokes a client. True once there is nothing left to confirm: the client is gone, including when
+ * someone else revoked it first, or sign-in went off, so no client can be changed here.
+ */
 export async function revoke(id: string, screen: Screen): Promise<boolean> {
   const status = await fetch(`${path}/${id}`, { method: "DELETE", credentials: "same-origin" }).then(
     (response) => response.status,
@@ -76,6 +83,10 @@ export async function revoke(id: string, screen: Screen): Promise<boolean> {
   if (status === 401) {
     signIn();
     return false;
+  }
+  if (status === 403) {
+    screen.close();
+    return true;
   }
   const gone = status === 204 || status === 404;
   if (status === null) screen.setNotice(unconfirmed);

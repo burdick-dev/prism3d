@@ -155,9 +155,41 @@ describe("the API clients section, the secret shown once", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("A client already has that name.");
     expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
   });
+  test("a copy note does not carry over to the next client's secret", async () => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
+    const api = workshop([scale, assistant]);
+    api.route(`POST ${path}`, { status: 201, body: { ...scale, secret: "example-secret" } });
+    render(<ApiClients />);
+    await openForm();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Kitchen scale" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Condition: write" }));
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy secret" }));
+    expect(await screen.findByText("Secret copied.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    api.route(`POST ${path}`, { status: 201, body: { ...assistant, secret: "another-secret" } });
+    await openForm();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Home Assistant" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Spools: read" }));
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    expect(await screen.findByText("another-secret")).toBeTruthy();
+    expect(screen.queryByText("Secret copied.")).toBeNull();
+  });
 });
 
 describe("the API clients section, revoking", () => {
+  test("closes the dialog and says why when sign-in went off before the revoke", async () => {
+    const api = workshop([scale]);
+    api.route(`DELETE ${path}/${scale.id}`, { status: 403 });
+    render(<ApiClients />);
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke Kitchen scale" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Revoke" }));
+    expect(await screen.findByText(signInFirst)).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Register a client" })).toBeNull();
+  });
+
   test("revokes a client after asking", async () => {
     const api = workshop([assistant, scale]);
     api.route(`DELETE ${path}/${scale.id}`, () => {

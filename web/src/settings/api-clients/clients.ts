@@ -34,6 +34,8 @@ export const unconfirmed =
   "The connection dropped, so the change could not be confirmed. The list shows what was saved.";
 export const signInFirst =
   "Turn on Require sign-in to register API clients. While the workshop is open, the filament API answers no one. Clients registered before work again once sign-in is back.";
+export const lostRegistration =
+  "The connection dropped, so the registration could not be confirmed. If the client is listed now, its secret was not shown: revoke it and register it again.";
 export const unshown = "The client was registered, but its secret could not be shown. Revoke it and register it again.";
 export const noName = "Give the client a name.";
 export const noScope = "Choose what the client may do.";

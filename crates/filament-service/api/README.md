@@ -22,7 +22,9 @@ The token endpoint, spools and their tags, places, moving a spool, usage reports
 
 ## What the service serves so far
 
-The token endpoint and the catalog's three reads. Every other address under `/api/filament/v1` answers a `not-found` problem.
+The token endpoint, the catalog's three reads, and reading spools and places: `GET /spools`, `/spools/{code}`, `/places` and `/places/{place_code}`. Every other address under `/api/filament/v1` answers a `not-found` problem.
+
+No spool is removed yet, since removing a spool arrives with the spool actions, so `removed_at` is always `null` and `?removed=true` changes nothing.
 
 The service's tests check each answer they get from it against this document: `tests/support/contract.rs` finds the operation's response for the status and content type, and validates the body against its schema. An answer the document does not describe fails the test that got it, and so does a status it does not list for the operation.
 

@@ -1274,6 +1274,9 @@ components:
       type: string
       pattern: "^[2-9A-HJKMNP-Z]{3}$"
     SpoolState:
+      description: |
+        `in_stock` while the spool is in the library; `used_up` once it is finished, or was taken out of the library
+        with filament left on it.
       type: string
       enum: [in_stock, used_up]
 
@@ -1411,7 +1414,10 @@ components:
         color:
           $ref: "#/components/schemas/Color"
         diameter:
-          $ref: "#/components/schemas/Length"
+          description: The filament's diameter, or `null` when it is not known.
+          oneOf:
+            - $ref: "#/components/schemas/Length"
+            - type: "null"
         density:
           oneOf:
             - $ref: "#/components/schemas/Density"
@@ -1530,11 +1536,17 @@ components:
           type: string
           format: date-time
         duration:
-          $ref: "#/components/schemas/Duration"
+          description: How long it dried, or `null` while an AMS is still drying it.
+          oneOf:
+            - $ref: "#/components/schemas/Duration"
+            - type: "null"
         temperature:
-          $ref: "#/components/schemas/Temperature"
+          description: The temperature it dried at, or `null` when it was not recorded.
+          oneOf:
+            - $ref: "#/components/schemas/Temperature"
+            - type: "null"
         place:
-          description: The dryer, or `null` for somewhere else, such as an oven.
+          description: The dryer or AMS, or `null` for somewhere else, such as an oven.
           oneOf:
             - $ref: "#/components/schemas/PlaceRef"
             - type: "null"

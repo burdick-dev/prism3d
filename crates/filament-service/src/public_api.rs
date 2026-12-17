@@ -6,14 +6,25 @@
 mod caller;
 mod catalog;
 mod page;
+mod places;
 mod problem;
+mod spool_reads;
+mod spools;
 mod units;
 
 use std::collections::HashMap;
 
+use axum::Json;
 use axum::Router;
+use axum::http::HeaderValue;
+use axum::http::header::ETAG;
+use axum::response::IntoResponse;
+use axum::response::Response;
 use axum::routing::any;
 use axum::routing::get;
+use serde_json::Value;
+use sha2::Digest;
+use sha2::Sha256;
 
 use crate::AppState;
 use page::Page;
@@ -35,6 +46,22 @@ pub fn routes() -> Router<AppState> {
             "/api/filament/v1/catalog/colors/{color_id}",
             get(catalog::color).fallback(no_such_operation),
         )
+        .route(
+            "/api/filament/v1/spools",
+            get(spools::list).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/spools/{code}",
+            get(spools::one).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/places",
+            get(places::list).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/places/{place_code}",
+            get(places::one).fallback(no_such_operation),
+        )
         .route("/api/filament/v1/{*rest}", any(no_such_operation))
 }
 
@@ -42,6 +69,21 @@ pub fn routes() -> Router<AppState> {
 /// is told in the API's own format rather than with a bare 405.
 async fn no_such_operation() -> Problem {
     Problem::not_found("The public API has no operation at this address with this method.")
+}
+
+/// `body` with an `ETag` of `version`: the resource in the default units, so a client that asks
+/// for other units sees the same version.
+fn tagged(version: &Value, body: Value) -> Response {
+    let digest = Sha256::digest(version.to_string().as_bytes());
+    let hex: String = digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mut response = Json(body).into_response();
+    if let Ok(etag) = HeaderValue::from_str(&format!("\"{hex}\"")) {
+        response.headers_mut().insert(ETAG, etag);
+    }
+    response
 }
 
 /// A request's query parameters, read so that every wrong one is named in a single 422.

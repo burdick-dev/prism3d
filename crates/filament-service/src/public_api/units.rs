@@ -10,7 +10,6 @@ use super::problem::FieldError;
 /// The units a client asked to be answered in, one for each kind of quantity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Units {
-    #[allow(dead_code, reason = "spool weights read it once spools are served")]
     weight: &'static str,
     length: &'static str,
     temperature: &'static str,
@@ -61,6 +60,17 @@ impl Units {
             chosen.ok_or_else(wrong)?;
         }
         Ok(units)
+    }
+
+    /// A weight stored in grams.
+    pub fn weight(self, grams: f64) -> Value {
+        let value = match self.weight {
+            "kg" => grams / 1000.0,
+            "oz" => grams / 28.349_523_125,
+            "lb" => grams / 453.592_37,
+            _ => grams,
+        };
+        amount(value, self.weight)
     }
 
     /// A length stored in millimeters.
@@ -155,6 +165,28 @@ mod tests {
         let feet = Units::parse(Some("length:ft")).unwrap().length(304.8);
         assert_eq!(feet, json!({ "value": 1.0, "unit": "ft" }));
         assert_eq!(Units::parse(None).unwrap(), Units::default());
+    }
+
+    #[test]
+    fn a_weight_is_in_grams_unless_another_unit_is_named() {
+        assert_eq!(
+            Units::default().weight(812.4),
+            json!({ "value": 812.4, "unit": "g" })
+        );
+        let weight = |unit: &str, grams: f64| {
+            Units::parse(Some(&format!("weight:{unit}")))
+                .unwrap()
+                .weight(grams)
+        };
+        assert_eq!(weight("kg", 1000.0), json!({ "value": 1.0, "unit": "kg" }));
+        assert_eq!(
+            weight("oz", 28.349_523_125),
+            json!({ "value": 1.0, "unit": "oz" })
+        );
+        assert_eq!(
+            weight("lb", 1000.0),
+            json!({ "value": 2.20462, "unit": "lb" })
+        );
     }
 
     #[test]

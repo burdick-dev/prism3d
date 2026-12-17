@@ -97,7 +97,10 @@ export type EventKind =
   | "tag_added"
   | "tag_removed"
   | "details_updated"
-  | "linked";
+  | "linked"
+  | "removed"
+  | "unremoved"
+  | "took_over";
 
 /** An NFC tag typed by hand or an RFID tag a printer read. A released one is free for another spool. */
 export type SpoolTag = {
@@ -130,6 +133,8 @@ export type Spool = ListedSpool & {
   added_at: string;
   archived_at: string | null;
   archive_reason: string | null;
+  /** When a used-up spool was removed from every list and picker; null while it is not. */
+  removed_at: string | null;
   /** The storage Return takes it back to; kept while it is in an AMS, on a holder or in a dryer. */
   home: { code: string; path: string; column: number | null; row: number | null } | null;
   /** Oldest first. The QR label is not listed: every spool has one. */

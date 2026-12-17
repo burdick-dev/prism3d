@@ -12,6 +12,16 @@
   background: var(--danger);
 }
 
+.status-dot.removed {
+  background: var(--muted);
+}
+
+.spool-used-up-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
 .spool-holder {
   display: flex;
   align-items: center;

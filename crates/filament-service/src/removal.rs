@@ -4,6 +4,7 @@
 
 use axum::extract::Path;
 use axum::extract::State;
+use axum::http::Method;
 use axum::response::Response;
 use filament::spool_code::SpoolCode;
 use serde_json::json;
@@ -14,59 +15,37 @@ use crate::finishing::answer;
 use crate::history::current;
 use crate::history::record;
 
-/// Removes the used-up spool `code`.
-pub async fn remove(
+/// `POST` removes the used-up spool `code`; `DELETE` restores it, as used up.
+pub async fn removed(
+    method: Method,
     State(state): State<AppState>,
     Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
-    take_away(&state, &code).await?;
+    mark(&state, &code, method == Method::POST).await?;
     answer(&state, &code).await
 }
 
-/// Restores the removed spool `code`, as used up.
-pub async fn restore(
-    State(state): State<AppState>,
-    Path(code): Path<SpoolCode>,
-) -> Result<Response, Failure> {
-    bring_back(&state, &code).await?;
-    answer(&state, &code).await
-}
-
-/// Removes the used-up spool `code`, for the app and the public API alike.
-pub async fn take_away(state: &AppState, code: &str) -> Result<(), Failure> {
+/// Removes the used-up spool `code`, or restores it as used up, for the app and the public API
+/// alike.
+pub async fn mark(state: &AppState, code: &str, removed: bool) -> Result<(), Failure> {
     let mut change = state.pool.begin().await?;
     let spool = current(&mut change, code).await?;
-    if !spool.archived {
-        return Err(Failure::Conflict(
-            "Only a used-up spool can be removed. Mark it used up first.".to_string(),
-        ));
+    let refusal = match (removed, spool.archived, spool.removed) {
+        (true, false, _) => Some("Only a used-up spool can be removed. Mark it used up first."),
+        (true, _, true) => Some("This spool is removed already."),
+        (false, _, false) => Some("This spool is not removed."),
+        _ => None,
+    };
+    if let Some(refusal) = refusal {
+        return Err(Failure::Conflict(refusal.to_string()));
     }
-    if spool.removed {
-        return Err(Failure::Conflict(
-            "This spool is removed already.".to_string(),
-        ));
-    }
-    sqlx::query("update spools set removed_at = now() where id = $1")
+    sqlx::query("update spools set removed_at = case when $2 then now() end where id = $1")
         .bind(spool.id)
+        .bind(removed)
         .execute(&mut *change)
         .await?;
-    record(&mut change, spool.id, "removed", json!({})).await?;
-    change.commit().await?;
-    Ok(())
-}
-
-/// Restores the removed spool `code` as used up, for the app and the public API alike.
-pub async fn bring_back(state: &AppState, code: &str) -> Result<(), Failure> {
-    let mut change = state.pool.begin().await?;
-    let spool = current(&mut change, code).await?;
-    if !spool.removed {
-        return Err(Failure::Conflict("This spool is not removed.".to_string()));
-    }
-    sqlx::query("update spools set removed_at = null where id = $1")
-        .bind(spool.id)
-        .execute(&mut *change)
-        .await?;
-    record(&mut change, spool.id, "unremoved", json!({})).await?;
+    let kind = if removed { "removed" } else { "unremoved" };
+    record(&mut change, spool.id, kind, json!({})).await?;
     change.commit().await?;
     Ok(())
 }

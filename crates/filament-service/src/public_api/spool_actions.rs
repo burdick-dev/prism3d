@@ -29,6 +29,7 @@ use super::problem::Problem;
 use super::spools::answered;
 use super::units::grams;
 use crate::AppState;
+use crate::Failure;
 use crate::finishing;
 use crate::moving;
 use crate::tags;
@@ -43,16 +44,28 @@ pub(super) fn body(form: Result<Json<Value>, JsonRejection>) -> Result<Value, Pr
         .map_err(|rejection| Problem::invalid(vec![FieldError::body("", rejection.body_text())]))
 }
 
+/// Makes `change` to the spool `code`, which needs only `spools:write` and takes no body, and
+/// answers the spool as it is afterwards.
+pub(super) async fn plain(
+    caller: &Caller,
+    (state, code): (&AppState, &str),
+    params: HashMap<String, String>,
+    change: impl Future<Output = Result<(), Failure>>,
+) -> Result<Response, Problem> {
+    caller.needs(SPOOLS)?;
+    let units = Params(params).only_units()?;
+    change.await?;
+    answered(state, code, units).await
+}
+
 pub async fn used_up(
     caller: Caller,
     State(state): State<AppState>,
     Path(code): Path<SpoolCode>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, Problem> {
-    caller.needs(SPOOLS)?;
-    let units = Params(params).only_units()?;
-    finishing::mark_used_up(&state, &code).await?;
-    answered(&state, &code, units).await
+    let change = finishing::mark_used_up(&state, &code);
+    plain(&caller, (&state, &code), params, change).await
 }
 
 /// Brings a used-up spool back. What is left is an observation, so it needs `condition:write` too.

@@ -171,6 +171,19 @@ async fn deleting_with_a_replacement_moves_its_prints_drying_and_tags_and_takes_
         .send(Method::DELETE, &at(&mistake, "?replacement=ZZZZZ"), None)
         .await;
     assert_eq!(status, 422, "{body}");
+    let gone = spool(&service, None).await;
+    for step in ["/used-up", "/removed"] {
+        let (status, body) = service.send(Method::POST, &at(&gone, step), None).await;
+        assert_eq!(status, 200, "{step}: {body}");
+    }
+    let (status, body) = service
+        .send(
+            Method::DELETE,
+            &at(&mistake, &format!("?replacement={gone}")),
+            None,
+        )
+        .await;
+    assert_eq!(status, 422, "a removed spool replaces none: {body}");
 
     let path = at(
         &mistake,

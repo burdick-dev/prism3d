@@ -71,7 +71,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/api/filament/spools/{code}/removed",
-            post(removal::remove).delete(removal::restore),
+            post(removal::removed).delete(removal::removed),
         )
         .route(
             "/api/filament/spools/{code}/details",

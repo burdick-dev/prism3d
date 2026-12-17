@@ -105,3 +105,6 @@ fn purchased(purchase: &Value, now: &mut SpoolEdit, reading: &mut Reading) {
         now.bought_on = date;
     }
 }
+
+#[cfg(test)]
+mod tests;

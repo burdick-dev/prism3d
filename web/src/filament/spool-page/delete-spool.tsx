@@ -1,7 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
-import { getMoving, leftAfter, type Moving, movingRows, needsReplacement, replacements } from "../data/deleting";
+import {
+  getMoving,
+  leftAfter,
+  type Moving,
+  movingRows,
+  needsReplacement,
+  type Replacement,
+  replacements,
+} from "../data/deleting";
 import { grams } from "../data/format";
 import { keys, useRead } from "../data/query";
 import { deleteSpool, getUsedUp, type UsedUpSpool } from "../data/spool-changes";
@@ -59,17 +67,9 @@ function PlainDelete({ spool, onDeleted, onCancel }: Props) {
   );
 }
 
-function ReplaceAndDelete({ spool, moving, onDeleted, onCancel }: Props & { moving: Moving }) {
-  const shelf = useRead<Shelf>(keys.shelf, getShelf).value;
-  const usedUp = useRead<UsedUpSpool[]>(keys.usedUp, getUsedUp).value;
-  const options = replacements(shelf, usedUp, spool.code);
-  const [chosen, setChosen] = useState("");
-  const [takeUsage, setTakeUsage] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+/** Opens a native modal dialog while mounted, and gives focus back to its opener after. */
+function useModal() {
   const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const pickerId = useId();
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const node = dialog.current;
@@ -79,8 +79,14 @@ function ReplaceAndDelete({ spool, moving, onDeleted, onCancel }: Props & { movi
       opener?.focus();
     };
   }, []);
-  const replacement = options.find((option) => option.code === chosen) ?? null;
-  const remove = async () => {
+  return dialog;
+}
+
+/** Deletes `spool` into the replacement chosen, if one is. */
+function useReplaceDelete(spool: Spool, onDeleted: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const remove = async (replacement: Replacement | null, takeUsage: boolean) => {
     if (!replacement) return setError("Choose the spool its prints and drying runs move to.");
     setBusy(true);
     const deleted = await deleteSpool(spool.code, { code: replacement.code, takeUsage });
@@ -88,6 +94,20 @@ function ReplaceAndDelete({ spool, moving, onDeleted, onCancel }: Props & { movi
     if (!deleted.ok) return setError(deleted.error);
     onDeleted();
   };
+  return { busy, error, remove };
+}
+
+function ReplaceAndDelete({ spool, moving, onDeleted, onCancel }: Props & { moving: Moving }) {
+  const shelf = useRead<Shelf>(keys.shelf, getShelf).value;
+  const usedUp = useRead<UsedUpSpool[]>(keys.usedUp, getUsedUp).value;
+  const options = replacements(shelf, usedUp, spool.code);
+  const [chosen, setChosen] = useState("");
+  const [takeUsage, setTakeUsage] = useState(true);
+  const { busy, error, remove } = useReplaceDelete(spool, onDeleted);
+  const dialog = useModal();
+  const titleId = useId();
+  const pickerId = useId();
+  const replacement = options.find((option) => option.code === chosen) ?? null;
   return (
     <dialog
       ref={dialog}
@@ -125,18 +145,7 @@ function ReplaceAndDelete({ spool, moving, onDeleted, onCancel }: Props & { movi
           </select>
         </label>
         {replacement && moving.grams > 0 ? (
-          <div className="delete-spool-take">
-            <label>
-              <input type="checkbox" checked={takeUsage} onChange={(event) => setTakeUsage(event.target.checked)} />
-              Take the {grams(moving.grams)} off {replacement.code} too
-            </label>
-            <p>
-              {takeUsage
-                ? `${replacement.code} would have ${grams(leftAfter(replacement, moving.grams))} left.`
-                : `${replacement.code} keeps ${grams(replacement.remaining)}.`}{" "}
-              Untick it when its weight already counts these prints, such as after weighing it.
-            </p>
-          </div>
+          <TakeUsage replacement={replacement} moved={moving.grams} take={takeUsage} onTake={setTakeUsage} />
         ) : null}
         <p className="delete-spool-hint">
           Any spool you have can take them, in stock or used up, but not a removed one. Its history records what it took
@@ -147,11 +156,37 @@ function ReplaceAndDelete({ spool, moving, onDeleted, onCancel }: Props & { movi
           <Button type="button" variant="secondary" autoFocus onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="button" className="danger" disabled={busy} onClick={remove}>
+          <Button type="button" className="danger" disabled={busy} onClick={() => remove(replacement, takeUsage)}>
             {busy ? "Deleting…" : "Delete and move"}
           </Button>
         </div>
       </div>
     </dialog>
+  );
+}
+
+/** Whether the grams the moved prints took come off the replacement too, and what it is left with. */
+function TakeUsage({
+  replacement,
+  moved,
+  take,
+  onTake,
+}: {
+  replacement: Replacement;
+  moved: number;
+  take: boolean;
+  onTake: (take: boolean) => void;
+}) {
+  const after = take
+    ? `${replacement.code} would have ${grams(leftAfter(replacement, moved))} left.`
+    : `${replacement.code} keeps ${grams(replacement.remaining)}.`;
+  return (
+    <div className="delete-spool-take">
+      <label>
+        <input type="checkbox" checked={take} onChange={(event) => onTake(event.target.checked)} />
+        Take the {grams(moved)} off {replacement.code} too
+      </label>
+      <p>{after} Untick it when its weight already counts these prints, such as after weighing it.</p>
+    </div>
   );
 }

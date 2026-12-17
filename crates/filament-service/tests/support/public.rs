@@ -163,29 +163,38 @@ impl<'a> Call<'a> {
 }
 
 /// Makes `call` under the API with `token`: its body checked against the operation's request, and
-/// the answer against its responses. An edit sends its body as a JSON Merge Patch.
+/// the answer against its responses.
 pub async fn call(service: &Service, token: &str, call: Call<'_>) -> Answer {
     let name = call.method.as_str().to_ascii_lowercase();
-    let patch = call.method == reqwest::Method::PATCH;
     let mut request = reqwest::Client::new()
-        .request(call.method, service.url(&format!("{PREFIX}{}", call.path)))
+        .request(
+            call.method.clone(),
+            service.url(&format!("{PREFIX}{}", call.path)),
+        )
         .bearer_auth(token);
-    if let Some((body, checked)) = call.body {
-        if checked {
-            contract::check_request(&name, call.template, &body);
+    if let Some((body, checked)) = &call.body {
+        if *checked {
+            contract::check_request(&name, call.template, body);
         }
-        let media = if patch {
-            "application/merge-patch+json"
-        } else {
-            "application/json"
-        };
-        request = request.header("content-type", media).body(body.to_string());
+        request = request
+            .header("content-type", media(&call.method))
+            .body(body.to_string());
     }
-    if let Some(etag) = call.if_match {
-        request = request.header("if-match", etag);
-    }
+    let request = call
+        .if_match
+        .iter()
+        .fold(request, |request, etag| request.header("if-match", etag));
     let response = request.send().await.expect("request");
     answer(response, &name, call.template).await
+}
+
+/// The type of a request's body: an edit sends a JSON Merge Patch.
+fn media(method: &reqwest::Method) -> &'static str {
+    if method == reqwest::Method::PATCH {
+        "application/merge-patch+json"
+    } else {
+        "application/json"
+    }
 }
 
 /// `method` of `path` under the API with `token` and `body`, checked as a call of the operation at

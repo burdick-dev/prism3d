@@ -149,23 +149,24 @@ async fn a_place_code_opens_the_places_page_and_saves_under_its_name() {
         )
         .await;
     assert_eq!(status, 201, "{dry_box}");
-    let dry_box = dry_box["id"].as_str().expect("id");
+    let code = dry_box["code"].as_str().expect("code");
 
-    let view = service
-        .fetch(&format!("/api/filament/labels/places/{dry_box}.png"))
-        .await;
-    assert_eq!(view.status(), 200);
-    assert_eq!(header(&view, "content-type"), "image/png");
-    let png = view.bytes().await.expect("bytes");
-    assert_eq!(
-        scan(&png),
-        format!("https://prism3d.example/filament/places/{dry_box}")
-    );
+    // In any case, as a person types it.
+    for key in [code.to_string(), code.to_lowercase()] {
+        let view = service
+            .fetch(&format!("/api/filament/labels/places/{key}.png"))
+            .await;
+        assert_eq!(view.status(), 200, "{key}");
+        assert_eq!(header(&view, "content-type"), "image/png");
+        let png = view.bytes().await.expect("bytes");
+        assert_eq!(
+            scan(&png),
+            format!("https://prism3d.example/filament/places/{code}")
+        );
+    }
 
     let pdf = service
-        .fetch(&format!(
-            "/api/filament/labels/places/{dry_box}.pdf?download"
-        ))
+        .fetch(&format!("/api/filament/labels/places/{code}.pdf?download"))
         .await;
     assert_eq!(header(&pdf, "content-type"), "application/pdf");
     assert_eq!(
@@ -173,15 +174,12 @@ async fn a_place_code_opens_the_places_page_and_saves_under_its_name() {
         "attachment; filename=\"place-dry-cabinet-label.pdf\""
     );
 
-    let nobody = uuid::Uuid::new_v4();
-    let missing = service
-        .fetch(&format!("/api/filament/labels/places/{nobody}.png"))
-        .await;
-    assert_eq!(missing.status(), 404);
-    let not_an_id = service
+    let missing = service.fetch("/api/filament/labels/places/OOO.png").await;
+    assert_eq!(missing.status(), 404, "a code no place has");
+    let not_a_code = service
         .fetch("/api/filament/labels/places/rack-c.png")
         .await;
-    assert_eq!(not_an_id.status(), 404);
+    assert_eq!(not_a_code.status(), 404);
 }
 
 /// The part of a PNG label below its code and left of its QR code, which a preview draws as
@@ -211,7 +209,7 @@ async fn preview(service: &support::Service, query: &str) -> Vec<u8> {
 async fn add_place(service: &support::Service, form: serde_json::Value) -> String {
     let (status, body) = service.post("/api/filament/places", form).await;
     assert_eq!(status, 201, "{body}");
-    body["id"].as_str().expect("id").to_string()
+    body["code"].as_str().expect("code").to_string()
 }
 
 /// Spool `code`'s label at `query`, as its preview draws it.
@@ -247,7 +245,7 @@ async fn the_label_previewed_before_saving_prints_the_home_the_spool_gets() {
     let code = service
         .add(json!({
             "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool",
-            "place_id": shelf,
+            "place": shelf,
         }))
         .await;
     assert_eq!(shown, home_label(&service, &code).await);
@@ -256,7 +254,7 @@ async fn the_label_previewed_before_saving_prints_the_home_the_spool_gets() {
         .send(
             reqwest::Method::PUT,
             &format!("/api/filament/spools/{code}/place"),
-            Some(json!({ "place_id": dryer })),
+            Some(json!({ "place": dryer })),
         )
         .await;
     assert_eq!(status, 200);
@@ -274,15 +272,12 @@ async fn the_label_previewed_before_saving_prints_the_home_the_spool_gets() {
     )
     .await;
     assert_ne!(homeless, shown);
-    let gone = format!(
-        "color={BASIC_RED}&grams=1000&place={}&slot4=home",
-        uuid::Uuid::new_v4()
-    );
+    let gone = format!("color={BASIC_RED}&grams=1000&place=OOO&slot4=home");
     assert_eq!(preview(&service, &gone).await, homeless);
     let dried = service
         .add(json!({
             "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool",
-            "place_id": dryer,
+            "place": dryer,
         }))
         .await;
     assert_eq!(homeless, home_label(&service, &dried).await);

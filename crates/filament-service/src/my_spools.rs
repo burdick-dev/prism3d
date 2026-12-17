@@ -38,7 +38,9 @@ pub struct Row {
     pub details: sqlx::types::Json<Stored>,
     pub remaining_grams: f64,
     pub starting_grams: f64,
+    /// Its place's id, which only the service reads, and code, which names it in answers.
     pub place_id: Option<Uuid>,
+    pub place_code: Option<String>,
     pub place_name: Option<String>,
     pub place_kind: Option<String>,
     pub place_path: Option<String>,
@@ -58,7 +60,7 @@ pub struct Row {
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Place {
-    pub id: Uuid,
+    pub code: String,
     pub name: String,
     pub kind: String,
     /// The place and the spot as a person reads them: "Cube shelf, column 3, row 1", or
@@ -212,13 +214,13 @@ pub fn shelf(rows: Vec<Row>, catalog: &Catalog) -> Shelf {
 fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
     let color = entry.map(|entry| ColorName::from(&entry.color));
     let place = match (
-        row.place_id,
+        &row.place_code,
         &row.place_name,
         &row.place_kind,
         &row.place_path,
     ) {
-        (Some(id), Some(name), Some(kind), Some(path)) => Some(Place {
-            id,
+        (Some(code), Some(name), Some(kind), Some(path)) => Some(Place {
+            code: code.clone(),
             name: name.clone(),
             kind: kind.clone(),
             path: path.clone(),
@@ -248,7 +250,7 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
         stored!(),
         " as details, s.remaining_weight_grams::float8 as remaining_grams, \
          s.starting_weight_grams::float8 as starting_grams, \
-         p.id as place_id, place_name(p.name, p.label, pr.name) as place_name, \
+         p.id as place_id, p.code as place_code, place_name(p.name, p.label, pr.name) as place_name, \
          p.kind as place_kind, spot_text(place_name(p.name, p.label, pr.name), p.column_count, \
          s.spot_column, s.spot_row, s.position) as place_path, \
          s.spot_column, s.spot_row, s.position, \

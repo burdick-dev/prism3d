@@ -9,7 +9,7 @@ import { shelf } from "./spool-fixtures";
 
 const rack: OnePlace = {
   place: {
-    id: RACK_C,
+    code: RACK_C,
     name: "Rack C",
     kind: "shelf",
     path: "Rack C",
@@ -60,5 +60,15 @@ describe("Place codes", () => {
     expect(window.location.pathname).toBe(`/filament/places/${RACK_C}`);
     expect(window.location.hash).toBe("#place-code");
     expect(document.activeElement).toBe(print());
+  });
+});
+
+describe("Place addresses", () => {
+  test("a code typed in small letters opens the place", async () => {
+    window.history.replaceState(null, "", `/filament/places/${RACK_C.toLowerCase()}`);
+    fakeApi({ [`GET /api/filament/places/${RACK_C}`]: { body: rack } });
+    render(<FilamentApp />);
+
+    await screen.findByRole("heading", { level: 1, name: "Rack C" });
   });
 });

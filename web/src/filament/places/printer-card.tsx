@@ -91,7 +91,7 @@ function AmsBox({ place, climate }: { place: PlaceCard; climate?: Climate }) {
   return (
     <section className="printer-box" aria-label={place.name}>
       <header className="printer-box-head">
-        <Link href={placeHref(place.id)}>{place.name}</Link>
+        <Link href={placeHref(place.code)}>{place.name}</Link>
         {amsDetail(place) ? <small>{amsDetail(place)}</small> : null}
       </header>
       <PlaceClimate climate={climate} />
@@ -106,11 +106,11 @@ function Holders({ holders, boxed, climate }: { holders: PlaceCard[]; boxed: boo
     <div className={holders.length > 1 ? "printer-cells" : "printer-cells one"}>
       {holders.map((holder) => (
         <Cell
-          key={holder.id}
+          key={holder.code}
           label={holder.label ?? holder.name}
           name={holder.name}
-          href={placeHref(holder.id)}
-          climate={climate.get(holder.id)}
+          href={placeHref(holder.code)}
+          climate={climate.get(holder.code)}
           spools={holder.spools}
           reported={reportedAt(holder, null)}
           note={noteAt(holder, null)}
@@ -128,7 +128,7 @@ export function PrinterCard({ group, climate }: { group: PrinterGroup; climate: 
     <section className="place-card printer" aria-label={group.printer.name}>
       <Head name={group.printer.name} summary={printerSummary(group)} />
       {group.units.map((unit) => (
-        <AmsBox key={unit.id} place={unit} climate={climate.get(unit.id)} />
+        <AmsBox key={unit.code} place={unit} climate={climate.get(unit.code)} />
       ))}
       <Holders holders={group.holders} boxed={group.units.length > 0} climate={climate} />
     </section>
@@ -158,7 +158,7 @@ export function DetachedCard({
     ) : null;
   return (
     <section className="place-card printer" aria-label={place.name}>
-      <Head name={place.name} href={placeHref(place.id)} summary={detachedSummary(place)} links={links} />
+      <Head name={place.name} href={placeHref(place.code)} summary={detachedSummary(place)} links={links} />
       <PlaceClimate climate={climate} />
       {place.kind === "ams" ? (
         <Positions place={place} cells={positionsOf(place, false)} />
@@ -193,7 +193,7 @@ export function PrintersColumn({
         <PrinterCard key={group.printer.id} group={group} climate={climate} />
       ))}
       {detached.map((place) => (
-        <DetachedCard key={place.id} place={place} climate={climate.get(place.id)} onRename={onRename} />
+        <DetachedCard key={place.code} place={place} climate={climate.get(place.code)} onRename={onRename} />
       ))}
       {narrow ? null : <p className="place-note">{PRINTERS_NOTE}</p>}
     </div>

@@ -22,7 +22,7 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     await user.click(await dialog.findByRole("radio"));
     await user.click(dialog.getByRole("button", { name: "Assign" }));
 
-    expect(api.sent("PUT", "/api/filament/spools/YEL01/place")[0]?.body).toEqual({ place_id: "place-a", position: 3 });
+    expect(api.sent("PUT", "/api/filament/spools/YEL01/place")[0]?.body).toEqual({ place: "place-a", position: 3 });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

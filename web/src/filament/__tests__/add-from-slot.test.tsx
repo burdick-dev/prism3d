@@ -25,7 +25,7 @@ const SLOT = new URLSearchParams({
 const MATCHED: PrinterSlot = {
   spool: null,
   color: { filament_id: "polymaker-polyterra-pla", color_id: "polyterra-black" },
-  place: { id: "place-h2d", name: "H2D Workshop A", position: 3 },
+  place: { code: "place-h2d", name: "H2D Workshop A", position: 3 },
 };
 
 function open(slot: PrinterSlot, search = SLOT) {
@@ -95,7 +95,7 @@ describe("adding the spool in a printer's slot", () => {
       bought_on: today(),
       remaining_weight_grams: 800,
       rfid_tag: { kind: "bambu_rfid", value: TAG, printer: "printer-1", unit_id: 0, slot: 3 },
-      place_id: "place-h2d",
+      place: "place-h2d",
       position: 3,
     });
   });
@@ -154,7 +154,7 @@ describe("choosing another color for a printer's slot", () => {
       color_id: "polyterra-white",
       remaining_weight_grams: 800,
       rfid_tag: { kind: "bambu_rfid", value: TAG, printer: "printer-1", unit_id: 0, slot: 3 },
-      place_id: "place-h2d",
+      place: "place-h2d",
       position: 3,
     });
   });

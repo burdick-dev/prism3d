@@ -279,7 +279,7 @@ test("a person opens a shelf's code from Places and prints it", async ({ page })
   await page.getByRole("link", { name: `Code for ${shelf}` }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: shelf })).toBeVisible();
-  await expect(page).toHaveURL(/\/filament\/places\/[0-9a-f-]{36}#place-code$/);
+  await expect(page).toHaveURL(/\/filament\/places\/[A-HJKMNP-Z2-9]{3}#place-code$/);
   const print = page.getByRole("link", { name: "Print place code" });
   await expect(print).toBeFocused();
   const preview = page.getByRole("img", { name: `Place code for ${shelf}` });

@@ -56,6 +56,7 @@ pub async fn yours(connection: &mut PgConnection, source: Source) -> Result<Your
 #[derive(sqlx::FromRow)]
 struct PlaceRow {
     id: Uuid,
+    code: String,
     name: String,
     kind: String,
     spools: i64,
@@ -64,7 +65,7 @@ struct PlaceRow {
 /// Every place but the used-up one, in your order, named as Places names it.
 async fn places(connection: &mut PgConnection) -> Result<Vec<YourPlace>, sqlx::Error> {
     let rows: Vec<PlaceRow> = sqlx::query_as(
-        "select p.id, place_name(p.name, p.label, pr.name) as name, p.kind, \
+        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
          (select count(*) from spools s where s.place_id = p.id and s.archived_at is null) \
          as spools from places p left join printers pr on pr.id = p.printer_id \
          where p.kind in ('shelf', 'cabinet', 'dryer', 'ams', 'external') \
@@ -76,6 +77,7 @@ async fn places(connection: &mut PgConnection) -> Result<Vec<YourPlace>, sqlx::E
         .into_iter()
         .map(|row| YourPlace {
             id: row.id,
+            code: row.code,
             name: row.name,
             kind: row.kind,
             spools: row.spools,

@@ -62,15 +62,16 @@ impl Service {
         (status, response.json().await.unwrap_or(Value::Null))
     }
 
-    async fn place(&self, name: &str) -> Uuid {
-        let id = Uuid::new_v4();
-        sqlx::query("insert into places (id, kind, name, column_count, row_count) values ($1, 'shelf', $2, 1, 1)")
-            .bind(id)
-            .bind(name)
-            .execute(&self.pool)
-            .await
-            .expect("place");
-        id
+    /// Adds a shelf named `name` and answers its code.
+    async fn place(&self, name: &str) -> String {
+        sqlx::query_scalar(
+            "insert into places (id, kind, name, column_count, row_count) \
+             values (gen_random_uuid(), 'shelf', $1, 1, 1) returning code",
+        )
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await
+        .expect("place")
     }
 
     async fn spool_count(&self) -> i64 {
@@ -100,7 +101,7 @@ async fn a_person_adds_a_spool_from_the_catalog_and_then_owns_it() {
             "starting_weight_grams": 1000,
             "bought_as": "spool",
             "empty_spool_weight_grams": 250,
-            "place_id": shelf,
+            "place": shelf,
             "price": 24.99,
             "currency": "USD",
             "seller": "Polymaker",
@@ -131,7 +132,7 @@ async fn a_person_adds_a_spool_from_the_catalog_and_then_owns_it() {
     ) = sqlx::query_as(
         "select remaining_weight_grams::text, starting_weight_grams::text, bought_as, \
          own_spool_weight_grams::text, price::text || ' ' || currency, seller \
-         from spools where place_id = $1",
+         from spools where place_id = (select id from places where code = $1)",
     )
     .bind(shelf)
     .fetch_one(&service.pool)
@@ -222,10 +223,8 @@ async fn a_spool_that_cannot_be_added_is_refused_and_nothing_is_stored() {
             json!({ "color_id": Uuid::new_v4() }),
             "That color is not in the catalog.",
         ),
-        (
-            json!({ "place_id": Uuid::new_v4() }),
-            "That place does not exist.",
-        ),
+        (json!({ "place": "OOO" }), "No place has that code."),
+        (json!({ "position": 2 }), "Choose the AMS for its position."),
         (
             json!({ "price": 10 }),
             "A price needs a currency, and a currency a price.",

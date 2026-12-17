@@ -72,7 +72,7 @@ const FILE: &str = r##"[
      "color": "Galaxy Black", "rgb": "#111111"}
 ]"##;
 
-/// Rack A, and the printer H3C with its AMS. Answers the ids of Rack A and the AMS.
+/// Rack A, and the printer H3C with its AMS. Answers the codes of Rack A and the AMS.
 async fn workshop(service: &Service) -> (String, String) {
     let (status, rack) = service
         .post(
@@ -81,12 +81,11 @@ async fn workshop(service: &Service) -> (String, String) {
         )
         .await;
     assert_eq!(status, 201, "{rack}");
-    let ams = "00000000-0000-0000-0000-00000000000a";
     for statement in [
         "insert into printers (id, name, model) values \
          ('00000000-0000-0000-0000-000000000001', 'H3C', 'H3C')",
-        "insert into places (id, kind, name, printer_id, unit_id, position_count) values \
-         ('00000000-0000-0000-0000-00000000000a', 'ams', 'H3C A', \
+        "insert into places (id, code, kind, name, printer_id, unit_id, position_count) values \
+         ('00000000-0000-0000-0000-00000000000a', 'HAM', 'ams', 'H3C A', \
           '00000000-0000-0000-0000-000000000001', 0, 4)",
     ] {
         sqlx::query(statement)
@@ -97,10 +96,9 @@ async fn workshop(service: &Service) -> (String, String) {
     // Reading the places adds the printer's External holder now, before a test counts what is
     // stored, rather than whenever the service's background watch gets to it.
     service.get("/api/filament/places").await;
-    (
-        rack["id"].as_str().expect("id").to_string(),
-        ams.to_string(),
-    )
+    let code = rack["code"].as_str().unwrap_or_default();
+    assert_eq!(code.len(), 3, "{rack}");
+    (code.to_string(), "HAM".to_string())
 }
 
 async fn preview(service: &Service, file: &str) -> Value {
@@ -184,7 +182,7 @@ async fn an_import_stores_every_spool_as_chosen() {
         "differences": { key(&shown, "c1"): { "td": 2.0 } },
         "refills": [{ "empty_grams": 240, "name": "Acme reusable" }],
         "places": { "Garage": { "create": true } },
-        "on_printer": { "place_id": rack },
+        "on_printer": { "place": rack },
     });
 
     let (status, added) = import(&service, FILE, choices).await;
@@ -384,11 +382,11 @@ async fn a_choice_that_does_not_fit_the_preview_is_refused_and_stores_nothing() 
             "The file names no place Cellar.",
         ),
         (
-            json!({ "currency": "EUR", "places": { "Garage": { "place_id": ams } } }),
+            json!({ "currency": "EUR", "places": { "Garage": { "place": ams } } }),
             "Spools go on one of your shelves, cabinets or dryers, not into a printer.",
         ),
         (
-            json!({ "currency": "EUR", "on_printer": { "place_id": ams } }),
+            json!({ "currency": "EUR", "on_printer": { "place": ams } }),
             "Spools go on one of your shelves, cabinets or dryers, not into a printer.",
         ),
         (
@@ -584,7 +582,7 @@ async fn a_person_can_keep_a_match_custom_and_leave_spools_not_placed() {
     service
         .add(
             json!({ "color_id": JADE_WHITE, "starting_weight_grams": 250, "bought_as": "spool",
-                     "place_id": rack }),
+                     "place": rack }),
         )
         .await;
     let (status, reusable) = service
@@ -595,7 +593,10 @@ async fn a_person_can_keep_a_match_custom_and_leave_spools_not_placed() {
         .await;
     assert_eq!(status, 201, "{reusable}");
     let shown = preview(&service, CHOSEN).await;
-    assert_eq!(shown["places"]["printer_destination"]["id"], rack.as_str());
+    assert_eq!(
+        shown["places"]["printer_destination"]["code"],
+        rack.as_str()
+    );
     let red = key(&shown, "m1");
 
     let new_without_weight = json!({ "refills": [{ "empty_grams": null, "name": "Loose" }] });

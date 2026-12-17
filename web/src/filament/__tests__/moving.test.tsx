@@ -21,7 +21,7 @@ const where = () => screen.getByRole("region", { name: "Where it is" });
 
 /** Shelf A, at column 3, row 1. */
 const onShelf: SpoolPlace = {
-  id: SHELF_A,
+  code: SHELF_A,
   name: "Shelf A",
   kind: "shelf",
   path: "Shelf A, column 3, row 1",
@@ -31,7 +31,7 @@ const onShelf: SpoolPlace = {
 };
 
 /** A spool in a printer whose home is Shelf A, column 3, row 1. */
-const homed: Spool = { ...spool12, home: { id: SHELF_A, path: "Shelf A, column 3, row 1", column: 3, row: 1 } };
+const homed: Spool = { ...spool12, home: { code: SHELF_A, path: "Shelf A, column 3, row 1", column: 3, row: 1 } };
 
 async function openMove(spool: Spool, routes: Parameters<typeof fakeApi>[0] = {}) {
   const opened = await openSpool(spool, routes);
@@ -61,7 +61,7 @@ describe("Move", () => {
     const dried: Spool = {
       ...spool12,
       place: {
-        id: DRYER,
+        code: DRYER,
         name: "Sunlu dryer",
         kind: "dryer",
         path: "Sunlu dryer",
@@ -90,7 +90,7 @@ describe("Move", () => {
     expect(within(dialog).queryByRole("region", { name: /Spot in/ })).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
-    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: DRYER });
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place: DRYER });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Drying", { selector: ".status-pill" })).toBeTruthy();
   });
@@ -106,7 +106,7 @@ describe("Move", () => {
     await user.click(within(within(picker).getByRole("group", { name: "Row" })).getByRole("button", { name: "1" }));
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
-    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: SHELF_A, column: 3, row: 1 });
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place: SHELF_A, column: 3, row: 1 });
     expect(await within(where()).findByText("Shelf A, column 3, row 1")).toBeTruthy();
   });
 
@@ -119,7 +119,7 @@ describe("Move", () => {
     await user.click(within(within(picker).getByRole("group", { name: "Row" })).getByRole("button", { name: "2" }));
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
-    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: CABINET, row: 2 });
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place: CABINET, row: 2 });
   });
 
   test("Move starts at the spool's spot, and a column without a row is refused as the service says", async () => {
@@ -136,7 +136,7 @@ describe("Move", () => {
     await user.click(within(row).getByRole("button", { name: "1" }));
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
-    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: SHELF_A, column: 3 });
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place: SHELF_A, column: 3 });
     expect((await within(dialog).findByRole("alert")).textContent).toBe(refusal);
     await user.click(within(row).getByRole("button", { name: "1" }));
     expect(within(dialog).queryByRole("alert")).toBeNull();
@@ -175,7 +175,7 @@ describe("a spool in no place", () => {
 
   test("a spool in another place with its home's name can still go back home", async () => {
     const twin: SpoolPlace = {
-      id: DRYER,
+      code: DRYER,
       name: "Shelf A",
       kind: "dryer",
       path: "Shelf A",
@@ -183,7 +183,7 @@ describe("a spool in no place", () => {
       row: null,
       position: null,
     };
-    await openSpool({ ...spool12, place: twin, home: { id: SHELF_A, path: "Shelf A", column: null, row: null } });
+    await openSpool({ ...spool12, place: twin, home: { code: SHELF_A, path: "Shelf A", column: null, row: null } });
 
     expect(within(where()).getByRole("button", { name: "Return to its home" })).toBeTruthy();
   });
@@ -213,11 +213,11 @@ describe("Move toward a spool's home", () => {
     expect(within(picker).getByText("Column 3, row 1 is its home.")).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
-    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: SHELF_A, column: 3, row: 1 });
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place: SHELF_A, column: 3, row: 1 });
   });
 
   test("a home with no spot is named by its place", async () => {
-    const loose: Spool = { ...spool12, home: { id: SHELF_A, path: "Shelf A", column: null, row: null } };
+    const loose: Spool = { ...spool12, home: { code: SHELF_A, path: "Shelf A", column: null, row: null } };
     const { user, dialog } = await openMove(loose);
 
     await user.click(within(dialog).getByRole("radio", { name: /^Shelf A/ }));
@@ -231,7 +231,7 @@ describe("Move toward a spool's home", () => {
 describe("Move to a printer", () => {
   test("Move to an AMS sends the position chosen, and says a printer usually places it", async () => {
     const inAms: SpoolPlace = {
-      id: AMS,
+      code: AMS,
       name: "H2D Workshop A",
       kind: "ams",
       path: "H2D Workshop A, position 3",
@@ -255,7 +255,7 @@ describe("Move to a printer", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
-    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: AMS, position: 3 });
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place: AMS, position: 3 });
     expect(await within(where()).findByText("H2D Workshop A, position 3")).toBeTruthy();
   });
 
@@ -266,6 +266,6 @@ describe("Move to a printer", () => {
     expect(within(dialog).queryByRole("region", { name: /^(Spot|Position) in/ })).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
-    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place_id: RIGHT });
+    expect(api.sent("PUT", `${PATH}/place`)[0]?.body).toEqual({ place: RIGHT });
   });
 });

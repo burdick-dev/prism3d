@@ -10,7 +10,7 @@ import type { FilamentName, SpoolColor } from "./spools";
 export type DryingRun = {
   id: string;
   /** The dryer, or null for somewhere else. */
-  place: { id: string; name: string } | null;
+  place: { code: string; name: string } | null;
   started_at: string;
   temperature_celsius: number | null;
   /** How long it dried; null while an AMS is still drying it. */
@@ -29,7 +29,7 @@ export type DryingRun = {
 /** How hot, how long and when: what both dialogs send. */
 export type Timing = { temperature_celsius: number; hours: number; started_at: string };
 
-export type NewRun = Timing & { place_id: string | null; spools: string[]; notes: string | null };
+export type NewRun = Timing & { place: string | null; spools: string[]; notes: string | null };
 
 export const recordDrying = (run: NewRun): Promise<Changed<{ id: string }>> =>
   send<{ id: string }>("POST", "/api/filament/drying", run);

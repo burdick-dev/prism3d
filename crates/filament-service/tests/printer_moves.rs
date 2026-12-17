@@ -135,7 +135,7 @@ async fn shelf(service: &Service) -> Value {
         )
         .await;
     assert_eq!(status, 201, "{shelf}");
-    shelf["id"].clone()
+    shelf["code"].clone()
 }
 
 /// Adds a spool of Basic Red in `place` (at `position` in an AMS), with the RFID tag `tag`.
@@ -150,7 +150,7 @@ async fn spool(
             "color_id": BASIC_RED,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
-            "place_id": place,
+            "place": place,
             "position": position,
         }))
         .await;
@@ -186,7 +186,7 @@ async fn h2d() -> (Service, Value) {
     let service = service().await;
     printer(&service, H2D, "H2D").await;
     workshop(&service, H2D).await;
-    let ams = place(&places(&service).await, "H2D A")["id"].clone();
+    let ams = place(&places(&service).await, "H2D A")["code"].clone();
     (service, ams)
 }
 
@@ -237,11 +237,11 @@ async fn a_spot_reported_empty_leaves_its_spool_not_placed_with_its_return() {
         .send(
             Method::PUT,
             &format!("/api/filament/spools/{in_ams}/place"),
-            Some(json!({ "place_id": ams, "position": 2 })),
+            Some(json!({ "place": ams, "position": 2 })),
         )
         .await;
     assert_eq!(status, 200);
-    let holder = place(&places(&service).await, "H2D External right")["id"].clone();
+    let holder = place(&places(&service).await, "H2D External right")["code"].clone();
     let on_holder = spool(&service, &holder, None, Some(TAG_B)).await;
 
     // The printer saw position 2 empty half an hour ago; the service applies that only now.
@@ -390,7 +390,7 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
             "color_id": BLUE_PURPLE,
             "starting_weight_grams": 1000,
             "bought_as": "refill",
-            "place_id": ams,
+            "place": ams,
             "position": 2,
         }))
         .await;
@@ -474,7 +474,7 @@ async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
         .send(
             Method::PUT,
             &format!("/api/filament/spools/{code}/place"),
-            Some(json!({ "place_id": dryer["id"] })),
+            Some(json!({ "place": dryer["code"] })),
         )
         .await;
     assert_eq!(status, 200);
@@ -558,7 +558,8 @@ async fn two_reports_for_one_ams_spot_move_in_order_and_keep_the_newer_time() ->
     assert!(moved["place"].is_null(), "the later report moved it out");
     assert_eq!(moves(&moved), 2, "the older report first moved it in");
     let applied: DateTime<Utc> = sqlx::query_scalar(
-        "select seen_at from printer_reports_applied where place_id::text = $1 and position = 1",
+        "select seen_at from printer_reports_applied \
+         where place_id = (select id from places where code = $1) and position = 1",
     )
     .bind(ams.as_str())
     .fetch_one(&service.pool)
@@ -591,7 +592,7 @@ async fn an_ams_moved_to_another_printer_by_its_serial_keeps_recording_moves() {
     report(&service, X1C, (None, 2), Content::default(), None).await;
     let places = places(&service).await;
     let moved = place(&places, "H2D A");
-    assert_eq!(moved["id"], ams);
+    assert_eq!(moved["code"], ams, "it keeps its code");
     assert_eq!(moved["printer"]["name"], "X1C");
     assert_eq!(moved["spools"][0]["code"], tagged_spool);
     assert_eq!(
@@ -661,7 +662,7 @@ async fn a_spool_whose_catalog_material_is_unknown_is_compared_by_color_alone() 
     let service = support::service_with(test_support::migrated_by_prism3d().await, catalog).await;
     printer(&service, H2D, "H2D").await;
     workshop(&service, H2D).await;
-    let ams = place(&places(&service).await, "H2D A")["id"].clone();
+    let ams = place(&places(&service).await, "H2D A")["code"].clone();
     spool(&service, &ams, Some(1), None).await;
     let reported = |color| {
         let service = &service;

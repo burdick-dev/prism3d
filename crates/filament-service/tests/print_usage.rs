@@ -55,7 +55,7 @@ async fn ams(service: &Service) -> Value {
         .expect("places")
         .iter()
         .find(|place| place["name"] == "H2D Workshop A")
-        .expect("the AMS")["id"]
+        .expect("the AMS")["code"]
         .clone()
 }
 
@@ -67,7 +67,7 @@ async fn spool(service: &Service, ams: &Value, position: i32, tag: Option<&str>)
             "starting_weight_grams": 1000,
             "remaining_weight_grams": 800,
             "bought_as": "refill",
-            "place_id": ams,
+            "place": ams,
             "position": position,
         }))
         .await;
@@ -315,7 +315,7 @@ async fn spool_with(service: &Service, place: &Value, position: Option<i32>, lef
             "starting_weight_grams": 1000,
             "remaining_weight_grams": left,
             "bought_as": "refill",
-            "place_id": place,
+            "place": place,
             "position": position,
         }))
         .await
@@ -349,7 +349,7 @@ async fn a_print_keeps_its_spool_when_its_printer_is_removed_before_it_is_applie
         .expect("places")
         .iter()
         .find(|place| place["kind"] == "external")
-        .expect("the holder")["id"]
+        .expect("the holder")["code"]
         .clone();
     let code = spool_with(&service, &holder, None, 800).await;
     let bracket = job(pool, "Bracket").await;

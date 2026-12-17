@@ -84,7 +84,7 @@ export async function assignSpool(code: string, place: SlotPlace): Promise<strin
       method: "PUT",
       credentials: "same-origin",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ place_id: place.id, ...(place.position !== null ? { position: place.position } : {}) }),
+      body: JSON.stringify({ place: place.code, ...(place.position !== null ? { position: place.position } : {}) }),
     });
     if (response.ok) return null;
     const body = (await response.json().catch(() => null)) as { error?: string } | null;

@@ -20,8 +20,8 @@ export type Form = {
   remaining: string;
   /** The RFID tag a printer read, for a spool added from its slot. */
   rfid: RfidTag | null;
-  /** The AMS or external holder the slot is, for a spool added from its slot. */
-  placeId: string | null;
+  /** The code of the AMS or external holder the slot is, for a spool added from its slot. */
+  place: string | null;
   /** The slot's position in that AMS. */
   position: number | null;
   /** Add another like this: the code of the spool whose own values the new ones keep. */
@@ -71,7 +71,7 @@ export function blank(color: Sized): Form {
     nfc: "",
     remaining: "",
     rfid: null,
-    placeId: null,
+    place: null,
     position: null,
   };
 }
@@ -83,7 +83,7 @@ export function blank(color: Sized): Form {
 export function fromSlot(
   color: Color,
   rfid: RfidTag | null,
-  place: { id: string; position: number | null } | null,
+  place: { code: string; position: number | null } | null,
   percent: number | null,
 ): Form {
   // A slot's spool starts at 1000 g when the catalog gives the color no size (decision of 2026-12-12).
@@ -91,7 +91,7 @@ export function fromSlot(
   const starting = amount(form.starting, "g");
   const left = percent !== null && starting !== null && !Number.isNaN(starting) ? (starting * percent) / 100 : null;
   const remaining = left === null ? "" : `${Math.round(left)} g`;
-  return { ...form, rfid, placeId: place?.id ?? null, position: place?.position ?? null, remaining };
+  return { ...form, rfid, place: place?.code ?? null, position: place?.position ?? null, remaining };
 }
 
 /** The form with another size chosen: its weight becomes the starting weight. */
@@ -147,9 +147,9 @@ function sized(form: Form, color: Sized): Pick<NewSpools, "size"> {
 }
 
 /** The slot's place and its position in an AMS, for a spool added from a printer's slot. */
-function placed(form: Form): Pick<NewSpools, "place_id" | "position"> {
-  if (!form.placeId) return {};
-  return form.position === null ? { place_id: form.placeId } : { place_id: form.placeId, position: form.position };
+function placed(form: Form): Pick<NewSpools, "place" | "position"> {
+  if (!form.place) return {};
+  return form.position === null ? { place: form.place } : { place: form.place, position: form.position };
 }
 
 export type Checked = { ok: true; body: NewSpools } | { ok: false; error: string };

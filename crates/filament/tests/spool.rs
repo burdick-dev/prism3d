@@ -68,6 +68,10 @@ fn a_refill_is_added_without_a_spool_of_its_own() {
         form(json!({ "bought_as": "refill", "empty_spool_weight_grams": 250 })).check(),
         Err(Refusal::RefillHasNoSpool)
     );
+    assert_eq!(
+        Refusal::RefillHasNoSpool.message(),
+        "A refill has no spool of its own, so it has no empty spool weight."
+    );
 }
 
 #[test]
@@ -194,6 +198,10 @@ fn what_is_left_is_more_than_nothing_and_no_more_than_the_starting_weight_and_a_
         let refused = form(json!({ "remaining_weight_grams": left })).check();
         assert_eq!(refused, Err(Refusal::RemainingWeight));
     }
+    assert_eq!(
+        Refusal::RemainingWeight.message(),
+        "What is left must be more than 0 g and no more than the starting weight."
+    );
     let tagged = form(
         json!({ "count": 2, "rfid_tag": { "kind": "bambu_rfid", "value": "A1", "printer": "00000000-0000-0000-0000-000000000001" } }),
     );

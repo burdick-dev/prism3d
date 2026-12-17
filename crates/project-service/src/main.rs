@@ -1,11 +1,20 @@
 use std::process::ExitCode;
 
+use tracing_subscriber::{Layer, filter, layer::SubscriberExt, util::SubscriberInitExt};
+
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+    let level = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    tracing_subscriber::registry()
+        // Dependencies can trace signed headers, request bodies, and service
+        // error responses. Publish only diagnostics emitted by Projects.
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_filter(filter::filter_fn(|meta| {
+                    meta.target().starts_with("project_service")
+                }))
+                .with_filter(level),
         )
         .init();
     if let Err(error) = run().await {

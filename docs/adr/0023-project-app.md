@@ -137,4 +137,12 @@ Chosen option: "A `project-service` program with immutable file revisions, each 
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+> Compose has an optional `rustfs` profile that runs a bucket with the app for people without an S3 of their own. Helm has the same switch.
+
+~~Compose has an optional `rustfs` profile that runs a bucket with the app for people without an S3 of their own. Helm has the same switch.~~
+
+Compose provisions a private RustFS bucket by default, using credentials generated once and persisted locally. A bundled workshop does not need a profile flag or manual storage setup. A deployment can still use an existing S3-compatible bucket.
+
+The workshop uses one bucket for all its profiles. Settings can select an existing bucket before the first import. After a revision is committed, Settings can rotate the credentials for that same destination, but cannot change the destination or fall back to another bucket. Changing a Library's bucket requires an explicit migration; opening an existing Library against a different bucket is not a migration. A storage change and a concurrent import must not publish a revision pointing at the previous bucket.

@@ -1,0 +1,264 @@
+mod destination;
+
+use std::path::Path;
+use std::time::Duration;
+
+use aws_sdk_s3::Client;
+use aws_sdk_s3::config::retry::RetryConfig;
+use aws_sdk_s3::config::timeout::TimeoutConfig;
+use aws_sdk_s3::config::{
+    BehaviorVersion, Credentials, Region, RequestChecksumCalculation, ResponseChecksumValidation,
+};
+use aws_sdk_s3::primitives::ByteStream;
+use tempfile::TempDir;
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::ApiError;
+use crate::three_mf::{BlobKey, Limits, Manifest, StagedPackage};
+
+pub(super) use destination::{Destination, DestinationId};
+
+#[derive(Clone)]
+pub(crate) enum Storage {
+    Bundled(Option<Bucket>),
+    Configured(Bucket),
+    Misconfigured,
+}
+
+impl Default for Storage {
+    fn default() -> Self {
+        Self::Bundled(None)
+    }
+}
+
+impl Storage {
+    pub(crate) fn from_lookup(
+        lookup: impl Fn(&str) -> Option<String>,
+        bundled_credentials: Option<&Path>,
+    ) -> Self {
+        let env = |name| lookup(name).filter(|value| !value.is_empty());
+        let Some(name) = env("PROJECT_S3_BUCKET") else {
+            // An explicit deployment still needs a bucket name. Do not combine
+            // any of its options with the bundled bucket or credential files.
+            if [
+                "PROJECT_S3_ENDPOINT",
+                "PROJECT_S3_REGION",
+                "PROJECT_S3_ACCESS_KEY_ID",
+                "PROJECT_S3_SECRET_ACCESS_KEY",
+            ]
+            .into_iter()
+            .any(|key| env(key).is_some())
+            {
+                return Self::Misconfigured;
+            }
+            return bundled_credentials.map_or_else(Self::default, Self::from_bundled);
+        };
+        let credentials = (
+            env("PROJECT_S3_ACCESS_KEY_ID"),
+            env("PROJECT_S3_SECRET_ACCESS_KEY"),
+        );
+        let (Some(access_key), Some(secret_key)) = credentials else {
+            tracing::warn!(
+                "Projects storage needs PROJECT_S3_ACCESS_KEY_ID and PROJECT_S3_SECRET_ACCESS_KEY"
+            );
+            return Self::Misconfigured;
+        };
+        let region = env("PROJECT_S3_REGION").unwrap_or_else(|| "us-east-1".into());
+        let Some(endpoint) = destination::canonical_endpoint(env("PROJECT_S3_ENDPOINT").as_deref())
+        else {
+            tracing::warn!("PROJECT_S3_ENDPOINT must be an HTTP or HTTPS origin");
+            return Self::Misconfigured;
+        };
+        Self::Configured(Bucket::new(
+            &Destination {
+                endpoint,
+                bucket: name,
+                region,
+            },
+            access_key,
+            secret_key,
+            "managed",
+        ))
+    }
+
+    fn from_bundled(dir: &Path) -> Self {
+        let read_key = |name| {
+            std::fs::read_to_string(dir.join(name))
+                .ok()
+                .map(|key| key.trim().to_owned())
+                .filter(|key| !key.is_empty())
+        };
+        let (Some(access_key), Some(secret_key)) = (read_key("access-key"), read_key("secret-key"))
+        else {
+            tracing::warn!("Projects could not read both bundled storage credential files");
+            return Self::Bundled(None);
+        };
+        Self::Bundled(Some(Bucket::new(
+            &Destination {
+                endpoint: Some("http://rustfs:9000".into()),
+                bucket: "prism3d-projects".into(),
+                region: "us-east-1".into(),
+            },
+            access_key,
+            secret_key,
+            "bundled",
+        )))
+    }
+
+    pub(super) fn deployment_bucket(&self) -> Option<&Bucket> {
+        match self {
+            Self::Bundled(Some(bucket)) | Self::Configured(bucket) => Some(bucket),
+            Self::Bundled(None) | Self::Misconfigured => None,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Bucket {
+    client: Client,
+    name: String,
+    pub(super) id: DestinationId,
+}
+
+impl Bucket {
+    pub(super) fn new(
+        destination: &Destination,
+        access_key: String,
+        secret_key: String,
+        mode: &str,
+    ) -> Self {
+        let mut config = aws_sdk_s3::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new(destination.region.clone()))
+            .credentials_provider(Credentials::new(
+                access_key, secret_key, None, None, "prism3d",
+            ))
+            .timeout_config(
+                TimeoutConfig::builder()
+                    .connect_timeout(Duration::from_secs(5))
+                    .operation_timeout(Duration::from_secs(60))
+                    .build(),
+            )
+            // Parts are independently verified on rebuild. Avoid optional checksum
+            // trailers that some S3-compatible servers don't accept on streaming PUT.
+            .request_checksum_calculation(RequestChecksumCalculation::WhenRequired)
+            .response_checksum_validation(ResponseChecksumValidation::WhenRequired);
+        if let Some(endpoint) = &destination.endpoint {
+            config = config.endpoint_url(endpoint).force_path_style(true);
+        }
+        Self {
+            client: Client::from_conf(config.build()),
+            name: destination.bucket.clone(),
+            id: destination.id(mode),
+        }
+    }
+
+    pub(super) async fn head(&self) -> bool {
+        // The SDK's Hyper transport does not follow HTTP redirects. Also never
+        // retry this probe, so an error cannot lead to a second signed request.
+        self.client
+            .head_bucket()
+            .bucket(&self.name)
+            .customize()
+            .config_override(
+                aws_sdk_s3::Config::builder()
+                    .retry_config(RetryConfig::disabled())
+                    .timeout_config(
+                        TimeoutConfig::builder()
+                            .connect_timeout(Duration::from_secs(3))
+                            .operation_timeout(Duration::from_secs(8))
+                            .build(),
+                    ),
+            )
+            .send()
+            .await
+            .is_ok()
+    }
+
+    pub(super) async fn put(&self, staged: &StagedPackage) -> Result<(), ApiError> {
+        for key in staged.manifest().blob_keys() {
+            let body = ByteStream::from_path(staged.blob_path(key))
+                .await
+                .map_err(|_| ApiError::local("read staged part"))?;
+            let result = self
+                .client
+                .put_object()
+                .bucket(&self.name)
+                .key(object_key(key))
+                .content_type("application/gzip")
+                .if_none_match("*")
+                .body(body)
+                .send()
+                .await;
+            if let Err(error) = result
+                && !error
+                    .raw_response()
+                    .is_some_and(|res| res.status().as_u16() == 412)
+            {
+                return Err(ApiError::storage("store part"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn fetch(
+        &self,
+        manifest: &Manifest,
+        limits: Limits,
+    ) -> Result<TempDir, ApiError> {
+        let directory = tokio::task::spawn_blocking(tempfile::tempdir)
+            .await
+            .map_err(|_| ApiError::local("create part temp directory"))?
+            .map_err(|_| ApiError::local("create part temp directory"))?;
+        // Gzip may be slightly bigger than incompressible input. Bound the
+        // aggregate spool independently of both manifest and object metadata.
+        let mut remaining =
+            limits.expanded_bytes + limits.expanded_bytes / 16 + 1024 * limits.entries as u64;
+        for key in manifest.blob_keys() {
+            remaining -= self.fetch_part(&directory, key, remaining).await?;
+        }
+        Ok(directory)
+    }
+
+    async fn fetch_part(
+        &self,
+        directory: &TempDir,
+        key: BlobKey,
+        remaining: u64,
+    ) -> Result<u64, ApiError> {
+        let response = self
+            .client
+            .get_object()
+            .bucket(&self.name)
+            .key(object_key(key))
+            .send()
+            .await
+            .map_err(|_| ApiError::storage("read part"))?;
+        let Some(size) = response
+            .content_length()
+            .and_then(|size| u64::try_from(size).ok())
+            .filter(|size| *size <= remaining)
+        else {
+            return Err(ApiError::storage("check compressed part size"));
+        };
+        let mut blob = File::create(directory.path().join(key.to_string()))
+            .await
+            .map_err(|_| ApiError::local("create part spool"))?;
+        let mut stream = response.body.into_async_read().take(size + 1);
+        let copied = tokio::io::copy(&mut stream, &mut blob)
+            .await
+            .map_err(|_| ApiError::storage("spool part"))?;
+        if copied != size {
+            return Err(ApiError::storage("check compressed part size"));
+        }
+        blob.flush()
+            .await
+            .map_err(|_| ApiError::local("flush part spool"))?;
+        Ok(copied)
+    }
+}
+
+fn object_key(key: BlobKey) -> String {
+    format!("parts/sha256/{key}")
+}

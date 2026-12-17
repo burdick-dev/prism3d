@@ -212,7 +212,15 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
             .get(format!("http://{address}/projects{path}"))
             .send()
     };
-    for path in ["", "/", "/library", "/discover", "/assets/test.js"] {
+    for path in [
+        "",
+        "/",
+        "/library",
+        "/library/import",
+        "/library/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+        "/discover",
+        "/assets/test.js",
+    ] {
         let response = get(path).await.unwrap();
         assert!(response.status().is_success(), "{path}");
         assert!(
@@ -221,8 +229,86 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
         );
     }
     assert_eq!(get("/does-not-exist").await.unwrap().status(), 404);
+    assert_eq!(get("/library/does-not-exist").await.unwrap().status(), 404);
     assert_eq!(
         get("/assets/does-not-exist.js").await.unwrap().status(),
         404
     );
+}
+
+#[tokio::test]
+async fn library_requires_a_bundled_profile_and_stays_readable_without_storage() {
+    let postgres = test_support::postgres().await;
+    let (listener, router) = start(&postgres.url, "127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await });
+    let client = reqwest::Client::new();
+    let library = format!("{origin}/api/projects/library");
+    let response = client.get(&library).send().await.unwrap();
+    assert_eq!(response.status(), 401);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert!(response.json::<serde_json::Value>().await.unwrap()["error"].is_string());
+    let response = client
+        .post(&library)
+        .header("X-Prism3D-Upload", "1")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 401);
+    let profile = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
+    let response = client
+        .get(&library)
+        .header("X-Prism3D-Profile", profile)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "storage_configured": false, "projects": [] })
+    );
+    for upload_header in [None, Some("0")] {
+        let request = client.post(&library).header("X-Prism3D-Profile", profile);
+        let request = if let Some(value) = upload_header {
+            request.header("X-Prism3D-Upload", value)
+        } else {
+            request
+        };
+        let response = request
+            .multipart(reqwest::multipart::Form::new().text("title", "Cross-origin form"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 403);
+        assert!(response.json::<serde_json::Value>().await.unwrap()["error"].is_string());
+    }
+    let response = client
+        .post(&library)
+        .header("X-Prism3D-Profile", profile)
+        .header("X-Prism3D-Upload", "1")
+        .multipart(
+            reqwest::multipart::Form::new()
+                .text("import_id", uuid::Uuid::new_v4().to_string())
+                .text("title", "Desk bracket")
+                .text("source_url", "https://models.example/listing")
+                .part(
+                    "file",
+                    reqwest::multipart::Part::bytes(vec![1]).file_name("fixture.3mf"),
+                ),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    assert!(response.json::<serde_json::Value>().await.unwrap()["error"].is_string());
+    let response = client
+        .get(format!("{origin}/api/projects/discover/settings"))
+        .header("X-Prism3D-Profile", profile)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    server.abort();
 }

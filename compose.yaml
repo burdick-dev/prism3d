@@ -65,11 +65,72 @@ services:
       DATABASE_URL: postgres://prism3d@postgres/prism3d
       PROJECT_DISCOVER_KEY: ${PROJECT_DISCOVER_KEY:-}
       PROJECT_DISCOVER_COMMUNITIES: ${PROJECT_DISCOVER_COMMUNITIES:-}
+      PROJECT_BUILTIN_S3_CREDENTIALS_DIR: /run/project-storage/credentials
+      PROJECT_STORAGE_SETTINGS_KEY_FILE: /run/project-settings/credentials/key
+      PROJECT_S3_BUCKET: ${PROJECT_S3_BUCKET:-}
+      PROJECT_S3_ENDPOINT: ${PROJECT_S3_ENDPOINT:-}
+      PROJECT_S3_REGION: ${PROJECT_S3_REGION:-}
+      PROJECT_S3_ACCESS_KEY_ID: ${PROJECT_S3_ACCESS_KEY_ID:-}
+      PROJECT_S3_SECRET_ACCESS_KEY: ${PROJECT_S3_SECRET_ACCESS_KEY:-}
+    networks: [default, project_storage]
+    volumes:
+      - project_storage_keys:/run/project-storage:ro
+      - project_storage_settings_keys:/run/project-settings:ro
     depends_on:
       postgres:
         condition: service_healthy
+      project-storage-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: on-failure
+
+  # Provisions credentials without contacting RustFS or touching its data.
+  project-storage-init:
+    image: &rustfs_image rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["/bin/sh", "/provision-project-storage.sh"]
+    volumes:
+      - project_storage_keys:/run/project-storage
+      - project_storage_settings_keys:/run/project-settings
+      - ./docker/provision-project-storage.sh:/provision-project-storage.sh:ro
+    tmpfs:
+      - /data
+
+  # Only Projects can reach the bundled S3 API. Neither it nor the console is published.
+  rustfs:
+    image: *rustfs_image
+    environment:
+      RUSTFS_ACCESS_KEY_FILE: /run/project-storage/credentials/access-key
+      RUSTFS_SECRET_KEY_FILE: /run/project-storage/credentials/secret-key
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_CHECK_UPDATE: "false"
+      RUSTFS_BOOTSTRAP_ENDPOINT: http://127.0.0.1:9000
+    volumes:
+      - projects_blobs:/data
+      - project_storage_keys:/run/project-storage:ro
+    networks: [project_storage]
+    depends_on:
+      project-storage-init:
+        condition: service_completed_successfully
+    configs:
+      - source: project_buckets
+        target: /etc/rustfs/bootstrap/buckets.json
+      - source: private_project_bucket
+        target: /etc/rustfs/bootstrap/public-access-block.json
+    healthcheck:
+      # Server readiness alone is not enough: the image bootstraps the private bucket afterward.
+      test:
+        - CMD-SHELL
+        - >-
+          RC_HOST_projects="http://$$(cat "$$RUSTFS_ACCESS_KEY_FILE"):$$(cat "$$RUSTFS_SECRET_KEY_FILE")@127.0.0.1:9000"
+          rc bucket public-access-block get projects/prism3d-projects --json 2>/dev/null
+          | jq -e --slurpfile expected /etc/rustfs/bootstrap/public-access-block.json
+          '.status == "success" and .data.configuration == $$expected[0]' >/dev/null
       interval: 2s
       timeout: 5s
       retries: 30
@@ -99,3 +160,18 @@ services:
       timeout: 5s
       retries: 30
     restart: on-failure
+
+volumes:
+  projects_blobs:
+  project_storage_keys:
+  project_storage_settings_keys:
+
+networks:
+  project_storage:
+    internal: true
+
+configs:
+  project_buckets:
+    content: '["prism3d-projects"]'
+  private_project_bucket:
+    content: '{"block_public_acls":true,"block_public_policy":true,"ignore_public_acls":true,"restrict_public_buckets":true}'

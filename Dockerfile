@@ -74,7 +74,7 @@ ENTRYPOINT ["filament-service"]
 # Bundled Projects is reached only through the proxy.
 FROM debian:bookworm-slim AS projects
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects
 COPY --from=project-rust /src/target/release/project-service /usr/local/bin/project-service

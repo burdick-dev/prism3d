@@ -199,16 +199,6 @@ test("a signed-out search returns to Discover after signing in", async () => {
   await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fprojects%2F%3Fentry%3Dnav"]));
 });
 
-test("the Library chip is a placeholder and makes no Discover requests", () => {
-  const api = fakeApi();
-  openPage("/projects/library");
-  const sections = within(screen.getByRole("navigation", { name: "Projects" }));
-  expect(sections.getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
-  expect(sections.getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/projects/");
-  expect(screen.getByRole("heading", { name: /library is not available/i })).toBeTruthy();
-  expect(api.sent("GET", settingsPath)).toHaveLength(0);
-});
-
 test("Discover opens without example searches and results cannot open non-web URLs", async () => {
   const api = fakeApi({
     [`GET ${settingsPath}`]: { body: settings },

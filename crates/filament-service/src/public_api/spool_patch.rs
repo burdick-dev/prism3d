@@ -67,39 +67,41 @@ fn amounts(amount: &Value, now: &mut SpoolEdit, reading: &mut Reading) {
     }
 }
 
+/// `value` read by `read` when it is sent: `Some(None)` clears it, `None` keeps it, as for a
+/// value that is not right, which `read` names in the reading.
+fn merged<T>(value: Option<&Value>, read: impl FnOnce(&Value) -> Option<T>) -> Option<Option<T>> {
+    match value? {
+        Value::Null => Some(None),
+        sent => read(sent).map(Some),
+    }
+}
+
 fn purchased(purchase: &Value, now: &mut SpoolEdit, reading: &mut Reading) {
     let known = ["price", "seller", "order_number", "purchase_date", "lot"];
     let Some(members) = reading.members(purchase, "/purchase", &known) else {
         return;
     };
-    match members.get("price") {
-        None => {}
-        Some(Value::Null) => (now.price, now.currency) = (None, None),
-        Some(price) => {
-            if let Some((amount, currency)) = reading.price(price, "/purchase/price") {
-                (now.price, now.currency) = (Some(amount), Some(currency));
-            }
-        }
+    if let Some(price) = merged(members.get("price"), |price| {
+        reading.price(price, "/purchase/price")
+    }) {
+        (now.price, now.currency) = price.map_or((None, None), |(amount, currency)| {
+            (Some(amount), Some(currency))
+        });
     }
     for (name, field) in [
         ("seller", &mut now.seller),
         ("order_number", &mut now.order_number),
         ("lot", &mut now.lot),
     ] {
-        let Some(value) = members.get(name) else {
-            continue;
-        };
-        if let Some(text) = reading.text(value, &format!("/purchase/{name}"), true) {
-            *field = text.as_str().map(str::to_string);
+        let pointer = format!("/purchase/{name}");
+        if let Some(text) = merged(members.get(name), |text| reading.text(text, &pointer, true)) {
+            *field = text.and_then(|text| text.as_str().map(str::to_string));
         }
     }
-    match members.get("purchase_date") {
-        None => {}
-        Some(Value::Null) => now.bought_on = None,
-        Some(date) => {
-            if let Some(date) = reading.date(date, "/purchase/purchase_date") {
-                now.bought_on = Some(date);
-            }
-        }
+    let date = merged(members.get("purchase_date"), |date| {
+        reading.date(date, "/purchase/purchase_date")
+    });
+    if let Some(date) = date {
+        now.bought_on = date;
     }
 }

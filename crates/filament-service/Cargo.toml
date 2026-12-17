@@ -31,10 +31,12 @@ url = "2"
 urlencoding = "2"
 
 [dev-dependencies]
+jsonschema = { version = "0.66.1", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 resvg = { version = "0.50", default-features = false }
 rqrr = "0.11"
 test-support = { path = "../test-support" }
+yaml-rust2 = "0.8"
 
 [lints]
 workspace = true

@@ -29,6 +29,9 @@ pub(super) struct Project {
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     details: Option<Details>,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) details_pending: bool,
 }
 
 impl Project {
@@ -157,6 +160,7 @@ pub(super) async fn insert(
         embedded: Some(Json(embedded)),
         discovery: discovery.map(Json),
         details: None,
+        details_pending: false,
     };
     let file = insert_project(tx, profile, &project).await?;
     insert_revision(tx, profile, &project, file, manifest, digest).await?;

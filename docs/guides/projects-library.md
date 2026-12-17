@@ -20,7 +20,7 @@ Library uses your Prism3D profile and requires sign-in.
 
 The Library lists one row per project, with the embedded cover and a short description when available. Open a row to see the full description, attribution and saved file. The selected Discover result supplies a preview or excerpt when the file lacks one; Prism3D doesn't open the listing to fill in missing details.
 
-Opening a project saved before this feature starts reading its embedded details from the saved revision. If the page opens before slower storage responds, return to Library or reopen the project once the read has had time to finish. You don't need to re-upload the file.
+Opening a project saved before this feature starts reading its embedded details from the saved revision. If the page opens before slower storage responds, it checks for those details in the background. If storage is unavailable, reopen the project once storage is reachable again. You don't need to re-upload the file.
 
 If Library says storage is unavailable, run `docker compose ps -a projects rustfs` and `docker compose logs project-storage-init rustfs`. If an existing credential pair is incomplete, RustFS refuses to serve the bucket. Restore the original credentials from backup; Compose does not replace them. Discover still starts and its [search keys](discover.md) are separate. `docker compose up --wait` reports the failed storage startup even when Discover is available.
 

@@ -9,6 +9,7 @@ export type Project = {
   file_name: string;
   revision_id: string;
   details?: ProjectDetails | null;
+  details_pending?: boolean;
   discovery?: ProjectDiscovery | null;
 };
 

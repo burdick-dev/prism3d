@@ -267,6 +267,7 @@ fn brave_thumbnail(thumbnail: &Value) -> Option<String> {
         return None;
     }
     brave_preview_url(thumbnail.get("src")?.as_str()?)
+        .filter(|url| url.len() <= crate::MAX_IMPORT_TEXT_BYTES)
 }
 
 pub(crate) fn brave_preview_url(src: &str) -> Option<String> {
@@ -284,6 +285,8 @@ fn web_link(url: &Url) -> bool {
 
 #[cfg(test)]
 mod tests {
+    mod preview;
+
     use super::Provider;
     use super::parse;
     use super::scoped_results;

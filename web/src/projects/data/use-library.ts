@@ -3,6 +3,9 @@ import { getLibrary, getProject, type Library, saveProject } from "./library-api
 
 const libraryKey = ["library"] as const;
 const projectKey = (id: string) => ["project", id] as const;
+// Allow up to 22 polls after the initial read to cover the 30-second server job.
+// Count failed reads too so repeated errors cannot keep polling alive.
+const detailReadLimit = 23;
 
 export function useLibrary() {
   return useQuery({
@@ -17,7 +20,11 @@ export function useProject(id: string) {
   return useQuery({
     queryKey: projectKey(id),
     queryFn: ({ signal }) => getProject(id, signal),
-    staleTime: 30_000,
+    staleTime: ({ state }) => (state.data?.details ? 30_000 : 0),
+    refetchInterval: ({ state }) => {
+      const reads = state.dataUpdateCount + state.errorUpdateCount;
+      return state.data?.details_pending === true && reads < detailReadLimit ? 1_500 : false;
+    },
   });
 }
 

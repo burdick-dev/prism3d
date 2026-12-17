@@ -1,9 +1,26 @@
-import { Banner, Button } from "../ui";
+import { Banner, Button, PageHeader } from "../ui";
 import { activeProvider } from "./data/provider";
-import { useDiscoverSettings } from "./data/use-discover";
+import { useDiscoverSearch, useDiscoverSettings } from "./data/use-discover";
+import { useLibrary } from "./data/use-library";
+import { ImportLink } from "./library/parts";
 import { Search } from "./search";
+import { ProjectsSections } from "./sections";
 
 export function Discover() {
+  const { data } = useLibrary();
+  const canImport = data?.storage_configured === true;
+  const search = useDiscoverSearch();
+  const results = search.data?.kind === "results" ? search.data.results : [];
+  return (
+    <>
+      <PageHeader title="Projects" action={canImport && <ImportLink context={{ results }} />} />
+      <ProjectsSections library={false} />
+      <DiscoverContent canImport={canImport} search={search} />
+    </>
+  );
+}
+
+function DiscoverContent({ canImport, search }: { canImport: boolean; search: ReturnType<typeof useDiscoverSearch> }) {
   const settings = useDiscoverSettings();
   if (settings.isPending) return <p role="status">Loading Discover…</p>;
   if (settings.isError) {
@@ -21,7 +38,9 @@ export function Discover() {
       </section>
     );
   }
-  if (activeProvider(settings.data)) return <Search communities={settings.data.communities} />;
+  if (activeProvider(settings.data)) {
+    return <Search communities={settings.data.communities} canImport={canImport} search={search} />;
+  }
   return <Setup replaceKey={settings.data.key_needs_replacement} />;
 }
 

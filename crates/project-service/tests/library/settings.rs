@@ -441,7 +441,7 @@ async fn encrypted_credentials_do_not_open_under_a_different_destination() {
     assert_eq!(mismatched["has_credentials"], false);
 }
 
-async fn gated_rustfs_relay(
+pub(super) async fn gated_rustfs_relay(
     upstream: String,
     method: reqwest::Method,
 ) -> (

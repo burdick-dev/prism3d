@@ -24,6 +24,8 @@ use uuid::Uuid;
 
 pub use config::Config;
 
+const MAX_IMPORT_TEXT_BYTES: usize = 4096;
+
 /// Connects and migrates before binding a socket. Projects does not need the
 /// workshop's tables or any other service in order to start.
 pub async fn start(database_url: &str, bind: SocketAddr) -> Result<(TcpListener, Router), String> {

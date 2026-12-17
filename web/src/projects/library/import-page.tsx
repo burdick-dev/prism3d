@@ -3,17 +3,17 @@ import { Banner, Button, Field } from "../../ui";
 import type { ProjectImport } from "../data/library-api";
 import { useLibrary, useSaveProject } from "../data/use-library";
 import { webUrl } from "../data/web-url";
-import { LIBRARY, navigateProjects, projectAddress } from "../location";
+import { type ImportContext, LIBRARY, navigateProjects, projectAddress } from "../location";
 import { LibraryHeading, LibraryReadFeedback, NoObjectStorage } from "./parts";
 
-export function ImportPage({ focus }: { focus: boolean }) {
+export function ImportPage({ focus, context }: { focus: boolean; context?: ImportContext }) {
   const library = useLibrary();
   const canImport = library.data?.storage_configured;
   return (
     <>
       <LibraryHeading title="Import 3MF" focus={focus} />
       {canImport ? (
-        <ImportForm />
+        <ImportForm context={context} />
       ) : (
         <>
           <LibraryReadFeedback
@@ -31,16 +31,21 @@ export function ImportPage({ focus }: { focus: boolean }) {
   );
 }
 
-function ImportForm() {
+function ImportForm({ context }: { context?: ImportContext }) {
   const [file, setFile] = useState<File | null>(null);
-  const [editedTitle, setEditedTitle] = useState<string | null>(null);
-  const [source, setSource] = useState("");
+  const [title, setTitle] = useState("");
+  const [source, setSource] = useState(context?.source ?? "");
   const [creator, setCreator] = useState("");
   const [license, setLicense] = useState("");
   const importId = useRef<string | null>(null);
   const save = useSaveProject();
-  const title = editedTitle ?? file?.name.replace(/\.3mf$/i, "").trim() ?? "";
-  const draft = save.isPending ? null : importDraft(file, { title, source_url: source, creator, license });
+  const match = context?.results.find(({ url }) => source.trim() === url);
+  const discovery = match && {
+    title: match.title,
+    snippet: match.snippet ?? undefined,
+    thumbnail_url: match.thumbnail_url,
+  };
+  const draft = save.isPending ? null : importDraft(file, { title, source_url: source, creator, license, discovery });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,9 +72,10 @@ function ImportForm() {
         <ImportFile onSelect={setFile} />
         <Field
           label="Project name"
-          required
+          hint="Optional. Leave blank to use the 3MF title, the matching Discover title, or the filename."
+          placeholder={file?.name.replace(/\.3mf$/i, "").trim()}
           value={title}
-          onChange={(event) => setEditedTitle(event.currentTarget.value)}
+          onChange={(event) => setTitle(event.currentTarget.value)}
         />
         <Field
           label="Original listing URL"
@@ -79,6 +85,7 @@ function ImportForm() {
           value={source}
           onChange={(event) => setSource(event.currentTarget.value)}
         />
+        {match ? <p>Using the matching Discover result for fallback details.</p> : null}
         <div className="library-optional">
           <Field
             label="Creator (optional)"
@@ -106,8 +113,8 @@ function ImportForm() {
 function importDraft(file: File | null, fields: Omit<ProjectImport, "file" | "import_id">) {
   const title = fields.title.trim();
   const source_url = fields.source_url.trim();
-  if (!file || !title || !webUrl(source_url)) return null;
-  return { file, title, source_url, creator: fields.creator.trim(), license: fields.license.trim() };
+  if (!file || !webUrl(source_url)) return null;
+  return { ...fields, file, title, source_url, creator: fields.creator.trim(), license: fields.license.trim() };
 }
 
 function ImportFeedback({ save }: { save: ReturnType<typeof useSaveProject> }) {

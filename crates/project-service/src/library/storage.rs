@@ -9,6 +9,7 @@ use aws_sdk_s3::config::timeout::TimeoutConfig;
 use aws_sdk_s3::config::{
     BehaviorVersion, Credentials, Region, RequestChecksumCalculation, ResponseChecksumValidation,
 };
+use aws_sdk_s3::operation::get_object::GetObjectOutput;
 use aws_sdk_s3::primitives::ByteStream;
 use tempfile::TempDir;
 use tokio::fs::File;
@@ -227,21 +228,10 @@ impl Bucket {
         key: BlobKey,
         remaining: u64,
     ) -> Result<u64, ApiError> {
-        let response = self
-            .client
-            .get_object()
-            .bucket(&self.name)
-            .key(object_key(key))
-            .send()
-            .await
-            .map_err(|_| ApiError::storage("read part"))?;
-        let Some(size) = response
-            .content_length()
-            .and_then(|size| u64::try_from(size).ok())
+        let response = self.object(key, None).await?;
+        let size = compressed_size(&response)?
             .filter(|size| *size <= remaining)
-        else {
-            return Err(ApiError::storage("check compressed part size"));
-        };
+            .ok_or_else(|| ApiError::storage("check compressed part size"))?;
         let mut blob = File::create(directory.path().join(key.to_string()))
             .await
             .map_err(|_| ApiError::local("create part spool"))?;
@@ -257,6 +247,75 @@ impl Bucket {
             .map_err(|_| ApiError::local("flush part spool"))?;
         Ok(copied)
     }
+
+    pub(super) async fn read_small_part(
+        &self,
+        key: BlobKey,
+        maximum: u64,
+    ) -> Result<Option<Vec<u8>>, ApiError> {
+        let response = self.object(key, None).await?;
+        let Some(size) = compressed_size(&response)?.filter(|size| *size <= maximum) else {
+            return Ok(None);
+        };
+        read_preview(response, size, size + 1).await.map(Some)
+    }
+
+    pub(super) async fn read_part_prefix(
+        &self,
+        key: BlobKey,
+        maximum: u64,
+    ) -> Result<Vec<u8>, ApiError> {
+        let response = self
+            .object(key, Some(format!("bytes=0-{}", maximum - 1)))
+            .await?;
+        // Also bound the stream if an S3-compatible server ignores Range.
+        let size = compressed_size(&response)?
+            .ok_or_else(|| ApiError::storage("check compressed part size"))?
+            .min(maximum);
+        read_preview(response, size, size).await
+    }
+
+    async fn object(
+        &self,
+        key: BlobKey,
+        range: Option<String>,
+    ) -> Result<GetObjectOutput, ApiError> {
+        self.client
+            .get_object()
+            .bucket(&self.name)
+            .key(object_key(key))
+            .set_range(range)
+            .send()
+            .await
+            .map_err(|_| ApiError::storage("read part"))
+    }
+}
+
+async fn read_preview(
+    response: GetObjectOutput,
+    size: u64,
+    limit: u64,
+) -> Result<Vec<u8>, ApiError> {
+    let mut bytes = Vec::with_capacity(size as usize);
+    response
+        .body
+        .into_async_read()
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| ApiError::storage("read preview part"))?;
+    if bytes.len() as u64 != size {
+        return Err(ApiError::storage("check compressed part size"));
+    }
+    Ok(bytes)
+}
+
+fn compressed_size(response: &GetObjectOutput) -> Result<Option<u64>, ApiError> {
+    response
+        .content_length()
+        .map(u64::try_from)
+        .transpose()
+        .map_err(|_| ApiError::storage("check compressed part size"))
 }
 
 fn object_key(key: BlobKey) -> String {

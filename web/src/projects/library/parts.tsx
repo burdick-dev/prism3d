@@ -1,28 +1,41 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Banner, Button } from "../../ui";
-import { IMPORT_PROJECT, LIBRARY } from "../location";
+import { IMPORT_PROJECT, type ImportContext, LIBRARY } from "../location";
 import { ProjectLink } from "../project-link";
 import "./library.css";
 
-export function LibraryHeading({ title, focus, action }: { title: string; focus: boolean; action?: ReactNode }) {
+export function LibraryHeading({
+  title,
+  focus,
+  action,
+  detail,
+}: {
+  title: string;
+  focus: boolean;
+  action?: ReactNode;
+  detail?: string;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focus) heading.current?.focus();
   }, [focus]);
   return (
-    <header className="project-result-heading">
-      <h2 ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
+    <header className="library-heading">
+      <div>
+        <h2 ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
+        {detail ? <p>{detail}</p> : null}
+      </div>
       {action}
     </header>
   );
 }
 
-export function ImportLink() {
+export function ImportLink({ context }: { context?: ImportContext }) {
   return (
-    <ProjectLink className="project-open" href={IMPORT_PROJECT}>
+    <ProjectLink className="project-open" href={IMPORT_PROJECT} importContext={context}>
       Import 3MF
     </ProjectLink>
   );
@@ -68,8 +81,8 @@ export function LibraryReadFeedback({
 
 export function BackToLibrary() {
   return (
-    <ProjectLink className="project-chip" href={LIBRARY}>
-      Back to Library
+    <ProjectLink className="library-text-link" href={LIBRARY}>
+      <span aria-hidden="true">←</span> Back to Library
     </ProjectLink>
   );
 }

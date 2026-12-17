@@ -56,7 +56,7 @@ const problems = operationRule((operation, path) =>
     })),
 );
 
-/** Every request and answer body has an example. */
+/** Every JSON request and answer body has an example. A label's PNG, SVG or PDF needs none. */
 const examples = createRulesetFunction({ input: null, options: null }, (operation, _options, context) => {
   const bodies = [
     ["requestBody", operation.requestBody],
@@ -64,7 +64,7 @@ const examples = createRulesetFunction({ input: null, options: null }, (operatio
   ];
   return bodies.flatMap(([where, body]) =>
     Object.entries(body?.content ?? {})
-      .filter(([, media]) => media.example === undefined && media.examples === undefined)
+      .filter(([type, media]) => type.endsWith("json") && media.example === undefined && media.examples === undefined)
       .map(([type]) => ({ message: `Give ${where} (${type}) an example.`, path: [...context.path, ...where.split("/")] })),
   );
 });
@@ -134,7 +134,7 @@ export default {
       then: { function: problems },
     },
     "prism3d-examples": {
-      description: "Every request and answer body has an example.",
+      description: "Every JSON request and answer body has an example.",
       given: operations,
       severity: "error",
       then: { function: examples },

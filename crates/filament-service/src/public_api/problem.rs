@@ -192,12 +192,14 @@ mod tests {
 
     #[test]
     fn a_database_failure_is_a_500_without_its_details() {
-        let problem: Problem = Failure::Database(sqlx::Error::PoolTimedOut).into();
+        let problem: Problem = sqlx::Error::PoolTimedOut.into();
         let body = problem.body();
         assert_eq!(body["status"], 500);
         assert!(body["detail"].is_null());
-        let refused: Problem =
-            Failure::Catalog(filament::catalog::Error::Refused("Too many words.".into())).into();
+        let refused: Problem = filament::catalog::Error::Refused("Too many words.".into()).into();
+        assert_eq!(refused.body()["status"], 422);
         assert_eq!(refused.body()["errors"][0]["pointer"], "#/q");
+        let missing: Problem = Failure::NotFound("No such spool.".into()).into();
+        assert_eq!(missing.body()["status"], 404);
     }
 }

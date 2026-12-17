@@ -146,6 +146,7 @@ mod tests {
         );
         assert_eq!(named.length(1750.0), json!({ "value": 1.75, "unit": "m" }));
         assert_eq!(named.length(1.75), json!({ "value": 0.00175, "unit": "m" }));
+        assert_eq!(named.length(0.0), json!({ "value": 0.0, "unit": "m" }));
         assert_eq!(
             named.length(0.1 + 0.2),
             json!({ "value": 0.0003, "unit": "m" })

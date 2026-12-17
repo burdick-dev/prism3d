@@ -117,6 +117,18 @@ async fn a_search_pages_through_every_filament_with_a_cursor() {
         .collect();
     assert!(ids.contains(&"bambu-pla-silk"), "{ids:?}");
     assert!(!ids.contains(&"prusa-petg"), "{ids:?}");
+
+    service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
+        .await;
+    let (_, stocked) = public::get(&service, token, SEARCH, &format!("{SEARCH}?owned=true")).await;
+    let ids: Vec<&str> = stocked["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(ids, ["bambu-pla-basic"], "only what is in stock");
 }
 
 #[tokio::test]
@@ -239,15 +251,27 @@ async fn a_wrong_request_names_each_thing_wrong_and_a_missing_one_is_not_found()
     let (status, _) = public::get(&service, token, COLOR, "/catalog/colors/unknown").await;
     assert_eq!(status, 404);
 
-    let response = reqwest::Client::new()
-        .get(service.url(&format!("{PREFIX}/nowhere")))
-        .bearer_auth(&reader.token)
-        .send()
-        .await
-        .expect("request");
-    assert_eq!(response.status().as_u16(), 404);
-    let problem: Value = response.json().await.expect("a problem");
-    assert_eq!(problem["type"], "urn:prism3d:problem:not-found");
+    for (method, path) in [
+        (reqwest::Method::GET, "/nowhere"),
+        (reqwest::Method::POST, SEARCH),
+        (
+            reqwest::Method::DELETE,
+            "/catalog/filaments/bambu-pla-basic",
+        ),
+    ] {
+        let response = reqwest::Client::new()
+            .request(method.clone(), service.url(&format!("{PREFIX}{path}")))
+            .bearer_auth(&reader.token)
+            .send()
+            .await
+            .expect("request");
+        assert_eq!(response.status().as_u16(), 404, "{method} {path}");
+        let problem: Value = response.json().await.expect("a problem");
+        assert_eq!(
+            problem["type"], "urn:prism3d:problem:not-found",
+            "{method} {path}"
+        );
+    }
 }
 
 #[test]

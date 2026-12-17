@@ -23,21 +23,25 @@ use units::Units;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/filament/v1/catalog/filaments", get(catalog::search))
+        .route(
+            "/api/filament/v1/catalog/filaments",
+            get(catalog::search).fallback(no_such_operation),
+        )
         .route(
             "/api/filament/v1/catalog/filaments/{filament_id}",
-            get(catalog::filament),
+            get(catalog::filament).fallback(no_such_operation),
         )
         .route(
             "/api/filament/v1/catalog/colors/{color_id}",
-            get(catalog::color),
+            get(catalog::color).fallback(no_such_operation),
         )
         .route("/api/filament/v1/{*rest}", any(no_such_operation))
 }
 
-/// Any other address under the public API, so a client is told in the API's own format.
+/// Any other address under the public API, or a method its operation does not take, so a client
+/// is told in the API's own format rather than with a bare 405.
 async fn no_such_operation() -> Problem {
-    Problem::not_found("The public API has no operation at this address.")
+    Problem::not_found("The public API has no operation at this address with this method.")
 }
 
 /// A request's query parameters, read so that every wrong one is named in a single 422.

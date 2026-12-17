@@ -43,6 +43,7 @@ mod print_usage;
 mod printer_moves;
 mod printer_places;
 mod printer_slot;
+mod public_api;
 mod recent_prints;
 mod reported;
 mod rfid_tags;
@@ -276,6 +277,7 @@ fn app(
         .merge(place_climate::routes())
         .merge(spools::routes())
         .merge(printer_slot::routes())
+        .merge(public_api::routes())
         .merge(rfid_tags::routes())
         .merge(web::routes(web_root, state.clone()))
         .with_state(state)

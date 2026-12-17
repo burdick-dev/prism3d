@@ -221,3 +221,11 @@ pub fn kinds(spool: &Value) -> Vec<String> {
         .map(|event| event["kind"].as_str().expect("kind").to_string())
         .collect()
 }
+
+/// Checks public API answers against `api/v1.yaml`. Only the public API tests use it.
+#[allow(dead_code)]
+pub mod contract;
+
+/// A client of the public API. Only the public API tests use it.
+#[allow(dead_code)]
+pub mod public;

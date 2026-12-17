@@ -126,3 +126,17 @@ pub async fn issue(
     change.commit().await?;
     Ok(in_use)
 }
+
+/// The client and scopes of a token that still works: not expired, and its client not revoked.
+pub async fn bearer(
+    pool: &PgPool,
+    token_hash: &[u8],
+) -> Result<Option<(Uuid, Vec<String>)>, sqlx::Error> {
+    sqlx::query_as(
+        "select t.client_id, t.scopes from api_tokens t join api_clients c on c.id = t.client_id \
+         where t.token_hash = $1 and t.expires_at > now() and c.revoked_at is null",
+    )
+    .bind(token_hash)
+    .fetch_optional(pool)
+    .await
+}

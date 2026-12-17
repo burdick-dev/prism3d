@@ -1,0 +1,172 @@
+//! Amounts in the public API: every one an object with its unit (ADR 0021). Answers are in `g`,
+//! `mm`, `C`, `min` and `g/cm3` unless the client names its own with `?units=`, such as
+//! `weight:oz,temperature:F`.
+
+use serde_json::Value;
+use serde_json::json;
+
+use super::problem::FieldError;
+
+/// The units a client asked to be answered in, one for each kind of quantity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Units {
+    #[allow(dead_code, reason = "spool weights read it once spools are served")]
+    weight: &'static str,
+    length: &'static str,
+    temperature: &'static str,
+    duration: &'static str,
+}
+
+impl Default for Units {
+    fn default() -> Self {
+        Self {
+            weight: "g",
+            length: "mm",
+            temperature: "C",
+            duration: "min",
+        }
+    }
+}
+
+/// The unit `name` among `choices`, as the program spells it.
+fn one_of(name: &str, choices: &[&'static str]) -> Option<&'static str> {
+    choices.iter().copied().find(|choice| *choice == name)
+}
+
+impl Units {
+    /// The units in `?units=`, or what is wrong with it. Nothing named is the defaults.
+    pub fn parse(value: Option<&str>) -> Result<Self, FieldError> {
+        let mut units = Self::default();
+        let Some(value) = value else {
+            return Ok(units);
+        };
+        for pair in value.split(',') {
+            let wrong = || {
+                FieldError::parameter(
+                    "units",
+                    format!(
+                        "{pair} is not a unit. Name a kind and its unit, such as weight:oz, \
+                         length:m, temperature:F or duration:h."
+                    ),
+                )
+            };
+            let (kind, unit) = pair.split_once(':').ok_or_else(wrong)?;
+            let chosen = match kind {
+                "weight" => one_of(unit, &["g", "kg", "oz", "lb"]).map(|unit| units.weight = unit),
+                "length" => one_of(unit, &["mm", "m", "ft"]).map(|unit| units.length = unit),
+                "temperature" => one_of(unit, &["C", "F"]).map(|unit| units.temperature = unit),
+                "duration" => one_of(unit, &["min", "h"]).map(|unit| units.duration = unit),
+                _ => None,
+            };
+            chosen.ok_or_else(wrong)?;
+        }
+        Ok(units)
+    }
+
+    /// A length stored in millimeters.
+    pub fn length(self, millimeters: f64) -> Value {
+        let value = match self.length {
+            "m" => millimeters / 1000.0,
+            "ft" => millimeters / 304.8,
+            _ => millimeters,
+        };
+        amount(value, self.length)
+    }
+
+    /// A temperature stored in degrees Celsius.
+    pub fn temperature(self, celsius: f64) -> Value {
+        let value = match self.temperature {
+            "F" => celsius * 9.0 / 5.0 + 32.0,
+            _ => celsius,
+        };
+        amount(value, self.temperature)
+    }
+
+    /// A duration stored in minutes.
+    pub fn duration(self, minutes: f64) -> Value {
+        let value = match self.duration {
+            "h" => minutes / 60.0,
+            _ => minutes,
+        };
+        amount(value, self.duration)
+    }
+
+    /// A density, always in g/cm³.
+    pub fn density(self, grams_per_cubic_centimeter: f64) -> Value {
+        amount(grams_per_cubic_centimeter, "g/cm3")
+    }
+}
+
+/// An amount, kept to six significant digits so a conversion does not answer
+/// 0.30000000000000004, and a small one, such as a diameter in meters, keeps its digits.
+fn amount(value: f64, unit: &str) -> Value {
+    json!({ "value": significant(value), "unit": unit })
+}
+
+fn significant(value: f64) -> f64 {
+    if value == 0.0 || !value.is_finite() {
+        return value;
+    }
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a float's exponent fits in an i32"
+    )]
+    let magnitude = value.abs().log10().ceil() as i32;
+    let scale = 10f64.powi(6 - magnitude);
+    (value * scale).round() / scale
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::Units;
+
+    #[test]
+    fn answers_are_in_the_defaults_unless_the_client_names_its_units() {
+        let units = Units::default();
+        assert_eq!(units.length(1.75), json!({ "value": 1.75, "unit": "mm" }));
+        assert_eq!(
+            units.temperature(205.0),
+            json!({ "value": 205.0, "unit": "C" })
+        );
+        assert_eq!(
+            units.duration(240.0),
+            json!({ "value": 240.0, "unit": "min" })
+        );
+        assert_eq!(
+            units.density(1.24),
+            json!({ "value": 1.24, "unit": "g/cm3" })
+        );
+
+        let named = Units::parse(Some("temperature:F,length:m,duration:h,weight:oz")).unwrap();
+        assert_eq!(
+            named.temperature(205.0),
+            json!({ "value": 401.0, "unit": "F" })
+        );
+        assert_eq!(named.length(1750.0), json!({ "value": 1.75, "unit": "m" }));
+        assert_eq!(named.length(1.75), json!({ "value": 0.00175, "unit": "m" }));
+        assert_eq!(
+            named.length(0.1 + 0.2),
+            json!({ "value": 0.0003, "unit": "m" })
+        );
+        assert_eq!(named.duration(90.0), json!({ "value": 1.5, "unit": "h" }));
+        let feet = Units::parse(Some("length:ft")).unwrap().length(304.8);
+        assert_eq!(feet, json!({ "value": 1.0, "unit": "ft" }));
+        assert_eq!(Units::parse(None).unwrap(), Units::default());
+    }
+
+    #[test]
+    fn a_unit_that_is_not_offered_is_named_in_the_refusal() {
+        for wrong in ["temperature:K", "speed:mm", "weight", "", "length:mm,"] {
+            let error = Units::parse(Some(wrong)).unwrap_err();
+            assert_eq!(error.pointer, "#/units", "{wrong}");
+        }
+        assert!(
+            Units::parse(Some("temperature:K"))
+                .unwrap_err()
+                .detail
+                .starts_with("temperature:K ")
+        );
+    }
+}

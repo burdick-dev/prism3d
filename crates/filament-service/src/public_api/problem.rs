@@ -1,0 +1,203 @@
+//! How the public API refuses a request: an RFC 9457 problem, every property present (ADR 0021).
+
+use axum::http::HeaderValue;
+use axum::http::StatusCode;
+use axum::http::header::CONTENT_TYPE;
+use axum::http::header::WWW_AUTHENTICATE;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use serde_json::Value;
+use serde_json::json;
+
+use crate::Failure;
+
+/// A refusal, in the problem format.
+#[derive(Debug)]
+pub struct Problem {
+    status: StatusCode,
+    /// The last part of its type, such as `not-found` in `urn:prism3d:problem:not-found`.
+    kind: &'static str,
+    title: &'static str,
+    detail: Option<String>,
+    /// Each field's problem on a 422.
+    errors: Option<Vec<FieldError>>,
+}
+
+/// One value that is not right: a JSON Pointer to it in the request, or `#/<parameter>` for a query
+/// parameter, and what is wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldError {
+    pub pointer: String,
+    pub detail: String,
+}
+
+impl FieldError {
+    /// A query parameter's problem.
+    pub fn parameter(name: &str, detail: impl Into<String>) -> Self {
+        Self {
+            pointer: format!("#/{name}"),
+            detail: detail.into(),
+        }
+    }
+}
+
+impl Problem {
+    pub fn unauthorized(detail: &str) -> Self {
+        Self {
+            status: StatusCode::UNAUTHORIZED,
+            kind: "unauthorized",
+            title: "A valid access token is needed.",
+            detail: Some(detail.into()),
+            errors: None,
+        }
+    }
+
+    /// The token's scopes do not include `scope`.
+    pub fn scope(scope: &str) -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            kind: "scope",
+            title: "The token's scopes do not allow this.",
+            detail: Some(format!("This needs {scope}.")),
+            errors: None,
+        }
+    }
+
+    pub fn not_found(detail: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::NOT_FOUND,
+            kind: "not-found",
+            title: "Nothing has this code or id.",
+            detail: Some(detail.into()),
+            errors: None,
+        }
+    }
+
+    pub fn invalid(errors: Vec<FieldError>) -> Self {
+        Self {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            kind: "invalid",
+            title: "A value is not right.",
+            detail: None,
+            errors: Some(errors),
+        }
+    }
+
+    fn internal() -> Self {
+        Self {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            kind: "internal",
+            title: "The filament service could not answer.",
+            detail: None,
+            errors: None,
+        }
+    }
+
+    fn body(&self) -> Value {
+        let errors = self.errors.as_ref().map(|errors| {
+            errors
+                .iter()
+                .map(|error| json!({ "pointer": error.pointer, "detail": error.detail }))
+                .collect::<Vec<_>>()
+        });
+        json!({
+            "type": format!("urn:prism3d:problem:{}", self.kind),
+            "title": self.title,
+            "status": self.status.as_u16(),
+            "detail": self.detail,
+            "instance": null,
+            "errors": errors,
+        })
+    }
+}
+
+impl IntoResponse for Problem {
+    fn into_response(self) -> Response {
+        let mut response = (self.status, self.body().to_string()).into_response();
+        let headers = response.headers_mut();
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        );
+        if self.status == StatusCode::UNAUTHORIZED {
+            // RFC 6750 section 3: a refused bearer token says which scheme to use.
+            headers.insert(
+                WWW_AUTHENTICATE,
+                HeaderValue::from_static("Bearer error=\"invalid_token\""),
+            );
+        }
+        response
+    }
+}
+
+/// What the app's API would refuse, in the public API's format. The details of a 500 go to the
+/// log, as they do for the app.
+impl From<Failure> for Problem {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::NotFound(detail) => Self::not_found(detail),
+            Failure::Catalog(filament::catalog::Error::Refused(detail)) => {
+                Self::invalid(vec![FieldError::parameter("q", detail)])
+            }
+            other => {
+                tracing::error!(?other, "public API request failed");
+                Self::internal()
+            }
+        }
+    }
+}
+
+impl From<sqlx::Error> for Problem {
+    fn from(error: sqlx::Error) -> Self {
+        Failure::Database(error).into()
+    }
+}
+
+impl From<filament::catalog::Error> for Problem {
+    fn from(error: filament::catalog::Error) -> Self {
+        Failure::Catalog(error).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::response::IntoResponse;
+
+    use super::FieldError;
+    use super::Problem;
+    use crate::Failure;
+
+    #[test]
+    fn every_property_is_present_and_a_401_names_the_bearer_scheme() {
+        let problem = Problem::invalid(vec![FieldError::parameter("limit", "At most 200.")]);
+        assert_eq!(
+            problem.body(),
+            serde_json::json!({
+                "type": "urn:prism3d:problem:invalid",
+                "title": "A value is not right.",
+                "status": 422,
+                "detail": null,
+                "instance": null,
+                "errors": [{ "pointer": "#/limit", "detail": "At most 200." }],
+            })
+        );
+        let response = Problem::unauthorized("No token.").into_response();
+        assert_eq!(response.status(), 401);
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/problem+json"
+        );
+        assert!(response.headers().contains_key("www-authenticate"));
+    }
+
+    #[test]
+    fn a_database_failure_is_a_500_without_its_details() {
+        let problem: Problem = Failure::Database(sqlx::Error::PoolTimedOut).into();
+        let body = problem.body();
+        assert_eq!(body["status"], 500);
+        assert!(body["detail"].is_null());
+        let refused: Problem =
+            Failure::Catalog(filament::catalog::Error::Refused("Too many words.".into())).into();
+        assert_eq!(refused.body()["errors"][0]["pointer"], "#/q");
+    }
+}

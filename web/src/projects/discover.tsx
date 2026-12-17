@@ -30,7 +30,7 @@ function Setup({ replaceKey }: { replaceKey: boolean }) {
     <section className="card project-panel project-setup" aria-labelledby="discover-setup">
       <h2 id="discover-setup">Set up Discover</h2>
       {replaceKey ? <p>Replace your saved API key to use Discover search again.</p> : null}
-      <p>Web search is configured in Prism3D Settings → Projects → Discover.</p>
+      <p>Web search is configured in Prism3D Settings → Projects.</p>
     </section>
   );
 }

@@ -26,7 +26,6 @@ test("Discover and its settings use the existing Prism3D sign-in", async ({ page
   await expect(page.getByRole("link", { name: "Open Discover settings" })).toHaveCount(0);
 
   await page.goto("/settings");
-  await page.getByRole("button", { name: "Discover", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Search provider" })).toBeVisible();
   await expect(page.getByRole("option", { name: "Brave Search" })).toHaveCount(1);
   await expect(page.getByRole("option", { name: "Mojeek" })).toHaveCount(1);
@@ -41,4 +40,61 @@ test("Discover and its settings use the existing Prism3D sign-in", async ({ page
   await remove.click();
   await expect(remove).toHaveCount(0);
   await expect(page.getByText("Community removed.", { exact: true })).toBeVisible();
+});
+
+test("Discover shows a served thumbnail and keeps the original listing if it fails", async ({ page }) => {
+  await signIn(page);
+  await page.route("**/api/projects/discover/settings", (route) =>
+    route.fulfill({
+      json: {
+        provider: "brave",
+        providers: [{ id: "brave", name: "Brave Search" }],
+        has_api_key: true,
+        key_needs_replacement: false,
+        credentials_available: true,
+        communities: [{ domain: "printables.com", name: "Printables", custom: false }],
+      },
+    }),
+  );
+  const preview = "https://imgs.search.brave.com/fixture-globe";
+  const unavailable = "https://imgs.search.brave.com/unavailable-fixture";
+  await page.route("https://imgs.search.brave.com/**", (route) =>
+    route.request().url() === preview
+      ? route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30"/></svg>',
+        })
+      : route.fulfill({ status: 404 }),
+  );
+  const listing = "https://www.printables.com/model/123";
+  await page.route("**/api/projects/discover/search", (route) =>
+    route.fulfill({
+      json: {
+        results: [
+          { title: "Globe", url: listing, domain: "printables.com", snippet: null, thumbnail_url: preview },
+          {
+            title: "Globe stand",
+            url: "https://www.printables.com/model/456",
+            domain: "printables.com",
+            snippet: null,
+            thumbnail_url: unavailable,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/projects/");
+  await page.getByRole("searchbox", { name: "Search model sites" }).fill("globe");
+  const failedImageRequested = page.waitForResponse(unavailable);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const globe = page.getByRole("article", { name: "Globe", exact: true });
+  const image = globe.getByAltText("");
+  await expect(image).toBeVisible();
+  await expect(image).toHaveJSProperty("naturalWidth", 64);
+  await expect(globe.getByRole("link", { name: /open on site/i })).toHaveAttribute("href", listing);
+
+  await failedImageRequested;
+  const stand = page.getByRole("article", { name: "Globe stand" });
+  await expect(stand.getByAltText("")).toHaveCount(0);
+  await expect(stand.getByRole("link", { name: /open on site/i })).toBeVisible();
 });

@@ -139,10 +139,13 @@ function ResultCard({ result }: { result: SearchResult }) {
 
   return (
     <article className="card project-result" aria-labelledby={title}>
-      <div>
-        <p className="project-label">{result.domain}</p>
-        <h3 id={title}>{result.title}</h3>
-        {result.snippet ? <p className="project-snippet">{result.snippet}</p> : null}
+      <div className="project-result-main">
+        {result.thumbnail_url ? <ResultThumbnail key={result.thumbnail_url} src={result.thumbnail_url} /> : null}
+        <div>
+          <p className="project-label">{result.domain}</p>
+          <h3 id={title}>{result.title}</h3>
+          {result.snippet ? <p className="project-snippet">{result.snippet}</p> : null}
+        </div>
       </div>
       <div className="project-result-actions">
         <a className="project-open" href={result.url} target="_blank" rel="noreferrer">
@@ -154,5 +157,23 @@ function ResultCard({ result }: { result: SearchResult }) {
         <p role="status">{copyStatus}</p>
       </div>
     </article>
+  );
+}
+
+function ResultThumbnail({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      className="project-result-thumbnail"
+      src={src}
+      alt=""
+      width={96}
+      height={96}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+    />
   );
 }

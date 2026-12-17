@@ -79,13 +79,28 @@ impl Embedded {
 
     pub(super) fn details(&self) -> Details {
         Details {
-            description: self.description.clone(),
+            description: self.description.as_deref().and_then(display_description),
             profile_title: self.profile_title.clone(),
             plate_count: self.plate_count,
             file_size: self.file_size,
             has_cover: self.cover.is_some(),
         }
     }
+}
+
+fn display_description(description: &str) -> Option<String> {
+    // Older projections left escaped nonbreaking spaces in plain text. Do not
+    // parse saved text as markup or change the imported revision.
+    if !description.contains("&nbsp;") {
+        return Some(description.to_owned());
+    }
+    let spacing = description.replace("&nbsp;", " ");
+    let paragraphs: Vec<_> = spacing
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|paragraph| !paragraph.is_empty())
+        .collect();
+    (!paragraphs.is_empty()).then(|| paragraphs.join("\n\n"))
 }
 
 pub(super) fn filename_title(name: &str) -> String {

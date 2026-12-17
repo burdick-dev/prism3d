@@ -9,13 +9,14 @@ use html5ever::{
         TokenSinkResult, Tokenizer, states::RawKind,
     },
 };
+use quick_xml::escape::unescape;
 
 pub(super) fn plain_text(raw: &str) -> String {
     // MakerWorld descriptions can have one HTML-escape layer in addition to
     // XML escaping. Interpret it only if the text has escaped tag syntax and
     // isn't already HTML (which may use &lt; to show literal angle brackets).
     let input: StrTendril = if !looks_like_markup(raw, "<") && looks_like_markup(raw, "&lt;") {
-        raw.replace("&lt;", "<").replace("&gt;", ">").into()
+        unwrap_markup(raw)
     } else {
         raw.into()
     };
@@ -29,6 +30,19 @@ pub(super) fn plain_text(raw: &str) -> String {
     let _ = tokenizer.feed(&queue);
     tokenizer.end();
     tokenizer.sink.0.into_inner().output
+}
+
+fn unwrap_markup(raw: &str) -> StrTendril {
+    match unescape(raw) {
+        Ok(markup) => markup.as_ref().into(),
+        // Some exports mix escaped markup with bare ampersands or HTML-only
+        // references. Leave those for the HTML tokenizer rather than failing.
+        Err(_) => raw
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
+            .into(),
+    }
 }
 
 fn looks_like_markup(input: &str, delimiter: &str) -> bool {

@@ -1,0 +1,96 @@
+.projects .heading {
+  flex-wrap: wrap;
+}
+
+.projects .project-open {
+  font: var(--type-body-strong);
+}
+
+.projects :is(a, button, input, h2):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.library-subtitle {
+  color: var(--ink);
+  font: var(--type-card-title);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.library-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.75rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.library-record {
+  overflow-wrap: anywhere;
+}
+
+.library-record a:not(.project-open) {
+  color: var(--ink);
+  text-underline-offset: 0.15em;
+}
+
+.library-search label {
+  width: min(100%, 24rem);
+  display: grid;
+  gap: 0.3rem;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+.library-search input,
+.library-import input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--field);
+  border-radius: 0.7rem;
+  padding: 0.65rem 0.75rem;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.library-import {
+  max-width: 38rem;
+  width: 100%;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.library-import fieldset,
+.library-optional {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.library-import fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.library-optional {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.library-attribution {
+  display: grid;
+  gap: 0.25rem 1rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 0;
+}
+
+.library-attribution dt {
+  color: var(--muted);
+}
+
+.library-attribution dd {
+  margin: 0;
+}

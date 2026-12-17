@@ -5,11 +5,14 @@ use base64::engine::general_purpose::STANDARD;
 
 use crate::discover::communities;
 use crate::discover::credentials::Vault;
+use crate::library::{Storage, StorageKey};
 
 pub struct Config {
     pub(crate) builtin: Vec<communities::Entry>,
     pub(crate) vault: Option<Vault>,
     pub(crate) web_root: Option<PathBuf>,
+    pub(crate) storage: Storage,
+    pub(crate) storage_key: Option<StorageKey>,
 }
 
 impl Default for Config {
@@ -18,6 +21,8 @@ impl Default for Config {
             builtin: communities::defaults(),
             vault: None,
             web_root: None,
+            storage: Storage::default(),
+            storage_key: None,
         }
     }
 }
@@ -44,13 +49,93 @@ impl Config {
         config.web_root = lookup("PROJECT_WEB_ROOT")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
+        let bundled_credentials = lookup("PROJECT_BUILTIN_S3_CREDENTIALS_DIR")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        if let Some(path) = lookup("PROJECT_STORAGE_SETTINGS_KEY_FILE").filter(|s| !s.is_empty()) {
+            config.storage_key = StorageKey::from_file(path.as_ref());
+            if config.storage_key.is_none() {
+                tracing::warn!("Projects could not read a valid storage settings key file");
+            }
+        }
+        config.storage = Storage::from_lookup(lookup, bundled_credentials.as_deref());
         Ok(config)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Config;
+    use super::{Config, Storage};
+
+    fn bundled_credentials() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["access-key", "secret-key"] {
+            std::fs::write(
+                dir.path().join(name),
+                uuid::Uuid::new_v4().simple().to_string(),
+            )
+            .unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn bundled_storage_uses_the_local_credential_files() {
+        let dir = bundled_credentials();
+        let config = Config::from_lookup(|name| {
+            (name == "PROJECT_BUILTIN_S3_CREDENTIALS_DIR")
+                .then(|| dir.path().to_str().unwrap().to_owned())
+        })
+        .unwrap();
+        assert!(matches!(config.storage, Storage::Bundled(Some(_))));
+    }
+
+    #[test]
+    fn missing_bundled_credentials_leave_projects_config_usable() {
+        let dir = bundled_credentials();
+        std::fs::remove_file(dir.path().join("secret-key")).unwrap();
+        let config = Config::from_lookup(|name| {
+            (name == "PROJECT_BUILTIN_S3_CREDENTIALS_DIR")
+                .then(|| dir.path().to_str().unwrap().to_owned())
+        })
+        .unwrap();
+        assert!(matches!(config.storage, Storage::Bundled(None)));
+    }
+
+    #[test]
+    fn an_explicit_endpoint_without_a_bucket_does_not_select_bundled_storage() {
+        let dir = bundled_credentials();
+        let config = Config::from_lookup(|name| match name {
+            "PROJECT_BUILTIN_S3_CREDENTIALS_DIR" => Some(dir.path().to_str().unwrap().to_owned()),
+            "PROJECT_S3_ENDPOINT" => Some("https://s3.example.test".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert!(matches!(config.storage, Storage::Misconfigured));
+    }
+
+    #[test]
+    fn external_storage_never_falls_back_to_bundled_credentials() {
+        let dir = bundled_credentials();
+        let config = |use_explicit_credentials| {
+            Config::from_lookup(|name| match name {
+                "PROJECT_BUILTIN_S3_CREDENTIALS_DIR" => {
+                    Some(dir.path().to_str().unwrap().to_owned())
+                }
+                "PROJECT_S3_BUCKET" => Some("external-projects".into()),
+                "PROJECT_S3_ENDPOINT" => Some("https://s3.example.test".into()),
+                "PROJECT_S3_ACCESS_KEY_ID" | "PROJECT_S3_SECRET_ACCESS_KEY"
+                    if use_explicit_credentials =>
+                {
+                    Some(uuid::Uuid::new_v4().simple().to_string())
+                }
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(matches!(config(false).storage, Storage::Misconfigured));
+        assert!(matches!(config(true).storage, Storage::Configured(_)));
+    }
 
     #[test]
     fn configure_default_communities_and_reject_invalid_deployment_values() {

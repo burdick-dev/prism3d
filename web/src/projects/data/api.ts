@@ -1,4 +1,5 @@
 import { loginPath } from "../../sign-in/flow";
+import { webUrl } from "./web-url";
 
 const root = "/api/projects/discover";
 
@@ -67,15 +68,7 @@ export async function searchDiscover(scope: SearchScope): Promise<SearchReply> {
   }
   requireSuccess(response);
   const { results }: { results: SearchResult[] } = await response.json();
-  return { kind: "results", results: results.filter(({ url }) => isWebLink(url)) };
-}
-
-const webProtocols = new Set(["http:", "https:"]);
-
-function isWebLink(value: string) {
-  const url = URL.parse(value);
-  if (!url || !webProtocols.has(url.protocol)) return false;
-  return !url.username && !url.password;
+  return { kind: "results", results: results.filter(({ url }) => webUrl(url)) };
 }
 
 function json(method: string, body: unknown): RequestInit {

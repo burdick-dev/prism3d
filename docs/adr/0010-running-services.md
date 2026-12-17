@@ -74,4 +74,10 @@ Review rejects a second process that opens a printer connection, a notify or pow
 
 ## Amendments
 
-None.
+~~None.~~
+
+> The slicer, CAD, object storage, and the print workflow are profiles that a deployment can omit.
+
+~~The slicer, CAD, object storage, and the print workflow are profiles that a deployment can omit.~~
+
+The slicer, CAD, and print workflow are profiles that a deployment can omit. The default Compose workshop includes a private RustFS bucket for Projects. The bucket has no published port and is not a startup requirement for Workbench or Discover.

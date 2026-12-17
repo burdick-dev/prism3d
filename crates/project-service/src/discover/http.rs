@@ -3,13 +3,9 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::extract::Request;
 use axum::extract::State;
-use axum::http::HeaderValue;
 use axum::http::StatusCode;
-use axum::http::header;
 use axum::middleware;
-use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
@@ -59,16 +55,8 @@ fn router(state: Discover) -> Router {
         .route("/api/projects/discover/test", post(test_connection))
         .route("/api/projects/discover/search", post(search))
         .layer(DefaultBodyLimit::max(16 * 1024))
-        .layer(middleware::from_fn(no_store))
+        .layer(middleware::from_fn(crate::no_store))
         .with_state(state)
-}
-
-async fn no_store(request: Request, next: Next) -> Response {
-    let mut response = next.run(request).await;
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
 }
 
 #[derive(Deserialize)]

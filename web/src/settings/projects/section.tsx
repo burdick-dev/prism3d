@@ -4,22 +4,27 @@ import { useDiscoverSettings } from "../../projects/data/use-discover";
 import { Banner, Button } from "../../ui";
 import { Communities } from "./communities";
 import { SearchProvider } from "./provider";
+import { StoragePanel } from "./storage/panel";
+import { useStorageSettings } from "./storage/requests";
 import { useEditor } from "./use-editor";
 import "./settings.css";
 
 export function ProjectsSettings() {
   const settings = useDiscoverSettings();
+  const storage = useStorageSettings();
   const editor = useEditor(settings.refetch);
   const title = useId();
-  // Some deployments omit Projects. Keep a section seen earlier so an interrupted edit can still be retried.
-  if (!settings.data && settings.error instanceof ProjectsUnavailable) return null;
+  // Deployments can omit Projects, but a storage response is enough to show the section without Discover.
+  const discoverUnavailable = !settings.data && settings.error instanceof ProjectsUnavailable;
+  if (discoverUnavailable && !storage.data) return null;
   return (
-    <section className="discover-settings" aria-labelledby={title} hidden={!settings.isFetched}>
+    <section className="discover-settings" aria-labelledby={title} hidden={!settings.isFetched && !storage.data}>
       <header className="section-head">
         <h2 id={title}>Projects</h2>
-        <p>Manage Discover search for your profile.</p>
+        <p>Manage workshop storage and Discover search for your profile.</p>
       </header>
-      <DiscoverSettingsPanel settings={settings} editor={editor} />
+      {discoverUnavailable ? null : <DiscoverSettingsPanel settings={settings} editor={editor} />}
+      <StoragePanel storage={storage} />
     </section>
   );
 }

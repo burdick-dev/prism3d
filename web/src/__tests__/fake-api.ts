@@ -3,7 +3,7 @@
 // may answer later, by returning a promise.
 
 /** `query` is the search string, such as "?range=day", or "" when there is none. */
-export type Sent = { method: string; path: string; body: unknown; query: string };
+export type Sent = { method: string; path: string; body: unknown; query: string; headers: Headers };
 type Reply = { status?: number; body?: unknown };
 type Route = Reply | ((sent: Sent) => Reply | Promise<Reply>);
 
@@ -54,8 +54,8 @@ export function fakeApi(initial: Record<string, Route> = {}) {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), window.location.origin);
     const method = (init?.method ?? "GET").toUpperCase();
-    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-    const request = { method, path: url.pathname, body, query: url.search };
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+    const request = { method, path: url.pathname, body, query: url.search, headers: new Headers(init?.headers) };
     sent.push(request);
     const route = routes.get(`${method} ${url.pathname}`);
     const answer = typeof route === "function" ? route(request) : (route ?? { status: 404 });

@@ -1,0 +1,327 @@
+import { expect, test } from "bun:test";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../__tests__/fake-api";
+import { ProjectsApp } from "../app";
+import { settings, settingsPath } from "./fixtures";
+
+const libraryApi = "/api/projects/library";
+const libraryPath = "/projects/library";
+const importPath = "/projects/library/import";
+const projectPath = "/projects/library/proj-1";
+const project = {
+  id: "proj-1",
+  title: "Desk bracket",
+  source_url: "https://models.example/listings/printable-42",
+  creator: "Ada Workshop",
+  license: "CC BY-SA",
+  file_name: "desk-bracket.3mf",
+  revision_id: "rev-1",
+};
+const empty = { storage_configured: true, projects: [] };
+
+function openPage(path: string, options?: Parameters<typeof userEvent.setup>[0]) {
+  window.history.replaceState(null, "", path);
+  const user = userEvent.setup(options);
+  render(<ProjectsApp />);
+  return user;
+}
+
+function projectNav() {
+  return within(screen.getByRole("navigation", { name: "Projects" }));
+}
+
+test("empty Library offers a local import, with Library active on both routes", async () => {
+  const api = fakeApi({ [`GET ${libraryApi}`]: { body: empty } });
+  const user = openPage(libraryPath);
+  expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
+  const entry = screen.getByRole("link", { name: "Import 3MF" });
+  expect(entry.getAttribute("href")).toBe(importPath);
+  await user.click(entry);
+  expect(window.location.pathname).toBe(importPath);
+  const heading = await screen.findByRole("heading", { name: "Import 3MF" });
+  expect(document.activeElement).toBe(heading);
+  expect(projectNav().getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+  expect(projectNav().getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/projects/");
+  expect(api.sent("GET", settingsPath)).toHaveLength(0);
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(window.location.pathname).toBe(libraryPath);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Library" }));
+  expect(api.sent("POST", libraryApi)).toHaveLength(0);
+});
+
+test("Discover offers import even when web search is not configured", async () => {
+  fakeApi({
+    [`GET ${libraryApi}`]: { body: empty },
+    [`GET ${settingsPath}`]: { body: { ...settings, provider: null, has_api_key: false } },
+  });
+  const user = openPage("/projects/");
+  expect(await screen.findByRole("heading", { name: "Set up Discover" })).toBeTruthy();
+  await user.click(await screen.findByRole("link", { name: "Import 3MF" }));
+  expect(window.location.pathname).toBe(importPath);
+  expect(await screen.findByLabelText("3MF file")).toBeTruthy();
+});
+
+test("Discover still searches when object storage is not configured", async () => {
+  fakeApi({
+    [`GET ${libraryApi}`]: { body: { ...empty, storage_configured: false } },
+    [`GET ${settingsPath}`]: { body: settings },
+    "POST /api/projects/discover/search": { body: { results: [] } },
+  });
+  const user = openPage("/projects/");
+  await user.type(await screen.findByRole("searchbox"), "bracket{Enter}");
+  expect(await screen.findByRole("heading", { name: "No results found" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Import 3MF" })).toBeNull();
+});
+
+test("Library keeps saved metadata visible without object storage and explains how to enable imports", async () => {
+  fakeApi({ [`GET ${libraryApi}`]: { body: { storage_configured: false, projects: [project] } } });
+  openPage(libraryPath);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/configure object storage/i);
+  expect(screen.getByRole("link", { name: "Set up Projects Library" }).getAttribute("href")).toBe(
+    "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md",
+  );
+  expect(await screen.findByRole("link", { name: "Desk bracket" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Import 3MF" })).toBeNull();
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+test("a direct import address explains unavailable storage instead of accepting a file", async () => {
+  fakeApi({ [`GET ${libraryApi}`]: { body: { ...empty, storage_configured: false } } });
+  const user = openPage(importPath);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/configure object storage/i);
+  expect(screen.queryByLabelText("3MF file")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(window.location.pathname).toBe(libraryPath);
+  expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
+});
+
+test("a failed Library read can be retried and is not shown as an empty Library", async () => {
+  const api = fakeApi({ [`GET ${libraryApi}`]: { status: 503 } });
+  const user = openPage(libraryPath);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/could not load the library/i);
+  expect(screen.queryByRole("heading", { name: "No saved projects yet" })).toBeNull();
+  api.route(`GET ${libraryApi}`, { body: empty });
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
+});
+
+test("a failed Library refresh keeps the last saved projects visible", async () => {
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: { ...empty, projects: [project] } },
+    [`GET ${libraryApi}/proj-1`]: { body: project },
+  });
+  const user = openPage(libraryPath);
+  await user.click(await screen.findByRole("link", { name: project.title }));
+  api.route(`GET ${libraryApi}`, { status: 503 });
+  await user.click(await screen.findByRole("link", { name: "Back to Library" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/could not refresh the library/i);
+  expect(screen.getByRole("link", { name: project.title })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Import 3MF" })).toBeTruthy();
+});
+
+test("Library searches title, creator, license and source across saved projects", async () => {
+  fakeApi({
+    [`GET ${libraryApi}`]: {
+      body: {
+        storage_configured: true,
+        projects: [
+          project,
+          {
+            ...project,
+            id: "proj-2",
+            title: "Cable clip",
+            creator: null,
+            license: null,
+            source_url: "https://clip.test/",
+          },
+        ],
+      },
+    },
+  });
+  const user = openPage(libraryPath);
+  const input = await screen.findByRole("searchbox", { name: "Search projects" });
+  for (const query of ["DESK", "ada workshop", "cc by-sa", "printable-42"]) {
+    await user.clear(input);
+    await user.type(input, query);
+    expect(screen.getByRole("link", { name: "Desk bracket" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Cable clip" })).toBeNull();
+  }
+  await user.clear(input);
+  await user.type(input, "no such project");
+  expect(screen.getByRole("heading", { name: "No matching projects" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(document.activeElement).toBe(input);
+  expect(screen.getByRole("link", { name: "Cable clip" })).toBeTruthy();
+});
+
+test("a saved project link navigates to detail and browser Back and Forward restore the route", async () => {
+  fakeApi({
+    [`GET ${libraryApi}`]: { body: { storage_configured: true, projects: [project] } },
+    [`GET ${libraryApi}/proj-1`]: { body: project },
+  });
+  const user = openPage(libraryPath);
+  await user.click(await screen.findByRole("link", { name: "Desk bracket" }));
+  expect(window.location.pathname).toBe(projectPath);
+  expect(document.activeElement).toBe(await screen.findByRole("heading", { name: "Desk bracket" }));
+  act(() => window.history.back());
+  await waitFor(() => expect(window.location.pathname).toBe(libraryPath));
+  expect(await screen.findByRole("heading", { name: "Library" })).toBeTruthy();
+  act(() => window.history.forward());
+  await waitFor(() => expect(window.location.pathname).toBe(projectPath));
+  expect(await screen.findByRole("heading", { name: "Desk bracket" })).toBeTruthy();
+});
+
+test("a direct project address shows its saved file, revision download, and attribution", async () => {
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: project } });
+  openPage(`${projectPath}/`);
+  expect(await screen.findByRole("heading", { name: "Desk bracket" })).toBeTruthy();
+  expect(projectNav().getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByText("desk-bracket.3mf")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Revision 1" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Download 3MF" }).getAttribute("href")).toBe(
+    "/api/projects/library/proj-1/revisions/rev-1/download",
+  );
+  const attribution = within(screen.getByRole("region", { name: "Attribution" }));
+  expect(attribution.getByText("Ada Workshop")).toBeTruthy();
+  expect(attribution.getByText("CC BY-SA")).toBeTruthy();
+  expect(attribution.getByRole("link", { name: "Original listing" }).getAttribute("href")).toBe(project.source_url);
+});
+
+test("missing project detail stays in Library with a way back", async () => {
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { status: 404 }, [`GET ${libraryApi}`]: { body: empty } });
+  const user = openPage(projectPath);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/project not found/i);
+  await user.click(screen.getByRole("link", { name: "Back to Library" }));
+  expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
+});
+
+test("a temporary detail error can be retried without going back to Library", async () => {
+  const api = fakeApi({ [`GET ${libraryApi}/proj-1`]: { status: 503 } });
+  const user = openPage(projectPath);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/could not load this project/i);
+  api.route(`GET ${libraryApi}/proj-1`, { body: project });
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("heading", { name: "Desk bracket" })).toBeTruthy();
+});
+
+test("an import requires a 3MF, a name and a web URL without replacing an edited name", async () => {
+  fakeApi({ [`GET ${libraryApi}`]: { body: empty } });
+  const user = openPage(importPath, { applyAccept: false });
+  const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
+  const title = screen.getByRole<HTMLInputElement>("textbox", { name: "Project name" });
+  const url = screen.getByRole<HTMLInputElement>("textbox", { name: "Original listing URL" });
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
+  expect(save.disabled).toBe(true);
+  expect(file.accept).toBe(".3mf");
+  expect(url.getAttribute("aria-describedby")).toBeTruthy();
+  expect(screen.getByText(/for attribution only/i)).toBeTruthy();
+
+  await user.upload(file, new File(["mesh"], "not-a-3mf.stl"));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/choose a \.3mf file/i);
+  await user.upload(file, new File(["mesh"], "desk-bracket.3MF"));
+  expect(title.value).toBe("desk-bracket");
+  await user.clear(title);
+  await user.type(title, "My bracket");
+  await user.upload(file, new File(["mesh"], "other.3mf"));
+  expect(title.value).toBe("My bracket");
+  await user.type(url, "file:///does-not-get-fetched");
+  expect(save.disabled).toBe(true);
+  await user.clear(url);
+  await user.type(url, project.source_url);
+  expect(save.disabled).toBe(false);
+  await user.clear(title);
+  expect(save.disabled).toBe(true);
+});
+
+test("a failed import keeps the draft and resends the same multipart attempt on retry", async () => {
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: empty },
+    [`POST ${libraryApi}`]: { status: 503, body: { error: "Object storage did not respond." } },
+  });
+  const user = openPage(importPath);
+  const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
+  await user.upload(file, new File(["local package"], project.file_name));
+  const title = screen.getByRole<HTMLInputElement>("textbox", { name: "Project name" });
+  await user.clear(title);
+  await user.type(title, project.title);
+  const url = screen.getByRole<HTMLInputElement>("textbox", { name: "Original listing URL" });
+  await user.type(url, project.source_url);
+  const creator = screen.getByRole<HTMLInputElement>("textbox", { name: "Creator (optional)" });
+  await user.type(creator, project.creator);
+  const license = screen.getByRole<HTMLInputElement>("textbox", { name: "License (optional)" });
+  await user.type(license, project.license);
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
+  await user.click(save);
+  expect((await screen.findByRole("alert")).textContent).toBe("Object storage did not respond.");
+  expect(window.location.pathname).toBe(importPath);
+  expect(title.value).toBe(project.title);
+  expect(url.value).toBe(project.source_url);
+  expect(creator.value).toBe(project.creator);
+  expect(license.value).toBe(project.license);
+  expect(file.files?.[0]?.name).toBe(project.file_name);
+
+  const first = api.sent("POST", libraryApi)[0].body as FormData;
+  const importId = first.get("import_id");
+  expect(importId).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
+  expect(first.get("title")).toBe(project.title);
+  expect(first.get("source_url")).toBe(project.source_url);
+  expect(first.get("creator")).toBe(project.creator);
+  expect(first.get("license")).toBe(project.license);
+  expect(first.getAll("file")).toHaveLength(1);
+  expect(await (first.get("file") as File).text()).toBe("local package");
+
+  api.route(`POST ${libraryApi}`, { status: 200, body: project });
+  await user.click(save);
+  expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
+  expect(window.location.pathname).toBe(projectPath);
+  const retry = api.sent("POST", libraryApi)[1].body as FormData;
+  expect(retry.get("import_id")).toBe(importId);
+  expect((retry.get("file") as File).name).toBe(project.file_name);
+});
+
+test("a pending manual save stays on import and a 201 opens the saved project", async () => {
+  const pending = Promise.withResolvers<{ status: number; body: unknown }>();
+  const saved = { ...project, creator: null, license: null };
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: empty },
+    [`POST ${libraryApi}`]: ({ headers }) =>
+      headers.get("X-Prism3D-Upload") === "1" ? pending.promise : { status: 403, body: { error: "Upload refused." } },
+  });
+  const user = openPage(importPath);
+  await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
+  await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
+  await user.click(screen.getByRole("button", { name: "Save project" }));
+  expect(await screen.findByText("Saving project…")).toBeTruthy();
+  expect(window.location.pathname).toBe(importPath);
+  const request = api.sent("POST", libraryApi)[0];
+  expect(request.headers.has("Content-Type")).toBe(false);
+  const body = request.body as FormData;
+  expect(body.has("creator")).toBe(false);
+  expect(body.has("license")).toBe(false);
+  pending.resolve({ status: 201, body: saved });
+  const title = await screen.findByRole("heading", { name: project.title });
+  expect(window.location.pathname).toBe(projectPath);
+  expect(document.activeElement).toBe(title);
+  const attribution = within(screen.getByRole("region", { name: "Attribution" }));
+  expect(attribution.queryByText("Creator")).toBeNull();
+  expect(attribution.queryByText("License")).toBeNull();
+});
+
+test.each([
+  ["no JSON", { status: 502 }],
+  ["an error instead of the project", { status: 200, body: { error: "Unrelated proxy reply" } }],
+  ["no revision ID", { status: 201, body: { ...project, revision_id: "" } }],
+  ["a missing nullable field", { status: 201, body: { ...project, creator: undefined } }],
+  ["an unconfirmed save", { status: 202, body: project }],
+] as const)("a save reply with %s leaves the user on the import form", async (_, reply) => {
+  fakeApi({ [`GET ${libraryApi}`]: { body: empty }, [`POST ${libraryApi}`]: reply });
+  const user = openPage(importPath);
+  const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
+  await user.upload(file, new File(["mesh"], project.file_name));
+  await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
+  await user.click(screen.getByRole("button", { name: "Save project" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not save the project. Try again.");
+  expect(window.location.pathname).toBe(importPath);
+  expect(file.files?.[0]?.name).toBe(project.file_name);
+});

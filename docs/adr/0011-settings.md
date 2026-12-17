@@ -78,3 +78,13 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 The printer service owns the Home Assistant URL and token, printer sensor bindings, and notification configuration. The filament service owns the place climate bindings, drying defaults, and catalog snapshot settings. Settings edits each service's own bindings. The filament UI reads climate observations through the existing printer service and displays them against the bindings from the filament service. A binding names the Home Assistant address it was configured against, so values from a different address cannot fill it. The filament service does not read the Home Assistant token or contact Home Assistant in this slice.
 
 The printer service publishes the current address and its opaque source ID in the shared database through `home_assistant_source`. The filament service checks both while saving a climate binding so a source change cannot race with validation. A switch to a different address changes the source ID, even when the operator switches back to a previously configured address. Keeping the same address while changing the token preserves the source ID. This adds neither a read of the token nor a foreign key between services.
+
+> The database, the identity providers, and object storage are deployment configuration.
+>
+> Helm and Compose hold the database, object storage, OpenTelemetry, and the identity providers ([ADR 0004](0004-oidc-sign-in.md)). The app stores no passwords.
+
+~~The database, the identity providers, and object storage are deployment configuration.~~
+
+~~Helm and Compose hold the database, object storage, OpenTelemetry, and the identity providers ([ADR 0004](0004-oidc-sign-in.md)). The app stores no passwords.~~
+
+The database, identity providers, and initial bundled bucket remain deployment configuration. Settings can connect an existing S3-compatible bucket for the whole workshop. The project service owns that connection and encrypts its credentials with a deployment key kept outside the database. The browser can submit replacement credentials but never receives saved credentials. This adds no store for sign-in passwords or separate administrator role: changing the connection requires a signed-in workshop profile under the existing workshop trust model.

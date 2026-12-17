@@ -2,16 +2,22 @@
 
 mod config;
 mod discover;
+mod library;
+pub mod three_mf;
 
 use std::net::SocketAddr;
 
-use axum::Router;
-use axum::extract::FromRequestParts;
-use axum::http::StatusCode;
+use axum::extract::rejection::PathRejection;
+use axum::extract::{FromRequestParts, Path, Request, State};
 use axum::http::request::Parts;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::{Json, Router};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
+use tower::ServiceExt;
 use tower_http::services::ServeDir;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
@@ -45,14 +51,39 @@ pub async fn start_configured(
             .route_service("/projects", index.clone())
             .route_service("/projects/", index.clone())
             .route_service("/projects/discover", index.clone())
-            .route_service("/projects/library", index)
+            .route_service("/projects/library", index.clone())
+            .route_service("/projects/library/import", index.clone())
+            .route(
+                "/projects/library/{id}",
+                get(project_page).with_state(index),
+            )
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
-    let router = router.merge(discover::routes(pool, config)?);
+    let router = router
+        .merge(library::routes(
+            pool.clone(),
+            config.storage.clone(),
+            config.storage_key.clone(),
+        ))
+        .merge(discover::routes(pool, config)?);
     let listener = TcpListener::bind(bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
     Ok((listener, router))
+}
+
+async fn project_page(
+    State(index): State<ServeFile>,
+    path: Result<Path<Uuid>, PathRejection>,
+    request: Request,
+) -> Response {
+    if path.is_err() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match index.oneshot(request).await {
+        Ok(response) => response.into_response(),
+        Err(never) => match never {},
+    }
 }
 
 async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
@@ -71,7 +102,7 @@ async fn project_health(_: Profile) -> &'static str {
 struct Profile(Uuid);
 
 impl<S: Send + Sync> FromRequestParts<S> for Profile {
-    type Rejection = StatusCode;
+    type Rejection = Unauthorized;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         let mut profiles = parts.headers.get_all("X-Prism3D-Profile").iter();
@@ -79,10 +110,31 @@ impl<S: Send + Sync> FromRequestParts<S> for Profile {
             .next()
             .and_then(|value| value.to_str().ok())
             .and_then(|value| Uuid::parse_str(value).ok())
-            .ok_or(StatusCode::UNAUTHORIZED)?;
+            .ok_or(Unauthorized)?;
         if profiles.next().is_some() {
-            return Err(StatusCode::UNAUTHORIZED);
+            return Err(Unauthorized);
         }
         Ok(Self(profile))
     }
+}
+
+struct Unauthorized;
+
+impl IntoResponse for Unauthorized {
+    fn into_response(self) -> Response {
+        json_error(StatusCode::UNAUTHORIZED, "Sign in to use Projects.")
+    }
+}
+
+fn json_error(status: StatusCode, error: &'static str) -> Response {
+    (status, Json(serde_json::json!({ "error": error }))).into_response()
+}
+
+async fn no_store(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    response
 }

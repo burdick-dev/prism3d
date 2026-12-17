@@ -129,7 +129,7 @@ fn answer(read: &Read, units: Units) -> Value {
     json!({
         "code": row.code,
         "state": if row.archived_at.is_some() { "used_up" } else { "in_stock" },
-        "removed_at": null,
+        "removed_at": row.removed_at,
         "filament": filament(read, units),
         "amount": {
             "starting": units.weight(row.starting_grams),
@@ -180,8 +180,7 @@ fn filter_of(params: &Params) -> Result<(Filter<'_>, super::page::Page, Units), 
             format!("{state} is not a state. Send in_stock or used_up."),
         ));
     }
-    // No spool is removed yet, so asking for removed ones changes nothing; it is still checked.
-    params.flag("removed", &mut errors);
+    let removed = params.flag("removed", &mut errors);
     let tag = given(params, "tag").map(tag_key);
     if tag.as_deref() == Some("") {
         errors.push(FieldError::parameter(
@@ -198,6 +197,7 @@ fn filter_of(params: &Params) -> Result<(Filter<'_>, super::page::Page, Units), 
         color_id: given(params, "color_id"),
         material: given(params, "material"),
         tag,
+        removed,
     };
     Ok((filter, page, units))
 }
@@ -236,6 +236,19 @@ pub async fn one(
     answered(&state, &code, units).await
 }
 
+/// The spool `code` as it is read for the contract's `Spool`.
+pub(super) async fn read_one(state: &AppState, code: &str) -> Result<Read, Problem> {
+    spool_reads::read(&state.pool, &[code.to_string()])
+        .await?
+        .pop()
+        .ok_or_else(|| Problem::not_found(format!("No spool has the code {code}.")))
+}
+
+/// The `ETag` of `read`, as its answer gives it.
+pub(super) fn version(read: &Read) -> String {
+    super::etag(&answer(read, Units::default()))
+}
+
 /// The spool `code` as the contract's `Spool`, in `units`, with its `ETag`: the answer to reading
 /// it and to each change made to it.
 pub(super) async fn answered(
@@ -243,10 +256,7 @@ pub(super) async fn answered(
     code: &str,
     units: Units,
 ) -> Result<Response, Problem> {
-    let read = spool_reads::read(&state.pool, &[code.to_string()])
-        .await?
-        .pop()
-        .ok_or_else(|| Problem::not_found(format!("No spool has the code {code}.")))?;
+    let read = read_one(state, code).await?;
     Ok(tagged(
         &answer(&read, Units::default()),
         answer(&read, units),

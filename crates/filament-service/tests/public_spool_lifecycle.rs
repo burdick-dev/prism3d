@@ -248,6 +248,27 @@ async fn an_edit_is_a_merge_patch_refused_once_the_spool_changed_since_it_was_re
 }
 
 #[tokio::test]
+async fn an_edit_of_only_the_notes_or_only_the_filament_changes_just_that() {
+    let service = service().await;
+    let code = spool(&service).await;
+    let client = public::client(&service, &["spools:read", "spools:write"]).await;
+    let token = client.token.as_str();
+
+    let notes = json!({ "notes": "In the dry box" });
+    let noted = public::call(&service, token, on(Method::PATCH, SPOOL, &code).body(notes)).await;
+    assert_eq!(noted.status, 200, "{}", noted.body);
+    assert_eq!(noted.body["notes"], "In the dry box");
+    assert_eq!(noted.body["filament"]["edited"], json!([]));
+
+    let brand = json!({ "filament": { "brand": "Mine" } });
+    let branded = public::call(&service, token, on(Method::PATCH, SPOOL, &code).body(brand)).await;
+    assert_eq!(branded.status, 200, "{}", branded.body);
+    assert_eq!(branded.body["filament"]["brand"], "Mine");
+    assert_eq!(branded.body["filament"]["edited"], json!(["brand"]));
+    assert_eq!(branded.body["notes"], "In the dry box");
+}
+
+#[tokio::test]
 async fn a_used_up_spool_is_removed_left_out_of_lists_and_restored() {
     let service = service().await;
     let code = spool(&service).await;

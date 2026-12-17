@@ -60,13 +60,26 @@ pub async fn add(
     let code = added
         .first()
         .map(|added| added.code.clone())
-        .ok_or_else(|| Problem::from(Failure::Refused("No spool was added.".to_string())))?;
+        .ok_or(Failure::Refused("No spool was added.".to_string()))?;
     let mut response = answered(&state, &code, units).await?;
     *response.status_mut() = StatusCode::CREATED;
-    if let Ok(location) = HeaderValue::from_str(&format!("/api/filament/v1/spools/{code}")) {
-        response.headers_mut().insert(LOCATION, location);
-    }
+    let location = HeaderValue::from_str(&format!("/api/filament/v1/spools/{code}"));
+    response
+        .headers_mut()
+        .extend(location.into_iter().map(|location| (LOCATION, location)));
     Ok(response)
+}
+
+/// Whether the spool at `version` may be edited: with no `If-Match`, or one naming that version
+/// or `*`.
+fn matches(headers: &HeaderMap, version: &str) -> bool {
+    headers.get(IF_MATCH).is_none_or(|expected| {
+        expected.to_str().is_ok_and(|expected| {
+            expected
+                .split(',')
+                .any(|tag| tag.trim() == version || tag.trim() == "*")
+        })
+    })
 }
 
 /// Edits a spool by a JSON Merge Patch, in one change. With `If-Match`, a spool changed since
@@ -86,15 +99,8 @@ pub async fn edit(
     // Held until the edit is stored, so the version checked is the one edited.
     history::current(&mut change, &code).await?;
     let read = read_one(&state, &code).await?;
-    if let Some(expected) = headers.get(IF_MATCH) {
-        let matches = expected.to_str().is_ok_and(|expected| {
-            expected
-                .split(',')
-                .any(|tag| tag.trim() == version(&read) || tag.trim() == "*")
-        });
-        if !matches {
-            return Err(Problem::changed());
-        }
+    if !matches(&headers, &version(&read)) {
+        return Err(Problem::changed());
     }
     let now = edit::stored(&mut change, &code).await?;
     let mut reading = Reading::default();
@@ -109,4 +115,28 @@ pub async fn edit(
     edit::apply(&mut change, &code, form).await?;
     change.commit().await?;
     answered(&state, &code, units).await
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderMap;
+    use axum::http::HeaderValue;
+    use axum::http::header::IF_MATCH;
+
+    use super::matches;
+
+    fn asking(tags: &[u8]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(IF_MATCH, HeaderValue::from_bytes(tags).unwrap());
+        headers
+    }
+
+    #[test]
+    fn an_edit_goes_ahead_without_if_match_or_with_one_naming_this_version() {
+        assert!(matches(&HeaderMap::new(), "\"v1\""));
+        assert!(matches(&asking(b"\"v0\", \"v1\""), "\"v1\""));
+        assert!(matches(&asking(b"*"), "\"v1\""));
+        assert!(!matches(&asking(b"\"v0\""), "\"v1\""));
+        assert!(!matches(&asking(b"\xff"), "\"v1\""));
+    }
 }

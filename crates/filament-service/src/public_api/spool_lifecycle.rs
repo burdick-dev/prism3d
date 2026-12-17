@@ -15,7 +15,7 @@ use super::Params;
 use super::caller::Caller;
 use super::problem::FieldError;
 use super::problem::Problem;
-use super::spools::answered;
+use super::spool_actions::plain;
 use crate::AppState;
 use crate::Failure;
 use crate::deleting;
@@ -38,10 +38,8 @@ pub async fn remove(
     Path(code): Path<SpoolCode>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, Problem> {
-    caller.needs(SPOOLS)?;
-    let units = Params(params).only_units()?;
-    removal::take_away(&state, &code).await?;
-    answered(&state, &code, units).await
+    let change = removal::mark(&state, &code, true);
+    plain(&caller, (&state, &code), params, change).await
 }
 
 pub async fn restore(
@@ -50,10 +48,8 @@ pub async fn restore(
     Path(code): Path<SpoolCode>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, Problem> {
-    caller.needs(SPOOLS)?;
-    let units = Params(params).only_units()?;
-    removal::bring_back(&state, &code).await?;
-    answered(&state, &code, units).await
+    let change = removal::mark(&state, &code, false);
+    plain(&caller, (&state, &code), params, change).await
 }
 
 /// The replacement and whether to take the usage off it, or each thing wrong with them.

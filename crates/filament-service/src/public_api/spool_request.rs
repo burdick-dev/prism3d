@@ -32,6 +32,15 @@ const FILAMENT: [(&str, &[&str]); 8] = [
     ("bed_temperature", &["filament.bed"]),
 ];
 
+/// The range the spool shows for `temperature`, which a range naming one end keeps the other of.
+fn kept<'a>(details: &'a Details, temperature: &str) -> Option<&'a filament::catalog::Range> {
+    if temperature == "nozzle_temperature" {
+        details.filament.nozzle.as_ref()
+    } else {
+        details.filament.bed.as_ref()
+    }
+}
+
 /// Collects what is wrong with a request, by JSON Pointer.
 #[derive(Default)]
 pub struct Reading {
@@ -129,32 +138,27 @@ impl Reading {
             return Edits::new();
         };
         let mut edits = Edits::new();
-        for (name, value) in members {
+        for (name, keys) in FILAMENT {
+            let Some(value) = members.get(name) else {
+                continue;
+            };
             let pointer = format!("/filament/{name}");
-            let keys = FILAMENT
-                .iter()
-                .find(|(known, _)| known == name)
-                .map_or(&[][..], |(_, keys)| *keys);
             if value.is_null() {
                 edits.extend(keys.iter().map(|key| (key.to_string(), Value::Null)));
                 continue;
             }
-            let set: Option<Vec<(&str, Value)>> = match name.as_str() {
+            let set: Option<Vec<(&str, Value)>> = match name {
                 "brand" | "name" | "material" => self
                     .text(value, &pointer, false)
                     .map(|text| vec![(keys[0], text)]),
                 "color" => self.color(value, &pointer),
                 "diameter" => self.number(millimeters(Some(value), &pointer), keys[0], &pointer),
                 "density" => self.number(density(Some(value), &pointer), keys[0], &pointer),
-                "nozzle_temperature" | "bed_temperature" => {
-                    let kept = now.and_then(|details| match name.as_str() {
-                        "nozzle_temperature" => details.filament.nozzle.as_ref(),
-                        _ => details.filament.bed.as_ref(),
-                    });
+                temperature => {
+                    let kept = now.and_then(|details| kept(details, temperature));
                     let range = self.range(value, &pointer, kept);
                     range.map(|range| vec![(keys[0], range)])
                 }
-                _ => None,
             };
             for (key, value) in set.unwrap_or_default() {
                 edits.insert(key.to_string(), value);

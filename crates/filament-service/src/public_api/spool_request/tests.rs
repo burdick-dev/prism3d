@@ -1,13 +1,11 @@
 use filament::catalog::Range;
 use filament::details::Details;
 use filament::spool::BoughtAs;
-use filament::spool_change::SpoolEdit;
 use rust_decimal::Decimal;
 use serde_json::json;
 
 use super::Reading;
 use super::new_spool;
-use crate::public_api::spool_patch::patched;
 
 fn pointers(reading: &Reading) -> Vec<&str> {
     reading
@@ -118,67 +116,58 @@ fn each_wrong_value_of_a_new_spool_is_named() {
     }
 }
 
-fn stored() -> SpoolEdit {
-    SpoolEdit {
-        starting_weight_grams: Decimal::from(1000),
-        empty_spool_weight_grams: Some(Decimal::from(200)),
-        bought_on: None,
-        seller: Some("Shop".to_string()),
-        order_number: None,
-        price: Some(Decimal::from(20)),
-        currency: Some("EUR".to_string()),
-        lot: None,
-        notes: Some("old".to_string()),
-    }
-}
-
 #[test]
-fn a_patch_changes_what_it_names_and_clears_what_it_sets_to_null() {
-    let mut details = Details::default();
-    details.filament.nozzle = Some(Range {
-        min: Some(200.0),
-        max: Some(230.0),
-    });
-    let patch = json!({
-        "purchase": { "price": { "amount": "22.49", "currency": "EUR" }, "seller": null },
-        "filament": { "nozzle_temperature": { "min": { "value": 410, "unit": "F" } }, "brand": null },
-        "amount": { "starting": { "value": 2, "unit": "lb" } },
-        "notes": null
-    });
+fn each_wrong_filament_value_is_named_at_its_pointer() {
     let mut reading = Reading::default();
-    let (form, edits) = patched(&patch, stored(), Some(&details), &mut reading);
-    assert!(reading.errors.is_empty(), "{:?}", reading.errors);
-    assert_eq!(form.price, Some("22.49".parse().unwrap()));
-    assert_eq!(form.seller, None);
-    assert_eq!(form.notes, None);
-    assert_eq!(form.starting_weight_grams, "907.185".parse().unwrap());
-    assert_eq!(form.empty_spool_weight_grams, Some(Decimal::from(200)));
-    assert_eq!(
-        edits["filament.nozzle"],
-        json!({ "min": 210.0, "max": 230.0 })
-    );
-    assert_eq!(edits["brand"], json!(null));
-}
-
-#[test]
-fn a_patch_names_each_value_it_cannot_take() {
-    let patch = json!({
-        "amount": { "empty_spool": null, "remaining": { "value": 1, "unit": "g" } },
-        "purchase": { "purchase_date": "soon", "lot": 4 },
-        "filament": { "nozzle_temperature": { "min": { "value": 250, "unit": "C" }, "max": { "value": 200, "unit": "C" } } },
-        "place": null
+    let filament = json!({
+        "density": "heavy",
+        "bed_temperature": { "min": "hot" },
+        "diameter": { "value": -1, "unit": "mm" }
     });
-    let mut reading = Reading::default();
-    patched(&patch, stored(), None, &mut reading);
+    assert!(reading.filament(&filament, None).is_empty());
     let wrong = pointers(&reading);
     for pointer in [
-        "#/amount/empty_spool",
-        "#/amount/remaining",
-        "#/purchase/purchase_date",
-        "#/purchase/lot",
-        "#/filament/nozzle_temperature",
-        "#/place",
+        "#/filament/density",
+        "#/filament/bed_temperature/min",
+        "#/filament/diameter",
     ] {
+        assert!(wrong.contains(&pointer), "{pointer} in {wrong:?}");
+    }
+
+    let mut reading = Reading::default();
+    assert!(reading.filament(&json!("PLA"), None).is_empty());
+    assert_eq!(pointers(&reading), ["#/filament"]);
+}
+
+#[test]
+fn a_bed_range_keeps_the_end_it_does_not_name_and_a_density_is_set() {
+    let mut details = Details::default();
+    details.filament.bed = Some(Range {
+        min: Some(55.0),
+        max: Some(65.0),
+    });
+    let mut reading = Reading::default();
+    let filament = json!({
+        "bed_temperature": { "max": { "value": 70, "unit": "C" } },
+        "density": { "value": 1.24, "unit": "g/cm3" }
+    });
+    let edits = reading.filament(&filament, Some(&details));
+    assert!(reading.errors.is_empty(), "{:?}", reading.errors);
+    assert_eq!(edits["filament.bed"], json!({ "min": 55.0, "max": 70.0 }));
+    assert_eq!(edits["filament.density"], json!(1.24));
+}
+
+#[test]
+fn a_new_spool_needs_its_color_and_a_weight_that_fits() {
+    let mut reading = Reading::default();
+    let form = json!({
+        "filament": { "name": "Galaxy", "material": "PLA" },
+        "starting": { "value": 1e30, "unit": "g" },
+        "purchased_as": "spool"
+    });
+    assert!(new_spool(&form, &mut reading).is_none());
+    let wrong = pointers(&reading);
+    for pointer in ["#/filament/color", "#/starting"] {
         assert!(wrong.contains(&pointer), "{pointer} in {wrong:?}");
     }
 }

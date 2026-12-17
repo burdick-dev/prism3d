@@ -119,9 +119,10 @@ async fn no_such_operation() -> Problem {
 /// for other units sees the same version.
 fn tagged(version: &Value, body: Value) -> Response {
     let mut response = Json(body).into_response();
-    if let Ok(etag) = HeaderValue::from_str(&etag(version)) {
-        response.headers_mut().insert(ETAG, etag);
-    }
+    let etag = HeaderValue::from_str(&etag(version));
+    response
+        .headers_mut()
+        .extend(etag.into_iter().map(|etag| (ETAG, etag)));
     response
 }
 

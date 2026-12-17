@@ -127,14 +127,14 @@ async fn replacing(change: &mut Change<'_>, code: &str, other: &str) -> Result<C
             "A spool cannot replace itself. Choose another spool.".to_string(),
         ));
     }
-    let target = current(change, other)
-        .await
-        .map_err(|failure| match failure {
-            Failure::NotFound(_) => {
-                Failure::Refused("No spool has the replacement's code.".to_string())
-            }
-            other => other,
-        })?;
+    let target = match current(change, other).await {
+        Err(Failure::NotFound(_)) => {
+            return Err(Failure::Refused(
+                "No spool has the replacement's code.".to_string(),
+            ));
+        }
+        found => found?,
+    };
     if target.removed {
         return Err(Failure::Refused(
             "The replacement is removed. Choose a spool that is not.".to_string(),

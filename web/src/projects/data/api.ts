@@ -27,8 +27,15 @@ export type SearchResult = {
 };
 type SearchReply = { kind: "results"; results: SearchResult[] } | { kind: "scope_too_long" };
 
+const unavailableProjectsStatuses = new Set([403, 404, 502, 503]);
+
+export class ProjectsUnavailable extends Error {}
+
 export async function getDiscoverSettings(signal: AbortSignal): Promise<DiscoverSettings> {
   const response = await request("/settings", { signal });
+  if (unavailableProjectsStatuses.has(response.status)) {
+    throw new ProjectsUnavailable("Projects settings are unavailable");
+  }
   requireSuccess(response);
   return response.json();
 }

@@ -56,6 +56,9 @@ test("a client registered in Settings shows its secret once and can be revoked t
   await expect(shown).toHaveCount(0);
 
   await section.getByRole("button", { name: `Revoke ${name}` }).click();
-  await page.getByRole("alertdialog", { name: `Revoke ${name}?` }).getByRole("button", { name: "Revoke" }).click();
+  await page
+    .getByRole("alertdialog", { name: `Revoke ${name}?` })
+    .getByRole("button", { name: "Revoke" })
+    .click();
   await expect(section.getByRole("button", { name: `Revoke ${name}` })).toHaveCount(0);
 });

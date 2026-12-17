@@ -38,6 +38,12 @@ function AreaRow({
   );
 }
 
+/** What keeps a registration from being sent, or null when it can be. */
+function problemWith(name: string, chosen: Set<string>): string | null {
+  if (!name.trim()) return noName;
+  return chosen.size === 0 ? noScope : null;
+}
+
 /** Registering a client: its name and what it may do. */
 export function RegisterForm({
   busy,
@@ -63,7 +69,7 @@ export function RegisterForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const problem = !name.trim() ? noName : chosen.size === 0 ? noScope : null;
+    const problem = problemWith(name, chosen);
     setProblem(problem);
     if (problem) return;
     if (await onRegister(name.trim(), [...chosen])) onCancel();

@@ -62,7 +62,6 @@ describe("the API clients section, listing", () => {
     render(<ApiClients />);
     await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]));
   });
-
 });
 
 describe("the API clients section, registering", () => {
@@ -106,7 +105,6 @@ describe("the API clients section, registering", () => {
     expect(screen.queryByText("example-secret")).toBeNull();
     expect(screen.getByRole("button", { name: "Register a client" })).toBeTruthy();
   });
-
 });
 
 describe("the API clients section, the secret shown once", () => {
@@ -157,7 +155,6 @@ describe("the API clients section, the secret shown once", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("A client already has that name.");
     expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
   });
-
 });
 
 describe("the API clients section, revoking", () => {

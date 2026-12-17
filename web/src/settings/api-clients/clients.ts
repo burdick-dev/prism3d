@@ -38,15 +38,16 @@ export const unshown = "The client was registered, but its secret could not be s
 export const noName = "Give the client a name.";
 export const noScope = "Choose what the client may do.";
 
+/** What `scopes` allow in one area, in words, or null for nothing. */
+function access(area: Area, scopes: string[]): string | null {
+  const allowed = ["read", "write"].filter((kind) => scopes.includes(`${area.key}:${kind}`));
+  return allowed.length ? `${area.name}: ${allowed.join(" and ")}` : null;
+}
+
 /** What a client may do, in words: "Spools: read · Condition: read and write". */
 export function scopeLine(scopes: string[]): string {
   return areas
-    .map((area) => {
-      const read = scopes.includes(`${area.key}:read`);
-      const write = scopes.includes(`${area.key}:write`);
-      if (!read && !write) return null;
-      return `${area.name}: ${read && write ? "read and write" : read ? "read" : "write"}`;
-    })
+    .map((area) => access(area, scopes))
     .filter(Boolean)
     .join(" · ");
 }

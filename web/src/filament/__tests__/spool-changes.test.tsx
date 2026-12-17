@@ -141,6 +141,7 @@ describe("editing and finishing with a spool", () => {
   test("delete asks first, then goes back to my spools", async () => {
     const { api, user } = await open(spool12, {
       [`DELETE ${PATH}`]: { status: 204 },
+      [`GET ${PATH}/deleting`]: { body: { prints: 0, grams: 0, drying_runs: 0, tags: 1 } },
       "GET /api/filament/spools": { body: { attribution: null, counts: {}, groups: [] } },
     });
 
@@ -150,13 +151,15 @@ describe("editing and finishing with a spool", () => {
     const edit = screen.getByRole("dialog");
     await user.click(within(edit).getByText("Finished with it"));
     expect(
-      within(edit).getByText("Only for a mistake, such as a spool added twice. Removes it for good."),
+      within(edit).getByText(
+        "For a mistake, such as a spool added twice. Its prints and drying runs move to a spool you choose.",
+      ),
     ).toBeTruthy();
     await user.click(within(edit).getByRole("button", { name: "Delete…" }));
     expect(api.sent("DELETE", PATH)).toEqual([]);
     await user.click(
       within(
-        screen.getByRole("alertdialog", { name: "Delete spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue)?" }),
+        await screen.findByRole("alertdialog", { name: "Delete spool K7Q2M (Polymaker PolyTerra PLA Aqua Blue)?" }),
       ).getByRole("button", {
         name: "Delete spool",
       }),

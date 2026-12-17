@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { PlaceCard, Places } from "../data/places";
-import { AMS, at, CABINET, chip, DETACHED, DRYER, place, places, SHELF_A } from "./place-fixtures";
+import { AMS, at, CABINET, CODES, chip, DETACHED, DRYER, place, places, SHELF_A } from "./place-fixtures";
 
 const PLACES = "/api/filament/places";
 
@@ -159,7 +159,7 @@ describe("Printers on Places", () => {
     const ams = within(printer).getByRole("region", { name: "H2D Workshop A" });
     expect(within(ams).getByText("AMS 2 Pro")).toBeTruthy();
     expect(within(ams).getByRole("link", { name: "H2D Workshop A" }).getAttribute("href")).toBe(
-      `/filament/places/${AMS}`,
+      `/filament/places/${CODES[AMS]}`,
     );
     const position = (n: number) => within(ams).getByRole("region", { name: `H2D Workshop A, position ${n}` });
     expect(within(position(1)).getByText("Bambu Green").textContent).toBe("Bambu Green · C3MWP");

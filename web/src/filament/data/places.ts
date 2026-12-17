@@ -51,6 +51,8 @@ export type PositionNote = {
 
 export type PlaceCard = {
   id: string;
+  /** Its three-character code, which its page address and label use: "R7K". */
+  code: string;
   name: string;
   kind: StoredKind | "ams" | "external";
   /** For a shelf or cabinet, how many columns stand side by side and how many rows each has. */
@@ -82,6 +84,7 @@ export type Places = { places: PlaceCard[]; not_placed: Chip[] };
 export type OnePlace = {
   place: {
     id: string;
+    code: string;
     name: string;
     kind: PlaceCard["kind"];
     path: string;

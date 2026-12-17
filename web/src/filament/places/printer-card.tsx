@@ -91,7 +91,7 @@ function AmsBox({ place, climate }: { place: PlaceCard; climate?: Climate }) {
   return (
     <section className="printer-box" aria-label={place.name}>
       <header className="printer-box-head">
-        <Link href={placeHref(place.id)}>{place.name}</Link>
+        <Link href={placeHref(place.code)}>{place.name}</Link>
         {amsDetail(place) ? <small>{amsDetail(place)}</small> : null}
       </header>
       <PlaceClimate climate={climate} />
@@ -109,7 +109,7 @@ function Holders({ holders, boxed, climate }: { holders: PlaceCard[]; boxed: boo
           key={holder.id}
           label={holder.label ?? holder.name}
           name={holder.name}
-          href={placeHref(holder.id)}
+          href={placeHref(holder.code)}
           climate={climate.get(holder.id)}
           spools={holder.spools}
           reported={reportedAt(holder, null)}
@@ -158,7 +158,7 @@ export function DetachedCard({
     ) : null;
   return (
     <section className="place-card printer" aria-label={place.name}>
-      <Head name={place.name} href={placeHref(place.id)} summary={detachedSummary(place)} links={links} />
+      <Head name={place.name} href={placeHref(place.code)} summary={detachedSummary(place)} links={links} />
       <PlaceClimate climate={climate} />
       {place.kind === "ams" ? (
         <Positions place={place} cells={positionsOf(place, false)} />

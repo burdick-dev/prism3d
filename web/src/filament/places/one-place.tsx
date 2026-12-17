@@ -19,19 +19,20 @@ import "../my-spools/my-spools.css";
 import "./one-place.css";
 import "./places.css";
 
-/** One place, read again by `reload`; its last answer stays on screen meanwhile. */
-function usePlace(id: string) {
-  const { value, error } = useRead<Answer>(keys.place(id), () => getPlace(id));
-  return { answer: value, error, reload: () => void refresh(keys.place(id)) };
+/** One place, by its code or id, read again by `reload`; its last answer stays on screen meanwhile. */
+function usePlace(which: string) {
+  const { value, error } = useRead<Answer>(keys.place(which), () => getPlace(which));
+  return { answer: value, error, reload: () => void refresh(keys.place(which)) };
 }
 
 /**
  * One place: My spools for the spools in it, a shelf or cabinet's columns and rows, and its code
  * to print (Figma: Laptop 237:3003, Phone 237:3622; a dryer or printer, 149:2243).
  */
-export function OnePlace({ id, search }: { id: string; search: string }) {
-  const { answer, error, reload } = usePlace(id);
-  const climate = usePlaceClimate(id).get(id);
+export function OnePlace({ which, search }: { which: string; search: string }) {
+  const { answer, error, reload } = usePlace(which);
+  const id = answer?.place.id;
+  const climate = usePlaceClimate(id).get(id ?? "");
   const [drying, setDrying] = useState(false);
   const [editing, setEditing] = useState(false);
   const heading = useArrivalFocus<HTMLHeadingElement>(answer !== null);
@@ -42,7 +43,7 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
   const view = placeViewFrom(search);
   const grid = answer ? gridOf(answer.place) : null;
   const change: Change = (next, replace = false) =>
-    navigate(placeHref(id) + placeSearch({ ...view, ...next }), replace);
+    navigate(placeHref(answer?.place.code ?? which) + placeSearch({ ...view, ...next }), replace);
   const back = (
     <Link className="back" href={PLACES}>
       ← Places
@@ -86,7 +87,7 @@ export function OnePlace({ id, search }: { id: string; search: string }) {
         <Results name={place.name} grid={grid} view={view} groups={shelf.groups} total={all.length} change={change} />
       )}
       {place.kind === "dryer" ? <p className="place-note">Putting a spool in a dryer does not record drying.</p> : null}
-      <PlaceCode id={place.id} name={place.path} />
+      <PlaceCode code={place.code} name={place.path} />
       {editing ? (
         <PlaceDialog
           place={place}

@@ -5,7 +5,7 @@ import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
 import type { OnePlace } from "../data/places";
 import type { Group, SpoolPlace } from "../data/spools";
-import { RACK_C } from "./place-fixtures";
+import { CODES, RACK_C } from "./place-fixtures";
 import { groups, shelf } from "./spool-fixtures";
 
 /** Rack C, at a spot or at none. */
@@ -34,6 +34,7 @@ const racked: Group[] = [
 const rack: OnePlace = {
   place: {
     id: RACK_C,
+    code: CODES[RACK_C],
     name: "Rack C",
     kind: "shelf",
     path: "Rack C",
@@ -46,8 +47,8 @@ const rack: OnePlace = {
 };
 
 async function open(search = "", answer: OnePlace = rack) {
-  window.history.replaceState(null, "", `/filament/places/${RACK_C}${search}`);
-  fakeApi({ [`GET /api/filament/places/${RACK_C}`]: { body: answer } });
+  window.history.replaceState(null, "", `/filament/places/${CODES[RACK_C]}${search}`);
+  fakeApi({ [`GET /api/filament/places/${CODES[RACK_C]}`]: { body: answer } });
   render(<FilamentApp />);
   await screen.findByRole("heading", { level: 1, name: "Rack C" });
   return userEvent.setup();
@@ -173,9 +174,9 @@ describe("One place", () => {
 describe("Editing from One place", () => {
   test("Edit opens the place's form and saves it, then shows it again", async () => {
     let edited = false;
-    window.history.replaceState(null, "", `/filament/places/${RACK_C}`);
+    window.history.replaceState(null, "", `/filament/places/${CODES[RACK_C]}`);
     const api = fakeApi({
-      [`GET /api/filament/places/${RACK_C}`]: () => ({
+      [`GET /api/filament/places/${CODES[RACK_C]}`]: () => ({
         body: edited ? { ...rack, place: { ...rack.place, name: "Rack D", path: "Rack D" } } : rack,
       }),
       [`PATCH /api/filament/places/${RACK_C}`]: () => {
@@ -203,9 +204,9 @@ describe("Editing from One place", () => {
   });
 
   test("a deleted place goes back to Places", async () => {
-    window.history.replaceState(null, "", `/filament/places/${RACK_C}`);
+    window.history.replaceState(null, "", `/filament/places/${CODES[RACK_C]}`);
     fakeApi({
-      [`GET /api/filament/places/${RACK_C}`]: { body: { ...rack, shelf: { ...shelf, groups: [] } } },
+      [`GET /api/filament/places/${CODES[RACK_C]}`]: { body: { ...rack, shelf: { ...shelf, groups: [] } } },
       [`DELETE /api/filament/places/${RACK_C}`]: { status: 204 },
       "GET /api/filament/places": { body: { places: [], not_placed: [] } },
       "GET /api/filament/reusable-spools": { body: { reusable_spools: [] } },
@@ -228,9 +229,9 @@ describe("Editing from One place", () => {
   });
 
   test("an AMS is only renamed: its kind and positions come from its printer", async () => {
-    window.history.replaceState(null, "", `/filament/places/${RACK_C}`);
+    window.history.replaceState(null, "", `/filament/places/${CODES[RACK_C]}`);
     const api = fakeApi({
-      [`GET /api/filament/places/${RACK_C}`]: {
+      [`GET /api/filament/places/${CODES[RACK_C]}`]: {
         body: { ...rack, place: { ...rack.place, kind: "ams", columns: null, rows: null } },
       },
       [`PATCH /api/filament/places/${RACK_C}`]: { body: { id: RACK_C } },

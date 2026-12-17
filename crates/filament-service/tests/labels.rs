@@ -150,17 +150,25 @@ async fn a_place_code_opens_the_places_page_and_saves_under_its_name() {
         .await;
     assert_eq!(status, 201, "{dry_box}");
     let dry_box = dry_box["id"].as_str().expect("id");
+    let code: String = sqlx::query_scalar("select code from places where id = $1::uuid")
+        .bind(dry_box)
+        .fetch_one(&service.pool)
+        .await
+        .expect("code");
 
-    let view = service
-        .fetch(&format!("/api/filament/labels/places/{dry_box}.png"))
-        .await;
-    assert_eq!(view.status(), 200);
-    assert_eq!(header(&view, "content-type"), "image/png");
-    let png = view.bytes().await.expect("bytes");
-    assert_eq!(
-        scan(&png),
-        format!("https://prism3d.example/filament/places/{dry_box}")
-    );
+    // By its code, and by its id, as a page from before place codes asks: either opens it by code.
+    for key in [code.as_str(), dry_box] {
+        let view = service
+            .fetch(&format!("/api/filament/labels/places/{key}.png"))
+            .await;
+        assert_eq!(view.status(), 200, "{key}");
+        assert_eq!(header(&view, "content-type"), "image/png");
+        let png = view.bytes().await.expect("bytes");
+        assert_eq!(
+            scan(&png),
+            format!("https://prism3d.example/filament/places/{code}")
+        );
+    }
 
     let pdf = service
         .fetch(&format!(

@@ -48,8 +48,8 @@ function pageAt(path: string, search: string): { key: string; view: ReactNode } 
   if (path === IMPORT_SPOOLS) return { key: path, view: <ImportSpools /> };
   if (path === CATALOG) return { key: "", view: <Catalog search={search} /> };
   if (path === PLACES) return { key: "", view: <Places /> };
-  const place = placeId(path);
-  if (place) return { key: path, view: <OnePlace key={place} id={place} search={search} /> };
+  const place = placeKey(path);
+  if (place) return { key: path, view: <OnePlace key={place} which={place} search={search} /> };
   const code = spoolCode(path);
   if (code !== null) return { key: path, view: <SpoolPage key={code} code={code} search={search} /> };
   const color = idAfter(path, COLORS);
@@ -75,10 +75,14 @@ function scannedSpool(path: string): string | null {
   return new RegExp(`^/filament/s/${CODE}$`, "i").exec(path)?.[1].toUpperCase() ?? null;
 }
 
-/** The place id in a place's address, such as /filament/places/0f6c…. */
-function placeId(path: string): string | null {
-  const match = /^\/filament\/places\/([0-9a-f-]{36})$/i.exec(path);
-  return match ? match[1] : null;
+/**
+ * The place in a place's address: its code, such as /filament/places/R7K, in capitals, or its id,
+ * which an address from before place codes carries (ADR 0021).
+ */
+function placeKey(path: string): string | null {
+  const match = /^\/filament\/places\/([A-HJKMNP-Z2-9]{3}|[0-9a-f-]{36})$/i.exec(path);
+  if (!match) return null;
+  return match[1].length === 3 ? match[1].toUpperCase() : match[1];
 }
 
 /**

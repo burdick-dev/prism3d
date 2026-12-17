@@ -14,8 +14,8 @@ describe("what a change marks old", () => {
     ]);
   });
 
-  test("a place: its page, Places, and every spool, whose place shows on its row and page", () => {
-    expect(affected("places", ["a"])).toEqual([["place", "a"], ["places"], ["shelf"], ["spool"]]);
+  test("a place: every open place's page, which is read by code, Places, and every spool", () => {
+    expect(affected("places", ["a"])).toEqual([["place"], ["places"], ["shelf"], ["spool"]]);
   });
 
   test("a drying run: its spools' pages, the lists that count drying, and its dryer", () => {

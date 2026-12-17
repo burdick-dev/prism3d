@@ -4,9 +4,14 @@
 //!
 //! It is reached only through the proxy, which asks `prism3d` whether the caller is let in before
 //! it forwards anything under `/filament` or `/api/filament/`. This service has no sign-in, session
-//! key or identity provider, and does not read the identity tables.
+//! key or identity provider, and does not read the identity tables. The public API under
+//! `/api/filament/v1/` is the exception: its callers are integrations, which bring access tokens
+//! this service issued to the clients registered in settings (ADR 0021). The proxy forwards it only
+//! while sign-in is required.
 
 mod ams_drying;
+mod api_clients;
+mod api_token;
 mod catalog;
 mod changes;
 mod custom;
@@ -261,6 +266,8 @@ fn app(
     };
     Router::new()
         .route("/api/filament/health", get(health))
+        .merge(api_clients::routes())
+        .merge(api_token::routes())
         .merge(catalog::routes())
         .merge(changes::routes())
         .merge(import_commit::routes())

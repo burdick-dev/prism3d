@@ -2126,7 +2126,7 @@ components:
         scope: spools:read condition:write
     Token:
       value:
-        access_token: eyJhbGciOiJFZERTQSJ9.example
+        access_token: q3XoV9cJ2nT6bW1yK8eR4uL0sA7dF5gH2jP9mZ3vC6x
         token_type: Bearer
         expires_in: 3600
         scope: spools:read condition:write

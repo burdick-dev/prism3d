@@ -59,7 +59,8 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
         " as details, remaining_weight_grams::float8 as remaining_grams, \
          starting_weight_grams::float8 as starting_grams, price::float8 as price, currency, \
          archived_at, archive_reason as reason, seller, order_number \
-         from spools s where archived_at is not null order by archived_at desc, number desc",
+         from spools s where archived_at is not null and removed_at is null \
+         order by archived_at desc, number desc",
     ))
     .fetch_all(&state.pool)
     .await?;

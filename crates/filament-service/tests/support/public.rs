@@ -63,6 +63,43 @@ pub async fn revoke(service: &Service, client: &Client) {
     assert_eq!(response.status().as_u16(), 204);
 }
 
+/// An answer: its status, its headers and its body, `null` for none.
+pub struct Answer {
+    pub status: u16,
+    pub headers: reqwest::header::HeaderMap,
+    pub body: Value,
+}
+
+impl Answer {
+    /// The answer's header `name`, or `""` without one.
+    pub fn header(&self, name: &str) -> &str {
+        self.headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+    }
+}
+
+/// Reads `response` and checks it as an answer of `method` at `template`.
+async fn answer(response: reqwest::Response, method: &str, template: &str) -> Answer {
+    let status = response.status().as_u16();
+    let headers = response.headers().clone();
+    let text = response.text().await.unwrap_or_default();
+    let body: Value = if text.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"))
+    };
+    let answer = Answer {
+        status,
+        headers,
+        body,
+    };
+    let content_type = answer.header("content-type").to_string();
+    contract::check(method, template, status, &content_type, &answer.body);
+    answer
+}
+
 /// `GET` of `path` under the API with `token`, checked as an answer of the operation at
 /// `template`. Answers the status and the body.
 pub async fn get(
@@ -76,15 +113,79 @@ pub async fn get(
         request = request.bearer_auth(token);
     }
     let response = request.send().await.expect("request");
-    let status = response.status().as_u16();
-    let content_type = response
-        .headers()
-        .get("content-type")
-        .map(|value| value.to_str().expect("content type").to_string())
-        .unwrap_or_default();
-    let body: Value = response.json().await.expect("a JSON answer");
-    contract::check("get", template, status, &content_type, &body);
-    (status, body)
+    let answer = answer(response, "get", template).await;
+    (answer.status, answer.body)
+}
+
+/// A call of the operation at `template`, such as `/spools/{code}`, for [`call`].
+pub struct Call<'a> {
+    pub method: reqwest::Method,
+    pub template: &'a str,
+    pub path: String,
+    /// The body, and whether it is checked against the contract before it is sent: a body sent on
+    /// purpose to be refused is not.
+    pub body: Option<(Value, bool)>,
+    /// The `ETag` an edit names in `If-Match`.
+    pub if_match: Option<String>,
+}
+
+impl<'a> Call<'a> {
+    pub fn new(method: reqwest::Method, template: &'a str, path: &str) -> Self {
+        Self {
+            method,
+            template,
+            path: path.to_string(),
+            body: None,
+            if_match: None,
+        }
+    }
+
+    pub fn body(self, body: Value) -> Self {
+        Self {
+            body: Some((body, true)),
+            ..self
+        }
+    }
+
+    pub fn wrong_body(self, body: Value) -> Self {
+        Self {
+            body: Some((body, false)),
+            ..self
+        }
+    }
+
+    pub fn if_match(self, etag: &str) -> Self {
+        Self {
+            if_match: Some(etag.to_string()),
+            ..self
+        }
+    }
+}
+
+/// Makes `call` under the API with `token`: its body checked against the operation's request, and
+/// the answer against its responses. An edit sends its body as a JSON Merge Patch.
+pub async fn call(service: &Service, token: &str, call: Call<'_>) -> Answer {
+    let name = call.method.as_str().to_ascii_lowercase();
+    let patch = call.method == reqwest::Method::PATCH;
+    let mut request = reqwest::Client::new()
+        .request(call.method, service.url(&format!("{PREFIX}{}", call.path)))
+        .bearer_auth(token);
+    if let Some((body, checked)) = call.body {
+        if checked {
+            contract::check_request(&name, call.template, &body);
+        }
+        let media = if patch {
+            "application/merge-patch+json"
+        } else {
+            "application/json"
+        };
+        request = request.header("content-type", media).body(body.to_string());
+    }
+    if let Some(etag) = call.if_match {
+        request = request.header("if-match", etag);
+    }
+    let response = request.send().await.expect("request");
+    answer(response, &name, call.template).await
 }
 
 /// `method` of `path` under the API with `token` and `body`, checked as a call of the operation at
@@ -97,29 +198,8 @@ pub async fn send(
     (template, path): (&str, &str),
     body: Option<(Value, bool)>,
 ) -> (u16, Value) {
-    let name = method.as_str().to_ascii_lowercase();
-    let mut request = reqwest::Client::new()
-        .request(method, service.url(&format!("{PREFIX}{path}")))
-        .bearer_auth(token);
-    if let Some((body, checked)) = body {
-        if checked {
-            contract::check_request(&name, template, &body);
-        }
-        request = request.json(&body);
-    }
-    let response = request.send().await.expect("request");
-    let status = response.status().as_u16();
-    let content_type = response
-        .headers()
-        .get("content-type")
-        .map(|value| value.to_str().expect("content type").to_string())
-        .unwrap_or_default();
-    let text = response.text().await.expect("an answer");
-    let body: Value = if text.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_str(&text).expect("a JSON answer")
-    };
-    contract::check(&name, template, status, &content_type, &body);
-    (status, body)
+    let mut request = Call::new(method, template, path);
+    request.body = body;
+    let answer = call(service, token, request).await;
+    (answer.status, answer.body)
 }

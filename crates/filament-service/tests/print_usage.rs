@@ -494,3 +494,45 @@ async fn the_slicers_grams_read_after_the_job_ended_are_still_taken_off() {
         (vec![print("Bracket", "finished", json!(41.5))], 758.5)
     );
 }
+
+/// A print moved to a replacement when its spool is deleted keeps the starting weight it was
+/// charged from: a later correction takes off the replacement only the difference, worked out
+/// from the deleted spool's 1000 g, never from the replacement's own 500 g (ADR 0021).
+#[tokio::test]
+async fn a_print_moved_by_a_delete_is_corrected_by_the_difference_from_its_own_weights() {
+    let (service, ams) = service().await;
+    let tagged = spool(&service, &ams, 1, Some(TAG)).await;
+    let replacement = service
+        .add(json!({
+            "color_id": BASIC_RED,
+            "starting_weight_grams": 500,
+            "bought_as": "refill",
+        }))
+        .await;
+    let pool = &service.pool;
+    let bracket = job(pool, "Bracket").await;
+    let percents = |now| Used {
+        position: 1,
+        tag: Some(TAG),
+        percents: Some((80.0, now)),
+        slicer_grams: None,
+        progress: 0.3,
+    };
+    used(pool, bracket, percents(76.0)).await;
+    assert_eq!(prints(&service, &tagged).await.1, 760.0);
+
+    let path = format!("/api/filament/spools/{tagged}?replacement={replacement}");
+    let (status, body) = service.send(reqwest::Method::DELETE, &path, None).await;
+    assert_eq!(status, 204, "{body}");
+    assert_eq!(
+        prints(&service, &replacement).await,
+        (vec![print("Bracket", "printing", json!(40.0))], 460.0),
+        "the print and its 40 g moved"
+    );
+    used(pool, bracket, percents(74.0)).await;
+    assert_eq!(
+        prints(&service, &replacement).await,
+        (vec![print("Bracket", "printing", json!(60.0))], 440.0),
+        "2% more of the deleted 1000 g spool, not of the replacement's 500 g"
+    );
+}

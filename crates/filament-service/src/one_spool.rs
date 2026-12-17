@@ -56,6 +56,7 @@ struct Row {
     added_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
     archive_reason: Option<String>,
+    removed_at: Option<DateTime<Utc>>,
     place_code: Option<String>,
     place_name: Option<String>,
     place_kind: Option<String>,
@@ -153,6 +154,8 @@ pub struct Spool {
     added_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
     archive_reason: Option<String>,
+    /// When it was removed from every list; `None` while it is not.
+    removed_at: Option<DateTime<Utc>>,
     /// Oldest first. The QR label is not one: every spool has it.
     tags: Vec<Tag>,
     /// The drying runs it was in, newest first.
@@ -238,7 +241,7 @@ async fn read_rows(connection: &mut PgConnection, codes: &[&str]) -> Result<Vec<
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          s.own_spool_weight_grams::float8 as own_spool_grams, s.bought_on, s.seller, s.order_number, \
          s.price::text as price, s.currency, s.lot, s.notes, s.created_at as added_at, \
-         s.archived_at, s.archive_reason, p.code as place_code, \
+         s.archived_at, s.archive_reason, s.removed_at, p.code as place_code, \
          place_name(p.name, p.label, pr.name) as place_name, p.kind as place_kind, \
          spot_text(place_name(p.name, p.label, pr.name), p.column_count, s.spot_column, \
          s.spot_row, s.position) as place_path, \
@@ -370,6 +373,7 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
         added_at: row.added_at,
         archived_at: row.archived_at,
         archive_reason: row.archive_reason,
+        removed_at: row.removed_at,
         tags: lists.tags,
         drying: lists.drying,
         prints: lists.prints,
@@ -378,23 +382,4 @@ fn spool(row: Row, details: Option<Details>, lists: Lists) -> Spool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_spool_sits_on_its_own_spool_before_a_reusable_one_and_a_refill_has_none() {
-        let reusable = Uuid::nil();
-        let name = Some("Masterspool".to_string());
-        assert!(matches!(
-            held(Some(250.0), Some(reusable), &name, Some(200.0)),
-            Some(Holder::Own { empty_grams }) if empty_grams == 250.0
-        ));
-        assert!(matches!(
-            held(None, Some(reusable), &name, Some(200.0)),
-            Some(Holder::Reusable { empty_grams, .. }) if empty_grams == 200.0
-        ));
-        assert!(held(None, Some(reusable), &None, Some(200.0)).is_none());
-        assert!(held(None, Some(reusable), &name, None).is_none());
-        assert!(held(None, None, &None, None).is_none());
-    }
-}
+mod tests;

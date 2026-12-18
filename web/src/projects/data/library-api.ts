@@ -1,4 +1,5 @@
 import type { SearchResult } from "./api";
+import { saveTimeoutMs, upload } from "./upload";
 
 const libraryApi = "/api/projects/library";
 
@@ -9,6 +10,7 @@ export type Project = {
   creator: string | null;
   license: string | null;
   file_name: string;
+  file_count?: number;
   revision_id: string;
   original?: { file_name: string; size: number; sha256: string };
   location_id: string;
@@ -100,7 +102,10 @@ export function getProject(id: string, signal: AbortSignal): Promise<Project> {
   return read(projectApi(id), signal);
 }
 
-export function projectDownload({ id, revision_id }: Project, kind: "original" | "rebuilt") {
+export function projectDownload(
+  { id, revision_id }: Pick<Project, "id" | "revision_id">,
+  kind: "original" | "rebuilt",
+) {
   const endpoint = kind === "original" ? "original" : "download";
   return `${projectApi(id)}/revisions/${encodeURIComponent(revision_id)}/${endpoint}`;
 }
@@ -109,29 +114,20 @@ export function projectCover(id: string) {
   return `${projectApi(id)}/cover`;
 }
 
-function projectApi(id: string) {
+export function projectApi(id: string) {
   return `${libraryApi}/${encodeURIComponent(id)}`;
 }
 
-async function read<T>(path: string, signal: AbortSignal): Promise<T> {
+export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal });
   if (!response.ok) throw new LibraryReadError(response.status);
   return response.json();
 }
 
 const saveFallback = "Could not save the project. Try again.";
-// Allow the service's 120 s upload and 180 s storage limits plus processing time.
-const saveTimeoutMs = 330_000;
 
 export async function saveProject(project: ProjectImport): Promise<Project> {
-  const response = await fetch(libraryApi, {
-    method: "POST",
-    headers: { "X-Prism3D-Upload": "1" },
-    body: importForm(project),
-    signal: AbortSignal.timeout(saveTimeoutMs),
-  }).catch(() => {
-    throw new Error(saveFallback);
-  });
+  const response = await upload(libraryApi, importForm(project), saveFallback);
   return readSaveReply(response, project.source);
 }
 
@@ -216,7 +212,7 @@ function validationError(source: ImportSource, reply: SaveReply | null) {
   return reply?.code === "invalid_file" ? new InvalidFile(message) : new ImportRejected(message);
 }
 
-function errorMessage(error: unknown, fallback: string) {
+export function errorMessage(error: unknown, fallback: string) {
   return (typeof error === "string" ? error.trim() : "") || fallback;
 }
 
@@ -237,7 +233,7 @@ function isProject(reply: Partial<Project> | null): reply is Project {
   return required.every(isNonEmptyString) && attribution.every(isNullableString) && typeof reply.can_move === "boolean";
 }
 
-function isNonEmptyString(value: unknown) {
+export function isNonEmptyString(value: unknown) {
   return typeof value === "string" && value.length > 0;
 }
 

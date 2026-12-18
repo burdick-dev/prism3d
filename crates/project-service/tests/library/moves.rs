@@ -95,14 +95,50 @@ impl LibraryMove {
             .await
     }
 
+    async fn save_step(
+        &self,
+        save_id: Uuid,
+        parent: Option<&Value>,
+        bytes: &'static [u8],
+    ) -> Response {
+        let mut form = Form::new()
+            .text("save_id", save_id.to_string())
+            .part("file", Part::bytes(bytes).file_name("mount.step"));
+        if let Some(parent) = parent {
+            form = form.text(
+                "parent_revision_id",
+                parent["revision_id"].as_str().unwrap().to_owned(),
+            );
+        }
+        self.api
+            .client
+            .post(format!("{}/{}/files", self.api.endpoint, self.id()))
+            .header("X-Prism3D-Profile", self.writer.to_string())
+            .header("X-Prism3D-Upload", "1")
+            .multipart(form)
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn step_download(&self, saved: &Value) -> Response {
+        let revision = saved["revision_id"].as_str().unwrap();
+        self.api
+            .get(
+                &format!("/{}/revisions/{revision}/download", self.id()),
+                Some(self.writer),
+            )
+            .await
+    }
+
     // Model a subsequent save: no new import receipt, and potentially different parts.
     async fn retain(&self, bytes_from: &Value) -> Uuid {
         let revision = Uuid::new_v4();
         sqlx::query(
             "insert into project_file_revisions
-                (id, file_id, saved_by, origin, source_url, manifest, manifest_sha256)
+                (id, file_id, saved_by, origin, source_url, manifest, manifest_sha256, revision_number)
              select $1, original.file_id, original.saved_by, original.origin,
-                    original.source_url, package.manifest, package.manifest_sha256
+                    original.source_url, package.manifest, package.manifest_sha256, 2
              from project_file_revisions original, project_file_revisions package
              where original.id = $2 and package.id = $3",
         )
@@ -114,6 +150,105 @@ impl LibraryMove {
         .unwrap();
         revision
     }
+}
+
+#[tokio::test]
+async fn every_file_revision_moves_even_when_the_original_location_loses_the_bytes() {
+    let storage = Rustfs::start().await;
+    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let first = response_json(case.save_step(Uuid::new_v4(), None, b"one").await, 201).await;
+    let receipt = Uuid::new_v4();
+    let next = response_json(case.save_step(receipt, Some(&first), b"two").await, 201).await;
+    let archived = case
+        .move_to(case.writer, &case.project, &case.archive, 200)
+        .await;
+    assert_eq!(archived["file_count"], 2);
+    remove_part(&storage, b"one").await;
+    remove_part(&storage, b"two").await;
+    assert_eq!(
+        case.step_download(&first).await.bytes().await.unwrap(),
+        &b"one"[..]
+    );
+    assert_eq!(
+        case.step_download(&next).await.bytes().await.unwrap(),
+        &b"two"[..]
+    );
+    assert_eq!(
+        response_json(case.save_step(receipt, Some(&first), b"two").await, 200).await,
+        next
+    );
+    case.move_to(case.writer, &archived, &case.project["location_id"], 200)
+        .await;
+    assert_eq!(
+        case.step_download(&first).await.bytes().await.unwrap(),
+        &b"one"[..]
+    );
+    assert_eq!(
+        case.step_download(&next).await.bytes().await.unwrap(),
+        &b"two"[..]
+    );
+    overwrite_blob(&storage, &blob_key(b"one"), ByteStream::from_static(b"bad")).await;
+    response_json(case.step_download(&first).await, 503).await;
+    let source = case.detail(case.writer).await;
+    case.move_to(case.writer, &source, &case.archive, 503).await;
+    assert_eq!(case.detail(case.writer).await, source);
+}
+
+#[tokio::test]
+async fn a_move_during_a_save_rejects_the_old_binding_and_allows_a_retry() {
+    let storage = Rustfs::start().await;
+    let (relay, task, reading, resume) =
+        settings::gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::GET).await;
+    let case = LibraryMove::start(&storage, &relay).await;
+    let first = response_json(case.save_step(Uuid::new_v4(), None, b"one").await, 201).await;
+    let save_id = Uuid::new_v4();
+    // Reusing the same bytes forces a verification GET before publication.
+    let save = || case.save_step(save_id, Some(&first), b"one");
+    let (stale, ()) = tokio::join!(save(), async {
+        tokio::time::timeout(Duration::from_secs(10), reading.notified())
+            .await
+            .unwrap();
+        case.move_to(case.writer, &case.project, &case.archive, 200)
+            .await;
+        resume.notify_one();
+    });
+    response_json(stale, 409).await;
+    let saved = response_json(save().await, 201).await;
+    assert_eq!(response_json(save().await, 200).await, saved);
+    remove_part(&storage, b"one").await;
+    assert_eq!(
+        case.step_download(&saved).await.bytes().await.unwrap(),
+        &b"one"[..]
+    );
+    task.abort();
+}
+
+#[tokio::test]
+async fn saving_a_file_while_a_move_reads_the_source_prevents_the_switch() {
+    let storage = Rustfs::start().await;
+    let (relay, task, reading, resume) =
+        settings::gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::GET).await;
+    let case = LibraryMove::start(&storage, &relay).await;
+    let (_, first) = tokio::join!(
+        case.move_to(case.writer, &case.project, &case.archive, 409),
+        async {
+            tokio::time::timeout(Duration::from_secs(10), reading.notified())
+                .await
+                .unwrap();
+            let saved = case.save_step(Uuid::new_v4(), None, b"new file").await;
+            resume.notify_one();
+            response_json(saved, 201).await
+        }
+    );
+    assert_eq!(
+        case.detail(case.writer).await["location_id"],
+        case.project["location_id"]
+    );
+    assert_eq!(
+        case.step_download(&first).await.bytes().await.unwrap(),
+        &b"new file"[..]
+    );
+    task.abort();
 }
 
 #[tokio::test]

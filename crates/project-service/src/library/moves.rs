@@ -90,14 +90,14 @@ impl Move {
         }
         // Location reservations protect both backends through commit. Project
         // writers need not wait for storage I/O: lock and compare only at the end.
-        let (current, revision) = records::writer_location(tx, profile, id, false).await?;
+        let (current, revision) = store::writer_location(&mut **tx, profile, id, false).await?;
         if !self.needed(current, revision)? {
             return Ok(());
         }
         let source = settings::backend(tx, state, self.source_id).await?;
         let destination = settings::backend(tx, state, self.location_id).await?;
         let copied = copy_history(tx, id, &source, &destination, state.limits, &lease).await?;
-        let (current, revision) = records::writer_location(tx, profile, id, true).await?;
+        let (current, revision) = store::writer_location(&mut **tx, profile, id, true).await?;
         if self.needed(current, revision)? {
             records::switch(tx, id, self.location_id, &copied).await?;
         }
@@ -116,12 +116,7 @@ async fn copy_history(
     let mut revisions = records::revisions(tx, id, false);
     let mut copied = Vec::new();
     while let Some(revision) = revisions.try_next().await? {
-        let (key, manifest) = revision.checked()?;
-        copy(source, destination, manifest, limits, lease).await?;
-        if let Some(original) = &key.original {
-            original.copy_to(source, destination, limits, lease).await?;
-        }
-        copied.push(key);
+        copied.push(copy_revision(source, destination, revision, limits, lease).await?);
     }
     if copied.is_empty() {
         return Err(changed());
@@ -129,7 +124,24 @@ async fn copy_history(
     Ok(copied)
 }
 
-async fn copy(
+async fn copy_revision(
+    source: &Backend,
+    destination: &Backend,
+    revision: records::Revision,
+    limits: Limits,
+    lease: &Lease,
+) -> Result<records::Key, ApiError> {
+    let (key, manifest) = revision.checked()?;
+    if let Some(manifest) = manifest {
+        copy_parts(source, destination, manifest, limits, lease).await?;
+    }
+    if let Some(original) = &key.original {
+        original.copy_to(source, destination, limits, lease).await?;
+    }
+    Ok(key)
+}
+
+async fn copy_parts(
     source: &Backend,
     destination: &Backend,
     manifest: Manifest,

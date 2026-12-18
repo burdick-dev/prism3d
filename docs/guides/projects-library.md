@@ -39,6 +39,16 @@ If Library says storage is unavailable, run `docker compose ps -a projects rustf
 
 The `projects_blobs` Compose volume holds the files and Postgres holds the Library records. Back up both and keep the `project_storage_keys` credentials volume with the workshop. Don't run `docker compose down -v` on a workshop you want to keep.
 
+## Add a file or save a revision
+
+Open a saved project and choose **Add file** under **Files**. Add one non-empty file at a time, up to 64 MiB. You can keep CAD source, STEP exports, meshes, G-code, assembly instructions, images and other supporting files together. Files stay in the project's storage location. Adding one doesn't create another Library entry or replace the imported 3MF.
+
+Choose **Save revision** on the version you edited. You may change the name, but keep the same extension. To store a different representation, such as a STEP export of a CAD file, use **Add file** instead. Two files with the same name still have separate histories.
+
+For example, save two different edits from revision 1. Revisions 2 and 3 both point back to 1. Neither replaces the other, and each download returns the bytes saved for that revision. You can also save a revision of the original 3MF. Its original import, cover and attribution stay intact.
+
+If the response is interrupted, use **Retry save** for the same upload. Members with read access can browse and download revisions but cannot add files or save changes. Projects checks the structure of 3MF packages. Other file types are stored as supplied, not checked for safety, executed or sent to a printer. Only open files you trust.
+
 ## Storage locations
 
 Open **Settings → Projects → Storage locations**. Any signed-in workshop member can add a location, rename it or change the default. Use only storage trusted by the whole workshop. People with direct access to a bucket or folder can read its contents outside Prism3D.

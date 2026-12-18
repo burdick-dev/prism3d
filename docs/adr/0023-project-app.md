@@ -180,3 +180,17 @@ Verify with disposable S3 and filesystem locations: upgrade an existing Library,
 Keep the part manifest for a revision and rebuild its ZIP on **Download 3MF**. In addition, for a new import, keep the exact incoming archive as one immutable blob in the same location. Its key hashes the complete input bytes, not the part manifest. **Download original** verifies the archive's size and SHA-256 before returning it under its imported filename. A rebuild can preserve the parts but lose ZIP metadata; it is never a substitute for the original.
 
 The importing revision records the original alongside its provenance. Reusing the same bytes does not share membership, attribution or filenames. An identical archive costs no additional blob at the same location; a different ZIP with identical parts costs one additional archive. Protect originals from automatic revision cleanup. Copy and verify them on moves. Older imports without an original remain rebuildable, not retroactively exact.
+
+### Project files and revision history
+
+> A **project** belongs to its **members** and holds models. It holds nothing else.
+>
+> A **file** belongs to a model and has a **kind**: `source` (CAD), `exchange` (STEP), `mesh` (STL, OBJ), `print` (3MF with plates and settings), or `sliced` (G-code or a sliced 3MF).
+
+~~A **project** belongs to its **members** and holds models. It holds nothing else.~~
+
+~~A **file** belongs to a model and has a **kind**: `source` (CAD), `exchange` (STEP), `mesh` (STL, OBJ), `print` (3MF with plates and settings), or `sliced` (G-code or a sliced 3MF).~~
+
+A project belongs to its members and holds models and files. Files belong directly to one project; a file may additionally belong to a model in that project. This lets a person add design files before organizing models and keep project-wide instructions or reference material without inventing a model. In addition to the five design and fabrication kinds, recognize `document`, `image` and `other`. Unknown formats are opaque attachments.
+
+A file ID identifies the logical file. A revision ID identifies one save, including its filename at that time. Content hashes identify bytes, not files or ancestry. A local upload can start a history without claiming a community origin. Subsequent saves explicitly name one parent on the same file. Two saves from one parent start separate lines of work, even when the names match. A different representation is a separate file, not an edit. Adding a file does not claim how it was derived.

@@ -343,6 +343,13 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
     assert_eq!(replay["location_id"], location["id"]);
     assert!(replay.get("original").is_none());
     response_json(originals::download(&upgraded, profile, &replay).await, 404).await;
+    let path = format!("/{}/files", saved["id"].as_str().unwrap());
+    let history = response_json(upgraded.get(&path, Some(profile)).await, 200).await;
+    let initial = &history["files"][0]["revisions"][0];
+    assert_eq!(initial["id"], saved["revision_id"]);
+    assert_eq!(initial["file_name"], FILE_NAME);
+    assert!(initial["sha256"].is_null());
+    assert_eq!(replay["file_count"], 1);
     assert_roundtrip(upgraded.get(&download_path(&saved), Some(profile)).await).await;
 }
 

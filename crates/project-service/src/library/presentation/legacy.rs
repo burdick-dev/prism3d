@@ -128,12 +128,8 @@ async fn read_saved_details(
     let revision_row = store::revision(&state.pool, profile, project, revision)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let manifest = revision_row.manifest.0;
-    if !store::manifest_digest(&manifest)
-        .is_ok_and(|digest| digest.as_slice() == revision_row.manifest_sha256)
-    {
-        return Err(ApiError::storage("verify project presentation manifest"));
-    }
+    let manifest = revision_row.manifest.ok_or_else(ApiError::not_found)?.0;
+    store::verify_manifest(Some(&manifest), revision_row.manifest_sha256.as_deref())?;
     let bucket = settings::reader(state, revision_row.location_id).await?;
     let manifest = Arc::new(manifest);
     let prefetched = prefetch(&bucket, manifest.clone(), flight).await?;

@@ -12,7 +12,8 @@ use crate::three_mf::Manifest;
 const SELECT: &str = "select library.id, library.title, library.source_url, library.creator,
     library.license, library.file_name, library.revision_id, embedded, discovery,
     library.location_id, library.location_name, library.location_revision, library.can_move,
-    revision.original
+    revision.original,
+    (select count(*) from project_files f where f.project_id = library.id) as file_count
     from project_library library left join project_revision_presentations
     using (revision_id)
     join project_file_revisions revision on revision.id = library.revision_id";
@@ -29,6 +30,7 @@ pub(super) struct Project {
     creator: Option<String>,
     license: Option<String>,
     pub(super) file_name: String,
+    file_count: i64,
     pub(super) revision_id: Uuid,
     #[serde(skip_serializing_if = "Option::is_none")]
     original: Option<Json<Original>>,
@@ -70,12 +72,47 @@ pub(super) struct Revision {
     pub location_id: Uuid,
     pub file_name: String,
     pub original: Option<Json<Original>>,
-    pub manifest: Json<Manifest>,
-    pub manifest_sha256: Vec<u8>,
+    pub manifest: Option<Json<Manifest>>,
+    pub manifest_sha256: Option<Vec<u8>>,
 }
 
 pub(super) fn manifest_digest(manifest: &Manifest) -> Result<[u8; 32], serde_json::Error> {
     Ok(Sha256::digest(serde_json::to_vec(manifest)?).into())
+}
+
+pub(super) fn verify_manifest(
+    manifest: Option<&Manifest>,
+    digest: Option<&[u8]>,
+) -> Result<(), super::ApiError> {
+    match (manifest, digest) {
+        (None, None) => Ok(()),
+        (Some(parts), Some(expected))
+            if manifest_digest(parts).is_ok_and(|hash| hash == expected) =>
+        {
+            Ok(())
+        }
+        _ => Err(super::ApiError::storage("verify manifest")),
+    }
+}
+
+/// Serialize publication with a move only after the storage I/O finishes.
+pub(super) async fn writer_location<'a>(
+    db: impl PgExecutor<'a>,
+    profile: Uuid,
+    id: Uuid,
+    lock: bool,
+) -> Result<(Uuid, Uuid), super::ApiError> {
+    let lock = if lock { "for update" } else { "" };
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "select p.location_id, p.location_revision from projects p
+         join project_members member on member.project_id = p.id
+         where p.id = $1 and member.profile_id = $2 and member.access = 'write' {lock}"
+    )))
+    .bind(id)
+    .bind(profile)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(super::ApiError::not_found)
 }
 
 pub(super) async fn list(pool: &PgPool, profile: Uuid) -> Result<Vec<Project>, sqlx::Error> {
@@ -129,9 +166,10 @@ pub(super) async fn revision(
     revision: Uuid,
 ) -> Result<Option<Revision>, sqlx::Error> {
     sqlx::query_as(
-        "select p.location_id, f.file_name, r.manifest, r.manifest_sha256, r.original
+        "select p.location_id, coalesce(r.original->>'file_name',f.file_name) as file_name,
+                r.manifest, r.manifest_sha256, r.original
          from projects p join project_members member on member.project_id=p.id
-         join project_models m on m.project_id=p.id join project_files f on f.model_id=m.id
+         join project_files f on f.project_id=p.id
          join project_file_revisions r on r.file_id=f.id
          where member.profile_id = $1 and p.id = $2 and r.id = $3",
     )
@@ -148,10 +186,10 @@ pub(super) async fn insert(
     profile: Uuid,
     import: Import,
     embedded: Embedded,
-    package: &super::original::Package,
+    package: &super::original::StagedFile,
     location_id: Uuid,
 ) -> Result<Project, super::ApiError> {
-    let manifest = package.parts.manifest();
+    let manifest = package.package()?.manifest();
     let digest =
         manifest_digest(manifest).map_err(|_| super::ApiError::internal("hash manifest"))?;
     let location_name =
@@ -184,6 +222,7 @@ pub(super) async fn insert(
         creator,
         license,
         file_name,
+        file_count: 1,
         revision_id: Uuid::new_v4(),
         original: Some(Json(package.original.clone())),
         embedded: Some(Json(embedded)),
@@ -243,11 +282,13 @@ async fn insert_project(
         .execute(&mut **tx)
         .await?;
     sqlx::query(
-        "insert into project_files (id, model_id, kind, file_name) values ($1, $2, 'print', $3)",
+        "insert into project_files (id, model_id, kind, file_name, project_id)
+         values ($1, $2, 'print', $3, $4)",
     )
     .bind(file)
     .bind(model)
     .bind(&project.file_name)
+    .bind(project.id)
     .execute(&mut **tx)
     .await?;
     Ok(file)

@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { buffer } from "node:stream/consumers";
 import { expect, type Page, test } from "@playwright/test";
 import { strToU8, type Unzipped, unzipSync, zipSync } from "fflate";
 import { signIn } from "./sign-in";
@@ -42,21 +43,21 @@ function clipFile(name: string) {
   return { name, mimeType: "model/3mf", buffer: Buffer.from(zipSync(parts, { comment: name })) };
 }
 
-async function expectProjectDownloads(page: Page, source: { name: string; buffer: Buffer }, expectedParts: Unzipped) {
-  async function download(name: string) {
-    const [file] = await Promise.all([
-      page.waitForEvent("download"),
-      page.getByRole("link", { name, exact: true }).click(),
-    ]);
-    return file;
-  }
+async function download(page: Page, name: string) {
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name, exact: true }).click(),
+  ]);
+  return file;
+}
 
-  const rebuilt = await download("Download 3MF");
+async function expectProjectDownloads(page: Page, source: { name: string; buffer: Buffer }, expectedParts: Unzipped) {
+  const rebuilt = await download(page, "Download 3MF");
   expect(rebuilt.url()).toMatch(/\/download$/);
   expect(rebuilt.suggestedFilename()).toBe(source.name);
   expect(unzipSync(await readFile(await rebuilt.path()))).toEqual(expectedParts);
 
-  const original = await download("Download original");
+  const original = await download(page, "Download original");
   expect(original.url()).toBe(rebuilt.url().replace(/\/download$/, "/original"));
   expect(original.suggestedFilename()).toBe(source.name);
   expect(await readFile(await original.path())).toEqual(source.buffer);
@@ -290,15 +291,63 @@ test("correcting a rejected title preserves the Inbox file and listing", async (
   await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);
 });
 
-test("adding a filesystem after import changes only new defaults until an explicit move", async ({ page }) => {
+async function importClip(page: Page, filename: string, title: string) {
   await signIn(page);
   await page.goto("/projects/library/import");
-  const clip = clipFile("move-clip.3mf");
+  const clip = clipFile(filename);
   await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
-  await page.getByLabel("Project name", { exact: true }).fill("Clip to move");
+  await page.getByLabel("Project name", { exact: true }).fill(title);
   await page.getByLabel("Original listing URL", { exact: true }).fill(listing);
   await page.getByRole("button", { name: "Save project", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Clip to move" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  return clip;
+}
+
+function clipMesh(width: number) {
+  return {
+    name: "clip.obj",
+    mimeType: "model/obj",
+    buffer: Buffer.from(`v 0 0 0\r\nv ${width} 0 0\r\nv 0 8 0\r\nf 1 2 3\r\n`),
+  };
+}
+
+type MeshRevision = { number: number; parent: number | null; mesh: ReturnType<typeof clipMesh> };
+
+async function saveMesh(page: Page, { number, parent, mesh }: MeshRevision) {
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  const action = parent === null ? "Add file" : "Save revision";
+  const trigger = parent === null ? action : `Save revision from ${mesh.name}, revision ${parent}`;
+  await files.getByRole("button", { name: trigger, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: action, exact: true });
+  await dialog.getByLabel("Project file", { exact: true }).setInputFiles(mesh);
+  await dialog.getByRole("button", { name: action, exact: true }).click();
+  const name = `Download ${mesh.name}, revision ${number}`;
+  await expect(files.getByRole("link", { name, exact: true })).toBeVisible();
+}
+
+test("adding a file and branching from an earlier revision keeps each exact download", async ({ page }) => {
+  await importClip(page, "branch-clip.3mf", "Clip with branches");
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  const revisions = [
+    { number: 1, parent: null, mesh: clipMesh(10) },
+    { number: 2, parent: 1, mesh: clipMesh(12) },
+    { number: 3, parent: 2, mesh: clipMesh(14) },
+    { number: 4, parent: 2, mesh: clipMesh(16) },
+  ];
+  for (const revision of revisions) await saveMesh(page, revision);
+
+  await page.reload();
+  await expect(files.getByText("2 files", { exact: true })).toBeVisible();
+  for (const { number, parent, mesh } of revisions) {
+    if (parent !== null) await expect(files.getByText(`Revision ${number} · From revision ${parent}`)).toBeVisible();
+    const file = await download(page, `Download ${mesh.name}, revision ${number}`);
+    expect(file.suggestedFilename()).toBe(mesh.name);
+    expect(await buffer(await file.createReadStream())).toEqual(mesh.buffer);
+  }
+});
+
+test("adding a filesystem after import changes only new defaults until an explicit move", async ({ page }) => {
+  const clip = await importClip(page, "move-clip.3mf", "Clip to move");
   const detail = page.url();
 
   await page.goto("/settings");

@@ -18,7 +18,7 @@ use crate::three_mf::{self, Limits};
 use crate::{MAX_IMPORT_TEXT_BYTES, Profile};
 
 const MAX_NAME: usize = 255;
-const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+pub(super) const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub(super) enum Source {
     Local(StdFile),
@@ -79,7 +79,7 @@ pub(super) fn require_header(headers: &HeaderMap) -> Result<(), ApiError> {
     if !headers.get_all("X-Prism3D-Upload").iter().eq(["1"]) {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
-            "Open Projects to upload a 3MF file.",
+            "Open Projects to upload a file.",
         ));
     }
     Ok(())
@@ -229,19 +229,23 @@ fn file_name(field: &Field<'_>) -> Result<String, ApiError> {
 }
 
 pub(super) fn valid_file_name(name: &str) -> bool {
-    name.len() <= MAX_NAME
-        && !name.contains(['/', '\\', ':'])
-        && !name.chars().any(char::is_control)
-        && has_3mf_extension(name)
+    safe_name(name) && has_3mf_extension(name)
 }
 
-fn has_3mf_extension(name: &str) -> bool {
+pub(super) fn safe_name(name: &str) -> bool {
+    name.len() <= MAX_NAME
+        && !name.trim().is_empty()
+        && !name.contains(['/', '\\', ':'])
+        && !name.chars().any(char::is_control)
+}
+
+pub(super) fn has_3mf_extension(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(stem, extension)| {
         !stem.trim().is_empty() && extension.eq_ignore_ascii_case("3mf")
     })
 }
 
-async fn spool(mut field: Field<'_>, mut remaining: u64) -> Result<StdFile, ApiError> {
+pub(super) async fn spool(mut field: Field<'_>, mut remaining: u64) -> Result<StdFile, ApiError> {
     let file = tokio::task::spawn_blocking(tempfile::tempfile)
         .await
         .map_err(|_| ApiError::local("create upload temp file"))?
@@ -261,7 +265,7 @@ async fn spool(mut field: Field<'_>, mut remaining: u64) -> Result<StdFile, ApiE
     Ok(file.into_std().await)
 }
 
-async fn read_text(mut field: Field<'_>) -> Result<String, ApiError> {
+pub(super) async fn read_text(mut field: Field<'_>) -> Result<String, ApiError> {
     let mut bytes = Vec::new();
     while let Some(chunk) = field.chunk().await.map_err(multipart_failed)? {
         if chunk.len() > MAX_IMPORT_TEXT_BYTES - bytes.len() {
@@ -294,7 +298,7 @@ pub(super) fn stage_error(error: three_mf::Error) -> ApiError {
     }
 }
 
-fn multipart_failed(error: MultipartError) -> ApiError {
+pub(super) fn multipart_failed(error: MultipartError) -> ApiError {
     match error.status() {
         StatusCode::PAYLOAD_TOO_LARGE => ApiError::size_limit(),
         _ => ApiError(

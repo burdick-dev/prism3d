@@ -14,7 +14,7 @@ use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::{ApiError, Destination, DestinationId, destination};
-use crate::three_mf::{BlobKey, Limits, Manifest, StagedPackage};
+use crate::three_mf::{BlobKey, StagedPackage};
 
 #[derive(Clone)]
 pub(crate) enum Storage {
@@ -192,12 +192,18 @@ impl Bucket {
         files: impl Iterator<Item = (BlobKey, PathBuf)>,
     ) -> Result<(), ApiError> {
         for (key, path) in files {
-            self.put_blob(key, spooled_body(path).await?).await?;
+            self.put_spooled(key, path).await?;
         }
         Ok(())
     }
 
-    async fn put_blob(&self, key: BlobKey, body: ByteStream) -> Result<(), ApiError> {
+    pub(super) async fn put_spooled(&self, key: BlobKey, path: PathBuf) -> Result<bool, ApiError> {
+        self.put_blob(key, spooled_body(path).await?).await
+    }
+
+    /// False means the conditional write found an existing object, not that
+    /// its contents have been verified.
+    async fn put_blob(&self, key: BlobKey, body: ByteStream) -> Result<bool, ApiError> {
         let result = self
             .client
             .put_object()
@@ -208,27 +214,29 @@ impl Bucket {
             .body(body)
             .send()
             .await;
-        if let Err(error) = result
-            && !error
-                .raw_response()
-                .is_some_and(|res| res.status().as_u16() == 412)
-        {
-            return Err(ApiError::storage("store part"));
+        match result {
+            Ok(_) => Ok(true),
+            Err(error)
+                if error
+                    .raw_response()
+                    .is_some_and(|res| res.status().as_u16() == 412) =>
+            {
+                Ok(false)
+            }
+            Err(_) => Err(ApiError::storage("store part")),
         }
-        Ok(())
     }
 
     pub(in crate::library) async fn fetch(
         &self,
-        manifest: &Manifest,
-        limits: Limits,
+        keys: impl Iterator<Item = BlobKey>,
+        mut remaining: u64,
     ) -> Result<TempDir, ApiError> {
         let directory = tokio::task::spawn_blocking(tempfile::tempdir)
             .await
             .map_err(|_| ApiError::local("create part temp directory"))?
             .map_err(|_| ApiError::local("create part temp directory"))?;
-        let mut remaining = super::spool_limit(limits);
-        for key in manifest.blob_keys() {
+        for key in keys {
             remaining -= self.fetch_part(&directory, key, remaining).await?;
         }
         Ok(directory)

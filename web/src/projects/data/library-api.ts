@@ -10,6 +10,7 @@ export type Project = {
   license: string | null;
   file_name: string;
   revision_id: string;
+  original?: { file_name: string; size: number; sha256: string };
   location_id: string;
   location_revision: string;
   location_name: string;
@@ -99,8 +100,9 @@ export function getProject(id: string, signal: AbortSignal): Promise<Project> {
   return read(projectApi(id), signal);
 }
 
-export function projectDownload({ id, revision_id }: Project) {
-  return `${projectApi(id)}/revisions/${encodeURIComponent(revision_id)}/download`;
+export function projectDownload({ id, revision_id }: Project, kind: "original" | "rebuilt") {
+  const endpoint = kind === "original" ? "original" : "download";
+  return `${projectApi(id)}/revisions/${encodeURIComponent(revision_id)}/${endpoint}`;
 }
 
 export function projectCover(id: string) {

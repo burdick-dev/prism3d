@@ -13,7 +13,7 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::read_only::{MARKER, directory, directory_flags, regular_file};
-use super::{ApiError, BlobKey, Limits, Manifest, spool_limit};
+use super::{ApiError, BlobKey, Limits, spool_limit};
 
 #[derive(Clone)]
 pub(in crate::library) struct Filesystem {
@@ -75,13 +75,34 @@ impl Filesystem {
         &self,
         files: impl Iterator<Item = (BlobKey, PathBuf)>,
     ) -> Result<(), ApiError> {
+        let limits = Limits::default();
+        let budget = VerificationBudget {
+            compressed: spool_limit(limits),
+            expanded: limits.expanded_bytes,
+        };
+        self.put_bounded(files, budget).await
+    }
+
+    pub(super) async fn put_original(
+        &self,
+        key: BlobKey,
+        path: PathBuf,
+        size: u64,
+    ) -> Result<(), ApiError> {
+        let budget = VerificationBudget {
+            compressed: super::compressed_limit(size, 1),
+            expanded: size,
+        };
+        self.put_bounded(std::iter::once((key, path)), budget).await
+    }
+
+    async fn put_bounded(
+        &self,
+        files: impl Iterator<Item = (BlobKey, PathBuf)>,
+        mut budget: VerificationBudget,
+    ) -> Result<(), ApiError> {
         let files: Vec<_> = files.collect();
         self.with_root("store parts", move |root| {
-            let limits = Limits::default();
-            let mut budget = VerificationBudget {
-                compressed: spool_limit(limits),
-                expanded: limits.expanded_bytes,
-            };
             for (key, path) in files {
                 root.store(key, &path, &mut budget)?;
             }
@@ -92,10 +113,10 @@ impl Filesystem {
 
     pub(super) async fn fetch(
         &self,
-        manifest: &Manifest,
-        limits: Limits,
+        keys: impl Iterator<Item = BlobKey>,
+        mut remaining: u64,
     ) -> Result<TempDir, ApiError> {
-        let keys: Vec<_> = manifest.blob_keys().collect();
+        let keys: Vec<_> = keys.collect();
         self.with_root("fetch parts", move |root| {
             let directory = tempfile::tempdir()?;
             let spool = File::from(fs::open(
@@ -103,7 +124,6 @@ impl Filesystem {
                 directory_flags(),
                 Mode::empty(),
             )?);
-            let mut remaining = spool_limit(limits);
             for key in keys {
                 remaining -= root.fetch_part(key, &spool, remaining)?;
             }

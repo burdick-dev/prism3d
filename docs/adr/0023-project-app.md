@@ -170,3 +170,13 @@ An import binds to the displayed location. Recheck it when committing, including
 **Move project** copies all retained data to the selected location and verifies the manifests and part hashes. Changes to the project during the copy must be included or prevent the switch. Commit the binding change atomically, preserving IDs, history, attribution and membership. Keep the source authoritative until then. Cleanup must not remove a blob another revision, reader or pending operation still needs at that location. A failed copy or interrupted verification leaves the original available and the move retryable.
 
 Verify with disposable S3 and filesystem locations: upgrade an existing Library, change the default during an import, move a project in both directions, and interrupt a move before switching. Check that shared parts remain readable at the source and that the same project and revision IDs still download correctly after a successful move.
+
+### Exact original 3MF downloads
+
+> A 3MF is stored as its parts: each mesh, thumbnail and settings file is its own content-hashed blob, and the zip is assembled on download.
+
+~~A 3MF is stored as its parts: each mesh, thumbnail and settings file is its own content-hashed blob, and the zip is assembled on download.~~
+
+Keep the part manifest for a revision and rebuild its ZIP on **Download 3MF**. In addition, for a new import, keep the exact incoming archive as one immutable blob in the same location. Its key hashes the complete input bytes, not the part manifest. **Download original** verifies the archive's size and SHA-256 before returning it under its imported filename. A rebuild can preserve the parts but lose ZIP metadata; it is never a substitute for the original.
+
+The importing revision records the original alongside its provenance. Reusing the same bytes does not share membership, attribution or filenames. An identical archive costs no additional blob at the same location; a different ZIP with identical parts costs one additional archive. Protect originals from automatic revision cleanup. Copy and verify them on moves. Older imports without an original remain rebuildable, not retroactively exact.

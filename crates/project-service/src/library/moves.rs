@@ -1,6 +1,5 @@
 mod records;
 
-use std::fs::File;
 use std::sync::Arc;
 
 use axum::Json;
@@ -13,7 +12,7 @@ use sqlx::PgTransaction;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use super::storage::Backend;
+use super::storage::{self, Backend};
 use super::{ApiError, Lease, Library, STORAGE_TIMEOUT, presentation, settings, store, with_codec};
 use crate::Profile;
 use crate::three_mf::{self, Limits, Manifest};
@@ -119,6 +118,9 @@ async fn copy_history(
     while let Some(revision) = revisions.try_next().await? {
         let (key, manifest) = revision.checked()?;
         copy(source, destination, manifest, limits, lease).await?;
+        if let Some(original) = &key.original {
+            original.copy_to(source, destination, limits, lease).await?;
+        }
         copied.push(key);
     }
     if copied.is_empty() {
@@ -165,7 +167,7 @@ async fn verified_parts(
     with_codec(lease.clone(), move || {
         let output = tempfile::tempfile().map_err(|_| ApiError::local("create move spool"))?;
         three_mf::rebuild(&manifest, output, |key| {
-            File::open(directory.path().join(key.to_string()))
+            storage::open_fetched(&directory, key)
         })
         .map_err(|_| ApiError::storage("verify moved package"))?;
         Ok(directory)

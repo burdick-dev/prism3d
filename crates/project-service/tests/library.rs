@@ -5,6 +5,8 @@
 mod inbox;
 #[path = "library/moves.rs"]
 mod moves;
+#[path = "library/originals.rs"]
+mod originals;
 #[path = "library/presentation.rs"]
 mod presentation;
 #[path = "library/settings.rs"]
@@ -229,6 +231,7 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
             "location_revision": project["location_revision"],
             "creator": "  Maker & Co.  ", "license": "Custom license – see listing",
             "file_name": FILE_NAME,
+            "original": originals::metadata(&fixture()),
             "details": {
                 "description": null, "profile_title": null, "plate_count": null,
                 "file_size": fixture().len(), "has_cover": false,
@@ -278,16 +281,14 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
     );
     assert_blob_not_overwritten(&storage.s3, &part_key).await;
 
-    storage
-        .s3
-        .put_object()
-        .bucket(BUCKET)
-        .key(&part_key)
-        .body(ByteStream::from_static(b"damaged gzip"))
-        .send()
-        .await
-        .unwrap();
+    overwrite_blob(
+        &storage,
+        &part_key,
+        ByteStream::from_static(b"damaged gzip"),
+    )
+    .await;
     response_json(api.get(&download, Some(profile)).await, 503).await;
+    originals::assert_bytes(&api, profile, &project, &fixture()).await;
 }
 
 async fn assert_roundtrip(response: Response) {
@@ -314,27 +315,46 @@ async fn assert_roundtrip(response: Response) {
     );
 }
 
-async fn assert_blob_storage(s3: &S3) -> String {
+fn blob_key(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
+    format!("parts/sha256/{}", hex::encode(Sha256::digest(bytes)))
+}
+
+async fn overwrite_blob(storage: &Rustfs, key: &str, body: ByteStream) {
+    storage
+        .s3
+        .put_object()
+        .bucket(BUCKET)
+        .key(key)
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+}
+
+async fn assert_blob_storage(s3: &S3) -> String {
     let listing = s3.list_objects_v2().bucket(BUCKET).send().await.unwrap();
     let keys: Vec<_> = listing
         .contents()
         .iter()
         .map(|object| object.key().unwrap())
         .collect();
-    assert_eq!(keys.len(), PARTS.len() - 1, "same part bytes stored once");
+    let original = blob_key(&fixture());
+    assert!(keys.contains(&original.as_str()));
+    assert_eq!(
+        keys.len(),
+        PARTS.len(),
+        "four unique parts plus the original"
+    );
     for &(_, part) in PARTS {
-        let digest = hex::encode(Sha256::digest(part));
-        assert!(
-            keys.iter().any(|key| key.ends_with(&digest)),
-            "missing {digest}"
-        );
+        let key = blob_key(part.as_bytes());
+        assert!(keys.contains(&key.as_str()), "missing {key}");
     }
-    let key = keys[0];
+    let key = blob_key(b"<model/>");
     let gzip = s3
         .get_object()
         .bucket(BUCKET)
-        .key(key)
+        .key(&key)
         .send()
         .await
         .unwrap()
@@ -350,13 +370,13 @@ async fn assert_blob_storage(s3: &S3) -> String {
     assert!(PARTS.iter().any(|&(_, payload)| payload == part));
     s3.put_object()
         .bucket(BUCKET)
-        .key(key)
+        .key(&key)
         .body(ByteStream::from(gzip))
         .metadata("existing", "keep")
         .send()
         .await
         .unwrap();
-    key.to_owned()
+    key
 }
 
 async fn assert_blob_not_overwritten(s3: &S3, key: &str) {

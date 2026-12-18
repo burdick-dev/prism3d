@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { useId, useState } from "react";
+import { Button } from "../../ui";
 import { LibraryReadError, type Project, projectDownload } from "../data/library-api";
 import { projectDescription, projectPlates, projectSize, projectSource } from "../data/project-presentation";
 import { useProject } from "../data/use-library";
@@ -93,13 +94,7 @@ function ProjectStorage({ project }: { project: Project }) {
 
 function ProjectFiles({ project }: { project: Project }) {
   const filesId = useId();
-  const profile = project.details?.profile_title?.trim();
-  const facts = [
-    profile && project.file_name,
-    "Revision 1",
-    projectSize(project.details?.file_size),
-    projectPlates(project.details?.plate_count),
-  ];
+  const rebuiltId = useId();
   return (
     <section className="library-files" aria-labelledby={filesId}>
       <header className="project-result-heading">
@@ -108,15 +103,82 @@ function ProjectFiles({ project }: { project: Project }) {
         </h3>
         <p>1 file</p>
       </header>
-      <div className="card library-file-row">
-        <div>
-          <h4 className="library-subtitle">{profile || project.file_name}</h4>
-          <p className="library-file-meta">{facts.filter(Boolean).join(" · ")}</p>
+      <div className="card library-file">
+        <FileHeading project={project} />
+        <OriginalDownload project={project} />
+        <div className="library-file-row">
+          <p id={rebuiltId}>Rebuilt from saved parts. The file may differ from the import.</p>
+          <a
+            className={project.original ? "project-chip" : "project-open"}
+            href={projectDownload(project, "rebuilt")}
+            aria-describedby={rebuiltId}
+            download
+          >
+            Download 3MF
+          </a>
         </div>
-        <a className="project-open" href={projectDownload(project)} download>
-          Download 3MF
-        </a>
       </div>
     </section>
+  );
+}
+
+function FileHeading({ project }: { project: Project }) {
+  const profile = project.details?.profile_title?.trim();
+  const facts = [
+    profile && project.file_name,
+    "Revision 1",
+    !project.original && projectSize(project.details?.file_size),
+    projectPlates(project.details?.plate_count),
+  ];
+  return (
+    <div>
+      <h4 className="library-subtitle">{profile || project.file_name}</h4>
+      <p className="library-file-meta">{facts.filter(Boolean).join(" · ")}</p>
+    </div>
+  );
+}
+
+function OriginalDownload({ project }: { project: Project }) {
+  const originalId = useId();
+  const { original } = project;
+  if (!original) return null;
+  const label = original.file_name === project.file_name ? "the imported 3MF" : original.file_name;
+  return (
+    <div className="library-file-row">
+      <div>
+        <p id={originalId}>
+          Exact copy of {label} · {projectSize(original.size)}
+        </p>
+        <OriginalDigest key={original.sha256} sha256={original.sha256} />
+      </div>
+      <a className="project-open" href={projectDownload(project, "original")} aria-describedby={originalId} download>
+        Download original
+      </a>
+    </div>
+  );
+}
+
+function OriginalDigest({ sha256 }: { sha256: string }) {
+  const [status, setStatus] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(sha256);
+      setStatus("SHA-256 copied.");
+    } catch {
+      setStatus("Could not copy the SHA-256. Select the value and copy it manually.");
+    }
+  }
+
+  return (
+    <details className="library-file-meta">
+      <summary>SHA-256</summary>
+      <div className="project-chips">
+        <span>{sha256}</span>
+        <Button type="button" className="project-chip" onClick={() => void copy()}>
+          Copy SHA-256
+        </Button>
+        <p role="status">{status}</p>
+      </div>
+    </details>
   );
 }

@@ -6,7 +6,7 @@
   font: var(--type-body-strong);
 }
 
-.projects :is(a, button, input, h2):focus-visible {
+.projects :is(a, button, input, h2, summary):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -220,24 +220,40 @@
 }
 
 .library-files,
+.library-file,
 .library-about {
   display: grid;
   gap: 0.75rem;
 }
 
-.library-file-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem 1rem;
-  padding: 1rem;
+.library-file {
   border-radius: 0.625rem;
+  font: var(--type-body);
   overflow-wrap: anywhere;
 }
 
-.library-file-row > div {
-  min-width: 0;
+.library-file-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.library-file-row > :first-child {
+  flex: 1 1 18rem;
+}
+
+.library-file summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: 0.25rem;
+}
+
+.library-file details span {
+  user-select: all;
+  font-variant-numeric: tabular-nums;
 }
 
 .library-file-meta {
@@ -245,7 +261,7 @@
   font: var(--type-secondary);
 }
 
-.library-file-row .library-file-meta {
+.library-file .library-file-meta {
   margin-top: 0.25rem;
 }
 

@@ -42,3 +42,4 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0022 Ship the filament app bundled with Prism3D or on its own](0022-filament-product.md)
 - [0023 Keep projects in a per-person app whose files carry their origin](0023-project-app.md)
 - [0024 Browse and import models through per-person connectors](0024-model-connectors.md)
+- [0025 Follow a caller's address back through trusted proxies, and join the tailnet](0025-trusted-proxies-and-tailscale.md)

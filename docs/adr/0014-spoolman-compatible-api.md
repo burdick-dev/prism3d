@@ -38,7 +38,7 @@ Chosen option: "Serve a Spoolman-compatible API from the filament service at `/s
 - `/spoolman` does not use the web app's sign-in.
 - Every request and websocket is checked against a client-IP allowlist. The list holds addresses and CIDR ranges.
 - The filament service stores the allowlist as its own setting (ADR 0011). It starts empty, so nothing can reach `/spoolman` until someone adds an address.
-- The allowlist uses the client address reported by the ingress, and trusts no other forwarding header.
+- The allowlist uses the client address reported by the ingress, followed back through the proxies Settings trusts ([ADR 0025](0025-trusted-proxies-and-tailscale.md)), and trusts no other forwarding header.
 - The setup guide names the addresses of the printers and of Home Assistant, not a whole network.
 - `/spoolman` serves no browser. It sends no CORS headers, and it refuses any request or websocket upgrade that carries an `Origin` header, which browsers send and Moonraker, OctoPrint-Spoolman and Home Assistant do not. Otherwise a page from another site, open in a browser whose address is on the allowlist, could read spool events, since a websocket is not subject to CORS, or send a change, since a form post needs no CORS answer. Fluidd opens its live spool websocket from the browser rather than from Moonraker, so Fluidd lists spools through Moonraker's proxy but gets no live updates.
 

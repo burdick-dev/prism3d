@@ -125,13 +125,7 @@ fn edit_result(
     key: &str,
     edit: &Value,
 ) -> std::result::Result<(), String> {
-    let (property, direction) = key
-        .rsplit_once('.')
-        .filter(|(property, direction)| {
-            !property.is_empty() && matches!(*direction, "XY" | "Z" | "-")
-        })
-        .ok_or_else(|| unknown(&format!("{DATASHEET}{key}")))?;
-    let direction = (direction != "-").then(|| direction.to_string());
+    let (property, direction) = result_key(key)?;
     let at = datasheet
         .iter()
         .position(|known| known.property == property && known.direction == direction);
@@ -141,6 +135,33 @@ fn edit_result(
         }
         return Ok(());
     }
+    let measurement = typed_result(property, direction, key, edit)?;
+    match at {
+        Some(at) => datasheet[at] = measurement,
+        None => datasheet.push(measurement),
+    }
+    Ok(())
+}
+
+/// The property and direction a result's key (`tensile_strength.XY`, or `.-` for none) names.
+fn result_key(key: &str) -> std::result::Result<(&str, Option<String>), String> {
+    let (property, direction) = key
+        .rsplit_once('.')
+        .filter(|(property, direction)| {
+            !property.is_empty() && matches!(*direction, "XY" | "Z" | "-")
+        })
+        .ok_or_else(|| unknown(&format!("{DATASHEET}{key}")))?;
+    Ok((property, (direction != "-").then(|| direction.to_string())))
+}
+
+/// The result an edit gives, as the person's own. Refuses one with neither a value nor a range or
+/// bound, and a range whose lowest is above its highest.
+fn typed_result(
+    property: &str,
+    direction: Option<String>,
+    key: &str,
+    edit: &Value,
+) -> std::result::Result<MeasurementDetails, String> {
     let result: Result = serde_json::from_value(edit.clone())
         .map_err(|error| format!("The data sheet value {key} does not fit: {error}"))?;
     if result.value.is_none() && result.low.is_none() && result.high.is_none() {
@@ -148,7 +169,14 @@ fn edit_result(
             "The data sheet value {key} needs a value, a range or a bound."
         ));
     }
-    let measurement = MeasurementDetails {
+    if let (Some(low), Some(high)) = (result.low, result.high)
+        && low > high
+    {
+        return Err(format!(
+            "The data sheet value {key} has its lowest, {low}, above its highest, {high}."
+        ));
+    }
+    Ok(MeasurementDetails {
         property: property.to_string(),
         direction,
         value: result.value,
@@ -160,12 +188,7 @@ fn edit_result(
         unit: result.unit,
         standard: result.standard,
         source: None,
-    };
-    match at {
-        Some(at) => datasheet[at] = measurement,
-        None => datasheet.push(measurement),
-    }
-    Ok(())
+    })
 }
 
 /// The fields whose values differ between two copies, by the keys edits use, with `datasheet`

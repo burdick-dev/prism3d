@@ -100,13 +100,14 @@ export function parse(field: Field, text: string, current: Values): Parsed {
   if (!typed || typed === NONE) {
     return numberNeeded(field.key) ? refuse("enter a number.") : { ok: true, value: null };
   }
-  if (field.kind === "hex") {
-    return /^#?[0-9a-f]{6}$/i.test(typed)
-      ? { ok: true, value: `#${typed.replace("#", "").toUpperCase()}` }
-      : refuse("type six digits, such as #4A4A4A.");
-  }
+  if (field.kind === "hex") return hexOf(typed) ?? refuse("type six digits, such as #4A4A4A.");
   const value = field.kind === "result" ? resultOf(field, typed, current) : numbered(field, numbers(typed));
   return value === undefined ? refuse("that is not a value it can have.") : { ok: true, value };
+}
+
+/** A color typed as six hex digits, with or without "#"; undefined for anything else. */
+function hexOf(typed: string): Parsed | undefined {
+  return /^#?[0-9a-f]{6}$/i.test(typed) ? { ok: true, value: `#${typed.replace("#", "").toUpperCase()}` } : undefined;
 }
 
 /** A range, drying or number from the numbers typed; undefined for too few or many. */
@@ -120,31 +121,42 @@ function numbered(field: Field, found: number[]): unknown {
 
 /**
  * A data sheet result from what was typed: one number, "30–36" for a range, "≥ 30" or "> 30" for
- * a lower bound and "≤ 35" or "< 35" for an upper one, with a leading "~" for an approximate value;
- * two numbers without a dash between them are not one.
- * It keeps the result's unit, standard and how its pieces were made. Undefined for too few or many
- * numbers.
+ * a lower bound and "≤ 35" or "< 35" for an upper one, with a leading "~" for an approximate value.
+ * It keeps the result's unit, standard and how its pieces were made. Undefined for anything else,
+ * such as two numbers without a dash between them, or a range whose lowest is above its highest.
  */
 function resultOf(field: Field, typed: string, current: Values): unknown {
-  const found = numbers(typed);
-  if (found.length < 1 || found.length > 2 || (found.length === 2 && !/\d\s*[–-]\s*\d/.test(typed))) return undefined;
-  const [first = 0, second] = found;
-  const lower = /^[≥>]/.test(typed);
-  const upper = /^[≤<]/.test(typed);
-  const ends =
-    second !== undefined
-      ? { value: null, low: first, high: second }
-      : { value: lower || upper ? null : first, low: lower ? first : null, high: upper ? first : null };
+  const ends = endsOf(typed);
+  if (ends === undefined) return undefined;
   const result = current.filament.datasheet.find((each) => resultField(each).key === field.key);
   const kept = result
     ? {
         unit: result.unit,
-        plus_minus: second === undefined ? result.plus_minus : null,
+        plus_minus: ends.value !== null ? result.plus_minus : null,
         standard: result.standard,
         made: result.made,
       }
     : { unit: field.unit ?? "", plus_minus: null, standard: null, made: null };
   return { ...ends, approximate: typed.startsWith("~"), ...kept };
+}
+
+type Ends = { value: number | null; low: number | null; high: number | null };
+
+/** The value, or the ends of the range or bound, a typed result gives; undefined for none. */
+function endsOf(typed: string): Ends | undefined {
+  const found = numbers(typed);
+  if (found.length === 2) return rangeOf(typed, found);
+  if (found.length !== 1) return undefined;
+  const [first = 0] = found;
+  if (/^[≥>]/.test(typed)) return { value: null, low: first, high: null };
+  if (/^[≤<]/.test(typed)) return { value: null, low: null, high: first };
+  return { value: first, low: null, high: null };
+}
+
+/** A range typed as "30–36"; undefined without a dash between them, or lowest first. */
+function rangeOf(typed: string, [low = 0, high = 0]: number[]): Ends | undefined {
+  const dashed = /\d\s*[–-]\s*\d/.test(typed);
+  return dashed && low <= high ? { value: null, low, high } : undefined;
 }
 
 /** The spool's values and the copied ones, with what is typed by key and the keys put back. */

@@ -265,6 +265,11 @@ fn a_catalog_with_a_result_it_cannot_show_is_refused() {
             "'flexural_strength', NULL, NULL,",
             "filament catalog unreadable: measurements has results with neither a value nor a range",
         ),
+        (
+            "'maker', 1900.0, 2100.0, 0, 'printed');",
+            "'maker', 2100.0, 1900.0, 0, 'printed');",
+            "filament catalog unreadable: measurements has ranges whose lowest is above their highest",
+        ),
     ];
     for (at, (row, changed, expected)) in refusals.into_iter().enumerate() {
         let folder = Folder(std::env::temp_dir().join(format!(

@@ -239,6 +239,7 @@ fn an_edit_of_a_value_a_spool_has_not_or_cannot_hold_is_refused() {
         json!({ "datasheet.tensile_strength.XY": { "value": "strong" } }),
         json!({ "datasheet.tensile_strength.XY": { "unit": "MPa" } }),
         json!({ "datasheet.tensile_strength.XY": { "value": 1.0, "unit": "MPa", "made": "extruded" } }),
+        json!({ "datasheet.tensile_strength.XY": { "low": 55.0, "high": 48.0, "unit": "MPa" } }),
     ] {
         assert!(red.effective(&edits(refused.clone())).is_err(), "{refused}");
     }

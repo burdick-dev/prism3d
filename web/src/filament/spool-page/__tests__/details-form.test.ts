@@ -64,6 +64,10 @@ describe("Edit filament' fields", () => {
     });
     expect(parse(field("size.diameter"), "", copy12)).toEqual({ ok: false, error: "Diameter: enter a number." });
     expect(parse(tensile, "1 2", copy12).ok).toBe(false);
+    expect(parse(tensile, "55–48 MPa", copy12)).toEqual({
+      ok: false,
+      error: `${tensile.label}: that is not a value it can have.`,
+    });
   });
 
   test("send only what changed, and null for a value put back to the catalog's", () => {

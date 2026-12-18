@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { Banner, Button } from "../../ui";
 import { LibraryReadError, type Project, projectApi } from "../data/library-api";
-import { readyForReview, useWorkingDirectory } from "../data/working-directory";
+import { readyForReview, type useWorkingDirectory } from "../data/working-directory";
 import { ExternalChanges } from "./external-changes";
 import "./working-directory.css";
 
@@ -13,8 +13,7 @@ function statusText({ status, publish }: Publication) {
   return status.data?.ready ? "Up to date at last publish" : "Update pending";
 }
 
-export function WorkingDirectory({ project }: { project: Project }) {
-  const { status, publish } = useWorkingDirectory(project);
+export function WorkingDirectory({ project, status, publish }: PanelProps) {
   if (status.isPending || status.data === null) return null;
   return (
     <>

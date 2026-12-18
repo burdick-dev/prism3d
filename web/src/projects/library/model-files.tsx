@@ -1,8 +1,12 @@
-import { useEffect, useId } from "react";
-import { Banner, Select } from "../../ui";
+import { useEffect, useId, useRef } from "react";
+import { Banner, Button, Select } from "../../ui";
+import type { Catalog } from "../browser/catalog";
+import { FileBrowser } from "../browser/file-browser";
+import { useBrowser } from "../browser/use-browser";
 import type { ProjectFile, ProjectModel } from "../data/file-api";
 import type { Project } from "../data/library-api";
 import { useAssignModel } from "../data/models";
+import { projectSize } from "../data/project-presentation";
 import { FileHistory } from "./file-history";
 import { LineageProvider } from "./lineage";
 import { ModelName } from "./model-name";
@@ -30,40 +34,119 @@ function orderGroups(ordered: Group[], unassigned: Group, imported?: Group) {
   return imported ? [imported, ...ordered.filter((group) => group !== imported)] : ordered;
 }
 
-export function ModelFiles({ project, files, models }: Props) {
-  const assignment = useAssignModel(project.id);
+function useHistoryPanel(selected?: string) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected && !window.location.hash.startsWith("#revision-")) panel.current?.focus();
+  }, [selected]);
+  return panel;
+}
+
+function useAssignment(projectId: string) {
+  const assignment = useAssignModel(projectId);
   const moved = assignment.isSuccess ? assignment.variables.fileId : null;
   useEffect(() => {
     // The file's old selector is unmounted when the refreshed history places it in another group.
     if (moved) document.getElementById(`model-${moved}`)?.focus();
   }, [moved]);
+  return assignment;
+}
 
+export function ModelFiles(props: Catalog) {
+  const { project, files, models } = props;
+  const browser = useBrowser(props);
+  const panel = useHistoryPanel(browser.choice?.file.id);
+  const assignment = useAssignment(project.id);
+  const groups = groupFiles({ project, models, files: browser.visible });
+  const showEmpty = browser.visible.length === files.length;
   return (
     <LineageProvider files={files} models={models}>
-      {groupFiles({ project, models, files }).map(({ model, files }) => (
-        <FileGroup
-          key={model?.id ?? "project"}
-          project={project}
-          models={models}
-          model={model}
-          files={files}
-          assignment={assignment}
-        />
-      ))}
+      <Summary files={files} models={models} />
+      <div className="browser-layout">
+        <FileBrowser browser={browser} />
+        <div className="browser-history" ref={panel} tabIndex={-1}>
+          <Selection browser={browser} />
+          {groups
+            .filter((group) => showEmpty || group.files.length)
+            .map(({ model, files }) => (
+              <FileGroup
+                key={model?.id ?? "project"}
+                project={project}
+                models={models}
+                model={model}
+                files={files}
+                latest={browser.latest}
+                paths={browser.paths}
+                assignment={assignment}
+              />
+            ))}
+        </div>
+      </div>
     </LineageProvider>
   );
 }
 
-type GroupProps = Props & { model?: ProjectModel; assignment: Assignment };
+function Selection({ browser }: { browser: ReturnType<typeof useBrowser> }) {
+  const choice = browser.choice;
+  if (!choice) return null;
+  const count = choice.file.revisions.length;
+  return (
+    <div className="project-result-heading">
+      <strong>{choice.name}</strong>
+      <div className="project-chips">
+        {count > 1 && browser.latest && (
+          <Button type="button" className="project-chip" onClick={() => browser.expand(choice.file.id)}>
+            Show all {count} revisions
+          </Button>
+        )}
+        <Button type="button" className="project-chip" onClick={browser.reset}>
+          Show all files
+        </Button>
+      </div>
+    </div>
+  );
+}
 
-function FileGroup({ project, models, model, files, assignment }: GroupProps) {
+function latestSize(files: ProjectFile[]) {
+  const sizes = files.map((file) => file.revisions.at(-1)?.size);
+  return sizes.every((size) => typeof size === "number") ? sizes.reduce((a, b) => a + b, 0) : null;
+}
+
+function Summary({ files, models }: Pick<Props, "files" | "models">) {
+  const revisions = files.reduce((sum, file) => sum + file.revisions.length, 0);
+  const total = latestSize(files);
+  return (
+    <div className="browser-summary">
+      <span>
+        {models.length} {models.length === 1 ? "model" : "models"}
+      </span>
+      <span>
+        {revisions} {revisions === 1 ? "revision" : "revisions"}
+      </span>
+      {total !== null && (
+        <span>
+          Latest files: <strong>{projectSize(total)}</strong>
+        </span>
+      )}
+    </div>
+  );
+}
+
+type GroupProps = Props & {
+  model?: ProjectModel;
+  assignment: Assignment;
+  paths?: Map<string, string>;
+  latest?: boolean;
+};
+
+function FileGroup({ project, models, model, files, assignment, paths, latest }: GroupProps) {
   const title = useId();
   return (
     <section className="model-files" aria-labelledby={title}>
       <GroupTitle id={title} model={model} project={project} />
       {!files.length && <p className="library-file-meta">No files yet.</p>}
       {files.map((file) => (
-        <FileHistory key={file.id} project={project} file={file}>
+        <FileHistory key={file.id} project={project} file={file} path={paths?.get(file.id)} latest={latest}>
           {project.can_move && <FileModel file={file} models={models} assignment={assignment} />}
         </FileHistory>
       ))}

@@ -39,6 +39,31 @@ If Library says storage is unavailable, run `docker compose ps -a projects rustf
 
 The `projects_blobs` Compose volume holds the files and Postgres holds the Library records. Back up both and keep the `project_storage_keys` credentials volume with the workshop. Don't run `docker compose down -v` on a workshop you want to keep.
 
+## Browse a project's files
+
+Open **Projects → Library** and select a project. **Files** counts logical files separately from revisions. **Latest files** adds up the latest saved size of each file when all sizes are known. It is not disk or bucket usage: older saves, compression, shared content and working copies are not counted.
+
+Use **Find files** to search by name (including an earlier saved name), model, kind or published path. Narrow the list with **Type**, **Pinned** or **Branched**. Pinned matches a file with *any* pinned revision. A branched file has more than one tip, meaning a revision with no child. **All files** clears the selection and filters.
+
+- **Models** groups the design's representations by their assigned model. Unassigned files appear under **Project files**.
+- **Folders** groups them by where Projects last published each working copy. `/` means the project directory itself. Use the **Published path** under the project's **Relative path** to find a copy in your external editor. A working name can differ from the saved name. Folders are available only when publication and file history match. They do not list unreviewed files or prove a drive is online.
+- Select a file for its latest save. Use **Show all … revisions** for its history or follow the revision map to a particular save. For example, `r2 → r4` means revision 4 was saved from revision 2, not necessarily from 3.
+
+**Trace** opens a revision's recorded inputs and direct outputs. Follow any step to inspect its own tool, settings and connections. An edit parent is not an input. **Open in history** takes you to the exact revision, even if it was hidden by a filter. A missing input record means Projects does not know that relationship.
+
+### Preview a revision
+
+Choose **Preview** on a saved revision. Drag a model or use the arrow keys to rotate it. **Reset view** returns to the initial angle. A preview is not a check for printability, a slicer or an editor.
+
+| File | What can be previewed |
+|---|---|
+| STL, OBJ | Geometry from the saved file, up to 8 MiB and 50,000 triangles. OBJ faces must be triangles or planar convex quads. No external material or texture files are opened. |
+| 3MF | Build geometry from a single supported core model document (up to 12 MiB of model XML and 50,000 output triangles). Transforms and units are applied. Packages split across multiple model parts or using unsupported extensions may not preview. |
+| PNG, JPEG, WebP | Static images up to 8 MiB, 16 million pixels and 8,192 pixels on either side. |
+| TXT, Markdown, CSV, G-code, SVG, OpenSCAD, JSON | Plain UTF-8 text up to 512 KiB. No markup, script or machine instructions are executed. |
+
+If a format isn't supported, including STEP and native CAD files, download the revision and open it in a trusted application. A failed preview does not change the file, its history or its download.
+
 ## Add a file or save a revision
 
 Open a saved project and choose **Add file** under **Files**. Add one non-empty file at a time, up to 64 MiB. You can keep CAD source, STEP exports, meshes, G-code, assembly instructions, images and other supporting files together. Files stay in the project's storage location. Adding one doesn't create another Library entry or replace the imported 3MF.

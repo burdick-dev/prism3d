@@ -180,7 +180,10 @@ async fn moving_a_project_keeps_the_models_and_exact_inputs_of_a_layout() {
     assert_eq!(before["files"][0]["revisions"][0]["derivation"], sources);
     case.move_to(case.writer, &case.project, &case.archive, 200)
         .await;
-    assert_eq!(response_json(history().await, 200).await, before);
+    let after = response_json(history().await, 200).await;
+    assert_eq!(after["files"], before["files"]);
+    assert_eq!(after["models"], before["models"]);
+    assert_ne!(after["generation"], before["generation"]);
     assert_eq!(
         case.step_download(&input).await.bytes().await.unwrap(),
         &b"geometry"[..]

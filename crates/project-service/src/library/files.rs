@@ -23,6 +23,7 @@ pub(super) use lineage::record_inputs;
 
 #[derive(Serialize)]
 pub(super) struct History {
+    generation: i64,
     models: Vec<models::Model>,
     files: Vec<records::FileHistory>,
 }

@@ -1,6 +1,7 @@
 mod download;
 mod files;
 mod inbox;
+mod mesh;
 mod models;
 mod moves;
 mod original;
@@ -127,6 +128,10 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .route(
             "/api/projects/library/{id}/revisions/{revision_id}/original",
             get(download::original),
+        )
+        .route(
+            "/api/projects/library/{id}/revisions/{revision}/mesh",
+            get(mesh::preview),
         )
         .route(
             "/api/projects/storage/settings",

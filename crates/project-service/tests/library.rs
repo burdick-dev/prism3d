@@ -7,6 +7,8 @@ mod external;
 mod inbox;
 #[path = "library/lineage.rs"]
 mod lineage;
+#[path = "library/mesh.rs"]
+mod mesh;
 #[path = "library/moves.rs"]
 mod moves;
 #[path = "library/originals.rs"]

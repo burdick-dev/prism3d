@@ -36,11 +36,13 @@ A dryer is a place. Putting a spool there only changes where it sits. Drying is 
 
 ## Projects
 
-[Import and reopen a 3MF](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=398-599) keeps Discover and Library separate. Discover opens the original listing. **Import this model** takes the result into Library with the listing already filled in; the person still chooses the downloaded file. Saving opens the new project. A failed upload leaves the form and chosen file in place for retry.
+The [current release](../guides/projects-library.md) opens a local import form and uses one storage destination. The [proposed import and storage workflows](projects.md) below replace the Discover handoff and the workshop-wide destination lock, not the Library's manual import form.
+
+[Drop a downloaded 3MF](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-836) keeps the selected listing in a dialog over Discover. Sign in, choose a print profile and download on the original site in a separate window or tab. Drop the completed file into Projects or use **Choose file**. Either starts the import, leaves the local copy alone and opens the saved project on success.
 
 The [Library list and project detail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=406-757) are different views. The list uses one thumbnail row per project. The detail puts the cover and attribution above Files and the description. Use the 3MF's display details when present, honoring title or attribution the person entered. Use the selected Discover result only to fill gaps. Unknown details stay absent; the page doesn't fetch the source listing, display raw embedded HTML, or modify the saved file.
 
-[Settings → Projects → Storage](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=402-724) shows one active bucket for the workshop, with bundled storage ready without setup. **Test and save** checks an existing bucket before changing the connection and clears the credential fields on success. The first import locks the destination; replacing credentials for that destination still works.
+[Settings → Projects → Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-993) keeps bundled RustFS as the initial default. The workshop can add S3-compatible buckets and server filesystem locations even after the first import. Changing the default affects new projects only. **Move project** transfers an existing project and its revisions explicitly.
 
 ## Not on the screen yet
 

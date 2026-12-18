@@ -88,3 +88,9 @@ The printer service publishes the current address and its opaque source ID in th
 ~~Helm and Compose hold the database, object storage, OpenTelemetry, and the identity providers ([ADR 0004](0004-oidc-sign-in.md)). The app stores no passwords.~~
 
 The database, identity providers, and initial bundled bucket remain deployment configuration. Settings can connect an existing S3-compatible bucket for the whole workshop. The project service owns that connection and encrypts its credentials with a deployment key kept outside the database. The browser can submit replacement credentials but never receives saved credentials. This adds no store for sign-in passwords or separate administrator role: changing the connection requires a signed-in workshop profile under the existing workshop trust model.
+
+> Settings can connect an existing S3-compatible bucket for the whole workshop.
+
+~~Settings can connect an existing S3-compatible bucket for the whole workshop.~~
+
+Settings manages [multiple workshop storage locations](0023-project-app.md#multiple-storage-locations) and one default for new projects. Each S3 connection retains the credential protections above. The deployment controls which dedicated filesystem roots the project service can use; Settings selects a named root, not an arbitrary server path. A location must pass an access check before use. Changing the default neither moves existing projects nor changes who may read them.

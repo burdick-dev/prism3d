@@ -27,8 +27,7 @@ use super::form::text_at;
 use super::lifecycle::SET_BY_PRISM3D;
 use super::lifecycle::either;
 use super::message;
-use super::spools::found;
-use super::spools::number;
+use super::spools::spool_at;
 use super::usage::shown;
 use crate::AppState;
 use crate::Failure;
@@ -111,50 +110,58 @@ pub async fn change(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Response, Failure> {
-    let number = match number(&id) {
-        Ok(number) => number,
+    let (number, code, spool) = match spool_at(&state.pool, &id).await? {
+        Ok(spool) => spool,
         Err(refused) => return Ok(refused),
     };
-    let fields = match object(&body) {
-        Ok(fields) => fields,
-        Err(refused) => return Ok(refused),
-    };
-    let (code, spool) = match found(&state.pool, number).await? {
-        Ok(found) => found,
-        Err(not_found) => return Ok(not_found),
-    };
-    let changes = match changes(&fields, &spool) {
+    let changes = match object(&body).and_then(|fields| changes(&fields, &spool)) {
         Ok(changes) => changes,
         Err(refused) => return Ok(refused),
     };
-    let Some(read) = spool_reads::read(&state.pool, std::slice::from_ref(&code))
-        .await?
-        .pop()
-    else {
-        return Ok(message(StatusCode::NOT_FOUND, "No spool has that code."));
-    };
-    let row = &read.row;
-    let destination = match moved_to(&state, &changes, row.place_name.as_deref()).await? {
-        Ok(destination) => destination,
+    let steps = match plan(&state, &code, &changes).await? {
+        Ok(steps) => steps,
         Err(refused) => return Ok(refused),
-    };
-    if matches!(changes.price, Some(Some(_))) && row.currency.is_none() {
-        return Ok(message(
-            StatusCode::BAD_REQUEST,
-            "Prism3D keeps a price with its currency, and this spool has none. Add its price in \
-             Prism3D first.",
-        ));
-    }
-    let starting = decimal(row.starting_grams).unwrap_or_default();
-    let steps = Steps {
-        left: changes.left(starting),
-        archived: row.archived_at.is_some(),
-        destination,
     };
     if let Err(failure) = make(&state, &code, &changes, steps).await {
         return answered(failure);
     }
     shown(&state, number).await
+}
+
+/// What changing the spool `code` will do, or the answer to a change it can't make: a place that
+/// is not known, or a price for a spool with no currency to keep it in.
+async fn plan(
+    state: &AppState,
+    code: &str,
+    changes: &Changes,
+) -> Result<Result<Steps, Response>, sqlx::Error> {
+    let Some(read) = spool_reads::read(&state.pool, &[code.to_string()])
+        .await?
+        .pop()
+    else {
+        return Ok(Err(message(
+            StatusCode::NOT_FOUND,
+            "No spool has that code.",
+        )));
+    };
+    let row = &read.row;
+    let destination = match moved_to(state, changes, row.place_name.as_deref()).await? {
+        Ok(destination) => destination,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    if matches!(changes.price, Some(Some(_))) && row.currency.is_none() {
+        return Ok(Err(message(
+            StatusCode::BAD_REQUEST,
+            "Prism3D keeps a price with its currency, and this spool has none. Add its price in \
+             Prism3D first.",
+        )));
+    }
+    let starting = decimal(row.starting_grams).unwrap_or_default();
+    Ok(Ok(Steps {
+        left: changes.left(starting),
+        archived: row.archived_at.is_some(),
+        destination,
+    }))
 }
 
 /// Where a change of location moves the spool: `None` when it stays, a destination with no place

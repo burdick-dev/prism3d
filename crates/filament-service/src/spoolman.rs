@@ -16,6 +16,8 @@ mod numbers;
 mod shape;
 mod spools;
 mod tags;
+#[cfg(test)]
+mod testing;
 mod usage;
 
 use axum::Extension;

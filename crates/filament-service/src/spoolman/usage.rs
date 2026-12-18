@@ -22,6 +22,7 @@ use super::message;
 use super::spools::found;
 use super::spools::invalid;
 use super::spools::number;
+use super::spools::spool_at;
 use crate::AppState;
 use crate::Failure;
 use crate::client_usage;
@@ -85,17 +86,13 @@ pub async fn measure(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Response, Failure> {
-    let number = match number(&id) {
-        Ok(number) => number,
+    let (number, code, _) = match spool_at(&state.pool, &id).await? {
+        Ok(spool) => spool,
         Err(refused) => return Ok(refused),
     };
     let scale = match gross(&body) {
         Ok(scale) => scale,
         Err(refused) => return Ok(refused),
-    };
-    let code = match found(&state.pool, number).await? {
-        Ok((code, _)) => code,
-        Err(not_found) => return Ok(not_found),
     };
     let weighing = Weighing {
         scale_grams: Some(scale),

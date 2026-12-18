@@ -1,20 +1,8 @@
-use axum::body::to_bytes;
+use crate::spoolman::testing::fields;
+use crate::spoolman::testing::said;
 use serde_json::json;
 
 use super::*;
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(fields) => fields,
-        _ => unreachable!(),
-    }
-}
-
-async fn said(response: Response) -> (u16, Value) {
-    let status = response.status().as_u16();
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (status, serde_json::from_slice(&bytes).unwrap())
-}
 
 fn spool() -> Value {
     json!({

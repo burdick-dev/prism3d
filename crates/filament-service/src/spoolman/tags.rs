@@ -19,9 +19,8 @@ use super::form::answered;
 use super::form::object;
 use super::message;
 use super::shape::time;
-use super::spools::found;
 use super::spools::invalid;
-use super::spools::number;
+use super::spools::spool_at;
 use crate::AppState;
 use crate::Failure;
 use crate::public_api::spool_reads;
@@ -68,17 +67,13 @@ pub async fn link(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Response, Failure> {
-    let number = match number(&id) {
-        Ok(number) => number,
+    let (_, code, _) = match spool_at(&state.pool, &id).await? {
+        Ok(spool) => spool,
         Err(refused) => return Ok(refused),
     };
     let uid = match object(&body).and_then(|fields| uid(&fields)) {
         Ok(uid) => uid,
         Err(refused) => return Ok(refused),
-    };
-    let code = match found(&state.pool, number).await? {
-        Ok((code, _)) => code,
-        Err(not_found) => return Ok(not_found),
     };
     let id = match tags::add_nfc(&state, &code, &uid).await {
         Ok(id) => id,
@@ -117,13 +112,9 @@ pub async fn unlink(
     State(state): State<AppState>,
     Path((id, uid)): Path<(String, String)>,
 ) -> Result<Response, Failure> {
-    let number = match number(&id) {
-        Ok(number) => number,
+    let (_, code, _) = match spool_at(&state.pool, &id).await? {
+        Ok(spool) => spool,
         Err(refused) => return Ok(refused),
-    };
-    let code = match found(&state.pool, number).await? {
-        Ok((code, _)) => code,
-        Err(not_found) => return Ok(not_found),
     };
     let key = tag_key(&uid);
     if key == tag_key(&code) {
@@ -152,13 +143,7 @@ pub async fn unlink(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn fields(value: Value) -> Fields {
-        match value {
-            Value::Object(fields) => fields,
-            _ => unreachable!(),
-        }
-    }
+    use crate::spoolman::testing::fields;
 
     #[test]
     fn a_uid_is_kept_as_spoolman_keeps_one() {

@@ -29,6 +29,7 @@ use crate::client_usage;
 use crate::client_usage::Amount;
 use crate::client_usage::Print;
 use crate::client_usage::Report;
+use crate::client_usage::Reporter;
 use crate::finishing;
 
 const CONDITION: &str = "condition:write";
@@ -125,7 +126,7 @@ pub(super) fn report_of(form: &Value, client: uuid::Uuid) -> Result<Report, Prob
             .get("print")
             .and_then(|value| print(value, &mut reading));
         Some(Report {
-            client,
+            from: Reporter::Client(client),
             id: report_id,
             amount: amount?,
             print,

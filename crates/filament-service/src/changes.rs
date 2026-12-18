@@ -55,7 +55,7 @@ pub struct Changed(BTreeMap<String, Option<BTreeSet<String>>>);
 
 impl Changed {
     /// Adds a `kind:id` notice. An empty id, or too many ids, means any of the kind.
-    fn add(&mut self, notice: &str) {
+    pub(crate) fn add(&mut self, notice: &str) {
         let Some((kind, id)) = notice.split_once(':') else {
             return;
         };
@@ -71,6 +71,12 @@ impl Changed {
                 *ids = None;
             }
         }
+    }
+
+    /// The ids of `kind` that changed: none when nothing of the kind did, and `Some(None)` when
+    /// any of it may have.
+    pub fn of(&self, kind: &str) -> Option<Option<&BTreeSet<String>>> {
+        self.0.get(kind).map(Option::as_ref)
     }
 
     /// One event per kind: `{"ids": [...]}`, or `{}` for any of the kind.
@@ -89,7 +95,7 @@ impl Changed {
 
 /// What a stream is sent.
 #[derive(Clone, Debug)]
-enum Message {
+pub enum Message {
     Changed(Changed),
     /// Notices may have been missed: everything may have changed.
     Reset,
@@ -110,6 +116,12 @@ impl Default for Changes {
 }
 
 impl Changes {
+    /// Every message sent from now on, for another feed of changes, such as the Spoolman
+    /// websockets.
+    pub fn subscribe(&self) -> broadcast::Receiver<Message> {
+        self.sender.subscribe()
+    }
+
     fn send(&self, message: Message) {
         // No stream open is not a failure.
         let _ = self.sender.send(message);
@@ -184,7 +196,7 @@ pub fn routes() -> Router<AppState> {
 async fn events(
     State(state): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let receiver = state.changes.sender.subscribe();
+    let receiver = state.changes.subscribe();
     let end = Instant::now() + LIFETIME;
     let events = messages(receiver, end).flat_map(|message| {
         let events = match message {

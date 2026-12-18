@@ -2085,6 +2085,7 @@ dependencies = [
  "sqlx",
  "test-support",
  "tokio",
+ "tokio-tungstenite 0.29.0",
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",

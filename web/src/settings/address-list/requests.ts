@@ -72,7 +72,7 @@ export async function send<Read>(list: List<Read>, path: string, body: unknown, 
     signIn();
     return unchanged;
   }
-  if (response.status === 409 || response.status === 422) return refusal(response);
+  if ([404, 409, 422].includes(response.status)) return refusal(response);
   if (response.status !== 201) return unchanged;
   await load(list, screen);
   return "done";
@@ -106,4 +106,10 @@ export async function remove<Read>(list: List<Read>, id: string, screen: Screen<
   if (!gone) screen.setNotice(status === null ? unconfirmed : unchanged);
   if (gone || status === null) await load(list, screen);
   return gone;
+}
+
+/** Removes every entry of a row together, such as Tailscale serve's two addresses. True once all are gone. */
+export async function removeAll<Read>(list: List<Read>, ids: string[], screen: Screen<Read>): Promise<boolean> {
+  const gone = await Promise.all(ids.map((id) => remove(list, id, screen)));
+  return gone.every(Boolean);
 }

@@ -20,6 +20,7 @@ fn settings(database_url: &str, catalog: PathBuf) -> Settings {
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog,
         web_root: "/nonexistent/web".into(),
+        tailscale_api: filament_service::DEFAULT_TAILSCALE_API.into(),
     }
 }
 

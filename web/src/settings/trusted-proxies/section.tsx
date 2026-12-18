@@ -3,7 +3,7 @@ import { Banner, Button } from "../../ui";
 import { ConfirmChange } from "../address-list/confirm";
 import { Entries } from "../address-list/entries";
 import { AddForm } from "../address-list/form";
-import { add, remove, type Screen } from "../address-list/requests";
+import { add, removeAll, type Screen } from "../address-list/requests";
 import { Copyable } from "../api-clients/shown";
 import { useWrite } from "../people/state";
 import {
@@ -142,18 +142,12 @@ function Asked({
       {...change}
       title={`Stop trusting ${row.name}?`}
       confirm="Stop trusting"
-      act={() => removeAll(row.ids, screen)}
+      act={() => removeAll(proxies, row.ids, screen)}
     >
       Requests through {row.network} are taken to come from it from now on. Devices behind it lose access to the
       Spoolman-compatible API unless they connect to Prism3D another way.
     </ConfirmChange>
   );
-}
-
-/** Removes every proxy of a row together. True once all are gone. */
-async function removeAll(ids: string[], screen: Screen<Proxies>): Promise<boolean> {
-  const gone = await Promise.all(ids.map((id) => remove(proxies, id, screen)));
-  return gone.every(Boolean);
 }
 
 /** Where this page's request seemed to come from, and the proxies, or why none are needed yet. */

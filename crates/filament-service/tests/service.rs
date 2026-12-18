@@ -18,6 +18,7 @@ fn settings(database_url: &str) -> Settings {
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog: "/nonexistent/catalog".into(),
         web_root: "/nonexistent/web".into(),
+        tailscale_api: filament_service::DEFAULT_TAILSCALE_API.into(),
     }
 }
 
@@ -126,18 +127,21 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
         default.web_root,
         std::path::Path::new(filament_service::DEFAULT_WEB_ROOT)
     );
+    assert_eq!(default.tailscale_api, "https://api.tailscale.com");
     let chosen = Settings::from_lookup(|name| match name {
         "DATABASE_URL" => url(),
         "PRISM3D_PUBLIC_URL" => Some("http://127.0.0.1:8080".to_string()),
         "FILAMENT_BIND" => Some("127.0.0.1:9000".to_string()),
         "FILAMENT_CATALOG" => Some("/data/catalog".to_string()),
         "FILAMENT_WEB_ROOT" => Some("/srv/filament".to_string()),
+        "TAILSCALE_API_URL" => Some("http://127.0.0.1:9100".to_string()),
         _ => None,
     })
     .expect("settings");
     assert_eq!(chosen.bind.to_string(), "127.0.0.1:9000");
     assert_eq!(chosen.catalog, std::path::Path::new("/data/catalog"));
     assert_eq!(chosen.web_root, std::path::Path::new("/srv/filament"));
+    assert_eq!(chosen.tailscale_api, "http://127.0.0.1:9100");
 }
 
 #[tokio::test]

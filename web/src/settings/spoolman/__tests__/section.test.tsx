@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within }
 import { fakeApi } from "../../../__tests__/fake-api";
 import { empty, noAddress, noName, unchanged, unconfirmed, unread } from "../addresses";
 import { SpoolmanAccess } from "../section";
+import { noDevices } from "../tailnet";
 
 const path = "/api/filament/spoolman/addresses";
 const voron = {
@@ -217,5 +218,119 @@ describe("the Spoolman-compatible API section, removing", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText(empty)).toBeTruthy();
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+const devicesPath = "/api/filament/tailscale/devices";
+const voronV4 = {
+  id: "t1",
+  network: "100.101.2.3",
+  name: "voron",
+  created_at: "2026-12-18T09:00:00Z",
+  last_request_at: "2026-12-18T09:41:00Z",
+  tailnet_device: "n1",
+  device_gone_since: null,
+};
+const voronV6 = { ...voronV4, id: "t2", network: "fd7a:115c:a1e0::3", last_request_at: null };
+const mk4 = {
+  ...voronV4,
+  id: "t3",
+  network: "100.88.4.20",
+  name: "mk4",
+  tailnet_device: "n2",
+  device_gone_since: "2026-12-17T08:00:00Z",
+};
+const octopi = {
+  id: "n3",
+  name: "octopi",
+  os: "linux",
+  addresses: ["100.70.12.9", "fd7a:115c:a1e0::9"],
+  online: true,
+  last_seen: "2026-12-18T09:41:00Z",
+  listed_as: null,
+};
+const listedVoron = { ...octopi, id: "n1", name: "voron", addresses: ["100.101.2.3"], listed_as: "voron" };
+
+describe("the Spoolman-compatible API section, tailnet devices", () => {
+  test("shows a device's addresses as one row that follows it, and one gone from the tailnet as kept", async () => {
+    workshop([voronV4, voronV6, mk4]);
+    render(<SpoolmanAccess />);
+    expect(await screen.findByText("voron · tailnet device")).toBeTruthy();
+    expect(screen.getByText("100.101.2.3, fd7a:115c:a1e0::3")).toBeTruthy();
+    expect(screen.getByText(/^Follows the tailnet device voron · last request /)).toBeTruthy();
+    expect(
+      screen.getByText(/^Gone from the tailnet since .* · kept at its last address until you remove it$/),
+    ).toBeTruthy();
+  });
+
+  test("removes all of a device's entries together", async () => {
+    const api = workshop([voronV4, voronV6]);
+    for (const id of ["t1", "t2"]) {
+      api.route(`DELETE ${path}/${id}`, () => {
+        api.route(`GET ${path}`, { body: { addresses: [] } });
+        return { status: 204 };
+      });
+    }
+    render(<SpoolmanAccess />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove voron" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove voron?" });
+    expect(dialog.textContent).toContain("The entry stops following voron");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText(empty)).toBeTruthy();
+    expect(api.sent("DELETE", `${path}/t1`)).toHaveLength(1);
+    expect(api.sent("DELETE", `${path}/t2`)).toHaveLength(1);
+  });
+
+  test("offers the tailnet only while Tailscale has a token", async () => {
+    workshop([]);
+    render(<SpoolmanAccess />);
+    expect(await screen.findByRole("button", { name: "Add an address" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add from tailnet" })).toBeNull();
+  });
+
+  test("adds a device from the tailnet, which then shows as listed", async () => {
+    const api = workshop([]);
+    api.route(`GET ${devicesPath}`, { body: { devices: [octopi, listedVoron] } });
+    api.route(`POST ${path}/tailnet`, () => {
+      api.route(`GET ${devicesPath}`, { body: { devices: [{ ...octopi, listed_as: "octopi" }, listedVoron] } });
+      return { status: 201, body: { addresses: [] } };
+    });
+    render(<SpoolmanAccess />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add from tailnet" }));
+    expect(screen.getByText("100.70.12.9, fd7a:115c:a1e0::9")).toBeTruthy();
+    expect(screen.getByText("Linux · online now")).toBeTruthy();
+    expect(screen.getByText("Linux · already listed as voron · tailnet device")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "voron is listed" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Add octopi" }));
+    expect(await screen.findByRole("button", { name: "octopi is listed" })).toBeTruthy();
+    expect(api.sent("POST", `${path}/tailnet`)[0].body).toEqual({ device: "n3" });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "Add from tailnet" })).toBeTruthy();
+  });
+
+  test("shows why a device was refused, and says when the tailnet has no devices", async () => {
+    const api = workshop([]);
+    const covered = "100.70.12.9 is already covered by Printers's entry, 100.70.12.0/24.";
+    api.route(`GET ${devicesPath}`, { body: { devices: [octopi] } });
+    api.route(`POST ${path}/tailnet`, { status: 409, body: { error: covered } });
+    render(<SpoolmanAccess />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add from tailnet" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add octopi" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(covered);
+    api.route(`GET ${devicesPath}`, { body: { devices: [] } });
+    window.dispatchEvent(new Event("prism3d:tailscale"));
+    expect(await screen.findByText(noDevices)).toBeTruthy();
+  });
+
+  test("reads the devices and addresses again when the Tailscale section changes its token", async () => {
+    const api = workshop([voronV4]);
+    render(<SpoolmanAccess />);
+    expect(await screen.findByText("voron · tailnet device")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add from tailnet" })).toBeNull();
+    api.route(`GET ${path}`, { body: { addresses: [{ ...voronV4, tailnet_device: null }] } });
+    api.route(`GET ${devicesPath}`, { body: { devices: [octopi] } });
+    window.dispatchEvent(new Event("prism3d:tailscale"));
+    expect(await screen.findByRole("button", { name: "Add from tailnet" })).toBeTruthy();
+    expect(await screen.findByText("voron")).toBeTruthy();
   });
 });

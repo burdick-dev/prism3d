@@ -5,6 +5,7 @@
 
 mod caller;
 mod catalog;
+pub(crate) use catalog::hex_list;
 mod condition;
 mod drying_request;
 mod drying_runs;
@@ -15,7 +16,7 @@ mod problem;
 mod spool_actions;
 mod spool_lifecycle;
 mod spool_patch;
-mod spool_reads;
+pub(crate) mod spool_reads;
 mod spool_request;
 mod spool_writes;
 mod spools;

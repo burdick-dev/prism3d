@@ -53,7 +53,7 @@ function RevisionRow({ project, file, revision, number, parent }: RowProps) {
           {imported ? (
             <FileHeading project={project} />
           ) : (
-            <UploadHeading name={revision.file_name} number={number} parent={parent} />
+            <UploadHeading revision={revision} number={number} parent={parent} />
           )}
           <RevisionFacts file={file} revision={revision} />
           {!imported && <RevisionDetails file={file} revision={revision} label={label} />}
@@ -71,13 +71,18 @@ function FileTitle({ name }: { name: string }) {
   return <Heading className="library-subtitle">{name}</Heading>;
 }
 
-function UploadHeading({ name, number, parent }: { name: string; number: number; parent?: number }) {
+function revisionSummary(number: number, parent: number | undefined, origin: FileRevision["origin"]) {
+  const ancestry = parent ? `From revision ${parent}` : origin === "local_upload" && "Local upload";
+  return [`Revision ${number}`, ancestry].filter(Boolean).join(" · ");
+}
+
+function UploadHeading({ revision, number, parent }: Pick<RowProps, "revision" | "number" | "parent">) {
+  const name = revision.file_name;
   return (
     <>
       {number === 1 ? <FileTitle name={name} /> : <strong>{name}</strong>}
-      <p>
-        Revision {number} · {parent ? `From revision ${parent}` : "Local upload"}
-      </p>
+      <p>{revisionSummary(number, parent, revision.origin)}</p>
+      {revision.origin === "external" && <p>External edit</p>}
     </>
   );
 }
@@ -105,7 +110,7 @@ function RevisionDetails({ file, revision, label }: { file: ProjectFile; revisio
       <summary aria-label={`Details for ${label}`}>Details</summary>
       <p>File ID: {file.id}</p>
       <p>Revision ID: {revision.id}</p>
-      <p>Saved by profile: {revision.saved_by}</p>
+      {revision.origin !== "external" && <p>Saved by profile: {revision.saved_by}</p>}
       {revision.sha256 && <p>SHA-256: {revision.sha256}</p>}
     </details>
   );

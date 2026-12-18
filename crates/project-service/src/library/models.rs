@@ -109,6 +109,13 @@ pub(super) async fn rename(
     .await
     .map_err(model_error)?
     .ok_or_else(ApiError::not_found)?;
+    sqlx::query(
+        "update project_files set working_path=null where model_id=$1 and working_path is not null
+         and kind in ('source','exchange','mesh')",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     super::working::commit(&state, tx, project, None, None).await?;
     Ok(Json(model))
 }
@@ -126,7 +133,10 @@ pub(super) async fn assign(
         require(&mut tx, project, model).await?;
     }
     let assigned = sqlx::query_as(
-        "update project_files set model_id=$3 where project_id=$1 and id=$2
+        "update project_files set model_id=$3,
+             working_path=case when model_id is distinct from $3 and kind in ('source','exchange','mesh')
+                               then null else working_path end
+         where project_id=$1 and id=$2
          returning id as file_id, model_id",
     )
     .bind(project)

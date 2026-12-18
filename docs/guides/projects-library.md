@@ -83,11 +83,26 @@ Projects/Desk bracket [3e887a54f0bd]/
 
 Folders appear as needed. Unassigned CAD, exchange and mesh files go directly under `Models/`. Plates and sliced outputs have their own folders even when assigned to a model. Use **Download project.json** for the last published list of paths, model and file IDs, revision IDs, SHA-256 hashes and recorded inputs. Leave `project.json` to Projects. The native files beside it are editable copies. Only open files you trust.
 
-**Edits outside Projects are not imported automatically.** Choose **Save revision** on the exact revision you edited and upload the changed file. New saves use names such as `Clamp~r2.FCStd`. **Add file** with an existing name starts another history with a distinct path. The manifest identifies the newest save of each file, including a save from an earlier branch. Older copies and paths left behind by regrouping are not removed. Allow space for these copies in addition to immutable history.
+**External changes** checks the directory when a writer opens the project. Save your work in the external editor and choose **Scan again** if the project is already open. There is no continuous watcher. A scan reads files but does not create revisions. Only writers can see unpublished changes or accept them.
+
+| What you find | What you can do |
+|---|---|
+| Modified working copy | **Save revision** stores the reviewed bytes with the published revision as parent. Keep editing the same path. |
+| New file | **Add file** starts a separate history. Choose an existing model or leave it unassigned. A matching model folder is a suggestion, not proof of how a file was made. |
+| Moved or renamed | **Confirm move** follows the new path without changing the saved revision, its original filename or its model. Projects suggests a move only for an unambiguous match of content and extension. |
+| Missing copy | **Restore copy** recreates the file from saved bytes if the path is still empty. Nothing is deleted from history. |
+| Edited older copy | Confirm that you want to branch, then **Save branch**. The older copy determines the parent. Both lines of work remain downloadable. |
+| Pending | Wait for the editor to finish, then scan again. Check for an empty, oversized, linked or blocked file if it stays pending. |
+
+Projects waits at least two seconds after a write before accepting a copy. It checks the file again when you confirm. If the bytes, project or storage location have changed, scan again and review the new result. External revisions are labeled **External edit**: the reviewer is not assumed to be the author. Adding a file never runs it or sends it to a printer.
+
+If a file was renamed **and** edited, Projects may show a new file and a missing copy. To continue its existing history, use **Save revision** on the revision you edited and upload the changed file instead of adding an unrelated history. Browser uploads still use distinct names such as `Clamp~r2.FCStd`. The manifest identifies the newest save of each file, including a save from an earlier branch. Older copies and paths left behind by regrouping are not removed. Allow space for these copies in addition to immutable history.
+
+**Limits:** Scans check only this project's directory, not other projects or private blobs. They skip hidden files, common temporary, lock and backup names, and likely credentials. Keep secrets outside the working directory; filename filters cannot identify all sensitive content. A scan supports up to 1,000 entries, eight path components and 256 MiB of file hashing. A single file must be nonempty and at most 64 MiB to import. Incomplete listings, storage outages and a missing or altered `project.json` are errors, not evidence of deletion. For a damaged manifest, preserve the existing copy elsewhere and restore the exact **Download project.json** bytes at the project root.
 
 **Update pending** does not undo the Library save. If a file already occupies the intended path, preserve it elsewhere before choosing **Retry update**. Check permissions and available space if storage is unavailable. An older project without a directory can be prepared by a writer with **Prepare working directory**, or on the next change. A 3MF rebuilt from legacy parts is marked `rebuilt` in the manifest, not presented as an exact original.
 
-**Move project** publishes the latest saved revisions at the destination. It does not pick up unsaved external edits or remove files from the old location. Save external work in Projects before moving.
+**Move project** publishes the latest saved revisions at the destination. It does not pick up unsaved external edits or remove files from the old location. Review and save external work in Projects before moving. A copy left at the source keeps its own revision baseline if the project returns there.
 
 To rename the three supporting folders for **new imports only**, set `PROJECT_SUPPORT_FOLDERS` on the Projects service, for example `{"documents":"Manuals","images":"Photos","extras":"Hardware"}`. Omitted names keep their defaults. Use distinct single folder names of at most 80 UTF-8 bytes, not paths. `Models`, `Plates`, `Sliced` and `project.json` are reserved.
 

@@ -86,3 +86,130 @@ async fn a_working_put_losing_to_another_writer_checks_the_bytes_not_the_etag() 
     conflict(publish(&backend, path, b"other").await);
     conflict(publish(&backend, path, b"longer").await);
 }
+
+fn listing(entries: &[(&str, usize)], truncated: bool) -> String {
+    let prefix = format!("{}/", super::DIR);
+    let mut body = format!(
+        "<ListBucketResult><Prefix>{prefix}</Prefix><KeyCount>{}</KeyCount>\
+         <IsTruncated>{truncated}</IsTruncated>",
+        entries.len()
+    );
+    for (name, size) in entries {
+        body.push_str(&format!(
+            "<Contents><Key>{prefix}{name}</Key><Size>{size}</Size>\
+             <LastModified>2025-01-01T00:00:00Z</LastModified>\
+             <ETag>\"opaque\"</ETag></Contents>"
+        ));
+    }
+    body + "</ListBucketResult>"
+}
+
+fn listed(body: String, receipt: Vec<u8>) -> Router {
+    let project = get(move || {
+        let bytes = receipt.clone();
+        async move { object(bytes) }
+    });
+    Router::new()
+        .route("/projects/", get(move || std::future::ready(body.clone())))
+        .route("/projects/Projects/{project}/project.json", project)
+}
+
+fn object(body: Vec<u8>) -> impl axum::response::IntoResponse {
+    (
+        [
+            (header::ETAG, "\"opaque\""),
+            (header::LAST_MODIFIED, "Wed, 01 Jan 2025 00:00:00 GMT"),
+        ],
+        body,
+    )
+}
+
+#[tokio::test]
+async fn incomplete_or_unsafe_object_listings_never_report_missing_files() {
+    let receipt = manifest(Uuid::new_v4(), 1);
+    let metadata = ("project.json", receipt.len());
+    let complete = listing(&[metadata], false);
+    for body in [
+        listing(&[], false),
+        listing(&[metadata], true),
+        listing(&[metadata, metadata], false),
+        listing(&[metadata, ("../other", 0)], false),
+        listing(&[metadata, ("Models", 0), ("Models/part", 0)], false),
+        listing(&[metadata, ("part", 0), ("part/", 0)], false),
+        complete.replace("<KeyCount>1", "<KeyCount>2"),
+        complete.replace("<IsTruncated>false</IsTruncated>", ""),
+        complete.replace("<Key>Projects", "<Key>Projects-other"),
+    ] {
+        let backend = bucket(listed(body, receipt.clone())).await;
+        assert!(backend.scan_working(super::DIR, &receipt).await.is_err());
+    }
+    let changed = manifest(Uuid::new_v4(), 1);
+    let backend = bucket(listed(complete, changed)).await;
+    assert_eq!(
+        backend
+            .scan_working(super::DIR, &receipt)
+            .await
+            .unwrap_err()
+            .0,
+        StatusCode::CONFLICT
+    );
+}
+
+fn conditional(headers: HeaderMap, changed: bool) -> axum::response::Response {
+    use axum::response::IntoResponse;
+
+    if headers
+        .get(header::IF_MATCH)
+        .is_none_or(|v| v != "\"opaque\"")
+    {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if changed {
+        return StatusCode::PRECONDITION_FAILED.into_response();
+    }
+    object(b"abc".to_vec()).into_response()
+}
+
+#[tokio::test]
+async fn object_reads_require_the_listed_version_and_hash_the_body() {
+    let receipt = manifest(Uuid::new_v4(), 1);
+    let body = listing(
+        &[
+            ("project.json", receipt.len()),
+            ("part.step", 3),
+            ("", 0),
+            ("sub/", 0),
+        ],
+        false,
+    );
+    let stale = Arc::new(AtomicBool::new(false));
+    let changed = stale.clone();
+    let route = get(move |headers: HeaderMap| {
+        std::future::ready(conditional(headers, changed.load(Ordering::SeqCst)))
+    });
+    let router =
+        listed(body, receipt.clone()).route("/projects/Projects/{project}/part.step", route);
+    let backend = bucket(router).await;
+    let files = success(backend.scan_working(super::DIR, &receipt).await);
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[1].path, "sub/");
+    assert_eq!(files[1].size, 0);
+    assert!(!files[1].settled);
+    assert_eq!(files[1].sha256, None);
+    assert!(files[0].settled);
+    assert_eq!(files[0].path, "part.step");
+    let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    assert_eq!(files[0].sha256.as_deref(), Some(hash));
+    let copy = async || {
+        backend
+            .snapshot_working(super::DIR, "part.step", hash, &receipt)
+            .await
+    };
+    assert_eq!(
+        std::io::read_to_string(success(copy().await)).unwrap(),
+        "abc"
+    );
+    stale.store(true, Ordering::SeqCst);
+    assert_eq!(copy().await.unwrap_err().0, StatusCode::CONFLICT);
+    assert!(backend.scan_working(super::DIR, &receipt).await.is_err());
+}

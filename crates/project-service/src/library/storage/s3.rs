@@ -1,3 +1,4 @@
+mod inventory;
 mod publication;
 
 use std::path::{Path, PathBuf};

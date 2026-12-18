@@ -1,6 +1,7 @@
 mod destination;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod filesystem;
+mod inventory;
 mod publication;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) mod read_only;
@@ -16,6 +17,7 @@ use uuid::Uuid;
 use super::ApiError;
 use crate::three_mf::{BlobKey, Limits, Manifest, StagedPackage};
 pub(super) use destination::{Destination, DestinationId};
+pub(super) use inventory::{Observed, eligible_working_path};
 pub(super) use publication::{MANIFEST_LIMIT, portable_character};
 pub(crate) use s3::{Bucket, Storage};
 
@@ -29,7 +31,6 @@ pub(super) fn open_fetched(spool: &TempDir, key: BlobKey) -> std::io::Result<std
     std::fs::File::open(entry)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) async fn with_worker<T: Send + 'static>(
     permit: tokio::sync::SemaphorePermit<'static>,
     operation: &'static str,
@@ -42,6 +43,27 @@ pub(super) async fn with_worker<T: Send + 'static>(
     })
     .await
     .map_err(|_| ApiError::internal(operation))
+}
+
+async fn blocking<T: Send + 'static>(
+    operation: &'static str,
+    job: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
+    run(&WORKERS, operation, job).await
+}
+
+async fn run<T: Send + 'static>(
+    workers: &'static tokio::sync::Semaphore,
+    operation: &'static str,
+    job: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    let permit = workers
+        .try_acquire()
+        .map_err(|_| ApiError::storage(operation))?;
+    with_worker(permit, operation, job)
+        .await?
+        .map_err(|_| ApiError::storage(operation))
 }
 
 #[derive(Clone)]

@@ -3,7 +3,7 @@ use super::*;
 use reqwest::Method;
 
 impl Library {
-    fn json_request(
+    pub(super) fn json_request(
         &self,
         profile: Uuid,
         method: Method,

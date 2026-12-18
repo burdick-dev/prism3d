@@ -40,14 +40,19 @@ pub(super) async fn list(
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct Saved {
-    file_id: Uuid,
-    revision_id: Uuid,
+    pub(super) file_id: Uuid,
+    pub(super) revision_id: Uuid,
+}
+
+enum Source {
+    Upload(Uuid),
+    External,
 }
 
 struct Save {
     project: Uuid,
     profile: Uuid,
-    save_id: Uuid,
+    source: Source,
     parent: Option<Uuid>,
     model: Option<Uuid>,
     derivation: Option<Derivation>,
@@ -85,10 +90,12 @@ pub(super) async fn save(
     let save = Save {
         project,
         profile: profile.0,
-        save_id: input
-            .fields
-            .save_id
-            .ok_or_else(|| ApiError::invalid("A save ID is required."))?,
+        source: Source::Upload(
+            input
+                .fields
+                .save_id
+                .ok_or_else(|| ApiError::invalid("A save ID is required."))?,
+        ),
         parent: input.fields.parent,
         model: input.fields.model,
         derivation: input.fields.derivation,
@@ -116,10 +123,31 @@ pub(super) async fn save(
             "The project moved. Reload it and try again.",
         ));
     }
-    let saved = save.publish(&mut tx).await?;
+    let saved = save.publish_upload(&mut tx).await?;
     let incoming = (saved.revision_id, save.file.content);
     super::working::commit(&state, tx, project, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(saved)))
+}
+
+pub(super) async fn external(
+    tx: &mut sqlx::PgTransaction<'_>,
+    project: Uuid,
+    profile: Uuid,
+    file: StagedFile,
+    parent: Option<Uuid>,
+    model: Option<Uuid>,
+) -> Result<Saved, ApiError> {
+    Save {
+        project,
+        profile,
+        source: Source::External,
+        file,
+        parent,
+        model,
+        derivation: None,
+    }
+    .publish(tx)
+    .await
 }
 
 struct Input {
@@ -184,14 +212,14 @@ fn parse_id(value: &str) -> Result<Uuid, ApiError> {
     Uuid::parse_str(value).map_err(|_| ApiError::invalid("Expected a valid UUID."))
 }
 
-fn file_name(name: &str) -> Result<String, ApiError> {
+pub(super) fn file_name(name: &str) -> Result<String, ApiError> {
     if !upload::safe_name(name) || name.trim_matches('.') != name || name.trim() != name {
         return Err(ApiError::invalid("Choose a file with a valid name."));
     }
     Ok(name.to_owned())
 }
 
-fn extension(name: &str) -> String {
+pub(super) fn extension(name: &str) -> String {
     name.rsplit_once('.')
         .map(|(_, ext)| ext.to_ascii_lowercase())
         .unwrap_or_default()

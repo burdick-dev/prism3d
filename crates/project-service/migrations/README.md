@@ -53,3 +53,11 @@ the location revision. Existing projects start pending with default folders;
 the migration writes no files or objects. Upgrade Projects instances together
 so every writer advances the generation. Back up the database, immutable blobs
 and working directories: the latter may contain unsaved external changes.
+
+Migration 10 separates the reviewer of an external save from its unknown
+author. Existing origin requirements still apply to imports and uploads.
+Working paths are scoped to the storage location: a move must not change
+the base revision of a copy left on another drive. Existing reservations
+start at the project's current location. A file can prefer a confirmed
+external path without changing an immutable revision or its download name.
+Upgrade all Projects instances together before reviewing external changes.

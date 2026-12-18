@@ -1,0 +1,42 @@
+.policy-form {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 58rem;
+  margin-top: 0.75rem;
+  font: var(--type-body);
+}
+
+.policy-form p {
+  margin: 0;
+}
+
+.policy-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: start;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+
+.policy-fields label {
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.policy-fields :is(select, input) {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  border-color: var(--field);
+  font: var(--type-body);
+}
+
+.policy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}

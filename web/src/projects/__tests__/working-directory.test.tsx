@@ -18,6 +18,7 @@ test("readers can find the relative path and download the last published manifes
   expect(view.getByText("Relative path")).toBeTruthy();
   expect(view.getByText(directory)).toBeTruthy();
   expect(view.getByText(/editable copies/i).textContent).toMatch(/review/i);
+  expect(view.getByText(/editable copies/i).textContent).toMatch(/automatically.*scan/i);
   expect(view.getByText(/project\.json lists/i).textContent).toMatch(/current files/i);
   expect(view.getByText(/revision suffix/i).textContent).toMatch(/overwrite/i);
   expect(view.getByText(/history is safe/i)).toBeTruthy();

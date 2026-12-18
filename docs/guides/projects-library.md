@@ -83,7 +83,7 @@ Projects/Desk bracket [3e887a54f0bd]/
 
 Folders appear as needed. Unassigned CAD, exchange and mesh files go directly under `Models/`. Plates and sliced outputs have their own folders even when assigned to a model. Use **Download project.json** for the last published list of paths, model and file IDs, revision IDs, SHA-256 hashes and recorded inputs. Leave `project.json` to Projects. The native files beside it are editable copies. Only open files you trust.
 
-**External changes** checks the directory when a writer opens the project. Save your work in the external editor and choose **Scan again** if the project is already open. There is no continuous watcher. A scan reads files but does not create revisions. Only writers can see unpublished changes or accept them.
+**External changes** checks the directory when a writer opens the project. Save your work in the external editor and choose **Scan again** if the project is already open. By default you confirm each change. Only writers can see unpublished changes or accept them. You can opt into [automatic capture](#revision-policies) for edits to tracked files.
 
 | What you find | What you can do |
 |---|---|
@@ -105,6 +105,27 @@ If a file was renamed **and** edited, Projects may show a new file and a missing
 **Move project** publishes the latest saved revisions at the destination. It does not pick up unsaved external edits or remove files from the old location. Review and save external work in Projects before moving. A copy left at the source keeps its own revision baseline if the project returns there.
 
 To rename the three supporting folders for **new imports only**, set `PROJECT_SUPPORT_FOLDERS` on the Projects service, for example `{"documents":"Manuals","images":"Photos","extras":"Hardware"}`. Omitted names keep their defaults. Use distinct single folder names of at most 80 UTF-8 bytes, not paths. `Models`, `Plates`, `Sliced` and `project.json` are reserved.
+
+## Revision policies
+
+Open **Revision policies** in **Settings → Projects** or the standalone **Library**. Any signed-in workshop member can set workshop or storage-location rules. Project writers can instead open **Revision policies** on a project. Choose a file kind: CAD source, exchange, mesh, print project, sliced output, document, image or other. For example, save every observed edit to CAD sources on your NAS but keep STEP exports manual.
+
+A project rule wins over its current storage location, which wins over the workshop. **Save policy** sets the whole rule for just that kind. **Reset policy** removes that override. Moving follows the new location's defaults unless the project has its own rule.
+
+**Capture** applies to stable edits of the current working copies only. Uploads and explicit saves always create revisions. New files, renames, missing copies and edits of older copies still need decisions.
+
+| Capture | When Projects saves |
+|---|---|
+| Manual review (default) | Only on confirmation. |
+| Every settled edit | On the first scan that sees a settled edit. |
+| After a quiet period | When the file's modification time is at least the chosen number of minutes old. |
+| At a scheduled interval | On the first scan with changed bytes after the interval since the last saved revision of that file. |
+
+With automatic capture on for a current file, Projects checks about once a minute while a writer has the project visible. Opening the page and **Scan again** also check for due edits. This is not a background backup: it cannot recover saves overwritten between checks. Scans read and hash files, including on S3. Use manual capture if reads are expensive or if others can write to the folder without your trust. An interrupted or rejected save needs a fresh scan. **Captured automatically** does not identify an author.
+
+**Retention** is a preview, not deletion. Keep everything (default), the last N saves per file, a rolling number of days, or progressively fewer checkpoints: all saves under 24 hours old, then the last per UTC day up to 30 days old, then the last per UTC month. The preview protects original revisions, branch tips, pinned revisions and recorded inputs. Use **Pin** to protect a particular revision. Even revisions outside the rule remain downloadable. No policy frees storage or changes a printer job.
+
+**History display** can show individual revisions (default) or group consecutive saves by session. A branch or a gap of at least the configured number of minutes starts another session. Grouping never changes revision numbers, parents or inputs. The same minutes value applies to capture and grouping when both use it.
 
 ## Storage locations
 

@@ -3,6 +3,7 @@ import type { ProjectHistory } from "../data/file-api";
 import { LibraryReadError, type Project } from "../data/library-api";
 import { fileCount, projectDescription, projectSource } from "../data/project-presentation";
 import { useProject, useProjectFiles } from "../data/use-library";
+import { RevisionPolicies } from "../revision-policies";
 import { FileDialogs } from "./file-dialogs";
 import { FileHistory, ImportedFile } from "./file-history";
 import { ModelFiles } from "./model-files";
@@ -115,6 +116,7 @@ function ProjectFiles({ project }: { project: Project }) {
           {history.data && <FileActions project={project} history={history.data} />}
         </div>
       </header>
+      {project.can_move && <RevisionPolicies key={project.location_revision} projectId={project.id} />}
       {project.file_count !== undefined && (
         <LibraryReadFeedback
           query={history}

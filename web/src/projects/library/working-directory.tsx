@@ -56,8 +56,9 @@ function DirectoryPanel({ project, status, publish }: PanelProps) {
         </dl>
       )}
       <p className="library-file-meta">
-        project.json lists the current files at the last publish. Writers review changes to editable copies before
-        saving them in place. Browser uploads use revision suffixes so they don’t overwrite edits. Your history is safe.
+        project.json lists the current files at the last publish. Revision policies can automatically save settled edits
+        to tracked copies during scans while a writer has this project in view. Writers review other changes to editable
+        copies. Browser uploads use revision suffixes so they don’t overwrite edits. Your history is safe.
       </p>
       <DirectoryActions project={project} status={status} publish={publish} />
     </section>

@@ -66,9 +66,16 @@ export async function remove(id: string, screen: Screen): Promise<boolean> {
     signIn();
     return false;
   }
+  return settled(status, screen);
+}
+
+/**
+ * What a remove's answer means: true when the entry is gone. The list is read again unless the
+ * server said nothing changed.
+ */
+async function settled(status: number | null, screen: Screen): Promise<boolean> {
   const gone = status === 204 || status === 404;
-  if (status === null) screen.setNotice(unconfirmed);
-  else if (!gone) screen.setNotice(unchanged);
+  if (!gone) screen.setNotice(status === null ? unconfirmed : unchanged);
   if (gone || status === null) await load(screen);
   return gone;
 }

@@ -20,12 +20,8 @@ pub fn entry(text: &str) -> Result<String, String> {
         Some((address, prefix)) => (address, Some(prefix)),
         None => (text, None),
     };
-    let address = address
-        .trim()
-        .parse::<IpAddr>()
-        .map_err(|_| wrong())?
-        .to_canonical();
-    let most = if address.is_ipv4() { 32 } else { 128 };
+    let written = address.trim().parse::<IpAddr>().map_err(|_| wrong())?;
+    let most = if written.is_ipv4() { 32 } else { 128 };
     let prefix = match prefix {
         None => most,
         Some(prefix) => prefix
@@ -34,6 +30,13 @@ pub fn entry(text: &str) -> Result<String, String> {
             .ok()
             .filter(|prefix| *prefix <= most)
             .ok_or_else(wrong)?,
+    };
+    let address = written.to_canonical();
+    // An IPv4 address written as IPv6 keeps its last 32 bits; its prefix counts only those.
+    let prefix = if address == written {
+        prefix
+    } else {
+        prefix.checked_sub(96).ok_or_else(wrong)?
     };
     Ok(format!("{address}/{prefix}"))
 }
@@ -67,6 +70,12 @@ mod tests {
     #[test]
     fn an_ipv4_address_written_as_ipv6_is_ipv4() {
         assert_eq!(entry("::ffff:192.168.1.42").unwrap(), "192.168.1.42/32");
+        assert_eq!(entry("::ffff:192.168.1.42/128").unwrap(), "192.168.1.42/32");
+        assert_eq!(entry("::ffff:192.168.1.0/120").unwrap(), "192.168.1.0/24");
+        assert!(
+            entry("::ffff:192.168.1.0/64").is_err(),
+            "wider than IPv4 itself"
+        );
         assert_eq!(
             caller("::ffff:192.168.1.42"),
             Some("192.168.1.42".parse().unwrap())

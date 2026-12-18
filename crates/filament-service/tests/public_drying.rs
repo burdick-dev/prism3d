@@ -86,7 +86,7 @@ async fn recorded(service: &Service, token: &str) -> (Answer, String, String) {
     let place = dryer(service).await;
     let mut form = contract::example("NewDryingRunRequest");
     form["spools"] = json!([second, first]);
-    form["place"] = json!(place.to_lowercase());
+    form["place"] = json!(place);
     let answer = public::call(
         service,
         token,

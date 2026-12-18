@@ -1,6 +1,7 @@
 //! Files attached to an existing project. Only a parent revision ID selects
 //! an existing file; equal names and equal bytes never imply an edit.
 
+mod lineage;
 mod records;
 
 use std::fs::File;
@@ -15,11 +16,14 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::original::StagedFile;
-use super::{ApiError, Library, STORAGE_TIMEOUT, settings, store, upload, with_codec};
+use super::{ApiError, Library, STORAGE_TIMEOUT, models, settings, store, upload, with_codec};
 use crate::Profile;
+use lineage::Derivation;
+pub(super) use lineage::record_inputs;
 
 #[derive(Serialize)]
 pub(super) struct History {
+    models: Vec<models::Model>,
     files: Vec<records::FileHistory>,
 }
 
@@ -29,11 +33,9 @@ pub(super) async fn list(
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<History>, ApiError> {
     let Path(project) = path.map_err(|_| ApiError::not_found())?;
-    let files = records::history(&state.pool, profile.0, project).await?;
-    if files.is_empty() {
-        return Err(ApiError::not_found());
-    }
-    Ok(Json(History { files }))
+    records::history(&state.pool, profile.0, project)
+        .await
+        .map(Json)
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -47,6 +49,8 @@ struct Save {
     profile: Uuid,
     save_id: Uuid,
     parent: Option<Uuid>,
+    model: Option<Uuid>,
+    derivation: Option<Derivation>,
     file: StagedFile,
 }
 
@@ -81,15 +85,20 @@ pub(super) async fn save(
     let save = Save {
         project,
         profile: profile.0,
-        save_id: input.save_id,
-        parent: input.parent,
+        save_id: input
+            .fields
+            .save_id
+            .ok_or_else(|| ApiError::invalid("A save ID is required."))?,
+        parent: input.fields.parent,
+        model: input.fields.model,
+        derivation: input.fields.derivation,
         file,
     };
     let mut tx = state.pool.begin().await?;
     if let Some(saved) = save.replay(&mut tx).await? {
         return Ok((StatusCode::OK, Json(saved)));
     }
-    save.check_parent(&mut tx).await?;
+    save.check_targets(&mut tx).await?;
     settings::reserve(&mut tx, binding.0).await?;
     let backend = settings::backend(&mut tx, &state, binding.0).await?;
     timeout(STORAGE_TIMEOUT, save.file.store(&backend, limits, &lease))
@@ -113,15 +122,45 @@ pub(super) async fn save(
 }
 
 struct Input {
-    save_id: Uuid,
-    parent: Option<Uuid>,
+    fields: Fields,
     name: String,
     file: File,
 }
 
+#[derive(Default)]
+struct Fields {
+    save_id: Option<Uuid>,
+    parent: Option<Uuid>,
+    model: Option<Uuid>,
+    derivation: Option<Derivation>,
+}
+
+impl Fields {
+    async fn read(&mut self, field: axum::extract::multipart::Field<'_>) -> Result<(), ApiError> {
+        if field.file_name().is_some() {
+            return Err(ApiError::invalid("Choose a single file."));
+        }
+        match field.name() {
+            Some("save_id") if self.save_id.is_none() => {
+                self.save_id = Some(parse_id(&upload::read_text(field).await?)?);
+            }
+            Some("parent_revision_id") if self.parent.is_none() => {
+                self.parent = Some(parse_id(&upload::read_text(field).await?)?);
+            }
+            Some("model_id") if self.model.is_none() => {
+                self.model = Some(parse_id(&upload::read_text(field).await?)?);
+            }
+            Some("derivation") if self.derivation.is_none() => {
+                self.derivation = Some(Derivation::read(field).await?);
+            }
+            _ => return Err(ApiError::invalid("Unexpected or repeated file field.")),
+        }
+        Ok(())
+    }
+}
+
 async fn receive(mut multipart: Multipart, limit: u64) -> Result<Input, ApiError> {
-    let mut save_id = None;
-    let mut parent = None;
+    let mut fields = Fields::default();
     let mut file = None;
     while let Some(field) = multipart
         .next_field()
@@ -129,26 +168,15 @@ async fn receive(mut multipart: Multipart, limit: u64) -> Result<Input, ApiError
         .map_err(upload::multipart_failed)?
     {
         match field.name() {
-            Some("save_id") if save_id.is_none() && field.file_name().is_none() => {
-                save_id = Some(parse_id(&upload::read_text(field).await?)?);
-            }
-            Some("parent_revision_id") if parent.is_none() && field.file_name().is_none() => {
-                parent = Some(parse_id(&upload::read_text(field).await?)?);
-            }
             Some("file") if file.is_none() => {
                 let name = file_name(field.file_name().unwrap_or_default())?;
                 file = Some((name, upload::spool(field, limit).await?));
             }
-            _ => return Err(ApiError::invalid("Unexpected or repeated file field.")),
+            _ => fields.read(field).await?,
         }
     }
     let (name, file) = file.ok_or_else(|| ApiError::invalid("Choose a file."))?;
-    Ok(Input {
-        save_id: save_id.ok_or_else(|| ApiError::invalid("A save ID is required."))?,
-        parent,
-        name,
-        file,
-    })
+    Ok(Input { fields, name, file })
 }
 
 fn parse_id(value: &str) -> Result<Uuid, ApiError> {

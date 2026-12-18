@@ -345,7 +345,10 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
     response_json(originals::download(&upgraded, profile, &replay).await, 404).await;
     let path = format!("/{}/files", saved["id"].as_str().unwrap());
     let history = response_json(upgraded.get(&path, Some(profile)).await, 200).await;
+    assert_eq!(history["models"][0]["name"], "Model 1");
+    assert_eq!(history["files"][0]["model_id"], history["models"][0]["id"]);
     let initial = &history["files"][0]["revisions"][0];
+    assert_eq!(initial.get("derivation"), Some(&Value::Null));
     assert_eq!(initial["id"], saved["revision_id"]);
     assert_eq!(initial["file_name"], FILE_NAME);
     assert!(initial["sha256"].is_null());

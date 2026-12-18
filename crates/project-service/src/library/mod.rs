@@ -1,6 +1,7 @@
 mod download;
 mod files;
 mod inbox;
+mod models;
 mod moves;
 mod original;
 mod presentation;
@@ -19,7 +20,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
 use sqlx::PgPool;
@@ -90,6 +91,22 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .route(
             "/api/projects/library/{id}/files",
             get(files::list).post(files::save),
+        )
+        .route(
+            "/api/projects/library/{id}/models",
+            post(models::create).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/projects/library/{id}/models/{model}",
+            put(models::rename).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/projects/library/{id}/files/{file}/model",
+            put(models::assign).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/projects/library/{id}/revisions/{revision}/inputs",
+            put(files::record_inputs).layer(DefaultBodyLimit::max(16 * 1024)),
         )
         .route(
             "/api/projects/library/{id}/move",

@@ -315,6 +315,21 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
     let receipt = Uuid::new_v4();
     let upload = || form(receipt, "Existing", SOURCE, fixture());
     let saved = response_json(seed.import(profile, upload()).await, 201).await;
+    // The pre-upgrade bucket contained only the immutable parts, not the
+    // seed service's new working copies. Keep those parts in place.
+    let directory = format!("/{}/working-directory", saved["id"].as_str().unwrap());
+    let status = response_json(seed.get(&directory, Some(profile)).await, 200).await;
+    let prefix = status["directory"].as_str().unwrap();
+    for name in ["project.json".to_owned(), format!("Plates/{FILE_NAME}")] {
+        storage
+            .s3
+            .delete_object()
+            .bucket(BUCKET)
+            .key(format!("{prefix}/{name}"))
+            .send()
+            .await
+            .unwrap();
+    }
 
     // Use actual encrypted credentials and a complete immutable revision to
     // populate a separate pre-upgrade database, with the same RustFS objects.
@@ -354,6 +369,23 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
     assert!(initial["sha256"].is_null());
     assert_eq!(replay["file_count"], 1);
     assert_roundtrip(upgraded.get(&download_path(&saved), Some(profile)).await).await;
+    prepare_legacy_directory(&upgraded, profile, &replay).await;
+}
+
+async fn prepare_legacy_directory(api: &Api, profile: Uuid, saved: &Value) {
+    let id = project_id(saved);
+    let path = format!("/{id}/working-directory");
+    let initial = response_json(api.get(&path, Some(profile)).await, 200).await;
+    assert_eq!(initial["published"], false);
+    let status = api.prepare_directory(id, profile, 200).await;
+    assert_eq!(status["ready"], true);
+    let path = format!("/{id}/project.json");
+    let manifest = response_json(api.get(&path, Some(profile)).await, 200).await;
+    let file = &manifest["files"][0];
+    assert_eq!(file["revision_id"], saved["revision_id"]);
+    assert_eq!(file["rebuilt"], true);
+    assert_eq!(file["sha256"].as_str().unwrap().len(), 64);
+    response_json(originals::download(api, profile, saved).await, 404).await;
 }
 
 async fn copy_old_project(seed: &PgPool, old: &PgPool) {
@@ -673,6 +705,7 @@ async fn a_default_change_never_redirects_an_import_and_removal_respects_active_
         .s3
         .list_objects_v2()
         .bucket(NEXT_BUCKET)
+        .prefix("parts/sha256/")
         .send()
         .await
         .unwrap();
@@ -765,7 +798,10 @@ pub(super) async fn gated_rustfs_relay(
         let upstream = upstream.clone();
         let writing = writing_now.clone();
         let proceed = proceed.clone();
-        let gate = request.method() == method && first.swap(false, Ordering::SeqCst);
+        // A working manifest read is not an immutable part transfer.
+        let gate = request.method() == method
+            && !request.uri().path().contains("/Projects/")
+            && first.swap(false, Ordering::SeqCst);
         async move {
             let (mut parts, body) = request.into_parts();
             let body = axum::body::to_bytes(body, 1024 * 1024).await.unwrap();

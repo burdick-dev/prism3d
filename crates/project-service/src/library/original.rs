@@ -23,6 +23,7 @@ pub(super) struct Original {
 pub(super) struct StagedFile {
     pub parts: Option<StagedPackage>,
     pub original: Original,
+    pub content: File,
     archive: TempPath,
 }
 
@@ -46,9 +47,13 @@ impl StagedFile {
             .then(|| three_mf::stage(&mut input, limits).map_err(upload::stage_error))
             .transpose()?;
         let (sha256, archive) =
-            stage_bytes(input, size).map_err(|_| ApiError::local("stage original bytes"))?;
+            stage_bytes(&mut input, size).map_err(|_| ApiError::local("stage original bytes"))?;
+        input
+            .rewind()
+            .map_err(|_| ApiError::local("rewind working copy"))?;
         Ok(Self {
             parts,
+            content: input,
             original: Original {
                 file_name,
                 size,
@@ -87,12 +92,12 @@ impl StagedFile {
     }
 }
 
-fn stage_bytes(mut input: File, size: u64) -> Result<(BlobKey, TempPath), three_mf::Error> {
+fn stage_bytes(input: &mut File, size: u64) -> Result<(BlobKey, TempPath), three_mf::Error> {
     input.rewind()?;
     let archive = NamedTempFile::new()?;
     // Use the same envelope as parts without recompressing opaque uploads.
     let mut gzip = GzEncoder::new(BufWriter::new(archive.as_file()), Compression::none());
-    let digest = three_mf::copy_and_hash(&mut input, &mut gzip, "original", size)?;
+    let digest = three_mf::copy_and_hash(input, &mut gzip, "original", size)?;
     gzip.finish()?.flush()?;
     Ok((digest, archive.into_temp_path()))
 }

@@ -34,6 +34,12 @@ Show named models with their files, and a **Project files** group for unassigned
 
 Keep **From revision** (a previous save of this file) distinct from **Made from** (exact inputs from other files). Let members follow those links in either direction using **Used in**. Show the tool and settings when recorded. Do not silently choose the newest inputs. Let writers record a missing input set once, explaining that changes require another save.
 
+## Working directory
+
+Show the relative folder or bucket prefix beside the project's location, never server paths or credentials. Offer **Download project.json** for the last published state. Say whether publication is current, pending or unavailable. This status is not an external change scan. Explain that external edits need manual saves and subsequent revisions use distinct names.
+
+Only writers may prepare or retry. A blocked working copy is not a failed revision save: don't invite a duplicate upload or offer to overwrite an external file. When moving, discard the previous location's status and load the new binding.
+
 ## Multiple workshop storage locations
 
 In [Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-999), each destination has a friendly name, type, availability and management action. A new workshop starts with **Workshop Library** (bundled RustFS). On upgrade, keep the existing destination and projects together, including externally configured buckets. Adding a location never requires an empty Library.

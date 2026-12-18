@@ -17,7 +17,7 @@ impl Library {
         Self {
             api,
             writer,
-            id: uuid(&imported["id"]),
+            id: project_id(&imported),
             imported,
         }
     }
@@ -29,8 +29,7 @@ impl Library {
 
     pub(super) fn post(&self, id: Uuid, form: Form) -> reqwest::RequestBuilder {
         self.api
-            .client
-            .post(format!("{}/{id}/files", self.api.endpoint))
+            .project_request(reqwest::Method::POST, id, "files")
             .multipart(form)
     }
 
@@ -151,6 +150,7 @@ async fn distinct_files_share_bytes_but_keep_their_own_revision_trees() {
         .s3
         .list_objects_v2()
         .bucket(BUCKET)
+        .prefix("parts/sha256/")
         .send()
         .await
         .unwrap();
@@ -360,7 +360,7 @@ async fn invalid_or_unauthorized_saves_leave_the_history_unchanged() {
     ] {
         case.save(invalid, 422).await;
     }
-    assert_access(&case, parent, uuid(&other["id"])).await;
+    assert_access(&case, parent, project_id(&other)).await;
     assert_eq!(case.files(case.writer).await, before);
     case.save(upload(save_id, "fixed.FCStd", CAD, Some(parent)), 201)
         .await;

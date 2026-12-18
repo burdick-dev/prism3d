@@ -117,7 +117,8 @@ pub(super) async fn save(
         ));
     }
     let saved = save.publish(&mut tx).await?;
-    tx.commit().await?;
+    let incoming = (saved.revision_id, save.file.content);
+    super::working::commit(&state, tx, project, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
 

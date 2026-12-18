@@ -1,15 +1,15 @@
 use super::*;
 
-struct LibraryMove {
-    api: Api,
-    writer: Uuid,
-    project: Value,
-    archive: Value,
-    _root: tempfile::TempDir,
+pub(super) struct LibraryMove {
+    pub(super) api: Api,
+    pub(super) writer: Uuid,
+    pub(super) project: Value,
+    pub(super) archive: Value,
+    pub(super) root: tempfile::TempDir,
 }
 
 impl LibraryMove {
-    async fn start(storage: &Rustfs, endpoint: &str) -> Self {
+    pub(super) async fn start(storage: &Rustfs, endpoint: &str) -> Self {
         let root = tempfile::tempdir().unwrap();
         let config = storage.config_with_roots(
             BUCKET,
@@ -43,7 +43,7 @@ impl LibraryMove {
             writer,
             project,
             archive,
-            _root: root,
+            root,
         }
     }
 
@@ -51,7 +51,7 @@ impl LibraryMove {
         self.project["id"].as_str().unwrap()
     }
 
-    async fn move_to(
+    pub(super) async fn move_to(
         &self,
         profile: Uuid,
         source: &Value,
@@ -95,7 +95,7 @@ impl LibraryMove {
             .await
     }
 
-    async fn save_step(
+    pub(super) async fn save_step(
         &self,
         save_id: Uuid,
         parent: Option<&Value>,
@@ -121,7 +121,7 @@ impl LibraryMove {
             .unwrap()
     }
 
-    async fn step_download(&self, saved: &Value) -> Response {
+    pub(super) async fn step_download(&self, saved: &Value) -> Response {
         let revision = saved["revision_id"].as_str().unwrap();
         self.api
             .get(

@@ -114,6 +114,13 @@ pub async fn one(
     match shaped(&state.pool, &reads).await?.pop().flatten() {
         Some(spool) => Ok(Json(spool).into_response()),
         None if reads.is_empty() => Ok(missing()),
+        None if reads[0].row.details.0.shown().is_none() => Ok(message(
+            StatusCode::NOT_FOUND,
+            &format!(
+                "Spool {number} has no filament values, so it can't be shown as a Spoolman \
+                 spool. Choose its color or enter its values in Prism3D."
+            ),
+        )),
         None => Ok(message(
             StatusCode::NOT_FOUND,
             &format!(
@@ -125,7 +132,7 @@ pub async fn one(
 }
 
 /// Each spool in Spoolman's shape, in order, or `None` for one whose diameter or density is not
-/// known: Spoolman's clients need both.
+/// known and positive: Spoolman's clients need both.
 pub async fn shaped(pool: &PgPool, reads: &[Read]) -> Result<Vec<Option<Value>>, sqlx::Error> {
     let keys: Vec<Option<Value>> = reads.iter().map(shape::filament_key).collect();
     let known: Vec<Value> = keys.iter().flatten().cloned().collect();
@@ -133,20 +140,23 @@ pub async fn shaped(pool: &PgPool, reads: &[Read]) -> Result<Vec<Option<Value>>,
         .iter()
         .filter_map(|key| key["brand"].as_str().map(str::to_string))
         .collect();
-    let filaments = numbers::filaments(pool, &known).await?;
-    let vendors = numbers::vendors(pool, &brands).await?;
+    let mut filaments = numbers::filaments(pool, &known).await?.into_iter();
+    let mut vendors = numbers::vendors(pool, &brands).await?.into_iter();
     let ids: Vec<Uuid> = reads.iter().map(|read| read.row.id).collect();
     let used = used(pool, &ids).await?;
+    // The numbers come in the order asked for: one filament for each known key, and one vendor
+    // for each of those with a brand.
     Ok(reads
         .iter()
         .zip(keys)
         .map(|(read, key)| {
             let key = key?;
-            let number = *filaments.get(&key.to_string())?;
+            let number = filaments.next().flatten();
             let vendor = key["brand"]
-                .as_str()
-                .and_then(|brand| vendors.get(&brand.to_lowercase()).copied());
-            let filament = shape::filament(&key, number, vendor);
+                .is_string()
+                .then(|| vendors.next().flatten())
+                .flatten();
+            let filament = shape::filament(&key, number?, vendor);
             let used = used.get(&read.row.id).copied().unwrap_or_default();
             Some(shape::spool(read, filament, used))
         })

@@ -34,8 +34,14 @@ pub const CLIENT_ADDRESS: &str = "x-prism3d-client-address";
 /// The settings routes for the allowlist, and `/spoolman` behind it.
 pub fn routes(state: AppState) -> Router<AppState> {
     let api = Router::new()
-        .route("/spoolman/api/v1/spool", get(spools::list))
-        .route("/spoolman/api/v1/spool/{spool_id}", get(spools::one))
+        .route(
+            "/spoolman/api/v1/spool",
+            get(spools::list).fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/spool/{spool_id}",
+            get(spools::one).fallback(unserved),
+        )
         .route("/spoolman", any(unserved))
         .route("/spoolman/{*rest}", any(unserved))
         .route_layer(from_fn_with_state(state, admitted));

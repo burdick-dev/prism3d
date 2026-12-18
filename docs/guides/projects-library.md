@@ -100,7 +100,7 @@ services:
 1. In a Discover import, check **Save to**, then **Choose from Inbox**. Choose the folder if there are several. Use **Import** on the file you want. Discover supplies the original listing.
 2. Alternatively, in **Library → Import 3MF**, use **Choose from Inbox** and select the file. Enter the original listing URL, check the destination and choose **Save project**.
 
-Use **Refresh Inbox** after a transfer completes. Only files directly in the folder are eligible. Hidden files, links, empty files, downloads over 64 MiB and files modified in the last two seconds are excluded. A timestamp ahead of the server clock doesn't hide the file. For reliable handoff, transfer under a temporary name, then rename to `.3mf` when complete. The server checks that the selection hasn't changed and validates the 3MF before saving.
+Use **Refresh Inbox** after a transfer completes. Only files directly in the folder are eligible. Hidden files, links, empty files, downloads over 64 MiB and files modified in the last two seconds are excluded. If the folder's clock is ahead of the server, Projects waits two seconds and lists only future-dated files that stayed unchanged. For reliable handoff, transfer under a temporary name, then rename to `.3mf` when complete. The server checks that the selection hasn't changed and validates the 3MF before saving.
 
 If the file changed or the package is invalid, refresh the Inbox and choose a completed 3MF again. If the problem is a form field or destination, correct it without reselecting the file.
 

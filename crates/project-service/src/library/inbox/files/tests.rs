@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::fs::symlink;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::http::StatusCode;
 use tempfile::TempDir;
@@ -20,7 +20,7 @@ fn root() -> TempDir {
 async fn inbox_with(setup: impl FnOnce(&Path) + Send + 'static) -> TempDir {
     spawn_blocking(move || {
         let dir = root();
-        setup(dir.path());
+        setup(dir.as_ref());
         dir
     })
     .await
@@ -48,17 +48,23 @@ fn success<T>(result: Result<T, ApiError>) -> T {
     result.unwrap_or_else(|error| panic!("{}", error.1))
 }
 
-#[tokio::test]
-async fn future_mtime_allows_a_snapshot_but_a_fresh_write_does_not() {
-    let name = "clock-skew.3mf";
-    let future = SystemTime::now()
+fn future_mtime() -> u64 {
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs()
-        + 3600;
+        + 3600
+}
+
+#[tokio::test]
+async fn future_mtime_requires_a_settle_window_before_listing_and_snapshot() {
+    let name = "clock-skew.3mf";
+    let future = future_mtime();
     let dir = inbox_with(move |path| write(&path.join(name), b"model", future)).await;
     let path = dir.path();
+    let started = Instant::now();
     let listing = success(list(path, 5).await);
+    assert!(started.elapsed() >= Duration::from_secs(2));
     assert_eq!(listing.files.len(), 1);
     let entry = &listing.files[0];
     assert_eq!(entry.name, name);
@@ -69,6 +75,28 @@ async fn future_mtime_allows_a_snapshot_but_a_fresh_write_does_not() {
     async_fs::write(path.join(name), b"other").await.unwrap();
     assert!(success(list(path, 5).await).files.is_empty());
     stale(snapshot(path, name, &entry.version, 5).await);
+}
+
+#[test]
+fn future_mtime_does_not_hide_growth_or_replacement_between_observations() {
+    let dir = root();
+    let path = dir.path();
+    let future = future_mtime();
+    for name in ["growing.3mf", "replaced.3mf", "stable.3mf"] {
+        write(&path.join(name), b"first", future);
+    }
+    write(&path.join("older.3mf"), b"ready", 100);
+    let scan = success(platform::scan(path, 10));
+    write(&path.join("growing.3mf"), b"longer", future);
+    write(&path.join("other"), b"other", future);
+    fs::rename(path.join("other"), path.join("replaced.3mf")).unwrap();
+    let listing = success(scan.recheck(path, 10));
+    let names: Vec<_> = listing
+        .files
+        .iter()
+        .map(|entry| entry.name.as_str())
+        .collect();
+    assert_eq!(names, ["stable.3mf", "older.3mf"]);
 }
 
 fn mixed_files(path: &Path) {
@@ -151,7 +179,7 @@ fn truncation_keeps_newest_candidates_and_counts_even_unrelated_children() {
     for i in 0..101 {
         write(&path.join(format!("{i}.3mf")), b"x", 100 + i);
     }
-    let listing = success(platform::scan(path, 1));
+    let listing = success(platform::scan(path, 1)).listing();
     assert!(listing.truncated);
     assert_eq!(listing.files.len(), 100);
     assert_eq!(listing.files[0].name, "100.3mf");
@@ -161,9 +189,9 @@ fn truncation_keeps_newest_candidates_and_counts_even_unrelated_children() {
     for i in 0..1024 {
         File::create(other.path().join(i.to_string())).unwrap();
     }
-    assert!(!success(platform::scan(other.path(), 1)).truncated);
+    assert!(!success(platform::scan(other.path(), 1)).listing().truncated);
     File::create(other.path().join("more")).unwrap();
-    assert!(success(platform::scan(other.path(), 1)).truncated);
+    assert!(success(platform::scan(other.path(), 1)).listing().truncated);
 }
 
 #[tokio::test]
@@ -173,7 +201,7 @@ async fn snapshot_is_rewound_independent_and_does_not_modify_the_inbox() {
     let input = path.join("original.3mf");
     let entry = success(list(path, 7).await).files.remove(0);
     let copy = success(snapshot(path, &entry.name, &entry.version, 7).await);
-    let mut files = async_fs::read_dir(path).await.unwrap();
+    let mut files = async_fs::read_dir(&dir).await.unwrap();
     assert_eq!(files.next_entry().await.unwrap().unwrap().path(), input);
     assert!(files.next_entry().await.unwrap().is_none());
     assert_eq!(async_fs::read(&input).await.unwrap(), b"initial");
@@ -218,26 +246,24 @@ async fn moving_the_entire_inbox_or_replacing_a_file_invalidates_the_selection()
         write(&root.join("replacement"), b"changed", 100);
     })
     .await;
-    let path = dir.path().join("inbox");
+    let root = dir.as_ref();
+    let path = root.join("inbox");
     let version = success(list(&path, 7).await).files.remove(0).version;
-    let moved = dir.path().join("moved");
+    let moved = root.join("moved");
     async_fs::rename(&path, &moved).await.unwrap();
     stale(snapshot(&moved, name, &version, 7).await);
     async_fs::rename(&moved, &path).await.unwrap();
-    let replacement = dir.path().join("replacement");
-    async_fs::rename(replacement, path.join(name))
+    let input = path.join(name);
+    async_fs::rename(root.join("replacement"), &input)
         .await
         .unwrap();
     stale(snapshot(&path, name, &version, 7).await);
     let new = success(list(&path, 7).await).files.remove(0);
-    async_fs::hard_link(path.join(name), dir.path().join("other"))
-        .await
-        .unwrap();
+    let other = root.join("other");
+    async_fs::hard_link(&input, &other).await.unwrap();
     stale(snapshot(&path, name, &new.version, 7).await);
-    async_fs::remove_file(path.join(name)).await.unwrap();
-    async_fs::symlink(dir.path().join("other"), path.join(name))
-        .await
-        .unwrap();
+    async_fs::remove_file(&input).await.unwrap();
+    async_fs::symlink(other, input).await.unwrap();
     stale(snapshot(&path, name, &new.version, 7).await);
 }
 
@@ -265,12 +291,20 @@ fn changes_during_copy_invalidate_even_a_complete_read() {
     let name = "original.3mf";
     let file = path.join(name);
     write(&file, b"first", 100);
-    let version = success(platform::scan(&path, 5)).files.remove(0).version;
+    let version = success(platform::scan(&path, 5))
+        .listing()
+        .files
+        .remove(0)
+        .version;
     let grow = OnWrite(Some(|| fs::write(&file, b"longer").unwrap()));
     stale(platform::copy(&path, name, &version, 5, grow));
 
     write(&file, b"first", 100);
-    let version = success(platform::scan(&path, 5)).files.remove(0).version;
+    let version = success(platform::scan(&path, 5))
+        .listing()
+        .files
+        .remove(0)
+        .version;
     let replace_root = OnWrite(Some(|| {
         fs::rename(&path, dir.path().join("old")).unwrap();
         fs::create_dir(&path).unwrap();

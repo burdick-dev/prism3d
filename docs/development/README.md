@@ -16,7 +16,7 @@ Discover shows transient web results only. It passes along available Brave Web S
 
 Optionally set `PROJECT_DISCOVER_COMMUNITIES` to a JSON array of `{ "name": "...", "domain": "..." }` entries to replace the default MakerWorld, Printables and Thingiverse filters. Custom communities added in Settings are private to each profile. `PROJECT_WEB_ROOT` points the binary at the built Projects app when running outside the image.
 
-Library accepts a local 3MF and its listing URL to create a project's first file revision. The `project-service` 3MF codec stages package parts as gzip blobs keyed by the SHA-256 of their uncompressed bytes. Projects writes the blobs to a private S3 bucket and records the part paths, hashes, and sizes in the revision manifest in Postgres. Rebuilding verifies the size and hash of each part; it doesn't rewrite slicer settings or geometry. ZIP container metadata can change. See [3MF round-trip testing](3mf-round-trip.md) for the comparison on real downloads.
+Library accepts a local 3MF, its listing URL and the selected `location_id` to create a project's first file revision. Older clients omitting the location use the workshop default. The `project-service` 3MF codec stages package parts as gzip blobs keyed by the SHA-256 of their uncompressed bytes. Projects writes the blobs to a [private S3 bucket or managed server folder](../guides/projects-library.md#storage-locations) and records the part paths, hashes, and sizes in the revision manifest in Postgres. Rebuilding verifies the size and hash of each part; it doesn't rewrite slicer settings or geometry. ZIP container metadata can change. See [3MF round-trip testing](3mf-round-trip.md) for the comparison on real downloads.
 
 ## Workshop screen
 

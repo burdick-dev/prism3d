@@ -7,7 +7,7 @@ import { ProjectsApp } from "../app";
 import { fileProblem } from "../data/import-file";
 import { useSaveProject } from "../data/use-library";
 import { ImportDialog } from "../library/import-download";
-import { searchPath, settings, settingsPath } from "./fixtures";
+import { archive, offline, searchPath, settings, settingsPath, storagePath, workshop } from "./fixtures";
 
 const library = "/api/projects/library";
 const listing = {
@@ -25,11 +25,16 @@ const saved = {
   file_name: "colors.3mf",
   license: null,
   revision_id: "rev-1",
+  location_id: workshop.id,
+  location_revision: "6a73ad50-dfe8-456e-a838-a69f8f8fa06a",
+  location_name: workshop.name,
+  can_move: true,
 };
 const file = () => new File(["fixture"], saved.file_name);
 
-function beginImport() {
+function beginImport(locations = [workshop]) {
   const api = fakeApi({
+    [`GET ${storagePath}`]: { body: { locations } },
     [`POST ${library}`]: { status: 201, body: saved },
   });
   window.history.replaceState(null, "", "/projects/");
@@ -54,6 +59,7 @@ test("only the selected result resumes an interrupted import, even without a sni
   const other = { title: "Cable clip", url: "https://models.example/clip", domain: "models.example", snippet: null };
   const api = fakeApi({
     [`GET ${library}`]: { body: { storage_configured: true, projects: [] } },
+    [`GET ${storagePath}`]: { body: { locations: [workshop] } },
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${searchPath}`]: { body: { results: [listing, other] } },
     [`POST ${library}`]: { status: 502 },
@@ -67,6 +73,7 @@ test("only the selected result resumes an interrupted import, even without a sni
   const dialog = within(screen.getByRole("dialog", { name: "Import from models.example" }));
   expect(dialog.getByRole("link", { name: "Open models.example" }).getAttribute("href")).toBe(other.url);
   expect(dialog.queryByAltText("")).toBeNull();
+  await dialog.findByText(workshop.name);
   drop(dialog.getByRole("group", { name: "3MF file" }), [file()]);
   await dialog.findByRole("alert");
   await user.click(dialog.getByRole("button", { name: "Cancel" }));
@@ -103,6 +110,7 @@ test("dropping a file saves immediately with the result context and opens the co
   const { api, zone } = beginImport();
   const pending = Promise.withResolvers<{ status: number; body: typeof saved }>();
   api.route(`POST ${library}`, () => pending.promise);
+  expect(await screen.findByText(workshop.name)).toBeTruthy();
   fireEvent.dragEnter(zone);
   expect(screen.getByText("Release to import")).toBeTruthy();
   fireEvent.dragLeave(zone);
@@ -118,6 +126,7 @@ test("dropping a file saves immediately with the result context and opens the co
   expect(drop(document.body, [file()])).toBe(false);
   expect(api.sent("POST", library)).toHaveLength(1);
   const body = api.sent("POST", library)[0].body as FormData;
+  expect(body.get("location_id")).toBe(workshop.id);
   expect(body.get("source_url")).toBe(listing.url);
   expect(body.get("search_title")).toBe(listing.title);
   expect(body.get("search_snippet")).toBe(listing.snippet);
@@ -128,25 +137,32 @@ test("dropping a file saves immediately with the result context and opens the co
 });
 
 test("file picker and interrupted retry keep the original upload ID and file", async () => {
-  const { api, user } = beginImport();
+  const { api, user } = beginImport([workshop, archive]);
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Save to" }), archive.id);
   api.route(`POST ${library}`, { status: 502 });
   const picker = screen.getByLabelText<HTMLInputElement>("Choose file");
   await user.upload(picker, file());
   await screen.findByRole("alert");
   expect(screen.getByText(saved.file_name)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Choose file" })).toBeNull();
-  api.route(`POST ${library}`, { status: 200, body: saved });
+  expect(screen.getByText(archive.name)).toBeTruthy();
+  api.route(`POST ${library}`, {
+    status: 200,
+    body: { ...saved, location_id: archive.id, location_name: archive.name },
+  });
   await user.click(screen.getByRole("button", { name: "Retry import" }));
   await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
   const requests = api.sent("POST", library).map((request) => request.body as FormData);
   expect(requests).toHaveLength(2);
   expect(requests[0].get("import_id")).toBeTruthy();
   expect(requests[1].get("import_id")).toBe(requests[0].get("import_id"));
+  expect(requests.map((body) => body.get("location_id"))).toEqual([archive.id, archive.id]);
   expect((requests[1].get("file") as File).name).toBe(saved.file_name);
 });
 
-test("invalid drops stay in the same dialog and do not fetch links or submit files", () => {
+test("invalid drops stay in the same dialog and do not fetch links or submit files", async () => {
   const { api, zone } = beginImport();
+  await screen.findByText(workshop.name);
   fireEvent.dragEnter(zone);
   expect(fireEvent.dragOver(zone)).toBe(false);
   expect(drop(zone, [])).toBe(false);
@@ -171,6 +187,7 @@ test("rejects folders even with a 3MF name, and accepts files up to exactly 64 M
 
 test("a rejected package can be replaced without leaving a stale error", async () => {
   const { api, zone } = beginImport();
+  await screen.findByText(workshop.name);
   api.route(`POST ${library}`, { status: 422, body: { error: "Invalid package." } });
   drop(zone, [file()]);
   expect((await screen.findByRole("alert")).textContent).toBe("Invalid package.");
@@ -179,4 +196,43 @@ test("a rejected package can be replaced without leaving a stale error", async (
   api.route(`POST ${library}`, { status: 201, body: saved });
   drop(screen.getByRole("group", { name: "3MF file" }), [new File(["new"], "replacement.3MF")]);
   await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
+});
+
+test("a missing or unavailable destination prevents drops and picking without hiding the listing", async () => {
+  const { api, zone } = beginImport([offline]);
+  expect(screen.getByRole("link", { name: "Open MakerWorld" })).toBeTruthy();
+  const choose = screen.getByRole<HTMLButtonElement>("button", { name: "Choose file" });
+  expect(choose.disabled).toBe(true);
+  expect(screen.queryByText("Drop your downloaded 3MF here")).toBeNull();
+  expect(drop(zone, [file()])).toBe(false);
+  expect(await screen.findByText(/Unavailable/)).toBeTruthy();
+  expect(screen.getByText(/choose an available location/i)).toBeTruthy();
+  expect(choose.disabled).toBe(true);
+  expect(drop(zone, [file()])).toBe(false);
+  expect(api.sent("POST", library)).toHaveLength(0);
+});
+
+test("a stale drop can be retried at an explicitly selected location without losing the file or listing", async () => {
+  const { api, zone, user } = beginImport();
+  await screen.findByText(workshop.name);
+  api.route(`GET ${storagePath}`, { body: { locations: [offline, { ...archive, is_default: true }] } });
+  api.route(`POST ${library}`, { status: 409, body: { error: "Location removed." } });
+  drop(zone, [file()]);
+  expect((await screen.findByRole("alert")).textContent).toContain("Location removed.");
+  expect(screen.getByText(saved.file_name)).toBeTruthy();
+  const choice = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Save to" });
+  const retry = screen.getByRole<HTMLButtonElement>("button", { name: "Retry import" });
+  expect(choice.value).toBe("");
+  expect(retry.disabled).toBe(true);
+  await user.selectOptions(choice, archive.id);
+  api.route(`POST ${library}`, {
+    status: 201,
+    body: { ...saved, location_id: archive.id, location_name: archive.name },
+  });
+  await user.click(retry);
+  await waitFor(() => expect(window.location.pathname).toBe(`/projects/library/${saved.id}`));
+  const second = api.sent("POST", library)[1].body as FormData;
+  expect(second.get("location_id")).toBe(archive.id);
+  expect(second.get("search_title")).toBe(listing.title);
+  expect((second.get("file") as File).name).toBe(saved.file_name);
 });

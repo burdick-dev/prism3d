@@ -1,6 +1,6 @@
 # Projects: import a download and choose where to keep it
 
-Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and the proposed storage work that follows [#15](https://github.com/burdick-dev/prism3d/issues/15). For the shipping behavior, see the [Library setup guide](../guides/projects-library.md).
+Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and storage locations following [#15](https://github.com/burdick-dev/prism3d/issues/15). For setup, see the [Library guide](../guides/projects-library.md).
 
 ## First: drop one 3MF from Discover
 
@@ -18,7 +18,7 @@ The [desktop dialog](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id
 - Keep keyboard focus inside the dialog. Cancelling before upload or dismissing an error restores the search, scroll position and focus on the invoking result. Announce saving and errors. **Library → Import 3MF** remains the manual path for an unrelated file or custom attribution.
 - Check a file drop and the chooser against the same import path, including a lost response and retry. With a real Firefox download on macOS, check what the Downloads panel actually supplies; a synthetic browser drop alone doesn't prove that handoff. Also check Finder, keyboard-only selection and a phone file picker.
 
-## Next: multiple workshop storage locations
+## Multiple workshop storage locations
 
 In [Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-999), each destination has a friendly name, type, availability and management action. A new workshop starts with **Workshop Library** (bundled RustFS). On upgrade, keep the existing destination and projects together, including externally configured buckets. Adding a location never requires an empty Library.
 

@@ -1,5 +1,7 @@
 //! The bundled Library API, backed by disposable Postgres and RustFS.
 
+#[path = "library/moves.rs"]
+mod moves;
 #[path = "library/presentation.rs"]
 mod presentation;
 #[path = "library/settings.rs"]
@@ -89,6 +91,10 @@ impl Rustfs {
     }
 
     fn config_at(&self, bucket: &str, endpoint: &str) -> Config {
+        self.config_with_roots(bucket, endpoint, json!({}))
+    }
+
+    fn config_with_roots(&self, bucket: &str, endpoint: &str, roots: Value) -> Config {
         Config::from_lookup(|key| {
             Some(
                 match key {
@@ -96,6 +102,7 @@ impl Rustfs {
                     "PROJECT_S3_ENDPOINT" => endpoint,
                     "PROJECT_S3_ACCESS_KEY_ID" => &self.access,
                     "PROJECT_S3_SECRET_ACCESS_KEY" => &self.secret,
+                    "PROJECT_STORAGE_ROOTS" => return Some(roots.to_string()),
                     _ => return None,
                 }
                 .to_owned(),
@@ -215,6 +222,8 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
         project,
         json!({
             "id": id, "revision_id": revision, "title": "Desk bracket", "source_url": SOURCE,
+            "location_id": project["location_id"], "location_name":"Workshop Library","can_move":true,
+            "location_revision": project["location_revision"],
             "creator": "  Maker & Co.  ", "license": "Custom license – see listing",
             "file_name": FILE_NAME,
             "details": {

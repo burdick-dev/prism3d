@@ -174,9 +174,11 @@ pub(super) async fn cover(
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Response, ApiError> {
     let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    let cover = store::get(&state.pool, profile.0, id)
+    let project = store::get(&state.pool, profile.0, id)
         .await?
-        .and_then(|project| project.embedded)
+        .ok_or_else(ApiError::not_found)?;
+    let cover = project
+        .embedded
         .and_then(|embedded| embedded.cover)
         .filter(|cover| cover.size <= MAX_COVER)
         .ok_or_else(ApiError::not_found)?;
@@ -184,7 +186,7 @@ pub(super) async fn cover(
         .await
         .map_err(|_| ApiError::storage("wait for project cover slot"))?
         .map_err(|_| ApiError::internal("acquire project cover slot"))?;
-    let bucket = settings::read(&state.pool).await?.bucket(&state)?;
+    let bucket = settings::reader(&state, project.location_id).await?;
     let bytes = tokio::time::timeout(
         COVER_TIMEOUT,
         bucket.read_small_part(cover.digest, MAX_COVER + MAX_COVER / 8),

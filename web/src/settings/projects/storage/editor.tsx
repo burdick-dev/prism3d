@@ -1,207 +1,232 @@
-import { type FormEvent, useState } from "react";
-import { Banner, Button, Field } from "../../../ui";
+import { useRef, useState } from "react";
+import { Banner, Button } from "../../../ui";
 import { useOneAtATime } from "../../../workshop/data/use-one-at-a-time";
-import { fromSaved, type StorageChoice, type StorageDraft, storageUpdate } from "./draft";
-import { StorageConflict, type StorageSettings, type useStorageSettings } from "./requests";
+import {
+  StorageConflict,
+  StorageInvalid,
+  type StorageLocation,
+  type StorageSettings,
+  type StorageUpdate,
+  type useStorageSettings,
+} from "./requests";
+import { StorageDialog } from "./storage-dialog";
 
-type Feedback = "saved" | "failed" | "conflict" | "reload-failed";
-const reloadRequired: readonly (Feedback | undefined)[] = ["conflict", "reload-failed"];
+type EditorProps = { heading: string; settings: StorageSettings } & Pick<
+  ReturnType<typeof useStorageSettings>,
+  "save" | "reload"
+>;
 
-export function StorageEditor({
-  settings,
-  save,
-  reload,
-}: { settings: StorageSettings } & Pick<ReturnType<typeof useStorageSettings>, "save" | "reload">) {
-  const [edits, setEdits] = useState<StorageDraft>();
+type Feedback = { kind: "saved" | "failed" | "conflict"; message: string };
+
+function useStorageEditor({ settings, save, reload }: EditorProps) {
+  const [dialog, setDialog] = useState<"add" | StorageLocation>();
   const [feedback, setFeedback] = useState<Feedback>();
   const { busy, run } = useOneAtATime();
-  const draft = edits ?? fromSaved(settings);
-  const conflicted = reloadRequired.includes(feedback);
-  const update = !conflicted && storageUpdate(settings, draft);
-  const external = draft.mode === "external";
+  const conflicted = feedback?.kind === "conflict";
+  const disabled = busy || conflicted;
 
-  function change(values: Partial<StorageDraft>) {
-    setEdits({ ...draft, ...values });
+  function clear() {
     if (!conflicted) setFeedback(undefined);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!update) return;
+  function open(target: "add" | StorageLocation) {
+    clear();
+    setDialog(target);
+  }
+
+  function cancel() {
+    if (busy) return;
+    clear();
+    setDialog(undefined);
+  }
+
+  function submit(update: StorageUpdate) {
+    if (disabled) return;
     run(async () => {
-      setFeedback(undefined);
+      clear();
       try {
-        await save(update);
-        setEdits(undefined);
-        setFeedback("saved");
+        await save({ ...update, revision: settings.revision });
+        setDialog(undefined);
+        setFeedback({ kind: "saved", message: "Storage settings saved." });
       } catch (error) {
-        setFeedback(error instanceof StorageConflict ? "conflict" : "failed");
+        setFeedback(rejection(error, update.action));
       }
     });
   }
 
   function reloadLatest() {
     run(async () => {
-      if (!(await reload())) {
-        setFeedback("reload-failed");
-        return;
+      if (await reload()) {
+        setDialog(undefined);
+        setFeedback(undefined);
+      } else {
+        setFeedback({ kind: "conflict", message: "Could not reload storage settings. Try again." });
       }
-      setEdits(undefined);
-      setFeedback(undefined);
     });
   }
 
-  return (
-    <form className="project-storage-form" onSubmit={submit} autoComplete="off">
-      <StorageFields busy={busy} draft={draft} change={change} settings={settings} />
-      <StorageFeedback feedback={feedback} busy={busy} external={external} />
-      <StorageActions
-        busy={busy}
-        canSave={Boolean(update)}
-        external={external}
-        reload={conflicted ? reloadLatest : undefined}
-      />
-    </form>
-  );
+  return { dialog, open, busy, disabled, clear, cancel, submit, feedback, reloadLatest };
 }
 
-type StorageFieldsProps = {
-  draft: StorageDraft;
-  change: (values: Partial<StorageDraft>) => void;
-  settings: StorageSettings;
+const invalidMessages: Record<StorageUpdate["action"], string> = {
+  add_s3: "Could not test and save the bucket. Check the name, destination and credentials.",
+  add_filesystem: "Could not test and save the server folder. Check the name and folder access.",
+  rotate: "Could not test and save the bucket credentials. Check both keys and try again.",
+  rename: "Could not rename this location. Check the name and try again.",
+  make_default: "This location is unavailable. Check its connection before making it the default.",
+  remove: "Could not remove this location. Check that it is not the default or in use.",
 };
 
-function StorageFields({ busy, ...fields }: StorageFieldsProps & { busy: boolean }) {
-  const { draft, change, settings } = fields;
-  return (
-    <fieldset disabled={busy} className="project-storage-fields">
-      <legend className="project-storage-label">Storage destination</legend>
-      {!settings.destination_locked && <StorageChoices mode={draft.mode} choose={(mode) => change({ mode })} />}
-      {draft.mode === "external" && <ExternalFields {...fields} />}
-    </fieldset>
-  );
+function rejection(error: unknown, action: StorageUpdate["action"]): Feedback {
+  if (error instanceof StorageConflict) {
+    return {
+      kind: "conflict",
+      message:
+        "Storage settings changed or the location is in use. Reload to discard edits and review the latest settings.",
+    };
+  }
+  if (error instanceof StorageInvalid) return { kind: "failed", message: invalidMessages[action] };
+  return { kind: "failed", message: "Could not save storage settings. Try again." };
 }
 
-function StorageActions({
-  busy,
-  canSave,
-  external,
-  reload,
-}: {
-  busy: boolean;
-  canSave: boolean;
-  external: boolean;
-  reload?: () => void;
-}) {
+function StorageFeedback({ busy, feedback, reloadLatest }: ReturnType<typeof useStorageEditor>) {
+  if (busy) return <p role="status">Updating storage settings…</p>;
+  if (!feedback) return null;
+  if (feedback.kind === "saved") return <p role="status">{feedback.message}</p>;
   return (
-    <div className="project-storage-actions">
-      <Button type="submit" disabled={busy || !canSave}>
-        {external ? "Test and save" : "Save storage"}
-      </Button>
-      {reload && (
-        <Button type="button" variant="secondary" disabled={busy} onClick={reload}>
+    <>
+      <Banner>{feedback.message}</Banner>
+      {feedback.kind === "conflict" && (
+        <Button type="button" variant="secondary" onClick={reloadLatest}>
           Reload storage settings
         </Button>
       )}
-    </div>
-  );
-}
-
-function StorageChoices({ mode, choose }: { mode?: StorageChoice; choose: (mode: StorageChoice) => void }) {
-  return (
-    <>
-      <label className="project-storage-choice">
-        <input type="radio" name="storage-mode" checked={mode === "bundled"} onChange={() => choose("bundled")} />
-        Use bundled storage
-      </label>
-      <label className="project-storage-choice">
-        <input type="radio" name="storage-mode" checked={mode === "external"} onChange={() => choose("external")} />
-        Connect an existing bucket
-      </label>
     </>
   );
 }
 
-function ExternalFields({ draft, change, settings }: StorageFieldsProps) {
-  const readOnly = settings.destination_locked;
+export function StorageEditor(props: EditorProps) {
+  const { heading, settings } = props;
+  const title = useRef<HTMLHeadingElement>(null);
+  const editor = useStorageEditor(props);
+  const { disabled, dialog, submit, open } = editor;
+  const canAdd = settings.can_add_s3 || settings.roots.length > 0;
   return (
     <>
-      <Field
-        label="Endpoint (optional)"
-        hint="Leave blank for Amazon S3."
-        type="url"
-        value={draft.endpoint}
-        readOnly={readOnly}
-        onChange={(event) => change({ endpoint: event.target.value })}
-      />
-      <Field
-        label="Bucket"
-        value={draft.bucket}
-        required
-        readOnly={readOnly}
-        onChange={(event) => change({ bucket: event.target.value })}
-      />
-      <Field
-        label="Region"
-        value={draft.region}
-        required
-        readOnly={readOnly}
-        onChange={(event) => change({ region: event.target.value })}
-      />
-      <CredentialStatus settings={settings} />
-      <Field
-        label="Access key ID"
-        type="password"
-        autoComplete="new-password"
-        value={draft.access_key_id}
-        required
-        onChange={(event) => change({ access_key_id: event.target.value })}
-      />
-      <Field
-        label="Secret access key"
-        type="password"
-        autoComplete="new-password"
-        value={draft.secret_access_key}
-        required
-        onChange={(event) => change({ secret_access_key: event.target.value })}
-      />
-      <p className="quiet">Prism3D tests access before saving. Your browser never connects to the bucket.</p>
+      <header>
+        <div className="project-storage-heading">
+          <h3 id={heading} ref={title} tabIndex={-1}>
+            Storage locations
+          </h3>
+          {canAdd && (
+            <Button type="button" disabled={disabled} onClick={() => open("add")}>
+              Add location
+            </Button>
+          )}
+        </div>
+        <p>Choose the default for new projects. A different default won’t move existing files.</p>
+      </header>
+      <div>
+        {settings.locations.map((location) => (
+          <LocationRow
+            key={location.id}
+            location={location}
+            disabled={disabled}
+            canAddS3={settings.can_add_s3}
+            submit={submit}
+            manage={() => open(location)}
+          />
+        ))}
+      </div>
+      <StorageHint hasLocations={settings.locations.length > 0} canAdd={canAdd} />
+      {dialog ? (
+        <StorageDialog {...editor} settings={settings} target={dialog} fallbackFocus={() => title.current}>
+          <StorageFeedback {...editor} />
+        </StorageDialog>
+      ) : (
+        <StorageFeedback {...editor} />
+      )}
     </>
   );
 }
 
-function CredentialStatus({ settings }: { settings: StorageSettings }) {
-  if (settings.mode !== "external") return null;
+function StorageHint({ hasLocations, canAdd }: { hasLocations: boolean; canAdd: boolean }) {
   return (
-    <p className="quiet">
-      {settings.has_credentials
-        ? "Credentials are saved. Enter both new keys to replace them."
-        : "No usable credentials are saved. Re-enter both keys for the same destination to restore access."}
+    <p className="hint">
+      {hasLocations
+        ? "A location in use cannot be removed or pointed at a different destination."
+        : "No storage locations are configured."}
+      {!canAdd && " No new server folders or S3 connections are available. Contact the workshop operator to add one."}
     </p>
   );
 }
 
-function StorageFeedback({ feedback, busy, external }: { feedback?: Feedback; busy: boolean; external: boolean }) {
-  if (busy) return <p role="status">Updating storage settings…</p>;
-  if (feedback === "saved") return <p role="status">Storage settings saved.</p>;
-  if (feedback === "conflict") {
+function LocationRow({
+  location,
+  disabled,
+  canAddS3,
+  submit,
+  manage,
+}: {
+  location: StorageLocation;
+  disabled: boolean;
+  canAddS3: boolean;
+  submit: (update: StorageUpdate) => void;
+  manage: () => void;
+}) {
+  const { name, available } = location;
+  const testConnection = location.kind === "external" && canAddS3 ? manage : undefined;
+  return (
+    <fieldset aria-label={name} className="project-storage-row" disabled={disabled}>
+      <div>
+        <strong>{name}</strong>
+        <p className="quiet">{description(location)}</p>
+      </div>
+      <span>{available ? "Connected" : "Unavailable"}</span>
+      <div>
+        <DefaultAction location={location} submit={submit} testConnection={testConnection} />
+      </div>
+      <Button type="button" variant="secondary" onClick={manage}>
+        Manage
+      </Button>
+    </fieldset>
+  );
+}
+
+function DefaultAction({
+  location,
+  submit,
+  testConnection,
+}: {
+  location: StorageLocation;
+  submit: (update: StorageUpdate) => void;
+  testConnection?: () => void;
+}) {
+  if (location.is_default) return <span className="quiet">Default</span>;
+  if (location.available) {
     return (
-      <Banner>
-        Storage settings changed or the destination is locked. Reload to discard this draft and review the current
-        settings.
-      </Banner>
+      <Button type="button" className="link" onClick={() => submit({ action: "make_default", id: location.id })}>
+        Make default
+      </Button>
     );
   }
-  if (feedback === "reload-failed")
-    return <Banner>Could not reload storage settings. Your draft is still here.</Banner>;
-  if (feedback === "failed") {
-    return (
-      <Banner>
-        {external
-          ? "Could not test and save the bucket. Check the destination and credentials and try again."
-          : "Could not save bundled storage. Try again."}
-      </Banner>
-    );
+  if (!testConnection) return null;
+  return (
+    <Button type="button" className="link" onClick={testConnection}>
+      Test connection
+    </Button>
+  );
+}
+
+function description({ kind, root }: StorageLocation) {
+  switch (kind) {
+    case "bundled":
+      return "RustFS · Bundled";
+    case "managed":
+      return "S3-compatible · Deployment managed";
+    case "filesystem":
+      return root ? `Filesystem · ${root}` : "Filesystem";
+    case "external":
+      return "S3-compatible · Private bucket";
   }
-  return null;
 }

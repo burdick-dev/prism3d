@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use axum::extract::Multipart;
 use axum::extract::multipart::{Field, MultipartError};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
 use tokio::time::timeout;
@@ -17,6 +17,18 @@ use crate::three_mf::Limits;
 
 const MAX_NAME: usize = 255;
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// A cross-origin HTML form can post multipart data with the session cookie,
+/// but cannot set this non-simple header. Projects does not allow CORS.
+pub(super) fn require_header(headers: &HeaderMap) -> Result<(), ApiError> {
+    if !headers.get_all("X-Prism3D-Upload").iter().eq(["1"]) {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Open Projects to upload a 3MF file.",
+        ));
+    }
+    Ok(())
+}
 
 pub(super) async fn receive(
     multipart: Multipart,
@@ -66,6 +78,13 @@ async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, StdF
     Ok((
         Import {
             import_id,
+            location_id: fields
+                .remove("location_id")
+                .map(|id| {
+                    Uuid::parse_str(&id)
+                        .map_err(|_| ApiError::invalid("Choose a valid storage location."))
+                })
+                .transpose()?,
             title: fields.remove("title").and_then(|title| non_empty(&title)),
             source_url,
             creator: fields
@@ -85,6 +104,7 @@ fn import_field(name: &str) -> bool {
     matches!(
         name,
         "import_id"
+            | "location_id"
             | "title"
             | "source_url"
             | "creator"

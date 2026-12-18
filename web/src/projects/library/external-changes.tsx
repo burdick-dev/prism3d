@@ -62,6 +62,13 @@ function ReviewList(props: ReviewPropsWithScan) {
   return <ReviewRows {...props} />;
 }
 
+// Polls must not reset a model choice for an unchanged new file. Other
+// decisions, especially permission to branch, belong to just one scan.
+function reviewKey(change: ExternalChange, scan: Changes["scan"]) {
+  if (change.kind === "new" && scan.data?.capture) return JSON.stringify(change);
+  return `${scan.dataUpdatedAt}:${change.path}`;
+}
+
 function ReviewRows({ scan, apply, save, models }: ReviewPropsWithScan) {
   const automatic = !!scan.data?.capture;
   if (scan.isFetching && !automatic) return <p role="status">Scanning working copies…</p>;
@@ -72,13 +79,7 @@ function ReviewRows({ scan, apply, save, models }: ReviewPropsWithScan) {
         {reviewStatus(scan, apply.isPending)}
       </p>
       {scan.data?.changes.map((change) => (
-        <ChangeRow
-          key={change.kind === "new" && automatic ? JSON.stringify(change) : `${scan.dataUpdatedAt}:${change.path}`}
-          change={change}
-          disabled={disabled}
-          models={models}
-          save={save}
-        />
+        <ChangeRow key={reviewKey(change, scan)} change={change} disabled={disabled} models={models} save={save} />
       ))}
     </>
   );

@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::{ApiError, Backend, entry_count, register, root, success};
 
+mod inventory;
 mod s3;
 
 const DIR: &str = "Projects/Desk bracket [a2bc1234abcd]";

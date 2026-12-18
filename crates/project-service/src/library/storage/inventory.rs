@@ -1,0 +1,169 @@
+//! Only compare a complete listing against the database. The storage copy of
+//! project.json is a byte-for-byte guard, never a source of paths.
+
+use std::time::{Duration, SystemTime};
+
+use axum::http::StatusCode;
+
+use super::publication::{MANIFEST, ProjectManifest, valid_directory, valid_relative_path};
+use super::{ApiError, Backend, Limits};
+
+pub(super) const ENTRIES: usize = 1000;
+pub(super) const HASH_BUDGET: u64 = 256 * 1024 * 1024;
+const DEPTH: usize = 8;
+
+#[derive(Debug)]
+pub(in crate::library) struct Observed {
+    /// Directories end in `/` so a file replaced by an empty directory isn't
+    /// missing, but a normal parent directory doesn't mask missing children.
+    pub path: String,
+    pub size: u64,
+    pub sha256: Option<String>,
+    /// A recent digest can rule out a change, but cannot authorize an import.
+    pub settled: bool,
+}
+
+impl Observed {
+    pub(super) fn pending(path: String, size: u64) -> Self {
+        Self {
+            path,
+            size,
+            sha256: None,
+            settled: false,
+        }
+    }
+}
+
+pub(super) fn hashable(size: u64) -> bool {
+    (1..=Limits::default().archive_bytes).contains(&size)
+}
+
+pub(super) fn settled(modified: SystemTime) -> bool {
+    modified
+        .elapsed()
+        .is_ok_and(|age| age >= Duration::from_secs(2))
+}
+
+pub(super) fn changed() -> ApiError {
+    ApiError(
+        StatusCode::CONFLICT,
+        "The working directory changed or cannot be checked safely. Check the files and scan again.",
+    )
+}
+
+fn ignored_name(name: &str) -> bool {
+    if hidden_or_backup(name) {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower.split('.').skip(1).any(temporary_extension) || sensitive_name(&lower)
+}
+
+fn hidden_or_backup(name: &str) -> bool {
+    // Dot components must reach path validation, not disappear as hidden files.
+    !matches!(name, "." | "..") && (name.starts_with(['.', '~', '#']) || name.ends_with('~'))
+}
+
+fn temporary_extension(part: &str) -> bool {
+    matches!(
+        part,
+        "part"
+            | "partial"
+            | "crdownload"
+            | "download"
+            | "tmp"
+            | "temp"
+            | "lock"
+            | "lck"
+            | "swp"
+            | "swo"
+            | "bak"
+            | "backup"
+            | "autosave"
+            | "fcbak"
+    ) || part
+        .strip_prefix("fcstd")
+        .is_some_and(|s| s.parse::<u32>().is_ok())
+}
+
+fn sensitive_name(name: &str) -> bool {
+    const PRIVATE: &[&str] = &[
+        "credential",
+        "password",
+        "passwd",
+        "secret",
+        "access-key",
+        "access_key",
+        "id_rsa",
+        "id_dsa",
+        "id_ed25519",
+        "id_ecdsa",
+    ];
+    PRIVATE.iter().any(|word| name.contains(word))
+        || name.split('.').any(|ext| {
+            matches!(
+                ext,
+                "key" | "pem" | "p12" | "pfx" | "ppk" | "env" | "token" | "kdbx"
+            )
+        })
+}
+
+pub(super) fn ignored(path: &str) -> bool {
+    path.eq_ignore_ascii_case(MANIFEST) || path.split('/').any(ignored_name)
+}
+
+/// Apply to previously published paths too: ignoring a file isn't a deletion.
+pub(in crate::library) fn eligible_working_path(path: &str) -> bool {
+    valid_relative_path(path) && path.split('/').count() <= DEPTH && !ignored(path)
+}
+
+pub(super) fn eligible(directory: &str, path: &str) -> bool {
+    directory.len() + 1 + path.len() <= 1024 && eligible_working_path(path)
+}
+
+fn check_receipt(directory: &str, expected: &[u8]) -> Result<(), ApiError> {
+    if !valid_directory(directory) || !ProjectManifest::valid_receipt(expected) {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+impl Backend {
+    pub(in crate::library) async fn scan_working(
+        &self,
+        directory: &str,
+        expected_manifest: &[u8],
+    ) -> Result<Vec<Observed>, ApiError> {
+        check_receipt(directory, expected_manifest)?;
+        match self {
+            Self::S3(bucket) => bucket.scan_working(directory, expected_manifest).await,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Filesystem(fs) => fs.scan_working(directory, expected_manifest).await,
+        }
+    }
+
+    pub(in crate::library) async fn snapshot_working(
+        &self,
+        directory: &str,
+        path: &str,
+        sha256: &str,
+        expected_manifest: &[u8],
+    ) -> Result<std::fs::File, ApiError> {
+        check_receipt(directory, expected_manifest)?;
+        if !eligible(directory, path) || sha256.len() != 64 {
+            return Err(changed());
+        }
+        match self {
+            Self::S3(bucket) => {
+                bucket
+                    .snapshot_working(directory, path, sha256, expected_manifest)
+                    .await
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Filesystem(fs) => {
+                fs.snapshot_working(directory, path, sha256, expected_manifest)
+                    .await
+            }
+        }
+    }
+}

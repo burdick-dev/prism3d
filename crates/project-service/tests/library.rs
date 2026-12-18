@@ -1,5 +1,7 @@
 //! The bundled Library API, backed by disposable Postgres and RustFS.
 
+#[path = "library/external.rs"]
+mod external;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "library/inbox.rs"]
 mod inbox;

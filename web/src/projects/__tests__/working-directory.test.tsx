@@ -1,63 +1,11 @@
 import { expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { fakeApi } from "../../__tests__/fake-api";
-import { ProjectsApp } from "../app";
+import { screen, waitFor, within } from "@testing-library/react";
+import { detail, directory, endpoint, openProject, pending, project, ready, scan } from "./directory-fixtures";
 import { archive, storagePath, workshop } from "./fixtures";
 
-const detail = "/api/projects/library/bracket";
-const endpoint = `${detail}/working-directory`;
 const manifest = { name: "Download project.json" };
 const prepare = { name: "Prepare working directory" };
 const retry = { name: "Retry update" };
-const directory = "Projects/Desk bracket [a2bc1234abcd]";
-const ready = { directory, location_id: workshop.id, ready: true, published: true };
-const pending = { ...ready, ready: false, published: false };
-const project = {
-  id: "bracket",
-  title: "Desk bracket",
-  source_url: "https://models.example/bracket",
-  creator: null,
-  license: null,
-  file_name: "assembly.3mf",
-  revision_id: "import",
-  location_id: workshop.id,
-  location_name: workshop.name,
-  location_revision: "1",
-  file_count: 2,
-  can_move: true,
-};
-const revision = {
-  id: "import",
-  file_name: "assembly.3mf",
-  parent_revision_id: null,
-  derivation: null,
-  origin: "manual_import",
-  saved_at: "2026-04-03T13:12:11Z",
-  saved_by: "maker",
-  size: 2000,
-  sha256: "a".repeat(64),
-};
-const mesh = { ...revision, id: "clip", file_name: "clip.obj", origin: "local_upload" };
-const history = {
-  models: [{ id: "clamp", name: "Clamp" }],
-  files: [
-    { id: "plate", model_id: null, kind: "print", file_name: revision.file_name, revisions: [revision] },
-    { id: "part", model_id: "clamp", kind: "mesh", file_name: mesh.file_name, revisions: [mesh] },
-  ],
-};
-
-function openProject(reply: { body?: unknown; status?: number }, can_move = true) {
-  const api = fakeApi({
-    [`GET ${detail}`]: { body: { ...project, can_move } },
-    [`GET ${detail}/files`]: { body: history },
-    [`GET ${endpoint}`]: reply,
-  });
-  window.history.replaceState(null, "", "/projects/library/bracket");
-  const user = userEvent.setup();
-  render(<ProjectsApp />);
-  return { api, user };
-}
 
 async function panel() {
   return within(await screen.findByRole("region", { name: "Working directory" }));
@@ -69,7 +17,7 @@ test("readers can find the relative path and download the last published manifes
   expect(view.getByRole("status").textContent).toMatch(/pending/i);
   expect(view.getByText("Relative path")).toBeTruthy();
   expect(view.getByText(directory)).toBeTruthy();
-  expect(view.getByText(/editable copies/i).textContent).toMatch(/not .*automatically/i);
+  expect(view.getByText(/editable copies/i).textContent).toMatch(/review/i);
   expect(view.getByText(/project\.json lists/i).textContent).toMatch(/current files/i);
   expect(view.getByText(/revision suffix/i).textContent).toMatch(/overwrite/i);
   expect(view.getByText(/history is safe/i)).toBeTruthy();
@@ -86,6 +34,8 @@ test("a writer can retry an unpublished directory without sending a storage path
   api.route(`POST ${endpoint}`, () => publish.promise);
   const view = await panel();
   expect(view.queryByRole("link")).toBeNull();
+  expect(api.sent("POST", scan)).toHaveLength(0);
+  api.route(`POST ${scan}`, { body: { generation: 1, location_revision: "1", changes: [] } });
   await user.click(view.getByRole("button", prepare));
   expect((await view.findByRole<HTMLButtonElement>("button", prepare)).disabled).toBe(true);
   expect(view.getByRole("status").textContent).toMatch(/publishing/i);
@@ -96,6 +46,7 @@ test("a writer can retry an unpublished directory without sending a storage path
   expect(await view.findByRole("link", manifest)).toBeTruthy();
   expect(view.getByRole("status").textContent).toMatch(/up to date at last publish/i);
   expect(view.queryByRole("button")).toBeNull();
+  expect(await screen.findByText("No external changes.")).toBeTruthy();
 });
 
 test("a blocked publish keeps the previous download and explains how to retry without revealing host details", async () => {

@@ -772,6 +772,13 @@ async fn encrypted_credentials_do_not_open_under_a_different_destination() {
     assert_eq!(mismatched["locations"][0]["available"], false);
 }
 
+// Do not hold a working inventory or manifest read in place of the
+// immutable download a move or restore test intends to interrupt.
+fn matches_gate(request: &axum::extract::Request, method: &reqwest::Method) -> bool {
+    request.method() == method
+        && (method == reqwest::Method::HEAD || request.uri().path().contains("/parts/sha256/"))
+}
+
 pub(super) async fn gated_rustfs_relay(
     upstream: String,
     method: reqwest::Method,
@@ -798,10 +805,7 @@ pub(super) async fn gated_rustfs_relay(
         let upstream = upstream.clone();
         let writing = writing_now.clone();
         let proceed = proceed.clone();
-        // A working manifest read is not an immutable part transfer.
-        let gate = request.method() == method
-            && !request.uri().path().contains("/Projects/")
-            && first.swap(false, Ordering::SeqCst);
+        let gate = matches_gate(&request, &method) && first.swap(false, Ordering::SeqCst);
         async move {
             let (mut parts, body) = request.into_parts();
             let body = axum::body::to_bytes(body, 1024 * 1024).await.unwrap();

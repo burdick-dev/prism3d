@@ -3,7 +3,7 @@ use aws_sdk_s3::operation::put_object::builders::PutObjectFluentBuilder;
 use aws_sdk_s3::primitives::{ByteStream, Length};
 use sha2::{Digest, Sha256};
 use tokio::fs::File;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use super::{ApiError, Bucket};
 use crate::library::storage::publication::{MANIFEST_LIMIT, ProjectManifest, WorkingFile};
@@ -115,6 +115,15 @@ async fn matches_working_copy(
     size: u64,
     sha256: [u8; 32],
 ) -> Result<bool, ApiError> {
+    let (count, digest) = hash_and_copy(object, size, &mut tokio::io::sink()).await?;
+    Ok(count == size && digest == sha256)
+}
+
+pub(super) async fn hash_and_copy(
+    object: GetObjectOutput,
+    size: u64,
+    output: &mut (impl AsyncWrite + Unpin),
+) -> Result<(u64, [u8; 32]), ApiError> {
     let mut hash = Sha256::new();
     let mut body = object.body.into_async_read().take(size + 1);
     let mut buffer = [0; 32 * 1024];
@@ -128,9 +137,13 @@ async fn matches_working_copy(
             break;
         }
         hash.update(&buffer[..n]);
+        output
+            .write_all(&buffer[..n])
+            .await
+            .map_err(|_| ApiError::local("copy working file"))?;
         count += n as u64;
     }
-    Ok(count == size && hash.finalize()[..] == sha256)
+    Ok((count, hash.finalize().into()))
 }
 
 struct StoredManifest {
@@ -140,16 +153,18 @@ struct StoredManifest {
 
 impl StoredManifest {
     fn validator(&self) -> Result<&str, ApiError> {
-        // If-Match requires a single strong tag, not a wildcard or a list.
-        self.etag
-            .as_deref()
-            .filter(|etag| {
-                etag.strip_prefix('"')
-                    .and_then(|s| s.strip_suffix('"'))
-                    .is_some_and(|tag| !tag.contains('"'))
-            })
+        strong_tag(self.etag.as_deref())
             .ok_or_else(|| ApiError::storage("check project manifest ETag"))
     }
+}
+
+pub(super) fn strong_tag(etag: Option<&str>) -> Option<&str> {
+    // If-Match requires a single strong tag, not a wildcard or a list.
+    etag.filter(|etag| {
+        etag.strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .is_some_and(|tag| !tag.contains('"'))
+    })
 }
 
 async fn published(put: PutObjectFluentBuilder) -> Result<bool, ApiError> {

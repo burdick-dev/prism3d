@@ -1,15 +1,17 @@
-//! Working copies are a projection of committed revisions, never their source.
-//! A failed projection leaves its generation pending without failing the save.
+//! Publication projects committed revisions into a working directory. Only
+//! explicit reconciliation reads editable bytes back into immutable history.
+mod external;
 mod manifest;
 mod paths;
 
 use std::fs::File;
 
-use axum::Json;
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::PgTransaction;
 use tokio::time::timeout;
@@ -22,6 +24,23 @@ pub(crate) use paths::SupportFolders;
 
 type ProjectPath = Result<Path<Uuid>, PathRejection>;
 type Incoming = Option<(Uuid, File)>;
+
+pub(super) fn routes() -> Router<Library> {
+    Router::new()
+        .route(
+            "/api/projects/library/{id}/working-directory",
+            get(status).post(prepare).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route("/api/projects/library/{id}/project.json", get(download))
+        .route(
+            "/api/projects/library/{id}/external-changes/scan",
+            post(external::scan).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/projects/library/{id}/external-changes/apply",
+            post(external::apply).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+}
 
 #[derive(Serialize)]
 pub(super) struct Status {
@@ -166,12 +185,6 @@ impl Working {
     }
 
     async fn load(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<Self, ApiError> {
-        // Serialize only publishers. Use a fresh read after acquiring the
-        // lock, so a waiting publisher always sees the last successful receipt.
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text, 9))")
-            .bind(id)
-            .execute(&mut **tx)
-            .await?;
         Ok(sqlx::query_as(
             "select p.id, p.title, p.location_id, p.location_revision,
                     p.working_generation as generation, p.support_folders as folders,
@@ -234,6 +247,11 @@ async fn publish(
     incoming: Incoming,
 ) -> Result<(), ApiError> {
     let mut tx = state.pool.begin().await?;
+    // Serialize only publishers. Scans check the generation before and after I/O.
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text, 9))")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     let work = Working::load(&mut tx, id).await?;
     if let Some(profile) = writer {
         store::writer_location(&mut *tx, profile, id, false).await?;

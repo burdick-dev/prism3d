@@ -50,6 +50,14 @@ Writers can `POST {}` as JSON to `/working-directory` to prepare or retry a pend
 
 Commit Library changes through `working::commit` to advance the generation atomically. Projection happens after commit and uses the existing transfer limits. Storage errors here must not make an already accepted save look rejected. Test both the manifest and actual bytes on disposable RustFS and filesystem roots, including interrupted publication, conflicting paths, moves and legacy upgrades.
 
+### External change review
+
+Writers `POST {}` as JSON to `/api/projects/library/{id}/external-changes/scan`. A current publication is required. The result contains `generation`, `location_revision` and `changes`. Each change includes its `kind`, relative `path`, `previous_path` for a move, size, SHA-256 when settled, and available file, revision and model identifiers. A `pending` item cannot be applied.
+
+`POST` to `/api/projects/library/{id}/external-changes/apply` with the returned `generation`, `location_revision`, and one intact `change` object. Only a `new` change accepts a separate optional `model_id`; omission or null leaves it unassigned. The response is `{file_id, revision_id}`. A stale review returns 409, a rejected upload 422, and unavailable storage 503. Both routes return 404 for a caller without write access. Re-scan after each action or an interrupted response.
+
+The server independently enumerates and verifies the selected entry. No request path is used as a storage locator without a matching server observation. Keep S3 `ListBucket` access for the `Projects/` prefix, `GetObject` with `If-Match` and the existing conditional writes. See [working directory limits](../guides/projects-library.md#work-in-an-external-editor). The Chromium scenario edits the disposable Compose test drive; Rust tests use disposable RustFS, Postgres and temporary directories.
+
 ## Workshop screen
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.

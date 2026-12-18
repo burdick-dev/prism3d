@@ -146,3 +146,27 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 Compose provisions a private RustFS bucket by default, using credentials generated once and persisted locally. A bundled workshop does not need a profile flag or manual storage setup. A deployment can still use an existing S3-compatible bucket.
 
 The workshop uses one bucket for all its profiles. Settings can select an existing bucket before the first import. After a revision is committed, Settings can rotate the credentials for that same destination, but cannot change the destination or fall back to another bucket. Changing a Library's bucket requires an explicit migration; opening an existing Library against a different bucket is not a migration. A storage change and a concurrent import must not publish a revision pointing at the previous bucket.
+
+### Multiple storage locations
+
+> Blobs are stored through the S3 API.
+>
+> There is no disk backend.
+>
+> The workshop uses one bucket for all its profiles. Settings can select an existing bucket before the first import. After a revision is committed, Settings can rotate the credentials for that same destination, but cannot change the destination or fall back to another bucket. Changing a Library's bucket requires an explicit migration; opening an existing Library against a different bucket is not a migration. A storage change and a concurrent import must not publish a revision pointing at the previous bucket.
+
+~~Blobs are stored through the S3 API.~~
+
+~~There is no disk backend.~~
+
+~~The workshop uses one bucket for all its profiles. Settings can select an existing bucket before the first import. After a revision is committed, Settings can rotate the credentials for that same destination, but cannot change the destination or fall back to another bucket. Changing a Library's bucket requires an explicit migration; opening an existing Library against a different bucket is not a migration. A storage change and a concurrent import must not publish a revision pointing at the previous bucket.~~
+
+The workshop can register multiple named storage locations at any time. One is the default for new projects. They can be S3-compatible buckets (including bundled RustFS) or managed server filesystem roots, including mounted storage. Both backends preserve content hashes, immutable revisions and project access checks. The browser works through Projects and never needs storage credentials or filesystem access to the server. A managed root is not an Inbox for incoming files.
+
+Each project has a stable location ID, not a reference to whichever destination is currently the default. On upgrade, register the existing destination as the initial default and bind existing projects to it without copying or rewriting their data. Never assume a previously configured external Library lives in the bundled bucket. A location change cannot retarget an in-use ID. Renaming a location or replacing its credentials keeps its identity.
+
+An import binds to the displayed location. Recheck it when committing, including when settings change during the transfer. Reject a removed or replaced destination rather than redirecting the upload. Existing revisions, covers and downloads resolve through the project's binding, even when another location becomes the default.
+
+**Move project** copies all retained data to the selected location and verifies the manifests and part hashes. Changes to the project during the copy must be included or prevent the switch. Commit the binding change atomically, preserving IDs, history, attribution and membership. Keep the source authoritative until then. Cleanup must not remove a blob another revision, reader or pending operation still needs at that location. A failed copy or interrupted verification leaves the original available and the move retryable.
+
+Verify with disposable S3 and filesystem locations: upgrade an existing Library, change the default during an import, move a project in both directions, and interrupt a move before switching. Check that shared parts remain readable at the source and that the same project and revision IDs still download correctly after a successful move.

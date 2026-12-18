@@ -6,5 +6,6 @@
 - `main` is protected. Land changes by pull request. Do not force-push or delete it. Do not publish a release, or contact a live printer, Home Assistant, or cluster, without explicit authorization. Repository access is not permission to operate a workshop.
 - Never commit credentials, printer access codes, tokens, or estate data.
 - Follow [development](docs/development/README.md), [testing](docs/development/testing.md), [ADRs](docs/adr/README.md), and [design mandates](docs/design/README.md). When reviewing a change, judge its tests by [the review rules](docs/development/testing.md#review) and its layout by [code structure](docs/development/code-structure.md) before commenting on style.
+- For UI work, follow [which designs to use](docs/design/README.md#which-designs-to-use). Do not implement from the design archive or treat a prototype as approval to expand an issue.
 - PrintBuddy and Bambuddy are behavior references. Their source is not vendored here. Do not copy it in.
 - The workspace has the `prism3d` server, the `filament-service` program, the `filament` library, and `test-support`, which only integration tests use ([ADR 0015](docs/adr/0015-filament-service-process.md)). Do not add a printer-protocol crate except in the issue for that protocol.

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
+import { Entries } from "../address-list/entries";
 import { AddForm } from "../address-list/form";
 import { Copyable } from "../api-clients/shown";
 import { useWrite } from "../people/state";
@@ -78,26 +79,7 @@ function Listing({
           {said}
         </p>
       </div>
-      <div className="providers">
-        {addresses.map((address) => (
-          <article key={address.id} className="provider">
-            <div>
-              <p className="provider-name">{address.name}</p>
-              <p className="client-scopes">{address.network}</p>
-              <p>{addressLine(address)}</p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              aria-label={`Remove ${address.name}`}
-              onClick={() => onRemove(address)}
-            >
-              Remove
-            </Button>
-          </article>
-        ))}
-      </div>
+      <Entries entries={addresses} line={addressLine} busy={busy} onRemove={onRemove} />
     </>
   );
 }

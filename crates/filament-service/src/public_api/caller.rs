@@ -70,8 +70,15 @@ impl FromRequestParts<AppState> for Caller {
                     "The token has expired or its client was revoked. Get another from /token.",
                 )
             })?;
-        let address = caller_address::caller(&state.pool, &parts.headers).await?;
-        store::seen(&state.pool, client, address).await?;
+        // Noting where the client called from is bookkeeping: a failure there is logged, and the
+        // authorised request is still served.
+        let noted = match caller_address::caller(&state.pool, &parts.headers).await {
+            Ok(address) => store::seen(&state.pool, client, address).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = noted {
+            tracing::warn!(%error, "an API client's last request could not be noted");
+        }
         Ok(Self { client, scopes })
     }
 }

@@ -26,6 +26,7 @@ use crate::Failure;
 use crate::caller_address;
 use crate::network;
 use crate::network::Overlap;
+use crate::network::Refusal;
 use crate::network::SHOWN;
 
 pub fn routes() -> Router<AppState> {
@@ -70,28 +71,26 @@ async fn add(
     adding: Result<Json<Adding>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(adding) = adding?;
-    let (network, name) = network::checked(&adding.network, &adding.name)?;
-    let added: Result<Proxy, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "insert into trusted_proxies (id, network, name) values ($1, network($2::inet), $3) \
-         returning id, {SHOWN} as network, name, created_at, last_forwarded_at"
-    )))
-    .bind(Uuid::new_v4())
-    .bind(&network)
-    .bind(&name)
-    .fetch_one(&state.pool)
-    .await;
-    match added {
-        Ok(proxy) => Ok((StatusCode::CREATED, Json(proxy)).into_response()),
-        Err(error) => match network::refused_by(&error) {
-            Some("trusted_proxies_no_overlap") => Err(another_proxy(
-                network::overlap(&state.pool, "trusted_proxies", &network).await?,
-            )),
-            Some("trusted_proxies_apart") => Err(allowed_address(
-                network::overlap(&state.pool, "spoolman_addresses", &network).await?,
-            )),
-            _ => Err(error.into()),
-        },
-    }
+    let checked = network::checked(&adding.network, &adding.name)?;
+    network::add::<Proxy>(
+        &state.pool,
+        "trusted_proxies",
+        "last_forwarded_at",
+        checked,
+        &[
+            Refusal {
+                constraint: "trusted_proxies_no_overlap",
+                table: "trusted_proxies",
+                says: another_proxy,
+            },
+            Refusal {
+                constraint: "trusted_proxies_apart",
+                table: "spoolman_addresses",
+                says: allowed_address,
+            },
+        ],
+    )
+    .await
 }
 
 /// Why a proxy overlapping another was refused.

@@ -5,7 +5,7 @@
   "scripts": {
     "check": "biome check .",
     "fix": "biome check --write .",
-    "api:lint": "spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spectral.mjs crates/filament-service/api/v1.yaml"
+    "api:lint": "spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spectral.mjs crates/filament-service/api/v1.yaml && spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spoolman/spectral.mjs crates/filament-service/api/spoolman/spoolman.yaml"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

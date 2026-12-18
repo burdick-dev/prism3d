@@ -1,0 +1,113 @@
+// Checks a client's contract, in `clients/`, against the Spoolman-compatible API's document
+// (ADR 0014): every call it makes is one the document describes, every body it sends is one the
+// document takes, and every field it reads is one the document answers. A field it `needs`, and
+// fails without, must always be sent.
+
+// biome-ignore lint/suspicious/noExplicitAny: OpenAPI documents and contracts are plain parsed data.
+type Node = any;
+
+export interface Call {
+  what: string;
+  method?: string;
+  path?: string;
+  websocket?: string;
+  body?: Record<string, unknown>;
+  answers: Record<string, { needs?: string[]; reads?: string[] }>;
+}
+
+export interface Contract {
+  client: string;
+  source: string;
+  read: string;
+  calls: Call[];
+}
+
+function resolve(document: Node, node: Node): Node {
+  let current = node;
+  while (current && typeof current.$ref === "string") {
+    const path = current.$ref.replace(/^#\//, "").split("/");
+    current = path.reduce((at: Node, key: string) => at?.[key], document);
+  }
+  return current;
+}
+
+const types = (schema: Node): string[] => (Array.isArray(schema?.type) ? schema.type : schema?.type ? [schema.type] : []);
+
+/** The JSON type of `value`, as a schema names it. */
+function typeOf(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
+  return typeof value;
+}
+
+/** Walks `pointer`, where `*` is any item of a list, and says where it stops or is not always sent. */
+function follow(document: Node, schema: Node, pointer: string, needed: boolean): string | undefined {
+  let at = resolve(document, schema);
+  for (const segment of pointer.split("/").slice(1)) {
+    if (segment === "*") {
+      if (!types(at).includes("array")) return `${pointer}: no list at *`;
+      at = resolve(document, at.items);
+      continue;
+    }
+    const next = at?.properties?.[segment];
+    if (!next) return `${pointer}: no ${segment}`;
+    if (needed && !at.required?.includes(segment)) return `${pointer}: ${segment} is not always sent`;
+    at = resolve(document, next);
+  }
+  return undefined;
+}
+
+/** The operation a call reaches, or why it reaches none. */
+function operationOf(document: Node, call: Call): Node | string {
+  const path = call.websocket ?? call.path ?? "";
+  const method = call.websocket ? "get" : (call.method ?? "");
+  const operation = document.paths?.[path]?.[method];
+  if (!operation) return `${method.toUpperCase()} ${path} is not served`;
+  if (call.websocket && !operation.responses?.["299"]) return `${path} is not a websocket`;
+  return operation;
+}
+
+function bodyProblems(document: Node, operation: Node, body: Record<string, unknown>): string[] {
+  const schema = resolve(document, resolve(document, operation.requestBody)?.content?.["application/json"]?.schema);
+  if (!schema) return ["sends a body, which is not taken"];
+  return Object.entries(body).flatMap(([name, value]) => {
+    const property = resolve(document, schema.properties?.[name]);
+    if (!property) return [`sends ${name}, which is not taken`];
+    const allowed = types(property);
+    const type = typeOf(value);
+    const fits = allowed.includes(type) || (type === "integer" && allowed.includes("number"));
+    return fits ? [] : [`sends ${name} as ${type}, not ${allowed.join(" or ")}`];
+  });
+}
+
+function answerProblems(document: Node, operation: Node, call: Call): string[] {
+  return Object.entries(call.answers).flatMap(([status, fields]) => {
+    const response = resolve(document, operation.responses?.[status]);
+    if (!response) return [`expects ${status}, which is not described`];
+    const schema = response.content?.["application/json"]?.schema;
+    const pointers = [
+      ...(fields.needs ?? []).map((pointer) => [pointer, true] as const),
+      ...(fields.reads ?? []).map((pointer) => [pointer, false] as const),
+    ];
+    if (pointers.length && !schema) return [`reads ${status}, which has no JSON body`];
+    return pointers.flatMap(([pointer, needed]) => {
+      const problem = follow(document, schema, pointer, needed);
+      return problem ? [`${status} ${problem}`] : [];
+    });
+  });
+}
+
+/** Every way `contract` does not fit `document`, empty when it fits. */
+export function misfits(document: Node, contract: Contract): string[] {
+  return contract.calls.flatMap((call) => {
+    const where = call.websocket ? `websocket ${call.websocket}` : `${call.method?.toUpperCase()} ${call.path}`;
+    const operation = operationOf(document, call);
+    if (typeof operation === "string") return [`${contract.client}: ${operation}`];
+    const problems = [
+      ...(call.body ? bodyProblems(document, operation, call.body) : []),
+      ...answerProblems(document, operation, call),
+    ];
+    return problems.map((problem) => `${contract.client} ${where}: ${problem}`);
+  });
+}

@@ -1,0 +1,38 @@
+# The calls OctoPrint-Spoolman makes to a Spoolman server, and the fields it reads, from its source
+# (ADR 0014). Its Spoolman URL is `https://<prism3d>/spoolman`; it adds `/api/v1`. Its own pages
+# show the spools it lists, so the fields they read are here too.
+client: OctoPrint-Spoolman
+source: https://github.com/mdziekon/octoprint-spoolman/tree/eceb05339883ca45c211da834b64f1f9b7c13895/octoprint_Spoolman
+read: 2026-12-18
+calls:
+  - what: >-
+      Lists the spools to pick one per tool, and again to weigh a job's length against the picked
+      spool. Python reads a picked spool's density and diameter without a fallback, and the page
+      formats `used_weight` as a number.
+    method: get
+    path: /spool
+    answers:
+      "200":
+        needs: [/*/id, /*/used_weight, /*/filament/density, /*/filament/diameter]
+        reads:
+          - /*/remaining_weight
+          - /*/lot_nr
+          - /*/last_used
+          - /*/filament/name
+          - /*/filament/material
+          - /*/filament/vendor/name
+          - /*/filament/weight
+          - /*/filament/color_hex
+          - /*/filament/multi_color_hexes
+          - /*/filament/multi_color_direction
+  - what: >-
+      Reports the length a tool used, when a print ends or pauses. It gives up on an answer after
+      one second and sends it again, up to three times, after a timeout or a 5xx, so a slow answer
+      can be taken off twice.
+    method: put
+    path: /spool/{spool_id}/use
+    body:
+      use_length: 1250.4
+    answers:
+      "200": {}
+      "404": {}

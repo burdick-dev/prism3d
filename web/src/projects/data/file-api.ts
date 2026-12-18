@@ -1,9 +1,14 @@
 import { errorMessage, isNonEmptyString, projectApi, read } from "./library-api";
-import { upload } from "./upload";
+import { saveTimeoutMs, upload } from "./upload";
+
+export type ProjectModel = { id: string; name: string };
+export type ProjectHistory = { models?: ProjectModel[]; files: ProjectFile[] };
+export type Derivation = { revision_ids: string[]; tool: string | null; settings: string | null };
 
 export type FileRevision = {
   id: string;
   parent_revision_id: string | null;
+  derivation: Derivation | null;
   file_name: string;
   size: number | null;
   sha256: string | null;
@@ -14,22 +19,51 @@ export type FileRevision = {
 
 export type ProjectFile = {
   id: string;
+  model_id: string | null;
   file_name: string;
   kind: "source" | "exchange" | "mesh" | "print" | "sliced" | "document" | "image" | "other";
   revisions: FileRevision[];
 };
 
-export async function getProjectFiles(id: string, signal: AbortSignal) {
-  const { files } = await read<{ files: ProjectFile[] }>(`${projectApi(id)}/files`, signal);
-  return files;
+export function getProjectFiles(id: string, signal: AbortSignal) {
+  return read<ProjectHistory>(`${projectApi(id)}/files`, signal);
 }
 
-export type FileSave = { id: string; save_id: string; file: File; parent_revision_id?: string };
+/** Input checkboxes and lineage links must identify the same revision, even for duplicate uploads. */
+export function revisionChoices(history: ProjectHistory) {
+  const models = new Map<string | null, string>(history.models?.map(({ id, name }) => [id, name]));
+  const counts = new Map<string, number>();
+  const choices = history.files.flatMap((file) => {
+    const model = models.get(file.model_id) ?? "Project files";
+    return file.revisions.map(({ id, file_name, derivation }, index) => {
+      const label = `${model} · ${file_name}, revision ${index + 1}`;
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+      return { fileId: file.id, id, label, derivation };
+    });
+  });
+  for (const choice of choices) {
+    if (counts.get(choice.label) !== 1) choice.label += ` · ${choice.id}`;
+  }
+  return choices;
+}
 
-function fileForm({ save_id, file, parent_revision_id }: FileSave) {
+export type FileSave = {
+  id: string;
+  save_id: string;
+  file: File;
+  parent_revision_id?: string;
+  model_id?: string;
+  derivation?: Derivation;
+};
+
+export class FileRejected extends Error {}
+
+function fileForm({ save_id, file, parent_revision_id, model_id, derivation }: FileSave) {
   const body = new FormData();
   body.set("save_id", save_id);
   if (parent_revision_id) body.set("parent_revision_id", parent_revision_id);
+  else if (model_id) body.set("model_id", model_id);
+  if (derivation) body.set("derivation", JSON.stringify(derivation));
   body.set("file", file);
   return body;
 }
@@ -38,6 +72,39 @@ export async function saveFile(save: FileSave) {
   const fallback = "Could not save the file. Try again.";
   const response = await upload(`${projectApi(save.id)}/files`, fileForm(save), fallback);
   const reply = await response.json().catch(() => null);
+  if (response.status === 422) throw new FileRejected(errorMessage(reply?.error, fallback));
   if (![200, 201].includes(response.status)) throw new Error(errorMessage(reply?.error, fallback));
-  if (!isNonEmptyString(reply?.file_id) || !isNonEmptyString(reply?.revision_id)) throw new Error(fallback);
+  if (![reply?.file_id, reply?.revision_id].every(isNonEmptyString)) throw new Error(fallback);
+}
+
+export async function writeProjectJson(path: string, method: "POST" | "PUT", body: object, fallback: string) {
+  const response = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(saveTimeoutMs),
+  }).catch(() => {
+    throw new Error(fallback);
+  });
+  const reply = await response.json().catch(() => null);
+  const expected = method === "POST" ? 201 : 200;
+  if (response.status !== expected) throw new Error(errorMessage(reply?.error, fallback));
+  return reply;
+}
+
+type InputRecord = { id: string; revisionId: string; derivation: Derivation };
+
+function sameInputs(ids: unknown, expected: string[]) {
+  if (!Array.isArray(ids) || ids.length !== expected.length) return false;
+  return expected.every((id, index) => ids[index] === id);
+}
+
+export async function recordInputs({ id, revisionId, derivation }: InputRecord): Promise<Derivation> {
+  const fallback = "Could not record inputs. Check the revision and try again.";
+  const path = `${projectApi(id)}/revisions/${encodeURIComponent(revisionId)}/inputs`;
+  const reply = await writeProjectJson(path, "PUT", derivation, fallback);
+  if (!sameInputs(reply?.revision_ids, derivation.revision_ids)) throw new Error(fallback);
+  const details = [reply.tool, reply.settings];
+  if (!details.every((value) => value === null || typeof value === "string")) throw new Error(fallback);
+  return reply;
 }

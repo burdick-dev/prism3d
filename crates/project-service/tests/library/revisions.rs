@@ -1,15 +1,15 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
-struct Library {
-    api: Api,
-    writer: Uuid,
-    id: Uuid,
-    imported: Value,
+pub(super) struct Library {
+    pub(super) api: Api,
+    pub(super) writer: Uuid,
+    pub(super) id: Uuid,
+    pub(super) imported: Value,
 }
 
 impl Library {
-    async fn start(storage: &Rustfs) -> Self {
+    pub(super) async fn start(storage: &Rustfs) -> Self {
         let api = Api::start(storage.config(BUCKET)).await;
         let writer = Uuid::new_v4();
         let upload = form(Uuid::new_v4(), "Desk bracket", SOURCE, fixture());
@@ -22,19 +22,19 @@ impl Library {
         }
     }
 
-    async fn files(&self, profile: Uuid) -> Value {
+    pub(super) async fn files(&self, profile: Uuid) -> Value {
         let path = format!("/{}/files", self.id);
         response_json(self.api.get(&path, Some(profile)).await, 200).await
     }
 
-    fn post(&self, id: Uuid, form: Form) -> reqwest::RequestBuilder {
+    pub(super) fn post(&self, id: Uuid, form: Form) -> reqwest::RequestBuilder {
         self.api
             .client
             .post(format!("{}/{id}/files", self.api.endpoint))
             .multipart(form)
     }
 
-    async fn save(&self, form: Form, status: u16) -> Value {
+    pub(super) async fn save(&self, form: Form, status: u16) -> Value {
         let response = self
             .post(self.id, form)
             .header("X-Prism3D-Profile", self.writer.to_string())
@@ -46,11 +46,11 @@ impl Library {
     }
 }
 
-fn uuid(value: &Value) -> Uuid {
+pub(super) fn uuid(value: &Value) -> Uuid {
     Uuid::parse_str(value.as_str().unwrap()).unwrap()
 }
 
-fn upload(save_id: Uuid, name: &str, bytes: &[u8], parent: Option<Uuid>) -> Form {
+pub(super) fn upload(save_id: Uuid, name: &str, bytes: &[u8], parent: Option<Uuid>) -> Form {
     let form = Form::new().text("save_id", save_id.to_string()).part(
         "file",
         Part::bytes(bytes.to_vec()).file_name(name.to_owned()),
@@ -61,7 +61,7 @@ fn upload(save_id: Uuid, name: &str, bytes: &[u8], parent: Option<Uuid>) -> Form
     }
 }
 
-fn file<'a>(listing: &'a Value, id: &Value) -> &'a Value {
+pub(super) fn file<'a>(listing: &'a Value, id: &Value) -> &'a Value {
     listing["files"]
         .as_array()
         .unwrap()

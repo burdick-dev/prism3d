@@ -28,6 +28,12 @@ Keep one Library row per project. Count logical files, not revisions. Preserve t
 
 **Add file** creates a separate file even if its name or bytes match an existing file. **Save revision** starts from the chosen revision, never an implicit latest revision. Don't infer a parent from a filename. Let readers download earlier revisions. Only writers see save actions. Keep the selected file and save ID for retry after a lost response. Saving G-code does not start a print.
 
+## Model groups and exact inputs
+
+Show named models with their files, and a **Project files** group for unassigned items. Keep empty models available for new uploads. Let writers create and rename models and change a file's group without duplicating the file or changing history. The original 3MF remains downloadable and the project stays listed even if the file is unassigned.
+
+Keep **From revision** (a previous save of this file) distinct from **Made from** (exact inputs from other files). Let members follow those links in either direction using **Used in**. Show the tool and settings when recorded. Do not silently choose the newest inputs. Let writers record a missing input set once, explaining that changes require another save.
+
 ## Multiple workshop storage locations
 
 In [Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-999), each destination has a friendly name, type, availability and management action. A new workshop starts with **Workshop Library** (bundled RustFS). On upgrade, keep the existing destination and projects together, including externally configured buckets. Adding a location never requires an empty Library.

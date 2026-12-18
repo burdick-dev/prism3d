@@ -30,6 +30,18 @@ When [Inboxes are configured](../guides/projects-library.md#set-up-an-optional-i
 
 For non-3MF files, both revision download routes return the verified bytes as `application/octet-stream` attachments with `nosniff`. An extension is only a display hint; the service does not run a parser or a slicer for those files. A `.3mf` always follows the package validation and exact-original storage path. Project moves verify every retained revision, including files not associated with a model.
 
+### Models and input revisions
+
+Under `/api/projects/library/{id}`, `GET /files` returns `models` (ID and name) with `files`. Each file has a nullable `model_id`. Each revision has a nullable `derivation`: `{"revision_ids":["…"],"tool":"FreeCAD 1.0","settings":"STEP export"}`. The IDs identify exact inputs in selection order, not file names or the latest revisions. Read access suffices to follow these links.
+
+Writers use these JSON requests:
+
+- `POST /models` and `PUT /models/{model}` accept `{"name":"Bracket"}`. Names are trimmed and limited to 80 characters; a case-insensitive duplicate in this project returns 409.
+- `PUT /files/{file}/model` accepts `{"model_id":"…"}` to assign the whole file or `{"model_id":null}` to unassign it. Omission is an error.
+- `PUT /revisions/{revision}/inputs` accepts a derivation once. An identical retry succeeds. Replacing an existing record or creating a cycle returns 409. Serialize these writes on the same project lock used for saves and moves.
+
+Multipart `POST /files` also accepts `model_id` for a new file and `derivation` as a JSON text field for any save. Model membership on an edit follows its file. A derivation has 1–32 distinct inputs from other files within the project. Tool and settings are optional text (120 and 1,024 characters respectively); omit `derivation` when unknown. Replaying a save compares the original submitted model and input data, not later assignments or annotations.
+
 ## Workshop screen
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.

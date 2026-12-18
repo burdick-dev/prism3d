@@ -3,7 +3,6 @@
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use flate2::bufread::GzDecoder;
@@ -13,6 +12,7 @@ use tempfile::TempDir;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use super::read_only::regular_file;
 use super::{ApiError, BlobKey, Limits, Manifest, spool_limit};
 
 const MARKER: &str = ".prism3d-projects";
@@ -104,9 +104,14 @@ impl Filesystem {
         let keys: Vec<_> = manifest.blob_keys().collect();
         self.with_root("fetch parts", move |root| {
             let directory = tempfile::tempdir()?;
+            let spool = File::from(fs::open(
+                directory.path(),
+                directory_flags(),
+                Mode::empty(),
+            )?);
             let mut remaining = spool_limit(limits);
             for key in keys {
-                remaining -= root.fetch_part(key, &directory, remaining)?;
+                remaining -= root.fetch_part(key, &spool, remaining)?;
             }
             Ok(directory)
         })
@@ -181,18 +186,7 @@ pub(super) fn open_spooled(path: &Path) -> io::Result<File> {
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let dir = fs::open(parent, directory_flags(), Mode::empty())?;
-    regular_file(dir, Path::new(name))
-}
-
-fn regular_file(dir: impl std::os::fd::AsFd, path: &Path) -> io::Result<File> {
-    // NONBLOCK keeps an unexpected FIFO from hanging the worker.
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = File::from(fs::openat(dir, path, flags, Mode::empty())?);
-    let metadata = file.metadata()?;
-    if !metadata.is_file() || metadata.nlink() != 1 {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(file)
+    regular_file(dir, name)
 }
 
 async fn blocking<T: Send + 'static>(
@@ -251,7 +245,7 @@ impl Root {
     }
 
     fn file(&self, name: &str) -> io::Result<File> {
-        regular_file(&self.0, Path::new(name))
+        regular_file(&self.0, name.as_ref())
     }
 
     fn store(&self, key: BlobKey, path: &Path, budget: &mut VerificationBudget) -> io::Result<()> {
@@ -270,14 +264,16 @@ impl Root {
         budget.verify(existing, key)
     }
 
-    fn fetch_part(&self, key: BlobKey, directory: &TempDir, remaining: u64) -> io::Result<u64> {
+    fn fetch_part(&self, key: BlobKey, spool: &File, remaining: u64) -> io::Result<u64> {
         let name = key.to_string();
         let source = self.file(&name)?;
         let size = source.metadata()?.len();
         if size > remaining {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut output = File::create_new(directory.path().join(name))?;
+        let flags =
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+        let mut output = File::from(fs::openat(spool, name, flags, Mode::RUSR | Mode::WUSR)?);
         if io::copy(&mut source.take(size + 1), &mut output)? != size {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -334,6 +330,15 @@ mod tests {
     use std::io::{self, Read};
 
     use super::{Root, VerificationBudget};
+
+    #[test]
+    fn a_root_read_accepts_a_leaf_but_not_a_nested_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Root::open(&dir.path().canonicalize().unwrap()).unwrap();
+        std::fs::create_dir(dir.path().join("folder")).unwrap();
+        std::fs::write(dir.path().join("folder/item"), b"nested").unwrap();
+        assert!(root.file("folder/item").is_err());
+    }
 
     #[test]
     fn reuse_checks_both_limits_across_the_package() {

@@ -59,35 +59,41 @@ export function StorageDialog({ target, children, fallbackFocus, ...editor }: Di
 
 type ManageProps = ConnectionProps & { location: StorageLocation; remove: () => void };
 
-function ManageLocation({ location, remove, ...editor }: ManageProps) {
-  const { settings, disabled, busy, cancel, submit, clear } = editor;
+function RenameLocation({ location, disabled, submit, clear }: Omit<ManageProps, "remove">) {
   const [name, setName] = useState(location.name);
   const changed = name.trim() !== "" && name.trim() !== location.name;
+  return (
+    <form
+      className="project-storage-form storage-rename"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (changed) submit({ action: "rename", id: location.id, name: name.trim() });
+      }}
+    >
+      <Field
+        label="Name"
+        value={name}
+        required
+        disabled={disabled}
+        onChange={(event) => {
+          setName(event.target.value);
+          clear();
+        }}
+      />
+      <Button type="submit" variant="secondary" disabled={disabled || !changed}>
+        Rename
+      </Button>
+    </form>
+  );
+}
+
+function ManageLocation({ location, remove, ...editor }: ManageProps) {
+  const { settings, disabled, busy, cancel } = editor;
   const editable = location.kind === "external" || location.kind === "filesystem";
   const removable = editable && !location.in_use && !location.is_default;
   return (
     <>
-      <form
-        className="project-storage-form storage-rename"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (changed) submit({ action: "rename", id: location.id, name: name.trim() });
-        }}
-      >
-        <Field
-          label="Name"
-          value={name}
-          required
-          disabled={disabled}
-          onChange={(event) => {
-            setName(event.target.value);
-            clear();
-          }}
-        />
-        <Button type="submit" variant="secondary" disabled={disabled || !changed}>
-          Rename
-        </Button>
-      </form>
+      <RenameLocation {...editor} location={location} />
       {!editable && (
         <p>Your deployment manages this location and its credentials. You can change its name, but cannot remove it.</p>
       )}

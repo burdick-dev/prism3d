@@ -1,6 +1,8 @@
 mod destination;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod filesystem;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod read_only;
 mod s3;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;

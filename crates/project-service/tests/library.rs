@@ -169,6 +169,27 @@ impl Api {
         &self.postgres.pool
     }
 
+    fn project_request(
+        &self,
+        method: reqwest::Method,
+        project: Uuid,
+        resource: &str,
+    ) -> reqwest::RequestBuilder {
+        let url = format!("{}/{project}/{resource}", self.endpoint);
+        self.client.request(method, url)
+    }
+
+    async fn prepare_directory(&self, project: Uuid, profile: Uuid, expected: u16) -> Value {
+        let response = self
+            .project_request(reqwest::Method::POST, project, "working-directory")
+            .header("X-Prism3D-Profile", profile.to_string())
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        response_json(response, expected).await
+    }
+
     async fn get(&self, path: &str, profile: Option<Uuid>) -> Response {
         let request = self.client.get(format!("{}{path}", self.endpoint));
         let request = match profile {

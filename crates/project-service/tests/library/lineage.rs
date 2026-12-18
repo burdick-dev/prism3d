@@ -10,10 +10,8 @@ impl Library {
         path: &str,
         body: Value,
     ) -> reqwest::RequestBuilder {
-        let url = format!("{}/{}/{path}", self.api.endpoint, self.id);
         self.api
-            .client
-            .request(method, url)
+            .project_request(method, self.id, path)
             .header("X-Prism3D-Profile", profile.to_string())
             .json(&body)
     }

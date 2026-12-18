@@ -12,6 +12,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::numbers::Numbered;
+use crate::client_usage::measures;
 use crate::public_api::hex_list;
 use crate::public_api::spool_reads::Read;
 
@@ -28,20 +29,11 @@ fn text(text: &str, limit: usize) -> Option<String> {
     (!text.is_empty()).then(|| text.chars().take(limit).collect())
 }
 
-/// The diameter bought, or else the filament's first, whichever is the first positive one.
-fn diameter(bought: Option<f64>, filament: &[f64]) -> Option<f64> {
-    let positive = |mm: &f64| *mm > 0.0;
-    bought
-        .filter(positive)
-        .or_else(|| filament.first().copied().filter(positive))
-}
-
 /// The values a spool's filament shows, which number it; `None` while its diameter or density is
 /// not known, since Spoolman's clients need both.
 pub fn filament_key(read: &Read) -> Option<Value> {
     let details = read.row.details.0.shown()?;
-    let diameter = diameter(details.size.diameter, &details.filament.diameters)?;
-    let density = details.filament.density.filter(|density| *density > 0.0)?;
+    let (diameter, density) = measures(&details)?;
     let hexes: Vec<String> = hex_list(&details.color.hexes, details.color.hex.as_ref())
         .iter()
         .map(|hex| hex.trim_start_matches('#').to_uppercase())
@@ -212,15 +204,6 @@ mod tests {
     fn a_kilogram_of_pla_is_about_330_meters() {
         let meters = length(1000.0, 1.24, 1.75) / 1000.0;
         assert!((335.0..336.0).contains(&meters), "{meters}");
-    }
-
-    #[test]
-    fn a_diameter_is_the_first_positive_one() {
-        assert_eq!(diameter(Some(2.85), &[1.75]), Some(2.85));
-        assert_eq!(diameter(Some(0.0), &[1.75, 2.85]), Some(1.75));
-        assert_eq!(diameter(None, &[1.75]), Some(1.75));
-        assert_eq!(diameter(Some(0.0), &[0.0]), None);
-        assert_eq!(diameter(None, &[]), None);
     }
 
     #[test]

@@ -111,7 +111,7 @@ describe("the Spoolman-compatible API's document", () => {
   });
 
   test("says which ADR decides each difference", async () => {
-    const text = broken("then a length can't be weighed (ADR 0014).", "then a length can't be weighed.");
+    const text = broken("sends it again (ADR 0014).", "sends it again.");
     expect(await lint(text)).toEqual(["spoolman-differences-explained"]);
   });
 });

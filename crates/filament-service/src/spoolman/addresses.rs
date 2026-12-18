@@ -167,16 +167,27 @@ async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<R
     }
 }
 
-/// Whether an entry admits `caller`, noting when it last made a request.
-pub async fn admits(pool: &PgPool, caller: IpAddr) -> Result<bool, sqlx::Error> {
-    let admitted = sqlx::query(
-        "update spoolman_addresses set last_request_at = now() where network >>= $1::inet",
+/// The entry that admits `caller`, if one does, noting when it last made a request. Entries never
+/// overlap, so at most one does.
+pub async fn admits(pool: &PgPool, caller: IpAddr) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "update spoolman_addresses set last_request_at = now() where network >>= $1::inet \
+         returning id",
     )
     .bind(caller.to_string())
-    .execute(pool)
-    .await?
-    .rows_affected();
-    Ok(admitted > 0)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Whether an entry still covers `caller`, without noting a request: an open websocket asks this,
+/// and holding one open is not making requests.
+pub async fn covers(pool: &PgPool, caller: IpAddr) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "select exists (select 1 from spoolman_addresses where network >>= $1::inet)",
+    )
+    .bind(caller.to_string())
+    .fetch_one(pool)
+    .await
 }
 
 #[cfg(test)]

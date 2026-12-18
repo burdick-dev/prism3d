@@ -168,11 +168,14 @@ const loopback = { ...serve, id: "p3", network: "::1", last_forwarded_at: "2026-
 describe("the Trusted proxies section, Tailscale serve", () => {
   test("shows Tailscale serve's two addresses as one row, removed together", async () => {
     const api = workshop([caddy, serve, loopback]);
-    api.route(`DELETE ${path}/${serve.id}`, { status: 204 });
-    api.route(`DELETE ${path}/${loopback.id}`, () => {
-      api.route(`GET ${path}`, { body: { proxies: [caddy], seen_from: "172.18.0.1" } });
-      return { status: 204 };
-    });
+    const left = [caddy, serve, loopback];
+    for (const gone of [serve, loopback]) {
+      api.route(`DELETE ${path}/${gone.id}`, () => {
+        left.splice(left.indexOf(gone), 1);
+        api.route(`GET ${path}`, { body: { proxies: [...left], seen_from: "172.18.0.1" } });
+        return { status: 204 };
+      });
+    }
     render(<TrustedProxies />);
     expect(await screen.findByText("127.0.0.1, ::1")).toBeTruthy();
     expect(screen.getAllByText(/^Added .* · passed on a request /)).toHaveLength(2);
@@ -185,7 +188,7 @@ describe("the Trusted proxies section, Tailscale serve", () => {
     expect(api.sent("DELETE", `${path}/${loopback.id}`)).toHaveLength(1);
   });
 
-  test("stops removing a row's addresses at the first that fails, and says so", async () => {
+  test("keeps the dialog open and says so when any of a row's addresses is not removed", async () => {
     const api = workshop([serve, loopback]);
     api.route(`DELETE ${path}/${serve.id}`, { status: 500 });
     render(<TrustedProxies />);
@@ -193,7 +196,7 @@ describe("the Trusted proxies section, Tailscale serve", () => {
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Stop trusting" }));
     expect(await within(dialog).findByText(unchanged)).toBeTruthy();
-    expect(api.sent("DELETE", `${path}/${loopback.id}`)).toHaveLength(0);
+    expect(api.sent("DELETE", `${path}/${loopback.id}`)).toHaveLength(1);
   });
 
   test("asks first, then trusts both addresses and lists them", async () => {

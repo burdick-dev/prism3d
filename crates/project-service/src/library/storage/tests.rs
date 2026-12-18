@@ -1,3 +1,5 @@
+mod publication;
+
 use std::io::{Cursor, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;

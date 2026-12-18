@@ -202,3 +202,11 @@ Model names are unique within a project, ignoring case. A writer may group a fil
 Record the exact input revisions of a conversion or arrangement separately from the edit parent. A single operation can use inputs from multiple models, with optional tool and settings shared by that operation. An uploaded file may have no known inputs. A writer can record them at save time or once afterward, without rewriting the save. To use different inputs, save a new revision. Do not assume the parent's inputs were used again.
 
 These links stay inside one project. A same-file edit belongs in the parent tree, not the input list. Reject cycles through either kind of link, including concurrent attempts to form a cycle. Saving, organizing or identifying an externally sliced file does not run a slicer or submit a print.
+
+### Native working directories
+
+Treat external CAD tools and slicers as first-class clients of the user's storage, not of the private blob layout. New projects automatically publish editable files and a versioned `project.json` under `Projects/` at their bound location. Do not relocate existing immutable blobs or duplicate the acquisition in an `Originals/` folder. Upgrade does not bulk-copy old Libraries. Writers can prepare an existing project explicitly or by saving a change.
+
+Keep a model's design and exchange files and meshes together in `Models/<model>/`. Use `Plates/` for print files and `Sliced/` for sliced files. Only supporting folders are configurable. Create folders as needed. The manifest identifies files and models by ID, maps paths to exact revisions and hashes, and records parents and derivations. The latest save is the working selection, not a merge, a release or an instruction to update the recorded inputs of another file.
+
+Postgres and immutable storage remain authoritative. Publish native files first, then replace the service-owned manifest. Keep a generation and publication receipt to recover after interruption. A failed publication leaves the Library usable. Do not ingest a working manifest as instructions or infer ancestry from filenames. Create distinct names for new revisions rather than overwriting a possible external edit. Never delete former working copies automatically. This costs extra storage but preserves work until external edits can be reconciled.

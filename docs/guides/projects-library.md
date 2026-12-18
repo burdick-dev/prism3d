@@ -62,6 +62,35 @@ For example, to document a two-part print made in external tools:
 
 Inputs are optional. Leave them blank if you don't know what was used. You can record up to 32 inputs from other files in the same project. Once recorded, they stay with that revision. To change them, save a new revision. The parent selected by **Save revision** describes an edit to the same file, not the files used to produce it.
 
+## Work in an external editor
+
+After an import, open **Working directory** on the project to find its path relative to the selected server folder or bucket. Use a mounted share or an S3 client with access to that location. The bracketed tag separates projects with the same title. The browser doesn't mount the directory or grant storage access.
+
+```text
+Projects/Desk bracket [3e887a54f0bd]/
+├── project.json
+├── Models/
+│   └── Clamp/
+│       ├── Clamp.FCStd
+│       ├── Clamp.step
+│       └── Clip.stl
+├── Plates/Assembly.3mf
+├── Sliced/Assembly.gcode
+├── Documents/Assembly notes.txt
+├── Images/Reference.jpg
+└── Extras/Parts.xlsx
+```
+
+Folders appear as needed. Unassigned CAD, exchange and mesh files go directly under `Models/`. Plates and sliced outputs have their own folders even when assigned to a model. Use **Download project.json** for the last published list of paths, model and file IDs, revision IDs, SHA-256 hashes and recorded inputs. Leave `project.json` to Projects. The native files beside it are editable copies. Only open files you trust.
+
+**Edits outside Projects are not imported automatically.** Choose **Save revision** on the exact revision you edited and upload the changed file. New saves use names such as `Clamp~r2.FCStd`. **Add file** with an existing name starts another history with a distinct path. The manifest identifies the newest save of each file, including a save from an earlier branch. Older copies and paths left behind by regrouping are not removed. Allow space for these copies in addition to immutable history.
+
+**Update pending** does not undo the Library save. If a file already occupies the intended path, preserve it elsewhere before choosing **Retry update**. Check permissions and available space if storage is unavailable. An older project without a directory can be prepared by a writer with **Prepare working directory**, or on the next change. A 3MF rebuilt from legacy parts is marked `rebuilt` in the manifest, not presented as an exact original.
+
+**Move project** publishes the latest saved revisions at the destination. It does not pick up unsaved external edits or remove files from the old location. Save external work in Projects before moving.
+
+To rename the three supporting folders for **new imports only**, set `PROJECT_SUPPORT_FOLDERS` on the Projects service, for example `{"documents":"Manuals","images":"Photos","extras":"Hardware"}`. Omitted names keep their defaults. Use distinct single folder names of at most 80 UTF-8 bytes, not paths. `Models`, `Plates`, `Sliced` and `project.json` are reserved.
+
 ## Storage locations
 
 Open **Settings → Projects → Storage locations**. Any signed-in workshop member can add a location, rename it or change the default. Use only storage trusted by the whole workshop. People with direct access to a bucket or folder can read its contents outside Prism3D.
@@ -76,7 +105,9 @@ Moving a project does **not** reclaim disk space. Source parts may be shared wit
 
 Choose **Add location** and, if prompted, **S3-compatible**. Enter a friendly name, endpoint, bucket name, region and access keys. Leave the endpoint blank for Amazon S3. For a custom endpoint use HTTPS, or use HTTP only between trusted machines on a private network. **Test and save** checks bucket access. The check doesn't write an object, so make sure the account also has upload and download permissions.
 
-Use a private bucket and credentials scoped to it. For Amazon S3, the connection check needs `s3:ListBucket`, and saving and downloading files need `s3:PutObject` and `s3:GetObject` for the `parts/sha256/` prefix. The connection applies to all profiles in the workshop; their Library records remain private to their profiles. Saved credentials are encrypted on the server and never shown again. Keep the `project_storage_settings_keys` volume securely backed up, separately from the database backup.
+Use a private bucket and credentials scoped to it. For Amazon S3, the connection check and missing-object responses need `s3:ListBucket`. Projects needs `s3:PutObject` and `s3:GetObject` for `parts/sha256/` (immutable storage) and `Projects/` (working copies). The provider must enforce conditional PUTs with `If-None-Match` and `If-Match` and return ETags on reads. Give external tools access only to the working paths they need. Anyone with direct storage access can bypass Library membership checks.
+
+Saved credentials are encrypted on the server and never shown again. Keep the `project_storage_settings_keys` volume securely backed up, separately from the database backup.
 
 Use **Manage** to rotate the keys for the same bucket. To switch buckets, add a separate location and move projects explicitly. For a deployment-managed connection, rotate the keys where the deployment was configured.
 
@@ -99,7 +130,9 @@ services:
 
 Mount the NAS before starting Projects. Recreate the service with `docker compose up -d --no-deps projects`, then choose **Add location → Filesystem**, enter a location name, select **Workshop NAS** and choose **Test and save**. The browser sees only the configured folder names. Roots must not overlap or use symlinks. The filesystem must support atomic no-replace renames and syncing directories.
 
-This is managed storage, not an Inbox. Don't edit its files or put downloads in it. Back up the entire directory, including the hidden `.prism3d-projects` identity marker. A missing or different marker makes the location unavailable. Keep the configured folder name stable; change the display name in **Manage**.
+This is managed storage, not an Inbox. Working directories require directory locking and atomic renames. Projects creates private directories (`0700`) and files (`0600`). Making the parent group-writable does not grant access to new copies. For a NAS, expose only the intended project's working subfolders through an authenticated share that maps authorized editors to the service UID. Don't expose the storage root or grant access to the top-level blobs. Keep `project.json` service-managed.
+
+Back up the entire directory, including the hidden `.prism3d-projects` identity marker. A missing or different marker makes the location unavailable. Keep the configured folder name stable; change the display name in **Manage**.
 
 ## Set up an optional Inbox
 

@@ -84,6 +84,7 @@ async fn archives_with_identical_parts_keep_their_own_private_originals() {
         .s3
         .list_objects_v2()
         .bucket(BUCKET)
+        .prefix("parts/sha256/")
         .send()
         .await
         .unwrap();

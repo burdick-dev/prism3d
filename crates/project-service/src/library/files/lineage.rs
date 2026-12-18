@@ -205,6 +205,6 @@ pub(in crate::library) async fn record_inputs(
     inputs
         .insert(&mut tx, project, profile.0, &output, false)
         .await?;
-    tx.commit().await?;
+    crate::library::working::commit(&state, tx, project, None, None).await?;
     Ok(Json(inputs))
 }

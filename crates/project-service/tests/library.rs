@@ -15,6 +15,8 @@ mod presentation;
 mod revisions;
 #[path = "library/settings.rs"]
 mod settings;
+#[path = "library/working.rs"]
+mod working;
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
@@ -104,6 +106,16 @@ impl Rustfs {
     }
 
     fn config_with_roots(&self, bucket: &str, endpoint: &str, roots: Value) -> Config {
+        self.config_with_folders(bucket, endpoint, roots, json!({}))
+    }
+
+    fn config_with_folders(
+        &self,
+        bucket: &str,
+        endpoint: &str,
+        roots: Value,
+        folders: Value,
+    ) -> Config {
         Config::from_lookup(|key| {
             Some(
                 match key {
@@ -112,6 +124,7 @@ impl Rustfs {
                     "PROJECT_S3_ACCESS_KEY_ID" => &self.access,
                     "PROJECT_S3_SECRET_ACCESS_KEY" => &self.secret,
                     "PROJECT_STORAGE_ROOTS" => return Some(roots.to_string()),
+                    "PROJECT_SUPPORT_FOLDERS" => return Some(folders.to_string()),
                     _ => return None,
                 }
                 .to_owned(),
@@ -337,7 +350,13 @@ async fn overwrite_blob(storage: &Rustfs, key: &str, body: ByteStream) {
 }
 
 async fn assert_blob_storage(s3: &S3) -> String {
-    let listing = s3.list_objects_v2().bucket(BUCKET).send().await.unwrap();
+    let listing = s3
+        .list_objects_v2()
+        .bucket(BUCKET)
+        .prefix("parts/sha256/")
+        .send()
+        .await
+        .unwrap();
     let keys: Vec<_> = listing
         .contents()
         .iter()

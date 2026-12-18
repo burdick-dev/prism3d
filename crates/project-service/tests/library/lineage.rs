@@ -3,6 +3,21 @@ use super::*;
 use reqwest::Method;
 
 impl Library {
+    fn json_request(
+        &self,
+        profile: Uuid,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> reqwest::RequestBuilder {
+        let url = format!("{}/{}/{path}", self.api.endpoint, self.id);
+        self.api
+            .client
+            .request(method, url)
+            .header("X-Prism3D-Profile", profile.to_string())
+            .json(&body)
+    }
+
     async fn write_json(
         &self,
         profile: Uuid,
@@ -11,13 +26,8 @@ impl Library {
         body: Value,
         status: u16,
     ) -> Value {
-        let url = format!("{}/{}/{path}", self.api.endpoint, self.id);
         let response = self
-            .api
-            .client
-            .request(method, url)
-            .header("X-Prism3D-Profile", profile.to_string())
-            .json(&body)
+            .json_request(profile, method, path, body)
             .send()
             .await
             .unwrap();
@@ -223,14 +233,8 @@ async fn concurrent_input_records_cannot_make_a_cycle_through_an_edit() {
     let part = upload(Uuid::new_v4(), "body.step", b"body", None);
     let part = uuid(&case.save(part, 201).await["revision_id"]);
     let record = |revision: Uuid, input: Uuid| {
-        case.api
-            .client
-            .put(format!(
-                "{}/{}/revisions/{revision}/inputs",
-                case.api.endpoint, case.id
-            ))
-            .header("X-Prism3D-Profile", case.writer.to_string())
-            .json(&inputs(&[input]))
+        let path = format!("revisions/{revision}/inputs");
+        case.json_request(case.writer, Method::PUT, &path, inputs(&[input]))
             .send()
     };
     let (a, b) = tokio::join!(record(first, part), record(part, next));

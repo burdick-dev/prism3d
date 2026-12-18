@@ -75,6 +75,16 @@ fn put(object: &mut Map<String, Value>, name: &str, value: Value) {
     }
 }
 
+/// The vendor of `brand`, numbered.
+pub fn vendor(brand: &str, vendor: Numbered) -> Value {
+    json!({
+        "id": vendor.number,
+        "registered": time(vendor.registered),
+        "name": brand,
+        "extra": {},
+    })
+}
+
 /// The filament of `key`, numbered, with its vendor.
 pub fn filament(key: &Value, filament: Numbered, vendor: Option<Numbered>) -> Value {
     let mut object = Map::new();
@@ -82,13 +92,7 @@ pub fn filament(key: &Value, filament: Numbered, vendor: Option<Numbered>) -> Va
     put(&mut object, "registered", json!(time(filament.registered)));
     put(&mut object, "name", key["name"].clone());
     if let (Some(vendor), Some(brand)) = (vendor, key["brand"].as_str()) {
-        let vendor = json!({
-            "id": vendor.number,
-            "registered": time(vendor.registered),
-            "name": brand,
-            "extra": {},
-        });
-        object.insert("vendor".into(), vendor);
+        object.insert("vendor".into(), self::vendor(brand, vendor));
     }
     for (ours, theirs) in [
         ("material", "material"),

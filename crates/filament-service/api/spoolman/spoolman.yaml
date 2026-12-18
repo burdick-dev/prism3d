@@ -11,9 +11,10 @@ info:
     Each place this document differs from it is marked `x-differs`, with the reason, and the
     tests fail on any difference that is not marked.
 
-    This first part covers the calls Moonraker and OctoPrint-Spoolman make: listing spools,
-    reading one, reporting usage, and the spool websocket. The rest of what ADR 0014 serves
-    follows.
+    It serves what Moonraker, OctoPrint-Spoolman, Home Assistant, Mainsail and Fluidd use:
+    spools, which can be added, changed, weighed, tagged and deleted; filaments and vendors, which
+    are read only; places, settings, and the websockets. Each change is one of the public filament
+    API's operations (ADR 0021), so nothing here does what the app can't.
 
     There is no sign-in. Every request and websocket is checked against a client-IP allowlist,
     which starts empty, and any request or websocket upgrade with an `Origin` header is refused.
@@ -32,6 +33,12 @@ servers:
 tags:
   - name: Spool
     description: Spools, the filament taken off them, and their changes.
+  - name: Filament
+    description: The filaments and colors the spools show. Read only.
+  - name: Vendor
+    description: The brands the spools show. Read only.
+  - name: Other
+    description: The server, its places, its settings and the root websocket.
 paths:
   /spool:
     get:
@@ -99,6 +106,61 @@ paths:
           $ref: "#/components/responses/Refused"
         "422":
           $ref: "#/components/responses/Invalid"
+    post:
+      operationId: addSpool
+      tags: [Spool]
+      summary: Add a spool
+      description: |
+        Adds a spool of a filament this API shows, through the public filament API's add a spool.
+        The filament is shown from a spool; the new spool is linked to that spool's catalog color
+        and keeps the values edited on it, or, for a custom filament, starts from its values. So
+        the new spool shows the same filament, unless `initial_weight` makes it another size: a
+        filament's net weight is one of its values. A filament that is not known, or that no
+        spool shows any more, answers 400.
+
+        `initial_weight` is the filament's net weight unless it is sent. `location` must name one
+        of your places. `price` is in the currency of the spool the filament is shown from, and is
+        refused when that spool has none. `remaining_weight` or `used_weight` says what is left,
+        and `archived` adds it used up.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpoolParameters"
+            examples:
+              spool:
+                value:
+                  filament_id: 12
+                  initial_weight: 1000
+                  location: Shelf A
+                  lot_nr: "2611-04"
+      responses:
+        "200":
+          description: The spool added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spool"
+              examples:
+                spool:
+                  $ref: "#/components/examples/spool"
+        "400":
+          description: A value the spool can't take, such as a filament or a place that is not known, or a refused key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                filament:
+                  value:
+                    message: No filament with ID 99 found.
+                place:
+                  $ref: "#/components/examples/no_place"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "422":
+          $ref: "#/components/responses/Invalid"
   /spool/{spool_id}:
     parameters:
       - $ref: "#/components/parameters/spool_id"
@@ -126,6 +188,117 @@ paths:
           $ref: "#/components/responses/Refused"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    patch:
+      operationId: updateSpool
+      tags: [Spool]
+      summary: Change a spool
+      description: |
+        Changes the spool as a person would in Prism3D, each through the public filament API:
+
+        - `location` moves it to the place with that name, as Move does; an empty or `null`
+          location takes it out of every place.
+        - `remaining_weight`, or `used_weight` taken from its initial weight, is recorded as a
+          weighing. Reaching 0 g uses it up.
+        - `initial_weight`, `spool_weight`, `price`, `lot_nr` and `comment` are the same edits as
+          Edit. `null` clears a price, a lot or a comment. A price is in the spool's own currency,
+          and is refused while it has none.
+        - `archived: true` marks it used up. `archived: false` brings a used-up spool back, with
+          `remaining_weight` or `used_weight` saying what is left.
+
+        Everything sent is checked before anything changes. A spool that is used up takes no
+        weighing and no move until it is brought back.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpoolUpdateParameters"
+            examples:
+              moved:
+                value:
+                  location: Shelf A
+              weighed:
+                value:
+                  remaining_weight: 612.4
+              back:
+                summary: Brings a used-up spool back.
+                value:
+                  archived: false
+                  remaining_weight: 120
+      responses:
+        "200":
+          description: The spool, changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spool"
+              examples:
+                spool:
+                  $ref: "#/components/examples/spool"
+        "400":
+          description: A refused key, a place that is not known, or a value the spool can't take.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                filament:
+                  value:
+                    message: >-
+                      Prism3D does not change a spool's filament_id. Link it to another color in
+                      Prism3D, where each value is confirmed.
+                place:
+                  $ref: "#/components/examples/no_place"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/UsedUp"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    delete:
+      operationId: deleteSpool
+      tags: [Spool]
+      summary: Delete a spool
+      description: |
+        Deletes a spool added by mistake, through the public filament API's delete. Its number is
+        never given to another spool. Spoolman has no way to name a replacement, so a spool with a
+        print or a drying run recorded is refused with 409: mark it used up instead, with
+        `archived: true`.
+      responses:
+        "200":
+          description: The spool is deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                deleted:
+                  value:
+                    message: Success!
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Prints or drying are recorded for the spool.
+          x-differs: >-
+            Spoolman deletes any spool. Prism3D deletes only a spool added by mistake, and keeps a
+            spool with prints or drying recorded, as its public API does without a replacement
+            (ADR 0014).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                recorded:
+                  value:
+                    message: >-
+                      Prints or drying are recorded for this spool, so it is kept. Mark it used
+                      up instead.
         "422":
           $ref: "#/components/responses/Invalid"
   /spool/{spool_id}/use:
@@ -208,6 +381,601 @@ paths:
                     message: This spool is used up or archived. Put it back first.
         "422":
           $ref: "#/components/responses/Invalid"
+  /spool/{spool_id}/measure:
+    parameters:
+      - $ref: "#/components/parameters/spool_id"
+    put:
+      operationId: measureSpool
+      tags: [Spool]
+      summary: Weigh a spool
+      description: |
+        Records a weighing from the spool's gross weight on a scale, through the public filament
+        API's weighing: the empty spool's weight is taken off, as when the spool is weighed in
+        Prism3D. A spool whose empty weight is not known is refused with 400. A weight that leaves
+        nothing uses the spool up.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpoolMeasureParameters"
+            examples:
+              weighed:
+                value:
+                  weight: 805.4
+      responses:
+        "200":
+          description: The spool, weighed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spool"
+              examples:
+                spool:
+                  $ref: "#/components/examples/spool"
+        "400":
+          description: The spool's empty weight is not known, or the weight can't be taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                unknown:
+                  value:
+                    message: >-
+                      This spool's empty weight is not known, so a scale reading cannot be used.
+                      Set what is left, or add its empty weight in Edit.
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/UsedUp"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /spool/{spool_id}/tag:
+    parameters:
+      - $ref: "#/components/parameters/spool_id"
+    post:
+      operationId: linkSpoolTag
+      tags: [Spool]
+      summary: Link a tag to a spool
+      description: |
+        Links an NFC tag to the spool, through the public filament API's add a tag. Its UID is kept
+        as Spoolman keeps it, without separators and in capitals. Whatever its `format`, it is
+        linked as an NFC tag: a Bambu Lab RFID tag is linked by the printer that reads it. A tag
+        on another spool answers 409, and a used-up spool takes no tag.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TagLinkParameters"
+            examples:
+              ntag:
+                value:
+                  uid: "04:a2:b3:c4:d5:e6:f7"
+                  format: ntag
+      responses:
+        "201":
+          description: The tag, linked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tag"
+              examples:
+                linked:
+                  value:
+                    uid: 04A2B3C4D5E6F7
+                    format: nfc
+                    added: "2026-12-18T09:15:02Z"
+        "400":
+          description: The UID has no letters or digits.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                blank:
+                  value:
+                    message: Type the tag's ID.
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The tag is on another spool, or this spool is used up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TagConflictMessage"
+              examples:
+                taken:
+                  value:
+                    message: That NFC tag is already on another spool.
+                    spool_id: 31
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /spool/{spool_id}/tag/{uid}:
+    parameters:
+      - $ref: "#/components/parameters/spool_id"
+      - name: uid
+        in: path
+        required: true
+        description: The tag's UID, in any spelling; separators and case are ignored.
+        schema:
+          type: string
+    delete:
+      operationId: unlinkSpoolTag
+      tags: [Spool]
+      summary: Take a tag off a spool
+      description: |
+        Takes an NFC or RFID tag off the spool, through the public filament API's remove a tag.
+        The spool's own label, whose UID is its code, can't be taken off.
+      responses:
+        "204":
+          description: The tag is taken off.
+        "400":
+          description: The UID is the spool's own label.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                label:
+                  value:
+                    message: A spool's own label stays on it.
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          description: No spool has this number, or the spool has no such tag.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                missing:
+                  value:
+                    message: This spool has no such tag.
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /filament:
+    get:
+      operationId: findFilaments
+      tags: [Filament]
+      summary: List filaments
+      description: |
+        Each filament a spool that is not removed shows, used-up spools' too, by number.
+
+        The same path is also a websocket. It sends an `added` event when a spool first shows a
+        filament. A filament is the values it shows, so it never changes: a spool whose values
+        change shows another filament. A filament no spool shows still reads by its number, so
+        none is ever deleted.
+      responses:
+        "200":
+          description: The filaments, with their total count in `x-total-count`.
+          headers:
+            x-total-count:
+              $ref: "#/components/headers/total"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Filament"
+              examples:
+                filaments:
+                  value:
+                    - id: 12
+                      registered: "2026-11-02T18:40:11Z"
+                      name: Galaxy Black
+                      vendor:
+                        id: 3
+                        registered: "2026-11-02T18:40:11Z"
+                        name: Prusament
+                        extra: {}
+                      material: PLA
+                      density: 1.24
+                      diameter: 1.75
+                      weight: 1000
+                      color_hex: 1A1A1E
+                      extra: {}
+                      tags: []
+        "299":
+          $ref: "#/components/responses/FilamentEvent"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    post:
+      operationId: addFilament
+      tags: [Filament]
+      summary: Refused
+      x-refused: true
+      description: Prism3D's filaments are the values its spools show, so one is never added here.
+      x-differs: >-
+        Spoolman adds a filament. Prism3D shows its spools' values as filaments and keeps no
+        filaments of its own, so it refuses every change to one (ADR 0014).
+      responses:
+        "400":
+          $ref: "#/components/responses/KeptFilament"
+        "403":
+          $ref: "#/components/responses/Refused"
+  /filament/{filament_id}:
+    parameters:
+      - $ref: "#/components/parameters/filament_id"
+    get:
+      operationId: getFilament
+      tags: [Filament]
+      summary: Read a filament
+      description: |
+        One filament by its number, including one no spool shows any more.
+
+        The same path is also a websocket, which never sends an event: a filament never changes.
+      responses:
+        "200":
+          description: The filament.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Filament"
+              examples:
+                filament:
+                  $ref: "#/components/examples/filament"
+        "299":
+          $ref: "#/components/responses/FilamentEvent"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          description: No filament has this number.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                missing:
+                  value:
+                    message: No filament with ID 99 found.
+        "422":
+          $ref: "#/components/responses/Invalid"
+    patch:
+      operationId: updateFilament
+      tags: [Filament]
+      summary: Refused
+      x-refused: true
+      description: A filament is changed by editing its spools' values in Prism3D.
+      x-differs: >-
+        Spoolman changes a filament. Prism3D shows its spools' values as filaments and keeps no
+        filaments of its own, so it refuses every change to one (ADR 0014).
+      responses:
+        "400":
+          $ref: "#/components/responses/KeptFilament"
+        "403":
+          $ref: "#/components/responses/Refused"
+    delete:
+      operationId: deleteFilament
+      tags: [Filament]
+      summary: Refused
+      x-refused: true
+      description: A filament is never deleted. Its number stays, and still reads.
+      x-differs: >-
+        Spoolman deletes a filament no spool has. Prism3D keeps every filament's number, so a
+        client that kept one never finds a different one under it (ADR 0014).
+      responses:
+        "403":
+          description: >-
+            Always: a filament is never deleted. Also the answer for an address not on the
+            allowlist, or a request with an `Origin` header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                kept:
+                  value:
+                    message: >-
+                      Prism3D's filaments are its spools' values, so they are changed on the
+                      spools in Prism3D.
+                refused:
+                  value:
+                    message: This address may not use the Spoolman-compatible API.
+  /vendor:
+    get:
+      operationId: findVendors
+      tags: [Vendor]
+      summary: List vendors
+      description: |
+        Each brand a spool that is not removed shows, used-up spools' too, by number.
+
+        The same path is also a websocket. It sends an `added` event when a spool first shows a
+        brand. A vendor is its brand's name, so it never changes and is never deleted.
+      responses:
+        "200":
+          description: The vendors, with their total count in `x-total-count`.
+          headers:
+            x-total-count:
+              $ref: "#/components/headers/total"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Vendor"
+              examples:
+                vendors:
+                  value:
+                    - id: 3
+                      registered: "2026-11-02T18:40:11Z"
+                      name: Prusament
+                      extra: {}
+        "299":
+          $ref: "#/components/responses/VendorEvent"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    post:
+      operationId: addVendor
+      tags: [Vendor]
+      summary: Refused
+      x-refused: true
+      description: Prism3D's vendors are the brands its spools show, so one is never added here.
+      x-differs: >-
+        Spoolman adds a vendor. Prism3D shows its spools' brands as vendors and keeps no vendors
+        of its own, so it refuses every change to one (ADR 0014).
+      responses:
+        "400":
+          $ref: "#/components/responses/KeptVendor"
+        "403":
+          $ref: "#/components/responses/Refused"
+  /vendor/{vendor_id}:
+    parameters:
+      - $ref: "#/components/parameters/vendor_id"
+    get:
+      operationId: getVendor
+      tags: [Vendor]
+      summary: Read a vendor
+      description: |
+        One vendor by its number, including one no spool shows any more.
+
+        The same path is also a websocket, which never sends an event: a vendor never changes.
+      responses:
+        "200":
+          description: The vendor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Vendor"
+              examples:
+                vendor:
+                  $ref: "#/components/examples/vendor"
+        "299":
+          $ref: "#/components/responses/VendorEvent"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          description: No vendor has this number.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                missing:
+                  value:
+                    message: No vendor with ID 99 found.
+        "422":
+          $ref: "#/components/responses/Invalid"
+    patch:
+      operationId: updateVendor
+      tags: [Vendor]
+      summary: Refused
+      x-refused: true
+      description: A vendor is changed by editing its spools' brand in Prism3D.
+      x-differs: >-
+        Spoolman changes a vendor. Prism3D shows its spools' brands as vendors and keeps no vendors
+        of its own, so it refuses every change to one (ADR 0014).
+      responses:
+        "400":
+          $ref: "#/components/responses/KeptVendor"
+        "403":
+          $ref: "#/components/responses/Refused"
+    delete:
+      operationId: deleteVendor
+      tags: [Vendor]
+      summary: Refused
+      x-refused: true
+      description: A vendor is never deleted. Its number stays, and still reads.
+      x-differs: >-
+        Spoolman deletes a vendor. Prism3D keeps every vendor's number, so a client that kept one
+        never finds a different one under it (ADR 0014).
+      responses:
+        "400":
+          description: Always.
+          x-differs: >-
+            Spoolman deletes a vendor. Prism3D keeps every vendor's number, so a client that kept
+            one never finds a different one under it (ADR 0014).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                kept:
+                  $ref: "#/components/examples/kept_vendor"
+        "403":
+          $ref: "#/components/responses/Refused"
+  /info:
+    get:
+      operationId: info
+      tags: [Other]
+      summary: About the server
+      description: |
+        What Spoolman's clients read to tell which Spoolman they reach: `version` is the Spoolman
+        release this API follows. Prism3D keeps no directories and makes no backups of its own
+        for this API, so those values are empty or false.
+      responses:
+        "200":
+          description: About the server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Info"
+              examples:
+                info:
+                  value:
+                    version: 0.27.1
+                    debug_mode: false
+                    automatic_backups: false
+                    data_dir: ""
+                    logs_dir: ""
+                    backups_dir: ""
+                    db_type: postgres
+                    external_db_name: ""
+                    update_available: false
+        "403":
+          $ref: "#/components/responses/Refused"
+  /health:
+    get:
+      operationId: health
+      tags: [Other]
+      summary: Whether the server is up
+      description: Answers `healthy` whenever the filament service answers.
+      responses:
+        "200":
+          description: Always `healthy` while the filament service answers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthCheck"
+              examples:
+                healthy:
+                  value:
+                    status: healthy
+        "403":
+          $ref: "#/components/responses/Refused"
+  /location:
+    get:
+      operationId: findLocations
+      tags: [Other]
+      summary: List locations
+      description: The name of each of your places, in the order the Places page shows them.
+      responses:
+        "200":
+          description: The places' names.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+              examples:
+                places:
+                  value: [Shelf A, AMS 1, Dryer]
+        "403":
+          $ref: "#/components/responses/Refused"
+  /field/{entity_type}:
+    parameters:
+      - name: entity_type
+        in: path
+        required: true
+        description: Whose extra fields.
+        schema:
+          type: string
+          enum: [vendor, filament, spool]
+    get:
+      operationId: getExtraFields
+      tags: [Other]
+      summary: List extra fields
+      description: |
+        Prism3D defines no extra fields, so the list is always empty. A spool's `extra` still
+        carries its code as `code`.
+      responses:
+        "200":
+          description: No extra fields.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExtraField"
+              examples:
+                none:
+                  value: []
+        "403":
+          $ref: "#/components/responses/Refused"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /setting/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getSetting
+      tags: [Other]
+      summary: Read a setting
+      description: |
+        The settings Spoolman's clients read. `locations` is the name of each of your places, as
+        `/location` lists them. `currency` and `round_prices` are settings Prism3D does not have,
+        so they answer as not set, with Spoolman's default: a price is in each spool's own
+        currency. Any other key answers 404, which Home Assistant takes as no value.
+      x-differs: >-
+        Spoolman serves a websocket for each setting. Prism3D's Spoolman settings never change,
+        so it serves none (ADR 0014).
+      responses:
+        "200":
+          description: The setting, not set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingResponse"
+              examples:
+                currency:
+                  value:
+                    value: '"EUR"'
+                    is_set: false
+                    type: string
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          description: Spoolman has no such setting, or Prism3D does not answer it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                missing:
+                  value:
+                    message: Setting not found.
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /:
+    get:
+      operationId: watchAll
+      tags: [Other]
+      summary: Every event
+      description: |
+        A websocket only. It sends every event the spool, filament and vendor websockets send,
+        answers pings, and answers any text with `{"status":"healthy"}`.
+      x-differs: >-
+        Spoolman serves its root websocket without describing it in its document; ADR 0014 serves
+        it too.
+      responses:
+        "299":
+          description: Websocket message
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/SpoolEvent"
+                  - $ref: "#/components/schemas/FilamentEvent"
+                  - $ref: "#/components/schemas/VendorEvent"
+              examples:
+                filament:
+                  $ref: "#/components/examples/filament_added"
+        "403":
+          $ref: "#/components/responses/Refused"
 components:
   parameters:
     spool_id:
@@ -217,6 +985,26 @@ components:
       description: The spool's number, which Prism3D never gives to another spool.
       schema:
         type: integer
+    filament_id:
+      name: filament_id
+      in: path
+      required: true
+      description: The filament's number, which is never given to another filament.
+      schema:
+        type: integer
+    vendor_id:
+      name: vendor_id
+      in: path
+      required: true
+      description: The vendor's number, which is never given to another vendor.
+      schema:
+        type: integer
+  headers:
+    total:
+      description: How many there are.
+      schema:
+        type: string
+        pattern: "^[0-9]+$"
   responses:
     SpoolEvent:
       description: Websocket message
@@ -244,6 +1032,66 @@ components:
                   archived: false
                   extra:
                     code: '"K7Q2M"'
+    FilamentEvent:
+      description: Websocket message
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/FilamentEvent"
+          examples:
+            added:
+              $ref: "#/components/examples/filament_added"
+    VendorEvent:
+      description: Websocket message
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorEvent"
+          examples:
+            added:
+              value:
+                type: added
+                resource: vendor
+                date: "2026-12-18T09:15:02Z"
+                payload:
+                  id: 3
+                  registered: "2026-12-18T09:15:02Z"
+                  name: Prusament
+                  extra: {}
+    UsedUp:
+      description: The spool is used up, or removed, and the change needs one in use.
+      x-differs: >-
+        Spoolman changes an archived spool like any other. Prism3D, as its public API does, weighs
+        and moves only a spool in use, until it is brought back (ADR 0014).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Message"
+          examples:
+            used_up:
+              value:
+                message: This spool is used up or archived. Put it back first.
+    KeptFilament:
+      description: Always.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Message"
+          examples:
+            kept:
+              value:
+                message: >-
+                  Prism3D's filaments are its spools' values, so they are changed on the spools
+                  in Prism3D.
+    KeptVendor:
+      description: Always.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Message"
+          examples:
+            kept:
+              $ref: "#/components/examples/kept_vendor"
     Refused:
       description: The caller's address is not on the allowlist, or the request carries an `Origin` header.
       x-differs: >-
@@ -281,6 +1129,54 @@ components:
                     msg: Input should be a valid number
                     type: float_parsing
   examples:
+    no_place:
+      value:
+        message: No place is named Shelf Q. Use a name /location lists.
+    kept_vendor:
+      value:
+        message: >-
+          Prism3D's vendors are its spools' brands, so they are changed on the spools in Prism3D.
+    filament:
+      value:
+        id: 12
+        registered: "2026-11-02T18:40:11Z"
+        name: Galaxy Black
+        vendor:
+          id: 3
+          registered: "2026-11-02T18:40:11Z"
+          name: Prusament
+          extra: {}
+        material: PLA
+        density: 1.24
+        diameter: 1.75
+        weight: 1000
+        spool_weight: 193
+        settings_extruder_temp: 215
+        settings_bed_temp: 60
+        color_hex: 1A1A1E
+        extra: {}
+        tags: []
+    vendor:
+      value:
+        id: 3
+        registered: "2026-11-02T18:40:11Z"
+        name: Prusament
+        extra: {}
+    filament_added:
+      value:
+        type: added
+        resource: filament
+        date: "2026-12-18T09:15:02Z"
+        payload:
+          id: 13
+          registered: "2026-12-18T09:15:02Z"
+          name: PLA Basic Jade White
+          material: PLA
+          density: 1.24
+          diameter: 1.75
+          color_hex: F2F3EC
+          extra: {}
+          tags: []
     spool:
       value:
         id: 57
@@ -500,6 +1396,208 @@ components:
           $ref: "#/components/schemas/Time"
         payload:
           $ref: "#/components/schemas/Spool"
+    SpoolParameters:
+      type: object
+      required: [filament_id]
+      x-differs: >-
+        Prism3D sets `first_used` and `last_used` from usage, and keeps no extra fields, so a new
+        spool takes neither; one sent with no value, or the spool's own, is taken as left out
+        (ADR 0014).
+      properties:
+        filament_id:
+          type: integer
+          description: The filament the spool is of.
+        price:
+          type: [number, "null"]
+          minimum: 0
+        initial_weight:
+          type: [number, "null"]
+          minimum: 0
+        spool_weight:
+          type: [number, "null"]
+          minimum: 0
+        remaining_weight:
+          type: [number, "null"]
+          minimum: 0
+        used_weight:
+          type: [number, "null"]
+          minimum: 0
+        location:
+          type: [string, "null"]
+          maxLength: 64
+          description: The name of one of your places.
+        lot_nr:
+          type: [string, "null"]
+          maxLength: 64
+        comment:
+          type: [string, "null"]
+          maxLength: 1024
+        archived:
+          type: boolean
+          default: false
+    SpoolUpdateParameters:
+      type: object
+      x-differs: >-
+        Prism3D refuses `filament_id`, since linking a spool to another filament is confirmed value
+        by value in the app, and `first_used`, `last_used` and `extra`, which it sets itself. One
+        sent with no value, or the spool's own, is taken as left out (ADR 0014).
+      properties:
+        price:
+          type: [number, "null"]
+          minimum: 0
+        initial_weight:
+          type: [number, "null"]
+          minimum: 0
+        spool_weight:
+          type: [number, "null"]
+          minimum: 0
+        remaining_weight:
+          type: [number, "null"]
+          minimum: 0
+        used_weight:
+          type: [number, "null"]
+          minimum: 0
+        location:
+          type: [string, "null"]
+          maxLength: 64
+          description: The name of one of your places; empty or `null` takes it out of every place.
+        lot_nr:
+          type: [string, "null"]
+          maxLength: 64
+        comment:
+          type: [string, "null"]
+          maxLength: 1024
+        archived:
+          type: boolean
+    SpoolMeasureParameters:
+      type: object
+      required: [weight]
+      properties:
+        weight:
+          type: number
+          description: The spool's gross weight on a scale, in grams.
+    TagLinkParameters:
+      type: object
+      required: [uid]
+      properties:
+        uid:
+          type: string
+          minLength: 1
+          maxLength: 128
+        format:
+          type: [string, "null"]
+          maxLength: 32
+    TagConflictMessage:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        spool_id:
+          type: integer
+          description: The spool the tag is on.
+        filament_id:
+          type: integer
+          description: Never sent; Prism3D links no tag to a filament.
+    FilamentEvent:
+      type: object
+      required: [type, resource, date, payload]
+      properties:
+        type:
+          type: string
+          enum: [added]
+        resource:
+          const: filament
+        date:
+          $ref: "#/components/schemas/Time"
+        payload:
+          $ref: "#/components/schemas/Filament"
+    VendorEvent:
+      type: object
+      required: [type, resource, date, payload]
+      properties:
+        type:
+          type: string
+          enum: [added]
+        resource:
+          const: vendor
+        date:
+          $ref: "#/components/schemas/Time"
+        payload:
+          $ref: "#/components/schemas/Vendor"
+    Info:
+      type: object
+      required: [version, debug_mode, automatic_backups, data_dir, logs_dir, backups_dir, db_type, external_db_name]
+      properties:
+        version:
+          type: string
+          description: The Spoolman release this API follows.
+        debug_mode:
+          type: boolean
+        automatic_backups:
+          type: boolean
+        data_dir:
+          type: string
+        logs_dir:
+          type: string
+        backups_dir:
+          type: string
+        db_type:
+          type: string
+        external_db_name:
+          type: string
+        git_commit:
+          type: string
+        build_date:
+          type: string
+        latest_version:
+          type: string
+        update_available:
+          type: boolean
+    HealthCheck:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+    ExtraField:
+      type: object
+      required: [name, field_type, key, entity_type]
+      properties:
+        name:
+          type: string
+        order:
+          type: integer
+        unit:
+          type: string
+        field_type:
+          type: string
+          enum: [text, integer, integer_range, float, float_range, datetime, boolean, choice]
+        default_value:
+          type: string
+        choices:
+          type: array
+          items:
+            type: string
+        multi_choice:
+          type: boolean
+        key:
+          type: string
+        entity_type:
+          type: string
+          enum: [vendor, filament, spool]
+    SettingResponse:
+      type: object
+      required: [value, is_set, type]
+      properties:
+        value:
+          type: string
+          description: The value, JSON-encoded; Spoolman's default when it is not set.
+        is_set:
+          type: boolean
+        type:
+          type: string
+          enum: [boolean, number, string, array, object]
     Message:
       type: object
       required: [message]

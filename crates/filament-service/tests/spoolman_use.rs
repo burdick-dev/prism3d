@@ -394,3 +394,74 @@ async fn a_websocket_closes_within_a_minute_of_its_address_leaving_the_allowlist
     let healthy = json!({ "status": "healthy" });
     until(&mut kept, |message| *message == healthy).await;
 }
+
+/// Reads `socket` until an event of `resource` comes, checked against the contract's messages
+/// for the websocket at `path`.
+async fn event_of(socket: &mut Socket, path: &str, resource: &str) -> Value {
+    loop {
+        let message = next(socket).await;
+        if message.get("resource").is_some() {
+            contract::check_spoolman("get", path, 299, &message);
+        }
+        if message["resource"] == resource {
+            return message;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_filament_first_shown_is_sent_as_added_and_the_root_sends_everything() {
+    let (service, _) = listed().await;
+    let code = red(&service).await;
+    let (_, before) = take(&service, "1", r#"{"use_weight": 1}"#).await;
+    let mut filaments = socket(&service, "/filament", &[]).await.expect("websocket");
+    let mut vendors = socket(&service, "/vendor", &[]).await.expect("websocket");
+    let mut root = socket(&service, "/", &[]).await.expect("websocket");
+
+    // A density of its own makes the spool show a filament of its own.
+    sql(
+        &service,
+        "update spools set details_edited = '{\"filament.density\": 1.3}' where code = $1",
+        &code,
+    )
+    .await;
+    let added = event_of(&mut filaments, "/filament", "filament").await;
+    assert_eq!(added["type"], "added");
+    assert_eq!(added["payload"]["density"], 1.3);
+    assert_ne!(added["payload"]["id"], before["filament"]["id"]);
+    let from_root = event_of(&mut root, "/", "filament").await;
+    assert_eq!(from_root["payload"]["id"], added["payload"]["id"]);
+    let spool = event_of(&mut root, "/", "spool").await;
+    assert_eq!(spool["payload"]["filament"]["id"], added["payload"]["id"]);
+
+    // Its brand was shown before the websockets opened, so no vendor is added.
+    take(&service, "1", r#"{"use_weight": 1}"#).await;
+    let _ = event_of(&mut root, "/", "spool").await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), next(&mut vendors))
+            .await
+            .is_err(),
+        "a vendor shown before is not added again"
+    );
+}
+
+#[tokio::test]
+async fn one_filament_s_websocket_answers_text_and_sends_nothing() {
+    let (service, _) = listed().await;
+    red(&service).await;
+    take(&service, "1", r#"{"use_weight": 1}"#).await;
+    let mut socket = socket(&service, "/filament/1", &[])
+        .await
+        .expect("websocket");
+    socket
+        .send(tungstenite::Message::Text("ping".into()))
+        .await
+        .expect("send");
+    assert_eq!(next(&mut socket).await, json!({ "status": "healthy" }));
+    take(&service, "1", r#"{"use_weight": 1}"#).await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), next(&mut socket))
+            .await
+            .is_err()
+    );
+}

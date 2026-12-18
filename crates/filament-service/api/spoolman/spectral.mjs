@@ -79,6 +79,13 @@ const leftOut = createRulesetFunction({ input: null, options: null }, (schemas) 
     }),
 );
 
+/** Every operation can succeed, except one marked `x-refused`, which Prism3D always refuses. */
+const succeeds = operationRule((operation, path) =>
+  operation["x-refused"] === true || Object.keys(operation.responses ?? {}).some((status) => /^[23]/.test(status))
+    ? []
+    : [{ message: "Describe a 2xx answer, or mark an operation that is always refused x-refused.", path: [...path, "responses"] }],
+);
+
 /** Each place the document differs from Spoolman says why. */
 const explained = createRulesetFunction({ input: null, options: null }, (reason, _options, context) =>
   typeof reason === "string" && /\bADR \d{4}\b/.test(reason)
@@ -89,6 +96,13 @@ const explained = createRulesetFunction({ input: null, options: null }, (reason,
 export default {
   extends: [[oas, "recommended"]],
   rules: {
+    "operation-success-response": "off",
+    "spoolman-succeeds": {
+      description: "Every operation can succeed, unless it is marked x-refused.",
+      given: operations,
+      severity: "error",
+      then: { function: succeeds },
+    },
     "spoolman-refused": {
       description: "Every operation describes the allowlist's 403 (ADR 0014).",
       given: operations,

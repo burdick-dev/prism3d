@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { DestinationConflict, getLocations, ImportRejected, type Project, type ProjectImport } from "./library-api";
+import { newSaveId } from "./upload";
 import type { useSaveProject } from "./use-library";
 
 function useLocationSnapshot(locked: boolean, sourceId?: string) {
@@ -41,15 +42,6 @@ export function useDestination({
   return { query, locations, selected, destination, choose, refresh };
 }
 
-/** Use secure randomness for a version 4 UUID even on local installations served over HTTP. */
-function newImportId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 export function useImportDestination(save: ReturnType<typeof useSaveProject>, onSuccess: (project: Project) => void) {
   const submitting = useRef(false);
   const conflict = save.error instanceof DestinationConflict;
@@ -61,7 +53,7 @@ export function useImportDestination(save: ReturnType<typeof useSaveProject>, on
   function submit(draft: Omit<ProjectImport, "destination" | "import_id">) {
     if (submitting.current || !destination) return;
     submitting.current = true;
-    const attempt = pinned ?? { ...draft, destination, import_id: newImportId() };
+    const attempt = pinned ?? { ...draft, destination, import_id: newSaveId() };
     save.mutate(attempt, {
       onSuccess,
       onError: (error) => {

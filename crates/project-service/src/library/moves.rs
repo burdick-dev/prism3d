@@ -90,14 +90,14 @@ impl Move {
         }
         // Location reservations protect both backends through commit. Project
         // writers need not wait for storage I/O: lock and compare only at the end.
-        let (current, revision) = records::writer_location(tx, profile, id, false).await?;
+        let (current, revision) = store::writer_location(&mut **tx, profile, id, false).await?;
         if !self.needed(current, revision)? {
             return Ok(());
         }
         let source = settings::backend(tx, state, self.source_id).await?;
         let destination = settings::backend(tx, state, self.location_id).await?;
         let copied = copy_history(tx, id, &source, &destination, state.limits, &lease).await?;
-        let (current, revision) = records::writer_location(tx, profile, id, true).await?;
+        let (current, revision) = store::writer_location(&mut **tx, profile, id, true).await?;
         if self.needed(current, revision)? {
             records::switch(tx, id, self.location_id, &copied).await?;
         }
@@ -117,7 +117,9 @@ async fn copy_history(
     let mut copied = Vec::new();
     while let Some(revision) = revisions.try_next().await? {
         let (key, manifest) = revision.checked()?;
-        copy(source, destination, manifest, limits, lease).await?;
+        if let Some(manifest) = manifest {
+            copy(source, destination, manifest, limits, lease).await?;
+        }
         if let Some(original) = &key.original {
             original.copy_to(source, destination, limits, lease).await?;
         }

@@ -22,6 +22,14 @@ New imports also store the incoming 3MF as a separate gzip-wrapped blob under th
 
 When [Inboxes are configured](../guides/projects-library.md#set-up-an-optional-inbox), `GET /api/projects/library` includes the current profile's authorized folder names in `inboxes`. `GET /api/projects/inbox?name=...` lists eligible files on request. To import one, replace the multipart `file` with `inbox`, `inbox_file` and the listed `inbox_version`, and supply an explicit `location_id`. The listing URL, upload header and import receipt rules still apply. An invalid package or changed selection returns 422 with `code: "invalid_file"`; other validation errors keep the selection and show the server's `error` text. A stale storage location returns 409. The browser never submits a server directory path.
 
+### Files in a saved project
+
+`GET /api/projects/library/{id}/files` lists a member's project files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.
+
+`POST` to the same URL requires write access, `X-Prism3D-Upload: 1` and multipart `save_id` (UUID), `file` (one non-empty file, at most 64 MiB) and optional `parent_revision_id`. Omitting the parent adds a file. A parent must belong to this project; the extension must match ignoring case. A successful save returns 201 with `file_id` and `revision_id`. Retrying the same save returns 200 with the same IDs. Reusing the ID for different input or moving the project during storage returns 409. Publication rechecks the project binding and writer before committing.
+
+For non-3MF files, both revision download routes return the verified bytes as `application/octet-stream` attachments with `nosniff`. An extension is only a display hint; the service does not run a parser or a slicer for those files. A `.3mf` always follows the package validation and exact-original storage path. Project moves verify every retained revision, including files not associated with a model.
+
 ## Workshop screen
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.

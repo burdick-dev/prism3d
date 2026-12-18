@@ -1,0 +1,14 @@
+.save-file .dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: none;
+}
+
+.save-file :is(label, .field) {
+  min-width: 0;
+}
+
+.save-file p {
+  margin: 0;
+}

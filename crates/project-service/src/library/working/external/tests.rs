@@ -4,6 +4,8 @@ use super::*;
 fn file(path: &str, hash: &str, current: bool) -> Tracked {
     Tracked {
         path: path.into(),
+        kind: "mesh".into(),
+        revision_age: 60,
         file_id: Uuid::new_v4(),
         revision_id: Uuid::new_v4(),
         revision_number: 1,
@@ -19,7 +21,7 @@ fn found(path: &str, hash: &str) -> Observed {
         path: path.into(),
         size: 10,
         sha256: Some(hash.into()),
-        settled: true,
+        quiet_seconds: 60,
     }
 }
 
@@ -93,12 +95,12 @@ fn unstable_bytes_and_blocked_parents_do_not_look_like_deletions() {
         path: "Models/Part".into(),
         size: 0,
         sha256: None,
-        settled: false,
+        quiet_seconds: 0,
     };
     let mut fresh = found("a.obj", "unchanged");
-    fresh.settled = false;
+    fresh.quiet_seconds = 0;
     let mut writing = found("b.obj", "new");
-    writing.settled = false;
+    writing.quiet_seconds = 0;
     let changes = compare(old, vec![blocked, fresh, writing], &[]);
     assert_eq!(kinds(&changes), [Kind::Pending, Kind::Pending]);
     assert_eq!(changes[0].path, "Models/Part/source.stl");

@@ -1,5 +1,6 @@
 //! A scan is read-only. An apply resamples the directory and accepts just
 //! one exact observation; neither request accepts an arbitrary storage path.
+mod capture;
 mod compare;
 #[cfg(test)]
 mod tests;
@@ -17,8 +18,8 @@ use uuid::Uuid;
 use super::{ApiError, Library, ProjectPath, Publication, Working, manifest::Manifest};
 use crate::Profile;
 use crate::library::{
-    STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, settings, storage::Observed, store,
-    with_codec,
+    STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, policies, settings,
+    storage::Observed, store, with_codec,
 };
 use compare::{Change, Kind, Tracked};
 
@@ -27,6 +28,7 @@ pub(in crate::library) struct Scan {
     generation: i64,
     location_revision: Uuid,
     changes: Vec<Change>,
+    capture: Option<capture::Plan>,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +38,7 @@ pub(in crate::library) struct Apply {
     location_revision: Uuid,
     change: Change,
     model_id: Option<Uuid>,
+    automatic: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -162,17 +165,11 @@ async fn inspect(
         .fetch_optional(&mut *tx).await?.ok_or_else(stale)?;
     let scan = inventory(&mut tx, &publication, &document).await?;
     let staged = if let Some(request) = request {
-        let change = scan
-            .changes
-            .iter()
-            .find(|item| **item == request.change)
-            .ok_or_else(stale)?;
-        if request.model_id.is_some() && change.kind != Kind::New {
-            return Err(ApiError::invalid(
-                "Only new files can be assigned during review.",
-            ));
-        }
-        change.prepare(&mut tx, &mut publication, &document).await?
+        let quiet = scan.validate(request)?;
+        request
+            .change
+            .prepare(&mut tx, &mut publication, &document, quiet)
+            .await?
     } else {
         Prepared::Unchanged
     };
@@ -203,7 +200,8 @@ async fn inventory(
         .map(|file| (file.path, file.revision_id))
         .collect();
     let mut tracked: Vec<Tracked> = sqlx::query_as(
-        "select w.path, w.revision_id, w.size, w.sha256, r.file_id, r.revision_number, f.model_id
+        "select w.path, w.revision_id, w.size, w.sha256, r.file_id, r.revision_number, f.model_id,
+                f.kind, floor(extract(epoch from now()-r.saved_at))::bigint as revision_age
          from project_working_paths w join project_file_revisions r on r.id=w.revision_id
          join project_files f on f.id=r.file_id and f.project_id=w.project_id
          where w.project_id=$1 and w.location_id=$2 and w.copied_to is not null",
@@ -228,11 +226,8 @@ async fn inventory(
         .backend
         .scan_working(&work.directory(), document)
         .await?;
-    Ok(Scan {
-        generation: work.generation,
-        location_revision: work.location_revision,
-        changes: compare::compare(tracked, observed, &baseline.models),
-    })
+    let rules = policies::Layers::project(tx, work.id).await?;
+    Ok(Scan::plan(work, tracked, observed, &baseline.models, rules))
 }
 
 impl Change {
@@ -241,6 +236,7 @@ impl Change {
         tx: &mut PgTransaction<'_>,
         publication: &mut Publication<'_>,
         document: &[u8],
+        quiet: u64,
     ) -> Result<Prepared, ApiError> {
         let hash = self.sha256.as_deref().ok_or_else(stale)?;
         if self.kind == Kind::Missing {
@@ -253,7 +249,13 @@ impl Change {
         let name = files::file_name(self.path.rsplit('/').next().ok_or_else(stale)?)?;
         let input = publication
             .backend
-            .snapshot_working(&publication.work.directory(), &self.path, hash, document)
+            .snapshot_working(
+                &publication.work.directory(),
+                &self.path,
+                hash,
+                document,
+                quiet,
+            )
             .await?;
         if self.kind == Kind::Renamed {
             return Ok(Prepared::Unchanged);
@@ -284,6 +286,11 @@ impl Review {
         // lock as uploads and moves, after all potentially slow storage I/O.
         store::writer_location(&mut *self.tx, profile, project, true).await?;
         self.work.check_current(&mut self.tx).await?;
+        if let Some(revision) = &request.automatic
+            && !policies::unchanged(&mut self.tx, project, revision).await?
+        {
+            return Err(stale());
+        }
         let change = request.change;
         let existing = || -> Result<Saved, ApiError> {
             Ok(Saved {
@@ -296,7 +303,10 @@ impl Review {
                 files::external(
                     &mut self.tx,
                     project,
-                    profile,
+                    files::ExternalActor {
+                        profile,
+                        automatic: request.automatic.is_some(),
+                    },
                     file,
                     change.revision_id,
                     request.model_id,

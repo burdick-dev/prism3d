@@ -46,7 +46,7 @@ pub(super) struct Saved {
 
 enum Source {
     Upload(Uuid),
-    External,
+    External { automatic: bool },
 }
 
 struct Save {
@@ -132,15 +132,17 @@ pub(super) async fn save(
 pub(super) async fn external(
     tx: &mut sqlx::PgTransaction<'_>,
     project: Uuid,
-    profile: Uuid,
+    actor: ExternalActor,
     file: StagedFile,
     parent: Option<Uuid>,
     model: Option<Uuid>,
 ) -> Result<Saved, ApiError> {
     Save {
         project,
-        profile,
-        source: Source::External,
+        profile: actor.profile,
+        source: Source::External {
+            automatic: actor.automatic,
+        },
         file,
         parent,
         model,
@@ -148,6 +150,11 @@ pub(super) async fn external(
     }
     .publish(tx)
     .await
+}
+
+pub(super) struct ExternalActor {
+    pub profile: Uuid,
+    pub automatic: bool,
 }
 
 struct Input {

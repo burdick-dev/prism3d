@@ -194,15 +194,19 @@ async fn object_reads_require_the_listed_version_and_hash_the_body() {
     assert_eq!(files.len(), 2);
     assert_eq!(files[1].path, "sub/");
     assert_eq!(files[1].size, 0);
-    assert!(!files[1].settled);
+    assert!(!files[1].settled());
     assert_eq!(files[1].sha256, None);
-    assert!(files[0].settled);
+    assert!(files[0].settled());
     assert_eq!(files[0].path, "part.step");
     let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     assert_eq!(files[0].sha256.as_deref(), Some(hash));
+    let early = backend
+        .snapshot_working(super::DIR, "part.step", hash, &receipt, u64::MAX)
+        .await;
+    assert_eq!(early.unwrap_err().0, StatusCode::CONFLICT);
     let copy = async || {
         backend
-            .snapshot_working(super::DIR, "part.step", hash, &receipt)
+            .snapshot_working(super::DIR, "part.step", hash, &receipt, 0)
             .await
     };
     assert_eq!(

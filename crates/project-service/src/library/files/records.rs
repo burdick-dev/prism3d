@@ -5,6 +5,7 @@ use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::{ApiError, History, Save, Saved, Source, extension, kind, models, store};
+use crate::library::policies::{Layers, Revision};
 
 #[derive(sqlx::FromRow, Serialize)]
 pub(super) struct FileHistory {
@@ -12,7 +13,7 @@ pub(super) struct FileHistory {
     model_id: Option<Uuid>,
     file_name: String,
     kind: String,
-    revisions: Json<Vec<serde_json::Value>>,
+    revisions: Json<Vec<Revision>>,
 }
 
 // Do not include manifests, bucket keys or the contents of any file.
@@ -27,13 +28,16 @@ pub(super) async fn history(
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
-    let files = sqlx::query_as(
+    let mut files: Vec<FileHistory> = sqlx::query_as(
         "select f.id, f.model_id, f.file_name, f.kind,
             jsonb_agg(jsonb_build_object(
                 'id', r.id, 'parent_revision_id', r.parent_revision_id,
                 'derivation', lineage.derivation,
                 'file_name', coalesce(r.original->>'file_name', f.file_name),
                 'size', r.original->'size', 'sha256', r.original->'sha256',
+                'automatic', r.captured_by is not null, 'pinned', r.pinned,
+                'age_us', (extract(epoch from now()-r.saved_at)*1000000)::bigint,
+                'day', to_char(r.saved_at at time zone 'UTC','YYYYMMDD')::integer,
                 'saved_at', r.saved_at, 'saved_by', r.saved_by, 'origin', r.origin
             ) order by r.revision_number) as revisions
          from project_members member
@@ -49,6 +53,20 @@ pub(super) async fn history(
     .await?;
     if files.is_empty() {
         return Err(ApiError::not_found());
+    }
+    let rules = Layers::project(&mut tx, project).await?;
+    let inputs = sqlx::query_scalar(
+        "select input_revision_id from project_revision_inputs where project_id=$1",
+    )
+    .bind(project)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
+    for file in &mut files {
+        rules
+            .rule(&file.kind)
+            .annotate(&mut file.revisions, &inputs);
     }
     let models = sqlx::query_as(
         "select id, name from project_models where project_id = $1 order by lower(name), id",
@@ -181,24 +199,29 @@ impl Save {
             .map_err(|_| ApiError::internal("hash manifest"))?;
         // The project lock serializes numbering, not ancestry. Saving from an
         // earlier parent creates a sibling, never a replacement for its child.
-        let (origin, saved_by, save_id, reviewer) = match self.source {
-            Source::External => ("external", None, None, Some(self.profile)),
+        let (origin, saved_by, save_id, reviewer, captured_by) = match self.source {
+            Source::External { automatic: true } => {
+                ("external", None, None, None, Some(self.profile))
+            }
+            Source::External { automatic: false } => {
+                ("external", None, None, Some(self.profile), None)
+            }
             Source::Upload(id) => {
                 let origin = if self.parent.is_some() {
                     "parent"
                 } else {
                     "local_upload"
                 };
-                (origin, Some(self.profile), Some(id), None)
+                (origin, Some(self.profile), Some(id), None, None)
             }
         };
         let saved = sqlx::query_as(
             "insert into project_file_revisions
              (id, file_id, revision_number, parent_revision_id, saved_by, saved_at,
-              origin, save_id, original, manifest, manifest_sha256, save_model_id, reviewed_by)
+              origin, save_id, original, manifest, manifest_sha256, save_model_id, reviewed_by, captured_by)
              values (gen_random_uuid(), $1,
                 (select coalesce(max(revision_number),0)+1 from project_file_revisions where file_id=$1),
-                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9, $10)
+                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9, $10, $11)
              on conflict (saved_by, save_id) do nothing
              returning id as revision_id, file_id"
         )
@@ -212,6 +235,7 @@ impl Save {
         .bind(digest.as_ref().map(|hash| hash.as_slice()))
         .bind(self.model)
         .bind(reviewer)
+        .bind(captured_by)
         .fetch_optional(&mut **tx)
         .await?;
         let saved: Saved = saved.ok_or_else(save_conflict)?;

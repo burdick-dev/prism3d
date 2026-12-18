@@ -87,6 +87,18 @@ async fn import_publishes_the_exact_archive_and_a_portable_manifest_in_rustfs() 
     assert_eq!(plate["sha256"], hex::encode(Sha256::digest(&bytes)));
     let path = format!("Plates/{FILE_NAME}");
     assert_eq!(plate["path"], path);
+    let reader = lineage::add_reader(&case).await;
+    let view = status(&case.api, case.id, reader).await;
+    assert_eq!(
+        view["location_revision"],
+        case.imported["location_revision"]
+    );
+    assert_eq!(
+        view["files"],
+        json!([{
+            "id": imported["id"], "revision_id": plate["revision_id"], "path": path
+        }])
+    );
     assert_eq!(object(&storage, directory, &path).await, bytes);
     assert_eq!(attachment(&case.api, case.id, case.writer).await, published);
 
@@ -136,6 +148,11 @@ async fn assigning_and_renaming_a_model_publishes_new_paths_without_removing_old
     let current = file(&renamed, id);
     assert_eq!(current["path"], "Models/Pivot/hinge.step");
     assert_eq!(current["revision_id"], saved["revision_id"]);
+    let paths = status(&case.api, case.id, case.writer).await;
+    assert_eq!(file(&paths, id)["path"], current["path"]);
+    let history = case.files(case.writer).await;
+    assert_eq!(history["generation"], renamed["generation"]);
+    assert_eq!(paths["generation"], history["generation"]);
     for path in [
         "Models/hinge.step",
         "Models/Hinge/hinge.step",
@@ -201,10 +218,9 @@ async fn a_blocked_manifest_does_not_release_a_native_copy_for_reuse() {
     overwrite_blob(&storage, &key, ByteStream::from_static(b"not a manifest")).await;
     let notes = |data: &'static [u8], parent| upload(Uuid::new_v4(), "notes.txt", data, parent);
     let saved = case.save(notes(b"one", None), 201).await;
-    assert_eq!(
-        status(&case.api, case.id, case.writer).await["ready"],
-        false
-    );
+    let pending = status(&case.api, case.id, case.writer).await;
+    assert_eq!(pending["ready"], false);
+    assert_eq!(pending["files"], json!([]));
     assert_eq!(
         object(&storage, directory, "Documents/notes.txt").await,
         b"one"

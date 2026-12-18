@@ -2,9 +2,12 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { isNonEmptyString, LibraryReadError, type Project, projectApi } from "./library-api";
 import { saveTimeoutMs } from "./upload";
 
-type Directory = {
+export type Directory = {
   directory: string;
   location_id: string;
+  location_revision?: string;
+  generation?: number;
+  files?: { id: string; revision_id: string; path: string }[];
   ready: boolean;
   published: boolean;
 };

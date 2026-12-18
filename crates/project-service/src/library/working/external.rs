@@ -48,15 +48,14 @@ struct Model {
 }
 
 #[derive(Deserialize)]
-struct File {
-    path: String,
-    revision_id: Uuid,
+pub(super) struct Baseline {
+    models: Vec<Model>,
+    pub(super) files: Vec<super::PublishedFile>,
 }
 
-#[derive(Deserialize)]
-struct Baseline {
-    models: Vec<Model>,
-    files: Vec<File>,
+pub(super) fn baseline(document: &[u8]) -> Result<Baseline, ApiError> {
+    serde_json::from_slice(document)
+        .map_err(|_| ApiError::internal("read working directory receipt"))
 }
 
 pub(super) fn stale() -> ApiError {
@@ -192,8 +191,7 @@ async fn inventory(
     let work = publication.work;
     // Only the database receipt determines which paths are current. On-disk
     // project.json is compared byte-for-byte, never parsed as instructions.
-    let baseline: Baseline = serde_json::from_slice(document)
-        .map_err(|_| ApiError::internal("read working directory receipt"))?;
+    let baseline = baseline(document)?;
     let mut current: HashMap<_, _> = baseline
         .files
         .into_iter()

@@ -1,0 +1,43 @@
+.library-hero {
+  display: grid;
+  grid-template-columns: minmax(0, min(32%, 22rem)) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1rem, 3vw, 1.875rem);
+}
+
+.library-hero .library-cover {
+  border-radius: 0.75rem;
+  border: 1px solid var(--line);
+}
+
+.library-hero img {
+  object-fit: contain;
+}
+
+.project-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.625rem 1.25rem;
+  font: var(--type-body);
+}
+
+.project-jumps a:first-child {
+  margin-right: auto;
+}
+
+.library-files,
+.library-about {
+  scroll-margin-block: 1rem;
+}
+
+@media (max-width: 599px) {
+  .library-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .library-hero .library-cover {
+    max-height: 12rem;
+    width: 100%;
+  }
+}

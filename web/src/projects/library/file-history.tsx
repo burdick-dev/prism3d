@@ -1,8 +1,11 @@
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { Button } from "../../ui";
+import { RevisionMap } from "../browser/revision-map";
 import type { FileRevision, ProjectFile } from "../data/file-api";
 import { type Project, projectDownload } from "../data/library-api";
 import { projectPlates, projectSize } from "../data/project-presentation";
+import { PreviewAction } from "../preview/preview-action";
+import { TraceAction } from "../trace/trace-action";
 import { Lineage, useLineage } from "./lineage";
 import { RecordInputs } from "./record-inputs";
 import { RetentionPreview, RevisionPin } from "./revision-retention";
@@ -21,10 +24,11 @@ function RevisionFacts({ file, revision }: { file: ProjectFile; revision: FileRe
   );
 }
 
-type FileProps = { project: Project; file: ProjectFile; children?: ReactNode };
+type FileProps = { project: Project; file: ProjectFile; path?: string; latest?: boolean; children?: ReactNode };
 
-function revisionGroups(file: ProjectFile) {
+function revisionGroups(file: ProjectFile, latest?: boolean) {
   const groups: { session?: number | null; start: number; revisions: FileRevision[] }[] = [];
+  if (latest) return [{ start: file.revisions.length, session: null, revisions: file.revisions.slice(-1) }];
   for (const [index, revision] of file.revisions.entries()) {
     const last = groups.at(-1);
     if (last && last.session === revision.session) last.revisions.push(revision);
@@ -33,11 +37,17 @@ function revisionGroups(file: ProjectFile) {
   return groups;
 }
 
-export function FileHistory({ project, file, children }: FileProps) {
+export function FileHistory({ project, file, path, latest, children }: FileProps) {
   const numbers = new Map(file.revisions.map(({ id }, index) => [id, index + 1]));
   return (
     <div className="card library-file">
-      {revisionGroups(file).map(({ session, start, revisions }) => {
+      {path && (
+        <p className="published-path">
+          <span className="project-label">Published path</span> <bdi>{path}</bdi>
+        </p>
+      )}
+      <RevisionMap file={file} numbers={numbers} />
+      {revisionGroups(file, latest).map(({ session, start, revisions }) => {
         const rows = revisions.map((revision, index) => (
           <RevisionRow
             key={revision.id}
@@ -115,15 +125,25 @@ function RevisionActions({ project, revision, number }: Pick<RowProps, "project"
   const lineage = useLineage();
   return (
     <div className="project-chips">
+      <PreviewAction project={project} revision={revision} number={number} />
       {revision.id !== project.revision_id && (
         <a className="project-chip" href={download} aria-label={`Download ${label}`} download>
           Download
         </a>
       )}
+      {lineage && <LineageActions project={project} revision={revision} number={number} />}
       <FileAction project={project} parent={{ revision, number }} />
       {project.can_move && <RevisionPin id={project.id} revision={revision} label={label} />}
-      {lineage && <RecordInputs project={project} revision={revision} number={number} />}
     </div>
+  );
+}
+
+function LineageActions(props: Pick<RowProps, "project" | "revision" | "number">) {
+  return (
+    <>
+      <TraceAction {...props} />
+      <RecordInputs {...props} />
+    </>
   );
 }
 

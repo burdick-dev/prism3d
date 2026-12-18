@@ -54,6 +54,12 @@ pub(super) async fn history(
     if files.is_empty() {
         return Err(ApiError::not_found());
     }
+    // Reassignment and renaming change the path even when revision IDs
+    // stay the same. Pair this snapshot with only its own publication.
+    let generation = sqlx::query_scalar("select working_generation from projects where id=$1")
+        .bind(project)
+        .fetch_one(&mut *tx)
+        .await?;
     let rules = Layers::project(&mut tx, project).await?;
     let inputs = sqlx::query_scalar(
         "select input_revision_id from project_revision_inputs where project_id=$1",
@@ -75,7 +81,11 @@ pub(super) async fn history(
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(History { models, files })
+    Ok(History {
+        generation,
+        models,
+        files,
+    })
 }
 
 impl Save {

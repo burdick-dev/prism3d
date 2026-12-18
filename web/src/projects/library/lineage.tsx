@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import {
   type Derivation,
   type FileRevision,
@@ -33,11 +33,6 @@ const Context = createContext<ReturnType<typeof indexLineage> | null>(null);
 
 export function LineageProvider({ files, models, children }: Props & { children: ReactNode }) {
   const index = useMemo(() => indexLineage({ files, models }), [files, models]);
-  useEffect(() => {
-    // A copied fragment can arrive before the asynchronous history has mounted.
-    const fragment = window.location.hash.slice(1);
-    if (fragment.startsWith("revision-")) document.getElementById(fragment)?.focus();
-  }, []);
   return <Context.Provider value={index}>{children}</Context.Provider>;
 }
 

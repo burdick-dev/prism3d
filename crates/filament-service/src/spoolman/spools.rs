@@ -62,7 +62,7 @@ pub async fn list(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, Failure> {
     if let Some(upgrade) = upgrade {
-        return Ok(feed::watch(state, admitted, upgrade, Watched::Every));
+        return Ok(feed::watch(state, admitted, upgrade, Watched::Every).await);
     }
     let archived = match query
         .get("allow_archived")
@@ -166,7 +166,7 @@ pub async fn one(
         Err(refused) => return Ok(refused),
     };
     if let Some(upgrade) = upgrade {
-        return Ok(feed::watch(state, admitted, upgrade, Watched::One(number)));
+        return Ok(feed::watch(state, admitted, upgrade, Watched::One(number)).await);
     }
     Ok(match found(&state.pool, number).await? {
         Ok((_, spool)) => Json(spool).into_response(),

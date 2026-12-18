@@ -103,7 +103,7 @@ pub async fn list(
     Upgrade(upgrade): Upgrade,
 ) -> Result<Response, Failure> {
     if let Some(upgrade) = upgrade {
-        return Ok(feed::watch(state, admitted, upgrade, Watched::Filaments));
+        return Ok(feed::watch(state, admitted, upgrade, Watched::Filaments).await);
     }
     Ok(counted(shown(&state.pool).await?))
 }
@@ -115,7 +115,7 @@ pub async fn vendors(
     Upgrade(upgrade): Upgrade,
 ) -> Result<Response, Failure> {
     if let Some(upgrade) = upgrade {
-        return Ok(feed::watch(state, admitted, upgrade, Watched::Vendors));
+        return Ok(feed::watch(state, admitted, upgrade, Watched::Vendors).await);
     }
     Ok(counted(vendors_of(&shown(&state.pool).await?)))
 }
@@ -132,7 +132,7 @@ pub async fn one(
         Err(refused) => return Ok(refused),
     };
     if let Some(upgrade) = upgrade {
-        return Ok(feed::watch(state, admitted, upgrade, Watched::Quiet));
+        return Ok(feed::watch(state, admitted, upgrade, Watched::Quiet).await);
     }
     Ok(match filament(&state.pool, number).await? {
         Some(filament) => Json(filament).into_response(),
@@ -170,7 +170,7 @@ pub async fn vendor(
         Err(refused) => return Ok(refused),
     };
     if let Some(upgrade) = upgrade {
-        return Ok(feed::watch(state, admitted, upgrade, Watched::Quiet));
+        return Ok(feed::watch(state, admitted, upgrade, Watched::Quiet).await);
     }
     Ok(match numbers::vendor(&state.pool, number).await? {
         Some((numbered, brand)) => Json(shape::vendor(&brand, numbered)).into_response(),

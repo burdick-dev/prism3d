@@ -1,0 +1,20 @@
+rules:
+  - id: prism3d-inbox-fixture-path
+    message: >-
+      Semgrep CI traces setup callback arguments into directory reads and
+      link creation (rust.actix.path-traversal.tainted-path.tainted-path).
+      Create the TempDir independently of the fixture writer.
+    severity: ERROR
+    languages: [rust]
+    paths:
+      include:
+        - "**/library/inbox/files/tests.rs"
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $SETUP(|$PATH| ...).await
+          - pattern: $SETUP(move |$PATH| ...).await
+    pattern-sinks:
+      - pattern-either:
+          - pattern: async_fs::read_dir(...)
+          - pattern: async_fs::hard_link(...)

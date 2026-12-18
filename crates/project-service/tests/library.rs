@@ -1,5 +1,8 @@
 //! The bundled Library API, backed by disposable Postgres and RustFS.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "library/inbox.rs"]
+mod inbox;
 #[path = "library/moves.rs"]
 mod moves;
 #[path = "library/presentation.rs"]

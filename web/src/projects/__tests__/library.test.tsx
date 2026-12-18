@@ -580,6 +580,26 @@ test("an import requires a 3MF and a web URL without requiring or replacing an e
   expect(save.disabled).toBe(false);
 });
 
+test("a rejected local package must be replaced before a manual save", async () => {
+  fakeApi({
+    ...oneLocation,
+    [`GET ${libraryApi}`]: { body: empty },
+    [`POST ${libraryApi}`]: { status: 413, body: { error: "The upload exceeds the 3MF size or part limit." } },
+  });
+  const user = openPage(importPath);
+  await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
+  await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
+  await user.click(save);
+  expect((await screen.findByRole("alert")).textContent).toBe("The upload exceeds the 3MF size or part limit.");
+  expect(save.disabled).toBe(true);
+  const file = screen.getByLabelText<HTMLInputElement>("3MF file");
+  expect(file.files?.length).toBe(0);
+  await user.upload(file, new File(["smaller"], "smaller.3mf"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(save.disabled).toBe(false);
+});
+
 test("a failed import keeps the draft and resends the same multipart attempt on retry", async () => {
   const api = fakeApi({
     [`GET ${storagePath}`]: { body: { locations: [archive, workshop, offline] } },

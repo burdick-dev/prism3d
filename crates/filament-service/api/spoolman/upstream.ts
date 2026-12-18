@@ -56,14 +56,28 @@ class Comparison {
     this.compared.add(key);
     const ours = unwrap(this.ours, ourNode);
     const theirs = unwrap(this.theirs, theirNode);
+    this.types(where, ours, theirs);
+    this.values(where, ours, theirs);
+    this.children(where, ours, theirs);
+  }
+
+  private types(where: string, ours: Node, theirs: Node) {
     const theirTypes = types(theirs);
     const extra = types(ours).filter((type) => !theirTypes.includes(type));
     if (theirTypes.length && extra.length) this.differ(where, `is ${extra.join(", ")}, not ${theirTypes.join(", ")}`, ours);
+  }
+
+  private values(where: string, ours: Node, theirs: Node) {
     const values = allowed(theirs);
+    if (!values) return;
     const ourValues = allowed(ours);
-    if (values && (!ourValues || ourValues.some((value) => !values.includes(value)))) {
+    if (!ourValues || ourValues.some((value) => !values.includes(value))) {
       this.differ(where, `allows values Spoolman does not: ${JSON.stringify(ourValues ?? "any")}`, ours);
     }
+  }
+
+  /** A list's items, a map's values and an object's properties. */
+  private children(where: string, ours: Node, theirs: Node) {
     if (theirs.items || ours.items) this.schemas(`${where}[]`, ours.items ?? {}, theirs.items ?? {});
     if (typeof theirs.additionalProperties === "object") {
       this.schemas(`${where}{}`, ours.additionalProperties ?? {}, theirs.additionalProperties);
@@ -95,6 +109,14 @@ class Comparison {
   }
 
   operation(where: string, ours: Node, theirs: Node, ourParameters: Node[], theirParameters: Node[]) {
+    this.parameters(where, ourParameters, theirParameters);
+    if (ours.requestBody || theirs.requestBody) {
+      this.bodies(`${where} request`, resolve(this.ours, ours.requestBody), resolve(this.theirs, theirs.requestBody));
+    }
+    this.responses(where, ours, theirs);
+  }
+
+  private parameters(where: string, ourParameters: Node[], theirParameters: Node[]) {
     const theirsByName = new Map(
       theirParameters.map((parameter) => resolve(this.theirs, parameter)).map((parameter) => [parameter.name, parameter]),
     );
@@ -103,20 +125,21 @@ class Comparison {
       if (!their || their.in !== parameter.in) this.differ(where, `takes ${parameter.name}, which Spoolman does not`, parameter);
       else this.schemas(`${where} ${parameter.name}`, parameter.schema, their.schema);
     }
-    if (ours.requestBody || theirs.requestBody) {
-      this.bodies(`${where} request`, resolve(this.ours, ours.requestBody), resolve(this.theirs, theirs.requestBody));
-    }
+  }
+
+  private responses(where: string, ours: Node, theirs: Node) {
     const ourStatuses = Object.keys(ours.responses ?? {});
-    const theirStatuses = Object.keys(theirs.responses ?? {});
-    const left = theirStatuses.filter((status) => !ourStatuses.includes(status));
+    const left = Object.keys(theirs.responses ?? {}).filter((status) => !ourStatuses.includes(status));
     if (left.length) this.differ(where, `does not answer ${left.join(", ")}`, ours);
     for (const status of ourStatuses) {
-      const response = resolve(this.ours, ours.responses[status]);
-      const their = theirs.responses?.[status];
-      if (!their) this.differ(`${where} ${status}`, "Spoolman does not answer it", response);
-      else if (response["x-differs"] !== undefined) this.found.push(`${where} ${status}: marked x-differs, but Spoolman answers it`);
-      else this.bodies(`${where} ${status}`, response, resolve(this.theirs, their));
+      this.response(`${where} ${status}`, resolve(this.ours, ours.responses[status]), theirs.responses?.[status]);
     }
+  }
+
+  private response(where: string, ours: Node, theirs: Node) {
+    if (!theirs) this.differ(where, "Spoolman does not answer it", ours);
+    else if (ours["x-differs"] !== undefined) this.found.push(`${where}: marked x-differs, but Spoolman answers it`);
+    else this.bodies(where, ours, resolve(this.theirs, theirs));
   }
 
   paths() {

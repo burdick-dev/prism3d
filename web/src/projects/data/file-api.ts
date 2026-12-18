@@ -31,10 +31,10 @@ export function getProjectFiles(id: string, signal: AbortSignal) {
 
 /** Input checkboxes and lineage links must identify the same revision, even for duplicate uploads. */
 export function revisionChoices(history: ProjectHistory) {
-  const models = new Map(history.models?.map(({ id, name }) => [id, name]));
+  const models = new Map<string | null, string>(history.models?.map(({ id, name }) => [id, name]));
   const counts = new Map<string, number>();
   const choices = history.files.flatMap((file) => {
-    const model = models.get(file.model_id ?? "") ?? "Project files";
+    const model = models.get(file.model_id) ?? "Project files";
     return file.revisions.map(({ id, file_name, derivation }, index) => {
       const label = `${model} · ${file_name}, revision ${index + 1}`;
       counts.set(label, (counts.get(label) ?? 0) + 1);
@@ -74,7 +74,7 @@ export async function saveFile(save: FileSave) {
   const reply = await response.json().catch(() => null);
   if (response.status === 422) throw new FileRejected(errorMessage(reply?.error, fallback));
   if (![200, 201].includes(response.status)) throw new Error(errorMessage(reply?.error, fallback));
-  if (!isNonEmptyString(reply?.file_id) || !isNonEmptyString(reply?.revision_id)) throw new Error(fallback);
+  if (![reply?.file_id, reply?.revision_id].every(isNonEmptyString)) throw new Error(fallback);
 }
 
 export async function writeProjectJson(path: string, method: "POST" | "PUT", body: object, fallback: string) {
@@ -94,13 +94,16 @@ export async function writeProjectJson(path: string, method: "POST" | "PUT", bod
 
 type InputRecord = { id: string; revisionId: string; derivation: Derivation };
 
+function sameInputs(ids: unknown, expected: string[]) {
+  if (!Array.isArray(ids) || ids.length !== expected.length) return false;
+  return expected.every((id, index) => ids[index] === id);
+}
+
 export async function recordInputs({ id, revisionId, derivation }: InputRecord): Promise<Derivation> {
   const fallback = "Could not record inputs. Check the revision and try again.";
   const path = `${projectApi(id)}/revisions/${encodeURIComponent(revisionId)}/inputs`;
   const reply = await writeProjectJson(path, "PUT", derivation, fallback);
-  const ids = reply?.revision_ids;
-  if (!Array.isArray(ids) || ids.length !== derivation.revision_ids.length) throw new Error(fallback);
-  if (!derivation.revision_ids.every((value) => ids.includes(value))) throw new Error(fallback);
+  if (!sameInputs(reply?.revision_ids, derivation.revision_ids)) throw new Error(fallback);
   const details = [reply.tool, reply.settings];
   if (!details.every((value) => value === null || typeof value === "string")) throw new Error(fallback);
   return reply;

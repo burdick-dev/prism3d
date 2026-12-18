@@ -40,20 +40,10 @@ function RecordDialog({ project, revision, label, dismiss }: DialogProps) {
       </FileForm>
     );
   }
-  const { derivation, problem } = picker;
-
-  const request = derivation && !problem ? { id: project.id, revisionId: revision.id, derivation } : undefined;
+  const submission = inputSubmission(record, picker, project.id, revision.id);
 
   return (
-    <FileForm
-      title="Record inputs"
-      action="Record inputs"
-      status={record.isPending ? "Recording inputs…" : undefined}
-      message={problem || record.error?.message}
-      submit={request && (() => record.mutateAsync(request))}
-      reset={record.isError ? record.reset : undefined}
-      dismiss={dismiss}
-    >
+    <FileForm title="Record inputs" action="Record inputs" {...submission} dismiss={dismiss}>
       <p>
         Confirm the inputs for <strong>{title}</strong>. Inputs cannot be changed once recorded. The file and its
         revision history stay intact.
@@ -61,6 +51,21 @@ function RecordDialog({ project, revision, label, dismiss }: DialogProps) {
       <InputPicker picker={picker} disabled={record.isPending} required />
     </FileForm>
   );
+}
+
+function inputSubmission(
+  record: ReturnType<typeof useRecordInputs>,
+  { derivation, problem }: ReturnType<typeof useInputPicker>,
+  id: string,
+  revisionId: string,
+) {
+  const submit = derivation && (() => record.mutateAsync({ id, revisionId, derivation }));
+  return {
+    submit,
+    status: record.isPending ? "Recording inputs…" : undefined,
+    message: problem || record.error?.message,
+    reset: record.reset,
+  };
 }
 
 function SavedInputs({ inputs, choices }: { inputs: Derivation; choices: { id: string; label: string }[] }) {

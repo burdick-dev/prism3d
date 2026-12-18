@@ -18,6 +18,10 @@ The [desktop dialog](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id
 - Keep keyboard focus inside the dialog. Cancelling before upload or dismissing an error restores the search, scroll position and focus on the invoking result. Announce saving and errors. **Library → Import 3MF** remains the manual path for an unrelated file or custom attribution.
 - Check a file drop and the chooser against the same import path, including a lost response and retry. With a real Firefox download on macOS, check what the Downloads panel actually supplies; a synthetic browser drop alone doesn't prove that handoff. Also check Finder, keyboard-only selection and a phone file picker.
 
+## Downloads on the saved project
+
+Keep both actions under **Files** for one revision, not two separate files. **Download original** returns the imported 3MF, including its ZIP metadata. Show the imported name, size and an expandable, copyable SHA-256. **Download 3MF** rebuilds the revision from its saved parts; explain that the file can differ from the import. For older imports without a retained archive, show only the rebuilt download. Never silently substitute the rebuild if the original is unavailable.
+
 ## Multiple workshop storage locations
 
 In [Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-999), each destination has a friendly name, type, availability and management action. A new workshop starts with **Workshop Library** (bundled RustFS). On upgrade, keep the existing destination and projects together, including externally configured buckets. Adding a location never requires an empty Library.

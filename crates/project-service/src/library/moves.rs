@@ -119,6 +119,9 @@ async fn copy_history(
     while let Some(revision) = revisions.try_next().await? {
         let (key, manifest) = revision.checked()?;
         copy(source, destination, manifest, limits, lease).await?;
+        if let Some(original) = &key.original {
+            original.copy_to(source, destination, limits, lease).await?;
+        }
         copied.push(key);
     }
     if copied.is_empty() {

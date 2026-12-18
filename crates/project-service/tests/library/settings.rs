@@ -341,6 +341,8 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
     assert_eq!(replay["id"], saved["id"]);
     assert_eq!(replay["revision_id"], saved["revision_id"]);
     assert_eq!(replay["location_id"], location["id"]);
+    assert!(replay.get("original").is_none());
+    response_json(originals::download(&upgraded, profile, &replay).await, 404).await;
     assert_roundtrip(upgraded.get(&download_path(&saved), Some(profile)).await).await;
 }
 
@@ -664,7 +666,7 @@ async fn a_default_change_never_redirects_an_import_and_removal_respects_active_
         .send()
         .await
         .unwrap();
-    assert_eq!(objects.contents().len(), PARTS.len() - 1);
+    assert_eq!(objects.contents().len(), PARTS.len());
     relay_task.abort();
 }
 

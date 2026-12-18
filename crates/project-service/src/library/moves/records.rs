@@ -5,6 +5,7 @@ use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::{ApiError, changed, store};
+use crate::library::original::Original;
 use crate::three_mf::Manifest;
 
 pub(super) async fn writer_location(
@@ -31,6 +32,7 @@ pub(super) struct Key {
     id: Uuid,
     file_id: Uuid,
     manifest_sha256: Vec<u8>,
+    pub(super) original: Option<Json<Original>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -59,7 +61,7 @@ pub(super) fn revisions<'a>(
 ) -> BoxStream<'a, Result<Revision, sqlx::Error>> {
     let lock = if lock { "for update of r" } else { "" };
     sqlx::query_as(AssertSqlSafe(format!(
-        "select r.id, r.file_id, r.manifest_sha256, r.manifest
+        "select r.id, r.file_id, r.manifest_sha256, r.manifest, r.original
          from project_models m join project_files f on f.model_id = m.id
          join project_file_revisions r on r.file_id = f.id
          where m.project_id = $1 order by r.id {lock}"

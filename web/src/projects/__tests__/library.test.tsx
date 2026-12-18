@@ -204,9 +204,11 @@ test("a direct project address shows its saved file, revision download, and attr
   expect(screen.getByText("desk-bracket.3mf")).toBeTruthy();
   const files = within(screen.getByRole("region", { name: "Files" }));
   expect(files.getByText("Revision 1", { exact: false })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Download 3MF" }).getAttribute("href")).toBe(
+  expect(files.getByRole("link", { name: "Download 3MF", description: /rebuilt/i }).getAttribute("href")).toBe(
     "/api/projects/library/proj-1/revisions/rev-1/download",
   );
+  expect(files.queryByRole("link", { name: "Download original" })).toBeNull();
+  expect(files.queryByText(/SHA-256|exact copy/i)).toBeNull();
   expect(screen.getByText("by Ada Workshop")).toBeTruthy();
   expect(screen.getByText("CC BY-SA")).toBeTruthy();
   expect(screen.getByText(workshop.name)).toBeTruthy();
@@ -214,6 +216,44 @@ test("a direct project address shows its saved file, revision download, and attr
   expect(screen.getByRole("link", { name: "View on models.example" }).getAttribute("href")).toBe(project.source_url);
   expect(screen.queryByRole("region", { name: "About this project" })).toBeNull();
   expect(files.queryByText(/plates|MB/)).toBeNull();
+});
+
+const originalFile = {
+  file_name: "Bracket (PLA).3mf",
+  size: 12_500_000,
+  sha256: "63d9bc8147b22b1f4b341d8c4b67a57290abdf815ed42a4752f3844d135c5e8f",
+};
+
+test("Files distinguishes the exact import from the rebuilt revision and links to each download", async () => {
+  const saved = { ...richProject, id: "proj 2", revision_id: "rev/2", original: originalFile };
+  fakeApi({ [`GET ${libraryApi}/proj%202`]: { body: saved } });
+  openPage(`${libraryPath}/proj%202`);
+  const files = within(await screen.findByRole("region", { name: "Files" }));
+  const original = files.getByRole("link", {
+    name: "Download original",
+    description: /exact copy.*Bracket \(PLA\)\.3mf.*12\.5 MB/i,
+  });
+  expect(original.getAttribute("href")).toBe("/api/projects/library/proj%202/revisions/rev%2F2/original");
+  expect(original.hasAttribute("download")).toBe(true);
+  expect(files.getByText(originalFile.file_name, { exact: false })).toBeTruthy();
+  expect(files.getByText(/12\.5 MB/)).toBeTruthy();
+  const rebuilt = files.getByRole("link", { name: "Download 3MF", description: /rebuilt/i });
+  expect(rebuilt.getAttribute("href")).toBe("/api/projects/library/proj%202/revisions/rev%2F2/download");
+  expect(rebuilt.hasAttribute("download")).toBe(true);
+});
+
+test("the original SHA-256 can be inspected and copied before display details arrive", async () => {
+  const saved = { ...project, file_name: originalFile.file_name, original: originalFile };
+  fakeApi({ [`GET ${libraryApi}/proj-1`]: { body: saved } });
+  const user = openPage(projectPath);
+  const files = within(await screen.findByRole("region", { name: "Files" }));
+  expect(files.getByText(originalFile.file_name, { exact: false })).toBeTruthy();
+  expect(files.getByRole("link", { name: "Download original", description: /imported 3MF.*12\.5 MB/i })).toBeTruthy();
+  await user.click(files.getByText("SHA-256"));
+  expect(files.getByText(originalFile.sha256)).toBeTruthy();
+  await user.click(files.getByRole("button", { name: "Copy SHA-256" }));
+  expect(await navigator.clipboard.readText()).toBe(originalFile.sha256);
+  expect(files.getByRole("status").textContent).toMatch(/copied/i);
 });
 
 test("move confirms the original and selected locations, retries failed verification and updates the cached project", async () => {

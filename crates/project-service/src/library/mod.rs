@@ -1,5 +1,6 @@
 mod inbox;
 mod moves;
+mod original;
 mod presentation;
 mod settings;
 mod storage;
@@ -99,6 +100,10 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
             get(download),
         )
         .route(
+            "/api/projects/library/{id}/revisions/{revision_id}/original",
+            get(original::download),
+        )
+        .route(
             "/api/projects/storage/settings",
             get(settings::get)
                 .put(settings::put)
@@ -187,15 +192,15 @@ async fn import(
     settings::reserve(&mut tx, location).await?;
     let backend = settings::backend(&mut tx, &state, location).await?;
     let limits = state.limits;
+    let file_name = upload.file_name.clone();
     let (staged, embedded) = with_codec(lease.clone(), move || {
-        let size = file.metadata().ok().map(|metadata| metadata.len());
-        let staged = three_mf::stage(file, limits).map_err(upload::stage_error)?;
-        let embedded = Embedded::from_staged(&staged, size);
+        let staged = original::Package::stage(file, file_name, limits)?;
+        let embedded = Embedded::from_staged(&staged.parts, Some(staged.size()));
         Ok((staged, embedded))
     })
     .await
     .map_err(upload::Failure::File)?;
-    tokio::time::timeout(STORAGE_TIMEOUT, backend.put(&staged))
+    tokio::time::timeout(STORAGE_TIMEOUT, staged.store(&backend, limits, &lease))
         .await
         .map_err(|_| ApiError::storage("time out storing package"))??;
     // Serialize receipt creation only after I/O. The location reservation
@@ -205,15 +210,7 @@ async fn import(
         tx.rollback().await?;
         return Ok((StatusCode::OK, Json(project)));
     }
-    let project = store::insert(
-        &mut tx,
-        profile.0,
-        upload,
-        embedded,
-        staged.manifest(),
-        location,
-    )
-    .await?;
+    let project = store::insert(&mut tx, profile.0, upload, embedded, &staged, location).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(project)))
 }
@@ -252,16 +249,25 @@ async fn download(
         Ok((file, length))
     })
     .await?;
+    Ok(attachment_response(
+        file,
+        length,
+        &revision.file_name,
+        lease,
+    ))
+}
+
+fn attachment_response(file: File, length: u64, file_name: &str, lease: Lease) -> Response {
     let stream = ReaderStream::new(tokio::fs::File::from_std(file)).map(move |chunk| {
         // Include the lifetime of the open temporary file in the transfer limit.
         let _lease = &lease;
         chunk
     });
-    Ok((
+    (
         [
             (header::CONTENT_TYPE, HeaderValue::from_static("model/3mf")),
             (header::CONTENT_LENGTH, HeaderValue::from(length)),
-            (header::CONTENT_DISPOSITION, attachment(&revision.file_name)),
+            (header::CONTENT_DISPOSITION, attachment(file_name)),
             (
                 header::X_CONTENT_TYPE_OPTIONS,
                 HeaderValue::from_static("nosniff"),
@@ -269,7 +275,7 @@ async fn download(
         ],
         Body::from_stream(stream),
     )
-        .into_response())
+        .into_response()
 }
 
 async fn with_codec<T: Send + 'static>(

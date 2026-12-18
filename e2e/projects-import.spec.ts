@@ -69,7 +69,7 @@ test("a 3MF import survives a lost response and downloads with its original part
   await expect(page.getByRole("alert")).toBeVisible();
   expect(firstSaveStatus()).toBe(201);
   await expect(page.getByLabel("Original listing URL", { exact: true })).toHaveValue(listing);
-  await save.click();
+  await page.getByRole("button", { name: "Retry import" }).click();
 
   await expect(page.getByRole("heading", { name: "Workshop cable clip", exact: true })).toBeVisible();
   await expect(page.getByText(/Revision 1/)).toBeVisible();
@@ -94,11 +94,7 @@ test("a 3MF import survives a lost response and downloads with its original part
   expect(file.suggestedFilename()).toBe("workshop-clip.3mf");
   expect(unzipSync(await readFile(await file.path()))).toEqual(parts);
 
-  await page.goto("/settings");
-  const storage = page.getByRole("region", { name: "Storage", exact: true });
-  await expect(storage.getByText(/current storage: bundled storage/i)).toBeVisible();
-  await expect(storage.getByText(/storage is locked after the first import/i)).toBeVisible();
-  await expect(storage.getByRole("radio", { name: "Connect an existing bucket" })).toHaveCount(0);
+  await expect(page.getByText("Workshop Library", { exact: true })).toBeVisible();
 });
 
 const listing = "https://www.printables.com/model/987-fixture-wall-hook";
@@ -190,6 +186,7 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   await expect(dialog.getByRole("link", { name: "Open Printables" })).toHaveAttribute("href", listing);
 
   const zone = dialog.getByRole("group", { name: "3MF file" });
+  await expect(dialog.getByRole("button", { name: "Choose file" })).toBeEnabled();
   await zone.drop({ data: { "text/uri-list": listing } });
   await expect(dialog.getByRole("alert")).toContainText("not a link");
   const firstSaveStatus = await loseFirstSaveResponse(page, async () => {
@@ -232,10 +229,57 @@ test("Escape returns to the Discover result for a keyboard file import", async (
 
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Choose file" })).toBeEnabled();
   await dialog.getByLabel("Choose file", { exact: true }).dispatchEvent("cancel", { bubbles: true });
   await expect(dialog).toBeVisible();
   const choosing = page.waitForEvent("filechooser");
   await dialog.getByRole("button", { name: "Choose file" }).press("Enter");
   await (await choosing).setFiles(untitled);
   await expectImportedWallHook(page, title);
+});
+
+test("adding a filesystem after import changes only new defaults until an explicit move", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/projects/library/import");
+  await page.getByLabel("3MF file", { exact: true }).setInputFiles({
+    name: "move-clip.3mf",
+    mimeType: "model/3mf",
+    buffer: Buffer.from(zipSync(parts)),
+  });
+  await page.getByLabel("Project name", { exact: true }).fill("Clip to move");
+  await page.getByLabel("Original listing URL", { exact: true }).fill(listing);
+  await page.getByRole("button", { name: "Save project", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Clip to move" })).toBeVisible();
+  const detail = page.url();
+
+  await page.goto("/settings");
+  const storage = page.getByRole("region", { name: "Storage locations" });
+  await storage.getByRole("button", { name: "Add location" }).click();
+  const add = page.getByRole("dialog", { name: "Connect a storage location" });
+  await add.getByRole("button", { name: "Filesystem" }).click();
+  await add.getByRole("textbox", { name: "Name", exact: true }).fill("Design Archive");
+  await add.getByRole("combobox", { name: "Server folder" }).selectOption("Test drive");
+  await add.getByRole("button", { name: "Test and save" }).click();
+  const archive = storage.getByRole("group", { name: "Design Archive" });
+  await archive.getByRole("button", { name: "Make default" }).click();
+  await expect(archive.getByText("Default", { exact: true })).toBeVisible();
+  await page.goto("/projects/library/import");
+  const target = page.getByRole("combobox", { name: "Save to" });
+  await expect(target.locator("option:checked")).toContainText("Design Archive");
+  const archiveId = await target.inputValue();
+
+  await page.goto(detail);
+  await expect(page.getByText("Workshop Library", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Move project" }).click();
+  const move = page.getByRole("dialog", { name: "Move project?" });
+  await move.getByRole("combobox", { name: "To" }).selectOption(archiveId);
+  await move.getByRole("button", { name: "Move project" }).click();
+  await expect(move).toBeHidden();
+  await expect(page.getByText("Design Archive", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(detail);
+  await page.reload();
+  await expect(page.locator('img[src$="/cover"]')).toHaveJSProperty("naturalWidth", 1);
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download 3MF", exact: true }).click();
+  expect(unzipSync(await readFile(await (await downloaded).path()))).toEqual(parts);
 });

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{ApiError, Backend, Limits, spool_limit};
 
-pub(super) const MANIFEST_LIMIT: usize = 4 * 1024 * 1024;
+pub(in crate::library) const MANIFEST_LIMIT: usize = 4 * 1024 * 1024;
 const MANIFEST: &str = "project.json";
 
 pub(super) struct WorkingFile {
@@ -48,13 +48,15 @@ impl ProjectManifest {
     }
 }
 
+pub(in crate::library) fn portable_character(c: char) -> bool {
+    c.is_alphanumeric() || " ()[].-_~".contains(c)
+}
+
 fn valid_component(name: &str) -> bool {
     !matches!(name, "" | "." | "..")
         && name.len() <= 255
         && name.trim() == name
-        && name
-            .chars()
-            .all(|c| c.is_alphanumeric() || " ()[].-_~".contains(c))
+        && name.chars().all(portable_character)
 }
 
 fn valid_slug(slug: &str) -> bool {
@@ -75,11 +77,13 @@ fn valid_working_path(path: &str) -> bool {
     else {
         return false;
     };
+    path.len() <= 1024 && valid_slug(slug) && valid_relative_path(relative)
+}
+
+fn valid_relative_path(relative: &str) -> bool {
     let mut components = relative.split('/');
     let first = components.next().unwrap_or_default();
-    path.len() <= 1024
-        && valid_slug(slug)
-        && valid_component(first)
+    valid_component(first)
         && !first.eq_ignore_ascii_case(MANIFEST)
         && components.all(valid_component)
 }

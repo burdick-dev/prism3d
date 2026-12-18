@@ -1,9 +1,11 @@
 -- Increment in the same transaction as the authoritative change. A missing
 -- or older publication is retryable, never evidence that a revision was lost.
+-- Existing projects start pending at generation 1. Only new imports start
+-- at zero, so their first commit can capture the current folder defaults.
 alter table projects
-    add column working_generation bigint not null default 0,
+    add column working_generation bigint not null default 1,
     add column support_folders jsonb not null default '{}';
-update projects set working_generation = 1;
+alter table projects alter column working_generation set default 0;
 
 -- The exact server-generated document is also the baseline for future edits.
 -- A new location binding needs its own publication, even after moving back.

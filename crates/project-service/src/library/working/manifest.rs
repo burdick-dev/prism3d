@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::paths::{Paths, SupportFolders};
 use super::{ApiError, Publication, Working};
-use crate::library::{download, original, store, with_codec};
+use crate::library::{download, original, storage::MANIFEST_LIMIT, store, with_codec};
 use crate::three_mf::{self, Manifest as Package};
 
 #[derive(Serialize)]
@@ -93,7 +93,7 @@ impl Manifest {
     pub(super) fn bytes(&self) -> Result<Vec<u8>, ApiError> {
         let bytes = serde_json::to_vec_pretty(self)
             .map_err(|_| ApiError::internal("encode working directory manifest"))?;
-        if bytes.len() > 4 * 1024 * 1024 {
+        if bytes.len() > MANIFEST_LIMIT {
             return Err(ApiError::invalid("The project manifest exceeds 4 MiB."));
         }
         Ok(bytes)

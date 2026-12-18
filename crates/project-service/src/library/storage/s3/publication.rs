@@ -44,21 +44,7 @@ impl Bucket {
         if object.content_length() != Some(size as i64) {
             return Ok(false);
         }
-        let mut hash = Sha256::new();
-        let mut body = object.body.into_async_read().take(size + 1);
-        let mut buffer = [0; 32 * 1024];
-        let mut count = 0;
-        loop {
-            let n = body
-                .read(&mut buffer)
-                .await
-                .map_err(|_| ApiError::storage("verify working copy"))?;
-            if n == 0 {
-                return Ok(count == size && hash.finalize()[..] == sha256);
-            }
-            hash.update(&buffer[..n]);
-            count += n as u64;
-        }
+        matches_working_copy(object, size, sha256).await
     }
 
     pub(in crate::library::storage) async fn publish_manifest(
@@ -72,11 +58,9 @@ impl Bucket {
             .key(&manifest.path)
             .content_type("application/json");
         if let Some(previous) = self.read_manifest(&manifest.path).await? {
-            if previous.bytes == manifest.bytes {
-                return Ok(true);
-            }
             if !manifest.can_replace(&previous.bytes) {
-                return Ok(false);
+                // Only an exact replay can succeed without advancing the generation.
+                return Ok(previous.bytes == manifest.bytes);
             }
             put = put.if_match(previous.validator()?);
         } else {
@@ -124,6 +108,29 @@ impl Bucket {
             etag: object.e_tag,
         }))
     }
+}
+
+async fn matches_working_copy(
+    object: GetObjectOutput,
+    size: u64,
+    sha256: [u8; 32],
+) -> Result<bool, ApiError> {
+    let mut hash = Sha256::new();
+    let mut body = object.body.into_async_read().take(size + 1);
+    let mut buffer = [0; 32 * 1024];
+    let mut count = 0;
+    loop {
+        let n = body
+            .read(&mut buffer)
+            .await
+            .map_err(|_| ApiError::storage("verify working copy"))?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+        count += n as u64;
+    }
+    Ok(count == size && hash.finalize()[..] == sha256)
 }
 
 struct StoredManifest {

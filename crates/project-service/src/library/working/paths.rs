@@ -3,6 +3,8 @@ use std::collections::{HashMap, HashSet, hash_map::Entry};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::library::storage::portable_character;
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct SupportFolders {
@@ -56,7 +58,7 @@ impl SupportFolders {
 fn clean(value: &str, limit: usize) -> String {
     let mut name = String::new();
     for ch in value.chars() {
-        let safe = ch.is_alphanumeric() || " .-_()[]".contains(ch);
+        let safe = ch != '~' && portable_character(ch);
         if name.len() + ch.len_utf8() > limit {
             break;
         }

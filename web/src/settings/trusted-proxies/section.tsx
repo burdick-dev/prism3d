@@ -1,14 +1,30 @@
 import { useState } from "react";
 import { Banner, Button } from "../../ui";
+import { ConfirmChange } from "../address-list/confirm";
 import { Entries } from "../address-list/entries";
 import { AddForm } from "../address-list/form";
-import { RemoveDialog } from "../address-list/remove-dialog";
-import { add, remove } from "../address-list/requests";
+import { add, remove, type Screen } from "../address-list/requests";
 import { Copyable } from "../api-clients/shown";
 import { useWrite } from "../people/state";
-import { empty, hint, type Proxies, proxies, proxyLine, type TrustedProxy } from "./proxies";
+import {
+  empty,
+  hint,
+  type Proxies,
+  type ProxyRow,
+  proxies,
+  proxyLine,
+  proxyRows,
+  serveDetail,
+  servesTrusted,
+} from "./proxies";
+import { trustTailscaleServe } from "./requests";
 import { useProxiesScreen } from "./state";
 import "../api-clients/api-clients.css";
+
+type Write = ReturnType<typeof useWrite>["write"];
+
+/** What the section is asking about: removing a row, or trusting Tailscale serve. */
+type Asking = { removing: ProxyRow } | { serve: true };
 
 /**
  * The proxies whose forwarding is believed (ADR 0025), so the Spoolman-compatible API's allowlist and
@@ -17,8 +33,7 @@ import "../api-clients/api-clients.css";
 export function TrustedProxies() {
   const { hidden, read, error, notice, setNotice, screen } = useProxiesScreen();
   const { busy, write } = useWrite(() => setNotice(null));
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<TrustedProxy | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
 
   if (hidden) return null;
   return (
@@ -31,55 +46,118 @@ export function TrustedProxies() {
         </p>
       </div>
       {error ? <Banner>{error}</Banner> : null}
-      {notice && !removing ? <Banner>{notice}</Banner> : null}
-      <Listing read={read} busy={busy} onRemove={setRemoving} />
+      {notice && !asking ? <Banner>{notice}</Banner> : null}
+      <Listing read={read} busy={busy} onRemove={(row) => setAsking({ removing: row })} />
       {read ? (
-        adding ? (
-          <AddForm
-            hint={hint}
-            busy={busy}
-            onAdd={(network, name) => write(() => add(proxies, network, name, screen))}
-            onCancel={() => setAdding(false)}
-          />
-        ) : (
-          <div className="actions">
-            <Button type="button" disabled={busy} onClick={() => setAdding(true)}>
-              Add a proxy
-            </Button>
-          </div>
-        )
+        <Adding read={read} busy={busy} write={write} screen={screen} onTrustServe={() => setAsking({ serve: true })} />
       ) : null}
-      {removing ? (
-        <RemoveDialog
-          title={`Stop trusting ${removing.name}?`}
-          confirm="Stop trusting"
+      {asking ? (
+        <Asked
+          asking={asking}
+          seenFrom={read?.seen_from ?? null}
           notice={notice}
           busy={busy}
           write={write}
-          remove={() => remove(proxies, removing.id, screen)}
+          screen={screen}
           onClose={() => {
-            setRemoving(null);
+            setAsking(null);
             setNotice(null);
           }}
-        >
-          Requests through {removing.network} are taken to come from it from now on. Devices behind it lose access to
-          the Spoolman-compatible API unless {removing.network} is on its allowlist, which it should not be.
-        </RemoveDialog>
+        />
       ) : null}
     </section>
   );
 }
 
-/** Where this page's request seemed to come from, and the proxies, or why none are needed yet. */
-function Listing({
+/** The add form while it is open; otherwise the buttons that add a proxy or trust Tailscale serve. */
+function Adding({
   read,
   busy,
-  onRemove,
+  write,
+  screen,
+  onTrustServe,
 }: {
-  read: Proxies | null;
+  read: Proxies;
   busy: boolean;
-  onRemove: (proxy: TrustedProxy) => void;
+  write: Write;
+  screen: Screen<Proxies>;
+  onTrustServe: () => void;
 }) {
+  const [adding, setAdding] = useState(false);
+  if (adding) {
+    return (
+      <AddForm
+        hint={hint}
+        busy={busy}
+        onAdd={(network, name) => write(() => add(proxies, network, name, screen))}
+        onCancel={() => setAdding(false)}
+      />
+    );
+  }
+  return (
+    <div className="actions">
+      <Button type="button" disabled={busy} onClick={() => setAdding(true)}>
+        Add a proxy
+      </Button>
+      {servesTrusted(read.proxies) ? null : (
+        <Button type="button" variant="secondary" disabled={busy} onClick={onTrustServe}>
+          Trust Tailscale serve
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** The confirm for what the section is asking about. */
+function Asked({
+  asking,
+  seenFrom,
+  screen,
+  ...change
+}: {
+  asking: Asking;
+  seenFrom: string | null;
+  notice: string | null;
+  busy: boolean;
+  write: Write;
+  screen: Screen<Proxies>;
+  onClose: () => void;
+}) {
+  if ("serve" in asking) {
+    return (
+      <ConfirmChange
+        {...change}
+        title="Trust Tailscale serve?"
+        confirm="Trust"
+        busyConfirm="Trusting…"
+        act={() => trustTailscaleServe(screen)}
+      >
+        {serveDetail(seenFrom)}
+      </ConfirmChange>
+    );
+  }
+  const row = asking.removing;
+  return (
+    <ConfirmChange
+      {...change}
+      title={`Stop trusting ${row.name}?`}
+      confirm="Stop trusting"
+      act={() => removeAll(row.ids, screen)}
+    >
+      Requests through {row.network} are taken to come from it from now on. Devices behind it lose access to the
+      Spoolman-compatible API unless they connect to Prism3D another way.
+    </ConfirmChange>
+  );
+}
+
+/** Removes every proxy of a row together. True once all are gone. */
+async function removeAll(ids: string[], screen: Screen<Proxies>): Promise<boolean> {
+  const gone = await Promise.all(ids.map((id) => remove(proxies, id, screen)));
+  return gone.every(Boolean);
+}
+
+/** Where this page's request seemed to come from, and the proxies, or why none are needed yet. */
+function Listing({ read, busy, onRemove }: { read: Proxies | null; busy: boolean; onRemove: (row: ProxyRow) => void }) {
   const [said, setSaid] = useState("");
   if (!read) return null;
   return (
@@ -97,7 +175,7 @@ function Listing({
         </div>
       ) : null}
       {read.proxies.length ? (
-        <Entries entries={read.proxies} line={proxyLine} busy={busy} onRemove={onRemove} />
+        <Entries entries={proxyRows(read.proxies)} line={proxyLine} busy={busy} onRemove={onRemove} />
       ) : (
         <p className="hint">{empty}</p>
       )}

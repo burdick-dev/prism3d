@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { unchanged, unconfirmed } from "../../address-list/requests";
-import { empty, unread } from "../proxies";
+import { empty, serveDetail, unread } from "../proxies";
 import { TrustedProxies } from "../section";
 
 const path = "/api/filament/trusted-proxies";
@@ -160,5 +160,99 @@ describe("the Trusted proxies section, removing", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.sent("DELETE", `${path}/${caddy.id}`)).toHaveLength(0);
+  });
+});
+
+const loopback = { ...serve, id: "p3", network: "::1", last_forwarded_at: "2026-12-18T10:02:00Z" };
+
+describe("the Trusted proxies section, Tailscale serve", () => {
+  test("shows Tailscale serve's two addresses as one row, removed together", async () => {
+    const api = workshop([caddy, serve, loopback]);
+    const left = [caddy, serve, loopback];
+    for (const gone of [serve, loopback]) {
+      api.route(`DELETE ${path}/${gone.id}`, () => {
+        left.splice(left.indexOf(gone), 1);
+        api.route(`GET ${path}`, { body: { proxies: [...left], seen_from: "172.18.0.1" } });
+        return { status: 204 };
+      });
+    }
+    render(<TrustedProxies />);
+    expect(await screen.findByText("127.0.0.1, ::1")).toBeTruthy();
+    expect(screen.getAllByText(/^Added .* · passed on a request /)).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Trust Tailscale serve" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Tailscale serve" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Stop trusting Tailscale serve?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop trusting" }));
+    await waitForElementToBeRemoved(() => screen.queryByRole("button", { name: "Remove Tailscale serve" }));
+    expect(api.sent("DELETE", `${path}/${serve.id}`)).toHaveLength(1);
+    expect(api.sent("DELETE", `${path}/${loopback.id}`)).toHaveLength(1);
+  });
+
+  test("keeps the dialog open and says so when any of a row's addresses is not removed", async () => {
+    const api = workshop([serve, loopback]);
+    api.route(`DELETE ${path}/${serve.id}`, { status: 500 });
+    render(<TrustedProxies />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Tailscale serve" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop trusting" }));
+    expect(await within(dialog).findByText(unchanged)).toBeTruthy();
+    expect(api.sent("DELETE", `${path}/${loopback.id}`)).toHaveLength(1);
+  });
+
+  test("asks first, then trusts both addresses and lists them", async () => {
+    const api = workshop([caddy]);
+    api.route(`POST ${path}/tailscale-serve`, () => {
+      api.route(`GET ${path}`, { body: { proxies: [caddy, serve, loopback], seen_from: "172.18.0.1" } });
+      return { status: 201, body: { proxies: [serve, loopback] } };
+    });
+    render(<TrustedProxies />);
+    fireEvent.click(await screen.findByRole("button", { name: "Trust Tailscale serve" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Trust Tailscale serve?" });
+    expect(dialog.textContent).toContain("With Tailscale on the host, trust 172.18.0.1 instead");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Trust" }));
+    expect(await screen.findByText("127.0.0.1, ::1")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Trust Tailscale serve" })).toBeNull();
+  });
+
+  test("keeps the dialog open with the server's reason when an address is on the allowlist", async () => {
+    const api = workshop([]);
+    const refused = "::1 overlaps Moonraker on this host, ::1, on the Spoolman allowlist.";
+    api.route(`POST ${path}/tailscale-serve`, { status: 409, body: { error: refused } });
+    render(<TrustedProxies />);
+    fireEvent.click(await screen.findByRole("button", { name: "Trust Tailscale serve" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Trust" }));
+    expect(await within(dialog).findByText(refused)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  test("says what was not done when trusting fails, or when its answer is lost", async () => {
+    const api = workshop([]);
+    api.route(`POST ${path}/tailscale-serve`, { status: 500 });
+    render(<TrustedProxies />);
+    fireEvent.click(await screen.findByRole("button", { name: "Trust Tailscale serve" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Trust" }));
+    expect(await within(dialog).findByText(unchanged)).toBeTruthy();
+    api.route(`POST ${path}/tailscale-serve`, () => Promise.reject(new TypeError("dropped")));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Trust" }));
+    expect(await within(dialog).findByText(unconfirmed)).toBeTruthy();
+  });
+
+  test("sends someone signed out to sign in", async () => {
+    const api = workshop([]);
+    api.route(`POST ${path}/tailscale-serve`, { status: 401 });
+    render(<TrustedProxies />);
+    fireEvent.click(await screen.findByRole("button", { name: "Trust Tailscale serve" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Trust" }));
+    await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings"]));
+  });
+
+  test("names the address to trust instead only when this request came from elsewhere", () => {
+    expect(serveDetail("172.18.0.1")).toContain("trust 172.18.0.1 instead");
+    expect(serveDetail("127.0.0.1")).not.toContain("instead");
+    expect(serveDetail(null)).not.toContain("instead");
   });
 });

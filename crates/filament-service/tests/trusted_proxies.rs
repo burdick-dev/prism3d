@@ -218,3 +218,73 @@ async fn a_public_api_request_is_served_when_its_caller_cannot_be_noted() {
             .expect("client");
     assert!(!called);
 }
+
+/// Asks Settings to trust `tailscale serve`.
+async fn trust_tailscale_serve(service: &Service) -> (u16, Value) {
+    let path = format!("{PROXIES}/tailscale-serve");
+    settings(service, Method::POST, &path, None, "192.168.1.20").await
+}
+
+/// The trusted proxies' addresses, oldest first.
+async fn trusted(service: &Service) -> Vec<String> {
+    let (_, body) = settings(service, Method::GET, PROXIES, None, "192.168.1.20").await;
+    body["proxies"]
+        .as_array()
+        .expect("proxies")
+        .iter()
+        .map(|proxy| proxy["network"].as_str().expect("network").to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn trusting_tailscale_serve_adds_both_loopback_addresses_once() {
+    let service = service().await;
+    let (status, body) = trust_tailscale_serve(&service).await;
+    assert_eq!(status, 201);
+    let names: Vec<&str> = body["proxies"]
+        .as_array()
+        .expect("proxies")
+        .iter()
+        .map(|proxy| proxy["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, ["Tailscale serve", "Tailscale serve"]);
+    assert_eq!(trusted(&service).await, ["127.0.0.1", "::1"]);
+
+    // Asking again adds nothing, and neither does an address already inside a trusted range.
+    let (status, body) = trust_tailscale_serve(&service).await;
+    assert_eq!((status, body["proxies"].clone()), (201, json!([])));
+    assert_eq!(trusted(&service).await, ["127.0.0.1", "::1"]);
+
+    // `tailscale serve` in the shared network connects from loopback with the device's address.
+    allow(&service, "100.70.12.9", "Voron on the tailnet").await;
+    assert!(admitted(&service, "127.0.0.1", Some("100.70.12.9")).await);
+    assert!(admitted(&service, "::1", Some("100.70.12.9")).await);
+}
+
+#[tokio::test]
+async fn trusting_tailscale_serve_adds_neither_address_when_one_is_on_the_allowlist() {
+    let service = service().await;
+    allow(&service, "::1", "Moonraker on this host").await;
+    let (status, body) = trust_tailscale_serve(&service).await;
+    assert_eq!(status, 409);
+    assert!(
+        body["error"]
+            .as_str()
+            .expect("error")
+            .starts_with("::1 overlaps Moonraker on this host, ::1, on the Spoolman allowlist.")
+    );
+    assert!(trusted(&service).await.is_empty());
+
+    // An IPv4 entry is found and named the same way.
+    let second = support::service().await;
+    allow(&second, "127.0.0.0/8", "Loopback").await;
+    let (status, body) = trust_tailscale_serve(&second).await;
+    assert_eq!(status, 409);
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("127.0.0.1 overlaps Loopback, 127.0.0.0/8,")
+    );
+    assert!(trusted(&second).await.is_empty());
+}

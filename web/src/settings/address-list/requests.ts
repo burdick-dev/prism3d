@@ -27,6 +27,7 @@ export const unconfirmed =
 export const noAddress = "Give the address.";
 export const noName = "Say what is at this address.";
 
+/** Sends someone whose session ended to sign in, and back to Settings. */
 const signIn = () => window.location.assign(loginPath("/settings"));
 
 /** Reads the list into the screen, or says why it could not be read. */
@@ -48,6 +49,36 @@ async function refusal(response: Response): Promise<string> {
 }
 
 /**
+ * How a change sent to a list ended: `done` once made and the list reread, `lost` when its answer
+ * never came (the screen says so and the list is reread, which shows whether it was made), or why
+ * it was not made.
+ */
+export type Sent = "done" | "lost" | string;
+
+/** Sends a change that answers 201 once made, such as adding an entry, to `path` of `list`. */
+export async function send<Read>(list: List<Read>, path: string, body: unknown, screen: Screen<Read>): Promise<Sent> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+  }).catch(() => null);
+  if (!response) {
+    screen.setNotice(unconfirmed);
+    await load(list, screen);
+    return "lost";
+  }
+  if (response.status === 401) {
+    signIn();
+    return unchanged;
+  }
+  if (response.status === 409 || response.status === 422) return refusal(response);
+  if (response.status !== 201) return unchanged;
+  await load(list, screen);
+  return "done";
+}
+
+/**
  * Adds an entry. Answers null once it is added, or the server's refusal for the form to show. A
  * lost answer reloads the list, which shows whether it was added.
  */
@@ -57,25 +88,8 @@ export async function add<Read>(
   name: string,
   screen: Screen<Read>,
 ): Promise<string | null> {
-  const response = await fetch(list.path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ network, name }),
-    credentials: "same-origin",
-  }).catch(() => null);
-  if (!response) {
-    screen.setNotice(unconfirmed);
-    await load(list, screen);
-    return null;
-  }
-  if (response.status === 401) {
-    signIn();
-    return unchanged;
-  }
-  if (response.status === 409 || response.status === 422) return refusal(response);
-  if (response.status !== 201) return unchanged;
-  await load(list, screen);
-  return null;
+  const sent = await send(list, list.path, { network, name }, screen);
+  return sent === "done" || sent === "lost" ? null : sent;
 }
 
 /** Removes an entry. True once it is gone, including when someone else removed it first. */

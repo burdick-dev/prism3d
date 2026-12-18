@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Banner, Button } from "../../ui";
+import { ConfirmChange } from "../address-list/confirm";
 import { Entries } from "../address-list/entries";
 import { AddForm } from "../address-list/form";
-import { RemoveDialog } from "../address-list/remove-dialog";
 import { Copyable } from "../api-clients/shown";
 import { useWrite } from "../people/state";
 import { type Address, addressLine, empty, hint, serverAddress } from "./addresses";
@@ -41,13 +41,13 @@ export function SpoolmanAccess() {
         onAdd={(network, name) => write(() => add(network, name, screen))}
       />
       {removing ? (
-        <RemoveDialog
+        <ConfirmChange
           title={`Remove ${removing.name}?`}
           confirm="Remove"
           notice={notice}
           busy={busy}
           write={write}
-          remove={() => remove(removing.id, screen)}
+          act={() => remove(removing.id, screen)}
           onClose={() => {
             setRemoving(null);
             setNotice(null);
@@ -55,7 +55,7 @@ export function SpoolmanAccess() {
         >
           Requests from {removing.network} are refused from now on. If Moonraker runs there, it stops reporting the
           filament it uses until the address is added again.
-        </RemoveDialog>
+        </ConfirmChange>
       ) : null}
     </section>
   );

@@ -1,5 +1,7 @@
 //! The only code that reads or writes `api_clients` and `api_tokens`.
 
+use std::net::IpAddr;
+
 use chrono::DateTime;
 use chrono::Utc;
 use serde::Serialize;
@@ -14,9 +16,13 @@ pub struct Client {
     pub scopes: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub last_token_at: Option<DateTime<Utc>>,
+    /// When it last called the public API with a token, and from where, as the trusted proxies
+    /// pass the address on (ADR 0025).
+    pub last_request_at: Option<DateTime<Utc>>,
+    pub last_address: Option<String>,
 }
 
-const CLIENT: &str = "id, name, scopes, created_at, last_token_at";
+const CLIENT: &str = "id, name, scopes, created_at, last_token_at, last_request_at, host(last_address) as last_address";
 
 /// The clients in use, oldest first.
 pub async fn list(pool: &PgPool) -> Result<Vec<Client>, sqlx::Error> {
@@ -139,4 +145,16 @@ pub async fn bearer(
     .bind(token_hash)
     .fetch_optional(pool)
     .await
+}
+
+/// Notes that `client` called the public API now, from `address` when it could be told.
+pub async fn seen(pool: &PgPool, client: Uuid, address: Option<IpAddr>) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "update api_clients set last_request_at = now(), last_address = $2::inet where id = $1",
+    )
+    .bind(client)
+    .bind(address.map(|address| address.to_string()))
+    .execute(pool)
+    .await?;
+    Ok(())
 }

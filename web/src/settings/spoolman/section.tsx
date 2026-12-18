@@ -1,15 +1,14 @@
 import { useState } from "react";
-import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
+import { Entries } from "../address-list/entries";
+import { AddForm } from "../address-list/form";
+import { RemoveDialog } from "../address-list/remove-dialog";
 import { Copyable } from "../api-clients/shown";
 import { useWrite } from "../people/state";
-import { type Address, addressLine, empty, serverAddress } from "./addresses";
-import { AddForm } from "./form";
-import { add, remove, type Screen } from "./requests";
+import { type Address, addressLine, empty, hint, serverAddress } from "./addresses";
+import { add, remove } from "./requests";
 import { useAddressesScreen } from "./state";
 import "../api-clients/api-clients.css";
-
-type Write = ReturnType<typeof useWrite>["write"];
 
 /**
  * Who may reach the Spoolman-compatible API (ADR 0014): the addresses listed here, which anyone who
@@ -41,17 +40,23 @@ export function SpoolmanAccess() {
         busy={busy}
         onAdd={(network, name) => write(() => add(network, name, screen))}
       />
-      <RemoveDialog
-        address={removing}
-        notice={notice}
-        busy={busy}
-        write={write}
-        screen={screen}
-        onClose={() => {
-          setRemoving(null);
-          setNotice(null);
-        }}
-      />
+      {removing ? (
+        <RemoveDialog
+          title={`Remove ${removing.name}?`}
+          confirm="Remove"
+          notice={notice}
+          busy={busy}
+          write={write}
+          remove={() => remove(removing.id, screen)}
+          onClose={() => {
+            setRemoving(null);
+            setNotice(null);
+          }}
+        >
+          Requests from {removing.network} are refused from now on. If Moonraker runs there, it stops reporting the
+          filament it uses until the address is added again.
+        </RemoveDialog>
+      ) : null}
     </section>
   );
 }
@@ -78,26 +83,7 @@ function Listing({
           {said}
         </p>
       </div>
-      <div className="providers">
-        {addresses.map((address) => (
-          <article key={address.id} className="provider">
-            <div>
-              <p className="provider-name">{address.name}</p>
-              <p className="client-scopes">{address.network}</p>
-              <p>{addressLine(address)}</p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              aria-label={`Remove ${address.name}`}
-              onClick={() => onRemove(address)}
-            >
-              Remove
-            </Button>
-          </article>
-        ))}
-      </div>
+      <Entries entries={addresses} line={addressLine} busy={busy} onRemove={onRemove} />
     </>
   );
 }
@@ -118,50 +104,12 @@ function Adding({
   onAdd: (network: string, name: string) => Promise<string | null | undefined>;
 }) {
   if (!open) return null;
-  if (adding) return <AddForm busy={busy} onAdd={onAdd} onCancel={() => setAdding(false)} />;
+  if (adding) return <AddForm hint={hint} busy={busy} onAdd={onAdd} onCancel={() => setAdding(false)} />;
   return (
     <div className="actions">
       <Button type="button" disabled={busy} onClick={() => setAdding(true)}>
         Add an address
       </Button>
     </div>
-  );
-}
-
-function RemoveDialog({
-  address,
-  notice,
-  busy,
-  write,
-  screen,
-  onClose,
-}: {
-  address: Address | null;
-  notice: string | null;
-  busy: boolean;
-  write: Write;
-  screen: Screen;
-  onClose: () => void;
-}) {
-  if (!address) return null;
-  return (
-    <ConfirmDialog
-      title={`Remove ${address.name}?`}
-      confirm="Remove"
-      busyConfirm="Removing…"
-      notice={notice}
-      busy={busy}
-      onConfirm={() =>
-        void write(async () => {
-          if (await remove(address.id, screen)) onClose();
-        })
-      }
-      onCancel={() => {
-        if (!busy) onClose();
-      }}
-    >
-      Requests from {address.network} are refused from now on. If Moonraker runs there, it stops reporting the filament
-      it uses until the address is added again.
-    </ConfirmDialog>
   );
 }

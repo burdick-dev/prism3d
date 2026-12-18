@@ -1,12 +1,12 @@
 //! The Spoolman-compatible API at `/spoolman` (ADR 0014), and who may reach it. It uses no sign-in:
 //! every request and websocket is checked against the allowlist settings keeps, using the caller's
-//! address as the proxy reports it in one header, and nothing else. A request with an `Origin`
+//! address as the bundled proxy reports it, followed back through the proxies Settings trusts
+//! (ADR 0025), and nothing else. A request with an `Origin`
 //! header, which only browsers send, is refused whatever its address. Its routes follow the
 //! contract in `api/spoolman/`; one not served yet answers 404 in Spoolman's shape.
 
 mod addresses;
 mod feed;
-mod network;
 mod numbers;
 mod shape;
 mod spools;
@@ -32,9 +32,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
-
-/// The header the proxy sets to the address the request came from, replacing any the caller sent.
-pub const CLIENT_ADDRESS: &str = "x-prism3d-client-address";
+use crate::caller_address;
 
 /// The settings routes for the allowlist, and `/spoolman` behind it.
 pub fn routes(state: AppState) -> Router<AppState> {
@@ -92,11 +90,7 @@ async fn admits(state: &AppState, headers: &HeaderMap) -> Result<Option<Admitted
     if headers.contains_key(ORIGIN) {
         return Ok(None);
     }
-    let caller = headers
-        .get(CLIENT_ADDRESS)
-        .and_then(|value| value.to_str().ok())
-        .and_then(network::caller);
-    let Some(caller) = caller else {
+    let Some(caller) = caller_address::caller(&state.pool, headers).await? else {
         return Ok(None);
     };
     let entry = addresses::admits(&state.pool, caller).await?;

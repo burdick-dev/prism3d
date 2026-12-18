@@ -16,7 +16,7 @@ Each entry shows when it last made a request, so you can see that a printer got 
 
 Prism3D admits a request by the address its own proxy saw it come from. Point the printer straight at Prism3D, on the port it publishes, such as `http://192.168.1.20:8080/spoolman`, even when people open the workshop at another address.
 
-Don't send the printer through another reverse proxy or `tailscale serve`. Prism3D would then see the request come from that proxy, and would refuse it. Never list that proxy's address, or `127.0.0.1`: every request it passes on, from anyone, would then be let in.
+If the printer has to reach Prism3D through another reverse proxy or `tailscale serve`, add that proxy under Settings, Trusted proxies. Settings shows the address your own request came from, which is the proxy's when you open the workshop through it. Prism3D then follows each request back through the proxy to the printer, and the allowlist names the printer, not the proxy. Never put the proxy's address, or `127.0.0.1`, on the allowlist instead: every request it passes on, from anyone, would then be let in. Settings refuses an allowlist entry that overlaps a trusted proxy.
 
 Docker Desktop and rootless Docker replace the address a request came from with their own, so Prism3D can't tell printers apart there. Run Prism3D on Docker Engine on Linux for this. If a listed printer is refused, check which address its requests arrive from.
 

@@ -12,6 +12,7 @@
 mod ams_drying;
 mod api_clients;
 mod api_token;
+mod caller_address;
 mod catalog;
 mod changes;
 mod client_usage;
@@ -36,6 +37,7 @@ mod link_suggest;
 mod linking;
 mod moving;
 pub mod my_spools;
+mod network;
 mod one_spool;
 mod place_climate;
 mod place_edit;
@@ -54,6 +56,7 @@ mod spool_name;
 mod spoolman;
 mod spools;
 mod tags;
+mod trusted_proxies;
 mod used_up;
 mod web;
 
@@ -281,6 +284,7 @@ fn app(
         .merge(place_climate::routes())
         .merge(spools::routes())
         .merge(spoolman::routes(state.clone()))
+        .merge(trusted_proxies::routes())
         .merge(printer_slot::routes())
         .merge(public_api::routes())
         .merge(rfid_tags::routes())

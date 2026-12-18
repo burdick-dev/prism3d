@@ -5,7 +5,7 @@ import { loginPath } from "../../sign-in/flow";
 import type { Erratum, Measurement } from "./errata";
 import type { FilamentType } from "./filament-type";
 
-export type { Erratum, Measurement } from "./errata";
+export type { Erratum, Made, Measurement } from "./errata";
 
 export type Family = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "black" | "white" | "gray";
 

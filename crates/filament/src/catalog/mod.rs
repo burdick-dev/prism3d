@@ -11,6 +11,7 @@ mod entry;
 mod filament_type;
 pub(crate) mod matching;
 mod material;
+mod measurement;
 mod query;
 mod read;
 mod slot;
@@ -38,6 +39,9 @@ pub use matching::CLOSE;
 pub use matching::distance;
 pub use material::is_support;
 pub use material::material_name;
+pub use measurement::Amount;
+pub use measurement::Made;
+pub use measurement::Measurement;
 pub use query::Card;
 pub use query::Facet;
 pub use query::MAX_QUERY;
@@ -260,23 +264,6 @@ impl ErratumKind {
             _ => None,
         }
     }
-}
-
-/// One result from a data sheet, such as tensile strength along X-Y.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Measurement {
-    /// Such as `tensile_strength` or `vicat_softening`.
-    pub property: String,
-    /// `XY`, `Z`, or `None` when the sheet does not say.
-    pub direction: Option<String>,
-    pub value: f64,
-    pub plus_minus: Option<f64>,
-    pub unit: String,
-    /// The test standard, such as `ISO 527`.
-    pub standard: Option<String>,
-    /// The catalog this result came from. A filament's results can come from more than one: each
-    /// property and direction is taken from the catalog that wins it.
-    pub source: Source,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

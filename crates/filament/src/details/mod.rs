@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::catalog::Amount;
 use crate::catalog::ColorEntry;
 use crate::catalog::Drying;
 use crate::catalog::Entry;
@@ -125,8 +126,9 @@ pub struct MeasurementDetails {
     pub property: String,
     /// `XY`, `Z`, or `None` when the sheet does not say.
     pub direction: Option<String>,
-    pub value: f64,
-    pub plus_minus: Option<f64>,
+    /// A value, a range or a bound.
+    #[serde(flatten)]
+    pub amount: Amount,
     pub unit: String,
     pub standard: Option<String>,
     /// The catalog the result came from; `None` for one the person typed.

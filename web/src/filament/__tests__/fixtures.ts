@@ -1,8 +1,20 @@
 // Catalog answers shaped like the filament service's, for the filament app's tests.
-import type { Card, Color, ColorPage, FilamentPage, Overview, Page } from "../data/catalog";
+import type { Card, Color, ColorPage, FilamentPage, Measurement, Overview, Page } from "../data/catalog";
 
 export const attribution =
   "Filament data from the Open Filament Database (https://openfilamentdatabase.org). Missing or wrong filament? Add it at https://openfilamentdatabase.org";
+
+/** One exact data sheet result, from pieces the sheet does not say how it made. */
+export function result(
+  property: string,
+  direction: string | null,
+  value: number,
+  unit: string,
+  extra: Partial<Measurement> = {},
+): Measurement {
+  const exact = { plus_minus: null, low: null, high: null, approximate: false, made: null };
+  return { property, direction, value, ...exact, unit, standard: null, source: "ofdb", ...extra };
+}
 
 const materials = ["PLA", "PETG", "PCTG", "ABS", "ASA", "TPU", "PA", "PC"];
 
@@ -159,51 +171,11 @@ export const polyterra: FilamentPage = {
     safety_sheet_url: "https://example.com/polyterra-sds.pdf",
     errata: [],
     datasheet: [
-      {
-        property: "tensile_strength",
-        direction: "XY",
-        value: 52,
-        plus_minus: null,
-        unit: "MPa",
-        standard: "ISO 527",
-        source: "ofdb",
-      },
-      {
-        property: "tensile_strength",
-        direction: "Z",
-        value: 30,
-        plus_minus: null,
-        unit: "MPa",
-        standard: "ISO 527",
-        source: "ofdb",
-      },
-      {
-        property: "impact_strength_notched",
-        direction: "XY",
-        value: 4.2,
-        plus_minus: null,
-        unit: "kJ/m2",
-        standard: null,
-        source: "ofdb",
-      },
-      {
-        property: "vicat_softening",
-        direction: null,
-        value: 61,
-        plus_minus: null,
-        unit: "°C",
-        standard: null,
-        source: "ofdb",
-      },
-      {
-        property: "water_absorption",
-        direction: null,
-        value: 0.4,
-        plus_minus: null,
-        unit: "%",
-        standard: null,
-        source: "ofdb",
-      },
+      result("tensile_strength", "XY", 52, "MPa", { standard: "ISO 527" }),
+      result("tensile_strength", "Z", 30, "MPa", { standard: "ISO 527" }),
+      result("impact_strength_notched", "XY", 4.2, "kJ/m2"),
+      result("vicat_softening", null, 61, "°C"),
+      result("water_absorption", null, 0.4, "%"),
     ],
     discontinued: false,
     sources: {

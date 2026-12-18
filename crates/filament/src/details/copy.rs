@@ -100,8 +100,7 @@ pub(super) fn filament_details(filament: &Filament) -> FilamentDetails {
             .map(|measurement| MeasurementDetails {
                 property: measurement.property.clone(),
                 direction: measurement.direction.clone(),
-                value: measurement.value,
-                plus_minus: measurement.plus_minus,
+                amount: measurement.amount,
                 unit: measurement.unit.clone(),
                 standard: measurement.standard.clone(),
                 source: Some(measurement.source.id().to_string()),

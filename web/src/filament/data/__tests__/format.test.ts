@@ -9,6 +9,7 @@ import {
   grams,
   meters,
   money,
+  resultAmount,
   sourceLine,
   span,
   summary,
@@ -23,6 +24,16 @@ describe("a catalog value as the page reads it", () => {
     expect(span({ min: 60, max: 60 })).toBe("60");
     expect(degrees({ min: null, max: null })).toBe("—");
     expect(degrees(null)).toBe("—");
+  });
+
+  test("a data sheet result reads as its value, its range or bound, marked when approximate, or a dash", () => {
+    const exact = { value: 52, low: null, high: null, approximate: false };
+    expect(resultAmount(exact)).toBe("52");
+    expect(resultAmount({ ...exact, approximate: true })).toBe("~52");
+    expect(resultAmount({ ...exact, value: null, low: 30, high: 36 })).toBe("30–36");
+    expect(resultAmount({ ...exact, value: null, low: 30 })).toBe("≥ 30");
+    expect(resultAmount({ ...exact, value: null, high: 35 })).toBe("≤ 35");
+    expect(resultAmount({ ...exact, value: null, approximate: true })).toBe("—");
   });
 
   test("drying reads as its temperature and hours, either alone, or a dash", () => {

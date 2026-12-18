@@ -33,10 +33,12 @@ insert into colors values ('348f8e56-321a-525a-bfd2-a7939099d900', '2b918e7f-a64
 insert into filaments values ('d21a7b92-1449-50cd-a5a5-6765c1c91bc9', 'dec1d3b8-8039-58f8-b26d-fd2737915d32', 'PLA', 'PLA', 'openprinttag', '[]', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 50.0, 8.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, '{"drying":"openprinttag"}', NULL, NULL, NULL);
 insert into colors values ('8332fb5a-5b94-5556-8d54-8d80180d4eeb', 'd21a7b92-1449-50cd-a5a5-6765c1c91bc9', 'PolyTerra Charcoal', '#333333', NULL, 'openprinttag', '[]', '["gray"]', NULL, NULL, NULL, NULL, 'RAL 7021', NULL, '[]', 0, '{"hex":"openprinttag","ral":"openprinttag"}');
 insert into filaments values ('prusa-petg', 'brand-prusa', 'PETG', 'PETG', 'ofdb', '[1.75]', NULL, 1.28, 230.0, 250.0, 70.0, 90.0, NULL, NULL, 65.0, 4.0, 0.0, 50.0, NULL, NULL, 200.0, NULL, 0.25, NULL, NULL, 'https://example.test/maker/prusament-petg-tds.pdf', NULL, 0, '{"bed":"ofdb","data_sheet_url":"maker","datasheet":"maker","density":"maker","drying":"maker","fan":"maker","min_nozzle":"maker","nozzle":"maker","print_speed":"maker"}', NULL, 'petg', NULL);
-insert into measurements values ('prusa-petg', 0, 'tensile_strength', 'XY', 50.0, 1.5, 'MPa', 'ISO 527', 'maker');
-insert into measurements values ('prusa-petg', 1, 'heat_deflection_045', NULL, 74.0, NULL, '°C', 'ISO 75 0.45 MPa', 'maker');
-insert into measurements values ('prusa-petg', 2, 'vicat_softening', NULL, 85.0, NULL, '°C', 'ISO 306', 'ofdb');
-insert into measurements values ('prusa-petg', 3, 'melt_flow_rate', NULL, 20.0, NULL, 'g/10 min', 'ISO 1133', 'ofdb');
+insert into measurements values ('prusa-petg', 0, 'tensile_strength', 'XY', 50.0, 1.5, 'MPa', 'ISO 527', 'maker', NULL, NULL, 0, 'printed');
+insert into measurements values ('prusa-petg', 1, 'heat_deflection_045', NULL, 74.0, NULL, '°C', 'ISO 75 0.45 MPa', 'maker', NULL, NULL, 0, 'printed');
+insert into measurements values ('prusa-petg', 2, 'vicat_softening', NULL, 85.0, NULL, '°C', 'ISO 306', 'ofdb', NULL, NULL, 0, NULL);
+insert into measurements values ('prusa-petg', 3, 'melt_flow_rate', NULL, 20.0, NULL, 'g/10 min', 'ISO 1133', 'ofdb', NULL, NULL, 0, NULL);
+insert into measurements values ('prusa-petg', 4, 'tensile_modulus', 'XY', NULL, NULL, 'MPa', 'ISO 527', 'maker', 1900.0, 2100.0, 0, 'printed');
+insert into measurements values ('prusa-petg', 5, 'flexural_strength', NULL, 68.0, NULL, 'MPa', 'ISO 178', 'maker', NULL, NULL, 1, 'moulded');
 insert into colors values ('0f6c2f6e-0001-4000-8000-000000000005', 'prusa-petg', 'Prusa Orange', '#FF6A13', NULL, 'ofdb', '[]', '["orange"]', NULL, NULL, NULL, NULL, NULL, '1585 C', '[]', 0, '{"hex":"ofdb","pantone":"openprinttag"}');
 insert into color_aliases values ('868521e4-3d15-525d-87eb-dcc86fc4c9ce', '0f6c2f6e-0001-4000-8000-000000000005', 'openprinttag', NULL);
 insert into sizes values ('0f6c2f6e-0001-4000-8000-000000000005', 1.75, 0, 1000.0, 193.0, NULL, NULL, NULL, NULL, NULL, '{"empty_spool_weight":"ofdb"}', NULL);

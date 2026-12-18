@@ -252,6 +252,38 @@ fn the_image_build_checks_the_catalog_it_bundles() {
     );
 }
 
+#[test]
+fn a_catalog_with_a_result_it_cannot_show_is_refused() {
+    let refusals = [
+        (
+            "'ISO 178', 'maker', NULL, NULL, 1, 'moulded');",
+            "'ISO 178', 'maker', NULL, NULL, 1, 'extruded');",
+            "filament catalog unreadable: measurements.made names ways this Prism3D does not know",
+        ),
+        (
+            "'flexural_strength', NULL, 68.0,",
+            "'flexural_strength', NULL, NULL,",
+            "filament catalog unreadable: measurements has results with neither a value nor a range",
+        ),
+        (
+            "'maker', 1900.0, 2100.0, 0, 'printed');",
+            "'maker', 2100.0, 1900.0, 0, 'printed');",
+            "filament catalog unreadable: measurements has ranges whose lowest is above their highest",
+        ),
+    ];
+    for (at, (row, changed, expected)) in refusals.into_iter().enumerate() {
+        let folder = Folder(std::env::temp_dir().join(format!(
+            "filament-catalog-results-{}-{at}",
+            std::process::id()
+        )));
+        assert!(test_support::CATALOG_ROWS.contains(row), "{row}");
+        let rows = test_support::CATALOG_ROWS.replacen(row, changed, 1);
+        test_support::write_catalog(&folder.0, test_support::CATALOG_SCHEMA, &rows);
+        let refused = filament_service::check_catalog(&folder.0).expect_err("refused");
+        assert!(refused.starts_with(expected), "{refused}");
+    }
+}
+
 /// A folder the test made, removed when the test ends, whether it passes or fails.
 struct Folder(std::path::PathBuf);
 

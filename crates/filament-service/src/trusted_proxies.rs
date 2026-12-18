@@ -50,12 +50,13 @@ pub struct Proxy {
     pub last_forwarded_at: Option<DateTime<Utc>>,
 }
 
-/// The trusted proxies, oldest first, and the address this request reached the bundled proxy
-/// from, so a proxy in front of it can be recognized and trusted.
+/// The trusted proxies, oldest first and those added together (such as Tailscale serve's) by
+/// address, and the address this request reached the bundled proxy from, so a proxy in front of it
+/// can be recognized and trusted.
 async fn list(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, Failure> {
     let proxies: Vec<Proxy> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "select id, {SHOWN} as network, name, created_at, last_forwarded_at \
-         from trusted_proxies order by created_at, id"
+         from trusted_proxies order by created_at, network, id"
     )))
     .fetch_all(&state.pool)
     .await?;

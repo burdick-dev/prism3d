@@ -178,7 +178,7 @@ async fn a_used_up_spool_is_listed_only_when_asked_and_a_removed_one_only_by_its
 }
 
 #[tokio::test]
-async fn a_spool_without_a_density_is_left_out_and_says_why() {
+async fn a_spool_without_a_usable_density_or_any_values_is_left_out_and_says_why() {
     let service = listed().await;
     red(&service).await;
     let unknown = red(&service).await;
@@ -190,13 +190,40 @@ async fn a_spool_without_a_density_is_left_out_and_says_why() {
     )
     .await;
 
+    let zero = red(&service).await;
+    sql(
+        &service,
+        "update spools set details = jsonb_set(details, '{filament,density}', '0') \
+         where code = $1",
+        &zero,
+    )
+    .await;
+    let uncopied = red(&service).await;
+    sql(
+        &service,
+        "update spools set details = null where code = $1",
+        &uncopied,
+    )
+    .await;
+
     assert_eq!(ids(&list(&service, "").await), [1]);
-    let (status, body) = one(&service, "2").await;
+    for id in ["2", "3"] {
+        let (status, body) = one(&service, id).await;
+        assert_eq!(status, 404);
+        assert_eq!(
+            body["message"],
+            format!(
+                "Spool {id}'s diameter or density is not known, so it can't be shown as a \
+                 Spoolman spool. Add them to the spool in Prism3D."
+            )
+        );
+    }
+    let (status, body) = one(&service, "4").await;
     assert_eq!(status, 404);
     assert_eq!(
         body["message"],
-        "Spool 2's diameter or density is not known, so it can't be shown as a Spoolman spool. \
-         Add them to the spool in Prism3D."
+        "Spool 4 has no filament values, so it can't be shown as a Spoolman spool. Choose its \
+         color or enter its values in Prism3D."
     );
 }
 
@@ -220,4 +247,24 @@ async fn bad_input_and_unknown_spools_are_refused_as_spoolman_refuses_them() {
     assert_eq!(status, 422);
     assert_eq!(body["detail"][0]["loc"], json!(["query", "allow_archived"]));
     assert_eq!(body["detail"][0]["type"], "bool_parsing");
+}
+
+#[tokio::test]
+async fn a_method_not_served_on_a_spool_route_answers_as_an_unserved_route() {
+    let service = listed().await;
+    red(&service).await;
+    for (method, path) in [(Method::POST, "/spool"), (Method::DELETE, "/spool/1")] {
+        let response = reqwest::Client::new()
+            .request(method, service.url(&format!("/spoolman/api/v1{path}")))
+            .header("x-prism3d-client-address", PRINTER)
+            .send()
+            .await
+            .expect("request");
+        assert_eq!(response.status().as_u16(), 404, "{path}");
+        let body: Value = response.json().await.expect("json");
+        assert_eq!(
+            body,
+            json!({ "message": "Prism3D does not serve this Spoolman route." })
+        );
+    }
 }

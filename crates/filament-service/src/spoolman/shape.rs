@@ -35,8 +35,9 @@ pub fn filament_key(read: &Read) -> Option<Value> {
     let diameter = details
         .size
         .diameter
-        .or_else(|| details.filament.diameters.first().copied())?;
-    let density = details.filament.density?;
+        .or_else(|| details.filament.diameters.first().copied())
+        .filter(|mm| *mm > 0.0)?;
+    let density = details.filament.density.filter(|density| *density > 0.0)?;
     let hexes: Vec<String> = hex_list(&details.color.hexes, details.color.hex.as_ref())
         .iter()
         .map(|hex| hex.trim_start_matches('#').to_uppercase())
@@ -163,7 +164,7 @@ pub fn spool(read: &Read, filament: Value, used: Used) -> Value {
     put(&mut object, "spool_weight", json!(row.empty_grams));
     object.insert("used_weight".into(), json!(used_grams));
     put(&mut object, "remaining_length", measure(remaining));
-    object.insert("used_length".into(), measure(used_grams));
+    put(&mut object, "used_length", measure(used_grams));
     put(
         &mut object,
         "location",

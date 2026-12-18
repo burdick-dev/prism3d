@@ -19,8 +19,8 @@ use support::spoolman::remaining;
 use support::spoolman::send;
 use support::spoolman::shelf;
 
-/// The values `pointer` names in `answer`, where `*` is every item of a list; `None` for one
-/// that is missing or `null`.
+/// The values `pointer` names in `answer`, where `*` is every item of a list, so an empty list
+/// names none; `None` for one that is missing or `null`.
 fn values<'a>(answer: &'a Value, pointer: &str) -> Vec<Option<&'a Value>> {
     let mut found = vec![Some(answer)];
     for segment in pointer.split('/').skip(1) {
@@ -65,7 +65,7 @@ async fn drive(client: &str) {
             let pointer = pointer.as_str().expect("pointer");
             let found = values(&answer, pointer);
             assert!(
-                !found.is_empty() && found.iter().all(Option::is_some),
+                found.iter().all(Option::is_some),
                 "{client}: {method} {path} answered without {pointer}: {answer}"
             );
         }
@@ -86,6 +86,8 @@ fn a_pointer_names_each_item_of_a_list() {
     assert_eq!(densities.len(), 2);
     assert!(densities[0].is_some() && densities[1].is_none());
     assert!(values(&answer, "/*/id").iter().all(Option::is_some));
+    assert!(values(&serde_json::json!([]), "/*/key").is_empty());
+    assert_eq!(values(&answer, "/missing"), [None]);
 }
 
 #[tokio::test]

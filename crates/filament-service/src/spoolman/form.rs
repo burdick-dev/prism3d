@@ -187,22 +187,10 @@ pub fn answered(failure: Failure) -> Result<Response, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use axum::body::to_bytes;
+    use crate::spoolman::testing::fields;
+    use crate::spoolman::testing::said;
 
     use super::*;
-
-    async fn said(response: Response) -> (u16, Value) {
-        let status = response.status().as_u16();
-        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap())
-    }
-
-    fn fields(value: Value) -> Fields {
-        match value {
-            Value::Object(fields) => fields,
-            _ => unreachable!(),
-        }
-    }
 
     #[tokio::test]
     async fn a_body_spoolman_could_not_read_is_invalid_where_it_is_wrong() {

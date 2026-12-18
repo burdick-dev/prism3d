@@ -138,6 +138,21 @@ pub async fn found(
     })
 }
 
+/// The spool a path's `spool_id` names: its number, its code and how it is shown; or the answer
+/// to an id that is not a number or a spool that is not shown.
+pub async fn spool_at(
+    pool: &PgPool,
+    id: &str,
+) -> Result<Result<(i64, String, Value), Response>, sqlx::Error> {
+    let number = match number(id) {
+        Ok(number) => number,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    Ok(found(pool, number)
+        .await?
+        .map(|(code, spool)| (number, code, spool)))
+}
+
 /// One spool by its number, used up or removed too. Asked to upgrade, the path is the websocket
 /// for that spool's changes instead.
 pub async fn one(

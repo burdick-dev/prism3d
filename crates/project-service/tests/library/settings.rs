@@ -21,7 +21,7 @@ fn settings_url(api: &Api) -> String {
         .replace("/projects/library", "/projects/storage/settings")
 }
 
-async fn read(api: &Api, profile: Uuid) -> Value {
+pub(super) async fn read(api: &Api, profile: Uuid) -> Value {
     let response = api
         .client
         .get(settings_url(api))
@@ -38,7 +38,7 @@ async fn read(api: &Api, profile: Uuid) -> Value {
     response_json(response, 200).await
 }
 
-async fn save(api: &Api, profile: Option<Uuid>, body: Value, status: u16) -> Value {
+pub(super) async fn save(api: &Api, profile: Option<Uuid>, body: Value, status: u16) -> Value {
     let mut request = api.client.put(settings_url(api)).json(&body);
     if let Some(profile) = profile {
         request = request.header("X-Prism3D-Profile", profile.to_string());
@@ -48,7 +48,7 @@ async fn save(api: &Api, profile: Option<Uuid>, body: Value, status: u16) -> Val
 
 fn external(storage: &Rustfs, revision: &Value) -> Value {
     json!({
-        "mode": "external",
+        "action": "add_s3", "name":"Studio",
         "revision": revision,
         "endpoint": format!("{}/", storage.endpoint),
         "bucket": BUCKET,
@@ -67,36 +67,289 @@ async fn requires_a_trusted_profile_and_never_edits_explicit_deployment_storage(
         401,
     )
     .await;
-    save(&api, None, json!({"mode":"bundled","revision":"old"}), 401).await;
+    save(&api, None, json!({}), 401).await;
     let current = read(&api, profile).await;
-    assert_eq!(current["mode"], "unavailable");
-    assert_eq!(current["can_configure"], false);
+    assert_eq!(current["locations"], json!([]));
+    assert_eq!(current["can_add_s3"], false);
+    let storage = Rustfs::start().await;
+    save(
+        &api,
+        Some(profile),
+        external(&storage, &current["revision"]),
+        403,
+    )
+    .await;
+    let api = Api::start(storage.config(BUCKET)).await;
+    let current = read(&api, profile).await;
+    let managed = &current["locations"][0];
+    assert_eq!(managed["kind"], "managed");
+    assert!(managed["external"].is_null());
+    save(
+        &api,
+        Some(profile),
+        json!({
+            "action":"rotate","id":managed["id"],"revision":current["revision"],
+            "access_key_id":"new","secret_access_key":"new"
+        }),
+        403,
+    )
+    .await;
+    let saved = response_json(
+        api.import(profile, form(Uuid::new_v4(), "Model", SOURCE, fixture()))
+            .await,
+        201,
+    )
+    .await;
+    let changed = Api::start_on(api.postgres.clone(), storage.config("another-bucket")).await;
+    let after = read(&changed, profile).await;
+    assert_eq!(after["locations"][0]["available"], false);
+    assert_eq!(after["locations"][0]["id"], saved["location_id"]);
+    response_json(
+        changed.get(&download_path(&saved), Some(profile)).await,
+        503,
+    )
+    .await;
+}
 
-    let key = key_file();
-    for (name, expected_mode) in [("PROJECT_S3_BUCKET", "managed"), ("unused", "unavailable")] {
-        let config = Config::from_lookup(|key_name| match key_name {
-            "PROJECT_STORAGE_SETTINGS_KEY_FILE" => Some(key.path().to_str().unwrap().to_owned()),
-            "PROJECT_S3_ACCESS_KEY_ID" | "PROJECT_S3_SECRET_ACCESS_KEY" => Some("not-used".into()),
-            field if field == name => Some(BUCKET.into()),
-            _ => None,
+fn download_path(project: &Value) -> String {
+    format!(
+        "/{}/revisions/{}/download",
+        project["id"].as_str().unwrap(),
+        project["revision_id"].as_str().unwrap()
+    )
+}
+
+#[tokio::test]
+async fn filesystem_roots_are_allowlisted_and_removed_ids_never_retarget() {
+    let root = tempfile::tempdir().unwrap();
+    let mounts = root.path().canonicalize().unwrap();
+    let path = mounts.join("archive");
+    std::fs::create_dir(&path).unwrap();
+    let roots = json!({"NAS":path, "Missing":mounts.join("not-mounted")});
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config_with_roots(BUCKET, &storage.endpoint, roots)).await;
+    let profile = Uuid::new_v4();
+    let initial = read(&api, profile).await;
+    assert!(!initial.to_string().contains(path.to_str().unwrap()));
+    let add = |revision: &Value, root: &str| {
+        json!({
+            "action":"add_filesystem","root":root,"name":"Archive","revision":revision
         })
+    };
+    for invalid in ["Missing", "../NAS", path.to_str().unwrap()] {
+        save(&api, Some(profile), add(&initial["revision"], invalid), 422).await;
+    }
+    assert!(!mounts.join("not-mounted").exists());
+    let saved = save(&api, Some(profile), add(&initial["revision"], "NAS"), 200).await;
+    let archive = &saved["locations"][1];
+    assert_eq!(archive["available"], true);
+    assert_eq!(saved["roots"], json!(["Missing"]));
+    let remove = |id: &Value| json!({"action":"remove","id":id,"revision":saved["revision"]});
+    save(
+        &api,
+        Some(profile),
+        remove(&saved["locations"][0]["id"]),
+        409,
+    )
+    .await;
+    let removed = save(&api, Some(profile), remove(&archive["id"]), 200).await;
+    let again = save(&api, Some(profile), add(&removed["revision"], "NAS"), 200).await;
+    assert_ne!(again["locations"][1]["id"], archive["id"]);
+    let upload = |id: &Value| {
+        form(Uuid::new_v4(), "Stand", SOURCE, fixture())
+            .text("location_id", id.as_str().unwrap().to_owned())
+    };
+    response_json(api.import(profile, upload(&archive["id"])).await, 409).await;
+    let id = &again["locations"][1]["id"];
+    let project = response_json(api.import(profile, upload(id)).await, 201).await;
+    assert_eq!(project["location_id"], *id);
+    save(
+        &api,
+        Some(profile),
+        json!({"action":"remove","id":id,"revision":again["revision"]}),
+        409,
+    )
+    .await;
+    let renamed = save(
+        &api,
+        Some(profile),
+        json!({
+            "action":"rename","id":id,"name":"New name","revision":again["revision"]
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(renamed["locations"][1]["id"], *id);
+    let changed = tempfile::tempdir().unwrap();
+    let config = storage.config_with_roots(
+        BUCKET,
+        &storage.endpoint,
+        json!({"NAS":changed.path().canonicalize().unwrap()}),
+    );
+    let restarted = Api::start_on(api.postgres.clone(), config).await;
+    assert_eq!(
+        read(&restarted, profile).await["locations"][1]["available"],
+        false
+    );
+    response_json(
+        restarted.get(&download_path(&project), Some(profile)).await,
+        503,
+    )
+    .await;
+    assert_roundtrip(api.get(&download_path(&project), Some(profile)).await).await;
+}
+
+#[tokio::test]
+async fn correcting_an_unused_deployment_assigns_a_new_identity() {
+    let storage = Rustfs::start().await;
+    let profile = Uuid::new_v4();
+    let wrong = Api::start(storage.config("typo")).await;
+    let before = read(&wrong, profile).await;
+    let stale = &before["locations"][0]["id"];
+    let fixed = Api::start_on(wrong.postgres.clone(), storage.config(BUCKET)).await;
+    let after = read(&fixed, profile).await;
+    assert_ne!(*stale, after["locations"][0]["id"]);
+    assert_eq!(after["locations"][0]["is_default"], true);
+    assert_eq!(after["locations"][0]["available"], true);
+    let old = form(Uuid::new_v4(), "Model", SOURCE, fixture())
+        .text("location_id", stale.as_str().unwrap().to_owned());
+    response_json(fixed.import(profile, old).await, 409).await;
+}
+
+#[tokio::test]
+async fn upgrade_honors_an_explicit_deployment_over_a_superseded_settings_bucket() {
+    let storage = Rustfs::start().await;
+    let profile = Uuid::new_v4();
+    let old = Arc::new(test_support::postgres().await);
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.dangerous_set_table_name("_project_migrations");
+    migrations.run_to(4, &old.pool).await.unwrap();
+    sqlx::query(
+        "update project_storage_settings set bucket='previous',region='us-east-1',credentials=$1",
+    )
+    .bind(vec![0u8; 32])
+    .execute(&old.pool)
+    .await
+    .unwrap();
+    let api = Api::start_on(old, storage.config(BUCKET)).await;
+    let settings = read(&api, profile).await;
+    let active = settings["locations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["is_default"] == true)
         .unwrap();
-        let api = Api::start(config).await;
-        let current = read(&api, profile).await;
-        assert_eq!(current["mode"], expected_mode);
-        assert_eq!(current["can_configure"], false);
-        save(
-            &api,
-            Some(profile),
-            json!({"mode":"bundled","revision":current["revision"]}),
-            403,
-        )
-        .await;
+    assert_eq!(active["kind"], "managed");
+    assert_eq!(active["available"], true);
+}
+
+#[tokio::test]
+async fn restoring_managed_storage_after_a_misconfigured_upgrade_recovers_the_existing_project() {
+    let storage = Rustfs::start().await;
+    let profile = Uuid::new_v4();
+    let seed = Api::start(storage.config(BUCKET)).await;
+    let project = response_json(
+        seed.import(profile, form(Uuid::new_v4(), "Existing", SOURCE, fixture()))
+            .await,
+        201,
+    )
+    .await;
+    let digest: Vec<u8> =
+        sqlx::query_scalar("select bound_destination from project_storage_locations")
+            .fetch_one(seed.pool())
+            .await
+            .unwrap();
+    let old = Arc::new(test_support::postgres().await);
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.dangerous_set_table_name("_project_migrations");
+    migrations.run_to(4, &old.pool).await.unwrap();
+    sqlx::query(
+        "update project_storage_settings set bucket='previous',region='us-east-1',credentials=$1,bound_destination=$2"
+    ).bind(vec![0u8;32]).bind(digest).execute(&old.pool).await.unwrap();
+    copy_old_project(seed.pool(), &old.pool).await;
+    let wrong = Api::start_on(old.clone(), storage.config("wrong-bucket")).await;
+    let download = download_path(&project);
+    response_json(wrong.get(&download, Some(profile)).await, 503).await;
+    let restored = Api::start_on(old, storage.config(BUCKET)).await;
+    let settings = read(&restored, profile).await;
+    assert_eq!(settings["locations"].as_array().unwrap().len(), 1);
+    assert_eq!(settings["locations"][0]["kind"], "managed");
+    assert_roundtrip(restored.get(&download, Some(profile)).await).await;
+}
+
+#[tokio::test]
+async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
+    let storage = Rustfs::start().await;
+    let key = key_file();
+    let profile = Uuid::new_v4();
+    let seed = Api::start(editable_config(&key)).await;
+    let initial = read(&seed, profile).await;
+    save(
+        &seed,
+        Some(profile),
+        external(&storage, &initial["revision"]),
+        200,
+    )
+    .await;
+    let receipt = Uuid::new_v4();
+    let upload = || form(receipt, "Existing", SOURCE, fixture());
+    let saved = response_json(seed.import(profile, upload()).await, 201).await;
+
+    // Use actual encrypted credentials and a complete immutable revision to
+    // populate a separate pre-upgrade database, with the same RustFS objects.
+    let old = Arc::new(test_support::postgres().await);
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.dangerous_set_table_name("_project_migrations");
+    migrations.run_to(4, &old.pool).await.unwrap();
+    let (ciphertext, digest): (Vec<u8>, Vec<u8>) = sqlx::query_as(
+        "select credentials,bound_destination from project_storage_locations where kind='external'",
+    )
+    .fetch_one(seed.pool())
+    .await
+    .unwrap();
+    sqlx::query("update project_storage_settings set endpoint=$1,bucket=$2,region='us-east-1',credentials=$3,bound_destination=$4")
+        .bind(&storage.endpoint).bind(BUCKET).bind(&ciphertext).bind(digest).execute(&old.pool).await.unwrap();
+    copy_old_project(seed.pool(), &old.pool).await;
+    let upgraded = Api::start_on(old, editable_config(&key)).await;
+    let settings = read(&upgraded, profile).await;
+    let location = &settings["locations"][0];
+    assert_eq!(location["kind"], "external");
+    assert_eq!(location["is_default"], true);
+    assert_eq!(location["in_use"], true);
+    let replay = response_json(upgraded.import(profile, upload()).await, 200).await;
+    assert_eq!(replay["id"], saved["id"]);
+    assert_eq!(replay["revision_id"], saved["revision_id"]);
+    assert_eq!(replay["location_id"], location["id"]);
+    assert_roundtrip(upgraded.get(&download_path(&saved), Some(profile)).await).await;
+}
+
+async fn copy_old_project(seed: &PgPool, old: &PgPool) {
+    for table in [
+        "projects",
+        "project_members",
+        "project_models",
+        "project_files",
+        "project_file_revisions",
+        "project_imports",
+    ] {
+        let data: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "select to_jsonb(row_data) from {table} row_data"
+        )))
+        .fetch_one(seed)
+        .await
+        .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "insert into {table} select * from jsonb_populate_record(null::{table}, $1)"
+        )))
+        .bind(data)
+        .execute(old)
+        .await
+        .unwrap();
     }
 }
 
 #[tokio::test]
-async fn switches_before_import_and_keeps_only_encrypted_credentials_in_postgres() {
+async fn registers_external_without_replacing_bundled_and_encrypts_credentials() {
     let storage = Rustfs::start().await;
     let keys = tempfile::tempdir().unwrap();
     tokio::fs::write(keys.path().join("access-key"), "not-used")
@@ -117,8 +370,8 @@ async fn switches_before_import_and_keeps_only_encrypted_credentials_in_postgres
     let api = Api::start(config()).await;
     let profile = Uuid::new_v4();
     let bundled = read(&api, profile).await;
-    assert_eq!(bundled["mode"], "bundled");
-    assert_eq!(bundled["can_configure"], true);
+    assert_eq!(bundled["locations"][0]["kind"], "bundled");
+    assert_eq!(bundled["can_add_s3"], true);
     let saved = save(
         &api,
         Some(profile),
@@ -127,37 +380,24 @@ async fn switches_before_import_and_keeps_only_encrypted_credentials_in_postgres
     )
     .await;
     assert_ne!(bundled["revision"], saved["revision"]);
+    assert_eq!(saved["locations"].as_array().unwrap().len(), 2);
+    assert_eq!(saved["locations"][0]["is_default"], true);
+    let studio = &saved["locations"][1];
+    assert_eq!(studio["kind"], "external");
+    assert_eq!(studio["is_default"], false);
     assert_eq!(
-        saved,
-        json!({
-            "mode": "external", "can_configure": true, "destination_locked": false,
-            "revision": saved["revision"], "has_credentials": true,
-            "external": {"endpoint": storage.endpoint, "bucket":BUCKET,"region":"us-east-1"}
-        })
+        studio["external"],
+        json!({"endpoint":storage.endpoint,"bucket":BUCKET,"region":"us-east-1"})
     );
-    let restored = save(
-        &api,
-        Some(profile),
-        json!({"mode": "bundled", "revision": saved["revision"]}),
-        200,
+    assert_eq!(studio["available"], true);
+    let persisted: String = sqlx::query_scalar(
+        "select to_jsonb(s)::text from project_storage_locations s where kind='external'",
     )
-    .await;
-    assert_eq!(restored["mode"], "bundled");
-    assert_eq!(restored["has_credentials"], false);
-    assert!(restored["external"].is_null());
-    let saved = save(
-        &api,
-        Some(profile),
-        external(&storage, &restored["revision"]),
-        200,
-    )
-    .await;
-    let persisted: String =
-        sqlx::query_scalar("select to_jsonb(s)::text from project_storage_settings s")
-            .fetch_one(api.pool())
-            .await
-            .unwrap();
+    .fetch_one(api.pool())
+    .await
+    .unwrap();
     for credential in [&storage.access, &storage.secret] {
+        assert!(!saved.to_string().contains(credential));
         assert!(!persisted.contains(credential));
         assert!(!persisted.contains(&hex::encode(credential)));
     }
@@ -167,7 +407,8 @@ async fn switches_before_import_and_keeps_only_encrypted_credentials_in_postgres
         other_instance
             .import(
                 profile,
-                form(Uuid::new_v4(), "Desk bracket", SOURCE, fixture()),
+                form(Uuid::new_v4(), "Desk bracket", SOURCE, fixture())
+                    .text("location_id", studio["id"].as_str().unwrap().to_owned()),
             )
             .await,
         201,
@@ -204,7 +445,7 @@ async fn invalid_connections_and_stale_edits_do_not_replace_settings() {
 }
 
 #[tokio::test]
-async fn import_locks_the_destination_workshop_wide_but_credentials_can_be_recovered() {
+async fn recovers_credentials_for_the_same_location_without_retargeting() {
     let storage = Rustfs::start().await;
     let key = key_file();
     let api = Api::start(editable_config(&key)).await;
@@ -228,40 +469,31 @@ async fn import_locks_the_destination_workshop_wide_but_credentials_can_be_recov
     .await;
     let other_profile = Uuid::new_v4();
     let locked = read(&api, other_profile).await;
-    assert_eq!(locked["destination_locked"], true);
-    save(
-        &api,
-        Some(other_profile),
-        json!({"mode":"bundled","revision":locked["revision"]}),
-        409,
-    )
-    .await;
-    let mut different = external(&storage, &locked["revision"]);
+    assert_eq!(locked["locations"][0]["in_use"], true);
+    let rotation = json!({"action":"rotate","revision":locked["revision"],"id":project["location_id"],
+        "access_key_id":storage.access,"secret_access_key":storage.secret});
+    let mut different = rotation.clone();
     different["bucket"] = json!("not-the-configured-bucket");
-    save(&api, Some(other_profile), different, 409).await;
+    save(&api, Some(other_profile), different, 422).await;
 
     let replacement = key_file();
     let restarted = Api::start_on(api.postgres.clone(), editable_config(&replacement)).await;
     let unavailable = read(&restarted, other_profile).await;
-    assert_eq!(unavailable["mode"], "external");
-    assert_eq!(unavailable["external"], locked["external"]);
-    assert_eq!(unavailable["has_credentials"], false);
+    assert_eq!(unavailable["locations"][0]["kind"], "external");
+    assert_eq!(
+        unavailable["locations"][0]["external"],
+        locked["locations"][0]["external"]
+    );
+    assert_eq!(unavailable["locations"][0]["available"], false);
     let download = format!(
         "/{}/revisions/{}/download",
         project["id"].as_str().unwrap(),
         project["revision_id"].as_str().unwrap()
     );
     response_json(restarted.get(&download, Some(profile)).await, 503).await;
-    let rotated = save(
-        &restarted,
-        Some(other_profile),
-        external(&storage, &unavailable["revision"]),
-        200,
-    )
-    .await;
-    assert_eq!(rotated["mode"], "external");
-    assert_eq!(rotated["destination_locked"], true);
-    assert_eq!(rotated["has_credentials"], true);
+    let rotated = save(&restarted, Some(other_profile), rotation, 200).await;
+    assert_eq!(rotated["locations"][0]["id"], project["location_id"]);
+    assert_eq!(rotated["locations"][0]["available"], true);
     assert_eq!(restarted.get(&download, Some(profile)).await.status(), 200);
 }
 
@@ -311,7 +543,7 @@ async fn rejects_stale_or_invalid_settings_without_contacting_an_endpoint_and_ne
     let profile = Uuid::new_v4();
     let current = read(&api, profile).await;
     let mut draft = json!({
-        "mode":"external", "revision":Uuid::new_v4().to_string(), "endpoint": endpoint,
+        "action":"add_s3", "name":"Remote","revision":Uuid::new_v4().to_string(), "endpoint": endpoint,
         "access_key_id":"test-key", "secret_access_key":"test-secret", "bucket":BUCKET,
         "region":"us-east-1"
     });
@@ -337,7 +569,7 @@ async fn rejects_stale_or_invalid_settings_without_contacting_an_endpoint_and_ne
 }
 
 #[tokio::test]
-async fn an_upload_to_the_previous_destination_cannot_publish_after_a_switch() {
+async fn a_default_change_never_redirects_an_import_and_removal_respects_active_writers() {
     let storage = Rustfs::start().await;
     const NEXT_BUCKET: &str = "projects-next";
     storage
@@ -356,24 +588,49 @@ async fn an_upload_to_the_previous_destination_cannot_publish_after_a_switch() {
     let mut first = external(&storage, &current["revision"]);
     first["endpoint"] = json!(relay);
     let first = save(&api, Some(profile), first, 200).await;
-    let import_id = Uuid::new_v4();
-    let request = || form(import_id, "Desk bracket", SOURCE, fixture());
+    let original = &first["locations"][0]["id"];
+    let mut next = external(&storage, &first["revision"]);
+    next["bucket"] = json!(NEXT_BUCKET);
+    next["name"] = json!("New");
+    let added = save(&api, Some(profile), next, 200).await;
+    let id = &added["locations"][1]["id"];
+    let request = || {
+        form(Uuid::new_v4(), "Desk bracket", SOURCE, fixture())
+            .text("location_id", original.as_str().unwrap().to_owned())
+    };
     let (upload, ()) = tokio::join!(api.import(profile, request()), async {
         tokio::time::timeout(Duration::from_secs(10), putting.notified())
             .await
             .unwrap();
-        let mut next = external(&storage, &first["revision"]);
-        next["bucket"] = json!(NEXT_BUCKET);
-        save(&api, Some(profile), next, 200).await;
+        let changed = save(
+            &api,
+            Some(profile),
+            json!({
+                "action":"make_default","revision":added["revision"],"id":id
+            }),
+            200,
+        )
+        .await;
+        save(
+            &api,
+            Some(profile),
+            json!({
+                "action":"remove","revision":changed["revision"],"id":original
+            }),
+            409,
+        )
+        .await;
         resume.notify_one();
     },);
-    response_json(upload, 409).await;
-    assert_eq!(read(&api, profile).await["destination_locked"], false);
+    let first_project = response_json(upload, 201).await;
+    assert_eq!(first_project["location_id"], *original);
+    assert_blob_storage(&storage.s3).await;
+    let other = form(Uuid::new_v4(), "New", SOURCE, fixture());
     assert_eq!(
-        response_json(api.get("", Some(profile)).await, 200).await["projects"],
-        json!([])
+        response_json(api.import(profile, other).await, 201).await["location_id"],
+        *id
     );
-    response_json(api.import(profile, request()).await, 201).await;
+    assert_roundtrip(api.get(&download_path(&first_project), Some(profile)).await).await;
     let objects = storage
         .s3
         .list_objects_v2()
@@ -386,7 +643,7 @@ async fn an_upload_to_the_previous_destination_cannot_publish_after_a_switch() {
 }
 
 #[tokio::test]
-async fn a_first_import_can_lock_the_destination_while_settings_are_validating_another_store() {
+async fn a_settings_edit_during_validation_rejects_the_stale_addition() {
     let storage = Rustfs::start().await;
     let key = key_file();
     let api = Api::start(editable_config(&key)).await;
@@ -403,18 +660,20 @@ async fn a_first_import_can_lock_the_destination_while_settings_are_validating_a
         gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::HEAD).await;
     let mut candidate = external(&storage, &initial["revision"]);
     candidate["endpoint"] = json!(relay);
+    candidate["name"] = json!("New");
     tokio::join!(save(&api, Some(profile), candidate, 409), async {
         tokio::time::timeout(Duration::from_secs(5), probing.notified())
             .await
             .unwrap();
-        let upload = form(Uuid::new_v4(), "Desk bracket", SOURCE, fixture());
-        response_json(api.import(profile, upload).await, 201).await;
+        save(&api, Some(profile),json!({
+            "action":"rename","revision":initial["revision"],"id":initial["locations"][0]["id"],"name":"Renamed"
+        }),200).await;
         resume.notify_one();
     });
     let locked = read(&api, profile).await;
-    assert_eq!(locked["revision"], initial["revision"]);
-    assert_eq!(locked["external"], initial["external"]);
-    assert_eq!(locked["destination_locked"], true);
+    assert_ne!(locked["revision"], initial["revision"]);
+    assert_eq!(locked["locations"].as_array().unwrap().len(), 1);
+    assert_eq!(locked["locations"][0]["name"], "Renamed");
     relay_task.abort();
 }
 
@@ -432,13 +691,16 @@ async fn encrypted_credentials_do_not_open_under_a_different_destination() {
         200,
     )
     .await;
-    sqlx::query("update project_storage_settings set region = 'us-west-2'")
+    sqlx::query("update project_storage_locations set region = 'us-west-2'")
         .execute(api.pool())
         .await
         .unwrap();
     let mismatched = read(&api, profile).await;
-    assert_eq!(mismatched["external"]["region"], "us-west-2");
-    assert_eq!(mismatched["has_credentials"], false);
+    assert_eq!(
+        mismatched["locations"][0]["external"]["region"],
+        "us-west-2"
+    );
+    assert_eq!(mismatched["locations"][0]["available"], false);
 }
 
 pub(super) async fn gated_rustfs_relay(

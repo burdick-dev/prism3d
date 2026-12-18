@@ -66,6 +66,13 @@ async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, StdF
     Ok((
         Import {
             import_id,
+            location_id: fields
+                .remove("location_id")
+                .map(|id| {
+                    Uuid::parse_str(&id)
+                        .map_err(|_| ApiError::invalid("Choose a valid storage location."))
+                })
+                .transpose()?,
             title: fields.remove("title").and_then(|title| non_empty(&title)),
             source_url,
             creator: fields
@@ -85,6 +92,7 @@ fn import_field(name: &str) -> bool {
     matches!(
         name,
         "import_id"
+            | "location_id"
             | "title"
             | "source_url"
             | "creator"

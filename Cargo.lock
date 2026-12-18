@@ -4494,6 +4494,7 @@ dependencies = [
  "quick-xml",
  "reqwest 0.12.28",
  "roxmltree 0.21.3",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -43,6 +43,9 @@ pub async fn start_configured(
     migrate(&pool)
         .await
         .map_err(|error| format!("database migration failed: {error}"))?;
+    library::register_deployment(&pool, &config.storage)
+        .await
+        .map_err(|_| "could not register Projects storage locations")?;
 
     let mut router = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -66,6 +69,7 @@ pub async fn start_configured(
             pool.clone(),
             config.storage.clone(),
             config.storage_key.clone(),
+            config.storage_roots.clone(),
         ))
         .merge(discover::routes(pool, config)?);
     let listener = TcpListener::bind(bind)

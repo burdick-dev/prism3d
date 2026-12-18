@@ -1,96 +1,236 @@
-use sqlx::{PgExecutor, PgTransaction};
+use sqlx::{PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
 
-use super::{Destination, DestinationId};
-
-pub(super) struct External {
-    pub destination: Destination,
-    pub credentials: Vec<u8>,
-}
-
-pub(in crate::library) struct Snapshot {
-    pub(super) revision: Uuid,
-    pub(super) external: Option<External>,
-    pub(super) bound_destination: Option<Vec<u8>>,
-    pub(super) destination_locked: bool,
-}
+use super::{ApiError, Destination, Storage, conflict};
 
 #[derive(sqlx::FromRow)]
-struct Row {
-    revision: Uuid,
-    endpoint: Option<String>,
-    bucket: Option<String>,
-    region: Option<String>,
-    credentials: Option<Vec<u8>>,
-    bound_destination: Option<Vec<u8>>,
-    destination_locked: bool,
+pub(super) struct Location {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: String,
+    pub root: Option<String>,
+    pub root_id: Option<Uuid>,
+    pub bound_destination: Option<Vec<u8>>,
+    pub endpoint: Option<String>,
+    pub bucket: Option<String>,
+    pub region: Option<String>,
+    pub credentials: Option<Vec<u8>>,
+    pub in_use: bool,
 }
 
-pub(in crate::library) async fn read<'a>(db: impl PgExecutor<'a>) -> Result<Snapshot, sqlx::Error> {
-    let row: Row = sqlx::query_as(
-        "select revision, endpoint, bucket, region, credentials, bound_destination,
-                bound_destination is not null or exists(select 1 from project_file_revisions)
-                    as destination_locked
-         from project_storage_settings where singleton",
+impl Location {
+    pub fn external(&self) -> Option<Destination> {
+        Some(Destination {
+            endpoint: self.endpoint.clone(),
+            bucket: self.bucket.clone()?,
+            region: self.region.clone()?,
+        })
+    }
+}
+
+pub(super) struct Registry {
+    pub revision: Uuid,
+    pub default_id: Option<Uuid>,
+    pub locations: Vec<Location>,
+}
+
+impl Registry {
+    pub fn find(&self, id: Uuid) -> Result<&Location, ApiError> {
+        self.locations
+            .iter()
+            .find(|location| location.id == id)
+            .ok_or_else(conflict)
+    }
+}
+
+pub(super) async fn read(pool: &PgPool) -> Result<Registry, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let (revision, default_id) = sqlx::query_as(
+        "select revision, default_id from project_storage_settings where singleton for share",
     )
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?;
-    Ok(Snapshot {
-        revision: row.revision,
-        external: row.bucket.zip(row.region).zip(row.credentials).map(
-            |((bucket, region), credentials)| External {
-                destination: Destination {
-                    endpoint: row.endpoint,
-                    bucket,
-                    region,
-                },
-                credentials,
-            },
-        ),
-        bound_destination: row.bound_destination,
-        destination_locked: row.destination_locked,
+    let locations = sqlx::query_as(
+        "select l.*, exists(select from projects where location_id=l.id) as in_use
+         from project_storage_locations l order by created_at, id",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Registry {
+        revision,
+        default_id,
+        locations,
     })
 }
 
-pub(in crate::library) async fn lock(tx: &mut PgTransaction<'_>) -> Result<Snapshot, sqlx::Error> {
-    sqlx::query("select singleton from project_storage_settings where singleton for update")
+pub(super) async fn location<'a>(db: impl PgExecutor<'a>, id: Uuid) -> Result<Location, ApiError> {
+    sqlx::query_as(
+        "select l.*, exists(select from projects where location_id=l.id) as in_use
+         from project_storage_locations l where id=$1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(conflict)
+}
+
+pub(in crate::library) async fn lock(tx: &mut PgTransaction<'_>) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar("select revision from project_storage_settings where singleton for update")
+        .fetch_one(&mut **tx)
+        .await
+}
+
+pub(in crate::library) async fn default_id(tx: &mut PgTransaction<'_>) -> Result<Uuid, ApiError> {
+    sqlx::query_scalar::<_, Option<Uuid>>(
+        "select default_id from project_storage_settings where singleton",
+    )
+    .fetch_one(&mut **tx)
+    .await?
+    .ok_or_else(|| ApiError::storage("resolve default location"))
+}
+
+/// Pin identity without blocking renames, credential rotation or default changes.
+/// Removal takes the conflicting row lock with NOWAIT and reports a conflict.
+pub(in crate::library) async fn reserve(
+    tx: &mut PgTransaction<'_>,
+    id: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query("select id from project_storage_locations where id=$1 for key share")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(conflict)?;
+    Ok(())
+}
+
+pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
+    sqlx::query("select id from project_storage_locations where id=$1 for update nowait")
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|error| {
+            if error.as_database_error().and_then(|e| e.code()).as_deref() == Some("55P03") {
+                conflict()
+            } else {
+                error.into()
+            }
+        })?;
+    let result = sqlx::query(
+        "delete from project_storage_locations where id=$1 and kind <> 'deployment'
+         and not exists(select from project_storage_settings where default_id=$1)
+         and not exists(select from projects where location_id=$1)",
+    )
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(conflict());
+    }
+    Ok(())
+}
+
+/// Migration 5 preserves the previous S3 fingerprint and encrypted settings.
+/// Never guess another destination for an already bound deployment slot.
+pub(crate) async fn register_deployment(
+    pool: &PgPool,
+    storage: &Storage,
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    lock(&mut tx).await?;
+    resolve_legacy(&mut tx, storage).await?;
+    let Some(bucket) = storage.deployment_bucket() else {
+        return tx.commit().await;
+    };
+    let digest = bucket.id.as_slice();
+    let inserted: Option<Uuid> = sqlx::query_scalar(
+        "insert into project_storage_locations (kind,name,bound_destination)
+         select 'deployment', candidate, $1
+         from (select n, case when n=1 then 'Workshop Library' else 'Workshop Library ' || n end candidate
+               from generate_series(1,1+(select count(*) from project_storage_locations)) n) names
+         where not exists (select from project_storage_locations
+                           where kind='deployment' or lower(name)=lower(candidate))
+         order by n limit 1 returning id",
+    )
+    .bind(digest)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if inserted.is_some() || reconcile_deployment(&mut tx, digest).await? {
+        sqlx::query(
+            "update project_storage_settings
+             set default_id=coalesce(default_id,$1), revision=gen_random_uuid() where singleton",
+        )
+        .bind(inserted)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
+/// In the old service a deployment override took precedence over saved S3
+/// credentials. Its first import recorded the override's digest. Compare with
+/// the *saved* destination, even if the original deployment is offline today.
+async fn resolve_legacy(tx: &mut PgTransaction<'_>, storage: &Storage) -> Result<(), sqlx::Error> {
+    let row: Option<Location> = sqlx::query_as(
+        "select l.*, false as in_use from project_storage_locations l where kind='legacy'",
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(());
+    };
+    let destination = row.external().ok_or(sqlx::Error::RowNotFound)?;
+    let saved = destination.id("external");
+    let use_saved = match row.bound_destination.as_deref() {
+        Some(bound) => bound == saved,
+        None => matches!(storage, Storage::Bundled(_)),
+    };
+    if use_saved {
+        sqlx::query(
+            "update project_storage_locations set kind='external', bound_destination=$1,
+             name='External Library' where id=$2",
+        )
+        .bind(saved.as_slice())
+        .bind(row.id)
         .execute(&mut **tx)
         .await?;
-    // Start a fresh statement after acquiring the lock to see imports that
-    // committed while it waited.
-    read(&mut **tx).await
-}
-
-pub(super) async fn replace(
-    tx: &mut PgTransaction<'_>,
-    snapshot: &Snapshot,
-) -> Result<(), sqlx::Error> {
-    let external = snapshot.external.as_ref();
-    sqlx::query(
-        "update project_storage_settings
-         set revision = $1, endpoint = $2, bucket = $3, region = $4, credentials = $5
-         where singleton",
-    )
-    .bind(snapshot.revision)
-    .bind(external.and_then(|x| x.destination.endpoint.as_deref()))
-    .bind(external.map(|x| x.destination.bucket.as_str()))
-    .bind(external.map(|x| x.destination.region.as_str()))
-    .bind(external.map(|x| x.credentials.as_slice()))
-    .execute(&mut **tx)
-    .await?;
+    } else {
+        sqlx::query(
+            "update project_storage_locations set kind='deployment', endpoint=null,
+             bucket=null,region=null,credentials=null where id=$1",
+        )
+        .bind(row.id)
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(())
 }
 
-pub(in crate::library) async fn bind(
+async fn reconcile_deployment(
     tx: &mut PgTransaction<'_>,
-    destination: DestinationId,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "update project_storage_settings set bound_destination = $1
-         where singleton and bound_destination is null",
+    digest: &[u8],
+) -> Result<bool, sqlx::Error> {
+    // Bind pre-settings projects once. A corrected deployment with no projects
+    // gets a fresh ID, invalidating stale import forms instead of redirecting them.
+    let candidate: Option<Uuid> = sqlx::query_scalar(
+        "select id from project_storage_locations
+         where kind='deployment' and bound_destination is distinct from $1
+         for update skip locked",
     )
-    .bind(destination.as_slice())
+    .bind(digest)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(id) = candidate else {
+        return Ok(false);
+    };
+    let changed = sqlx::query(
+        "update project_storage_locations set bound_destination=$1,
+            id=case when bound_destination is null then id else gen_random_uuid() end
+         where id=$2 and (bound_destination is null or not exists(select from projects where location_id=$2))",
+    )
+    .bind(digest)
+    .bind(id)
     .execute(&mut **tx)
     .await?;
-    Ok(())
+    Ok(changed.rows_affected() == 1)
 }

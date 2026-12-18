@@ -52,15 +52,13 @@ pub fn grams_of_length(millimeters: f64, diameter: f64, density: f64) -> f64 {
 /// The most grams a spool, a print or a report keeps: `numeric(12, 3)`.
 const MOST_GRAMS: f64 = 999_999_999.999;
 
-/// Grams to the thousandth the spools keep.
+/// Grams to the thousandth the spools keep, refusing what is not a number or too large.
 fn kept(grams: f64) -> Result<Decimal, Failure> {
-    let refused = || Failure::Refused("The amount is too large.".to_string());
-    if !grams.is_finite() || grams.abs() > MOST_GRAMS {
-        return Err(refused());
-    }
     Decimal::try_from(grams)
+        .ok()
+        .filter(|_| grams.abs() <= MOST_GRAMS)
         .map(|grams| grams.round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero))
-        .map_err(|_| refused())
+        .ok_or_else(|| Failure::Refused("The amount is too large.".to_string()))
 }
 
 impl Amount {
@@ -163,10 +161,10 @@ async fn keep(
     .bind(report.print.as_ref().map(|print| print.id.as_str()))
     .execute(&mut **change)
     .await?;
-    if kept.rows_affected() == 0 {
-        return Err(conflict());
-    }
-    Ok(())
+    // Nothing kept means the same id was kept meanwhile, for another spool.
+    (kept.rows_affected() == 1)
+        .then_some(())
+        .ok_or_else(conflict)
 }
 
 /// Adds `grams`, of which `taken` came off the spool, to the client's print on it.

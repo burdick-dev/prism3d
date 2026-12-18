@@ -137,6 +137,14 @@ async fn a_report_takes_no_more_than_is_left_and_is_refused_what_it_cannot_weigh
     let missing = post(&service, token, USAGE, "ZZZZZ", all).await;
     assert_eq!(missing.status, 404);
 
+    let tiny = json!({ "amount": { "value": 0.0001, "unit": "g" } });
+    let nothing = post(&service, token, USAGE, &code, tiny).await;
+    assert_eq!(
+        nothing.status, 422,
+        "less than a thousandth of a gram: {}",
+        nothing.body
+    );
+
     let used_up = spool(&service, Some(250)).await;
     service
         .send(
@@ -258,5 +266,30 @@ async fn a_clients_prints_move_with_a_deleted_spool_and_join_its_print_on_the_re
         prints,
         [(json!("Vase"), json!(60.0)), (Value::Null, json!(10.0))],
         "one Vase print, with both spools' grams"
+    );
+}
+
+#[tokio::test]
+async fn a_length_is_refused_for_a_spool_whose_density_is_not_known() {
+    let service = service().await;
+    let client = public::client(&service, &["condition:write"]).await;
+    let token = client.token.as_str();
+    let code = spool(&service, Some(250)).await;
+    sqlx::query(
+        "update spools set details = jsonb_set(details, '{filament,density}', 'null') \
+         where code = $1",
+    )
+    .bind(&code)
+    .execute(&service.pool)
+    .await
+    .expect("no density");
+    let length = json!({ "amount": { "value": 2, "unit": "m" } });
+    let refused = post(&service, token, USAGE, &code, length).await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+    let grams = json!({ "amount": { "value": 6, "unit": "g" } });
+    let used = post(&service, token, USAGE, &code, grams).await;
+    assert_eq!(
+        remaining(&used.body),
+        json!({ "value": 994.0, "unit": "g" })
     );
 }

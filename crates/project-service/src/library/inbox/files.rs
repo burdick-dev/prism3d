@@ -32,8 +32,7 @@ fn unavailable() -> ApiError {
 pub(super) async fn list(root: &Path, maximum: u64) -> Result<Listing, ApiError> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        let root = root.to_owned();
-        platform::bounded(8, move || platform::scan(&root, maximum)).await
+        platform::list(root, maximum).await
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -56,7 +55,7 @@ pub(super) async fn snapshot(
             return Err(platform::stale());
         }
         let (root, name, version) = (root.to_owned(), name.to_owned(), version.to_owned());
-        platform::bounded(30, move || {
+        platform::bounded(platform::deadline(30), move || {
             let mut file =
                 tempfile::tempfile().map_err(|_| ApiError::local("create Inbox copy"))?;
             platform::copy(&root, &name, &version, maximum, &mut file)?;
@@ -75,7 +74,6 @@ pub(super) async fn snapshot(
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod platform {
-    use std::ffi::CStr;
     use std::fs::{File, Metadata};
     use std::io::{self, Read, Write};
     use std::os::unix::fs::MetadataExt;
@@ -84,6 +82,7 @@ mod platform {
     use rustix::fs::{self, AtFlags, Dir, FileType};
     use sha2::{Digest, Sha256};
     use tokio::sync::Semaphore;
+    use tokio::time::Instant;
 
     use super::{ApiError, Entry, Listing, Path, unavailable};
     use crate::library::storage::{read_only, with_worker};
@@ -93,12 +92,16 @@ mod platform {
     const RESULT_LIMIT: usize = 100;
     const SETTLE: Duration = Duration::from_secs(2);
 
+    pub(super) fn deadline(seconds: u64) -> Instant {
+        Instant::now() + Duration::from_secs(seconds)
+    }
+
     pub(super) async fn bounded<T: Send + 'static>(
-        seconds: u64,
+        deadline: Instant,
         job: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
     ) -> Result<T, ApiError> {
         static WORKERS: Semaphore = Semaphore::const_new(4);
-        tokio::time::timeout(Duration::from_secs(seconds), async {
+        tokio::time::timeout_at(deadline, async {
             let permit = WORKERS.acquire().await.map_err(|_| unavailable())?;
             with_worker(permit, "read Inbox", job).await?
         })
@@ -143,27 +146,28 @@ mod platform {
             read_only::regular_file(&self.dir, name.as_ref()).ok()
         }
 
-        fn candidate(&self, name: &str, maximum: u64) -> Option<(File, Entry)> {
+        fn candidate(&self, name: &str, maximum: u64) -> Option<Candidate> {
             let file = self.open_model(name)?;
             let metadata = file.metadata().ok()?;
-            // Clock skew on a share shouldn't hide a completed download. The
-            // version checks still reject a file that changes during import.
-            let age = metadata.modified().ok()?.elapsed().unwrap_or(SETTLE);
-            if age < SETTLE || !(1..=maximum).contains(&metadata.len()) {
+            if !(1..=maximum).contains(&metadata.len()) {
                 return None;
             }
+            let future = match metadata.modified().ok()?.elapsed() {
+                Ok(age) if age < SETTLE => return None,
+                Ok(_) => false,
+                Err(_) => true,
+            };
             let entry = Entry {
                 name: name.to_owned(),
                 size: metadata.len(),
                 version: self.version(name, &metadata),
                 modified_at: metadata.mtime(),
             };
-            Some((file, entry))
-        }
-
-        fn listed_entry(&self, name: &CStr, maximum: u64) -> Option<Entry> {
-            let (_, entry) = self.candidate(name.to_str().ok()?, maximum)?;
-            Some(entry)
+            Some(Candidate {
+                file,
+                entry,
+                future,
+            })
         }
 
         fn selection(
@@ -173,7 +177,8 @@ mod platform {
             maximum: u64,
         ) -> Result<(File, Entry), ApiError> {
             self.candidate(name, maximum)
-                .filter(|(_, entry)| entry.version == version)
+                .filter(|candidate| candidate.entry.version == version)
+                .map(|candidate| (candidate.file, candidate.entry))
                 .ok_or_else(stale)
         }
 
@@ -211,27 +216,84 @@ mod platform {
         .any(|suffix| lower.ends_with(suffix))
     }
 
-    pub(super) fn scan(path: &Path, maximum: u64) -> Result<Listing, ApiError> {
+    struct Candidate {
+        file: File,
+        entry: Entry,
+        future: bool,
+    }
+
+    #[derive(Default)]
+    pub(super) struct Scan {
+        ready: Vec<Entry>,
+        pending: Vec<Entry>,
+        truncated: bool,
+    }
+
+    pub(super) async fn list(path: &Path, maximum: u64) -> Result<Listing, ApiError> {
+        let limit = deadline(8);
+        let root = path.to_owned();
+        let scan = bounded(limit, move || scan(&root, maximum)).await?;
+        if scan.pending.is_empty() {
+            return Ok(scan.listing());
+        }
+        // A share's clock may run ahead. Observe all such files together,
+        // without holding a filesystem worker or any open files while waiting.
+        tokio::time::timeout_at(limit, tokio::time::sleep(SETTLE))
+            .await
+            .map_err(|_| unavailable())?;
+        let root = path.to_owned();
+        bounded(limit, move || scan.recheck(&root, maximum)).await
+    }
+
+    pub(super) fn scan(path: &Path, maximum: u64) -> Result<Scan, ApiError> {
         let root = Root::open(path)?;
-        let mut files = Vec::new();
+        let mut scan = Scan::default();
         let mut scanned = 0;
-        let mut truncated = false;
         for child in Dir::read_from(&root.dir).map_err(|_| unavailable())? {
             let child = child.map_err(|_| unavailable())?;
             if matches!(child.file_name().to_bytes(), b"." | b"..") {
                 continue;
             }
             if scanned == SCAN_LIMIT {
-                truncated = true;
+                scan.truncated = true;
                 break;
             }
             scanned += 1;
-            files.extend(root.listed_entry(child.file_name(), maximum));
+            let Ok(name) = child.file_name().to_str() else {
+                continue;
+            };
+            let Some(candidate) = root.candidate(name, maximum) else {
+                continue;
+            };
+            if candidate.future {
+                scan.pending.push(candidate.entry);
+            } else {
+                scan.ready.push(candidate.entry);
+            }
         }
-        files.sort_unstable_by(|a, b| b.modified_at.cmp(&a.modified_at).then(a.name.cmp(&b.name)));
-        truncated |= files.len() > RESULT_LIMIT;
-        files.truncate(RESULT_LIMIT);
-        Ok(Listing { files, truncated })
+        Ok(scan)
+    }
+
+    impl Scan {
+        pub(super) fn recheck(mut self, path: &Path, maximum: u64) -> Result<Listing, ApiError> {
+            let root = Root::open(path)?;
+            self.ready.extend(
+                self.pending
+                    .drain(..)
+                    .filter(|entry| root.selection(&entry.name, &entry.version, maximum).is_ok()),
+            );
+            Ok(self.listing())
+        }
+
+        pub(super) fn listing(self) -> Listing {
+            let mut files = self.ready;
+            files.sort_unstable_by(|a, b| {
+                b.modified_at.cmp(&a.modified_at).then(a.name.cmp(&b.name))
+            });
+            let truncated = self.truncated || files.len() > RESULT_LIMIT;
+            files.truncate(RESULT_LIMIT);
+            Listing { files, truncated }
+        }
     }
 
     pub(super) fn stale() -> ApiError {

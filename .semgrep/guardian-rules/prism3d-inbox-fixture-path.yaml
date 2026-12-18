@@ -1,0 +1,18 @@
+rules:
+  - id: prism3d-inbox-fixture-path
+    message: >-
+      Semgrep CI treats path() as request data when reading a directory or
+      creating a link (rust.actix.path-traversal.tainted-path.tainted-path).
+      Use the test's TempDir directly and fixed fixture names beneath it.
+    severity: ERROR
+    languages: [rust]
+    paths:
+      include:
+        - "**/library/inbox/files/tests.rs"
+    mode: taint
+    pattern-sources:
+      - pattern: $DIR.path()
+    pattern-sinks:
+      - pattern-either:
+          - pattern: async_fs::read_dir(...)
+          - pattern: async_fs::hard_link(...)

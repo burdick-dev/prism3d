@@ -36,3 +36,12 @@ Existing revisions are numbered in save order without inventing parents.
 Non-3MF uploads use an exact blob without a package manifest. The unique
 profile/save ID is a retry receipt, not a new Library entry. Upgrade all
 Projects instances together before saving additional files.
+
+Migration 8 names existing models within each project, keeps their IDs and
+memberships, and bases the Library view on the file's project rather than its
+optional model. No input links are inferred. A derivation records one operation
+on an output revision, with its ordered inputs in `project_revision_inputs`.
+Composite foreign keys keep both ends in the same project. `save_model_id` and
+`on_save` distinguish the original upload request from later organization and
+input annotations when replaying a receipt. No stored bytes move. Upgrade all
+Projects instances together; older writers cannot supply model names.

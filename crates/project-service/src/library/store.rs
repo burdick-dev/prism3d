@@ -115,6 +115,18 @@ pub(super) async fn writer_location<'a>(
     .ok_or_else(super::ApiError::not_found)
 }
 
+/// Short metadata writes use the same project and membership locks as
+/// revision publication and location switches. Do not hold across storage I/O.
+pub(super) async fn lock_writer(
+    pool: &PgPool,
+    profile: Uuid,
+    project: Uuid,
+) -> Result<PgTransaction<'static>, super::ApiError> {
+    let mut tx = pool.begin().await?;
+    writer_location(&mut *tx, profile, project, true).await?;
+    Ok(tx)
+}
+
 pub(super) async fn list(pool: &PgPool, profile: Uuid) -> Result<Vec<Project>, sqlx::Error> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} where library.profile_id = $1 order by library.created_at desc, library.id"
@@ -276,7 +288,7 @@ async fn insert_project(
     .bind(profile)
     .execute(&mut **tx)
     .await?;
-    sqlx::query("insert into project_models (id, project_id) values ($1, $2)")
+    sqlx::query("insert into project_models (id, project_id, name) values ($1, $2, 'Model 1')")
         .bind(model)
         .bind(project.id)
         .execute(&mut **tx)

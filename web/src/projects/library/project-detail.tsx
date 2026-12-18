@@ -1,10 +1,12 @@
-import { useId, useState } from "react";
-import { Button } from "../../ui";
-import type { ProjectFile } from "../data/file-api";
-import { LibraryReadError, type Project, projectDownload } from "../data/library-api";
-import { fileCount, projectDescription, projectPlates, projectSize, projectSource } from "../data/project-presentation";
+import { useId } from "react";
+import type { ProjectHistory } from "../data/file-api";
+import { LibraryReadError, type Project } from "../data/library-api";
+import { fileCount, projectDescription, projectSource } from "../data/project-presentation";
 import { useProject, useProjectFiles } from "../data/use-library";
-import { FileHistory, RevisionFacts } from "./file-history";
+import { FileDialogs } from "./file-dialogs";
+import { FileHistory, ImportedFile } from "./file-history";
+import { ModelFiles } from "./model-files";
+import { ModelName } from "./model-name";
 import { MoveProject } from "./move-project";
 import { BackToLibrary, LibraryHeading, LibraryReadFeedback, ProjectMissing } from "./parts";
 import { ProjectCover } from "./project-cover";
@@ -43,7 +45,9 @@ function ProjectRecord({ project, focus }: { project: Project; focus: boolean })
         <ProjectCover project={project} />
         <ProjectAttribution project={project} focus={focus} />
       </div>
-      <ProjectFiles project={project} />
+      <FileDialogs key={project.id}>
+        <ProjectFiles project={project} />
+      </FileDialogs>
       {description ? (
         <section className="library-about" aria-labelledby={aboutId}>
           <h3 id={aboutId} className="library-section-title">
@@ -98,8 +102,6 @@ function ProjectStorage({ project }: { project: Project }) {
 function ProjectFiles({ project }: { project: Project }) {
   const filesId = useId();
   const history = useProjectFiles(project);
-  const files = history.data ?? [];
-  const imported = files.find((file) => file.revisions[0]?.id === project.revision_id);
   return (
     <section className="library-files" aria-labelledby={filesId}>
       <header className="project-result-heading">
@@ -107,8 +109,8 @@ function ProjectFiles({ project }: { project: Project }) {
           Files
         </h3>
         <div className="project-chips">
-          <p>{fileCount(history.data?.length ?? project.file_count)}</p>
-          {history.data && <FileAction project={project} />}
+          <p>{fileCount(history.data?.files.length ?? project.file_count)}</p>
+          {history.data && <FileActions project={project} history={history.data} />}
         </div>
       </header>
       {project.file_count !== undefined && (
@@ -119,109 +121,32 @@ function ProjectFiles({ project }: { project: Project }) {
           stale="Could not refresh project files. The revision history may be out of date."
         />
       )}
-      <ImportedFile project={project} file={imported} />
-      {files
-        .filter((file) => file !== imported)
-        .map((file) => (
-          <div key={file.id} className="card library-file">
-            <FileHistory project={project} file={file} />
-          </div>
-        ))}
+      <FileList project={project} history={history.data} />
     </section>
   );
 }
 
-function ImportedFile({ project, file }: { project: Project; file?: ProjectFile }) {
+function FileActions({ project, history }: { project: Project; history: ProjectHistory }) {
+  if (!project.can_move) return null;
   return (
-    <div className="card library-file">
-      <div className="project-result-heading">
-        <div>
-          <FileHeading project={project} />
-          {file && <RevisionFacts file={file} revision={file.revisions[0]} />}
-        </div>
-        {file && <FileAction project={project} parent={{ revision: file.revisions[0], number: 1 }} />}
-      </div>
-      <OriginalDownload project={project} />
-      <RebuiltDownload project={project} />
-      {file && <FileHistory project={project} file={file} />}
-    </div>
+    <>
+      {history.models && <ModelName projectId={project.id} />}
+      <FileAction project={project} />
+    </>
   );
 }
 
-function RebuiltDownload({ project }: { project: Project }) {
-  const rebuiltId = useId();
+function FileList({ project, history }: { project: Project; history?: ProjectHistory }) {
+  const files = history?.files ?? [];
+  const hasImport = files.some((file) => file.revisions[0]?.id === project.revision_id);
   return (
-    <div className="library-file-row">
-      <p id={rebuiltId}>Rebuilt from saved parts. The file may differ from the import.</p>
-      <a
-        className={project.original ? "project-chip" : "project-open"}
-        href={projectDownload(project, "rebuilt")}
-        aria-describedby={rebuiltId}
-        download
-      >
-        Download 3MF
-      </a>
-    </div>
-  );
-}
-
-function FileHeading({ project }: { project: Project }) {
-  const profile = project.details?.profile_title?.trim();
-  const facts = [
-    profile && project.file_name,
-    "Revision 1",
-    !project.original && projectSize(project.details?.file_size),
-    projectPlates(project.details?.plate_count),
-  ];
-  return (
-    <div>
-      <h4 className="library-subtitle">{profile || project.file_name}</h4>
-      <p className="library-file-meta">{facts.filter(Boolean).join(" · ")}</p>
-    </div>
-  );
-}
-
-function OriginalDownload({ project }: { project: Project }) {
-  const originalId = useId();
-  const { original } = project;
-  if (!original) return null;
-  const label = original.file_name === project.file_name ? "the imported 3MF" : original.file_name;
-  return (
-    <div className="library-file-row">
-      <div>
-        <p id={originalId}>
-          Exact copy of {label} · {projectSize(original.size)}
-        </p>
-        <OriginalDigest key={original.sha256} sha256={original.sha256} />
-      </div>
-      <a className="project-open" href={projectDownload(project, "original")} aria-describedby={originalId} download>
-        Download original
-      </a>
-    </div>
-  );
-}
-
-function OriginalDigest({ sha256 }: { sha256: string }) {
-  const [status, setStatus] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(sha256);
-      setStatus("SHA-256 copied.");
-    } catch {
-      setStatus("Could not copy the SHA-256. Select the value and copy it manually.");
-    }
-  }
-
-  return (
-    <details className="library-file-meta">
-      <summary>SHA-256</summary>
-      <div className="project-chips">
-        <span>{sha256}</span>
-        <Button type="button" className="project-chip" onClick={() => void copy()}>
-          Copy SHA-256
-        </Button>
-        <p role="status">{status}</p>
-      </div>
-    </details>
+    <>
+      {!hasImport && <ImportedFile project={project} />}
+      {history?.models ? (
+        <ModelFiles project={project} models={history.models} files={files} />
+      ) : (
+        files.map((file) => <FileHistory key={file.id} project={project} file={file} />)
+      )}
+    </>
   );
 }

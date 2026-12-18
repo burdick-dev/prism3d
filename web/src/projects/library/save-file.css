@@ -12,3 +12,51 @@
 .save-file p {
   margin: 0;
 }
+
+.save-file :is(select, textarea) {
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--field);
+  border-radius: 0.7rem;
+}
+
+.save-file textarea {
+  resize: vertical;
+}
+
+.save-file fieldset {
+  gap: 0.35rem;
+}
+
+.input-revisions {
+  min-width: 0;
+  max-height: 12rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+}
+
+.input-revisions label {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.65rem;
+  color: var(--ink);
+}
+
+.input-revisions label:focus-within {
+  background: var(--sunken);
+}
+
+.input-revisions input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}

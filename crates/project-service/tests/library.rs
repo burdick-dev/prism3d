@@ -3,6 +3,8 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "library/inbox.rs"]
 mod inbox;
+#[path = "library/lineage.rs"]
+mod lineage;
 #[path = "library/moves.rs"]
 mod moves;
 #[path = "library/originals.rs"]

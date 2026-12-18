@@ -1,10 +1,12 @@
-import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { Banner, Button, Field } from "../../ui";
-import type { FileRevision, FileSave } from "../data/file-api";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { Banner, Button, Field, Select } from "../../ui";
+import { FileRejected, type FileRevision } from "../data/file-api";
 import { revisionProblem } from "../data/import-file";
 import type { Project } from "../data/library-api";
 import { newSaveId } from "../data/upload";
 import { useSaveFile } from "../data/use-library";
+import { useFileDialog } from "./file-dialogs";
+import { InputPicker, useInputPicker } from "./input-picker";
 import "../../confirm-dialog.css";
 import "./save-file.css";
 
@@ -38,80 +40,131 @@ function operation({ project, parent }: FileActionProps) {
 }
 
 export function FileAction({ project, parent }: FileActionProps) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const open = useFileDialog();
   if (!project.can_move) return null;
   const op = operation({ project, parent });
 
-  function dismiss() {
-    setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
+  function show() {
+    open((dismiss) => <FileDialog project={project} parent={parent} op={op} dismiss={dismiss} />, parent?.revision.id);
   }
 
   return (
-    <>
-      <button
-        ref={trigger}
-        type="button"
-        className={op.style}
-        aria-haspopup="dialog"
-        aria-label={op.trigger}
-        onClick={() => setOpen(true)}
-      >
-        {op.action}
-      </button>
-      {open && <FileDialog project={project} parent={parent} op={op} dismiss={dismiss} />}
-    </>
+    <button type="button" className={op.style} aria-haspopup="dialog" aria-label={op.trigger} onClick={show}>
+      {op.action}
+    </button>
   );
 }
 
 type DialogProps = FileActionProps & { op: ReturnType<typeof operation>; dismiss: () => void };
 
-type Selection = { attempt?: FileSave; problem?: string };
-
-function selectionFor(file: File | undefined, id: string, parent?: FileRevision): Selection {
-  if (!file) return {};
-  const problem = revisionProblem(file, parent?.file_name);
-  if (problem) return { problem };
-  // Retrying the same selection replays the same save, even if only the response was lost.
-  return { attempt: { id, save_id: newSaveId(), parent_revision_id: parent?.id, file } };
+function retryPolicy(save: ReturnType<typeof useSaveFile>) {
+  // Only a definite validation rejection lets edits discard a save ID.
+  const rejected = save.error instanceof FileRejected;
+  return {
+    locked: !!save.variables && !rejected,
+    reset: rejected ? save.reset : undefined,
+  };
 }
 
-function useFileAttempt(project: Project, parent: FileActionProps["parent"], close: () => void) {
+function useFileAttempt({ project, parent }: FileActionProps) {
   const save = useSaveFile();
-  const submitting = useRef(false);
-  const [{ attempt, problem }, setSelection] = useState<Selection>({});
+  const picker = useInputPicker(project, parent?.revision.id);
+  const [model, setModel] = useState("");
+  const [file, setFile] = useState<File>();
+  const fileError = file && revisionProblem(file, parent?.revision.file_name);
 
-  function select(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
-    save.reset();
-    setSelection(selectionFor(file, project.id, parent?.revision));
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!attempt || submitting.current) return;
-    submitting.current = true;
-    save.mutate(attempt, {
-      onSuccess: close,
-      onError: () => {
-        submitting.current = false;
+  function upload(selected: File) {
+    // A lost response may hide a successful save. Replay the entire request unchanged.
+    return save.mutateAsync(
+      save.variables ?? {
+        id: project.id,
+        save_id: newSaveId(),
+        file: selected,
+        parent_revision_id: parent?.revision.id,
+        model_id: model,
+        derivation: picker.derivation,
       },
-    });
+    );
   }
 
-  return { save, problem, ready: !!attempt, select, submit, submitting };
+  return {
+    save,
+    picker,
+    model,
+    setModel,
+    setFile,
+    fileError,
+    ...retryPolicy(save),
+    upload: file && (() => upload(file)),
+  };
 }
 
-function cancelDialog(event: React.SyntheticEvent<HTMLDialogElement>, busy: boolean, close: () => void) {
-  if (event.target !== event.currentTarget) return;
-  event.preventDefault();
-  if (!busy) close();
+function fileSubmission({ fileError, picker, save, upload, reset }: ReturnType<typeof useFileAttempt>) {
+  const problem = fileError || picker.problem;
+  return { submit: problem ? undefined : upload, reset, message: problem || save.error?.message };
 }
 
 function FileDialog({ project, parent, op, dismiss }: DialogProps) {
+  const attempt = useFileAttempt({ project, parent });
+  const { save, picker, locked } = attempt;
+  return (
+    <FileForm
+      title={op.action}
+      action={save.isError ? "Retry save" : op.action}
+      status={save.isPending ? `Saving to ${project.location_name}…` : undefined}
+      {...fileSubmission(attempt)}
+      dismiss={dismiss}
+    >
+      <p>{op.description}</p>
+      <Field
+        type="file"
+        label="Project file"
+        hint={op.hint}
+        required
+        disabled={locked}
+        aria-invalid={!!attempt.fileError}
+        onChange={(event) => attempt.setFile(event.currentTarget.files?.[0])}
+      />
+      {!parent && <ModelPicker attempt={attempt} />}
+      <InputPicker picker={picker} disabled={locked} />
+    </FileForm>
+  );
+}
+
+function ModelPicker({ attempt }: { attempt: ReturnType<typeof useFileAttempt> }) {
+  const models = attempt.picker.models;
+  if (!models?.length) return null;
+  return (
+    <Select
+      label="Model"
+      value={attempt.model}
+      disabled={attempt.locked}
+      onChange={(e) => attempt.setModel(e.currentTarget.value)}
+    >
+      <option value="">Project files</option>
+      {models.map(({ id, name }) => (
+        <option key={id} value={id}>
+          {name}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+type FormProps = {
+  title: string;
+  action?: string;
+  status?: string;
+  message?: string;
+  submit?: () => Promise<unknown>;
+  reset?: () => void;
+  dismiss: () => void;
+  children: React.ReactNode;
+};
+
+function useModalForm({ submit, dismiss }: FormProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const title = useId();
+  const submitting = useRef(false);
   useEffect(() => {
     const node = ref.current;
     node?.showModal();
@@ -123,55 +176,69 @@ function FileDialog({ project, parent, op, dismiss }: DialogProps) {
     dismiss();
   }
 
-  const { save, problem, ready, select, submit, submitting } = useFileAttempt(project, parent, close);
-  const message = problem || save.error?.message;
+  async function confirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!submit || submitting.current) return;
+    submitting.current = true;
+    try {
+      await submit();
+    } catch {
+      // The mutation supplies the error banner; leave the form open for correction or retry.
+      submitting.current = false;
+      return;
+    }
+    close();
+  }
+
+  return { ref, confirm, close, submitting };
+}
+
+export function FileForm(props: FormProps) {
+  const { title, status, reset, children } = props;
+  const titleId = useId();
+  const { ref, confirm, close, submitting } = useModalForm(props);
   return (
     <dialog
       className="dialog save-file"
       ref={ref}
-      aria-labelledby={title}
-      closedby={save.isPending ? "none" : "closerequest"}
-      onCancel={(event) => cancelDialog(event, submitting.current, close)}
+      aria-labelledby={titleId}
+      closedby={status ? "none" : "closerequest"}
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (!submitting.current) close();
+      }}
     >
-      <form className="dialog-body library-import" aria-labelledby={title} onSubmit={submit}>
-        <h2 id={title}>{op.action}</h2>
-        <p>{op.description}</p>
-        <Field
-          type="file"
-          label="Project file"
-          hint={op.hint}
-          required
-          disabled={save.isPending}
-          aria-invalid={!!problem}
-          onChange={select}
-        />
-        {message && <Banner>{message}</Banner>}
-        <SaveActions save={save} project={project} action={op.action} ready={ready} close={close} />
+      <form className="dialog-body library-import" aria-labelledby={titleId} onSubmit={confirm} onChange={reset}>
+        <h2 id={titleId}>{title}</h2>
+        {children}
+        <FormFeedback message={props.message} status={status} />
+        <FormActions {...props} dismiss={close} />
       </form>
     </dialog>
   );
 }
 
-type SaveActionsProps = {
-  save: ReturnType<typeof useSaveFile>;
-  project: Project;
-  action: string;
-  ready: boolean;
-  close: () => void;
-};
-
-function SaveActions({ save, project, action, ready, close }: SaveActionsProps) {
+function FormFeedback({ message, status }: Pick<FormProps, "message" | "status">) {
   return (
     <>
-      {save.isPending && <p role="status">Saving to {project.location_name}…</p>}
-      <div className="project-chips">
-        <Button type="button" variant="secondary" onClick={close} disabled={save.isPending}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!ready || save.isPending}>
-          {save.isError ? "Retry save" : action}
-        </Button>
-      </div>
+      {message && <Banner>{message}</Banner>}
+      {status && <p role="status">{status}</p>}
     </>
+  );
+}
+
+function FormActions({ status, action, submit, dismiss }: FormProps) {
+  return (
+    <div className="project-chips">
+      <Button type="button" variant="secondary" onClick={dismiss} disabled={!!status}>
+        {action ? "Cancel" : "Close"}
+      </Button>
+      {action && (
+        <Button type="submit" disabled={!submit || !!status}>
+          {action}
+        </Button>
+      )}
+    </div>
   );
 }

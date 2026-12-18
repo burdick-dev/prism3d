@@ -4,11 +4,12 @@ use sqlx::types::Json;
 use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;
 
-use super::{ApiError, Save, Saved, extension, kind, store};
+use super::{ApiError, History, Save, Saved, extension, kind, models, store};
 
 #[derive(sqlx::FromRow, Serialize)]
 pub(super) struct FileHistory {
     id: Uuid,
+    model_id: Option<Uuid>,
     file_name: String,
     kind: String,
     revisions: Json<Vec<serde_json::Value>>,
@@ -19,11 +20,18 @@ pub(super) async fn history(
     pool: &PgPool,
     profile: Uuid,
     project: Uuid,
-) -> Result<Vec<FileHistory>, sqlx::Error> {
-    sqlx::query_as(
-        "select f.id, f.file_name, f.kind,
+) -> Result<History, ApiError> {
+    // A concurrent reassignment must not leave a file referencing a model
+    // missing from the returned list. Read both in the same snapshot.
+    let mut tx = pool.begin().await?;
+    sqlx::query("set transaction isolation level repeatable read, read only")
+        .execute(&mut *tx)
+        .await?;
+    let files = sqlx::query_as(
+        "select f.id, f.model_id, f.file_name, f.kind,
             jsonb_agg(jsonb_build_object(
                 'id', r.id, 'parent_revision_id', r.parent_revision_id,
+                'derivation', lineage.derivation,
                 'file_name', coalesce(r.original->>'file_name', f.file_name),
                 'size', r.original->'size', 'sha256', r.original->'sha256',
                 'saved_at', r.saved_at, 'saved_by', r.saved_by, 'origin', r.origin
@@ -31,13 +39,25 @@ pub(super) async fn history(
          from project_members member
          join project_files f on f.project_id = member.project_id
          join project_file_revisions r on r.file_id = f.id
+         left join project_revision_lineage lineage on lineage.revision_id = r.id
          where member.profile_id = $1 and member.project_id = $2
          group by f.id order by min(r.saved_at), f.id",
     )
     .bind(profile)
     .bind(project)
-    .fetch_all(pool)
-    .await
+    .fetch_all(&mut *tx)
+    .await?;
+    if files.is_empty() {
+        return Err(ApiError::not_found());
+    }
+    let models = sqlx::query_as(
+        "select id, name from project_models where project_id = $1 order by lower(name), id",
+    )
+    .bind(project)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(History { models, files })
 }
 
 impl Save {
@@ -48,8 +68,11 @@ impl Save {
         let existing: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
             "select r.file_id, r.id, f.project_id = $3
                 and r.parent_revision_id is not distinct from $4
-                and r.original = $5 as matches
+                and r.original = $5
+                and r.save_model_id is not distinct from $6
+                and lineage.derivation is not distinct from $7 as matches
              from project_file_revisions r join project_files f on f.id = r.file_id
+             left join project_revision_lineage lineage on lineage.revision_id = r.id and lineage.on_save
              join project_members m on m.project_id = f.project_id and m.profile_id = r.saved_by
              where r.saved_by=$1 and r.save_id=$2 and m.access='write'",
         )
@@ -58,6 +81,8 @@ impl Save {
         .bind(self.project)
         .bind(self.parent)
         .bind(Json(&self.file.original))
+        .bind(self.model)
+        .bind(self.derivation.as_ref().map(Json))
         .fetch_optional(&mut **tx)
         .await?;
         match existing {
@@ -70,10 +95,7 @@ impl Save {
         }
     }
 
-    pub(super) async fn check_parent(
-        &self,
-        tx: &mut PgTransaction<'_>,
-    ) -> Result<Option<Uuid>, ApiError> {
+    async fn check_parent(&self, tx: &mut PgTransaction<'_>) -> Result<Option<Uuid>, ApiError> {
         let Some(parent) = self.parent else {
             return Ok(None);
         };
@@ -95,21 +117,39 @@ impl Save {
         Ok(Some(id))
     }
 
+    pub(super) async fn check_targets(
+        &self,
+        tx: &mut PgTransaction<'_>,
+    ) -> Result<Option<Uuid>, ApiError> {
+        let file = self.check_parent(tx).await?;
+        if let Some(model) = self.model {
+            if file.is_some() {
+                return Err(ApiError::invalid("Revisions keep their file's model."));
+            }
+            models::require(tx, self.project, model).await?;
+        }
+        if let Some(inputs) = &self.derivation {
+            inputs.check_sources(tx, self.project, file).await?;
+        }
+        Ok(file)
+    }
+
     async fn new_file(&self, tx: &mut PgTransaction<'_>) -> Result<Uuid, sqlx::Error> {
         let name = &self.file.original.file_name;
         sqlx::query_scalar(
-            "insert into project_files (id, project_id, file_name, kind)
-             values (gen_random_uuid(), $1, $2, $3) returning id",
+            "insert into project_files (id, project_id, file_name, kind, model_id)
+             values (gen_random_uuid(), $1, $2, $3, $4) returning id",
         )
         .bind(self.project)
         .bind(name)
         .bind(kind(name))
+        .bind(self.model)
         .fetch_one(&mut **tx)
         .await
     }
 
     pub(super) async fn publish(&self, tx: &mut PgTransaction<'_>) -> Result<Saved, ApiError> {
-        let file_id = match self.check_parent(tx).await? {
+        let file_id = match self.check_targets(tx).await? {
             Some(id) => id,
             None => self.new_file(tx).await?,
         };
@@ -128,10 +168,10 @@ impl Save {
         let saved = sqlx::query_as(
             "insert into project_file_revisions
              (id, file_id, revision_number, parent_revision_id, saved_by, saved_at,
-              origin, save_id, original, manifest, manifest_sha256)
+              origin, save_id, original, manifest, manifest_sha256, save_model_id)
              values (gen_random_uuid(), $1,
                 (select coalesce(max(revision_number),0)+1 from project_file_revisions where file_id=$1),
-                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8)
+                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9)
              on conflict (saved_by, save_id) do nothing
              returning id as revision_id, file_id"
         )
@@ -143,9 +183,16 @@ impl Save {
         .bind(Json(&self.file.original))
         .bind(manifest.map(Json))
         .bind(digest.as_ref().map(|hash| hash.as_slice()))
+        .bind(self.model)
         .fetch_optional(&mut **tx)
         .await?;
-        saved.ok_or_else(save_conflict)
+        let saved: Saved = saved.ok_or_else(save_conflict)?;
+        if let Some(inputs) = &self.derivation {
+            inputs
+                .insert(tx, self.project, self.profile, &saved, true)
+                .await?;
+        }
+        Ok(saved)
     }
 }
 

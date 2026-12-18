@@ -153,6 +153,41 @@ impl LibraryMove {
 }
 
 #[tokio::test]
+async fn moving_a_project_keeps_the_models_and_exact_inputs_of_a_layout() {
+    let storage = Rustfs::start().await;
+    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let input = response_json(case.save_step(Uuid::new_v4(), None, b"geometry").await, 201).await;
+    let revision = case.project["revision_id"].as_str().unwrap();
+    let url = format!(
+        "{}/{}/revisions/{revision}/inputs",
+        case.api.endpoint,
+        case.id()
+    );
+    let sources = json!({"revision_ids":[input["revision_id"]],"tool":"Plate editor","settings":"rotate 30°"});
+    let response = case
+        .api
+        .client
+        .put(url)
+        .header("X-Prism3D-Profile", case.writer.to_string())
+        .json(&sources)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response_json(response, 200).await, sources);
+    let path = format!("/{}/files", case.id());
+    let history = || case.api.get(&path, Some(case.writer));
+    let before = response_json(history().await, 200).await;
+    assert_eq!(before["files"][0]["revisions"][0]["derivation"], sources);
+    case.move_to(case.writer, &case.project, &case.archive, 200)
+        .await;
+    assert_eq!(response_json(history().await, 200).await, before);
+    assert_eq!(
+        case.step_download(&input).await.bytes().await.unwrap(),
+        &b"geometry"[..]
+    );
+}
+
+#[tokio::test]
 async fn every_file_revision_moves_even_when_the_original_location_loses_the_bytes() {
     let storage = Rustfs::start().await;
     let case = LibraryMove::start(&storage, &storage.endpoint).await;

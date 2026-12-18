@@ -346,6 +346,65 @@ test("adding a file and branching from an earlier revision keeps each exact down
   }
 });
 
+async function addRepresentation(page: Page, name: string, model: string, source?: string) {
+  await page.getByRole("button", { name: "Add file", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add file", exact: true });
+  await dialog.getByLabel("Project file", { exact: true }).setInputFiles({
+    name,
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(`Sample ${name}`),
+  });
+  await dialog.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: model });
+  if (source) {
+    await dialog.getByRole("checkbox", { name: new RegExp(`${source}, revision 1`) }).check();
+    await dialog.getByRole("textbox", { name: "Tool", exact: true }).fill("Workshop slicer 2.3");
+    await dialog.getByRole("textbox", { name: "Settings", exact: true }).fill("PETG · 0.2 mm");
+  }
+  await dialog.getByRole("button", { name: "Add file", exact: true }).click();
+  await expect(page.getByRole("link", { name: `Download ${name}, revision 1`, exact: true })).toBeVisible();
+}
+
+test("trace a slice through a plate to two models after a later mesh revision", async ({ page }) => {
+  await importClip(page, "assembly.3mf", "Two-part assembly");
+  await page.getByRole("button", { name: "Rename Model 1" }).click();
+  await page.getByRole("textbox", { name: "Model name" }).fill("Clamp");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByRole("region", { name: "Clamp", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "New model" }).click();
+  await page.getByRole("textbox", { name: "Model name" }).fill("Pin");
+  await page.getByRole("button", { name: "Create model" }).click();
+  await expect(page.getByRole("region", { name: "Pin", exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Model for assembly.3mf" }).selectOption({ label: "Project files" });
+  const shared = page.getByRole("region", { name: "Project files", exact: true });
+  await expect(shared.getByRole("link", { name: "Download original" })).toBeVisible();
+  await addRepresentation(page, "clip.obj", "Clamp");
+  await addRepresentation(page, "pin.step", "Pin");
+  await page.getByRole("button", { name: "Record inputs for assembly.3mf, revision 1" }).click();
+  const dialog = page.getByRole("dialog", { name: "Record inputs" });
+  await dialog.getByRole("checkbox", { name: /clip\.obj, revision 1/ }).check();
+  await dialog.getByRole("checkbox", { name: /pin\.step, revision 1/ }).check();
+  await dialog.getByRole("button", { name: "Record inputs", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await addRepresentation(page, "print.gcode", "Project files", "assembly.3mf");
+  await saveMesh(page, { number: 2, parent: 1, mesh: clipMesh(15) });
+  await page.reload();
+
+  const group = (name: string) => page.getByRole("group", { name, exact: true });
+  const slice = group("print.gcode, revision 1");
+  const plate = group("assembly.3mf, revision 1");
+  await expect(slice.getByText(/Workshop slicer 2\.3/)).toBeVisible();
+  await expect(slice.getByText(/PETG · 0.2 mm/)).toBeVisible();
+  await slice.getByRole("link", { name: /assembly\.3mf, revision 1/ }).click();
+  await expect(plate).toBeFocused();
+  const sources = plate.getByRole("group", { name: "Made from" });
+  await expect(sources.getByRole("link", { name: /pin\.step, revision 1/ })).toBeVisible();
+  await expect(sources.getByRole("link", { name: /clip\.obj, revision 2/ })).toHaveCount(0);
+  await sources.getByRole("link", { name: /clip\.obj, revision 1/ }).click();
+  const original = group("clip.obj, revision 1");
+  await expect(original).toBeFocused();
+  await expect(original.getByRole("link", { name: /assembly\.3mf, revision 1/ })).toBeVisible();
+});
+
 test("adding a filesystem after import changes only new defaults until an explicit move", async ({ page }) => {
   const clip = await importClip(page, "move-clip.3mf", "Clip to move");
   const detail = page.url();

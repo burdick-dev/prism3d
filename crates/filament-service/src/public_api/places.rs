@@ -40,7 +40,7 @@ struct Row {
 
 /// The places a client reads, in the workshop's order, then by name: all of them, or the one
 /// with `code`.
-async fn rows(state: &AppState, code: Option<&str>) -> Result<Vec<Row>, sqlx::Error> {
+async fn rows(pool: &sqlx::PgPool, code: Option<&str>) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(concat!(
         "select p.code, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
          p.row_count, p.position_count, p.dehumidifier, p.printer_id, pr.name as printer_name, \
@@ -53,8 +53,16 @@ async fn rows(state: &AppState, code: Option<&str>) -> Result<Vec<Row>, sqlx::Er
         ")) order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
     ))
     .bind(code)
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await
+}
+
+/// Each place a client may name, as its code and name, in the workshop's order: the places the
+/// list answers, for the Spoolman-compatible API's locations (ADR 0014).
+pub(crate) async fn named(pool: &sqlx::PgPool) -> Result<Vec<(String, String)>, sqlx::Error> {
+    printer_moves::apply(pool).await?;
+    let places = rows(pool, None).await?;
+    Ok(places.into_iter().map(|row| (row.code, row.name)).collect())
 }
 
 /// A place as the contract's `Place` gives it.
@@ -99,7 +107,7 @@ pub async fn list(
         return Err(Problem::invalid(errors));
     }
     printer_moves::apply(&state.pool).await?;
-    let places: Vec<Row> = rows(&state, None)
+    let places: Vec<Row> = rows(&state.pool, None)
         .await?
         .into_iter()
         .filter(|row| kind.is_none_or(|kind| row.kind == kind))
@@ -122,7 +130,7 @@ pub async fn one(
     caller.needs(SCOPE)?;
     printer_moves::apply(&state.pool).await?;
     let code = crate::places::normal(&code);
-    let place = rows(&state, Some(&code))
+    let place = rows(&state.pool, Some(&code))
         .await?
         .pop()
         .ok_or_else(|| Problem::not_found(format!("No place has the code {code}.")))?;

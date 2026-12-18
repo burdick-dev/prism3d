@@ -22,7 +22,8 @@ fn spoolman() -> &'static Value {
     DOCUMENT.get_or_init(|| read("api/spoolman/spoolman.yaml"))
 }
 
-fn read(path: &str) -> Value {
+/// A YAML file of this crate, such as a contract, as JSON.
+pub fn read(path: &str) -> Value {
     let path = format!("{}/{path}", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("read {path}"));
     let yaml = YamlLoader::load_from_str(&text).unwrap_or_else(|_| panic!("parse {path}"));

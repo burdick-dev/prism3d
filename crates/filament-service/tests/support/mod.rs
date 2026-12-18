@@ -243,3 +243,7 @@ pub mod contract;
 /// A client of the public API. Only the public API tests use it.
 #[allow(dead_code)]
 pub mod public;
+
+/// A client of the Spoolman-compatible API. Only the Spoolman tests use it.
+#[allow(dead_code)]
+pub mod spoolman;

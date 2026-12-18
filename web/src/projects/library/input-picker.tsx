@@ -16,11 +16,11 @@ export function useInputPicker(project: Project, target?: string) {
   const [ids, setIds] = useState<string[]>([]);
   const [tool, setTool] = useState("");
   const [settings, setSettings] = useState("");
-  const choices = useMemo(() => {
-    if (!data?.models) return [];
+  const { choices, current } = useMemo(() => {
+    if (!data?.models) return { choices: [] };
     const revisions = revisionChoices(data);
-    const ownFile = revisions.find(({ id }) => id === target)?.fileId;
-    return revisions.filter(({ fileId }) => fileId !== ownFile);
+    const current = revisions.find(({ id }) => id === target);
+    return { choices: revisions.filter(({ fileId }) => fileId !== current?.fileId), current };
   }, [data, target]);
   const derivation = ids.length ? { revision_ids: ids, tool: tool || null, settings: settings || null } : undefined;
 
@@ -33,6 +33,7 @@ export function useInputPicker(project: Project, target?: string) {
 
   return {
     models: data?.models,
+    current,
     choices,
     ids,
     toggle,

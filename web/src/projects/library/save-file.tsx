@@ -5,6 +5,7 @@ import { revisionProblem } from "../data/import-file";
 import type { Project } from "../data/library-api";
 import { newSaveId } from "../data/upload";
 import { useSaveFile } from "../data/use-library";
+import { useFileDialog } from "./file-dialogs";
 import { InputPicker, useInputPicker } from "./input-picker";
 import "../../confirm-dialog.css";
 import "./save-file.css";
@@ -39,30 +40,18 @@ function operation({ project, parent }: FileActionProps) {
 }
 
 export function FileAction({ project, parent }: FileActionProps) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const open = useFileDialog();
   if (!project.can_move) return null;
   const op = operation({ project, parent });
 
-  function dismiss() {
-    setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
+  function show() {
+    open((dismiss) => <FileDialog project={project} parent={parent} op={op} dismiss={dismiss} />, parent?.revision.id);
   }
 
   return (
-    <>
-      <button
-        ref={trigger}
-        type="button"
-        className={op.style}
-        aria-haspopup="dialog"
-        aria-label={op.trigger}
-        onClick={() => setOpen(true)}
-      >
-        {op.action}
-      </button>
-      {open && <FileDialog project={project} parent={parent} op={op} dismiss={dismiss} />}
-    </>
+    <button type="button" className={op.style} aria-haspopup="dialog" aria-label={op.trigger} onClick={show}>
+      {op.action}
+    </button>
   );
 }
 
@@ -127,7 +116,7 @@ function FileDialog({ project, parent, op, dismiss }: DialogProps) {
 
 type FormProps = {
   title: string;
-  action: string;
+  action?: string;
   status?: string;
   message?: string;
   submit?: () => Promise<unknown>;
@@ -184,11 +173,13 @@ export function FileForm({ title, action, status, message, submit, reset, dismis
         {status && <p role="status">{status}</p>}
         <div className="project-chips">
           <Button type="button" variant="secondary" onClick={close} disabled={!!status}>
-            Cancel
+            {action ? "Cancel" : "Close"}
           </Button>
-          <Button type="submit" disabled={!submit || !!status}>
-            {action}
-          </Button>
+          {action && (
+            <Button type="submit" disabled={!submit || !!status}>
+              {action}
+            </Button>
+          )}
         </div>
       </form>
     </dialog>

@@ -3,6 +3,7 @@ import type { ProjectHistory } from "../data/file-api";
 import { LibraryReadError, type Project } from "../data/library-api";
 import { fileCount, projectDescription, projectSource } from "../data/project-presentation";
 import { useProject, useProjectFiles } from "../data/use-library";
+import { FileDialogs } from "./file-dialogs";
 import { FileHistory, ImportedFile } from "./file-history";
 import { ModelFiles } from "./model-files";
 import { ModelName } from "./model-name";
@@ -44,7 +45,9 @@ function ProjectRecord({ project, focus }: { project: Project; focus: boolean })
         <ProjectCover project={project} />
         <ProjectAttribution project={project} focus={focus} />
       </div>
-      <ProjectFiles project={project} />
+      <FileDialogs key={project.id}>
+        <ProjectFiles project={project} />
+      </FileDialogs>
       {description ? (
         <section className="library-about" aria-labelledby={aboutId}>
           <h3 id={aboutId} className="library-section-title">

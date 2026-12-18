@@ -86,6 +86,8 @@ export function useRecordInputs() {
         }));
         return { ...history, files };
       });
+      // The cancelled read may also have been fetching a newly saved revision.
+      void client.invalidateQueries({ queryKey });
     },
     onError: (_, { id }) => {
       // Another writer or a lost reply may have filled in the inputs already.

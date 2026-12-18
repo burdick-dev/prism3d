@@ -12,7 +12,7 @@ use crate::three_mf::Manifest;
 const SELECT: &str = "select library.id, library.title, library.source_url, library.creator,
     library.license, library.file_name, library.revision_id, embedded, discovery,
     library.location_id, library.location_name, library.location_revision, library.can_move,
-    revision.original,
+    revision.original, exists(select from project_snapshot_restores where project_id=library.id) as restored,
     (select count(*) from project_files f where f.project_id = library.id) as file_count
     from project_library library left join project_revision_presentations
     using (revision_id)
@@ -25,10 +25,12 @@ pub(super) struct Project {
     pub(super) location_revision: Uuid,
     location_name: String,
     pub(super) can_move: bool,
-    title: String,
-    source_url: String,
-    creator: Option<String>,
-    license: Option<String>,
+    #[serde(skip)]
+    restored: bool,
+    pub(super) title: String,
+    pub(super) source_url: String,
+    pub(super) creator: Option<String>,
+    pub(super) license: Option<String>,
     pub(super) file_name: String,
     file_count: i64,
     pub(super) revision_id: Uuid,
@@ -49,7 +51,10 @@ pub(super) struct Project {
 impl Project {
     pub(super) fn with_presentation(mut self) -> Self {
         if let Some(Json(embedded)) = &self.embedded {
-            if let Some(title) = legacy_title(embedded, &self.title, &self.file_name) {
+            // Even a title matching the old filename stem is explicit on a restore.
+            if !self.restored
+                && let Some(title) = legacy_title(embedded, &self.title, &self.file_name)
+            {
                 self.title = title.to_owned();
             }
             self.creator = self.creator.or_else(|| embedded.creator.clone());
@@ -142,8 +147,8 @@ pub(super) async fn list(pool: &PgPool, profile: Uuid) -> Result<Vec<Project>, s
     })
 }
 
-pub(super) async fn get(
-    pool: &PgPool,
+pub(super) async fn get<'a>(
+    db: impl PgExecutor<'a>,
     profile: Uuid,
     id: Uuid,
 ) -> Result<Option<Project>, sqlx::Error> {
@@ -152,7 +157,7 @@ pub(super) async fn get(
     )))
     .bind(profile)
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await
 }
 
@@ -229,6 +234,7 @@ pub(super) async fn insert(
         location_revision: Uuid::new_v4(),
         location_name,
         can_move: true,
+        restored: false,
         title,
         source_url,
         creator,

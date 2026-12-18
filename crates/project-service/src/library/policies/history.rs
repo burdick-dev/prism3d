@@ -27,13 +27,17 @@ pub(in crate::library) struct Revision {
 }
 
 impl Revision {
-    fn protected(&self, inputs: &HashSet<Uuid>) -> bool {
-        self.pinned || self.parent_revision_id.is_none() || inputs.contains(&self.id)
+    fn protected(&self, referenced: &HashSet<Uuid>) -> bool {
+        self.pinned || self.parent_revision_id.is_none() || referenced.contains(&self.id)
     }
 }
 
 impl Rule {
-    pub(in crate::library) fn annotate(self, revisions: &mut [Revision], inputs: &HashSet<Uuid>) {
+    pub(in crate::library) fn annotate(
+        self,
+        revisions: &mut [Revision],
+        referenced: &HashSet<Uuid>,
+    ) {
         if matches!(self.presentation, Presentation::Sessions) {
             self.sessions(revisions);
         }
@@ -43,8 +47,8 @@ impl Rule {
             let keep = self.keep(revision, offset, &mut buckets);
             let tip = !parents.contains(&revision.id);
             parents.extend(revision.parent_revision_id);
-            let protected =
-                revision.protected(inputs) || (tip && !matches!(self.retention, Retention::All));
+            let protected = revision.protected(referenced)
+                || (tip && !matches!(self.retention, Retention::All));
             revision.retention = retention_label(protected, keep);
         }
     }

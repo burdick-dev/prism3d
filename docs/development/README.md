@@ -78,6 +78,18 @@ Example rule: `{"capture":"session","minutes":30,"retention":"last","amount":10,
 
 History adds `automatic`, `pinned`, `session` (first revision number or null) and `retention` (`kept`, `protected`, `outside`). Writers send `PUT /api/projects/library/{id}/revisions/{revision}/pin` with `{"pinned":true}` or `{"pinned":false}`. Pinning does not publish a new working copy.
 
+### Project snapshots
+
+Under `/api/projects/library/{id}/snapshots`, members can `GET` the list (`snapshots`, newest first), `GET /{snapshot}` for the frozen project, `models`, selected `files` and historical `dependencies`, and `GET /{snapshot}/download` for an attachment. Each entry has a logical file `id` and a distinct `revision_id`. Compare two details, or a detail and `/files`, by logical ID. Downloads use the current location, not a stored drive path.
+
+Writers send JSON:
+
+- `POST` with `{"request_id":"…","generation":7,"name":"Test fit","description":null,"release":false}`. Use the generation from `/files`. A stale generation or case-insensitive name collision returns 409. Names are 1–100 characters and notes at most 2,000.
+- `PUT /{snapshot}/release` with `{}` marks the snapshot without recapturing. It is idempotent and cannot unmark.
+- `POST /{snapshot}/restore` with `{"request_id":"…","location_revision":"…","title":"Fit experiments"}` returns `{"project_id":"…"}`. Use the current source project's location revision, not a snapshot generation. A stale binding returns 409. Titles are 1–160 characters. The new project has fresh IDs and publishes through the normal working-directory flow.
+
+Both POSTs return 201, or 200 for a matching retry. Use a fresh UUID per intent, reuse it after a lost response, and never change the payload on retry. Reusing a committed request ID with different parameters returns 409. Snapshot writes do not advance the source project's generation.
+
 ## Workshop screen
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.

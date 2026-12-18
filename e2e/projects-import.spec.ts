@@ -348,6 +348,53 @@ test("adding a file and branching from an earlier revision keeps each exact down
   }
 });
 
+test("a snapshot exports and restores the exact saves without rewinding the working project", async ({ page }) => {
+  const plate = await importClip(page, "checkpoint.3mf", "Clamp prototype");
+  const originalUrl = page.url();
+  const early = clipMesh(11);
+  await saveMesh(page, { number: 1, parent: null, mesh: early });
+  const toggle = page.getByRole("button", { name: "Snapshots", exact: true });
+  await toggle.click();
+  const panel = page.getByRole("region", { name: "Snapshots", exact: true });
+  await panel.getByLabel("Snapshot name").fill("Test fit");
+  await panel.getByLabel("Snapshot notes").fill("First clamp");
+  await panel.getByRole("button", { name: "Create snapshot" }).click();
+  await expect(panel.getByRole("heading", { name: "Test fit" })).toBeVisible();
+  await panel.getByRole("button", { name: "Mark as release" }).click();
+  await expect(panel.getByText("Release", { exact: true })).toBeVisible();
+  await toggle.click();
+  const late = clipMesh(24);
+  await saveMesh(page, { number: 2, parent: 1, mesh: late });
+  await page.reload();
+  await toggle.click();
+  await panel.getByRole("button", { name: "View snapshot Test fit" }).click();
+  await panel.getByLabel("Compare with").selectOption({ label: "Current project" });
+  const changes = panel.getByRole("region", { name: "Changes" });
+  await expect(changes.getByText(/Changed: clip\.obj, revision 1 .* → clip\.obj, revision 2/)).toBeVisible();
+
+  const archive = await download(page, "Download ZIP");
+  const zip = unzipSync(await buffer(await archive.createReadStream()));
+  const manifest = JSON.parse(Buffer.from(zip["project.json"]).toString());
+  expect(manifest).toMatchObject({ name: "Test fit", description: "First clamp", release: true });
+  expect(manifest.files).toHaveLength(2);
+  for (const file of [early, plate]) {
+    const entry = manifest.files.find((item: { file_name: string }) => item.file_name === file.name);
+    expect(Buffer.from(zip[entry.path])).toEqual(file.buffer);
+  }
+  await panel.getByRole("button", { name: "Restore as new project" }).click();
+  await panel.getByLabel("New project title").fill("Clamp fork");
+  await panel.getByRole("button", { name: "Confirm restore" }).click();
+  await panel.getByRole("link", { name: "Open restored project" }).click();
+  await expect(page.getByRole("heading", { name: "Clamp fork" })).toBeVisible();
+  expect(page.url()).not.toBe(originalUrl);
+  await expect(page.getByRole("link", { name: "Download clip.obj, revision 2" })).toHaveCount(0);
+  const restored = await download(page, "Download clip.obj, revision 1");
+  expect(await buffer(await restored.createReadStream())).toEqual(early.buffer);
+  await page.goto(originalUrl);
+  const latest = await download(page, "Download clip.obj, revision 2");
+  expect(await buffer(await latest.createReadStream())).toEqual(late.buffer);
+});
+
 async function addRepresentation(page: Page, name: string, model: string, source?: string) {
   await page.getByRole("button", { name: "Add file", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add file", exact: true });

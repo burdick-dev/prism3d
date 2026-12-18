@@ -41,7 +41,7 @@ impl SupportFolders {
         Ok(value)
     }
 
-    pub(super) fn folder<'a>(&'a self, kind: &str, model: Option<&'a str>) -> &'a str {
+    pub(in crate::library) fn folder<'a>(&'a self, kind: &str, model: Option<&'a str>) -> &'a str {
         match kind {
             "print" => "Plates",
             "sliced" => "Sliced",
@@ -91,7 +91,7 @@ pub(super) fn directory(title: &str, project: Uuid) -> String {
 }
 
 #[derive(Default)]
-pub(super) struct Paths(HashMap<String, Option<Uuid>>);
+pub(in crate::library) struct Paths(HashMap<String, Option<Uuid>>);
 
 impl Paths {
     pub(super) fn previous(paths: Vec<(String, Uuid)>) -> Self {
@@ -103,7 +103,7 @@ impl Paths {
         )
     }
 
-    pub(super) fn model(&mut self, name: &str) -> String {
+    pub(in crate::library) fn model(&mut self, name: &str) -> String {
         self.allocate("Models", &clean(name, 108), "", None)
     }
 
@@ -111,7 +111,13 @@ impl Paths {
         *self.0.entry(path.to_lowercase()).or_insert(Some(id)) == Some(id)
     }
 
-    pub(super) fn file(&mut self, folder: &str, name: &str, revision: i32, id: Uuid) -> String {
+    pub(in crate::library) fn file(
+        &mut self,
+        folder: &str,
+        name: &str,
+        revision: i32,
+        id: Uuid,
+    ) -> String {
         let (stem, extension) = match name.rsplit_once('.') {
             Some((stem, ext)) if !ext.is_empty() => (stem, format!(".{}", clean(ext, 32))),
             _ => (name, String::new()),

@@ -1,5 +1,7 @@
 //! Who is calling the public API: a registered client, by the bearer token it got from `/token`
 //! (ADR 0021). A token sent in the address is refused, even a good one, since addresses are logged.
+//! Each request notes on its client when it called and from where, as the trusted proxies pass
+//! the address on (ADR 0025); the token alone decides what the client may do.
 
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
@@ -10,6 +12,7 @@ use super::problem::Problem;
 use crate::AppState;
 use crate::api_clients::secret;
 use crate::api_clients::store;
+use crate::caller_address;
 
 /// A client with a token that works, and the scopes the token carries.
 #[derive(Debug)]
@@ -67,6 +70,8 @@ impl FromRequestParts<AppState> for Caller {
                     "The token has expired or its client was revoked. Get another from /token.",
                 )
             })?;
+        let address = caller_address::caller(&state.pool, &parts.headers).await?;
+        store::seen(&state.pool, client, address).await?;
         Ok(Self { client, scopes })
     }
 }

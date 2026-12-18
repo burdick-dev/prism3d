@@ -7,6 +7,9 @@ export type Client = {
   scopes: string[];
   created_at: string;
   last_token_at: string | null;
+  /** When the client last called the API with a token, and from where, as followed through trusted proxies. */
+  last_request_at: string | null;
+  last_address: string | null;
 };
 
 /** A client just registered, with its secret: shown once, then only its hash is kept. */
@@ -54,10 +57,18 @@ export function scopeLine(scopes: string[]): string {
     .join(" · ");
 }
 
-/** When a client was registered, and when it last got a token. */
+/** When a client last used the API and from where, else when it last got a token. */
+function lastUse(client: Client): string {
+  if (client.last_request_at) {
+    const from = client.last_address ? `, from ${client.last_address}` : "";
+    return `last request ${day(client.last_request_at)}${from}`;
+  }
+  return client.last_token_at ? `last token ${day(client.last_token_at)}` : "no token yet";
+}
+
+/** When a client was registered, and when and from where it was last used. */
 export function clientLine(client: Client): string {
-  const used = client.last_token_at ? `last token ${day(client.last_token_at)}` : "no token yet";
-  return `Registered ${day(client.created_at)} · ${used}`;
+  return `Registered ${day(client.created_at)} · ${lastUse(client)}`;
 }
 
 /** Where a client asks for its tokens, on the address this page was opened at. */

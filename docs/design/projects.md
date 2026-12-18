@@ -42,6 +42,12 @@ Folder grouping reflects the current server publication, not guessed paths or a 
 
 Offer previews on request only. Show the saved name and revision, keyboard and pointer rotation for geometry, inert text for source and machine instructions, and a download fallback. Do not render untrusted markup or fetch linked resources. **Trace** follows the exact recorded inputs, distinguishes them from edit parents, and lets a reader follow direct outputs. Show unavailable references explicitly. History links must reveal and focus their targets across filtered views.
 
+## Snapshots
+
+Keep checkpoints beside Files. A snapshot covers the whole saved project, regardless of browser filters or the working directory's publication status. Show the name, notes, creator, time and release label. Keep selected files distinct from historical dependencies. Compare by file identity, not filename or content hash, and make the direction clear.
+
+Readers can inspect, compare and download. Only writers can capture, mark a release or restore. Require an explicit choice to restore into a separate project. Explain which location it will use and leave the original open until the writer follows the link to the new project. Never offer in-place rollback or imply that marking a release publishes files.
+
 ## Working directory
 
 Show the relative folder or bucket prefix beside the project's location, never server paths or credentials. Offer **Download project.json** for the last published state. Say whether publication is current, pending or unavailable. This status is not an external change scan. Distinguish in-place external edits from browser uploads, which use distinct names.

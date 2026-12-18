@@ -2,7 +2,7 @@
 //! explicit reconciliation reads editable bytes back into immutable history.
 mod external;
 mod manifest;
-mod paths;
+pub(super) mod paths;
 
 use std::fs::File;
 

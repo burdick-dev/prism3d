@@ -8,6 +8,7 @@ mod original;
 mod policies;
 mod presentation;
 mod settings;
+mod snapshots;
 mod storage;
 mod store;
 mod upload;
@@ -96,6 +97,7 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .route("/api/projects/library/{id}", get(detail))
         .merge(working::routes())
         .merge(policies::routes())
+        .merge(snapshots::routes())
         .route(
             "/api/projects/library/{id}/files",
             get(files::list).post(files::save),

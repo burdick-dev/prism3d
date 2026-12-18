@@ -66,3 +66,9 @@ Migration 11 stores overrides with workshop settings, storage locations and
 projects. Existing scopes inherit manual capture, full retention and individual
 history. Revisions start unpinned. Automatic captures record the triggering
 writer separately from authors and reviewers. No working files or blobs change.
+
+Migration 12 adds named project snapshots, frozen model names, references to
+selected revisions and dependencies, and restore receipts. A nullable reference
+to an immutable derivation distinguishes an unannotated save at capture time
+from one annotated later. Existing projects start without snapshots. No files
+are read or copied by the migration.

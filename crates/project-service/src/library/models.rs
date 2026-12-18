@@ -12,8 +12,8 @@ use crate::Profile;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct Model {
-    id: Uuid,
-    name: String,
+    pub(super) id: Uuid,
+    pub(super) name: String,
 }
 
 #[derive(Deserialize)]

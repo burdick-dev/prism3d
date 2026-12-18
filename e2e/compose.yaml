@@ -1,5 +1,10 @@
 # Playwright only. `docker compose up` does not use this file.
 services:
+  projects:
+    environment:
+      PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive"}'
+    tmpfs:
+      - /mnt/archive:uid=10001,mode=0700
   prism3d:
     # The mocks share this service's network, so the browser reaches the sandbox issuer here.
     ports:

@@ -5,6 +5,8 @@
 mod inbox;
 #[path = "library/moves.rs"]
 mod moves;
+#[path = "library/originals.rs"]
+mod originals;
 #[path = "library/presentation.rs"]
 mod presentation;
 #[path = "library/settings.rs"]
@@ -229,6 +231,7 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
             "location_revision": project["location_revision"],
             "creator": "  Maker & Co.  ", "license": "Custom license – see listing",
             "file_name": FILE_NAME,
+            "original": originals::metadata(&fixture()),
             "details": {
                 "description": null, "profile_title": null, "plate_count": null,
                 "file_size": fixture().len(), "has_cover": false,
@@ -288,6 +291,7 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
         .await
         .unwrap();
     response_json(api.get(&download, Some(profile)).await, 503).await;
+    originals::assert_bytes(&api, profile, &project, &fixture()).await;
 }
 
 async fn assert_roundtrip(response: Response) {
@@ -322,7 +326,13 @@ async fn assert_blob_storage(s3: &S3) -> String {
         .iter()
         .map(|object| object.key().unwrap())
         .collect();
-    assert_eq!(keys.len(), PARTS.len() - 1, "same part bytes stored once");
+    let original = format!("parts/sha256/{}", hex::encode(Sha256::digest(fixture())));
+    assert!(keys.contains(&original.as_str()));
+    assert_eq!(
+        keys.len(),
+        PARTS.len(),
+        "four unique parts plus the original"
+    );
     for &(_, part) in PARTS {
         let digest = hex::encode(Sha256::digest(part));
         assert!(
@@ -330,7 +340,7 @@ async fn assert_blob_storage(s3: &S3) -> String {
             "missing {digest}"
         );
     }
-    let key = keys[0];
+    let key = *keys.iter().find(|&&key| key != original).unwrap();
     let gzip = s3
         .get_object()
         .bucket(BUCKET)

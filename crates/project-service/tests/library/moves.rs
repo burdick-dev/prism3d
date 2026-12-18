@@ -151,7 +151,42 @@ async fn only_writers_can_move_from_the_confirmed_source_or_replay_a_move() {
     );
     case.move_to(reader, source, &case.archive, 404).await;
     assert_eq!(case.detail(reader).await["location_id"], case.archive);
+    originals::assert_bytes(&case.api, reader, &moved, &fixture()).await;
     assert_roundtrip(case.download(&case.project).await).await;
+}
+
+#[tokio::test]
+async fn moves_verify_originals_at_both_locations_and_can_restore_a_missing_copy() {
+    let storage = Rustfs::start().await;
+    let case = LibraryMove::start(&storage, &storage.endpoint).await;
+    let source = &case.project;
+    let key = part_key(&fixture());
+    let damage = || {
+        storage
+            .s3
+            .put_object()
+            .bucket(BUCKET)
+            .key(&key)
+            .body(ByteStream::from_static(b"broken"))
+            .send()
+    };
+    damage().await.unwrap();
+    case.move_to(case.writer, source, &case.archive, 503).await;
+    assert_eq!(case.detail(case.writer).await, *source);
+    remove_part(&storage, &fixture()).await;
+    let repair = form(Uuid::new_v4(), "Repair", SOURCE, fixture());
+    response_json(case.api.import(case.writer, repair).await, 201).await;
+    let archived = case.move_to(case.writer, source, &case.archive, 200).await;
+    damage().await.unwrap();
+    case.move_to(case.writer, &archived, &source["location_id"], 503)
+        .await;
+    assert_eq!(case.detail(case.writer).await, archived);
+    originals::assert_bytes(&case.api, case.writer, &archived, &fixture()).await;
+    remove_part(&storage, &fixture()).await;
+    let restored = case
+        .move_to(case.writer, &archived, &source["location_id"], 200)
+        .await;
+    originals::assert_bytes(&case.api, case.writer, &restored, &fixture()).await;
 }
 
 fn assert_new_binding(mut expected: Value, moved: &Value) {

@@ -22,7 +22,12 @@ Choosing or dropping one 3MF (up to 64 MiB) starts the import immediately. Your 
 
 For a file you already have or to enter your own attribution, open **Projects → Library → Import 3MF**. Choose the file, paste the listing URL, check **Save to** and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
 
-Both paths open the saved project. Use **Download 3MF** on its page to open the saved revision in your slicer.
+Both paths open the saved project. Under **Files**, choose:
+
+- **Download original** for the exact 3MF you imported, even if the file has since disappeared from the Inbox or your computer. Expand **SHA-256** to copy its checksum. Compare it with `shasum -a 256 "your file.3mf"` on macOS or `sha256sum "your file.3mf"` on Linux.
+- **Download 3MF** for a package rebuilt from the saved parts. Its ZIP metadata and checksum can differ from the import. This is the only option for older projects saved before Projects started retaining original archives.
+
+New imports use additional storage for the original archive. Identical originals share storage within a location. Moving a project includes its retained originals. If an original is missing or damaged in storage, Projects refuses that download rather than sending a rebuilt file in its place.
 
 If your workshop has a [filesystem Inbox](#set-up-an-optional-inbox), **Choose from Inbox** lets you pick a file already on the server instead of uploading it. **Save to** still controls where Projects keeps the saved revision.
 

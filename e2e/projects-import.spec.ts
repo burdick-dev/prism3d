@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { strToU8, unzipSync, zipSync } from "fflate";
+import { strToU8, type Unzipped, unzipSync, zipSync } from "fflate";
 import { signIn } from "./sign-in";
 
 const cover = Buffer.from(
@@ -37,6 +37,31 @@ const parts = {
   "Auxiliaries/Model Pictures/cover.png": new Uint8Array(cover),
 };
 
+function clipFile(name: string) {
+  // Same parts, distinct ZIP metadata that a rebuild cannot recover.
+  return { name, mimeType: "model/3mf", buffer: Buffer.from(zipSync(parts, { comment: name })) };
+}
+
+async function expectProjectDownloads(page: Page, source: { name: string; buffer: Buffer }, expectedParts: Unzipped) {
+  async function download(name: string) {
+    const [file] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name, exact: true }).click(),
+    ]);
+    return file;
+  }
+
+  const rebuilt = await download("Download 3MF");
+  expect(rebuilt.url()).toMatch(/\/download$/);
+  expect(rebuilt.suggestedFilename()).toBe(source.name);
+  expect(unzipSync(await readFile(await rebuilt.path()))).toEqual(expectedParts);
+
+  const original = await download("Download original");
+  expect(original.url()).toBe(rebuilt.url().replace(/\/download$/, "/original"));
+  expect(original.suggestedFilename()).toBe(source.name);
+  expect(await readFile(await original.path())).toEqual(source.buffer);
+}
+
 // The server really saves the project. Only delivery of its first response fails.
 async function loseFirstSaveResponse(page: Page, beforeAbort?: () => Promise<void>) {
   let status: number | undefined;
@@ -49,17 +74,14 @@ async function loseFirstSaveResponse(page: Page, beforeAbort?: () => Promise<voi
   return () => status;
 }
 
-test("a 3MF import survives a lost response and downloads with its original parts", async ({ page }) => {
+test("a lost import response preserves both the rebuilt 3MF and the exact original", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("link", { name: "Import 3MF", exact: true }).click();
 
-  await page.getByLabel("3MF file", { exact: true }).setInputFiles({
-    name: "workshop-clip.3mf",
-    mimeType: "model/3mf",
-    buffer: Buffer.from(zipSync(parts)),
-  });
+  const clip = clipFile("workshop-clip.3mf");
+  await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
   const listing = "https://models.example.test/listings/workshop-clip";
   await page.getByLabel("Original listing URL", { exact: true }).fill(listing);
 
@@ -88,12 +110,7 @@ test("a 3MF import survives a lost response and downloads with its original part
   await saved.click();
   await expect(page).toHaveURL(detail);
 
-  const downloaded = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download 3MF", exact: true }).click();
-  const file = await downloaded;
-  expect(file.suggestedFilename()).toBe("workshop-clip.3mf");
-  expect(unzipSync(await readFile(await file.path()))).toEqual(parts);
-
+  await expectProjectDownloads(page, clip, parts);
   await expect(page.getByText("Workshop Library", { exact: true })).toBeVisible();
 });
 
@@ -211,6 +228,7 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   const image = page.getByRole("img", { name: `Cover for ${title}` });
   await expect(image).toHaveAttribute("src", preview);
   await expect(image).toHaveJSProperty("naturalWidth", 1);
+  await expectProjectDownloads(page, untitled, unzipSync(untitled.buffer));
 
   await page.goto("/projects/library");
   await expect(page.getByRole("link", { name: title, exact: true })).toHaveCount(1);
@@ -239,6 +257,7 @@ test("Escape returns to the Discover result for a keyboard file import", async (
 });
 
 test("Discover imports a server Inbox file with its listing and no local file chooser", async ({ page }) => {
+  const hook = { name: "hook.3mf", buffer: await readFile(new URL("./fixtures/inbox/hook.3mf", import.meta.url)) };
   const title = "Inbox wall hook";
   const { trigger, dialog } = await findWallHook(page, title);
   const opened = page.context().waitForEvent("page");
@@ -250,11 +269,7 @@ test("Discover imports a server Inbox file with its listing and no local file ch
   await choose.click();
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);
-  const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download 3MF", exact: true }).click();
-  const file = await download;
-  expect(file.suggestedFilename()).toBe("hook.3mf");
-  expect(unzipSync(await readFile(await file.path()))).toEqual(unzipSync(untitled.buffer));
+  await expectProjectDownloads(page, hook, unzipSync(untitled.buffer));
 });
 
 test("correcting a rejected title preserves the Inbox file and listing", async ({ page }) => {
@@ -278,11 +293,8 @@ test("correcting a rejected title preserves the Inbox file and listing", async (
 test("adding a filesystem after import changes only new defaults until an explicit move", async ({ page }) => {
   await signIn(page);
   await page.goto("/projects/library/import");
-  await page.getByLabel("3MF file", { exact: true }).setInputFiles({
-    name: "move-clip.3mf",
-    mimeType: "model/3mf",
-    buffer: Buffer.from(zipSync(parts)),
-  });
+  const clip = clipFile("move-clip.3mf");
+  await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
   await page.getByLabel("Project name", { exact: true }).fill("Clip to move");
   await page.getByLabel("Original listing URL", { exact: true }).fill(listing);
   await page.getByRole("button", { name: "Save project", exact: true }).click();
@@ -316,7 +328,5 @@ test("adding a filesystem after import changes only new defaults until an explic
   await expect(page).toHaveURL(detail);
   await page.reload();
   await expect(page.locator('img[src$="/cover"]')).toHaveJSProperty("naturalWidth", 1);
-  const downloaded = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download 3MF", exact: true }).click();
-  expect(unzipSync(await readFile(await (await downloaded).path()))).toEqual(parts);
+  await expectProjectDownloads(page, clip, parts);
 });

@@ -210,3 +210,11 @@ Treat external CAD tools and slicers as first-class clients of the user's storag
 Keep a model's design and exchange files and meshes together in `Models/<model>/`. Use `Plates/` for print files and `Sliced/` for sliced files. Only supporting folders are configurable. Create folders as needed. The manifest identifies files and models by ID, maps paths to exact revisions and hashes, and records parents and derivations. The latest save is the working selection, not a merge, a release or an instruction to update the recorded inputs of another file.
 
 Postgres and immutable storage remain authoritative. Publish native files first, then replace the service-owned manifest. Keep a generation and publication receipt to recover after interruption. A failed publication leaves the Library usable. Do not ingest a working manifest as instructions or infer ancestry from filenames. Create distinct names for new revisions rather than overwriting a possible external edit. Never delete former working copies automatically. This costs extra storage but preserves work until external edits can be reconciled.
+
+### Review external edits against the published baseline
+
+Treat scans as observations, not saves. Compare a bounded inventory of one verified working directory to the database receipt and its per-location path records. An S3 ETag is a conditional-read validator, never the content hash. Reject incomplete inventories and mismatched manifests rather than reporting mass deletions. Never follow symlinks or accept linked or special files.
+
+A writer confirms one change after a fresh comparison. Store stable edits as immutable revisions of their exact base. Preserve edits to older copies as explicit branches. Add unknown files only by request. Record the reviewer separately from the unknown external author. Reuse normal 3MF validation, part storage and exact-byte downloads. Accepting an edit records the bytes already at its path without writing them back. A confirmed move changes only the working path. A restore creates a missing copy only after rechecking access and location, and never replaces a different file.
+
+Reconcile only what can be observed. A scan cannot recover intermediate saves overwritten between scans. Automatic capture and retention policies are separate decisions.

@@ -13,9 +13,10 @@ export type FileRevision = {
   size: number | null;
   sha256: string | null;
   saved_at: string;
-  saved_by: string;
-  origin: "manual_import" | "local_upload" | "parent";
-};
+} & (
+  | { origin: "manual_import" | "local_upload" | "parent"; saved_by: string }
+  | { origin: "external"; saved_by: null }
+);
 
 export type ProjectFile = {
   id: string;

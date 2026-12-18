@@ -1,7 +1,8 @@
 import { useId } from "react";
 import { Banner, Button } from "../../ui";
 import { LibraryReadError, type Project, projectApi } from "../data/library-api";
-import { useWorkingDirectory } from "../data/working-directory";
+import { readyForReview, useWorkingDirectory } from "../data/working-directory";
+import { ExternalChanges } from "./external-changes";
 import "./working-directory.css";
 
 type Publication = ReturnType<typeof useWorkingDirectory>;
@@ -15,7 +16,17 @@ function statusText({ status, publish }: Publication) {
 export function WorkingDirectory({ project }: { project: Project }) {
   const { status, publish } = useWorkingDirectory(project);
   if (status.isPending || status.data === null) return null;
-  return <DirectoryPanel project={project} status={status} publish={publish} />;
+  return (
+    <>
+      <DirectoryPanel project={project} status={status} publish={publish} />
+      {canScan(project, status) && <ExternalChanges project={project} />}
+    </>
+  );
+}
+
+function canScan(project: Project, { data, isSuccess, isFetchedAfterMount }: Publication["status"]) {
+  if (!isSuccess || !isFetchedAfterMount) return false;
+  return project.can_move === true && readyForReview(data, project.location_id);
 }
 
 type PanelProps = Publication & { project: Project };
@@ -45,8 +56,8 @@ function DirectoryPanel({ project, status, publish }: PanelProps) {
         </dl>
       )}
       <p className="library-file-meta">
-        project.json lists the current files at the last publish. Changes to editable copies are not imported
-        automatically yet. Later saves use revision suffixes so they don’t overwrite edits. Your history is safe.
+        project.json lists the current files at the last publish. Writers review changes to editable copies before
+        saving them in place. Browser uploads use revision suffixes so they don’t overwrite edits. Your history is safe.
       </p>
       <DirectoryActions project={project} status={status} publish={publish} />
     </section>

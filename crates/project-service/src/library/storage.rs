@@ -17,14 +17,14 @@ use crate::three_mf::{BlobKey, Limits, Manifest, StagedPackage};
 pub(super) use destination::{Destination, DestinationId};
 pub(crate) use s3::{Bucket, Storage};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) fn open_spooled(path: &Path) -> std::io::Result<std::fs::File> {
-    filesystem::open_spooled(path)
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) fn open_spooled(path: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::File::open(path)
+/// Only service-created fetch directories and fixed-width, hex-encoded keys
+/// can name a download spool entry. Never accept a path from the caller.
+pub(super) fn open_fetched(spool: &TempDir, key: BlobKey) -> std::io::Result<std::fs::File> {
+    let entry = spool.as_ref().join(key.to_string());
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    return filesystem::open_spooled(&entry);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    std::fs::File::open(entry)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

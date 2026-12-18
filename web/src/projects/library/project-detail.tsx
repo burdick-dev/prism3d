@@ -94,16 +94,7 @@ function ProjectStorage({ project }: { project: Project }) {
 
 function ProjectFiles({ project }: { project: Project }) {
   const filesId = useId();
-  const originalId = useId();
   const rebuiltId = useId();
-  const { original } = project;
-  const profile = project.details?.profile_title?.trim();
-  const facts = [
-    profile && project.file_name,
-    "Revision 1",
-    !original && projectSize(project.details?.file_size),
-    projectPlates(project.details?.plate_count),
-  ];
   return (
     <section className="library-files" aria-labelledby={filesId}>
       <header className="project-result-heading">
@@ -113,33 +104,12 @@ function ProjectFiles({ project }: { project: Project }) {
         <p>1 file</p>
       </header>
       <div className="card library-file">
-        <div>
-          <h4 className="library-subtitle">{profile || project.file_name}</h4>
-          <p className="library-file-meta">{facts.filter(Boolean).join(" · ")}</p>
-        </div>
-        {original ? (
-          <div className="library-file-row">
-            <div>
-              <p id={originalId}>
-                Exact copy of {original.file_name === project.file_name ? "the imported 3MF" : original.file_name} ·{" "}
-                {projectSize(original.size)}
-              </p>
-              <OriginalDigest key={original.sha256} sha256={original.sha256} />
-            </div>
-            <a
-              className="project-open"
-              href={projectDownload(project, "original")}
-              aria-describedby={originalId}
-              download
-            >
-              Download original
-            </a>
-          </div>
-        ) : null}
+        <FileHeading project={project} />
+        <OriginalDownload project={project} />
         <div className="library-file-row">
           <p id={rebuiltId}>Rebuilt from saved parts. The file may differ from the import.</p>
           <a
-            className={original ? "project-chip" : "project-open"}
+            className={project.original ? "project-chip" : "project-open"}
             href={projectDownload(project, "rebuilt")}
             aria-describedby={rebuiltId}
             download
@@ -149,6 +119,42 @@ function ProjectFiles({ project }: { project: Project }) {
         </div>
       </div>
     </section>
+  );
+}
+
+function FileHeading({ project }: { project: Project }) {
+  const profile = project.details?.profile_title?.trim();
+  const facts = [
+    profile && project.file_name,
+    "Revision 1",
+    !project.original && projectSize(project.details?.file_size),
+    projectPlates(project.details?.plate_count),
+  ];
+  return (
+    <div>
+      <h4 className="library-subtitle">{profile || project.file_name}</h4>
+      <p className="library-file-meta">{facts.filter(Boolean).join(" · ")}</p>
+    </div>
+  );
+}
+
+function OriginalDownload({ project }: { project: Project }) {
+  const originalId = useId();
+  const { original } = project;
+  if (!original) return null;
+  const label = original.file_name === project.file_name ? "the imported 3MF" : original.file_name;
+  return (
+    <div className="library-file-row">
+      <div>
+        <p id={originalId}>
+          Exact copy of {label} · {projectSize(original.size)}
+        </p>
+        <OriginalDigest key={original.sha256} sha256={original.sha256} />
+      </div>
+      <a className="project-open" href={projectDownload(project, "original")} aria-describedby={originalId} download>
+        Download original
+      </a>
+    </div>
   );
 }
 

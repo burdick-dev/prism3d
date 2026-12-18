@@ -49,6 +49,19 @@ describe("a filament's data sheet", () => {
     ]);
   });
 
+  test("a range, a bound or an approximate value reads as the sheet gives it, with moulded or annealed pieces named", () => {
+    const [tensile] = polyterra.filament.datasheet;
+    if (!tensile) throw new Error("no result");
+    const read = (changes: Partial<typeof tensile>) => reading({ ...tensile, ...changes });
+    expect(read({ value: null, low: 48, high: 55 })).toBe("48–55 MPa");
+    expect(read({ value: null, low: 48 })).toBe("≥ 48 MPa");
+    expect(read({ value: null, high: 55 })).toBe("≤ 55 MPa");
+    expect(read({ approximate: true })).toBe("~52 MPa");
+    expect(read({ made: "moulded" })).toBe("52 MPa (moulded)");
+    expect(read({ made: "annealed" })).toBe("52 MPa (annealed)");
+    expect(read({ made: "printed" })).toBe("52 MPa");
+  });
+
   test("a property it has no name for reads as its words", () => {
     expect(propertyName("glass_transition")).toBe("Glass transition");
   });

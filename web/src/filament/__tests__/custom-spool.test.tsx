@@ -88,7 +88,16 @@ describe("adding a custom spool", () => {
           "color.name": "Dark Gray",
           "color.hex": "#4A4A4A",
           "filament.bed": { min: 50, max: 60 },
-          "datasheet.tensile_strength.XY": { value: 48, unit: "MPa", plus_minus: null, standard: "ISO 527" },
+          "datasheet.tensile_strength.XY": {
+            value: 48,
+            low: null,
+            high: null,
+            approximate: false,
+            unit: "MPa",
+            plus_minus: null,
+            standard: "ISO 527",
+            made: null,
+          },
         },
       },
     });

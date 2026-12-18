@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { result } from "../../__tests__/fixtures";
 import { groups, propertyName } from "../../filament-page/datasheet";
 import type { Erratum } from "../catalog";
 import { heldBack, notesByTile, sheetNotes, stated, why } from "../errata";
@@ -93,16 +94,8 @@ describe("values held back from a sheet", () => {
   });
 
   test("an undirected result keeps its row and value when a directed value is held back from it", () => {
-    const result = {
-      property: "tensile_modulus",
-      direction: null,
-      value: 2000,
-      plus_minus: null,
-      unit: "MPa",
-      standard: null,
-      source: "maker" as const,
-    };
-    const { mechanical, other } = groups([result], heldBack([modulus]).notes);
+    const modulusResult = result("tensile_modulus", null, 2000, "MPa", { source: "maker" });
+    const { mechanical, other } = groups([modulusResult], heldBack([modulus]).notes);
     expect(mechanical).toEqual([]);
     expect(other.map((row) => [row.property, row.value?.value, row.notes.z?.map((note) => note.number)])).toEqual([
       ["tensile_modulus", 2000, [1]],

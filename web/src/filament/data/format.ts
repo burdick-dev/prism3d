@@ -1,7 +1,7 @@
 // How catalog values read on the page. Missing values read as an em dash.
 
 import { materialName } from "../../material";
-import type { Drying, Filament, Range, Source, Sources, Temperatures } from "./catalog";
+import type { Drying, Filament, Measurement, Range, Source, Sources, Temperatures } from "./catalog";
 
 export const NONE = "—";
 
@@ -18,6 +18,22 @@ export function span(range: Temperatures): string {
   if (ends.length === 0) return NONE;
   if (ends.length === 2 && ends[0] === ends[1]) return String(ends[0]);
   return ends.join("–");
+}
+
+/** What a data sheet result gives, without its unit: "52", "~1.24", "30–36", "≥ 30" or "≤ 35". */
+export function resultAmount(result: Pick<Measurement, "value" | "low" | "high" | "approximate">): string {
+  const { value, low, high } = result;
+  const amount =
+    value !== null
+      ? String(value)
+      : low !== null && high !== null
+        ? `${low}–${high}`
+        : low !== null
+          ? `≥ ${low}`
+          : high !== null
+            ? `≤ ${high}`
+            : NONE;
+  return result.approximate && amount !== NONE ? `~${amount}` : amount;
 }
 
 /** A temperature range as a card shows it: "190–230°". */

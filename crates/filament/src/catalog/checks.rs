@@ -23,6 +23,7 @@ pub(super) fn all(db: &Connection) -> Result<(), Unreadable> {
     origins(db)?;
     aliases(db)?;
     errata(db)?;
+    measurements(db)?;
     types(db)
 }
 
@@ -244,6 +245,33 @@ fn errata(db: &Connection) -> Result<(), Unreadable> {
             quoted(ERRATA_KINDS)
         ),
         "errata.kind names kinds this Prism3D does not know",
+    )
+}
+
+/// How a result's test pieces were made: printed, injection moulded, or printed then annealed.
+const MADE: [&str; 3] = ["printed", "moulded", "annealed"];
+
+/// Refuses a catalog with a result whose pieces were made in a way this Prism3D does not know, with
+/// neither a value nor a range or bound, or with a range whose lowest is above its highest.
+fn measurements(db: &Connection) -> Result<(), Unreadable> {
+    none(
+        db,
+        &format!(
+            "select distinct made from measurements where made not in ({})",
+            quoted(MADE)
+        ),
+        "measurements.made names ways this Prism3D does not know",
+    )?;
+    none(
+        db,
+        "select distinct filament_id || ' ' || position from measurements \
+         where value is null and low is null and high is null",
+        "measurements has results with neither a value nor a range",
+    )?;
+    none(
+        db,
+        "select distinct filament_id || ' ' || position from measurements where low > high",
+        "measurements has ranges whose lowest is above their highest",
     )
 }
 

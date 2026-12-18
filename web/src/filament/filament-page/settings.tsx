@@ -37,7 +37,8 @@ export function printTiles(filament: Filament): Tile[] {
  * has none, such as ABS's melting point, reads "None". */
 function thermalTile(filament: Filament, field: "glass_transition" | "melting_temperature", label: string): Tile {
   const result = filament.datasheet.find((measurement) => measurement.property === field);
-  const value = typed(filament.type, field, result?.value ?? null, reading(result), range("°C"), "None");
+  const raw = result && result.value === null ? { min: result.low, max: result.high } : (result?.value ?? null);
+  const value = typed(filament.type, field, raw, reading(result), range("°C"), "None");
   return { field, label, ...value, ...(result ? { source: result.source } : {}) };
 }
 

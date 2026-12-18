@@ -4,6 +4,7 @@
 use filament::catalog::Catalog;
 use filament::catalog::Color;
 use filament::catalog::Filament;
+use filament::catalog::Made;
 use filament::details::Details;
 use filament::details::Edits;
 use filament::details::SCHEMA;
@@ -22,6 +23,9 @@ const RED_ALIAS: &str = "7a1d0c2e-0002-4000-8000-000000000001";
 const ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
 /// Bambu Lab PLA Silk+ in Gold: one size, one diameter.
 const GOLD: &str = "0f6c2f6e-0001-4000-8000-000000000003";
+
+/// A data sheet result as `(property, direction, value, source)`.
+type Listed<'a> = (&'a str, Option<&'a str>, Option<f64>, Option<&'a str>);
 
 fn catalog() -> Catalog {
     Catalog::open(test_support::catalog())
@@ -83,22 +87,29 @@ fn a_copy_leaves_out_links_and_photos() {
 #[test]
 fn a_copy_keeps_the_data_sheet_results_with_the_catalog_each_came_from() {
     let orange = copy(ORANGE);
-    let results: Vec<(&str, Option<&str>, f64, Option<&str>)> = orange
+    let results: Vec<Listed<'_>> = orange
         .filament
         .datasheet
         .iter()
         .map(|m| {
             let source = m.source.as_deref();
-            (m.property.as_str(), m.direction.as_deref(), m.value, source)
+            (
+                m.property.as_str(),
+                m.direction.as_deref(),
+                m.amount.value,
+                source,
+            )
         })
         .collect();
     assert_eq!(
         results,
         [
-            ("tensile_strength", Some("XY"), 50.0, Some("maker")),
-            ("heat_deflection_045", None, 74.0, Some("maker")),
-            ("vicat_softening", None, 85.0, Some("ofdb")),
-            ("melt_flow_rate", None, 20.0, Some("ofdb")),
+            ("tensile_strength", Some("XY"), Some(50.0), Some("maker")),
+            ("heat_deflection_045", None, Some(74.0), Some("maker")),
+            ("vicat_softening", None, Some(85.0), Some("ofdb")),
+            ("melt_flow_rate", None, Some(20.0), Some("ofdb")),
+            ("tensile_modulus", Some("XY"), None, Some("maker")),
+            ("flexural_strength", None, Some(68.0), Some("maker")),
         ]
     );
 }
@@ -141,6 +152,50 @@ fn a_copy_reads_back_as_it_was_written_and_an_older_one_still_reads() {
         serde_json::from_value(json!({ "schema": 1, "brand": "Bambu Lab" })).expect("reads");
     assert_eq!(older.brand, "Bambu Lab");
     assert_eq!(older.color.hex, None);
+    // A result copied before results had ranges and said how their pieces were made.
+    let result = json!({ "property": "tensile_strength", "value": 50.0, "unit": "MPa" });
+    let older: Details =
+        serde_json::from_value(json!({ "schema": 1, "filament": { "datasheet": [result] } }))
+            .expect("reads");
+    let result = &older.filament.datasheet[0];
+    assert_eq!(
+        (result.amount.value, result.amount.low, result.amount.high),
+        (Some(50.0), None, None)
+    );
+    assert!(!result.amount.approximate);
+    assert_eq!(result.amount.made, None);
+}
+
+#[test]
+fn a_data_sheet_result_can_be_given_as_a_range_or_a_bound() {
+    let orange = copy(ORANGE);
+    let edited = edits(json!({
+        "datasheet.tensile_strength.XY": { "low": 48.0, "high": 52.0, "unit": "MPa", "made": "moulded" },
+        "datasheet.vicat_softening.-": { "low": 80.0, "unit": "°C", "approximate": true },
+    }));
+    let shown = orange.effective(&edited).expect("fits").details;
+    let found = |property: &str| {
+        shown
+            .filament
+            .datasheet
+            .iter()
+            .find(|result| result.property == property)
+            .cloned()
+            .expect("result")
+    };
+    let tensile = found("tensile_strength");
+    assert_eq!(
+        (
+            tensile.amount.value,
+            tensile.amount.low,
+            tensile.amount.high
+        ),
+        (None, Some(48.0), Some(52.0))
+    );
+    assert_eq!(tensile.amount.made, Some(Made::Moulded));
+    let vicat = found("vicat_softening");
+    assert_eq!((vicat.amount.low, vicat.amount.high), (Some(80.0), None));
+    assert!(vicat.amount.approximate);
 }
 
 #[test]
@@ -191,6 +246,9 @@ fn an_edit_of_a_value_a_spool_has_not_or_cannot_hold_is_refused() {
         json!({ "brand": null }),
         json!({ "datasheet.tensile_strength.sideways": { "value": 1.0, "unit": "MPa" } }),
         json!({ "datasheet.tensile_strength.XY": { "value": "strong" } }),
+        json!({ "datasheet.tensile_strength.XY": { "unit": "MPa" } }),
+        json!({ "datasheet.tensile_strength.XY": { "value": 1.0, "unit": "MPa", "made": "extruded" } }),
+        json!({ "datasheet.tensile_strength.XY": { "low": 55.0, "high": 48.0, "unit": "MPa" } }),
     ] {
         assert!(red.effective(&edits(refused.clone())).is_err(), "{refused}");
     }
@@ -205,7 +263,7 @@ fn a_data_sheet_result_can_be_changed_added_or_left_out() {
         "datasheet.vicat_softening.-": null,
     }));
     let shown = orange.effective(&edited).expect("fits").details;
-    let results: Vec<(&str, Option<&str>, f64, Option<&str>)> = shown
+    let results: Vec<Listed<'_>> = shown
         .filament
         .datasheet
         .iter()
@@ -213,7 +271,7 @@ fn a_data_sheet_result_can_be_changed_added_or_left_out() {
             (
                 m.property.as_str(),
                 m.direction.as_deref(),
-                m.value,
+                m.amount.value,
                 m.source.as_deref(),
             )
         })
@@ -221,10 +279,12 @@ fn a_data_sheet_result_can_be_changed_added_or_left_out() {
     assert_eq!(
         results,
         [
-            ("tensile_strength", Some("XY"), 52.0, None),
-            ("heat_deflection_045", None, 74.0, Some("maker")),
-            ("melt_flow_rate", None, 20.0, Some("ofdb")),
-            ("tensile_strength", Some("Z"), 30.0, None),
+            ("tensile_strength", Some("XY"), Some(52.0), None),
+            ("heat_deflection_045", None, Some(74.0), Some("maker")),
+            ("melt_flow_rate", None, Some(20.0), Some("ofdb")),
+            ("tensile_modulus", Some("XY"), None, Some("maker")),
+            ("flexural_strength", None, Some(68.0), Some("maker")),
+            ("tensile_strength", Some("Z"), Some(30.0), None),
         ]
     );
 }

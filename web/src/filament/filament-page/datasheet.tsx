@@ -1,6 +1,6 @@
 import type { Filament, Measurement } from "../data/catalog";
 import { type HeldBack, type Note, sheetNotes } from "../data/errata";
-import { NONE, sourceName } from "../data/format";
+import { NONE, resultAmount, sourceName } from "../data/format";
 import { HeldBackList, Marks } from "./errata";
 import "./datasheet.css";
 
@@ -33,9 +33,18 @@ export function propertyName(property: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** A result with its unit: "52 MPa", "4.2 kJ/m²". */
+/** How a result's pieces were made, when that is not the printed parts a person makes. */
+const madeNotes: Partial<Record<NonNullable<Measurement["made"]>, string>> = {
+  moulded: " (moulded)",
+  annealed: " (annealed)",
+};
+
+/** A result with its unit: "52 MPa", "4.2 kJ/m²", "30–36 MPa", "~1.24 g/cm³", "≥ 30 kJ/m²", and how
+ * its pieces were made when they were moulded or annealed: "52 MPa (moulded)". */
 export const reading = (measurement: Measurement | undefined) =>
-  measurement ? `${measurement.value} ${measurement.unit.replace(/m2$/, "m²")}` : NONE;
+  measurement
+    ? `${resultAmount(measurement)} ${measurement.unit.replace(/m2$/, "m²")}${measurement.made ? (madeNotes[measurement.made] ?? "") : ""}`
+    : NONE;
 
 /** Where on a row a held-back value is marked: its X-Y or Z result, or its name. */
 type Cell = "xy" | "z" | "name";

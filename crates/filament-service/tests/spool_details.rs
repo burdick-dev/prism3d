@@ -165,7 +165,7 @@ async fn a_spool_answers_its_filaments_data_sheet_from_its_copy() {
         .await;
     let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["datasheet"], catalog["filament"]["datasheet"]);
-    assert_eq!(spool["datasheet"].as_array().map(Vec::len), Some(4));
+    assert_eq!(spool["datasheet"].as_array().map(Vec::len), Some(6));
 }
 
 #[tokio::test]

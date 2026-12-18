@@ -29,12 +29,9 @@ pub fn values(details: &Details) -> Vec<(String, Value)> {
     let results = details.filament.datasheet.iter().map(|result| {
         let direction = result.direction.as_deref().unwrap_or("-");
         let key = format!("datasheet.{}.{direction}", result.property);
-        let value = json!({
-            "value": result.value,
-            "unit": result.unit,
-            "plus_minus": result.plus_minus,
-            "standard": result.standard,
-        });
+        let mut value = json!(result.amount);
+        value["unit"] = json!(result.unit);
+        value["standard"] = json!(result.standard);
         (key, value)
     });
     fields.chain(results).collect()

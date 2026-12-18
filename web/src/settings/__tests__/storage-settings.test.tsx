@@ -109,6 +109,9 @@ test("an empty workshop explains how to enable storage when no locations can be 
 test.each([
   ["server error", { status: 500 }],
   ["invalid root", { body: { ...settings, roots: [null] } }],
+  ["missing locations", { body: { ...settings, locations: null } }],
+  ["unknown kind", { body: { ...settings, locations: [{ ...folder, kind: "other" }] } }],
+  ["invalid folder", { body: { ...settings, locations: [{ ...folder, root: 42 }] } }],
   [
     "missing endpoint",
     { body: { ...settings, locations: [{ ...external, external: { ...destination, endpoint: undefined } }] } },
@@ -276,8 +279,11 @@ test("a failed access test keeps the draft for correction without echoing secret
   expect(dialog.getByLabelText("Access key ID")).toHaveProperty("value", credentials.access_key_id);
   expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
   expect(api.sent("PUT", path)[0].body).toMatchObject({ endpoint: "https://s3.example.invalid", region: "eu-west-1" });
+  await user.click(dialog.getByRole("button", { name: "S3-compatible" }));
+  expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
   await user.click(dialog.getByRole("button", { name: "Filesystem" }));
   expect(dialog.queryByRole("alert")).toBeNull();
+  expect(dialog.getByLabelText("Name")).toHaveProperty("value", "Cloud");
   await user.click(dialog.getByRole("button", { name: "S3-compatible" }));
   expect(dialog.getByLabelText("Access key ID")).toHaveProperty("value", "");
   expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", "");
@@ -393,6 +399,23 @@ test("without a storage key an external default cannot rotate or be removed", as
   expect(dialog.getByText(/encryption/i)).toBeTruthy();
 });
 
+test("an unavailable bucket cannot be tested without credential encryption", async () => {
+  fakeApi({ [`GET ${path}`]: { body: { ...settings, can_add_s3: false, locations: [bundled, external] } } });
+  const { row } = await openSettings();
+  const bucket = row(external.name);
+  expect(bucket.getByText("Unavailable")).toBeTruthy();
+  expect(bucket.getAllByRole("button").map((button) => button.textContent)).toEqual(["Manage"]);
+});
+
+test("a default server folder still in use explains both steps needed for removal", async () => {
+  const current = { ...folder, is_default: true, in_use: true };
+  fakeApi({ [`GET ${path}`]: { body: { ...settings, locations: [current] } } });
+  const dialog = await manage(await openSettings(), folder.name);
+  expect(dialog.getByText(/another default/i)).toBeTruthy();
+  expect(dialog.getByText(/move.*projects.*transfers/i)).toBeTruthy();
+  expect(dialog.queryByRole("button", { name: "Remove location" })).toBeNull();
+});
+
 test.each([folder, { ...external, in_use: false }])(
   "removing unused $kind storage requires confirmation",
   async (target) => {
@@ -404,9 +427,11 @@ test.each([folder, { ...external, in_use: false }])(
     const { user, storage } = page;
     const dialog = await manage(page, target.name);
     expect(dialog.queryByLabelText("Server folder")).toBeNull();
+    expect(document.activeElement === dialog.getByRole("heading", { name: `Manage ${target.name}` })).toBe(true);
     await user.click(dialog.getByRole("button", { name: "Remove location" }));
+    expect(document.activeElement === dialog.getByRole("heading", { name: `Remove ${target.name}` })).toBe(true);
     await user.click(storage.getByRole("button", { name: "Cancel" }));
-    expect(storage.getByText(target.name)).toBeTruthy();
+    expect(document.activeElement === page.row(target.name).getByRole("button", { name: "Manage" })).toBe(true);
     expect(api.sent("PUT", path)).toEqual([]);
     const reopened = await manage(page, target.name);
     await user.click(reopened.getByRole("button", { name: "Remove location" }));

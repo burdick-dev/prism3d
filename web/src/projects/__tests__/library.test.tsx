@@ -254,6 +254,7 @@ test("move confirms the original and selected locations, retries failed verifica
   await user.click(dialog.getByRole("button", { name: "Retry move" }));
   expect((await dialog.findByRole<HTMLButtonElement>("button", { name: /Moving/ })).disabled).toBe(true);
   expect(dialog.getByRole<HTMLSelectElement>("combobox", { name: "To" }).disabled).toBe(true);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
   expect(api.sent("POST", movePath).map(({ body }) => body)).toEqual([
     { source_id: workshop.id, location_id: archive.id, location_revision: original.location_revision },
     { source_id: workshop.id, location_id: archive.id, location_revision: original.location_revision },
@@ -304,11 +305,48 @@ test("a move with no available target can refresh the choices or cancel without 
   expect(api.sent("POST", `${libraryApi}/proj-1/move`)).toHaveLength(0);
 });
 
-test("a move without a confirmed project stays retryable", async () => {
+test("retrying a failed location read does not choose a move target, even if it is the default", async () => {
+  const api = fakeApi({
+    [`GET ${libraryApi}/proj-1`]: { body: { ...project, can_move: true } },
+    [`GET ${storagePath}`]: { status: 503 },
+  });
+  const user = openPage(projectPath);
+  await user.click(await screen.findByRole("button", { name: "Move project" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/could not load storage locations/i);
+  const confirm = dialog.getByRole<HTMLButtonElement>("button", { name: "Move project" });
+  expect(confirm.disabled).toBe(true);
+
+  api.route(`GET ${storagePath}`, {
+    body: {
+      locations: [
+        { ...workshop, is_default: false },
+        { ...archive, is_default: true },
+      ],
+    },
+  });
+  await user.click(dialog.getByRole("button", { name: "Try again" }));
+  const choice = await dialog.findByRole<HTMLSelectElement>("combobox", { name: "To" });
+  expect(choice.value).toBe("");
+  expect(confirm.disabled).toBe(true);
+  await user.selectOptions(choice, archive.id);
+  expect(confirm.disabled).toBe(false);
+});
+
+const atArchive = { ...project, location_id: archive.id, location_name: archive.name };
+
+test.each([
+  ["the original location", { body: project }],
+  ["a different project", { body: { ...atArchive, id: "other" } }],
+  ["an incomplete project", { body: { ...atArchive, revision_id: "" } }],
+  ["an unconfirmed status", { status: 202, body: atArchive }],
+  ["no JSON", { status: 200 }],
+  ["a lost connection", () => Promise.reject(new TypeError("offline"))],
+] as const)("a move reply with %s stays retryable", async (_, reply) => {
   fakeApi({
     [`GET ${libraryApi}/proj-1`]: { body: { ...project, can_move: true } },
     [`GET ${storagePath}`]: { body: { locations: [workshop, archive] } },
-    [`POST ${libraryApi}/proj-1/move`]: { status: 200, body: project },
+    [`POST ${libraryApi}/proj-1/move`]: reply,
   });
   const user = openPage(projectPath);
   await user.click(await screen.findByRole("button", { name: "Move project" }));
@@ -316,6 +354,7 @@ test("a move without a confirmed project stays retryable", async () => {
   await user.selectOptions(await dialog.findByRole("combobox", { name: "To" }), archive.id);
   await user.click(dialog.getByRole("button", { name: "Move project" }));
   expect((await dialog.findByRole("alert")).textContent).toMatch(/could not move/i);
+  expect(dialog.getByText(workshop.name)).toBeTruthy();
   expect(dialog.getByRole("button", { name: "Retry move" })).toBeTruthy();
 });
 
@@ -633,6 +672,8 @@ test("a pending manual save stays on import and a 201 opens the saved project", 
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   await user.click(screen.getByRole("button", { name: "Save project" }));
   expect(await screen.findByText("Saving project…")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save project" }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
   expect(window.location.pathname).toBe(importPath);
   const request = api.sent("POST", libraryApi)[0];
   expect(request.headers.has("Content-Type")).toBe(false);
@@ -770,7 +811,7 @@ test("repeated manual submission before the pending state paints starts just one
   expect(api.sent("POST", libraryApi)).toHaveLength(1);
 });
 
-test("a stale destination requires consent for the only remaining location, keeping the form", async () => {
+test("a stale destination still requires consent after a failed refresh, keeping the form", async () => {
   const api = fakeApi({
     ...oneLocation,
     [`GET ${libraryApi}`]: { body: empty },
@@ -781,14 +822,23 @@ test("a stale destination requires consent for the only remaining location, keep
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   await user.type(screen.getByRole("textbox", { name: "Project name" }), "Keep this title");
   await screen.findByText(workshop.name);
-  api.route(`GET ${storagePath}`, { body: { locations: [{ ...archive, is_default: true }] } });
+  api.route(`GET ${storagePath}`, { status: 503 });
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
   await user.click(save);
-  expect((await screen.findByRole("alert")).textContent).toContain("Location removed.");
+  expect(await screen.findByText("Location removed.")).toBeTruthy();
+  expect(await screen.findByText(/could not load storage locations/i)).toBeTruthy();
+  expect(screen.queryByText(workshop.name)).toBeNull();
+  expect(save.disabled).toBe(true);
+
+  api.route(`GET ${storagePath}`, { body: { locations: [{ ...archive, is_default: true }] } });
+  await user.click(screen.getByRole("button", { name: "Try again" }));
   const use = await screen.findByRole("button", { name: "Use Design Archive" });
   expect(save.disabled).toBe(true);
+  api.route(`POST ${libraryApi}`, { status: 201, body: { ...atArchive, title: "Keep this title" } });
   await user.click(use);
   await user.click(save);
+  expect(await screen.findByRole("heading", { name: "Keep this title" })).toBeTruthy();
+  expect(screen.getByText(archive.name)).toBeTruthy();
   const [first, second] = api.sent("POST", libraryApi).map(({ body }) => body as FormData);
   expect(first.get("location_id")).toBe(workshop.id);
   expect(second.get("location_id")).toBe(archive.id);

@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::Multipart;
 use axum::extract::multipart::{Field, MultipartError};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
@@ -71,6 +71,18 @@ impl Source {
             }
         }
     }
+}
+
+/// A cross-origin HTML form can post multipart data with the session cookie,
+/// but cannot set this non-simple header. Projects does not allow CORS.
+pub(super) fn require_header(headers: &HeaderMap) -> Result<(), ApiError> {
+    if !headers.get_all("X-Prism3D-Upload").iter().eq(["1"]) {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Open Projects to upload a 3MF file.",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) async fn receive(

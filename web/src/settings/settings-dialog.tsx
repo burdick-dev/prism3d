@@ -1,6 +1,21 @@
 import { type ReactNode, useEffect, useEffectEvent, useId, useRef } from "react";
 import "../confirm-dialog.css";
 
+function focusOpener(opener: HTMLElement | null) {
+  if (!opener?.isConnected || opener === document.body) return false;
+  opener.focus();
+  return document.activeElement === opener;
+}
+
+function openModal(node: HTMLDialogElement | null) {
+  const opener = document.activeElement as HTMLElement | null;
+  if (node && !node.open) node.showModal();
+  return () => {
+    if (node?.open) node.close();
+    return focusOpener(opener);
+  };
+}
+
 export function SettingsDialog({
   className,
   heading,
@@ -22,15 +37,9 @@ export function SettingsDialog({
   const getFallback = useEffectEvent(() => fallbackFocus?.());
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const node = dialog.current;
-    if (node && !node.open) node.showModal();
+    const closeAndFocusOpener = openModal(dialog.current);
     return () => {
-      if (node?.open) node.close();
-      if (opener?.isConnected && opener !== document.body) {
-        opener.focus();
-        if (document.activeElement === opener) return;
-      }
+      if (closeAndFocusOpener()) return;
       const fallback = getFallback();
       if (fallback?.isConnected) fallback.focus();
     };

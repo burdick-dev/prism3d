@@ -138,12 +138,7 @@ export function StorageEditor(props: EditorProps) {
           />
         ))}
       </div>
-      <p className="hint">
-        {settings.locations.length
-          ? "A location in use cannot be removed or pointed at a different destination."
-          : "No storage locations are configured."}
-        {!canAdd && " No new server folders or S3 connections are available. Contact the workshop operator to add one."}
-      </p>
+      <StorageHint hasLocations={settings.locations.length > 0} canAdd={canAdd} />
       {dialog ? (
         <StorageDialog {...editor} settings={settings} target={dialog} fallbackFocus={() => title.current}>
           <StorageFeedback {...editor} />
@@ -152,6 +147,17 @@ export function StorageEditor(props: EditorProps) {
         <StorageFeedback {...editor} />
       )}
     </>
+  );
+}
+
+function StorageHint({ hasLocations, canAdd }: { hasLocations: boolean; canAdd: boolean }) {
+  return (
+    <p className="hint">
+      {hasLocations
+        ? "A location in use cannot be removed or pointed at a different destination."
+        : "No storage locations are configured."}
+      {!canAdd && " No new server folders or S3 connections are available. Contact the workshop operator to add one."}
+    </p>
   );
 }
 
@@ -168,7 +174,8 @@ function LocationRow({
   submit: (update: StorageUpdate) => void;
   manage: () => void;
 }) {
-  const { name, available, is_default, id } = location;
+  const { name, available } = location;
+  const testConnection = location.kind === "external" && canAddS3 ? manage : undefined;
   return (
     <fieldset aria-label={name} className="project-storage-row" disabled={disabled}>
       <div>
@@ -177,22 +184,37 @@ function LocationRow({
       </div>
       <span>{available ? "Connected" : "Unavailable"}</span>
       <div>
-        {is_default && <span className="quiet">Default</span>}
-        {!is_default && available && (
-          <Button type="button" className="link" onClick={() => submit({ action: "make_default", id })}>
-            Make default
-          </Button>
-        )}
-        {!available && !is_default && location.kind === "external" && canAddS3 && (
-          <Button type="button" className="link" onClick={manage}>
-            Test connection
-          </Button>
-        )}
+        <DefaultAction location={location} submit={submit} testConnection={testConnection} />
       </div>
       <Button type="button" variant="secondary" onClick={manage}>
         Manage
       </Button>
     </fieldset>
+  );
+}
+
+function DefaultAction({
+  location,
+  submit,
+  testConnection,
+}: {
+  location: StorageLocation;
+  submit: (update: StorageUpdate) => void;
+  testConnection?: () => void;
+}) {
+  if (location.is_default) return <span className="quiet">Default</span>;
+  if (location.available) {
+    return (
+      <Button type="button" className="link" onClick={() => submit({ action: "make_default", id: location.id })}>
+        Make default
+      </Button>
+    );
+  }
+  if (!testConnection) return null;
+  return (
+    <Button type="button" className="link" onClick={testConnection}>
+      Test connection
+    </Button>
   );
 }
 

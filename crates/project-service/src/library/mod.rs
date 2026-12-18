@@ -160,11 +160,7 @@ async fn import(
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<(StatusCode, Json<Project>), upload::Failure> {
-    // A cross-origin HTML form can send multipart with the session cookie but
-    // cannot set this non-simple header. Projects does not allow CORS.
-    if !headers.get_all("X-Prism3D-Upload").iter().eq(["1"]) {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Open Projects to upload a 3MF file.").into());
-    }
+    upload::require_header(&headers)?;
     let lease = state.begin_transfer()?;
     let multipart = multipart.map_err(|_| {
         ApiError(

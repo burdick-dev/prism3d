@@ -88,17 +88,7 @@ pub(super) async fn switch(
     .bind(project)
     .execute(&mut **tx)
     .await?;
-    let mut current = revisions(tx, project, true);
-    for expected in copied {
-        let revision = current.try_next().await?.ok_or_else(changed)?;
-        if revision.key != *expected || revision.checked().is_err() {
-            return Err(changed());
-        }
-    }
-    if copied.is_empty() || current.try_next().await?.is_some() {
-        return Err(changed());
-    }
-    drop(current);
+    verify_history(tx, project, copied).await?;
     sqlx::query(
         "update projects set location_id = $2, location_revision = gen_random_uuid()
          where id = $1",
@@ -107,5 +97,24 @@ pub(super) async fn switch(
     .bind(destination)
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+async fn verify_history(
+    tx: &mut PgTransaction<'_>,
+    project: Uuid,
+    copied: &[Key],
+) -> Result<(), ApiError> {
+    let mut current = revisions(tx, project, true);
+    for expected in copied {
+        let revision = current.try_next().await?.ok_or_else(changed)?;
+        let (key, _) = revision.checked().map_err(|_| changed())?;
+        if key != *expected {
+            return Err(changed());
+        }
+    }
+    if current.try_next().await?.is_some() {
+        return Err(changed());
+    }
     Ok(())
 }

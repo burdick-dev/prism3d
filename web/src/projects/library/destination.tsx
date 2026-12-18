@@ -14,17 +14,15 @@ export function SaveTo({ choice }: { choice: ReturnType<typeof useImportDestinat
   return <Destination choice={choice} label="Save to" />;
 }
 
-export function Destination({
-  choice,
-  label,
-  disabled,
-}: {
+type DestinationProps = {
   choice: ReturnType<typeof useDestination>;
   label: "Save to" | "To";
   disabled?: boolean;
-}) {
-  const { query, locations, selected, choose } = choice;
-  if (query.isPending || query.isError) {
+};
+
+export function Destination(props: DestinationProps) {
+  const { query, locations } = props.choice;
+  if (!query.isSuccess) {
     return (
       <LibraryReadFeedback
         query={query}
@@ -34,34 +32,35 @@ export function Destination({
     );
   }
   if (query.isFetching) return <p role="status">Refreshing storage locations…</p>;
-  if (locations.length === 0) {
-    const action = label === "To" ? "Add another location" : "Add a location";
-    return <Unavailable message={`${action} in Settings → Projects, then try again.`} refresh={choice.refresh} />;
-  }
-  const single = label === "Save to" && locations.length === 1 ? locations[0] : undefined;
   return (
     <>
-      <div className="project-destination">
-        {single ? (
-          <SingleDestination location={single} choice={choice} />
-        ) : (
-          <Select
-            label={label}
-            value={selected?.id ?? ""}
-            disabled={disabled}
-            onChange={(event) => choose(event.currentTarget.value)}
-          >
-            <option value="" disabled>
-              Choose a location
-            </option>
-            {locations.map(locationOption)}
-          </Select>
-        )}
-      </div>
-      {!locations.some(({ available }) => available) ? (
-        <Unavailable message="No available storage locations." refresh={choice.refresh} />
+      {locations.length > 0 ? (
+        <div className="project-destination">
+          <DestinationControl {...props} />
+        </div>
       ) : null}
+      <Availability choice={props.choice} label={props.label} />
     </>
+  );
+}
+
+function DestinationControl({ choice, label, disabled }: DestinationProps) {
+  const { locations, selected, choose } = choice;
+  if (label === "Save to" && locations.length === 1) {
+    return <SingleDestination location={locations[0]} choice={choice} />;
+  }
+  return (
+    <Select
+      label={label}
+      value={selected?.id ?? ""}
+      disabled={disabled}
+      onChange={(event) => choose(event.currentTarget.value)}
+    >
+      <option value="" disabled>
+        Choose a location
+      </option>
+      {locations.map(locationOption)}
+    </Select>
   );
 }
 
@@ -99,7 +98,12 @@ function locationOption({ id, name, available, is_default }: StorageLocation) {
   );
 }
 
-function Unavailable({ message, refresh }: { message: string; refresh: () => void }) {
+function Availability({ choice, label }: DestinationProps) {
+  const { locations, refresh } = choice;
+  if (locations.some(({ available }) => available)) return null;
+  const action = label === "To" ? "Add another location" : "Add a location";
+  const message =
+    locations.length === 0 ? `${action} in Settings → Projects, then try again.` : "No available storage locations.";
   return (
     <>
       <Banner>{message}</Banner>

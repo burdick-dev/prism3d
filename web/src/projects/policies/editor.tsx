@@ -115,10 +115,14 @@ function policyControls(disabled: boolean, inherited: boolean, problem?: string)
 type FormProps = { projectId?: string; locations?: StorageLocation[] };
 type State = ReturnType<typeof useEditor>;
 
+function editablePolicy({ query, policy }: State) {
+  if (!query.isSuccess || query.isFetching) return;
+  return policy;
+}
+
 function PolicyForm({ projectId, locations }: FormProps) {
   const editor = useEditor(projectId);
-  const { query, policy, savePolicy } = editor;
-  const ready = query.isSuccess && !query.isFetching && policy;
+  const policy = editablePolicy(editor);
   return (
     <form
       aria-label="Revision policies"
@@ -126,11 +130,11 @@ function PolicyForm({ projectId, locations }: FormProps) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (ready) savePolicy(policy);
+        if (policy) editor.savePolicy(policy);
       }}
     >
       <PolicySelection editor={editor} locations={locations} />
-      {ready && <RuleEditor policy={policy} editor={editor} />}
+      {policy && <RuleEditor policy={policy} editor={editor} />}
       <Feedback editor={editor} />
     </form>
   );

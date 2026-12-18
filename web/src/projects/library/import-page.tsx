@@ -1,10 +1,12 @@
-import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
-import { discoveryDetails, newImportId, type ProjectImport } from "../data/library-api";
+import { discoveryDetails, type ProjectImport } from "../data/library-api";
+import { useImportDestination } from "../data/use-destination";
 import { useLibrary, useSaveProject } from "../data/use-library";
 import { webUrl } from "../data/web-url";
 import { type ImportContext, LIBRARY, navigateProjects, projectAddress } from "../location";
-import { LibraryHeading, LibraryReadFeedback, NoObjectStorage } from "./parts";
+import { SaveTo } from "./destination";
+import { LibraryHeading, LibraryReadFeedback, NoStorageLocation } from "./parts";
 
 export function ImportPage({ focus, context }: { focus: boolean; context?: ImportContext }) {
   const library = useLibrary();
@@ -18,10 +20,10 @@ export function ImportPage({ focus, context }: { focus: boolean; context?: Impor
         <>
           <LibraryReadFeedback
             query={library}
-            loading="Checking object storage…"
-            failure="Could not check if object storage is configured."
+            loading="Checking storage locations…"
+            failure="Could not check if storage is configured."
           />
-          {canImport === false ? <NoObjectStorage /> : null}
+          {canImport === false ? <NoStorageLocation /> : null}
           <div>
             <Cancel />
           </div>
@@ -37,34 +39,22 @@ function ImportForm({ context }: { context?: ImportContext }) {
   const [source, setSource] = useState("");
   const [creator, setCreator] = useState("");
   const [license, setLicense] = useState("");
-  const importId = useRef<string | null>(null);
   const save = useSaveProject();
+  const choice = useImportDestination(save, (project) => navigateProjects(projectAddress(project.id), true));
   const match = context?.results.find(({ url }) => source.trim() === url);
   const discovery = match && discoveryDetails(match);
   const draft = save.isPending ? null : importDraft(file, { title, source_url: source, creator, license, discovery });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft) return;
-    importId.current ??= newImportId();
-    save.mutate(
-      { ...draft, import_id: importId.current },
-      { onSuccess: (project) => navigateProjects(projectAddress(project.id), true) },
-    );
+    if (draft) choice.submit(draft);
   }
 
   return (
-    <form
-      className="project-panel library-import"
-      aria-label="Import 3MF"
-      onSubmit={submit}
-      onChange={() => {
-        // An edited draft is a new attempt; submitting unchanged after an error is a retry.
-        importId.current = null;
-      }}
-    >
+    <form className="project-panel library-import" aria-label="Import 3MF" onSubmit={submit}>
       <p>Choose a local 3MF file and record where it came from.</p>
-      <fieldset disabled={save.isPending}>
+      <SaveTo choice={choice} />
+      <fieldset disabled={!!choice.pinned}>
         <ImportFile onSelect={setFile} />
         <Field
           label="Project name"
@@ -98,15 +88,15 @@ function ImportForm({ context }: { context?: ImportContext }) {
       <ImportFeedback save={save} />
       <div className="project-chips">
         <Cancel disabled={save.isPending} />
-        <Button type="submit" disabled={!draft}>
-          Save project
+        <Button type="submit" disabled={!draft || !choice.destination}>
+          {choice.interrupted ? "Retry import" : "Save project"}
         </Button>
       </div>
     </form>
   );
 }
 
-function importDraft(file: File | null, fields: Omit<ProjectImport, "file" | "import_id">) {
+function importDraft(file: File | null, fields: Omit<ProjectImport, "file" | "import_id" | "destination">) {
   const title = fields.title.trim();
   const source_url = fields.source_url.trim();
   if (!file || !webUrl(source_url)) return null;

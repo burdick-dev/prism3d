@@ -15,7 +15,6 @@ html:has(.import-download[open]) {
 }
 
 .import-download header,
-.import-destination,
 .import-listing {
   display: flex;
   align-items: center;
@@ -57,10 +56,6 @@ html:has(.import-download[open]) {
 .import-listing .project-result-thumbnail {
   aspect-ratio: 4 / 3;
   inline-size: clamp(4rem, 16vw, 5.5rem);
-}
-
-.import-destination strong {
-  font: var(--type-body-strong);
 }
 
 .import-hint,

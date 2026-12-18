@@ -27,3 +27,12 @@ Migration 6 adds optional original archive metadata to the importing revision.
 It records the filename at import, byte length and SHA-256. The revision already
 records the profile, time and source attribution. Older revisions keep their
 manifests and have no original; there is no backfill from rebuilt packages.
+
+Migration 7 gives every file a project ID and makes its model association
+optional. Existing files keep their models. A composite foreign key keeps an
+associated model in the same project. A revision can reference a parent only
+on the same file. Save order is unique per file and independent of ancestry.
+Existing revisions are numbered in save order without inventing parents.
+Non-3MF uploads use an exact blob without a package manifest. The unique
+profile/save ID is a retry receipt, not a new Library entry. Upgrade all
+Projects instances together before saving additional files.

@@ -8,30 +8,11 @@ use super::{ApiError, changed, store};
 use crate::library::original::Original;
 use crate::three_mf::Manifest;
 
-pub(super) async fn writer_location(
-    tx: &mut PgTransaction<'_>,
-    profile: Uuid,
-    id: Uuid,
-    lock: bool,
-) -> Result<(Uuid, Uuid), ApiError> {
-    let lock = if lock { "for update" } else { "" };
-    sqlx::query_as(AssertSqlSafe(format!(
-        "select p.location_id, p.location_revision from projects p
-         join project_members member on member.project_id = p.id
-         where p.id = $1 and member.profile_id = $2 and member.access = 'write' {lock}"
-    )))
-    .bind(id)
-    .bind(profile)
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(ApiError::not_found)
-}
-
 #[derive(PartialEq, sqlx::FromRow)]
 pub(super) struct Key {
     id: Uuid,
     file_id: Uuid,
-    manifest_sha256: Vec<u8>,
+    manifest_sha256: Option<Vec<u8>>,
     pub(super) original: Option<Json<Original>>,
 }
 
@@ -39,17 +20,14 @@ pub(super) struct Key {
 pub(super) struct Revision {
     #[sqlx(flatten)]
     key: Key,
-    manifest: Json<Manifest>,
+    manifest: Option<Json<Manifest>>,
 }
 
 impl Revision {
-    pub(super) fn checked(self) -> Result<(Key, Manifest), ApiError> {
-        if !store::manifest_digest(&self.manifest)
-            .is_ok_and(|digest| digest.as_slice() == self.key.manifest_sha256)
-        {
-            return Err(ApiError::storage("verify moved manifest"));
-        }
-        Ok((self.key, self.manifest.0))
+    pub(super) fn checked(self) -> Result<(Key, Option<Manifest>), ApiError> {
+        let manifest = self.manifest.map(|value| value.0);
+        store::verify_manifest(manifest.as_ref(), self.key.manifest_sha256.as_deref())?;
+        Ok((self.key, manifest))
     }
 }
 
@@ -62,9 +40,9 @@ pub(super) fn revisions<'a>(
     let lock = if lock { "for update of r" } else { "" };
     sqlx::query_as(AssertSqlSafe(format!(
         "select r.id, r.file_id, r.manifest_sha256, r.manifest, r.original
-         from project_models m join project_files f on f.model_id = m.id
+         from project_files f
          join project_file_revisions r on r.file_id = f.id
-         where m.project_id = $1 order by r.id {lock}"
+         where f.project_id = $1 order by r.id {lock}"
     )))
     .bind(project)
     .fetch(&mut **tx)
@@ -79,17 +57,10 @@ pub(super) async fn switch(
     // The project and writer are already locked. Lock each FK parent before
     // reading its children in a fresh statement, so even inserts that were
     // in flight when the lock was taken are visible to the comparison.
-    sqlx::query("select id from project_models where project_id = $1 order by id for update")
+    sqlx::query("select id from project_files where project_id = $1 order by id for update")
         .bind(project)
         .execute(&mut **tx)
         .await?;
-    sqlx::query(
-        "select f.id from project_files f join project_models m on m.id = f.model_id
-         where m.project_id = $1 order by f.id for update of f",
-    )
-    .bind(project)
-    .execute(&mut **tx)
-    .await?;
     verify_history(tx, project, copied).await?;
     sqlx::query(
         "update projects set location_id = $2, location_revision = gen_random_uuid()

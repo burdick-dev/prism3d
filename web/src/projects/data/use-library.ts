@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getInbox, getLibrary, getProject, type Library, moveProject, saveProject } from "./library-api";
+import { getProjectFiles, saveFile } from "./file-api";
+import { getInbox, getLibrary, getProject, type Library, moveProject, type Project, saveProject } from "./library-api";
 
 const libraryKey = ["library"] as const;
 const projectKey = (id: string) => ["project", id] as const;
+const filesKey = (id: string) => ["project-files", id] as const;
 // Allow up to 22 polls after the initial read to cover the 30-second server job.
 // Count failed reads too so repeated errors cannot keep polling alive.
 const detailReadLimit = 23;
@@ -36,6 +38,29 @@ export function useProject(id: string) {
     refetchInterval: ({ state }) => {
       const reads = state.dataUpdateCount + state.errorUpdateCount;
       return state.data?.details_pending === true && reads < detailReadLimit ? 1_500 : false;
+    },
+  });
+}
+
+export function useProjectFiles(project: Project) {
+  return useQuery({
+    queryKey: filesKey(project.id),
+    queryFn: ({ signal }) => getProjectFiles(project.id, signal),
+    // Older Projects services expose only the initial import.
+    enabled: project.file_count !== undefined,
+  });
+}
+
+export function useSaveFile() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: saveFile,
+    networkMode: "always",
+    gcTime: 0,
+    onSuccess: (_, { id }) => {
+      void client.invalidateQueries({ queryKey: filesKey(id) });
+      void client.invalidateQueries({ queryKey: projectKey(id) });
+      void client.invalidateQueries({ queryKey: libraryKey });
     },
   });
 }

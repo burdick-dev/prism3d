@@ -22,6 +22,12 @@ The [desktop dialog](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id
 
 Keep both actions under **Files** for one revision, not two separate files. **Download original** returns the imported 3MF, including its ZIP metadata. Show the imported name, size and an expandable, copyable SHA-256. **Download 3MF** rebuilds the revision from its saved parts; explain that the file can differ from the import. For older imports without a retained archive, show only the rebuilt download. Never silently substitute the rebuild if the original is unavailable.
 
+## Additional files and revisions
+
+Keep one Library row per project. Count logical files, not revisions. Preserve the original 3MF and its attribution at the top of **Files**. Show the saved name and file kind for additional files. Make the parent of each edit explicit in the history so two edits from the same revision are distinguishable.
+
+**Add file** creates a separate file even if its name or bytes match an existing file. **Save revision** starts from the chosen revision, never an implicit latest revision. Don't infer a parent from a filename. Let readers download earlier revisions. Only writers see save actions. Keep the selected file and save ID for retry after a lost response. Saving G-code does not start a print.
+
 ## Multiple workshop storage locations
 
 In [Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-999), each destination has a friendly name, type, availability and management action. A new workshop starts with **Workshop Library** (bundled RustFS). On upgrade, keep the existing destination and projects together, including externally configured buckets. Adding a location never requires an empty Library.

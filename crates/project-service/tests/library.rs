@@ -9,6 +9,8 @@ mod moves;
 mod originals;
 #[path = "library/presentation.rs"]
 mod presentation;
+#[path = "library/revisions.rs"]
+mod revisions;
 #[path = "library/settings.rs"]
 mod settings;
 
@@ -230,7 +232,7 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
             "location_id": project["location_id"], "location_name":"Workshop Library","can_move":true,
             "location_revision": project["location_revision"],
             "creator": "  Maker & Co.  ", "license": "Custom license – see listing",
-            "file_name": FILE_NAME,
+            "file_name": FILE_NAME, "file_count": 1,
             "original": originals::metadata(&fixture()),
             "details": {
                 "description": null, "profile_title": null, "plate_count": null,

@@ -234,6 +234,11 @@ fn form(import_id: Uuid, title: &str, url: &str, file: Vec<u8>) -> Form {
         .part("file", Part::bytes(file).file_name(FILE_NAME))
 }
 
+/// The project route uses the Library record's ID, not its importing revision.
+fn project_id(project: &Value) -> Uuid {
+    serde::Deserialize::deserialize(&project["id"]).expect("expected a Library project ID")
+}
+
 async fn response_json(response: Response, status: u16) -> Value {
     let actual = response.status();
     assert_eq!(response.headers()["cache-control"], "private, no-store");

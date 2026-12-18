@@ -373,7 +373,7 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
 }
 
 async fn prepare_legacy_directory(api: &Api, profile: Uuid, saved: &Value) {
-    let id = revisions::uuid(&saved["id"]);
+    let id = project_id(saved);
     let path = format!("/{id}/working-directory");
     let initial = response_json(api.get(&path, Some(profile)).await, 200).await;
     assert_eq!(initial["published"], false);

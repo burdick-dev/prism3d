@@ -17,7 +17,7 @@ impl Library {
         Self {
             api,
             writer,
-            id: uuid(&imported["id"]),
+            id: project_id(&imported),
             imported,
         }
     }
@@ -360,7 +360,7 @@ async fn invalid_or_unauthorized_saves_leave_the_history_unchanged() {
     ] {
         case.save(invalid, 422).await;
     }
-    assert_access(&case, parent, uuid(&other["id"])).await;
+    assert_access(&case, parent, project_id(&other)).await;
     assert_eq!(case.files(case.writer).await, before);
     case.save(upload(save_id, "fixed.FCStd", CAD, Some(parent)), 201)
         .await;

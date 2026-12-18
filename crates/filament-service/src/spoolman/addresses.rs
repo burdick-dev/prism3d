@@ -26,6 +26,7 @@ use crate::AppState;
 use crate::Failure;
 use crate::network;
 use crate::network::Overlap;
+use crate::network::Refusal;
 use crate::network::SHOWN;
 
 pub fn routes() -> Router<AppState> {
@@ -90,28 +91,26 @@ async fn add(
     adding: Result<Json<Adding>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(adding) = adding?;
-    let (network, name) = network::checked(&adding.network, &adding.name)?;
-    let added: Result<Address, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "insert into spoolman_addresses (id, network, name) values ($1, network($2::inet), $3) \
-         returning id, {SHOWN} as network, name, created_at, last_request_at"
-    )))
-    .bind(Uuid::new_v4())
-    .bind(&network)
-    .bind(&name)
-    .fetch_one(&state.pool)
-    .await;
-    match added {
-        Ok(address) => Ok((StatusCode::CREATED, Json(address)).into_response()),
-        Err(error) => match network::refused_by(&error) {
-            Some("spoolman_addresses_no_overlap") => Err(overlapping(
-                network::overlap(&state.pool, "spoolman_addresses", &network).await?,
-            )),
-            Some("spoolman_addresses_apart") => Err(proxy_in_the_way(
-                network::overlap(&state.pool, "trusted_proxies", &network).await?,
-            )),
-            _ => Err(error.into()),
-        },
-    }
+    let checked = network::checked(&adding.network, &adding.name)?;
+    network::add::<Address>(
+        &state.pool,
+        "spoolman_addresses",
+        "last_request_at",
+        checked,
+        &[
+            Refusal {
+                constraint: "spoolman_addresses_no_overlap",
+                table: "spoolman_addresses",
+                says: overlapping,
+            },
+            Refusal {
+                constraint: "spoolman_addresses_apart",
+                table: "trusted_proxies",
+                says: proxy_in_the_way,
+            },
+        ],
+    )
+    .await
 }
 
 /// Why an entry overlapping a trusted proxy was refused: the allowlist would admit everyone behind

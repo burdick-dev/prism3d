@@ -3,7 +3,14 @@
 
 use std::net::IpAddr;
 
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use serde::Serialize;
 use sqlx::PgPool;
+use sqlx::postgres::PgRow;
+use uuid::Uuid;
 
 use crate::Failure;
 
@@ -61,6 +68,51 @@ pub fn refused_by(error: &sqlx::Error) -> Option<&str> {
     error
         .as_database_error()
         .and_then(|error| error.constraint())
+}
+
+/// What to say when `constraint` refuses an entry: the entry in the way is looked up in `table`.
+pub struct Refusal {
+    pub constraint: &'static str,
+    pub table: &'static str,
+    pub says: fn(Option<Overlap>) -> Failure,
+}
+
+/// Adds an entry to `table` (a settings list with `id`, `network`, `name`, `created_at` and the
+/// `last` column) and answers 201 with it, or the refusal of the constraint that kept it out.
+pub async fn add<T>(
+    pool: &PgPool,
+    table: &'static str,
+    last: &'static str,
+    (network, name): (String, String),
+    refusals: &[Refusal],
+) -> Result<Response, Failure>
+where
+    T: for<'r> sqlx::FromRow<'r, PgRow> + Serialize + Send + Unpin,
+{
+    let added: Result<T, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "insert into {table} (id, network, name) values ($1, network($2::inet), $3) \
+         returning id, {SHOWN} as network, name, created_at, {last}"
+    )))
+    .bind(Uuid::new_v4())
+    .bind(&network)
+    .bind(&name)
+    .fetch_one(pool)
+    .await;
+    let error = match added {
+        Ok(entry) => return Ok((StatusCode::CREATED, Json(entry)).into_response()),
+        Err(error) => error,
+    };
+    let refusal = refused_by(&error).and_then(|constraint| {
+        refusals
+            .iter()
+            .find(|refusal| refusal.constraint == constraint)
+    });
+    match refusal {
+        Some(refusal) => Err((refusal.says)(
+            overlap(pool, refusal.table, &network).await?,
+        )),
+        None => Err(error.into()),
+    }
 }
 
 /// An entry read back from Postgres, `address/prefix`, to tell whether it covers an address.

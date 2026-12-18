@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
+import { Entries } from "../address-list/entries";
 import { AddForm } from "../address-list/form";
 import { add, remove, type Screen } from "../address-list/requests";
 import { Copyable } from "../api-clients/shown";
@@ -92,26 +93,7 @@ function Listing({
         </div>
       ) : null}
       {read.proxies.length ? (
-        <div className="providers">
-          {read.proxies.map((proxy) => (
-            <article key={proxy.id} className="provider">
-              <div>
-                <p className="provider-name">{proxy.name}</p>
-                <p className="client-scopes">{proxy.network}</p>
-                <p>{proxyLine(proxy)}</p>
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={busy}
-                aria-label={`Remove ${proxy.name}`}
-                onClick={() => onRemove(proxy)}
-              >
-                Remove
-              </Button>
-            </article>
-          ))}
-        </div>
+        <Entries entries={read.proxies} line={proxyLine} busy={busy} onRemove={onRemove} />
       ) : (
         <p className="hint">{empty}</p>
       )}

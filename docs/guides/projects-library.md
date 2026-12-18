@@ -14,9 +14,15 @@ If you previously set `PROJECT_S3_*` variables to point at the bundled RustFS co
 
 Library uses your Prism3D profile and requires sign-in.
 
-1. Download a `.3mf` from the original model site.
-2. Choose **Import this model** on a Discover result to carry its source link into the form, or open **Projects → Library → Import 3MF** and paste the listing URL yourself. Select the file you downloaded. Leave the name, creator, or license blank to use information in the 3MF when available.
-3. Save the project. Use **Download 3MF** on its page to open the saved revision in your slicer.
+1. Choose **Import this model** on a Discover result. The original listing opens in a separate window or tab. If it doesn't open, use the site link in the import dialog.
+2. Sign in on the original site if needed, pick a print profile and download the `.3mf`.
+3. Return to Discover. Drop the completed file into the dashed box, or use **Choose file**. If your browser's Downloads panel supplies a link instead of a file, drag from your file manager instead.
+
+Choosing or dropping one 3MF (up to 64 MiB) starts the import immediately. Your local copy stays on your device. If the connection drops, use **Retry import** so the server can recognize a save that already succeeded. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results, check Library before starting over.
+
+For a file you already have or to enter your own attribution, open **Projects → Library → Import 3MF**. Choose the file, paste the listing URL and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
+
+Both paths open the saved project. Use **Download 3MF** on its page to open the saved revision in your slicer.
 
 The Library lists one row per project, with the embedded cover and a short description when available. Open a row to see the full description, attribution and saved file. The selected Discover result supplies a preview or excerpt when the file lacks one; Prism3D doesn't open the listing to fill in missing details.
 

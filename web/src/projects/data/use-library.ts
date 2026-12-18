@@ -32,6 +32,8 @@ export function useSaveProject() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: saveProject,
+    // Fail offline uploads promptly instead of leaving a modal waiting for a reconnect.
+    networkMode: "always",
     // Don't retain the uploaded File in the mutation cache after leaving the form.
     gcTime: 0,
     onSuccess: (project) => {

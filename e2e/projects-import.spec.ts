@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { signIn } from "./sign-in";
 
@@ -37,6 +37,18 @@ const parts = {
   "Auxiliaries/Model Pictures/cover.png": new Uint8Array(cover),
 };
 
+// The server really saves the project. Only delivery of its first response fails.
+async function loseFirstSaveResponse(page: Page, beforeAbort?: () => Promise<void>) {
+  let status: number | undefined;
+  await page.route("**/api/projects/library", async (route) => {
+    if (route.request().method() !== "POST" || status !== undefined) return route.continue();
+    status = (await route.fetch()).status();
+    await beforeAbort?.();
+    await route.abort();
+  });
+  return () => status;
+}
+
 test("a 3MF import survives a lost response and downloads with its original parts", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: "Projects", exact: true }).click();
@@ -51,17 +63,11 @@ test("a 3MF import survives a lost response and downloads with its original part
   const listing = "https://models.example.test/listings/workshop-clip";
   await page.getByLabel("Original listing URL", { exact: true }).fill(listing);
 
-  // The server really saves the project. Only delivery of its first response fails.
-  let firstSaveStatus: number | undefined;
-  await page.route("**/api/projects/library", async (route) => {
-    if (route.request().method() !== "POST" || firstSaveStatus !== undefined) return route.continue();
-    firstSaveStatus = (await route.fetch()).status();
-    await route.abort();
-  });
+  const firstSaveStatus = await loseFirstSaveResponse(page);
   const save = page.getByRole("button", { name: "Save project", exact: true });
   await save.click();
   await expect(page.getByRole("alert")).toBeVisible();
-  expect(firstSaveStatus).toBe(201);
+  expect(firstSaveStatus()).toBe(201);
   await expect(page.getByLabel("Original listing URL", { exact: true })).toHaveValue(listing);
   await save.click();
 
@@ -95,11 +101,33 @@ test("a 3MF import survives a lost response and downloads with its original part
   await expect(storage.getByRole("radio", { name: "Connect an existing bucket" })).toHaveCount(0);
 });
 
-test("importing from Discover saves the listing context when the 3MF has none", async ({ page }) => {
+const listing = "https://www.printables.com/model/987-fixture-wall-hook";
+const preview = "https://imgs.search.brave.com/fixture-wall-hook";
+const untitled = {
+  name: "untitled.3mf",
+  mimeType: "model/3mf",
+  buffer: Buffer.from(
+    zipSync({
+      "[Content_Types].xml": parts["[Content_Types].xml"],
+      "_rels/.rels": parts["_rels/.rels"],
+      "3D/3dmodel.model": strToU8('<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"/>'),
+    }),
+  ),
+};
+
+async function findWallHook(page: Page, title: string) {
   await signIn(page);
-  const listing = "https://www.printables.com/model/987-fixture-wall-hook";
-  const preview = "https://imgs.search.brave.com/fixture-wall-hook";
-  await page.route(preview, (route) => route.fulfill({ contentType: "image/png", body: cover }));
+  // A page route would miss the first navigation of the new listing tab.
+  const origin = new URL(page.url()).origin;
+  await page.context().route(
+    (url) => url.origin !== origin,
+    (route) => {
+      const url = route.request().url();
+      if (url === listing) return route.fulfill({ contentType: "text/html", body: "<title>Printables</title>" });
+      if (url === preview) return route.fulfill({ contentType: "image/png", body: cover });
+      return route.abort();
+    },
+  );
   await page.route("**/api/projects/discover/settings", (route) =>
     route.fulfill({
       json: {
@@ -117,7 +145,7 @@ test("importing from Discover saves the listing context when the 3MF has none", 
       json: {
         results: [
           {
-            title: "Fixture wall hook",
+            title,
             url: listing,
             domain: "printables.com",
             snippet: "Fits a narrow wall rail.",
@@ -128,23 +156,86 @@ test("importing from Discover saves the listing context when the 3MF has none", 
     }),
   );
   await page.goto("/projects/");
-  await page.getByRole("searchbox", { name: "Search model sites" }).fill("wall hook");
+  const search = page.getByRole("searchbox", { name: "Search model sites" });
+  await search.fill("wall hook");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("link", { name: "Import this model" }).click();
-  await expect(page.getByLabel("Original listing URL", { exact: true })).toHaveValue(listing);
-  await page.getByLabel("3MF file", { exact: true }).setInputFiles({
-    name: "untitled.3mf",
-    mimeType: "model/3mf",
-    buffer: Buffer.from(
-      zipSync({
-        "[Content_Types].xml": parts["[Content_Types].xml"],
-        "_rels/.rels": parts["_rels/.rels"],
-        "3D/3dmodel.model": strToU8('<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"/>'),
-      }),
-    ),
+  const result = page.getByRole("article", { name: title });
+  const trigger = result.getByRole("button", { name: "Import this model" });
+  const dialog = page.getByRole("dialog", { name: "Import from Printables" });
+  await expect(trigger).toBeVisible();
+  return { search, trigger, dialog };
+}
+
+async function expectImportedWallHook(page: Page, title: string) {
+  await expect(page).toHaveURL(/\/projects\/library\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: untitled.name, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);
+}
+
+test("dropping a Discover 3MF keeps its listing and retries a lost response without a duplicate", async ({ page }) => {
+  const title = "Fixture wall hook";
+  const { trigger, dialog } = await findWallHook(page, title);
+  const opened = page.context().waitForEvent("page");
+  await trigger.click();
+  const tab = await opened;
+  await expect(tab).toHaveURL(listing);
+  expect(await tab.evaluate(() => window.opener === null)).toBe(true);
+  expect(await tab.evaluate(() => document.referrer)).toBe("");
+  await tab.close();
+
+  await expect(page).toHaveURL("/projects/");
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((element) => element.matches(":modal"))).toBe(true);
+  await expect(dialog.getByRole("link", { name: "Open Printables" })).toHaveAttribute("href", listing);
+
+  const zone = dialog.getByRole("group", { name: "3MF file" });
+  await zone.drop({ data: { "text/uri-list": listing } });
+  await expect(dialog.getByRole("alert")).toContainText("not a link");
+  const firstSaveStatus = await loseFirstSaveResponse(page, async () => {
+    await expect(dialog.getByRole("status")).toContainText("Saving");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
   });
-  await page.getByRole("button", { name: "Save project", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Fixture wall hook" })).toBeVisible();
+  await zone.drop({ files: untitled });
+  const retry = dialog.getByRole("button", { name: "Retry import" });
+  await expect(retry).toBeVisible();
+  expect(firstSaveStatus()).toBe(201);
+  await page.keyboard.press("Escape");
+  const resume = page.getByRole("button", { name: "Resume import" });
+  await expect(resume).toBeFocused();
+  await resume.click();
+  await expect(retry).toBeVisible();
+  await retry.click();
+
+  await expectImportedWallHook(page, title);
   await expect(page.getByText("Fits a narrow wall rail.")).toBeVisible();
-  await expect(page.locator(`img[src="${preview}"]`)).toHaveJSProperty("naturalWidth", 1);
+  const image = page.getByRole("img", { name: `Cover for ${title}` });
+  await expect(image).toHaveAttribute("src", preview);
+  await expect(image).toHaveJSProperty("naturalWidth", 1);
+
+  await page.goto("/projects/library");
+  await expect(page.getByRole("link", { name: title, exact: true })).toHaveCount(1);
+});
+
+test("Escape returns to the Discover result for a keyboard file import", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  const title = "Fixture double wall hook";
+  const { search, trigger, dialog } = await findWallHook(page, title);
+  await trigger.press("Enter");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(search).toHaveValue("wall hook");
+
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Choose file", { exact: true }).dispatchEvent("cancel", { bubbles: true });
+  await expect(dialog).toBeVisible();
+  const choosing = page.waitForEvent("filechooser");
+  await dialog.getByRole("button", { name: "Choose file" }).press("Enter");
+  await (await choosing).setFiles(untitled);
+  await expectImportedWallHook(page, title);
 });

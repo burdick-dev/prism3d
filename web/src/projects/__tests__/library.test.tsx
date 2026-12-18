@@ -514,27 +514,16 @@ const discoverMetadata = {
 
 test.each([
   {
-    entry: "selected result",
-    link: "Import this model",
-    initialSource: richProject.source_url,
-    source: richProject.source_url,
-    metadata: discoverMetadata,
-  },
-  {
     entry: "pasted matching URL",
-    link: "Import 3MF",
-    initialSource: "",
     source: richProject.source_url,
     metadata: discoverMetadata,
   },
   {
     entry: "edited URL",
-    link: "Import this model",
-    initialSource: richProject.source_url,
     source: `${richProject.source_url}0`,
     metadata: { search_title: null, search_snippet: null, search_thumbnail_url: null },
   },
-])("imports from Discover with $entry", async ({ link, initialSource, source, metadata }) => {
+])("manual import from Discover with $entry", async ({ source, metadata }) => {
   const api = fakeApi({
     [`GET ${libraryApi}`]: { body: empty },
     [`GET ${settingsPath}`]: { body: settings },
@@ -555,15 +544,11 @@ test.each([
   });
   const user = openPage("/projects/");
   await user.type(await screen.findByRole("searchbox"), "bracket{Enter}");
-  const result = within(await screen.findByRole("article", { name: richProject.discovery.title }));
-  const importControls = link === "Import 3MF" ? screen : result;
-  await user.click(importControls.getByRole("link", { name: link }));
+  await screen.findByRole("article", { name: richProject.discovery.title });
+  await user.click(screen.getByRole("link", { name: "Import 3MF" }));
   const url = await screen.findByRole<HTMLInputElement>("textbox", { name: "Original listing URL" });
-  expect(url.value).toBe(initialSource);
-  if (initialSource !== source) {
-    await user.clear(url);
-    await user.type(url, source);
-  }
+  expect(url.value).toBe("");
+  await user.type(url, source);
   expect(Boolean(screen.queryByText(/using the matching Discover result/i))).toBe(metadata.search_title !== null);
   await user.upload(screen.getByLabelText("3MF file"), new File(["mesh"], project.file_name));
   await user.click(screen.getByRole("button", { name: "Save project" }));

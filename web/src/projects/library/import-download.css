@@ -1,0 +1,119 @@
+html:has(.import-download[open]) {
+  overflow: hidden;
+}
+
+.import-download.dialog {
+  width: min(35rem, calc(100% - 2rem));
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+.import-download .dialog-body {
+  padding: clamp(1rem, 4vw, 1.5rem);
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.import-download header,
+.import-destination,
+.import-listing {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  justify-content: space-between;
+}
+
+.import-download h2 {
+  font: var(--type-headline);
+}
+
+.import-download header button.secondary {
+  background: none;
+  padding-inline: 0;
+}
+
+.import-download.dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 65%, transparent);
+}
+
+.import-download a {
+  display: inline-block;
+  margin-top: 0.5rem;
+  color: var(--ink);
+  text-underline-offset: 0.2em;
+}
+
+.import-listing {
+  justify-content: start;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.import-listing strong,
+.import-drop-zone strong {
+  font: var(--type-card-title);
+}
+
+.import-listing .project-result-thumbnail {
+  aspect-ratio: 4 / 3;
+  inline-size: clamp(4rem, 16vw, 5.5rem);
+}
+
+.import-destination strong {
+  font: var(--type-body-strong);
+}
+
+.import-hint,
+.import-drop-zone span,
+.import-transfer span {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.import-drop-zone,
+.import-transfer {
+  margin: 0;
+  padding: 1.25rem;
+  min-width: 0;
+  background: var(--bg);
+  border-radius: 0.75rem;
+  display: grid;
+  gap: 0.625rem;
+}
+
+.import-drop-zone {
+  justify-items: center;
+  text-align: center;
+  border: 2px dashed var(--field);
+}
+
+.import-drop-zone[data-over="true"] {
+  border-color: var(--status-finished);
+  background: var(--sunken);
+}
+
+.import-drop-zone[data-over="true"] strong {
+  color: var(--status-finished);
+}
+
+.import-drop-zone button {
+  border: 1px solid var(--field);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.import-transfer progress {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  accent-color: var(--accent);
+}
+
+.import-download :is(a, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.import-download button:enabled {
+  cursor: pointer;
+}

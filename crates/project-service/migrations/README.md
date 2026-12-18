@@ -15,3 +15,10 @@ first committed import.
 The Library presentation migration adds optional display data derived from a
 saved 3MF and, for imports started in Discover, the selected result's fallback
 text and preview URL. It doesn't change any stored revision or its manifest.
+
+Migration 5 replaces the singleton bucket with named locations. The settings
+row keeps the edit revision and default location. Existing projects reference
+their previous destination; no blob data moves during the upgrade. The
+service reconciles the deployment fingerprint before it starts listening.
+Filesystem locations store a root alias and marker UUID, never an unrestricted
+path supplied by a browser.

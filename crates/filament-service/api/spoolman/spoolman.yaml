@@ -137,8 +137,13 @@ paths:
       summary: Take filament off a spool
       description: |
         Takes a weight in grams, or a length in millimeters, off the spool: the public filament
-        API's usage report, with no print and no report id. A length is weighed with the spool's
-        diameter and density.
+        API's usage report, with no print and no report id, recorded in the spool's history with
+        the allowlist entry that sent it. A length is weighed with the spool's diameter and
+        density. A spool that can't be shown as a Spoolman spool answers 404, as it does when read,
+        and nothing is taken off it.
+
+        Spoolman puts filament back for a negative amount. Prism3D refuses an amount that is not
+        more than 0 g with a 400; filament is put back by weighing the spool in Prism3D.
 
         The remaining weight never goes below zero. Nothing in the request lets a repeat be
         recognized, so a `use` that is sent again is taken off again; OctoPrint-Spoolman sends it
@@ -168,7 +173,7 @@ paths:
                 spool:
                   $ref: "#/components/examples/spool"
         "400":
-          description: Both a weight and a length, or neither, were sent.
+          description: Both a weight and a length, or neither, were sent, or an amount that is not more than 0 g or more than a spool holds.
           content:
             application/json:
               schema:
@@ -177,23 +182,30 @@ paths:
                 both:
                   value:
                     message: Only specify either use_weight or use_length.
+                neither:
+                  value:
+                    message: Either use_weight or use_length must be specified.
+                nothing:
+                  value:
+                    message: Report more than 0 g of filament.
         "403":
           $ref: "#/components/responses/Refused"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: A length was sent for a spool whose diameter or density is not known.
+          description: The spool is used up, or removed.
           x-differs: >-
-            Spoolman always knows a filament's diameter and density. A Prism3D spool may not, and
-            then a length can't be weighed (ADR 0014).
+            Spoolman takes filament off an archived spool too. Prism3D, as its public API does,
+            takes none off a used-up spool until it is put back, so the use is not lost: Moonraker
+            keeps a length it was refused and sends it again (ADR 0014).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Message"
               examples:
-                unknown:
+                used_up:
                   value:
-                    message: This spool's diameter or density is not known, so a length can't be weighed.
+                    message: This spool is used up or archived. Put it back first.
         "422":
           $ref: "#/components/responses/Invalid"
 components:

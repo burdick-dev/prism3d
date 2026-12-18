@@ -190,3 +190,31 @@ async fn a_public_api_client_shows_where_it_last_called_from() {
     assert_eq!(last_address.as_deref(), Some("100.70.12.9"));
     assert!(called);
 }
+
+#[tokio::test]
+async fn a_public_api_request_is_served_when_its_caller_cannot_be_noted() {
+    let service = service().await;
+    let client = public::client(&service, &["spools:read"]).await;
+    // Without the table the address walk reads, noting the caller fails after the token passed.
+    sqlx::query("alter table trusted_proxies rename to trusted_proxies_gone")
+        .execute(&service.pool)
+        .await
+        .expect("rename");
+
+    let response = reqwest::Client::new()
+        .get(service.url(&format!("{}/spools", public::PREFIX)))
+        .bearer_auth(&client.token)
+        .header("x-prism3d-client-address", "192.168.1.5")
+        .send()
+        .await
+        .expect("request");
+    assert_eq!(response.status().as_u16(), 200);
+
+    let called: bool =
+        sqlx::query_scalar("select last_request_at is not null from api_clients where id = $1")
+            .bind(uuid::Uuid::parse_str(&client.id).expect("id"))
+            .fetch_one(&service.pool)
+            .await
+            .expect("client");
+    assert!(!called);
+}

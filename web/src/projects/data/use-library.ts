@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getProjectFiles, saveFile } from "./file-api";
+import { getProjectFiles, type ProjectHistory, recordInputs, saveFile } from "./file-api";
 import { getInbox, getLibrary, getProject, type Library, moveProject, type Project, saveProject } from "./library-api";
 
 const libraryKey = ["library"] as const;
 const projectKey = (id: string) => ["project", id] as const;
-const filesKey = (id: string) => ["project-files", id] as const;
+export const filesKey = (id: string) => ["project-files", id] as const;
 // Allow up to 22 polls after the initial read to cover the 30-second server job.
 // Count failed reads too so repeated errors cannot keep polling alive.
 const detailReadLimit = 23;
@@ -42,10 +42,11 @@ export function useProject(id: string) {
   });
 }
 
-export function useProjectFiles(project: Project) {
+export function useProjectFiles(project: Project, { refetchOnMount = true } = {}) {
   return useQuery({
     queryKey: filesKey(project.id),
     queryFn: ({ signal }) => getProjectFiles(project.id, signal),
+    refetchOnMount,
     // Older Projects services expose only the initial import.
     enabled: project.file_count !== undefined,
   });
@@ -61,6 +62,34 @@ export function useSaveFile() {
       void client.invalidateQueries({ queryKey: filesKey(id) });
       void client.invalidateQueries({ queryKey: projectKey(id) });
       void client.invalidateQueries({ queryKey: libraryKey });
+    },
+  });
+}
+
+export function useRecordInputs() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: recordInputs,
+    networkMode: "always",
+    gcTime: 0,
+    onSuccess: async (derivation, { id, revisionId }) => {
+      // A stale history read must not offer the one-time action again.
+      const queryKey = filesKey(id);
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<ProjectHistory>(queryKey, (history) => {
+        if (!history) return;
+        const files = history.files.map((file) => ({
+          ...file,
+          revisions: file.revisions.map((revision) =>
+            revision.id === revisionId ? { ...revision, derivation } : revision,
+          ),
+        }));
+        return { ...history, files };
+      });
+    },
+    onError: (_, { id }) => {
+      // Another writer or a lost reply may have filled in the inputs already.
+      void client.invalidateQueries({ queryKey: filesKey(id) });
     },
   });
 }

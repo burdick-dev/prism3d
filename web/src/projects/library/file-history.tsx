@@ -1,11 +1,15 @@
+import { type ReactNode, useId, useState } from "react";
+import { Button } from "../../ui";
 import type { FileRevision, ProjectFile } from "../data/file-api";
 import { type Project, projectDownload } from "../data/library-api";
-import { projectSize } from "../data/project-presentation";
+import { projectPlates, projectSize } from "../data/project-presentation";
+import { Lineage, useLineage } from "./lineage";
+import { RecordInputs } from "./record-inputs";
 import { FileAction } from "./save-file";
 
 const saved = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-export function RevisionFacts({ file, revision }: { file: ProjectFile; revision: FileRevision }) {
+function RevisionFacts({ file, revision }: { file: ProjectFile; revision: FileRevision }) {
   const kind = file.kind[0].toUpperCase() + file.kind.slice(1);
   const size = revision.origin !== "manual_import" && projectSize(revision.size);
   return (
@@ -16,50 +20,81 @@ export function RevisionFacts({ file, revision }: { file: ProjectFile; revision:
   );
 }
 
-export function FileHistory({ project, file }: { project: Project; file: ProjectFile }) {
+type FileProps = { project: Project; file: ProjectFile; children?: ReactNode };
+
+export function FileHistory({ project, file, children }: FileProps) {
   const numbers = new Map(file.revisions.map(({ id }, index) => [id, index + 1]));
-  return file.revisions.map((revision, index) => {
-    // The imported revision already has its own heading and download choices.
-    if (revision.id === project.revision_id) return null;
-    const parent = revision.parent_revision_id ? numbers.get(revision.parent_revision_id) : undefined;
-    return (
-      <RevisionRow
-        key={revision.id}
-        project={project}
-        file={file}
-        revision={revision}
-        number={index + 1}
-        parent={parent}
-      />
-    );
-  });
+  return (
+    <div className="card library-file">
+      {file.revisions.map((revision, index) => (
+        <RevisionRow
+          key={revision.id}
+          project={project}
+          file={file}
+          revision={revision}
+          number={index + 1}
+          parent={numbers.get(revision.parent_revision_id ?? "")}
+        />
+      ))}
+      {children}
+    </div>
+  );
 }
 
 type RowProps = { project: Project; file: ProjectFile; revision: FileRevision; number: number; parent?: number };
 
 function RevisionRow({ project, file, revision, number, parent }: RowProps) {
   const label = `${revision.file_name}, revision ${number}`;
-  const download = projectDownload({ id: project.id, revision_id: revision.id }, "original");
+  const imported = revision.id === project.revision_id;
   return (
-    <div className={number === 1 ? "project-result-heading" : "library-file-row"}>
-      <div>
-        {number === 1 ? (
-          <h4 className="library-subtitle">{revision.file_name}</h4>
-        ) : (
-          <strong>{revision.file_name}</strong>
-        )}
-        <p>
-          Revision {number} · {parent ? `From revision ${parent}` : "Local upload"}
-        </p>
-        <RevisionFacts file={file} revision={revision} />
-        <RevisionDetails file={file} revision={revision} label={label} />
+    <fieldset className="library-revision" id={`revision-${revision.id}`} aria-label={label} tabIndex={-1}>
+      <div className="project-result-heading">
+        <div>
+          {imported ? (
+            <FileHeading project={project} />
+          ) : (
+            <UploadHeading name={revision.file_name} number={number} parent={parent} />
+          )}
+          <RevisionFacts file={file} revision={revision} />
+          {!imported && <RevisionDetails file={file} revision={revision} label={label} />}
+        </div>
+        <RevisionActions project={project} file={file} revision={revision} number={number} />
       </div>
-      <div className="project-chips">
+      <Lineage revision={revision} />
+      {imported && <ImportDownloads project={project} />}
+    </fieldset>
+  );
+}
+
+function FileTitle({ name }: { name: string }) {
+  const Heading = useLineage() ? "h5" : "h4";
+  return <Heading className="library-subtitle">{name}</Heading>;
+}
+
+function UploadHeading({ name, number, parent }: { name: string; number: number; parent?: number }) {
+  return (
+    <>
+      {number === 1 ? <FileTitle name={name} /> : <strong>{name}</strong>}
+      <p>
+        Revision {number} · {parent ? `From revision ${parent}` : "Local upload"}
+      </p>
+    </>
+  );
+}
+
+function RevisionActions({ project, file, revision, number }: RowProps) {
+  const label = `${revision.file_name}, revision ${number}`;
+  const download = projectDownload({ id: project.id, revision_id: revision.id }, "original");
+  const lineage = useLineage();
+  return (
+    <div className="project-chips">
+      {revision.id !== project.revision_id && (
         <a className="project-chip" href={download} aria-label={`Download ${label}`} download>
           Download
         </a>
-        <FileAction project={project} parent={{ revision, number }} />
-      </div>
+      )}
+      <FileAction project={project} parent={{ revision, number }} />
+      {lineage && <RecordInputs project={project} file={file} revision={revision} number={number} />}
     </div>
   );
 }
@@ -72,6 +107,96 @@ function RevisionDetails({ file, revision, label }: { file: ProjectFile; revisio
       <p>Revision ID: {revision.id}</p>
       <p>Saved by profile: {revision.saved_by}</p>
       {revision.sha256 && <p>SHA-256: {revision.sha256}</p>}
+    </details>
+  );
+}
+
+export function ImportedFile({ project }: { project: Project }) {
+  return (
+    <div className="card library-file">
+      <FileHeading project={project} />
+      <ImportDownloads project={project} />
+    </div>
+  );
+}
+
+function ImportDownloads({ project }: { project: Project }) {
+  const rebuiltId = useId();
+  return (
+    <>
+      <OriginalDownload project={project} />
+      <div className="library-file-row">
+        <p id={rebuiltId}>Rebuilt from saved parts. The file may differ from the import.</p>
+        <a
+          className={project.original ? "project-chip" : "project-open"}
+          href={projectDownload(project, "rebuilt")}
+          aria-describedby={rebuiltId}
+          download
+        >
+          Download 3MF
+        </a>
+      </div>
+    </>
+  );
+}
+
+function FileHeading({ project }: { project: Project }) {
+  const profile = project.details?.profile_title?.trim();
+  const facts = [
+    profile && project.file_name,
+    "Revision 1",
+    !project.original && projectSize(project.details?.file_size),
+    projectPlates(project.details?.plate_count),
+  ];
+  return (
+    <div>
+      <FileTitle name={profile || project.file_name} />
+      <p className="library-file-meta">{facts.filter(Boolean).join(" · ")}</p>
+    </div>
+  );
+}
+
+function OriginalDownload({ project }: { project: Project }) {
+  const originalId = useId();
+  const { original } = project;
+  if (!original) return null;
+  const label = original.file_name === project.file_name ? "the imported 3MF" : original.file_name;
+  return (
+    <div className="library-file-row">
+      <div>
+        <p id={originalId}>
+          Exact copy of {label} · {projectSize(original.size)}
+        </p>
+        <OriginalDigest key={original.sha256} sha256={original.sha256} />
+      </div>
+      <a className="project-open" href={projectDownload(project, "original")} aria-describedby={originalId} download>
+        Download original
+      </a>
+    </div>
+  );
+}
+
+function OriginalDigest({ sha256 }: { sha256: string }) {
+  const [status, setStatus] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(sha256);
+      setStatus("SHA-256 copied.");
+    } catch {
+      setStatus("Could not copy the SHA-256. Select the value and copy it manually.");
+    }
+  }
+
+  return (
+    <details className="library-file-meta">
+      <summary>SHA-256</summary>
+      <div className="project-chips">
+        <span>{sha256}</span>
+        <Button type="button" className="project-chip" onClick={() => void copy()}>
+          Copy SHA-256
+        </Button>
+        <p role="status">{status}</p>
+      </div>
     </details>
   );
 }

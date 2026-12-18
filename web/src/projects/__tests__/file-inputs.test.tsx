@@ -1,0 +1,296 @@
+import { expect, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { fakeApi } from "../../__tests__/fake-api";
+import { ProjectsApp } from "../app";
+import { RecordInputs } from "../library/record-inputs";
+import { FileAction } from "../library/save-file";
+import { workshop } from "./fixtures";
+
+const files = "/api/projects/library/clip/files";
+const project = {
+  id: "clip",
+  title: "Cable clip",
+  source_url: "https://models.example/clip",
+  creator: "Ada",
+  license: null,
+  file_name: "clip.3mf",
+  revision_id: "import",
+  location_id: workshop.id,
+  location_name: workshop.name,
+  location_revision: "1",
+  file_count: 3,
+  can_move: true,
+};
+const models = [
+  { id: "base", name: "Base" },
+  { id: "lid", name: "Lid" },
+];
+const first = {
+  id: "base-1",
+  parent_revision_id: null,
+  file_name: "clip.step",
+  saved_at: "2026-04-03T13:12:11Z",
+  saved_by: "ada",
+  size: 1234,
+  sha256: "a".repeat(64),
+  origin: "local_upload" as const,
+  derivation: null,
+};
+const second = { ...first, id: "base-2", parent_revision_id: first.id, origin: "parent" as const };
+const base = {
+  id: "bottom",
+  model_id: "base",
+  file_name: first.file_name,
+  kind: "exchange" as const,
+  revisions: [first, second],
+};
+const lid = { ...base, id: "top", model_id: "lid", revisions: [{ ...first, id: "lid-1" }] };
+const original = { ...first, id: "import", file_name: "clip.3mf", origin: "manual_import" as const };
+const plate = {
+  id: "print",
+  model_id: null,
+  file_name: original.file_name,
+  kind: "print" as const,
+  revisions: [original],
+};
+const history = { models, files: [plate, base, lid] };
+const saved = { status: 201, body: { file_id: "output", revision_id: "saved" } };
+
+function show(action: React.ReactNode, body: unknown = history) {
+  const api = fakeApi({ [`GET ${files}`]: { body }, [`POST ${files}`]: saved });
+  const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}>{action}</QueryClientProvider>);
+  return { api, user };
+}
+
+async function addFile(body: unknown = history) {
+  const { api, user } = show(<FileAction project={project} />, body);
+  await user.click(screen.getByRole("button", { name: "Add file" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Add file" }));
+  await user.upload(dialog.getByLabelText("Project file"), new File(["slice"], "clip.gcode"));
+  return { api, user, dialog, submit: dialog.getByRole<HTMLButtonElement>("button", { name: "Add file" }) };
+}
+
+test("adding a file records the chosen model and exact input revisions, even across identical names", async () => {
+  const { user, api, dialog, submit } = await addFile();
+  const model = await dialog.findByRole<HTMLSelectElement>("combobox", { name: "Model" });
+  expect(model.value).toBe("");
+  await user.selectOptions(model, "Lid");
+  expect(dialog.queryByRole("textbox", { name: "Tool" })).toBeNull();
+  await user.click(dialog.getByRole("checkbox", { name: "Base · clip.step, revision 1" }));
+  await user.click(dialog.getByRole("checkbox", { name: "Lid · clip.step, revision 1" }));
+  await user.type(dialog.getByRole("textbox", { name: "Tool" }), "Slicer");
+  await user.type(dialog.getByRole("textbox", { name: "Settings" }), "Fine{Enter}15% infill");
+  await user.click(submit);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const body = api.sent("POST", files)[0].body as FormData;
+  expect(body.has("parent_revision_id")).toBe(false);
+  expect(body.get("model_id")).toBe("lid");
+  expect(JSON.parse(String(body.get("derivation")))).toEqual({
+    revision_ids: ["base-1", "lid-1"],
+    tool: "Slicer",
+    settings: "Fine\n15% infill",
+  });
+});
+
+test("a revision inherits the model and excludes its whole file, not other files with the same name", async () => {
+  const { api, user } = show(<FileAction project={project} parent={{ revision: first, number: 1 }} />);
+  await user.click(screen.getByRole("button", { name: /Save revision from/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(await dialog.findByRole("checkbox", { name: "Project files · clip.3mf, revision 1" }));
+  expect(dialog.queryByRole("combobox")).toBeNull();
+  expect(dialog.queryByRole("checkbox", { name: /Base/ })).toBeNull();
+  await user.click(dialog.getByRole("checkbox", { name: /Lid/ }));
+  await user.upload(dialog.getByLabelText("Project file"), new File(["edit"], "clip.step"));
+  await user.click(dialog.getByRole("button", { name: "Save revision" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const body = api.sent("POST", files)[0].body as FormData;
+  expect(body.get("parent_revision_id")).toBe("base-1");
+  expect(body.has("model_id")).toBe(false);
+  expect(JSON.parse(String(body.get("derivation")))).toEqual({
+    revision_ids: ["import", "lid-1"],
+    tool: null,
+    settings: null,
+  });
+});
+
+test("clearing all inputs omits derivation and leaves the new file at project level", async () => {
+  const { api, user, dialog, submit } = await addFile();
+  const input = await dialog.findByRole("checkbox", { name: /revision 2/ });
+  await user.click(input);
+  await user.type(dialog.getByRole("textbox", { name: "Tool" }), "CAD");
+  await user.click(input);
+  await user.click(submit);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const body = api.sent("POST", files)[0].body as FormData;
+  expect(body.has("model_id")).toBe(false);
+  expect(body.has("derivation")).toBe(false);
+});
+
+test("two histories with the same name in one model can be picked separately by revision ID", async () => {
+  const { user, api, dialog, submit } = await addFile({ models, files: [base, { ...lid, model_id: "base" }] });
+  const label = "Base · clip.step, revision 1";
+  await user.click(await dialog.findByRole("checkbox", { name: `${label} · lid-1` }));
+  expect(dialog.getByRole<HTMLInputElement>("checkbox", { name: `${label} · base-1` }).checked).toBe(false);
+  await user.click(submit);
+  const body = api.sent("POST", files)[0].body as FormData;
+  expect(JSON.parse(String(body.get("derivation"))).revision_ids).toEqual(["lid-1"]);
+});
+
+test("a definite validation rejection allows input corrections under a different save ID", async () => {
+  const { user, api, dialog, submit } = await addFile();
+  api.route(`POST ${files}`, { status: 422, body: { error: "Check the selected inputs." } });
+  const input = await dialog.findByRole<HTMLInputElement>("checkbox", { name: /revision 2/ });
+  await user.click(input);
+  await user.click(submit);
+  await dialog.findByRole("alert");
+  expect(input.disabled).toBe(false);
+  await user.click(input);
+  api.route(`POST ${files}`, saved);
+  await user.click(submit);
+  const [attempt, edited] = api.sent("POST", files).map(({ body }) => body as FormData);
+  expect(edited.get("save_id")).not.toBe(attempt.get("save_id"));
+  expect(edited.has("derivation")).toBe(false);
+});
+
+test("an interrupted upload retries with the same ID, model and inputs", async () => {
+  const { api, user, dialog, submit } = await addFile();
+  api.route(`POST ${files}`, () => Promise.reject(new TypeError("offline")));
+  const model = await dialog.findByRole<HTMLSelectElement>("combobox", { name: "Model" });
+  const input = dialog.getByRole<HTMLInputElement>("checkbox", { name: /revision 2/ });
+  await user.selectOptions(model, "Base");
+  await user.click(input);
+  await user.click(submit);
+  await dialog.findByRole("alert");
+  expect(model.disabled).toBe(true);
+  expect(input.disabled).toBe(true);
+  expect(dialog.getByRole<HTMLInputElement>("textbox", { name: "Tool" }).disabled).toBe(true);
+  api.route(`POST ${files}`, saved);
+  await user.click(dialog.getByRole("button", { name: "Retry save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const [attempt, retry] = api.sent("POST", files).map(({ body }) => body as FormData);
+  expect(retry.get("save_id")).toBe(attempt.get("save_id"));
+  expect(retry.get("model_id")).toBe("base");
+  expect(retry.get("derivation")).toBe(attempt.get("derivation"));
+  expect(JSON.parse(String(retry.get("derivation"))).revision_ids).toEqual(["base-2"]);
+});
+
+test.each([
+  ["Tool", 120],
+  ["Settings", 1024],
+] as const)("%s rejects overlong text but accepts the limit in Unicode characters", async (name, limit) => {
+  const { user, dialog, submit } = await addFile();
+  await user.click(await dialog.findByRole("checkbox", { name: /revision 2/ }));
+  const field = dialog.getByRole("textbox", { name });
+  const text = "🛠".repeat(limit);
+  fireEvent.input(field, { target: { value: `${text}!` } });
+  expect(dialog.getByRole("alert").textContent).toContain(String(limit));
+  expect(submit.disabled).toBe(true);
+  fireEvent.input(field, { target: { value: text } });
+  expect(submit.disabled).toBe(false);
+});
+
+test("32 selected revisions block only further selections until one is cleared", async () => {
+  const revisions = Array.from({ length: 33 }, (_, index) => ({ ...first, id: String(index) }));
+  const { user, dialog } = await addFile({ models: [], files: [{ ...base, model_id: null, revisions }] });
+  const inputs = await dialog.findAllByRole<HTMLInputElement>("checkbox");
+  for (const input of inputs.slice(0, 32)) await user.click(input);
+  expect(inputs[32].disabled).toBe(true);
+  await user.click(inputs[0]);
+  expect(inputs[32].disabled).toBe(false);
+});
+
+const inputs = "/api/projects/library/clip/revisions/base-2/inputs";
+const action = <RecordInputs project={project} file={base} revision={second} number={2} />;
+
+test("recording uses cached choices and replaces the action with confirmed inputs even if history goes offline", async () => {
+  const api = fakeApi({
+    "GET /api/projects/library/clip": { body: project },
+    [`GET ${files}`]: { body: history },
+    [`PUT ${inputs}`]: { body: { revision_ids: ["import"], tool: null, settings: null } },
+  });
+  window.history.replaceState(null, "", "/projects/library/clip");
+  const user = userEvent.setup();
+  render(<ProjectsApp />);
+  const target = within(await screen.findByRole("group", { name: "clip.step, revision 2" }));
+  api.route(`GET ${files}`, { status: 503 });
+  await user.click(target.getByRole("button", { name: /Record inputs/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(dialog.getByRole("checkbox", { name: /Project files/ }));
+  expect(api.sent("GET", files)).toHaveLength(1);
+  await user.click(dialog.getByRole("button", { name: "Record inputs" }));
+  expect(await target.findByRole("link", { name: "Project files · clip.3mf, revision 1" })).toBeTruthy();
+  expect(target.queryByRole("button", { name: /Record inputs/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Record inputs for clip.3mf/ })).toBeTruthy();
+});
+
+async function openRecord(body: unknown = history) {
+  const { api, user } = show(action, body);
+  await user.click(screen.getByRole("button", { name: "Record inputs for clip.step, revision 2" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Record inputs" }));
+  return { api, user, dialog, confirm: dialog.getByRole<HTMLButtonElement>("button", { name: "Record inputs" }) };
+}
+
+test("recording once confirms the target and sends other files' exact revisions only after confirmation", async () => {
+  const { api, user, dialog, confirm } = await openRecord();
+  const reply = Promise.withResolvers<{ body: unknown }>();
+  api.route(`PUT ${inputs}`, () => reply.promise);
+  expect(dialog.getByText(/clip.step, revision 2/)).toBeTruthy();
+  expect(dialog.getByText(/cannot be changed/)).toBeTruthy();
+  expect(confirm.disabled).toBe(true);
+  await user.click(await dialog.findByRole("checkbox", { name: /Project files/ }));
+  expect(dialog.queryByRole("checkbox", { name: /Base/ })).toBeNull();
+  await user.click(dialog.getByRole("checkbox", { name: /Lid/ }));
+  await user.type(dialog.getByRole("textbox", { name: "Settings" }), "Hole Ø 6 mm");
+  expect(api.sent("PUT", inputs)).toHaveLength(0);
+  await user.click(confirm);
+  expect(await dialog.findByRole("status")).toBeTruthy();
+  expect(confirm.disabled).toBe(true);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
+  const request = api.sent("PUT", inputs)[0];
+  expect(request.headers.get("Content-Type")).toBe("application/json");
+  const derivation = { revision_ids: ["import", "lid-1"], tool: null, settings: "Hole Ø 6 mm" };
+  expect(request.body).toEqual(derivation);
+  reply.resolve({ body: derivation });
+  await waitForElementToBeRemoved(() => screen.queryByRole("dialog"));
+});
+
+test("readers and revisions with recorded inputs have no write action", () => {
+  const recorded = { ...second, derivation: { revision_ids: ["import"], tool: null, settings: null } };
+  const reader = { ...project, can_move: false };
+  show(
+    <>
+      <FileAction project={reader} />
+      <RecordInputs project={reader} file={base} revision={first} number={1} />
+      <RecordInputs project={project} file={base} revision={recorded} number={2} />
+    </>,
+  );
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("without another file the dialog explains why inputs cannot be recorded", async () => {
+  const { user, dialog, confirm } = await openRecord({ models, files: [base] });
+  expect(await dialog.findByText(/no other files/i)).toBeTruthy();
+  expect(confirm.disabled).toBe(true);
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test.each([
+  { issue: "a cycle", reply: { status: 422, body: { error: "Cycle detected." } }, message: "Cycle detected." },
+  { issue: "missing inputs", reply: { body: {} } },
+  { issue: "an invalid tool", reply: { body: { revision_ids: ["lid-1"], tool: {}, settings: null } } },
+  { issue: "a network error", reply: () => Promise.reject(new TypeError("offline")) },
+])("unconfirmed inputs stay selected after $issue", async ({ reply, message }) => {
+  const { api, user, dialog, confirm } = await openRecord();
+  api.route(`PUT ${inputs}`, reply);
+  const input = await dialog.findByRole<HTMLInputElement>("checkbox", { name: /Lid/ });
+  await user.click(input);
+  await user.click(confirm);
+  expect((await dialog.findByRole("alert")).textContent).toContain(message ?? "Could not record inputs");
+  expect(input.checked).toBe(true);
+  expect(confirm.disabled).toBe(false);
+});

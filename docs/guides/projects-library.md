@@ -49,6 +49,19 @@ For example, save two different edits from revision 1. Revisions 2 and 3 both po
 
 If the response is interrupted, use **Retry save** for the same upload. Members with read access can browse and download revisions but cannot add files or save changes. Projects checks the structure of 3MF packages. Other file types are stored as supplied, not checked for safety, executed or sent to a printer. Only open files you trust.
 
+## Organize models and trace a print
+
+The imported 3MF starts in **Model 1**. Rename it or use **New model** for another part. Choose a model when adding a file, or change the group of an existing file. Choose **Project files** for assembly instructions, a parts list or a plate that spans several models. Changing the group keeps every revision and doesn't move the project to another storage location.
+
+For example, to document a two-part print made in external tools:
+
+1. Create models for the bracket and axle. Add the CAD source and STEP export to the bracket and the axle mesh to the axle.
+2. When saving the STEP export, select the exact CAD revision it came from. If the file is already saved, use **Record inputs** on that revision.
+3. On the plate's 3MF revision, select the bracket STEP and axle mesh revisions. On the G-code revision, select that plate. Add the tool, version and settings if known.
+4. Follow **Made from** back from the G-code to the plate and its parts. **Used in** takes you the other way. A later bracket edit doesn't change the existing print's inputs.
+
+Inputs are optional. Leave them blank if you don't know what was used. You can record up to 32 inputs from other files in the same project. Once recorded, they stay with that revision. To change them, save a new revision. The parent selected by **Save revision** describes an edit to the same file, not the files used to produce it.
+
 ## Storage locations
 
 Open **Settings → Projects → Storage locations**. Any signed-in workshop member can add a location, rename it or change the default. Use only storage trusted by the whole workshop. People with direct access to a bucket or folder can read its contents outside Prism3D.

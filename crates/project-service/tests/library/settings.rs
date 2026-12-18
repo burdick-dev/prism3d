@@ -373,19 +373,11 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
 }
 
 async fn prepare_legacy_directory(api: &Api, profile: Uuid, saved: &Value) {
-    let id = saved["id"].as_str().unwrap();
+    let id = revisions::uuid(&saved["id"]);
     let path = format!("/{id}/working-directory");
     let initial = response_json(api.get(&path, Some(profile)).await, 200).await;
     assert_eq!(initial["published"], false);
-    let response = api
-        .client
-        .post(format!("{}{path}", api.endpoint))
-        .header("X-Prism3D-Profile", profile.to_string())
-        .json(&json!({}))
-        .send()
-        .await
-        .unwrap();
-    let status = response_json(response, 200).await;
+    let status = api.prepare_directory(id, profile, 200).await;
     assert_eq!(status["ready"], true);
     let path = format!("/{id}/project.json");
     let manifest = response_json(api.get(&path, Some(profile)).await, 200).await;

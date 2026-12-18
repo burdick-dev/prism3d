@@ -29,8 +29,7 @@ impl Library {
 
     pub(super) fn post(&self, id: Uuid, form: Form) -> reqwest::RequestBuilder {
         self.api
-            .client
-            .post(format!("{}/{id}/files", self.api.endpoint))
+            .project_request(reqwest::Method::POST, id, "files")
             .multipart(form)
     }
 

@@ -6,9 +6,7 @@ use tokio::fs;
 
 async fn status(api: &Api, id: Uuid, profile: Uuid) -> Value {
     let path = format!("/{id}/working-directory");
-    let response = api.get(&path, Some(profile)).await;
-    assert_eq!(response.status(), 200, "GET {path}");
-    response_json(response, 200).await
+    response_json(api.get(&path, Some(profile)).await, 200).await
 }
 
 fn ready_directory<'a>(status: &'a Value, location: &Value) -> &'a str {
@@ -27,23 +25,11 @@ fn ready_directory<'a>(status: &'a Value, location: &Value) -> &'a str {
 async fn attachment(api: &Api, id: Uuid, profile: Uuid) -> Value {
     let path = format!("/{id}/project.json");
     let response = api.get(&path, Some(profile)).await;
-    assert_eq!(response.status(), 200, "GET {path}");
+    assert_eq!(response.status(), 200, "download working manifest");
     let disposition = response.headers()["content-disposition"].to_str().unwrap();
     assert!(disposition.starts_with("attachment;"));
     assert!(disposition.contains("project.json"));
     response_json(response, 200).await
-}
-
-async fn retry(api: &Api, id: Uuid, profile: Uuid, expected: u16) -> Value {
-    let response = api
-        .client
-        .post(format!("{}/{id}/working-directory", api.endpoint))
-        .header("X-Prism3D-Profile", profile.to_string())
-        .json(&json!({}))
-        .send()
-        .await
-        .unwrap();
-    response_json(response, expected).await
 }
 
 async fn object(storage: &Rustfs, directory: &str, path: &str) -> Vec<u8> {
@@ -391,7 +377,7 @@ async fn blocked_publication_preserves_a_foreign_file_until_a_writer_retries() {
     let saved = response_json(case.save_step(Uuid::new_v4(), None, b"new CAD").await, 201).await;
     let pending = status(&case.api, id, case.writer).await;
     assert_eq!(pending["ready"], false);
-    retry(&case.api, id, case.writer, 409).await;
+    case.api.prepare_directory(id, case.writer, 409).await;
     assert_eq!(fs::read(&blocked).await.unwrap(), b"someone else's CAD");
     assert_eq!(disk_manifest(&root).await, before);
     assert_eq!(
@@ -401,11 +387,11 @@ async fn blocked_publication_preserves_a_foreign_file_until_a_writer_retries() {
 
     // Same database, but the archive mount is not configured on this instance.
     let offline = Api::start_on(case.api.postgres.clone(), storage.config(BUCKET)).await;
-    retry(&offline, id, case.writer, 503).await;
+    offline.prepare_directory(id, case.writer, 503).await;
     fs::rename(&blocked, root.join("Models/personal.step"))
         .await
         .unwrap();
-    let result = retry(&case.api, id, case.writer, 200).await;
+    let result = case.api.prepare_directory(id, case.writer, 200).await;
     assert_eq!(ready_directory(&result, &case.archive), directory);
     assert_eq!(status(&case.api, id, case.writer).await, result);
     let published = disk_manifest(&root).await;
@@ -438,7 +424,7 @@ async fn members_can_read_but_only_a_writer_can_retry_a_blocked_rustfs_publicati
     let saved = case.save(notes, 201).await;
     let pending = status(&case.api, case.id, reader).await;
     assert_eq!(pending["ready"], false);
-    retry(&case.api, case.id, case.writer, 409).await;
+    case.api.prepare_directory(case.id, case.writer, 409).await;
     assert_eq!(object(&storage, directory, path).await, b"private notes");
     assert_eq!(manifest(&storage, directory).await, original);
 
@@ -451,10 +437,10 @@ async fn members_can_read_but_only_a_writer_can_retry_a_blocked_rustfs_publicati
         .await
         .unwrap();
     for profile in [reader, stranger] {
-        retry(&case.api, case.id, profile, 404).await;
+        case.api.prepare_directory(case.id, profile, 404).await;
     }
     assert_eq!(manifest(&storage, directory).await, original);
-    let result = retry(&case.api, case.id, case.writer, 200).await;
+    let result = case.api.prepare_directory(case.id, case.writer, 200).await;
     assert_eq!(
         ready_directory(&result, &case.imported["location_id"]),
         directory

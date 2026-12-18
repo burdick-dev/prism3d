@@ -54,5 +54,5 @@ It shows a sensor for each spool and filament, with the spool's code as its `cod
 - A spool without a diameter or density isn't shown: a length can't be weighed without both. Add them to the spool in Prism3D.
 - A client can take filament off a spool, weigh it, and change it as you would in Prism3D: move it to one of your places by name, set what is left, edit its weights, price, lot and comment, mark it used up, or bring it back with what is left. It can add a spool like one it sees, link an NFC tag, and delete a spool added by mistake. It can't change a spool's filament, a filament or a brand: change those on the spool in Prism3D.
 - A price is kept in the spool's own currency. Prism3D tells clients no currency is set, so they show Spoolman's default; give the price in Prism3D once and clients can change it after.
-- A client can't take filament off a used-up spool, or put any back except by weighing it. A spool with prints, drying or usage recorded can't be deleted: mark it used up instead.
+- A client can't take filament off a used-up spool, or put any back except by weighing it. A spool with prints or drying recorded can't be deleted: mark it used up instead.
 - Each change goes into the spool's history. A use names the address entry that sent it.

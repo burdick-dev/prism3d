@@ -101,18 +101,10 @@ async fn damaged_original_is_not_served_reused_or_replaced_with_a_rebuild() {
     let profile = Uuid::new_v4();
     let upload = || form(Uuid::new_v4(), "First", SOURCE, fixture());
     let project = response_json(api.import(profile, upload()).await, 201).await;
-    let key = format!("parts/sha256/{}", hex::encode(Sha256::digest(fixture())));
+    let key = blob_key(&fixture());
     let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gzip.write_all(&vec![0; fixture().len()]).unwrap();
-    storage
-        .s3
-        .put_object()
-        .bucket(BUCKET)
-        .key(key)
-        .body(ByteStream::from(gzip.finish().unwrap()))
-        .send()
-        .await
-        .unwrap();
+    overwrite_blob(&storage, &key, ByteStream::from(gzip.finish().unwrap())).await;
     response_json(download(&api, profile, &project).await, 503).await;
     response_json(api.import(profile, upload()).await, 503).await;
     let list = response_json(api.get("", Some(profile)).await, 200).await;

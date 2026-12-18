@@ -103,8 +103,7 @@ impl Original {
 
     fn read(&self, spool: &TempDir, mut output: impl Write) -> Result<(), ApiError> {
         let invalid = || ApiError::storage("verify original archive");
-        let input = storage::open_spooled(&spool.path().join(self.sha256.to_string()))
-            .map_err(|_| invalid())?;
+        let input = storage::open_fetched(spool, self.sha256).map_err(|_| invalid())?;
         let mut gzip = GzDecoder::new(BufReader::new(input));
         let digest = three_mf::copy_and_hash(&mut gzip, &mut output, "original", self.size)
             .map_err(|_| invalid())?;

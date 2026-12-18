@@ -3,13 +3,19 @@ rules:
     message: >-
       Semgrep CI flags paths built from file names in managed storage
       (rust.actix.path-traversal.tainted-path.tainted-path). Validate a single
-      leaf and open it relative to a pinned directory descriptor.
+      leaf and open it relative to a pinned directory descriptor. For a
+      private fetch spool accept a TempDir and a typed key, not a raw path.
     severity: ERROR
     languages: [rust]
     paths:
       include:
+        - "**/library/storage.rs"
         - "**/library/storage/filesystem.rs"
         - "**/library/storage/read_only.rs"
     pattern-either:
+      - patterns:
+          - pattern-inside: |
+              fn $F(..., $PATH: &Path, ...) -> $RET { ... }
+          - pattern: std::fs::File::open($PATH)
       - pattern: regular_file($DIR, Path::new($NAME))
       - pattern: File::create_new($DIR.join($NAME))

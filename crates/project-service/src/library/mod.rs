@@ -238,7 +238,7 @@ async fn download(
     let (file, length) = with_codec(lease.clone(), move || {
         let output = tempfile::tempfile().map_err(|_| ApiError::local("create rebuilt spool"))?;
         let mut file = three_mf::rebuild(&manifest, output, |key| {
-            File::open(directory.path().join(key.to_string()))
+            storage::open_fetched(&directory, key)
         })
         .map_err(|_| ApiError::storage("verify and rebuild package"))?;
         let length = file

@@ -16,6 +16,8 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
 use reqwest::Method;
@@ -35,13 +37,18 @@ struct Tailnet {
     devices: Vec<Value>,
     /// Every request it was sent, by path.
     asked: Vec<String>,
+    /// A status and body the device list answers instead, such as an outage.
+    instead: Option<(StatusCode, &'static str)>,
 }
 
 type Fake = Arc<Mutex<Tailnet>>;
 
-async fn listed(State(fake): State<Fake>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+async fn listed(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     let mut tailnet = fake.lock().expect("fake");
     tailnet.asked.push("devices".into());
+    if let Some(answer) = tailnet.instead {
+        return answer.into_response();
+    }
     let bearer = headers
         .get("authorization")
         .and_then(|value| value.to_str().ok())
@@ -50,9 +57,10 @@ async fn listed(State(fake): State<Fake>, headers: HeaderMap) -> (StatusCode, Js
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({ "message": "invalid" })),
-        );
+        )
+            .into_response();
     }
-    (StatusCode::OK, Json(json!({ "devices": tailnet.devices })))
+    Json(json!({ "devices": tailnet.devices })).into_response()
 }
 
 async fn exchanged(
@@ -81,7 +89,7 @@ async fn exchanged(
 async fn tailnet(devices: Vec<Value>) -> (Service, Fake) {
     let fake: Fake = Arc::new(Mutex::new(Tailnet {
         devices,
-        asked: Vec::new(),
+        ..Tailnet::default()
     }));
     let app = Router::new()
         .route("/api/v2/tailnet/-/devices", get(listed))
@@ -374,4 +382,55 @@ async fn a_read_that_fails_is_shown_and_keeps_what_was_read_before() {
     );
     assert_eq!(connection["devices"], 1);
     assert_eq!(fake.lock().expect("fake").asked.len(), 2);
+}
+
+#[tokio::test]
+async fn an_outage_or_an_answer_prism3d_cannot_read_is_said_plainly() {
+    let (service, fake) = tailnet(vec![device("n1", "voron", &["100.101.2.3"])]).await;
+    save(&service, json!({ "secret": TOKEN })).await;
+    fake.lock().expect("fake").instead = Some((StatusCode::SERVICE_UNAVAILABLE, "down"));
+    read_again(&service).await;
+    assert_eq!(
+        service.get(TAILSCALE).await["connection"]["read_failure"],
+        "Tailscale's API answered 503. Try again later."
+    );
+    fake.lock().expect("fake").instead = Some((StatusCode::OK, "not json"));
+    read_again(&service).await;
+    assert_eq!(
+        service.get(TAILSCALE).await["connection"]["read_failure"],
+        "Tailscale's API answered something Prism3D could not read."
+    );
+}
+
+#[tokio::test]
+async fn an_api_that_cannot_be_reached_or_refuses_an_oauth_client_saves_nothing() {
+    // Nothing listens on port 9 of this machine.
+    let service = service_asking_tailscale_at("http://127.0.0.1:9").await;
+    let (status, body) = save(&service, json!({ "secret": TOKEN })).await;
+    assert_eq!(
+        (status, body["error"].clone()),
+        (422, json!("Tailscale's API could not be reached."))
+    );
+    let (status, _) = save(
+        &service,
+        json!({ "client_id": "k123", "secret": "tskey-client-test" }),
+    )
+    .await;
+    assert_eq!(status, 422);
+
+    let (service, fake) = tailnet(vec![]).await;
+    let (status, body) = save(
+        &service,
+        json!({ "client_id": "k999", "secret": "tskey-client-test" }),
+    )
+    .await;
+    assert_eq!(status, 422);
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("Tailscale refused the credential.")
+    );
+    assert_eq!(fake.lock().expect("fake").asked, ["token"]);
+    assert_eq!(service.get(TAILSCALE).await, json!({ "connection": null }));
 }

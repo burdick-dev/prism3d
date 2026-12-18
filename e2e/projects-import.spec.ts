@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { buffer } from "node:stream/consumers";
 import { expect, type Page, test } from "@playwright/test";
 import { strToU8, type Unzipped, unzipSync, zipSync } from "fflate";
 import { signIn } from "./sign-in";
@@ -310,6 +311,20 @@ function clipMesh(width: number) {
   };
 }
 
+type MeshRevision = { number: number; parent: number | null; mesh: ReturnType<typeof clipMesh> };
+
+async function saveMesh(page: Page, { number, parent, mesh }: MeshRevision) {
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  const action = parent === null ? "Add file" : "Save revision";
+  const trigger = parent === null ? action : `Save revision from ${mesh.name}, revision ${parent}`;
+  await files.getByRole("button", { name: trigger, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: action, exact: true });
+  await dialog.getByLabel("Project file", { exact: true }).setInputFiles(mesh);
+  await dialog.getByRole("button", { name: action, exact: true }).click();
+  const name = `Download ${mesh.name}, revision ${number}`;
+  await expect(files.getByRole("link", { name, exact: true })).toBeVisible();
+}
+
 test("adding a file and branching from an earlier revision keeps each exact download", async ({ page }) => {
   await importClip(page, "branch-clip.3mf", "Clip with branches");
   const files = page.getByRole("region", { name: "Files", exact: true });
@@ -319,16 +334,7 @@ test("adding a file and branching from an earlier revision keeps each exact down
     { number: 3, parent: 2, mesh: clipMesh(14) },
     { number: 4, parent: 2, mesh: clipMesh(16) },
   ];
-  for (const { number, parent, mesh } of revisions) {
-    const action = parent === null ? "Add file" : "Save revision";
-    const trigger = parent === null ? action : `Save revision from ${mesh.name}, revision ${parent}`;
-    await files.getByRole("button", { name: trigger, exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: action, exact: true });
-    await dialog.getByLabel("Project file", { exact: true }).setInputFiles(mesh);
-    await dialog.getByRole("button", { name: action, exact: true }).click();
-    const name = `Download ${mesh.name}, revision ${number}`;
-    await expect(files.getByRole("link", { name, exact: true })).toBeVisible();
-  }
+  for (const revision of revisions) await saveMesh(page, revision);
 
   await page.reload();
   await expect(files.getByText("2 files", { exact: true })).toBeVisible();
@@ -336,7 +342,7 @@ test("adding a file and branching from an earlier revision keeps each exact down
     if (parent !== null) await expect(files.getByText(`Revision ${number} · From revision ${parent}`)).toBeVisible();
     const file = await download(page, `Download ${mesh.name}, revision ${number}`);
     expect(file.suggestedFilename()).toBe(mesh.name);
-    expect(await readFile(await file.path())).toEqual(mesh.buffer);
+    expect(await buffer(await file.createReadStream())).toEqual(mesh.buffer);
   }
 });
 

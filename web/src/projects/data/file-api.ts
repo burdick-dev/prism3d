@@ -26,13 +26,17 @@ export async function getProjectFiles(id: string, signal: AbortSignal) {
 
 export type FileSave = { id: string; save_id: string; file: File; parent_revision_id?: string };
 
-export async function saveFile({ id, save_id, file, parent_revision_id }: FileSave) {
+function fileForm({ save_id, file, parent_revision_id }: FileSave) {
   const body = new FormData();
   body.set("save_id", save_id);
   if (parent_revision_id) body.set("parent_revision_id", parent_revision_id);
   body.set("file", file);
+  return body;
+}
+
+export async function saveFile(save: FileSave) {
   const fallback = "Could not save the file. Try again.";
-  const response = await upload(`${projectApi(id)}/files`, body, fallback);
+  const response = await upload(`${projectApi(save.id)}/files`, fileForm(save), fallback);
   const reply = await response.json().catch(() => null);
   if (![200, 201].includes(response.status)) throw new Error(errorMessage(reply?.error, fallback));
   if (!isNonEmptyString(reply?.file_id) || !isNonEmptyString(reply?.revision_id)) throw new Error(fallback);

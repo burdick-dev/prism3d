@@ -116,14 +116,7 @@ async fn copy_history(
     let mut revisions = records::revisions(tx, id, false);
     let mut copied = Vec::new();
     while let Some(revision) = revisions.try_next().await? {
-        let (key, manifest) = revision.checked()?;
-        if let Some(manifest) = manifest {
-            copy(source, destination, manifest, limits, lease).await?;
-        }
-        if let Some(original) = &key.original {
-            original.copy_to(source, destination, limits, lease).await?;
-        }
-        copied.push(key);
+        copied.push(copy_revision(source, destination, revision, limits, lease).await?);
     }
     if copied.is_empty() {
         return Err(changed());
@@ -131,7 +124,24 @@ async fn copy_history(
     Ok(copied)
 }
 
-async fn copy(
+async fn copy_revision(
+    source: &Backend,
+    destination: &Backend,
+    revision: records::Revision,
+    limits: Limits,
+    lease: &Lease,
+) -> Result<records::Key, ApiError> {
+    let (key, manifest) = revision.checked()?;
+    if let Some(manifest) = manifest {
+        copy_parts(source, destination, manifest, limits, lease).await?;
+    }
+    if let Some(original) = &key.original {
+        original.copy_to(source, destination, limits, lease).await?;
+    }
+    Ok(key)
+}
+
+async fn copy_parts(
     source: &Backend,
     destination: &Backend,
     manifest: Manifest,

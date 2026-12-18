@@ -156,11 +156,7 @@ fn parse_id(value: &str) -> Result<Uuid, ApiError> {
 }
 
 fn file_name(name: &str) -> Result<String, ApiError> {
-    if !upload::safe_name(name)
-        || name.starts_with('.')
-        || name.ends_with('.')
-        || name.trim() != name
-    {
+    if !upload::safe_name(name) || name.trim_matches('.') != name || name.trim() != name {
         return Err(ApiError::invalid("Choose a file with a valid name."));
     }
     Ok(name.to_owned())

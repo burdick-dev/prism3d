@@ -175,12 +175,12 @@ test("adding an arbitrary file saves once without a parent and refreshes the pro
 });
 
 test.each([
-  ["clip.3mf, revision 1", "import", "edited.3MF"],
-  ["clip.step, revision 1", "first", "short.STEP"],
-  ["thin.STEP, revision 2", "second", "long.step"],
+  ["clip.3mf, revision 1", imported, "import", "edited.3MF", 2, 1],
+  ["clip.step, revision 1", exchange, "first", "short.STEP", 4, 1],
+  ["thin.STEP, revision 2", exchange, "second", "long.step", 4, 2],
 ] as const)(
   "saving from %s retries an interrupted upload with the chosen parent and same save ID",
-  async (label, parent, name) => {
+  async (label, base, parent, name, number, parentNumber) => {
     const { api, user } = editableProject();
     api.route(`POST ${files}`, () => Promise.reject(new TypeError("offline")));
     await user.click(await screen.findByRole("button", { name: `Save revision from ${label}` }));
@@ -190,14 +190,12 @@ test.each([
     await user.click(dialog.getByRole("button", { name: "Save revision" }));
     expect((await dialog.findByRole("alert")).textContent).toMatch(/could not save/i);
     const child = { ...second, id: "child", parent_revision_id: parent, file_name: name };
-    const base = parent === "import" ? imported : exchange;
     const updated = { ...base, revisions: [...base.revisions, child] };
     api.route(`GET ${files}`, { body: { files: base === imported ? [updated, exchange] : [imported, updated] } });
     api.route(`POST ${files}`, { body: { file_id: base.id, revision_id: child.id } });
     await user.click(dialog.getByRole("button", { name: "Retry save" }));
-    const number = base === imported ? 2 : 4;
     expect(await screen.findByRole("link", { name: `Download ${name}, revision ${number}` })).toBeTruthy();
-    const ancestry = `Revision ${number} · From revision ${parent === "second" ? 2 : 1}`;
+    const ancestry = `Revision ${number} · From revision ${parentNumber}`;
     expect(screen.getAllByText(ancestry)).toHaveLength(base === imported ? 2 : 1);
     expect(screen.getByRole("link", { name: "Download original" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download wide.step, revision 3" })).toBeTruthy();

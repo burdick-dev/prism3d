@@ -13,12 +13,35 @@ type FileActionProps = {
   parent?: { revision: FileRevision; number: number };
 };
 
+function operation({ project, parent }: FileActionProps) {
+  if (!parent) {
+    return {
+      action: "Add file",
+      trigger: "Add file",
+      style: "project-open",
+      hint: "One file up to 64 MiB.",
+      description: <>Add a CAD, STEP, STL, 3MF, G-code or supporting file to {project.title}.</>,
+    };
+  }
+  const label = `${parent.revision.file_name}, revision ${parent.number}`;
+  return {
+    action: "Save revision",
+    trigger: `Save revision from ${label}`,
+    style: "project-chip",
+    hint: "Keep the same extension. Up to 64 MiB.",
+    description: (
+      <>
+        From <strong>{label}</strong>. All earlier revisions stay available.
+      </>
+    ),
+  };
+}
+
 export function FileAction({ project, parent }: FileActionProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   if (!project.can_move) return null;
-  const label = parent ? `${parent.revision.file_name}, revision ${parent.number}` : undefined;
-  const action = parent ? "Save revision" : "Add file";
+  const op = operation({ project, parent });
 
   function dismiss() {
     setOpen(false);
@@ -30,27 +53,65 @@ export function FileAction({ project, parent }: FileActionProps) {
       <button
         ref={trigger}
         type="button"
-        className={parent ? "project-chip" : "project-open"}
+        className={op.style}
         aria-haspopup="dialog"
-        aria-label={label ? `Save revision from ${label}` : undefined}
+        aria-label={op.trigger}
         onClick={() => setOpen(true)}
       >
-        {action}
+        {op.action}
       </button>
-      {open && <FileDialog project={project} parent={parent} label={label} action={action} dismiss={dismiss} />}
+      {open && <FileDialog project={project} parent={parent} op={op} dismiss={dismiss} />}
     </>
   );
 }
 
-type DialogProps = FileActionProps & { label?: string; action: string; dismiss: () => void };
+type DialogProps = FileActionProps & { op: ReturnType<typeof operation>; dismiss: () => void };
 
-function FileDialog({ project, parent, label, action, dismiss }: DialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const title = useId();
+type Selection = { attempt?: FileSave; problem?: string };
+
+function selectionFor(file: File | undefined, id: string, parent?: FileRevision): Selection {
+  if (!file) return {};
+  const problem = revisionProblem(file, parent?.file_name);
+  if (problem) return { problem };
+  // Retrying the same selection replays the same save, even if only the response was lost.
+  return { attempt: { id, save_id: newSaveId(), parent_revision_id: parent?.id, file } };
+}
+
+function useFileAttempt(project: Project, parent: FileActionProps["parent"], close: () => void) {
   const save = useSaveFile();
   const submitting = useRef(false);
-  const [attempt, setAttempt] = useState<FileSave>();
-  const problem = attempt && revisionProblem(attempt.file, parent?.revision.file_name);
+  const [{ attempt, problem }, setSelection] = useState<Selection>({});
+
+  function select(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    save.reset();
+    setSelection(selectionFor(file, project.id, parent?.revision));
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!attempt || submitting.current) return;
+    submitting.current = true;
+    save.mutate(attempt, {
+      onSuccess: close,
+      onError: () => {
+        submitting.current = false;
+      },
+    });
+  }
+
+  return { save, problem, ready: !!attempt, select, submit, submitting };
+}
+
+function cancelDialog(event: React.SyntheticEvent<HTMLDialogElement>, busy: boolean, close: () => void) {
+  if (event.target !== event.currentTarget) return;
+  event.preventDefault();
+  if (!busy) close();
+}
+
+function FileDialog({ project, parent, op, dismiss }: DialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const title = useId();
   useEffect(() => {
     const node = ref.current;
     node?.showModal();
@@ -62,66 +123,55 @@ function FileDialog({ project, parent, label, action, dismiss }: DialogProps) {
     dismiss();
   }
 
-  function select(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
-    save.reset();
-    // Retrying the same selection replays the same save, even if only the response was lost.
-    setAttempt(file && { id: project.id, save_id: newSaveId(), parent_revision_id: parent?.revision.id, file });
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!attempt || problem || submitting.current) return;
-    submitting.current = true;
-    save.mutate(attempt, {
-      onSuccess: close,
-      onError: () => {
-        submitting.current = false;
-      },
-    });
-  }
-
+  const { save, problem, ready, select, submit, submitting } = useFileAttempt(project, parent, close);
+  const message = problem || save.error?.message;
   return (
     <dialog
       className="dialog save-file"
       ref={ref}
       aria-labelledby={title}
       closedby={save.isPending ? "none" : "closerequest"}
-      onCancel={(event) => {
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
-        if (!submitting.current) close();
-      }}
+      onCancel={(event) => cancelDialog(event, submitting.current, close)}
     >
       <form className="dialog-body library-import" aria-labelledby={title} onSubmit={submit}>
-        <h2 id={title}>{action}</h2>
-        {label ? (
-          <p>
-            From <strong>{label}</strong>. All earlier revisions stay available.
-          </p>
-        ) : (
-          <p>Add a CAD, STEP, STL, 3MF, G-code or supporting file to {project.title}.</p>
-        )}
+        <h2 id={title}>{op.action}</h2>
+        <p>{op.description}</p>
         <Field
           type="file"
           label="Project file"
-          hint={parent ? "Keep the same extension. Up to 64 MiB." : "One file up to 64 MiB."}
+          hint={op.hint}
           required
           disabled={save.isPending}
           aria-invalid={!!problem}
           onChange={select}
         />
-        {problem || save.isError ? <Banner>{problem || save.error?.message}</Banner> : null}
-        {save.isPending && <p role="status">Saving to {project.location_name}…</p>}
-        <div className="project-chips">
-          <Button type="button" variant="secondary" onClick={close} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!attempt || !!problem || save.isPending}>
-            {save.isError ? "Retry save" : action}
-          </Button>
-        </div>
+        {message && <Banner>{message}</Banner>}
+        <SaveActions save={save} project={project} action={op.action} ready={ready} close={close} />
       </form>
     </dialog>
+  );
+}
+
+type SaveActionsProps = {
+  save: ReturnType<typeof useSaveFile>;
+  project: Project;
+  action: string;
+  ready: boolean;
+  close: () => void;
+};
+
+function SaveActions({ save, project, action, ready, close }: SaveActionsProps) {
+  return (
+    <>
+      {save.isPending && <p role="status">Saving to {project.location_name}…</p>}
+      <div className="project-chips">
+        <Button type="button" variant="secondary" onClick={close} disabled={save.isPending}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!ready || save.isPending}>
+          {save.isError ? "Retry save" : action}
+        </Button>
+      </div>
+    </>
   );
 }

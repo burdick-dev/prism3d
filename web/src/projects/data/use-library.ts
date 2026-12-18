@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getProjectFiles, type ProjectHistory, recordInputs, saveFile } from "./file-api";
 import { getInbox, getLibrary, getProject, type Library, moveProject, type Project, saveProject } from "./library-api";
 import { refreshWorkingDirectory } from "./working-directory";
@@ -53,6 +53,14 @@ export function useProjectFiles(project: Project, { refetchOnMount = true } = {}
   });
 }
 
+export async function refreshProjectFiles(client: QueryClient, id: string) {
+  // A scan can finish before the first history read. Never reuse a pre-save request.
+  const keys = [filesKey(id), projectKey(id), libraryKey];
+  await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
+  for (const queryKey of keys) void client.invalidateQueries({ queryKey });
+  return refreshWorkingDirectory(client, id);
+}
+
 export function useSaveFile() {
   const client = useQueryClient();
   return useMutation({
@@ -60,10 +68,7 @@ export function useSaveFile() {
     networkMode: "always",
     gcTime: 0,
     onSuccess: (_, { id }) => {
-      void refreshWorkingDirectory(client, id);
-      void client.invalidateQueries({ queryKey: filesKey(id) });
-      void client.invalidateQueries({ queryKey: projectKey(id) });
-      void client.invalidateQueries({ queryKey: libraryKey });
+      void refreshProjectFiles(client, id);
     },
   });
 }

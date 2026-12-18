@@ -36,9 +36,15 @@ Keep **From revision** (a previous save of this file) distinct from **Made from*
 
 ## Working directory
 
-Show the relative folder or bucket prefix beside the project's location, never server paths or credentials. Offer **Download project.json** for the last published state. Say whether publication is current, pending or unavailable. This status is not an external change scan. Explain that external edits need manual saves and subsequent revisions use distinct names.
+Show the relative folder or bucket prefix beside the project's location, never server paths or credentials. Offer **Download project.json** for the last published state. Say whether publication is current, pending or unavailable. This status is not an external change scan. Distinguish in-place external edits from browser uploads, which use distinct names.
 
 Only writers may prepare or retry. A blocked working copy is not a failed revision save: don't invite a duplicate upload or offer to overwrite an external file. When moving, discard the previous location's status and load the new binding.
+
+## External changes
+
+When a writer opens a project with a current publication, scan its working copies once. Offer **Scan again** and allow one follow-up for recent writes. Do not expose another person's unpublished paths to readers. Distinguish a successful empty scan from a blocked scan, and withdraw stale actions after a failure.
+
+Show the relative path, size, change and base revision where known. Require a decision for each change. A branch requires explicit acknowledgement that the newer revision is retained. Offer to restore missing copies, never to delete their history. A move suggestion must name both paths and preserve identity. Display **External edit**, not the name of the person who accepted the file, in history.
 
 ## Multiple workshop storage locations
 

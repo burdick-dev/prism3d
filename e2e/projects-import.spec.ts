@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
@@ -56,12 +57,12 @@ async function expectProjectDownloads(page: Page, source: { name: string; buffer
   const rebuilt = await download(page, "Download 3MF");
   expect(rebuilt.url()).toMatch(/\/download$/);
   expect(rebuilt.suggestedFilename()).toBe(source.name);
-  expect(unzipSync(await readFile(await rebuilt.path()))).toEqual(expectedParts);
+  expect(unzipSync(await buffer(await rebuilt.createReadStream()))).toEqual(expectedParts);
 
   const original = await download(page, "Download original");
   expect(original.url()).toBe(rebuilt.url().replace(/\/download$/, "/original"));
   expect(original.suggestedFilename()).toBe(source.name);
-  expect(await readFile(await original.path())).toEqual(source.buffer);
+  expect(await buffer(await original.createReadStream())).toEqual(source.buffer);
 }
 
 // The server really saves the project. Only delivery of its first response fails.
@@ -467,7 +468,39 @@ test("trace a slice through a plate to two models after a later mesh revision", 
   await expect(original.getByRole("link", { name: /assembly\.3mf, revision 1/ })).toBeVisible();
 });
 
-test("adding a filesystem after import changes only new defaults until an explicit move", async ({ page }) => {
+// Only touch the disposable test drive from e2e/compose.yaml, never a host
+// path. Pass the editor's bytes on stdin, not through a shell.
+function editOnTestDrive(directory: string, content: Buffer) {
+  expect(directory).toMatch(/^Projects\/Clip to move \[[a-f0-9]{12}\]$/);
+  const container = `${process.env.COMPOSE_PROJECT_NAME ?? "prism3d-e2e"}-projects-1`;
+  const mounts = execFileSync("docker", ["inspect", "--format", "{{json .HostConfig.Tmpfs}}", container]);
+  expect(JSON.parse(mounts.toString())).toHaveProperty("/mnt/archive");
+  const path = `/mnt/archive/${directory}/Models/Model 1/clip.obj`;
+  execFileSync("docker", ["exec", "-i", container, "tee", path], { input: content });
+  execFileSync("docker", ["exec", container, "touch", "-d", "1 minute ago", path]);
+}
+
+async function reviewExternalEdit(page: Page) {
+  await addRepresentation(page, "clip.obj", "Model 1");
+  const working = page.getByRole("region", { name: "Working directory" });
+  const directory = await working.getByText(/^Projects\//).textContent();
+  const edited = clipMesh(28).buffer;
+  editOnTestDrive(directory ?? "", edited);
+  await page.reload();
+  const changes = page.getByRole("region", { name: "External changes" });
+  const row = changes.getByRole("group", { name: "Models/Model 1/clip.obj", exact: true });
+  await expect(row).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download clip.obj, revision 2" })).toHaveCount(0);
+  await row.getByRole("button", { name: "Save revision", exact: true }).click();
+  await expect(page.getByText(/External edit/).first()).toBeVisible();
+  await expect(changes.getByText("No external changes.")).toBeVisible();
+  const second = await download(page, "Download clip.obj, revision 2");
+  expect(await buffer(await second.createReadStream())).toEqual(edited);
+  const first = await download(page, "Download clip.obj, revision 1");
+  expect(await buffer(await first.createReadStream())).toEqual(Buffer.from("Sample clip.obj"));
+}
+
+test("a filesystem becomes the default, then an explicit move enables external editing", async ({ page }) => {
   const clip = await importClip(page, "move-clip.3mf", "Clip to move");
   const detail = page.url();
 
@@ -499,4 +532,5 @@ test("adding a filesystem after import changes only new defaults until an explic
   await page.reload();
   await expect(page.locator('img[src$="/cover"]')).toHaveJSProperty("naturalWidth", 1);
   await expectProjectDownloads(page, clip, parts);
+  await reviewExternalEdit(page);
 });

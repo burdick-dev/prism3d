@@ -28,9 +28,7 @@ impl Bucket {
                 files.push(self.observe(path, object, &mut remaining).await?);
             }
         }
-        if self.project_listing(directory, expected).await? != listing {
-            return Err(changed());
-        }
+        self.check_unchanged(directory, expected, listing).await?;
         Ok(files)
     }
 
@@ -73,10 +71,20 @@ impl Bucket {
         copy.rewind()
             .await
             .map_err(|_| ApiError::local("rewind working snapshot"))?;
+        self.check_unchanged(directory, expected, listing).await?;
+        Ok(copy.into_std().await)
+    }
+
+    async fn check_unchanged(
+        &self,
+        directory: &str,
+        expected: &[u8],
+        listing: Listing,
+    ) -> Result<(), ApiError> {
         if self.project_listing(directory, expected).await? != listing {
             return Err(changed());
         }
-        Ok(copy.into_std().await)
+        Ok(())
     }
 
     async fn copy(
@@ -181,28 +189,36 @@ fn check_ancestors(listing: &Listing) -> Result<(), ApiError> {
 }
 
 fn check_page(page: &ListObjectsV2Output, prefix: &str) -> Result<(), ApiError> {
-    if page.is_truncated() != Some(false) || page.next_continuation_token().is_some() {
-        return Err(changed());
-    }
-    if page.prefix() != Some(prefix) || !page.common_prefixes().is_empty() {
-        return Err(changed());
-    }
-    let count = page.contents().len();
-    if count > inventory::ENTRIES || page.key_count() != Some(count as i32) {
+    if !complete_listing(page) || page.prefix() != Some(prefix) || !valid_count(page) {
         return Err(changed());
     }
     Ok(())
 }
 
-fn check_path(directory: &str, path: &str, size: u64) -> Result<(), ApiError> {
-    // Zero-byte objects with a trailing slash are folder markers, not files.
-    if path.is_empty() && size == 0 {
-        return Ok(());
+fn valid_count(page: &ListObjectsV2Output) -> bool {
+    let count = page.contents().len();
+    count <= inventory::ENTRIES && page.key_count() == Some(count as i32)
+}
+
+fn complete_listing(page: &ListObjectsV2Output) -> bool {
+    page.is_truncated() == Some(false)
+        && page.next_continuation_token().is_none()
+        && page.common_prefixes().is_empty()
+}
+
+// A zero-byte folder marker may describe the project root itself.
+fn listed_name(path: &str, size: u64) -> Result<Option<&str>, ApiError> {
+    match (path, path.strip_suffix('/'), size) {
+        ("", _, 0) => Ok(None),
+        (_, Some(folder), 0) => Ok(Some(folder)),
+        (_, Some(_), _) => Err(changed()),
+        (_, None, _) => Ok(Some(path)),
     }
-    let path = match path.strip_suffix('/') {
-        Some(folder) if size == 0 => folder,
-        Some(_) => return Err(changed()),
-        None => path,
+}
+
+fn check_path(directory: &str, path: &str, size: u64) -> Result<(), ApiError> {
+    let Some(path) = listed_name(path, size)? else {
+        return Ok(());
     };
     if !inventory::ignored(path) && !inventory::eligible(directory, path) {
         return Err(changed());

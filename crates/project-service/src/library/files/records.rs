@@ -151,6 +151,24 @@ impl Save {
         .await
     }
 
+    /// A browser edit gets a distinct working path. Only an external review
+    /// can adopt the editable copy in place.
+    pub(super) async fn publish_upload(
+        &self,
+        tx: &mut PgTransaction<'_>,
+    ) -> Result<Saved, ApiError> {
+        let saved = self.publish(tx).await?;
+        if self.parent.is_some() {
+            sqlx::query(
+                "update project_files set working_path=null where id=$1 and working_path is not null",
+            )
+            .bind(saved.file_id)
+            .execute(&mut **tx)
+            .await?;
+        }
+        Ok(saved)
+    }
+
     pub(super) async fn publish(&self, tx: &mut PgTransaction<'_>) -> Result<Saved, ApiError> {
         let file_id = match self.check_targets(tx).await? {
             Some(id) => id,

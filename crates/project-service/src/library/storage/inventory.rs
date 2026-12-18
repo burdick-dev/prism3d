@@ -52,14 +52,16 @@ pub(super) fn changed() -> ApiError {
 }
 
 fn ignored_name(name: &str) -> bool {
-    if matches!(name, "." | "..") {
-        return false;
-    }
-    if name.starts_with(['.', '~', '#']) || name.ends_with('~') {
+    if hidden_or_backup(name) {
         return true;
     }
     let lower = name.to_ascii_lowercase();
     lower.split('.').skip(1).any(temporary_extension) || sensitive_name(&lower)
+}
+
+fn hidden_or_backup(name: &str) -> bool {
+    // Dot components must reach path validation, not disappear as hidden files.
+    !matches!(name, "." | "..") && (name.starts_with(['.', '~', '#']) || name.ends_with('~'))
 }
 
 fn temporary_extension(part: &str) -> bool {

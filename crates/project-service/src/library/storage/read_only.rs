@@ -6,7 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path};
 
-use rustix::fs::{self, Mode, OFlags};
+use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 
 pub(in crate::library) const MARKER: &str = ".prism3d-projects";
 
@@ -42,9 +42,16 @@ fn leaf_name(name: &OsStr) -> io::Result<&OsStr> {
 /// Only a single direct child may be opened relative to the pinned directory.
 /// NOFOLLOW alone would still allow a symlink in an intermediate component.
 pub(in crate::library) fn regular_file(dir: impl AsFd, name: &OsStr) -> io::Result<File> {
+    let name = leaf_name(name)?;
+    // Never knowingly open a device. Keep the descriptor checks too: an
+    // external editor can replace a directory entry between statat and openat.
+    let stat = fs::statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile || stat.st_nlink != 1 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     // NONBLOCK keeps an unexpected FIFO from hanging the worker.
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = File::from(fs::openat(dir, leaf_name(name)?, flags, Mode::empty())?);
+    let file = File::from(fs::openat(dir, name, flags, Mode::empty())?);
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.nlink() != 1 {
         return Err(io::ErrorKind::InvalidData.into());

@@ -52,6 +52,7 @@ struct Library {
     support_folders: Arc<SupportFolders>,
     inboxes: Inboxes,
     slots: Arc<Semaphore>,
+    scan_slots: Arc<Semaphore>,
     cover_slots: Arc<Semaphore>,
     backfills: Backfills,
     limits: Limits,
@@ -91,16 +92,7 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .route("/api/projects/library", get(list).post(import))
         .route("/api/projects/inbox", get(inbox::list))
         .route("/api/projects/library/{id}", get(detail))
-        .route(
-            "/api/projects/library/{id}/working-directory",
-            get(working::status)
-                .post(working::prepare)
-                .layer(DefaultBodyLimit::max(1024)),
-        )
-        .route(
-            "/api/projects/library/{id}/project.json",
-            get(working::download),
-        )
+        .merge(working::routes())
         .route(
             "/api/projects/library/{id}/files",
             get(files::list).post(files::save),
@@ -155,6 +147,8 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
             support_folders: Arc::new(config.support_folders.clone()),
             inboxes: config.inboxes.clone(),
             slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
+            // Opening a detail page must not consume upload/download capacity.
+            scan_slots: Arc::new(Semaphore::new(2)),
             cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
             backfills: Backfills::default(),
             limits,

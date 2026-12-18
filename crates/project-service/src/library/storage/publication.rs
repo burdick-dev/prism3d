@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{ApiError, Backend, Limits, spool_limit};
 
 pub(in crate::library) const MANIFEST_LIMIT: usize = 4 * 1024 * 1024;
-const MANIFEST: &str = "project.json";
+pub(super) const MANIFEST: &str = "project.json";
 
 pub(super) struct WorkingFile {
     pub path: String,
@@ -41,6 +41,10 @@ impl Identity {
 }
 
 impl ProjectManifest {
+    pub(super) fn valid_receipt(bytes: &[u8]) -> bool {
+        Identity::parse(bytes).is_some()
+    }
+
     pub(super) fn can_replace(&self, bytes: &[u8]) -> bool {
         Identity::parse(bytes).is_some_and(|old| {
             old.project_id == self.identity.project_id && old.generation < self.identity.generation
@@ -80,7 +84,11 @@ fn valid_working_path(path: &str) -> bool {
     path.len() <= 1024 && valid_slug(slug) && valid_relative_path(relative)
 }
 
-fn valid_relative_path(relative: &str) -> bool {
+pub(super) fn valid_directory(directory: &str) -> bool {
+    directory.strip_prefix("Projects/").is_some_and(valid_slug)
+}
+
+pub(super) fn valid_relative_path(relative: &str) -> bool {
     let mut components = relative.split('/');
     let first = components.next().unwrap_or_default();
     valid_component(first)
@@ -130,9 +138,7 @@ impl Backend {
             project_id: project,
             generation,
         };
-        if !directory.strip_prefix("Projects/").is_some_and(valid_slug)
-            || Identity::parse(&bytes).as_ref() != Some(&identity)
-        {
+        if !valid_directory(directory) || Identity::parse(&bytes).as_ref() != Some(&identity) {
             return Err(ApiError::storage("validate project manifest"));
         }
         let manifest = ProjectManifest {

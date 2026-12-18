@@ -107,6 +107,10 @@ impl Paths {
         self.allocate("Models", &clean(name, 108), "", None)
     }
 
+    pub(super) fn prefer(&mut self, path: &str, id: Uuid) -> bool {
+        *self.0.entry(path.to_lowercase()).or_insert(Some(id)) == Some(id)
+    }
+
     pub(super) fn file(&mut self, folder: &str, name: &str, revision: i32, id: Uuid) -> String {
         let (stem, extension) = match name.rsplit_once('.') {
             Some((stem, ext)) if !ext.is_empty() => (stem, format!(".{}", clean(ext, 32))),

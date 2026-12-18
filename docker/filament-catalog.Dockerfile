@@ -3,4 +3,4 @@
 # proposes a newer catalog by moving it. A newer catalog may change the schema Prism3D reads: its
 # pull request then fails check-catalog until crates/filament/src/catalog/schema.sql matches.
 # Catalogs are numbered 1, 2, 3…; the date-named ones before them are older.
-FROM ghcr.io/burdick-dev/filament-catalog:17@sha256:d146db683497f3840961473808b75041fbe5d86caa6d2354fe44f8af01e98384
+FROM ghcr.io/burdick-dev/filament-catalog:18@sha256:d81197224fd8e9d3f18df5ad4f6df1214a56bcbf413a56e903a2a82ec3b087a9

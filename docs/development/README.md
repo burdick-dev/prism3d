@@ -42,6 +42,14 @@ Writers use these JSON requests:
 
 Multipart `POST /files` also accepts `model_id` for a new file and `derivation` as a JSON text field for any save. Model membership on an edit follows its file. A derivation has 1–32 distinct inputs from other files within the project. Tool and settings are optional text (120 and 1,024 characters respectively); omit `derivation` when unknown. Replaying a save compares the original submitted model and input data, not later assignments or annotations.
 
+### Working directories
+
+`GET /api/projects/library/{id}/working-directory` returns `directory` relative to the bound location, `location_id`, `published` (a manifest exists for this binding) and `ready` (its generation matches the latest committed change). `GET /api/projects/library/{id}/project.json` downloads the last successful document for this binding. Both require membership. The download uses the database receipt, never an external replacement. Neither GET creates files or scans for edits.
+
+Writers can `POST {}` as JSON to `/working-directory` to prepare or retry a pending directory. The response is the updated status. A conflicting file or changed generation returns 409, unavailable storage returns 503. A current generation needs no writes. The schema-v1 manifest is limited to 4 MiB. See the [working directory guide](../guides/projects-library.md#work-in-an-external-editor) for the layout and `PROJECT_SUPPORT_FOLDERS`.
+
+Commit Library changes through `working::commit` to advance the generation atomically. Projection happens after commit and uses the existing transfer limits. Storage errors here must not make an already accepted save look rejected. Test both the manifest and actual bytes on disposable RustFS and filesystem roots, including interrupted publication, conflicting paths, moves and legacy upgrades.
+
 ## Workshop screen
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.

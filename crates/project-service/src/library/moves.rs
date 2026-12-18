@@ -41,11 +41,11 @@ pub(super) async fn move_project(
     if request.needed(project.location_id, project.location_revision)? {
         let lease = state.begin_transfer()?;
         let mut tx = state.pool.begin().await?;
-        let transfer = request.transfer(&mut tx, &state, profile.0, id, lease);
+        let transfer = request.transfer(&mut tx, &state, profile.0, id, lease.clone());
         tokio::time::timeout(STORAGE_TIMEOUT, transfer)
             .await
             .map_err(|_| ApiError::storage("time out moving project"))??;
-        tx.commit().await?;
+        super::working::commit(&state, tx, id, Some(lease), None).await?;
         project = store::get(&state.pool, profile.0, id)
             .await?
             .ok_or_else(ApiError::not_found)?;

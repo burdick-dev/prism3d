@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ProjectHistory, type ProjectModel, writeProjectJson } from "./file-api";
 import { isNonEmptyString, projectApi } from "./library-api";
 import { filesKey } from "./use-library";
+import { refreshWorkingDirectory } from "./working-directory";
 
 const fallback = "Could not save the model change. Try again.";
 
@@ -15,6 +16,7 @@ function useModelChange<Input, Result>(
     mutationFn: change,
     networkMode: "always",
     onSuccess: async (result) => {
+      void refreshWorkingDirectory(client, projectId);
       // Preserve a confirmed change even if the next read fails.
       const queryKey = filesKey(projectId);
       await client.cancelQueries({ queryKey });

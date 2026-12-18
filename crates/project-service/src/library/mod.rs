@@ -9,6 +9,7 @@ mod settings;
 mod storage;
 mod store;
 mod upload;
+mod working;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -32,6 +33,7 @@ pub(crate) use inbox::Inboxes;
 pub(crate) use settings::{StorageKey, register_deployment};
 pub(crate) use storage::Storage;
 use store::Project;
+pub(crate) use working::SupportFolders;
 
 use crate::Profile;
 use crate::three_mf::Limits;
@@ -47,6 +49,7 @@ struct Library {
     storage: Storage,
     storage_key: Option<StorageKey>,
     storage_roots: Arc<BTreeMap<String, PathBuf>>,
+    support_folders: Arc<SupportFolders>,
     inboxes: Inboxes,
     slots: Arc<Semaphore>,
     cover_slots: Arc<Semaphore>,
@@ -88,6 +91,16 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .route("/api/projects/library", get(list).post(import))
         .route("/api/projects/inbox", get(inbox::list))
         .route("/api/projects/library/{id}", get(detail))
+        .route(
+            "/api/projects/library/{id}/working-directory",
+            get(working::status)
+                .post(working::prepare)
+                .layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/projects/library/{id}/project.json",
+            get(working::download),
+        )
         .route(
             "/api/projects/library/{id}/files",
             get(files::list).post(files::save),
@@ -139,6 +152,7 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
             storage: config.storage.clone(),
             storage_key: config.storage_key.clone(),
             storage_roots: Arc::new(config.storage_roots.clone()),
+            support_folders: Arc::new(config.support_folders.clone()),
             inboxes: config.inboxes.clone(),
             slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
             cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
@@ -229,7 +243,8 @@ async fn import(
         return Ok((StatusCode::OK, Json(project)));
     }
     let project = store::insert(&mut tx, profile.0, upload, embedded, &staged, location).await?;
-    tx.commit().await?;
+    let incoming = (project.revision_id, staged.content);
+    working::commit(&state, tx, project.id, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(project)))
 }
 

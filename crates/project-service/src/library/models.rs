@@ -87,7 +87,7 @@ pub(super) async fn create(
     .fetch_one(&mut *tx)
     .await
     .map_err(model_error)?;
-    tx.commit().await?;
+    super::working::commit(&state, tx, project, None, None).await?;
     Ok((StatusCode::CREATED, Json(model)))
 }
 
@@ -109,7 +109,7 @@ pub(super) async fn rename(
     .await
     .map_err(model_error)?
     .ok_or_else(ApiError::not_found)?;
-    tx.commit().await?;
+    super::working::commit(&state, tx, project, None, None).await?;
     Ok(Json(model))
 }
 
@@ -135,6 +135,6 @@ pub(super) async fn assign(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(ApiError::not_found)?;
-    tx.commit().await?;
+    super::working::commit(&state, tx, project, None, None).await?;
     Ok(Json(assigned))
 }

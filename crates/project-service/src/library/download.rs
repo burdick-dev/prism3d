@@ -87,7 +87,7 @@ async fn serve(
         .into_response())
 }
 
-async fn rebuild(
+pub(super) async fn rebuild(
     backend: &storage::Backend,
     manifest: Manifest,
     limits: Limits,

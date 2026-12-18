@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getProjectFiles, type ProjectHistory, recordInputs, saveFile } from "./file-api";
 import { getInbox, getLibrary, getProject, type Library, moveProject, type Project, saveProject } from "./library-api";
+import { refreshWorkingDirectory } from "./working-directory";
 
 const libraryKey = ["library"] as const;
 const projectKey = (id: string) => ["project", id] as const;
@@ -59,6 +60,7 @@ export function useSaveFile() {
     networkMode: "always",
     gcTime: 0,
     onSuccess: (_, { id }) => {
+      void refreshWorkingDirectory(client, id);
       void client.invalidateQueries({ queryKey: filesKey(id) });
       void client.invalidateQueries({ queryKey: projectKey(id) });
       void client.invalidateQueries({ queryKey: libraryKey });
@@ -73,6 +75,7 @@ export function useRecordInputs() {
     networkMode: "always",
     gcTime: 0,
     onSuccess: async (derivation, { id, revisionId }) => {
+      void refreshWorkingDirectory(client, id);
       // A stale history read must not offer the one-time action again.
       const queryKey = filesKey(id);
       await client.cancelQueries({ queryKey });

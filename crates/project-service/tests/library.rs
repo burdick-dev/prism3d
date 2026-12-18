@@ -15,6 +15,8 @@ mod presentation;
 mod revisions;
 #[path = "library/settings.rs"]
 mod settings;
+#[path = "library/working.rs"]
+mod working;
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
@@ -104,6 +106,16 @@ impl Rustfs {
     }
 
     fn config_with_roots(&self, bucket: &str, endpoint: &str, roots: Value) -> Config {
+        self.config_with_folders(bucket, endpoint, roots, json!({}))
+    }
+
+    fn config_with_folders(
+        &self,
+        bucket: &str,
+        endpoint: &str,
+        roots: Value,
+        folders: Value,
+    ) -> Config {
         Config::from_lookup(|key| {
             Some(
                 match key {
@@ -112,6 +124,7 @@ impl Rustfs {
                     "PROJECT_S3_ACCESS_KEY_ID" => &self.access,
                     "PROJECT_S3_SECRET_ACCESS_KEY" => &self.secret,
                     "PROJECT_STORAGE_ROOTS" => return Some(roots.to_string()),
+                    "PROJECT_SUPPORT_FOLDERS" => return Some(folders.to_string()),
                     _ => return None,
                 }
                 .to_owned(),
@@ -156,6 +169,27 @@ impl Api {
         &self.postgres.pool
     }
 
+    fn project_request(
+        &self,
+        method: reqwest::Method,
+        project: Uuid,
+        resource: &str,
+    ) -> reqwest::RequestBuilder {
+        let url = format!("{}/{project}/{resource}", self.endpoint);
+        self.client.request(method, url)
+    }
+
+    async fn prepare_directory(&self, project: Uuid, profile: Uuid, expected: u16) -> Value {
+        let response = self
+            .project_request(reqwest::Method::POST, project, "working-directory")
+            .header("X-Prism3D-Profile", profile.to_string())
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        response_json(response, expected).await
+    }
+
     async fn get(&self, path: &str, profile: Option<Uuid>) -> Response {
         let request = self.client.get(format!("{}{path}", self.endpoint));
         let request = match profile {
@@ -198,6 +232,11 @@ fn form(import_id: Uuid, title: &str, url: &str, file: Vec<u8>) -> Form {
         .text("title", title.to_owned())
         .text("source_url", url.to_owned())
         .part("file", Part::bytes(file).file_name(FILE_NAME))
+}
+
+/// The project route uses the Library record's ID, not its importing revision.
+fn project_id(project: &Value) -> Uuid {
+    serde::Deserialize::deserialize(&project["id"]).expect("expected a Library project ID")
 }
 
 async fn response_json(response: Response, status: u16) -> Value {
@@ -337,7 +376,13 @@ async fn overwrite_blob(storage: &Rustfs, key: &str, body: ByteStream) {
 }
 
 async fn assert_blob_storage(s3: &S3) -> String {
-    let listing = s3.list_objects_v2().bucket(BUCKET).send().await.unwrap();
+    let listing = s3
+        .list_objects_v2()
+        .bucket(BUCKET)
+        .prefix("parts/sha256/")
+        .send()
+        .await
+        .unwrap();
     let keys: Vec<_> = listing
         .contents()
         .iter()

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { expect, type Page, test } from "@playwright/test";
@@ -364,12 +365,73 @@ async function addRepresentation(page: Page, name: string, model: string, source
   await expect(page.getByRole("link", { name: `Download ${name}, revision 1`, exact: true })).toBeVisible();
 }
 
-test("trace a slice through a plate to two models after a later mesh revision", async ({ page }) => {
-  await importClip(page, "assembly.3mf", "Two-part assembly");
+async function renameClamp(page: Page) {
   await page.getByRole("button", { name: "Rename Model 1" }).click();
   await page.getByRole("textbox", { name: "Model name" }).fill("Clamp");
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByRole("region", { name: "Clamp", exact: true })).toBeVisible();
+}
+
+async function downloadManifest(page: Page) {
+  const file = await download(page, "Download project.json");
+  expect(file.suggestedFilename()).toBe("project.json");
+  const projectId = new URL(page.url()).pathname.split("/").at(-1);
+  expect(new URL(file.url()).pathname).toBe(`/api/projects/library/${projectId}/project.json`);
+  const manifest = JSON.parse((await buffer(await file.createReadStream())).toString());
+  expect(manifest).toMatchObject({ project_id: projectId, schema_version: 1 });
+  expect(manifest.generation).toBeGreaterThan(0);
+  return manifest;
+}
+
+test("an import publishes its working directory and keeps project.json current", async ({ page }) => {
+  const clip = await importClip(page, "assembly.3mf", "Desk bracket");
+  const panel = page.getByRole("region", { name: "Working directory" });
+  await expect(panel.getByText(/^Projects\/Desk bracket \[[a-f0-9]{12}\]$/)).toBeVisible();
+  await expect(panel.getByRole("status")).toContainText(/up to date at last publish/i);
+  const initial = await downloadManifest(page);
+  expect(initial.files).toMatchObject([
+    {
+      id: expect.any(String),
+      revision_id: expect.any(String),
+      model_id: expect.any(String),
+      path: "Plates/assembly.3mf",
+      file_name: clip.name,
+      kind: "print",
+      size: clip.buffer.length,
+      sha256: createHash("sha256").update(clip.buffer).digest("hex"),
+      parent_revision_id: null,
+      derivation: null,
+    },
+  ]);
+  const plate = initial.files[0];
+  await expect(page.getByRole("link", { name: "Download original" })).toHaveAttribute(
+    "href",
+    `/api/projects/library/${initial.project_id}/revisions/${plate.revision_id}/original`,
+  );
+
+  await renameClamp(page);
+  await addRepresentation(page, "clip.obj", "Clamp");
+  await addRepresentation(page, "print.gcode", "Project files", "assembly.3mf");
+  const updated = await downloadManifest(page);
+  expect(updated.generation).toBeGreaterThan(initial.generation);
+  expect(updated.files).toHaveLength(3);
+  expect(updated.files).toContainEqual(expect.objectContaining({ id: plate.id, revision_id: plate.revision_id }));
+  expect(updated.files).toContainEqual(
+    expect.objectContaining({ path: "Models/Clamp/clip.obj", kind: "mesh", model_id: plate.model_id }),
+  );
+  expect(updated.files).toContainEqual(
+    expect.objectContaining({
+      path: "Sliced/print.gcode",
+      kind: "sliced",
+      model_id: null,
+      derivation: { revision_ids: [plate.revision_id], tool: "Workshop slicer 2.3", settings: "PETG · 0.2 mm" },
+    }),
+  );
+});
+
+test("trace a slice through a plate to two models after a later mesh revision", async ({ page }) => {
+  await importClip(page, "assembly.3mf", "Two-part assembly");
+  await renameClamp(page);
   await page.getByRole("button", { name: "New model" }).click();
   await page.getByRole("textbox", { name: "Model name" }).fill("Pin");
   await page.getByRole("button", { name: "Create model" }).click();

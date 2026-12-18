@@ -1,6 +1,6 @@
 # Projects: import a download and choose where to keep it
 
-Proposed workflows for [#33](https://github.com/burdick-dev/prism3d/issues/33) and the storage work that follows [#15](https://github.com/burdick-dev/prism3d/issues/15). For the shipping behavior, see the [Library setup guide](../guides/projects-library.md).
+Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and the proposed storage work that follows [#15](https://github.com/burdick-dev/prism3d/issues/15). For the shipping behavior, see the [Library setup guide](../guides/projects-library.md).
 
 ## First: drop one 3MF from Discover
 

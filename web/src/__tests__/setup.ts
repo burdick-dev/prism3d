@@ -2,7 +2,11 @@
 import { afterEach } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
-GlobalRegistrator.register({ url: "http://localhost/" });
+GlobalRegistrator.register({
+  url: "http://localhost/",
+  // Opening a listing in a new tab must not fetch the external site in component tests.
+  settings: { navigation: { disableChildPageNavigation: true } },
+});
 
 const { cleanup } = await import("@testing-library/react");
 const { resetFakeApi } = await import("./fake-api");

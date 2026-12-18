@@ -20,6 +20,7 @@ use crate::catalog::Drying;
 use crate::catalog::Entry;
 use crate::catalog::FilamentEntry;
 use crate::catalog::Hardness;
+use crate::catalog::Made;
 use crate::catalog::Range;
 use crate::catalog::Spool;
 
@@ -125,8 +126,17 @@ pub struct MeasurementDetails {
     pub property: String,
     /// `XY`, `Z`, or `None` when the sheet does not say.
     pub direction: Option<String>,
-    pub value: f64,
+    /// The one result; `None` when there is only a range or a bound.
+    pub value: Option<f64>,
     pub plus_minus: Option<f64>,
+    /// The lowest, for a range or a lower bound.
+    pub low: Option<f64>,
+    /// The highest, for a range or an upper bound.
+    pub high: Option<f64>,
+    /// The value is approximate.
+    pub approximate: bool,
+    /// How the test pieces were made, when that is known and matters.
+    pub made: Option<Made>,
     pub unit: String,
     pub standard: Option<String>,
     /// The catalog the result came from; `None` for one the person typed.

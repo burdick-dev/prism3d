@@ -164,7 +164,7 @@ fn data_sheet_results_differ_and_are_kept_as_edits_give_them() {
         .iter()
         .find(|result| result.property == "tensile_strength")
         .expect("tensile");
-    assert_eq!(tensile.value, 48.0);
+    assert_eq!(tensile.value, Some(48.0));
     assert!(
         linked
             .filament

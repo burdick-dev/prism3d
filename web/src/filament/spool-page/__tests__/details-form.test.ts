@@ -17,10 +17,13 @@ describe("Edit filament' fields", () => {
     expect(tensile).toEqual({
       key: "datasheet.tensile_strength.XY",
       label: "Tensile strength, X-Y",
-      kind: "number",
+      kind: "result",
       unit: "MPa",
     });
     expect(textOf(tensile, copy12)).toBe("52 MPa");
+    const range = { ...copy12.filament.datasheet[0], value: null, low: 48, high: 55, approximate: true };
+    const ranged = { ...copy12, filament: { ...copy12.filament, datasheet: [range] } };
+    expect(textOf(tensile, ranged as typeof copy12)).toBe("~48–55 MPa");
   });
 
   test("read what was typed, units and dashes aside", () => {
@@ -32,9 +35,20 @@ describe("Edit filament' fields", () => {
     });
     expect(parse(field("color.hex"), "4a4a4a", copy12)).toEqual({ ok: true, value: "#4A4A4A" });
     expect(parse(field("filament.chamber"), "—", copy12)).toEqual({ ok: true, value: null });
+    const kept = { approximate: false, unit: "MPa", plus_minus: null, standard: "ISO 527", made: null };
     expect(parse(tensile, "55 MPa", copy12)).toEqual({
       ok: true,
-      value: { value: 55, unit: "MPa", plus_minus: null, standard: "ISO 527" },
+      value: { value: 55, low: null, high: null, ...kept },
+    });
+    expect(parse(tensile, "48–55 MPa", copy12)).toEqual({
+      ok: true,
+      value: { value: null, low: 48, high: 55, ...kept },
+    });
+    expect(parse(tensile, "≥ 48", copy12)).toEqual({ ok: true, value: { value: null, low: 48, high: null, ...kept } });
+    expect(parse(tensile, "< 55", copy12)).toEqual({ ok: true, value: { value: null, low: null, high: 55, ...kept } });
+    expect(parse(tensile, "~55", copy12)).toEqual({
+      ok: true,
+      value: { value: 55, low: null, high: null, ...kept, approximate: true },
     });
   });
 

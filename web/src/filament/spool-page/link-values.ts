@@ -2,8 +2,8 @@
 // edits use: "Bed", "50–60 °C". The names are the ones Edit filament and the filament and color
 // pages use. Nothing here renders.
 
-import type { Drying, Filament, Range } from "../data/catalog";
-import { amount, dryingOf, enclosureOf, hardnessOf, rangeOf, toleranceOf } from "../data/format";
+import type { Drying, Filament, Measurement, Range } from "../data/catalog";
+import { amount, dryingOf, enclosureOf, hardnessOf, rangeOf, resultAmount, toleranceOf } from "../data/format";
 import { propertyName } from "../filament-page/datasheet";
 import { SECTIONS } from "./details-form";
 
@@ -77,8 +77,9 @@ export function labelOf(key: string): string {
 /** A value as the dialog shows it: "50–60 °C", "#555759", "160 g", "52 MPa". */
 export function valueText(key: string, value: unknown): string {
   if (key.startsWith("datasheet.")) {
-    const result = value as { value: number; unit: string };
-    return `${result.value} ${result.unit.replace(/m2$/, "m²")}`;
+    const result = value as Partial<Pick<Measurement, "value" | "low" | "high" | "approximate">> & { unit: string };
+    const { value: one = null, low = null, high = null, approximate = false } = result;
+    return `${resultAmount({ value: one, low, high, approximate })} ${result.unit.replace(/m2$/, "m²")}`;
   }
   return (shown[key]?.text ?? plain)(value);
 }

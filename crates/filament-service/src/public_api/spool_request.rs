@@ -69,7 +69,7 @@ impl Reading {
         {
             self.wrong(
                 &format!("{pointer}/{name}"),
-                format!("A spool has no {name} here."),
+                format!("This request takes no {name}."),
             );
         }
         Some(members)

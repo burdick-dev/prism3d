@@ -40,11 +40,11 @@ const LONGEST_HOURS: f64 = 168.0;
 const CLOCK_SLACK: TimeDelta = TimeDelta::minutes(5);
 
 /// How hot, how long and when: what Record drying and Edit drying both send.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Timing {
-    temperature_celsius: i32,
-    hours: f64,
-    started_at: DateTime<Utc>,
+    pub temperature_celsius: i32,
+    pub hours: f64,
+    pub started_at: DateTime<Utc>,
 }
 
 impl Timing {
@@ -87,6 +87,28 @@ pub async fn record(
     form: Result<Json<NewRun>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
+    let id = record_run(&state, &form).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+}
+
+impl NewRun {
+    pub fn new(
+        place: Option<String>,
+        spools: Vec<SpoolCode>,
+        timing: Timing,
+        notes: Option<String>,
+    ) -> Self {
+        Self {
+            place,
+            spools,
+            timing,
+            notes,
+        }
+    }
+}
+
+/// Records the run `form`, for the app and the public API alike, and answers its id.
+pub async fn record_run(state: &AppState, form: &NewRun) -> Result<Uuid, Failure> {
     let seconds = form.timing.seconds()?;
     let mut codes: Vec<&str> = form.spools.iter().map(|code| code.as_str()).collect();
     codes.sort_unstable();
@@ -124,7 +146,7 @@ pub async fn record(
     .execute(&mut *change)
     .await?;
     change.commit().await?;
-    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+    Ok(id)
 }
 
 /// Changes how hot, how long and when a run was. Its spools and its dryer stay.
@@ -134,31 +156,49 @@ pub async fn edit(
     form: Result<Json<Timing>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
-    let seconds = form.seconds()?;
+    let mut change = state.pool.begin().await?;
+    correct(&mut change, id, &form, None).await?;
+    change.commit().await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Corrects the run `id` to `timing`, and its notes when `notes` is given: `Some(None)` clears
+/// them. A run an AMS recorded is refused.
+pub async fn correct(
+    change: &mut PgConnection,
+    id: Uuid,
+    timing: &Timing,
+    notes: Option<Option<&str>>,
+) -> Result<(), Failure> {
+    let seconds = timing.seconds()?;
+    let notes = notes.map(|notes| notes.map(str::trim).filter(|notes| !notes.is_empty()));
     let changed = sqlx::query(
         "update drying_entries set temperature_celsius = $2, duration_seconds = $3, \
-         started_at = $4, updated_at = clock_timestamp() where id = $1 and ams_spot_id is null",
+         started_at = $4, notes = case when $5 then $6 else notes end, \
+         updated_at = clock_timestamp() where id = $1 and ams_spot_id is null",
     )
     .bind(id)
-    .bind(form.temperature_celsius)
+    .bind(timing.temperature_celsius)
     .bind(seconds)
-    .bind(form.started_at)
-    .execute(&state.pool)
+    .bind(timing.started_at)
+    .bind(notes.is_some())
+    .bind(notes.flatten())
+    .execute(&mut *change)
     .await?;
     if changed.rows_affected() == 0 {
         let from_ams: Option<bool> =
             sqlx::query_scalar("select ams_spot_id is not null from drying_entries where id = $1")
                 .bind(id)
-                .fetch_optional(&state.pool)
+                .fetch_optional(&mut *change)
                 .await?;
         return Err(match from_ams {
             Some(_) => {
-                Failure::Refused("The AMS recorded this run, so it can't be edited.".to_string())
+                Failure::Conflict("The AMS recorded this run, so it can't be edited.".to_string())
             }
             None => Failure::NotFound("No drying run has that id.".to_string()),
         });
     }
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(())
 }
 
 /// The id of the dryer with `code`, refusing a place that is not a dryer. A run somewhere else

@@ -19,7 +19,7 @@ Run `bun run api:lint` and `bun test crates/filament-service/api`. CI runs both 
 
 ## What it covers so far
 
-The calls Moonraker and OctoPrint-Spoolman make: listing spools (`GET /spool`), reading one (`GET /spool/{spool_id}`), taking filament off one (`PUT /spool/{spool_id}/use`), and the spool websockets on `/spool` and `/spool/{spool_id}`. The service does not serve any of it yet.
+The calls Moonraker and OctoPrint-Spoolman make: listing spools (`GET /spool`), reading one (`GET /spool/{spool_id}`), taking filament off one (`PUT /spool/{spool_id}/use`), and the spool websockets on `/spool` and `/spool/{spool_id}`. The service does not serve these routes yet. It does check who may reach `/spoolman`: only an address on the allowlist Settings keeps, never a browser.
 
 ## Still to come
 

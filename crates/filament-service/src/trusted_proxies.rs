@@ -14,6 +14,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::delete;
 use axum::routing::get;
+use axum::routing::post;
 use chrono::DateTime;
 use chrono::Utc;
 use serde::Deserialize;
@@ -32,6 +33,10 @@ use crate::network::SHOWN;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/trusted-proxies", get(list).post(add))
+        .route(
+            "/api/filament/trusted-proxies/tailscale-serve",
+            post(tailscale_serve),
+        )
         .route("/api/filament/trusted-proxies/{id}", delete(remove))
 }
 
@@ -45,12 +50,13 @@ pub struct Proxy {
     pub last_forwarded_at: Option<DateTime<Utc>>,
 }
 
-/// The trusted proxies, oldest first, and the address this request reached the bundled proxy
-/// from, so a proxy in front of it can be recognized and trusted.
+/// The trusted proxies, oldest first and those added together (such as Tailscale serve's) by
+/// address, and the address this request reached the bundled proxy from, so a proxy in front of it
+/// can be recognized and trusted.
 async fn list(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, Failure> {
     let proxies: Vec<Proxy> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "select id, {SHOWN} as network, name, created_at, last_forwarded_at \
-         from trusted_proxies order by created_at, id"
+         from trusted_proxies order by created_at, network, id"
     )))
     .fetch_all(&state.pool)
     .await?;
@@ -130,6 +136,44 @@ fn allowed_address(found: Option<Overlap>) -> Failure {
         "{ours} overlaps {name}, {shown}, on the Spoolman allowlist. A trusted proxy can't overlap \
          an allowed address. Add only your proxy's address."
     ))
+}
+
+/// Where `tailscale serve` connects from when it runs in the bundled proxy's network, as in
+/// Prism3D's Tailscale container, and the name its entries are given.
+const TAILSCALE_SERVE: [&str; 2] = ["127.0.0.1", "::1"];
+const TAILSCALE_SERVE_NAME: &str = "Tailscale serve";
+
+/// Trusts `tailscale serve` (ADR 0025): both loopback addresses, together or neither. One already
+/// trusted, by itself or within a range, is left as it is. Answers the proxies added.
+async fn tailscale_serve(State(state): State<AppState>) -> Result<Response, Failure> {
+    // One statement, so an allowlist entry that refuses either address leaves both out.
+    let added: Result<Vec<Proxy>, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "insert into trusted_proxies (id, network, name) \
+         select gen_random_uuid(), network(address::inet), $2 \
+         from unnest($1::text[]) with ordinality as serve(address, place) order by place \
+         on conflict do nothing \
+         returning id, {SHOWN} as network, name, created_at, last_forwarded_at"
+    )))
+    .bind(TAILSCALE_SERVE)
+    .bind(TAILSCALE_SERVE_NAME)
+    .fetch_all(&state.pool)
+    .await;
+    match added {
+        Ok(mut added) => {
+            // Postgres need not return the rows in the order it inserted them.
+            added.sort_by_key(|proxy| proxy.network.contains(':'));
+            Ok((StatusCode::CREATED, Json(json!({ "proxies": added }))).into_response())
+        }
+        Err(error) if network::refused_by(&error) == Some("trusted_proxies_apart") => {
+            let [v4, v6] = TAILSCALE_SERVE;
+            let found = match network::overlap(&state.pool, "spoolman_addresses", v4).await? {
+                Some(found) => Some(found),
+                None => network::overlap(&state.pool, "spoolman_addresses", v6).await?,
+            };
+            Err(allowed_address(found))
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {

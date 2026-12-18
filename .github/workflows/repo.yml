@@ -253,6 +253,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the Tailscale Compose file
+        run: docker compose -f compose.yaml -f compose.tailscale.yaml config --quiet
       - name: Start the sandbox
         run: docker compose -f compose.yaml -f e2e/compose.yaml up --build -d --wait
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

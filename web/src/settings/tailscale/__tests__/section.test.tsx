@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { unchanged, unconfirmed } from "../../address-list/requests";
-import { changedEvent, noSecret, noToken, savedLine, unread } from "../connection";
+import { askForCredential, changedEvent, noToken, savedLine, unread } from "../connection";
 import { TailscaleSettings } from "../section";
 
 const path = "/api/filament/tailscale";
@@ -104,7 +104,7 @@ describe("the Tailscale section, saving and removing the token", () => {
     render(<TailscaleSettings />);
     fireEvent.click(await screen.findByRole("button", { name: "Add a token" }));
     await fill("  ");
-    expect((await screen.findByRole("alert")).textContent).toBe(noSecret);
+    expect((await screen.findByRole("alert")).textContent).toBe(askForCredential);
     expect(api.sent("PUT", path)).toHaveLength(0);
     await fill("tskey-api-revoked");
     expect(await screen.findByText(refused)).toBeTruthy();

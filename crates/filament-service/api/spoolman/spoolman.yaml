@@ -114,8 +114,9 @@ paths:
         Adds a spool of a filament this API shows, through the public filament API's add a spool.
         The filament is shown from a spool; the new spool is linked to that spool's catalog color
         and keeps the values edited on it, or, for a custom filament, starts from its values. So
-        the new spool shows the same filament. A filament that is not known, or that no spool
-        shows any more, answers 400.
+        the new spool shows the same filament, unless `initial_weight` makes it another size: a
+        filament's net weight is one of its values. A filament that is not known, or that no
+        spool shows any more, answers 400.
 
         `initial_weight` is the filament's net weight unless it is sent. `location` must name one
         of your places. `price` is in the currency of the spool the filament is shown from, and is

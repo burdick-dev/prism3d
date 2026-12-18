@@ -38,15 +38,16 @@ async fn a_spool_is_added_like_the_one_its_filament_is_shown_from() {
     let (_, shown) = get(&service, &format!("/spool/{id}")).await;
     let filament = shown["filament"]["id"].as_i64().expect("filament");
 
+    // A spool of the same size shows the same filament; another net weight is another filament.
     let body = json!({
-        "filament_id": filament, "initial_weight": 750, "used_weight": 50,
+        "filament_id": filament, "used_weight": 50,
         "location": "shelf a", "lot_nr": "52342", "comment": "Second roll",
     });
     let (status, added) = call(&service, Method::POST, "/spool", body).await;
     assert_eq!(status, 200, "{added}");
     assert_eq!(added["filament"]["id"], filament, "the same filament");
-    assert_eq!(added["initial_weight"], 750.0);
-    assert_eq!(added["remaining_weight"], 700.0);
+    assert_eq!(added["initial_weight"], 1000.0);
+    assert_eq!(added["remaining_weight"], 950.0);
     assert_eq!(added["location"], "Shelf A");
 
     let code = added["extra"]["code"]
@@ -58,7 +59,7 @@ async fn a_spool_is_added_like_the_one_its_filament_is_shown_from() {
     assert_eq!(public["place"]["name"], "Shelf A");
     assert_eq!(public["purchase"]["lot"], "52342");
     assert_eq!(public["notes"], "Second roll");
-    assert_eq!(public["amount"]["remaining"]["value"], 700.0);
+    assert_eq!(public["amount"]["remaining"]["value"], 950.0);
     let color: Option<String> =
         sqlx::query_scalar("select catalog_id::text from spools where code = $1")
             .bind(&code)
@@ -242,7 +243,7 @@ async fn a_tag_is_linked_as_spoolman_keeps_one_and_taken_off() {
 }
 
 #[tokio::test]
-async fn a_spool_added_by_mistake_is_deleted_and_one_with_usage_reported_is_kept() {
+async fn a_spool_added_by_mistake_is_deleted_and_one_with_drying_recorded_is_kept() {
     let service = listed().await;
     let (mistake, _) = spool(&service).await;
     let (used, code) = spool(&service).await;
@@ -252,9 +253,19 @@ async fn a_spool_added_by_mistake_is_deleted_and_one_with_usage_reported_is_kept
     assert_eq!(get(&service, &path).await.0, 404);
     assert_eq!(send(&service, Method::DELETE, &path, None).await.0, 404);
 
-    let use_path = format!("/spool/{used}/use");
-    let (status, _) = call(&service, Method::PUT, &use_path, json!({ "use_weight": 5 })).await;
-    assert_eq!(status, 200);
+    let (status, dryer) = service
+        .post(
+            "/api/filament/places",
+            json!({ "name": "Sunlu dryer", "kind": "dryer" }),
+        )
+        .await;
+    assert_eq!(status, 201, "{dryer}");
+    let run = json!({
+        "place": dryer["code"], "spools": [code], "temperature_celsius": 50, "hours": 8,
+        "started_at": "2026-12-08T14:00:00Z",
+    });
+    let (status, body) = service.post("/api/filament/drying", run).await;
+    assert_eq!(status, 201, "{body}");
     let (status, body) = send(&service, Method::DELETE, &format!("/spool/{used}"), None).await;
     assert_eq!(status, 409, "{body}");
     assert_eq!(public_spool(&service, &code).await["code"], code);

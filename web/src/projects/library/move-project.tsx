@@ -26,6 +26,7 @@ function MoveDialog({ project, dismiss }: { project: Project; dismiss: () => voi
   const title = useId();
   const choice = useDestination({ sourceId: project.location_id });
   const move = useMoveProject();
+  const destination = move.isPending ? undefined : choice.destination;
   useEffect(() => {
     const node = ref.current;
     node?.showModal();
@@ -33,12 +34,12 @@ function MoveDialog({ project, dismiss }: { project: Project; dismiss: () => voi
   }, []);
 
   function confirm() {
-    if (!choice.destination || move.isPending) return;
+    if (!destination) return;
     move.mutate(
       {
         id: project.id,
         source_id: project.location_id,
-        location_id: choice.destination.id,
+        location_id: destination.id,
         location_revision: project.location_revision,
       },
       { onSuccess: dismiss },
@@ -72,16 +73,34 @@ function MoveDialog({ project, dismiss }: { project: Project; dismiss: () => voi
         </div>
         <Destination choice={choice} label="To" disabled={move.isPending} />
         <p>All revisions move together. The original stays available until every file is verified.</p>
-        {move.isError ? <Banner>{move.error.message}</Banner> : null}
-        <div className="project-chips">
-          <Button type="button" disabled={!choice.destination || move.isPending} onClick={confirm}>
-            {move.isPending ? "Moving…" : move.isError ? "Retry move" : "Move project"}
-          </Button>
-          <Button type="button" variant="secondary" disabled={move.isPending} onClick={dismiss}>
-            Cancel
-          </Button>
-        </div>
+        <MoveActions move={move} disabled={!destination} confirm={confirm} dismiss={dismiss} />
       </div>
     </dialog>
+  );
+}
+
+function MoveActions({
+  move,
+  disabled,
+  confirm,
+  dismiss,
+}: {
+  move: ReturnType<typeof useMoveProject>;
+  disabled: boolean;
+  confirm: () => void;
+  dismiss: () => void;
+}) {
+  return (
+    <>
+      {move.isError ? <Banner>{move.error.message}</Banner> : null}
+      <div className="project-chips">
+        <Button type="button" disabled={disabled} onClick={confirm}>
+          {move.isPending ? "Moving…" : move.isError ? "Retry move" : "Move project"}
+        </Button>
+        <Button type="button" variant="secondary" disabled={move.isPending} onClick={dismiss}>
+          Cancel
+        </Button>
+      </div>
+    </>
   );
 }

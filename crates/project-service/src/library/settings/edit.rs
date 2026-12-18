@@ -80,22 +80,18 @@ pub(in crate::library) async fn put(
     let Json(update) =
         body.map_err(|error| ApiError(error.status(), "Send valid storage settings JSON."))?;
     let registry = store::read(&state.pool).await?;
-    if update.revision() != registry.revision {
+    if update.revision() != registry.settings.revision {
         return Err(conflict());
     }
     let change = prepare(update, &state, &registry).await?;
     let mut tx = state.pool.begin().await?;
-    if store::lock(&mut tx).await? != registry.revision {
+    let mut current = store::lock(&mut tx).await?;
+    if current.revision != registry.settings.revision {
         return Err(conflict());
     }
-    let new_default = change.apply(&mut tx).await?;
-    sqlx::query(
-        "update project_storage_settings
-         set revision=gen_random_uuid(), default_id=coalesce($1,default_id) where singleton",
-    )
-    .bind(new_default)
-    .execute(&mut *tx)
-    .await?;
+    change.apply(&mut tx, &mut current).await?;
+    current.revision = Uuid::new_v4();
+    store::replace(&mut tx, &current).await?;
     tx.commit().await?;
     super::get(State(state), profile).await
 }
@@ -279,38 +275,41 @@ fn unique(error: sqlx::Error) -> ApiError {
 }
 
 impl Change {
-    async fn apply(self, tx: &mut PgTransaction<'_>) -> Result<Option<Uuid>, ApiError> {
-        let new_id = Uuid::new_v4();
+    async fn apply(
+        self,
+        tx: &mut PgTransaction<'_>,
+        current: &mut store::Snapshot,
+    ) -> Result<(), ApiError> {
         match self {
             Self::S3(name, destination, credentials) => {
-                sqlx::query(
+                let id = sqlx::query_scalar(
                     "insert into project_storage_locations
-                     (id,name,kind,endpoint,bucket,region,credentials,bound_destination)
-                     values ($1,$2,'external',$3,$4,$5,$6,$7)",
+                     (name,kind,endpoint,bucket,region,credentials,bound_destination)
+                     values ($1,'external',$2,$3,$4,$5,$6) returning id",
                 )
-                .bind(new_id)
                 .bind(name)
                 .bind(&destination.endpoint)
                 .bind(&destination.bucket)
                 .bind(&destination.region)
                 .bind(credentials)
                 .bind(destination.id("external").as_slice())
-                .execute(&mut **tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(unique)?;
+                current.default_id.get_or_insert(id);
             }
             Self::Filesystem(name, root, identity) => {
-                sqlx::query(
-                    "insert into project_storage_locations(id,name,kind,root,root_id)
-                     values ($1,$2,'filesystem',$3,$4)",
+                let id = sqlx::query_scalar(
+                    "insert into project_storage_locations(name,kind,root,root_id)
+                     values ($1,'filesystem',$2,$3) returning id",
                 )
-                .bind(new_id)
                 .bind(name)
                 .bind(root)
                 .bind(identity)
-                .execute(&mut **tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(unique)?;
+                current.default_id.get_or_insert(id);
             }
             Self::Credentials(id, credentials) => {
                 sqlx::query("update project_storage_locations set credentials=$2 where id=$1")
@@ -318,7 +317,6 @@ impl Change {
                     .bind(credentials)
                     .execute(&mut **tx)
                     .await?;
-                return Ok(None);
             }
             Self::Name(id, name) => {
                 sqlx::query("update project_storage_locations set name=$2 where id=$1")
@@ -327,19 +325,10 @@ impl Change {
                     .execute(&mut **tx)
                     .await
                     .map_err(unique)?;
-                return Ok(None);
             }
-            Self::Default(id) => return Ok(Some(id)),
-            Self::Remove(id) => {
-                store::remove(tx, id).await?;
-                return Ok(None);
-            }
+            Self::Default(id) => current.default_id = Some(id),
+            Self::Remove(id) => store::remove(tx, id).await?,
         }
-        // The first configured location is the default; adding any others never changes it.
-        sqlx::query("update project_storage_settings set default_id=$1 where default_id is null")
-            .bind(new_id)
-            .execute(&mut **tx)
-            .await?;
-        Ok(None)
+        Ok(())
     }
 }

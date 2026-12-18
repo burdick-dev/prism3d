@@ -192,19 +192,7 @@ impl Bucket {
         files: impl Iterator<Item = (BlobKey, PathBuf)>,
     ) -> Result<(), ApiError> {
         for (key, path) in files {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            let file = tokio::task::spawn_blocking(move || super::filesystem::open_spooled(&path))
-                .await
-                .map_err(|_| ApiError::internal("open part spool"))?
-                .map(File::from_std);
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-            let file = File::open(path).await;
-            let body = ByteStream::read_from()
-                .file(file.map_err(|_| ApiError::local("open part spool"))?)
-                .build()
-                .await
-                .map_err(|_| ApiError::local("read part spool"))?;
-            self.put_blob(key, body).await?;
+            self.put_blob(key, spooled_body(path).await?).await?;
         }
         Ok(())
     }
@@ -313,6 +301,22 @@ impl Bucket {
             .await
             .map_err(|_| ApiError::storage("read part"))
     }
+}
+
+// Open just the current part, even when the package has thousands of entries.
+async fn spooled_body(path: PathBuf) -> Result<ByteStream, ApiError> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let file = tokio::task::spawn_blocking(move || super::filesystem::open_spooled(&path))
+        .await
+        .map_err(|_| ApiError::internal("open part spool"))?
+        .map(File::from_std);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let file = File::open(path).await;
+    ByteStream::read_from()
+        .file(file.map_err(|_| ApiError::local("open part spool"))?)
+        .build()
+        .await
+        .map_err(|_| ApiError::local("read part spool"))
 }
 
 async fn read_preview(

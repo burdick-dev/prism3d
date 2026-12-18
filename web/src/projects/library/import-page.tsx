@@ -86,12 +86,7 @@ function ImportForm({ context }: { context?: ImportContext }) {
         </div>
       </fieldset>
       <ImportFeedback save={save} />
-      <div className="project-chips">
-        <Cancel disabled={save.isPending} />
-        <Button type="submit" disabled={!draft || !choice.destination}>
-          {choice.interrupted ? "Retry import" : "Save project"}
-        </Button>
-      </div>
+      <ImportActions save={save} choice={choice} hasDraft={!!draft} />
     </form>
   );
 }
@@ -107,6 +102,26 @@ function ImportFeedback({ save }: { save: ReturnType<typeof useSaveProject> }) {
   if (save.isError) return <Banner>{save.error.message}</Banner>;
   if (save.isPending) return <p role="status">Saving project…</p>;
   return null;
+}
+
+function ImportActions({
+  save,
+  choice,
+  hasDraft,
+}: {
+  save: ReturnType<typeof useSaveProject>;
+  choice: ReturnType<typeof useImportDestination>;
+  hasDraft: boolean;
+}) {
+  const retry = save.isError && choice.pinned;
+  return (
+    <div className="project-chips">
+      <Cancel disabled={save.isPending} />
+      <Button type="submit" disabled={!hasDraft || !choice.destination}>
+        {retry ? "Retry import" : "Save project"}
+      </Button>
+    </div>
+  );
 }
 
 function ImportFile({ onSelect }: { onSelect: (file: File | null) => void }) {

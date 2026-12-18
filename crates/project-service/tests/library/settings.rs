@@ -1,19 +1,42 @@
 use super::*;
+use tokio::task::spawn_blocking;
 
-fn key_file() -> tempfile::NamedTempFile {
-    let mut key = tempfile::NamedTempFile::new().unwrap();
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).unwrap();
-    writeln!(key, "{}", hex::encode(bytes)).unwrap();
-    key
+async fn tempdir() -> tempfile::TempDir {
+    spawn_blocking(tempfile::tempdir).await.unwrap().unwrap()
 }
 
-fn editable_config(key: &tempfile::NamedTempFile) -> Config {
-    Config::from_lookup(|name| {
-        (name == "PROJECT_STORAGE_SETTINGS_KEY_FILE")
-            .then(|| key.path().to_str().unwrap().to_owned())
+async fn key_file() -> tempfile::NamedTempFile {
+    spawn_blocking(|| {
+        let mut key = tempfile::NamedTempFile::new().unwrap();
+        let mut bytes = [0; 32];
+        getrandom::fill(&mut bytes).unwrap();
+        writeln!(key, "{}", hex::encode(bytes)).unwrap();
+        key
     })
+    .await
     .unwrap()
+}
+
+async fn config_with_key(
+    key: &tempfile::NamedTempFile,
+    bundled: Option<&tempfile::TempDir>,
+) -> Config {
+    let key = key.path().to_str().unwrap().to_owned();
+    let bundled = bundled.map(|dir| dir.path().to_str().unwrap().to_owned());
+    spawn_blocking(move || {
+        Config::from_lookup(|name| match name {
+            "PROJECT_BUILTIN_S3_CREDENTIALS_DIR" => bundled.clone(),
+            "PROJECT_STORAGE_SETTINGS_KEY_FILE" => Some(key.clone()),
+            _ => None,
+        })
+        .unwrap()
+    })
+    .await
+    .unwrap()
+}
+
+async fn editable_config() -> Config {
+    config_with_key(&key_file().await, None).await
 }
 
 fn settings_url(api: &Api) -> String {
@@ -121,11 +144,12 @@ fn download_path(project: &Value) -> String {
 
 #[tokio::test]
 async fn filesystem_roots_are_allowlisted_and_removed_ids_never_retarget() {
-    let root = tempfile::tempdir().unwrap();
-    let mounts = root.path().canonicalize().unwrap();
+    let root = tempdir().await;
+    let mounts = tokio::fs::canonicalize(root.path()).await.unwrap();
     let path = mounts.join("archive");
-    std::fs::create_dir(&path).unwrap();
-    let roots = json!({"NAS":path, "Missing":mounts.join("not-mounted")});
+    tokio::fs::create_dir(&path).await.unwrap();
+    let missing = mounts.join("not-mounted");
+    let roots = json!({"NAS":path, "Missing":missing});
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config_with_roots(BUCKET, &storage.endpoint, roots)).await;
     let profile = Uuid::new_v4();
@@ -139,7 +163,7 @@ async fn filesystem_roots_are_allowlisted_and_removed_ids_never_retarget() {
     for invalid in ["Missing", "../NAS", path.to_str().unwrap()] {
         save(&api, Some(profile), add(&initial["revision"], invalid), 422).await;
     }
-    assert!(!mounts.join("not-mounted").exists());
+    assert!(!tokio::fs::try_exists(missing).await.unwrap());
     let saved = save(&api, Some(profile), add(&initial["revision"], "NAS"), 200).await;
     let archive = &saved["locations"][1];
     assert_eq!(archive["available"], true);
@@ -180,12 +204,9 @@ async fn filesystem_roots_are_allowlisted_and_removed_ids_never_retarget() {
     )
     .await;
     assert_eq!(renamed["locations"][1]["id"], *id);
-    let changed = tempfile::tempdir().unwrap();
-    let config = storage.config_with_roots(
-        BUCKET,
-        &storage.endpoint,
-        json!({"NAS":changed.path().canonicalize().unwrap()}),
-    );
+    let changed = mounts.join("replacement");
+    tokio::fs::create_dir(&changed).await.unwrap();
+    let config = storage.config_with_roots(BUCKET, &storage.endpoint, json!({"NAS":changed}));
     let restarted = Api::start_on(api.postgres.clone(), config).await;
     assert_eq!(
         read(&restarted, profile).await["locations"][1]["available"],
@@ -280,9 +301,9 @@ async fn restoring_managed_storage_after_a_misconfigured_upgrade_recovers_the_ex
 #[tokio::test]
 async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
     let storage = Rustfs::start().await;
-    let key = key_file();
+    let key = key_file().await;
     let profile = Uuid::new_v4();
-    let seed = Api::start(editable_config(&key)).await;
+    let seed = Api::start(config_with_key(&key, None).await).await;
     let initial = read(&seed, profile).await;
     save(
         &seed,
@@ -310,7 +331,7 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
     sqlx::query("update project_storage_settings set endpoint=$1,bucket=$2,region='us-east-1',credentials=$3,bound_destination=$4")
         .bind(&storage.endpoint).bind(BUCKET).bind(&ciphertext).bind(digest).execute(&old.pool).await.unwrap();
     copy_old_project(seed.pool(), &old.pool).await;
-    let upgraded = Api::start_on(old, editable_config(&key)).await;
+    let upgraded = Api::start_on(old, config_with_key(&key, None).await).await;
     let settings = read(&upgraded, profile).await;
     let location = &settings["locations"][0];
     assert_eq!(location["kind"], "external");
@@ -324,50 +345,59 @@ async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
 }
 
 async fn copy_old_project(seed: &PgPool, old: &PgPool) {
-    for table in [
-        "projects",
-        "project_members",
-        "project_models",
-        "project_files",
-        "project_file_revisions",
-        "project_imports",
-    ] {
-        let data: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "select to_jsonb(row_data) from {table} row_data"
-        )))
-        .fetch_one(seed)
-        .await
-        .unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "insert into {table} select * from jsonb_populate_record(null::{table}, $1)"
-        )))
-        .bind(data)
-        .execute(old)
-        .await
-        .unwrap();
-    }
+    let snapshot: Value = sqlx::query_scalar(
+        "select jsonb_build_object(
+            'projects', (select jsonb_agg(p) from projects p),
+            'members', (select jsonb_agg(m) from project_members m),
+            'models', (select jsonb_agg(m) from project_models m),
+            'files', (select jsonb_agg(f) from project_files f),
+            'revisions', (select jsonb_agg(r) from project_file_revisions r),
+            'receipts', (select jsonb_agg(i) from project_imports i)
+        )",
+    )
+    .fetch_one(seed)
+    .await
+    .unwrap();
+
+    // The v4 row types omit newer fields such as projects.location_id.
+    sqlx::query(
+        "with saved_projects as (
+            insert into projects
+            select * from jsonb_populate_recordset(null::projects, $1::jsonb->'projects')
+        ), saved_members as (
+            insert into project_members
+            select * from jsonb_populate_recordset(null::project_members, $1::jsonb->'members')
+        ), saved_models as (
+            insert into project_models
+            select * from jsonb_populate_recordset(null::project_models, $1::jsonb->'models')
+        ), saved_files as (
+            insert into project_files
+            select * from jsonb_populate_recordset(null::project_files, $1::jsonb->'files')
+        ), saved_revisions as (
+            insert into project_file_revisions
+            select * from jsonb_populate_recordset(null::project_file_revisions, $1::jsonb->'revisions')
+        )
+        insert into project_imports
+        select * from jsonb_populate_recordset(null::project_imports, $1::jsonb->'receipts')",
+    )
+    .bind(snapshot)
+    .execute(old)
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
 async fn registers_external_without_replacing_bundled_and_encrypts_credentials() {
     let storage = Rustfs::start().await;
-    let keys = tempfile::tempdir().unwrap();
+    let keys = tempdir().await;
     tokio::fs::write(keys.path().join("access-key"), "not-used")
         .await
         .unwrap();
     tokio::fs::write(keys.path().join("secret-key"), "not-used")
         .await
         .unwrap();
-    let key = key_file();
-    let config = || {
-        Config::from_lookup(|name| match name {
-            "PROJECT_BUILTIN_S3_CREDENTIALS_DIR" => Some(keys.path().to_str().unwrap().into()),
-            "PROJECT_STORAGE_SETTINGS_KEY_FILE" => Some(key.path().to_str().unwrap().into()),
-            _ => None,
-        })
-        .unwrap()
-    };
-    let api = Api::start(config()).await;
+    let key = key_file().await;
+    let api = Api::start(config_with_key(&key, Some(&keys)).await).await;
     let profile = Uuid::new_v4();
     let bundled = read(&api, profile).await;
     assert_eq!(bundled["locations"][0]["kind"], "bundled");
@@ -401,7 +431,8 @@ async fn registers_external_without_replacing_bundled_and_encrypts_credentials()
         assert!(!persisted.contains(credential));
         assert!(!persisted.contains(&hex::encode(credential)));
     }
-    let other_instance = Api::start_on(api.postgres.clone(), config()).await;
+    let config = config_with_key(&key, Some(&keys)).await;
+    let other_instance = Api::start_on(api.postgres.clone(), config).await;
     assert_eq!(read(&other_instance, Uuid::new_v4()).await, saved);
     response_json(
         other_instance
@@ -420,8 +451,7 @@ async fn registers_external_without_replacing_bundled_and_encrypts_credentials()
 #[tokio::test]
 async fn invalid_connections_and_stale_edits_do_not_replace_settings() {
     let storage = Rustfs::start().await;
-    let key = key_file();
-    let api = Api::start(editable_config(&key)).await;
+    let api = Api::start(editable_config().await).await;
     let profile = Uuid::new_v4();
     let current = read(&api, profile).await;
     let mut bad = external(&storage, &current["revision"]);
@@ -447,8 +477,7 @@ async fn invalid_connections_and_stale_edits_do_not_replace_settings() {
 #[tokio::test]
 async fn recovers_credentials_for_the_same_location_without_retargeting() {
     let storage = Rustfs::start().await;
-    let key = key_file();
-    let api = Api::start(editable_config(&key)).await;
+    let api = Api::start(editable_config().await).await;
     let profile = Uuid::new_v4();
     let current = read(&api, profile).await;
     save(
@@ -476,8 +505,7 @@ async fn recovers_credentials_for_the_same_location_without_retargeting() {
     different["bucket"] = json!("not-the-configured-bucket");
     save(&api, Some(other_profile), different, 422).await;
 
-    let replacement = key_file();
-    let restarted = Api::start_on(api.postgres.clone(), editable_config(&replacement)).await;
+    let restarted = Api::start_on(api.postgres.clone(), editable_config().await).await;
     let unavailable = read(&restarted, other_profile).await;
     assert_eq!(unavailable["locations"][0]["kind"], "external");
     assert_eq!(
@@ -538,8 +566,7 @@ async fn rejects_stale_or_invalid_settings_without_contacting_an_endpoint_and_ne
         )
         .into_future(),
     );
-    let key = key_file();
-    let api = Api::start(editable_config(&key)).await;
+    let api = Api::start(editable_config().await).await;
     let profile = Uuid::new_v4();
     let current = read(&api, profile).await;
     let mut draft = json!({
@@ -581,8 +608,7 @@ async fn a_default_change_never_redirects_an_import_and_removal_respects_active_
         .unwrap();
     let (relay, relay_task, putting, resume) =
         gated_rustfs_relay(storage.endpoint.clone(), reqwest::Method::PUT).await;
-    let key = key_file();
-    let api = Api::start(editable_config(&key)).await;
+    let api = Api::start(editable_config().await).await;
     let profile = Uuid::new_v4();
     let current = read(&api, profile).await;
     let mut first = external(&storage, &current["revision"]);
@@ -645,8 +671,7 @@ async fn a_default_change_never_redirects_an_import_and_removal_respects_active_
 #[tokio::test]
 async fn a_settings_edit_during_validation_rejects_the_stale_addition() {
     let storage = Rustfs::start().await;
-    let key = key_file();
-    let api = Api::start(editable_config(&key)).await;
+    let api = Api::start(editable_config().await).await;
     let profile = Uuid::new_v4();
     let initial = read(&api, profile).await;
     let initial = save(
@@ -680,8 +705,7 @@ async fn a_settings_edit_during_validation_rejects_the_stale_addition() {
 #[tokio::test]
 async fn encrypted_credentials_do_not_open_under_a_different_destination() {
     let storage = Rustfs::start().await;
-    let key = key_file();
-    let api = Api::start(editable_config(&key)).await;
+    let api = Api::start(editable_config().await).await;
     let profile = Uuid::new_v4();
     let initial = read(&api, profile).await;
     save(

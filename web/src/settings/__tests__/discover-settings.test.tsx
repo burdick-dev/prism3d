@@ -210,7 +210,7 @@ test("no supported providers leaves settings available for managing personal com
   expect(projects.getByRole("button", { name: "Remove Model Club" })).toBeTruthy();
 });
 
-test.each([403, 404, 502, 503])(
+test.each([401, 403, 404, 502, 503])(
   "unavailable bundled Projects (%i) leaves the rest of Settings in place without a Projects panel",
   async (status) => {
     let answer = () => {};

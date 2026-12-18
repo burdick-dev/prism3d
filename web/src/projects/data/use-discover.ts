@@ -8,11 +8,11 @@ function useDiscoverClient() {
   return client;
 }
 
-export function useDiscoverSettings() {
+export function useDiscoverSettings({ optional = false } = {}) {
   return useQuery(
     {
       queryKey: ["discover-settings"],
-      queryFn: ({ signal }) => getDiscoverSettings(signal),
+      queryFn: ({ signal }) => getDiscoverSettings(signal, optional),
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
     },

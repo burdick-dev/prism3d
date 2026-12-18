@@ -93,7 +93,12 @@ fn a_copy_keeps_the_data_sheet_results_with_the_catalog_each_came_from() {
         .iter()
         .map(|m| {
             let source = m.source.as_deref();
-            (m.property.as_str(), m.direction.as_deref(), m.value, source)
+            (
+                m.property.as_str(),
+                m.direction.as_deref(),
+                m.amount.value,
+                source,
+            )
         })
         .collect();
     assert_eq!(
@@ -154,11 +159,11 @@ fn a_copy_reads_back_as_it_was_written_and_an_older_one_still_reads() {
             .expect("reads");
     let result = &older.filament.datasheet[0];
     assert_eq!(
-        (result.value, result.low, result.high),
+        (result.amount.value, result.amount.low, result.amount.high),
         (Some(50.0), None, None)
     );
-    assert!(!result.approximate);
-    assert_eq!(result.made, None);
+    assert!(!result.amount.approximate);
+    assert_eq!(result.amount.made, None);
 }
 
 #[test]
@@ -180,13 +185,17 @@ fn a_data_sheet_result_can_be_given_as_a_range_or_a_bound() {
     };
     let tensile = found("tensile_strength");
     assert_eq!(
-        (tensile.value, tensile.low, tensile.high),
+        (
+            tensile.amount.value,
+            tensile.amount.low,
+            tensile.amount.high
+        ),
         (None, Some(48.0), Some(52.0))
     );
-    assert_eq!(tensile.made, Some(Made::Moulded));
+    assert_eq!(tensile.amount.made, Some(Made::Moulded));
     let vicat = found("vicat_softening");
-    assert_eq!((vicat.low, vicat.high), (Some(80.0), None));
-    assert!(vicat.approximate);
+    assert_eq!((vicat.amount.low, vicat.amount.high), (Some(80.0), None));
+    assert!(vicat.amount.approximate);
 }
 
 #[test]
@@ -262,7 +271,7 @@ fn a_data_sheet_result_can_be_changed_added_or_left_out() {
             (
                 m.property.as_str(),
                 m.direction.as_deref(),
-                m.value,
+                m.amount.value,
                 m.source.as_deref(),
             )
         })

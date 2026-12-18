@@ -6,6 +6,7 @@ use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::Row;
 
+use super::Amount;
 use super::Brand;
 use super::Catalog;
 use super::Color;
@@ -185,12 +186,14 @@ fn measurements(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Measure
             Ok(Measurement {
                 property: row.get("property")?,
                 direction: row.get("direction")?,
-                value: row.get("value")?,
-                plus_minus: row.get("plus_minus")?,
-                low: row.get("low")?,
-                high: row.get("high")?,
-                approximate: flag(row, "approximate")?,
-                made: made(row)?,
+                amount: Amount {
+                    value: row.get("value")?,
+                    plus_minus: row.get("plus_minus")?,
+                    low: row.get("low")?,
+                    high: row.get("high")?,
+                    approximate: flag(row, "approximate")?,
+                    made: made(row)?,
+                },
                 unit: row.get("unit")?,
                 standard: row.get("standard")?,
                 source: source(row, "source")?,

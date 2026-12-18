@@ -39,6 +39,7 @@ pub use matching::CLOSE;
 pub use matching::distance;
 pub use material::is_support;
 pub use material::material_name;
+pub use measurement::Amount;
 pub use measurement::Made;
 pub use measurement::Measurement;
 pub use query::Card;

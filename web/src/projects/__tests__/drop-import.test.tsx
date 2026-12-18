@@ -188,7 +188,7 @@ test("rejects folders even with a 3MF name, and accepts files up to exactly 64 M
 test("a rejected package can be replaced without leaving a stale error", async () => {
   const { api, zone } = beginImport();
   await screen.findByText(workshop.name);
-  api.route(`POST ${library}`, { status: 422, body: { error: "Invalid package." } });
+  api.route(`POST ${library}`, { status: 422, body: { code: "invalid_file", error: "Invalid package." } });
   drop(zone, [file()]);
   expect((await screen.findByRole("alert")).textContent).toBe("Invalid package.");
   drop(screen.getByRole("group", { name: "3MF file" }), []);

@@ -33,6 +33,14 @@ enum Access {
 }
 
 impl Folder {
+    fn valid(&self, name: &str, roots: &[&Path]) -> bool {
+        crate::config::valid_root(name, &self.path)
+            && !matches!(&self.access, Access::Profiles(ids) if ids.is_empty())
+            && !roots
+                .iter()
+                .any(|root| root.starts_with(&self.path) || self.path.starts_with(root))
+    }
+
     fn allows(&self, profile: Profile) -> bool {
         match &self.access {
             Access::Workshop => true,
@@ -45,18 +53,12 @@ impl Inboxes {
     pub(crate) fn parse(raw: &str, storage: &BTreeMap<String, PathBuf>) -> Result<Self, String> {
         const INVALID: &str = "PROJECT_INBOXES must map names to separate absolute directories with explicit workshop or profile access";
         let folders: BTreeMap<String, Folder> = serde_json::from_str(raw).map_err(|_| INVALID)?;
-        let mut roots: Vec<_> = storage.values().collect();
+        let mut roots: Vec<_> = storage.values().map(PathBuf::as_path).collect();
         for (name, folder) in &folders {
-            let path = &folder.path;
-            if !crate::config::valid_root(name, path)
-                || matches!(&folder.access, Access::Profiles(ids) if ids.is_empty())
-                || roots
-                    .iter()
-                    .any(|root| root.starts_with(path) || path.starts_with(root))
-            {
+            if !folder.valid(name, &roots) {
                 return Err(INVALID.into());
             }
-            roots.push(path);
+            roots.push(&folder.path);
         }
         Ok(Self(Arc::new(folders)))
     }

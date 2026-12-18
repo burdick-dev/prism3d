@@ -159,14 +159,11 @@ async fn import(
     profile: Profile,
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
-) -> Result<(StatusCode, Json<Project>), ApiError> {
+) -> Result<(StatusCode, Json<Project>), upload::Failure> {
     // A cross-origin HTML form can send multipart with the session cookie but
     // cannot set this non-simple header. Projects does not allow CORS.
     if !headers.get_all("X-Prism3D-Upload").iter().eq(["1"]) {
-        return Err(ApiError(
-            StatusCode::FORBIDDEN,
-            "Open Projects to upload a 3MF file.",
-        ));
+        return Err(ApiError(StatusCode::FORBIDDEN, "Open Projects to upload a 3MF file.").into());
     }
     let lease = state.begin_transfer()?;
     let multipart = multipart.map_err(|_| {
@@ -182,7 +179,10 @@ async fn import(
     }
     // A committed receipt survives removal of the original Inbox file. Only
     // a new attempt needs the source, and no database lock waits on its mount.
-    let file = source.resolve(&state, profile, &upload.file_name).await?;
+    let file = source
+        .resolve(&state, profile, &upload.file_name)
+        .await
+        .map_err(upload::Failure::File)?;
     let mut tx = state.pool.begin().await?;
     let location = match upload.location_id {
         Some(id) => id,
@@ -197,7 +197,8 @@ async fn import(
         let embedded = Embedded::from_staged(&staged, size);
         Ok((staged, embedded))
     })
-    .await?;
+    .await
+    .map_err(upload::Failure::File)?;
     tokio::time::timeout(STORAGE_TIMEOUT, backend.put(&staged))
         .await
         .map_err(|_| ApiError::storage("time out storing package"))??;

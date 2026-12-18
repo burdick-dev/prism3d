@@ -75,6 +75,7 @@ pub(super) async fn snapshot(
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod platform {
+    use std::ffi::CStr;
     use std::fs::{File, Metadata};
     use std::io::{self, Read, Write};
     use std::os::unix::fs::MetadataExt;
@@ -129,7 +130,7 @@ mod platform {
             Ok(Self { dir, identity })
         }
 
-        fn candidate(&self, name: &str, maximum: u64) -> Option<(File, Entry)> {
+        fn open_model(&self, name: &str) -> Option<File> {
             if !eligible_name(name) {
                 return None;
             }
@@ -139,9 +140,15 @@ mod platform {
             if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
                 return None;
             }
-            let file = read_only::regular_file(&self.dir, name.as_ref()).ok()?;
+            read_only::regular_file(&self.dir, name.as_ref()).ok()
+        }
+
+        fn candidate(&self, name: &str, maximum: u64) -> Option<(File, Entry)> {
+            let file = self.open_model(name)?;
             let metadata = file.metadata().ok()?;
-            let age = metadata.modified().ok()?.elapsed().ok()?;
+            // Clock skew on a share shouldn't hide a completed download. The
+            // version checks still reject a file that changes during import.
+            let age = metadata.modified().ok()?.elapsed().unwrap_or(SETTLE);
             if age < SETTLE || !(1..=maximum).contains(&metadata.len()) {
                 return None;
             }
@@ -152,6 +159,22 @@ mod platform {
                 modified_at: metadata.mtime(),
             };
             Some((file, entry))
+        }
+
+        fn listed_entry(&self, name: &CStr, maximum: u64) -> Option<Entry> {
+            let (_, entry) = self.candidate(name.to_str().ok()?, maximum)?;
+            Some(entry)
+        }
+
+        fn selection(
+            &self,
+            name: &str,
+            version: &str,
+            maximum: u64,
+        ) -> Result<(File, Entry), ApiError> {
+            self.candidate(name, maximum)
+                .filter(|(_, entry)| entry.version == version)
+                .ok_or_else(stale)
         }
 
         fn version(&self, name: &str, file: &Metadata) -> String {
@@ -203,11 +226,7 @@ mod platform {
                 break;
             }
             scanned += 1;
-            if let Ok(name) = child.file_name().to_str()
-                && let Some((_, entry)) = root.candidate(name, maximum)
-            {
-                files.push(entry);
-            }
+            files.extend(root.listed_entry(child.file_name(), maximum));
         }
         files.sort_unstable_by(|a, b| b.modified_at.cmp(&a.modified_at).then(a.name.cmp(&b.name)));
         truncated |= files.len() > RESULT_LIMIT;
@@ -227,10 +246,7 @@ mod platform {
         mut output: impl Write,
     ) -> Result<(), ApiError> {
         let root = Root::open(path)?;
-        let (mut file, entry) = root.candidate(name, maximum).ok_or_else(stale)?;
-        if entry.version != version {
-            return Err(stale());
-        }
+        let (mut file, entry) = root.selection(name, version, maximum)?;
         let mut bounded = (&mut file).take(entry.size + 1);
         let copied = io::copy(&mut bounded, &mut output).map_err(|_| unavailable())?;
         let after = file.metadata().map_err(|_| stale())?;
@@ -239,12 +255,7 @@ mod platform {
         }
         // The handle can still be valid after the directory or filename was
         // replaced. Rewalk from / while the original descriptors remain open.
-        let (_, current) = Root::open(path)?
-            .candidate(name, maximum)
-            .ok_or_else(stale)?;
-        if current.version != version {
-            return Err(stale());
-        }
+        Root::open(path)?.selection(name, version, maximum)?;
         Ok(())
     }
 }

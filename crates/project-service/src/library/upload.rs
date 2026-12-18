@@ -2,9 +2,11 @@ use std::collections::HashMap;
 use std::fs::File as StdFile;
 use std::time::Duration;
 
+use axum::Json;
 use axum::extract::Multipart;
 use axum::extract::multipart::{Field, MultipartError};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
 use tokio::time::timeout;
@@ -21,6 +23,38 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 pub(super) enum Source {
     Local(StdFile),
     Inbox { name: String, version: String },
+}
+
+/// Field validation and file rejection can both be 422. Only the latter
+/// requires another file selection. Never infer that from an error string.
+pub(super) enum Failure {
+    Request(ApiError),
+    File(ApiError),
+}
+
+impl From<ApiError> for Failure {
+    fn from(error: ApiError) -> Self {
+        Self::Request(error)
+    }
+}
+
+impl From<sqlx::Error> for Failure {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Request(error.into())
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        match self {
+            Self::File(ApiError(StatusCode::UNPROCESSABLE_ENTITY, message)) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({"error":message,"code":"invalid_file"})),
+            )
+                .into_response(),
+            Self::Request(error) | Self::File(error) => error.into_response(),
+        }
+    }
 }
 
 impl Source {
@@ -42,7 +76,7 @@ impl Source {
 pub(super) async fn receive(
     multipart: Multipart,
     limits: Limits,
-) -> Result<(Import, Source), ApiError> {
+) -> Result<(Import, Source), Failure> {
     timeout(UPLOAD_TIMEOUT, parse(multipart, limits))
         .await
         .map_err(|_| {
@@ -53,13 +87,13 @@ pub(super) async fn receive(
         })?
 }
 
-async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, Source), ApiError> {
+async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, Source), Failure> {
     let mut fields = HashMap::new();
     let mut file = None;
     while let Some(field) = multipart.next_field().await.map_err(multipart_failed)? {
         match field.name() {
             Some("file") if file.is_none() => {
-                let name = file_name(&field)?;
+                let name = file_name(&field).map_err(Failure::File)?;
                 file = Some((name, spool(field, limits.archive_bytes).await?));
             }
             Some(name)
@@ -70,7 +104,7 @@ async fn parse(mut multipart: Multipart, limits: Limits) -> Result<(Import, Sour
                 let name = name.to_owned();
                 fields.insert(name, read_text(field).await?);
             }
-            _ => return Err(ApiError::invalid("Unexpected or repeated import field.")),
+            _ => return Err(ApiError::invalid("Unexpected or repeated import field.").into()),
         }
     }
     let (file_name, source) = import_source(file, &mut fields)?;

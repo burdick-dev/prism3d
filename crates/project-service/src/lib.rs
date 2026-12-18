@@ -65,12 +65,7 @@ pub async fn start_configured(
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
     let router = router
-        .merge(library::routes(
-            pool.clone(),
-            config.storage.clone(),
-            config.storage_key.clone(),
-            config.storage_roots.clone(),
-        ))
+        .merge(library::routes(pool.clone(), &config))
         .merge(discover::routes(pool, config)?);
     let listener = TcpListener::bind(bind)
         .await

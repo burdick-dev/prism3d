@@ -6,7 +6,7 @@ use base64::engine::general_purpose::STANDARD;
 
 use crate::discover::communities;
 use crate::discover::credentials::Vault;
-use crate::library::{Storage, StorageKey};
+use crate::library::{Inboxes, Storage, StorageKey};
 
 pub struct Config {
     pub(crate) builtin: Vec<communities::Entry>,
@@ -15,6 +15,7 @@ pub struct Config {
     pub(crate) storage: Storage,
     pub(crate) storage_key: Option<StorageKey>,
     pub(crate) storage_roots: BTreeMap<String, PathBuf>,
+    pub(crate) inboxes: Inboxes,
 }
 
 impl Default for Config {
@@ -26,6 +27,7 @@ impl Default for Config {
             storage: Storage::default(),
             storage_key: None,
             storage_roots: BTreeMap::new(),
+            inboxes: Inboxes::default(),
         }
     }
 }
@@ -64,12 +66,15 @@ impl Config {
         if let Some(raw) = lookup("PROJECT_STORAGE_ROOTS").filter(|s| !s.is_empty()) {
             config.storage_roots = storage_roots(&raw)?;
         }
+        if let Some(raw) = lookup("PROJECT_INBOXES").filter(|s| !s.is_empty()) {
+            config.inboxes = Inboxes::parse(&raw, &config.storage_roots)?;
+        }
         config.storage = Storage::from_lookup(lookup, bundled_credentials.as_deref());
         Ok(config)
     }
 }
 
-fn valid_root(name: &str, path: &Path) -> bool {
+pub(crate) fn valid_root(name: &str, path: &Path) -> bool {
     let valid_name = !name.is_empty()
         && name == name.trim()
         && name.chars().count() <= 80
@@ -104,6 +109,32 @@ fn storage_roots(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {
 #[cfg(test)]
 mod tests {
     use super::{Config, Storage};
+
+    #[test]
+    fn inboxes_require_explicit_access_and_separate_server_directories() {
+        let config = |inboxes: &str| {
+            Config::from_lookup(|name| match name {
+                "PROJECT_STORAGE_ROOTS" => Some(r#"{"Library":"/data/library"}"#.into()),
+                "PROJECT_INBOXES" => Some(inboxes.into()),
+                _ => None,
+            })
+        };
+        for invalid in [
+            r#"{"Open":{"path":"/input"}}"#,
+            r#"{"Open":{"path":"/input","access":"all"}}"#,
+            r#"{"Open":{"path":"/input","access":[]}}"#,
+            r#"{"Open":{"path":"/input","access":["unknown"]}}"#,
+            r#"{"Bad/Name":{"path":"/input","access":"workshop"}}"#,
+            r#"{"Shared":{"path":"relative","access":"workshop"}}"#,
+            r#"{"Shared":{"path":"/data","access":"workshop"}}"#,
+            r#"{"Shared":{"path":"/data/library","access":"workshop"}}"#,
+            r#"{"Shared":{"path":"/data/library/other","access":"workshop"}}"#,
+            r#"{"A":{"path":"/input","access":"workshop"},"B":{"path":"/input/private","access":"workshop"}}"#,
+        ] {
+            assert!(config(invalid).is_err(), "accepted {invalid}");
+        }
+        assert!(config(r#"{"Shared":{"path":"/data/incoming","access":"workshop"}}"#).is_ok());
+    }
 
     #[test]
     fn managed_roots_are_dedicated_absolute_paths() {

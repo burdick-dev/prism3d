@@ -2,7 +2,7 @@ import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Banner, Button } from "../../ui";
 import type { SearchResult } from "../data/api";
-import { discoveryDetails, InvalidImport, type ProjectImport } from "../data/library-api";
+import { discoveryDetails, type ImportSource, InvalidImport, type ProjectImport } from "../data/library-api";
 import { projectSize, projectSource } from "../data/project-presentation";
 import { useImportDestination } from "../data/use-destination";
 import { useSaveProject } from "../data/use-library";
@@ -10,6 +10,7 @@ import { navigateProjects, projectAddress } from "../location";
 import { ResultThumbnail } from "../result-thumbnail";
 import { SaveTo } from "./destination";
 import { DropZone } from "./drop-zone";
+import { InboxPicker } from "./inbox-picker";
 import "../../confirm-dialog.css";
 import "./import-download.css";
 
@@ -86,9 +87,9 @@ export function ImportDialog({
   const choice = useImportDestination(save, (project) => navigateProjects(projectAddress(project.id)));
   const { submitting, submit } = choice;
 
-  function select(file: File) {
+  function select(source: ImportSource) {
     submit({
-      file,
+      source,
       source_url: result.url,
       discovery: discoveryDetails(result),
       title: "",
@@ -166,20 +167,30 @@ function ImportTransfer({
 }: {
   save: ReturnType<typeof useSaveProject>;
   destination?: string;
-  select: (file: File) => void;
+  select: (source: ImportSource) => void;
   retry: (draft: ProjectImport) => void;
 }) {
   if (save.isIdle || save.error instanceof InvalidImport) {
+    const previous = save.variables?.source;
     return (
-      <>
-        <DropZone destination={destination} onSelect={select} rejection={save.error?.message} />
+      <InboxPicker
+        action="Import"
+        onSelect={select}
+        disabled={!destination}
+        initialInbox={previous?.kind === "inbox" ? previous.inbox : undefined}
+      >
+        <DropZone
+          destination={destination}
+          onSelect={(file) => select({ kind: "local", file })}
+          rejection={save.error?.message}
+        />
         <p className="import-hint">
           Import starts when you drop or choose a file. Your local copy stays on your device.
         </p>
-      </>
+      </InboxPicker>
     );
   }
-  const { file } = save.variables;
+  const { file } = save.variables.source;
   return (
     <div className="import-transfer">
       <strong>{file.name}</strong>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getLibrary, getProject, type Library, moveProject, saveProject } from "./library-api";
+import { getInbox, getLibrary, getProject, type Library, moveProject, saveProject } from "./library-api";
 
 const libraryKey = ["library"] as const;
 const projectKey = (id: string) => ["project", id] as const;
@@ -7,12 +7,24 @@ const projectKey = (id: string) => ["project", id] as const;
 // Count failed reads too so repeated errors cannot keep polling alive.
 const detailReadLimit = 23;
 
-export function useLibrary() {
+export function useLibrary({ enabled = true } = {}) {
   return useQuery({
     queryKey: libraryKey,
     queryFn: ({ signal }) => getLibrary(signal),
+    enabled,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  });
+}
+
+export function useInbox(name: string) {
+  return useQuery({
+    queryKey: ["project-inbox", name],
+    queryFn: ({ signal }) => getInbox(name, signal),
+    networkMode: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: 0,
   });
 }
 

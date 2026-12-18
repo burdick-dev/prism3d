@@ -36,7 +36,12 @@ type ProjectDiscovery = {
 export type Library = {
   storage_configured: boolean;
   projects: Project[];
+  inboxes?: string[];
 };
+
+export type InboxFile = { name: string; size: number; version: string; modified_at: number };
+export type InboxSource = { kind: "inbox"; inbox: string; file: InboxFile };
+export type ImportSource = { kind: "local"; file: File } | InboxSource;
 
 export type StorageLocation = {
   id: string;
@@ -53,7 +58,7 @@ export type ProjectImport = {
   source_url: string;
   creator: string;
   license: string;
-  file: File;
+  source: ImportSource;
   discovery?: ProjectDiscovery;
 };
 
@@ -61,19 +66,12 @@ export function discoveryDetails(result: SearchResult): ProjectDiscovery {
   return { title: result.title, snippet: result.snippet, thumbnail_url: result.thumbnail_url };
 }
 
-/** Use secure randomness for a version 4 UUID even on local installations served over HTTP. */
-export function newImportId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
+/** Unlike an interrupted save, a rejected import can be edited before resubmitting. */
+export class ImportRejected extends Error {}
 
-/** A rejected package needs a different file, not another attempt at the same upload. */
-export class InvalidImport extends Error {}
+export class InvalidFile extends ImportRejected {}
 
-export class DestinationConflict extends Error {}
+export class DestinationConflict extends ImportRejected {}
 
 export class LibraryReadError extends Error {
   constructor(readonly status: number) {
@@ -83,6 +81,13 @@ export class LibraryReadError extends Error {
 
 export function getLibrary(signal: AbortSignal): Promise<Library> {
   return read(libraryApi, signal);
+}
+
+export function getInbox(name: string, signal: AbortSignal) {
+  return read<{ files: InboxFile[]; truncated: boolean }>(
+    `/api/projects/inbox?name=${encodeURIComponent(name)}`,
+    signal,
+  );
 }
 
 export async function getLocations(signal: AbortSignal) {
@@ -125,7 +130,7 @@ export async function saveProject(project: ProjectImport): Promise<Project> {
   }).catch(() => {
     throw new Error(saveFallback);
   });
-  return readSaveReply(response);
+  return readSaveReply(response, project.source);
 }
 
 type ProjectMove = { id: string; source_id: string; location_id: string; location_revision: string };
@@ -150,12 +155,18 @@ function confirmsMove(reply: Partial<Project> | null, id: string, locationId: st
   return isProject(reply) && reply.id === id && reply.location_id === locationId;
 }
 
-function importForm({ import_id, destination, source_url, file, title, creator, license, discovery }: ProjectImport) {
+function importForm({ import_id, destination, source_url, source, title, creator, license, discovery }: ProjectImport) {
   const body = new FormData();
   body.set("import_id", import_id);
   body.set("location_id", destination.id);
   body.set("source_url", source_url);
-  body.set("file", file);
+  if (source.kind === "local") {
+    body.set("file", source.file);
+  } else {
+    body.set("inbox", source.inbox);
+    body.set("inbox_file", source.file.name);
+    body.set("inbox_version", source.file.version);
+  }
   const optional = {
     title,
     creator,
@@ -170,18 +181,37 @@ function importForm({ import_id, destination, source_url, file, title, creator, 
   return body;
 }
 
-function projectReply(response: Response): Promise<(Partial<Project> & { error?: unknown }) | null> {
+type SaveReply = Partial<Project> & { error?: unknown; code?: unknown };
+
+function projectReply(response: Response): Promise<SaveReply | null> {
   return response.json().catch(() => null);
 }
 
-async function readSaveReply(response: Response): Promise<Project> {
+async function readSaveReply(response: Response, source: ImportSource): Promise<Project> {
   const reply = await projectReply(response);
-  const message = errorMessage(reply?.error, saveFallback);
-  if (response.status === 409) throw new DestinationConflict(message);
-  if ([413, 422].includes(response.status)) throw new InvalidImport(message);
-  if (![200, 201].includes(response.status)) throw new Error(message);
+  if (![200, 201].includes(response.status)) throw saveError(response.status, source, reply);
   if (!isProject(reply)) throw new Error(saveFallback);
   return reply;
+}
+
+function saveError(status: number, source: ImportSource, reply: SaveReply | null) {
+  const error = reply?.error;
+  if (status === 409) return new DestinationConflict(errorMessage(error, saveFallback));
+  if (status === 413) return new InvalidFile(errorMessage(error, "The 3MF exceeds the size or part limit."));
+  if (status === 422) return validationError(source, reply);
+  return new Error(errorMessage(error, saveFallback));
+}
+
+function validationError(source: ImportSource, reply: SaveReply | null) {
+  const message = errorMessage(reply?.error, "");
+  if (!message) {
+    const fallback =
+      source.kind === "inbox"
+        ? "The Inbox file changed or is invalid. Reopen the Inbox to refresh and select a 3MF again."
+        : "Choose a valid 3MF file again.";
+    return new InvalidFile(fallback);
+  }
+  return reply?.code === "invalid_file" ? new InvalidFile(message) : new ImportRejected(message);
 }
 
 function errorMessage(error: unknown, fallback: string) {

@@ -38,6 +38,8 @@ A dryer is a place. Putting a spool there only changes where it sits. Drying is 
 
 The [Library guide](../guides/projects-library.md) covers the Discover dialog and Library's manual import form. Both [show the destination](projects.md#multiple-workshop-storage-locations) before saving.
 
+An optional [filesystem Inbox](projects.md#optional-filesystem-inbox) lets either import use a completed 3MF on the server instead of uploading one from the browser.
+
 [Drop a downloaded 3MF](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-836) keeps the selected listing in a dialog over Discover. Sign in, choose a print profile and download on the original site in a separate window or tab. Drop the completed file into Projects or use **Choose file**. Either starts the import, leaves the local copy alone and opens the saved project on success.
 
 The [Library list and project detail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=406-757) are different views. The list uses one thumbnail row per project. The detail puts the cover and attribution above Files and the description. Use the 3MF's display details when present, honoring title or attribution the person entered. Use the selected Discover result only to fill gaps. Unknown details stay absent; the page doesn't fetch the source listing, display raw embedded HTML, or modify the saved file.

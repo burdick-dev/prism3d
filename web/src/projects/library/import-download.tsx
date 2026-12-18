@@ -2,7 +2,7 @@ import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Banner, Button } from "../../ui";
 import type { SearchResult } from "../data/api";
-import { discoveryDetails, InvalidImport, type ProjectImport } from "../data/library-api";
+import { discoveryDetails, type ImportSource, InvalidFile, type ProjectImport } from "../data/library-api";
 import { projectSize, projectSource } from "../data/project-presentation";
 import { useImportDestination } from "../data/use-destination";
 import { useSaveProject } from "../data/use-library";
@@ -10,6 +10,7 @@ import { navigateProjects, projectAddress } from "../location";
 import { ResultThumbnail } from "../result-thumbnail";
 import { SaveTo } from "./destination";
 import { DropZone } from "./drop-zone";
+import { InboxPicker } from "./inbox-picker";
 import "../../confirm-dialog.css";
 import "./import-download.css";
 
@@ -18,11 +19,11 @@ export function ImportDownload({ result }: { result: SearchResult }) {
   const trigger = useRef<HTMLButtonElement>(null);
   // Keep an unconfirmed attempt with its result, even if the dialog is dismissed.
   const save = useSaveProject();
-  const interrupted = save.isError && !(save.error instanceof InvalidImport);
+  const resumable = save.isError && !(save.error instanceof InvalidFile);
 
   function start() {
     setOpen(true);
-    if (interrupted) return;
+    if (resumable) return;
     // Ask synchronously, in the click gesture. A separate link remains usable
     // if a browser blocks popups or opens a tab instead.
     const width = Math.round(window.innerWidth * 0.8);
@@ -35,7 +36,7 @@ export function ImportDownload({ result }: { result: SearchResult }) {
   }
 
   function dismiss() {
-    if (!interrupted) save.reset();
+    if (!resumable) save.reset();
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
   }
@@ -43,7 +44,7 @@ export function ImportDownload({ result }: { result: SearchResult }) {
   return (
     <>
       <button type="button" className="project-open" ref={trigger} aria-haspopup="dialog" onClick={start}>
-        {interrupted ? "Resume import" : "Import this model"}
+        {resumable ? "Resume import" : "Import this model"}
       </button>
       {open ? createPortal(<ImportDialog result={result} save={save} dismiss={dismiss} />, document.body) : null}
     </>
@@ -86,9 +87,9 @@ export function ImportDialog({
   const choice = useImportDestination(save, (project) => navigateProjects(projectAddress(project.id)));
   const { submitting, submit } = choice;
 
-  function select(file: File) {
+  function select(source: ImportSource) {
     submit({
-      file,
+      source,
       source_url: result.url,
       discovery: discoveryDetails(result),
       title: "",
@@ -158,28 +159,43 @@ function Listing({ result, name }: { result: SearchResult; name: string }) {
   );
 }
 
+type DownloadPickerProps = {
+  save: ReturnType<typeof useSaveProject>;
+  destination?: string;
+  select: (source: ImportSource) => void;
+};
+
+function DownloadPicker({ save, destination, select }: DownloadPickerProps) {
+  const previous = save.variables?.source;
+  return (
+    <InboxPicker
+      action="Import"
+      onSelect={select}
+      disabled={!destination}
+      initialInbox={previous?.kind === "inbox" ? previous.inbox : undefined}
+    >
+      <DropZone
+        destination={destination}
+        onSelect={(file) => select({ kind: "local", file })}
+        rejection={save.error?.message}
+      />
+      <p className="import-hint">Import starts when you drop or choose a file. Your local copy stays on your device.</p>
+    </InboxPicker>
+  );
+}
+
 function ImportTransfer({
   save,
   destination,
   select,
   retry,
-}: {
-  save: ReturnType<typeof useSaveProject>;
-  destination?: string;
-  select: (file: File) => void;
+}: DownloadPickerProps & {
   retry: (draft: ProjectImport) => void;
 }) {
-  if (save.isIdle || save.error instanceof InvalidImport) {
-    return (
-      <>
-        <DropZone destination={destination} onSelect={select} rejection={save.error?.message} />
-        <p className="import-hint">
-          Import starts when you drop or choose a file. Your local copy stays on your device.
-        </p>
-      </>
-    );
+  if (save.isIdle || save.error instanceof InvalidFile) {
+    return <DownloadPicker save={save} destination={destination} select={select} />;
   }
-  const { file } = save.variables;
+  const { file } = save.variables.source;
   return (
     <div className="import-transfer">
       <strong>{file.name}</strong>

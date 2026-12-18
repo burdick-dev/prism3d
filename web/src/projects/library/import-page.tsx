@@ -1,11 +1,13 @@
-import { type ChangeEvent, type FormEvent, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
-import { discoveryDetails, type ProjectImport } from "../data/library-api";
+import { discoveryDetails, type ImportSource, InvalidFile, type ProjectImport } from "../data/library-api";
+import { projectSize } from "../data/project-presentation";
 import { useImportDestination } from "../data/use-destination";
 import { useLibrary, useSaveProject } from "../data/use-library";
 import { webUrl } from "../data/web-url";
 import { type ImportContext, LIBRARY, navigateProjects, projectAddress } from "../location";
 import { SaveTo } from "./destination";
+import { InboxPicker } from "./inbox-picker";
 import { LibraryHeading, LibraryReadFeedback, NoStorageLocation } from "./parts";
 
 export function ImportPage({ focus, context }: { focus: boolean; context?: ImportContext }) {
@@ -33,17 +35,30 @@ export function ImportPage({ focus, context }: { focus: boolean; context?: Impor
   );
 }
 
+function useImportSelection(save: ReturnType<typeof useSaveProject>) {
+  const [selection, setSelection] = useState<ImportSource | null>(null);
+  const [localInput, resetLocalInput] = useState(0);
+  const rejected = save.error instanceof InvalidFile;
+  useEffect(() => {
+    if (rejected) resetLocalInput((key) => key + 1);
+  }, [rejected]);
+
+  function select(input: ImportSource | null) {
+    if (input?.kind === "inbox") resetLocalInput((key) => key + 1);
+    if (rejected) save.reset();
+    setSelection(input);
+  }
+
+  return { source: rejected ? null : selection, localInput, select };
+}
+
 function ImportForm({ context }: { context?: ImportContext }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState("");
-  const [source, setSource] = useState("");
-  const [creator, setCreator] = useState("");
-  const [license, setLicense] = useState("");
   const save = useSaveProject();
   const choice = useImportDestination(save, (project) => navigateProjects(projectAddress(project.id), true));
-  const match = context?.results.find(({ url }) => source.trim() === url);
-  const discovery = match && discoveryDetails(match);
-  const draft = save.isPending ? null : importDraft(file, { title, source_url: source, creator, license, discovery });
+  const file = useImportSelection(save);
+  const [fields, setFields] = useState({ title: "", source_url: "", creator: "", license: "" });
+  const discovery = matchingDiscovery(context, fields.source_url);
+  const draft = save.isPending ? null : importDraft(file.source, { ...fields, discovery });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,38 +67,11 @@ function ImportForm({ context }: { context?: ImportContext }) {
 
   return (
     <form className="project-panel library-import" aria-label="Import 3MF" onSubmit={submit}>
-      <p>Choose a local 3MF file and record where it came from.</p>
+      <p>Choose a 3MF file and record where it came from.</p>
       <SaveTo choice={choice} />
       <fieldset disabled={!!choice.pinned}>
-        <ImportFile onSelect={setFile} />
-        <Field
-          label="Project name"
-          hint="Optional. Leave blank to use the 3MF title, the matching Discover title, or the filename."
-          placeholder={file?.name.replace(/\.3mf$/i, "").trim()}
-          value={title}
-          onChange={(event) => setTitle(event.currentTarget.value)}
-        />
-        <Field
-          label="Original listing URL"
-          hint="Use an http:// or https:// address. This is for attribution only; the file comes from your device."
-          type="url"
-          required
-          value={source}
-          onChange={(event) => setSource(event.currentTarget.value)}
-        />
-        {match ? <p>Using the matching Discover result for fallback details.</p> : null}
-        <div className="library-optional">
-          <Field
-            label="Creator (optional)"
-            value={creator}
-            onChange={(event) => setCreator(event.currentTarget.value)}
-          />
-          <Field
-            label="License (optional)"
-            value={license}
-            onChange={(event) => setLicense(event.currentTarget.value)}
-          />
-        </div>
+        <ImportFile {...file} />
+        <Attribution fields={fields} update={setFields} filename={file.source?.file.name} matched={!!discovery} />
       </fieldset>
       <ImportFeedback save={save} />
       <ImportActions save={save} choice={choice} hasDraft={!!draft} />
@@ -91,17 +79,79 @@ function ImportForm({ context }: { context?: ImportContext }) {
   );
 }
 
-function importDraft(file: File | null, fields: Omit<ProjectImport, "file" | "import_id" | "destination">) {
+function matchingDiscovery(context: ImportContext | undefined, source: string) {
+  const match = context?.results.find(({ url }) => source.trim() === url);
+  return match && discoveryDetails(match);
+}
+
+type Details = Pick<ProjectImport, "title" | "source_url" | "creator" | "license">;
+
+function Attribution({
+  fields,
+  update,
+  filename,
+  matched,
+}: {
+  fields: Details;
+  update: (fields: Details) => void;
+  filename?: string;
+  matched: boolean;
+}) {
+  function change(name: keyof Details) {
+    return (event: ChangeEvent<HTMLInputElement>) => update({ ...fields, [name]: event.currentTarget.value });
+  }
+
+  return (
+    <>
+      <Field
+        label="Project name"
+        hint="Optional. Leave blank to use the 3MF title, the matching Discover title, or the filename."
+        placeholder={filename?.replace(/\.3mf$/i, "").trim()}
+        value={fields.title}
+        onChange={change("title")}
+      />
+      <Field
+        label="Original listing URL"
+        hint="Use an http:// or https:// address. This is for attribution only."
+        type="url"
+        required
+        value={fields.source_url}
+        onChange={change("source_url")}
+      />
+      {matched ? <p>Using the matching Discover result for fallback details.</p> : null}
+      <div className="library-optional">
+        <Field label="Creator (optional)" value={fields.creator} onChange={change("creator")} />
+        <Field label="License (optional)" value={fields.license} onChange={change("license")} />
+      </div>
+    </>
+  );
+}
+
+function importDraft(source: ImportSource | null, fields: Omit<ProjectImport, "source" | "import_id" | "destination">) {
   const title = fields.title.trim();
   const source_url = fields.source_url.trim();
-  if (!file || !webUrl(source_url)) return null;
-  return { ...fields, file, title, source_url, creator: fields.creator.trim(), license: fields.license.trim() };
+  if (!source || !webUrl(source_url)) return null;
+  return { ...fields, source, title, source_url, creator: fields.creator.trim(), license: fields.license.trim() };
 }
 
 function ImportFeedback({ save }: { save: ReturnType<typeof useSaveProject> }) {
   if (save.isError) return <Banner>{save.error.message}</Banner>;
   if (save.isPending) return <p role="status">Saving project…</p>;
   return null;
+}
+
+function ImportFile({ source, localInput, select }: ReturnType<typeof useImportSelection>) {
+  return (
+    <>
+      <LocalFile key={localInput} required={source?.kind !== "inbox"} select={select} />
+      <InboxPicker action="Select" onSelect={select} />
+      {source?.kind === "inbox" ? (
+        <p className="inbox-selection" role="status">
+          Selected from {source.inbox}: <strong>{source.file.name}</strong> · {projectSize(source.file.size)}
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 function ImportActions({
@@ -124,16 +174,19 @@ function ImportActions({
   );
 }
 
-function ImportFile({ onSelect }: { onSelect: (file: File | null) => void }) {
+function LocalFile({ required, select }: { required: boolean; select: (source: ImportSource | null) => void }) {
   const [invalid, setInvalid] = useState(false);
 
-  function choose(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const file = input.files?.[0] ?? null;
-    const wrongType = file !== null && !/\.3mf$/i.test(file.name);
-    if (wrongType) input.value = "";
-    onSelect(wrongType ? null : file);
-    setInvalid(wrongType);
+  function choose({ currentTarget }: ChangeEvent<HTMLInputElement>) {
+    const file = currentTarget.files?.[0];
+    if (file && !/\.3mf$/i.test(file.name)) {
+      currentTarget.value = "";
+      setInvalid(true);
+      select(null);
+      return;
+    }
+    setInvalid(false);
+    select(file ? { kind: "local", file } : null);
   }
 
   return (
@@ -142,7 +195,7 @@ function ImportFile({ onSelect }: { onSelect: (file: File | null) => void }) {
         label="3MF file"
         type="file"
         accept=".3mf"
-        required
+        required={required}
         aria-invalid={invalid || undefined}
         onChange={choose}
       />

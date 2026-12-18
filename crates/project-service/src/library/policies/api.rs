@@ -94,14 +94,18 @@ impl Update {
         if !KINDS.contains(&self.kind.as_str()) {
             return Err(ApiError::invalid("Choose a file kind."));
         }
-        if let Some(rule) = self.policy
-            && (!(1..=1440).contains(&rule.minutes) || !(1..=10000).contains(&rule.amount))
-        {
+        if self.policy.is_some_and(|rule| !rule.valid_limits()) {
             return Err(ApiError::invalid(
                 "Choose 1–1440 minutes and a retention amount of 1–10000.",
             ));
         }
         Ok(())
+    }
+}
+
+impl Rule {
+    fn valid_limits(self) -> bool {
+        (1..=1440).contains(&self.minutes) && (1..=10000).contains(&self.amount)
     }
 }
 

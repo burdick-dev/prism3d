@@ -49,7 +49,9 @@ export function validNumber(field: keyof typeof limits, value: number) {
   return Number.isInteger(value) && value >= 1 && value <= limits[field];
 }
 
-export function policyProblem({ minutes, amount }: Policy) {
+export function policyProblem(policy: Policy | undefined) {
+  if (!policy) return;
+  const { minutes, amount } = policy;
   if (!validNumber("minutes", minutes)) return `Minutes must be a whole number from 1 to ${limits.minutes}.`;
   if (!validNumber("amount", amount)) return `Amount must be a whole number from 1 to ${limits.amount}.`;
 }

@@ -51,38 +51,59 @@ function useDirectoryScan(project: Project, rejected: boolean, session: symbol) 
   });
 }
 
-// Each save republishes the manifest. Wait for a fresh scan of that generation
-// before submitting another edit. A rejected observation stays manual.
-function useCapture(
-  scan: ReturnType<typeof useDirectoryScan>,
-  session: symbol,
-  paused: boolean,
-  save: (review: Review) => boolean,
-) {
+type DirectoryScan = ReturnType<typeof useDirectoryScan>;
+
+function currentScan(scan: DirectoryScan) {
+  if (!scan.isSuccess || !scan.isFetchedAfterMount || scan.isFetching) return;
+  return scan.data;
+}
+
+function visibleCapture(scan: DirectoryScan, paused: boolean) {
+  if (paused || !focusManager.isFocused()) return;
+  const data = currentScan(scan);
+  if (data?.capture) return data;
+}
+
+// Each save republishes the manifest. Submit at most one edit per scan.
+function captureNext({ capture, changes }: Scan, save: (review: Review) => boolean) {
+  if (!capture) return;
+  const due = new Set(capture.paths);
+  changes.some((change) => due.has(change.path) && save({ change, automatic: capture.revision }));
+}
+
+function useCapture(scan: DirectoryScan, session: symbol, paused: boolean, save: (review: Review) => boolean) {
   useEffect(() => {
-    if (paused || !focusManager.isFocused() || !scan.isSuccess || !scan.isFetchedAfterMount || scan.isFetching) return;
-    if (!scan.data?.capture) return;
-    if (scan.data.session !== session) {
+    const data = visibleCapture(scan, paused);
+    if (!data) return;
+    if (data.session !== session) {
       void scan.refetch();
       return;
     }
-    const { capture, changes } = scan.data;
-    const due = new Set(capture.paths);
-    for (const change of changes) {
-      if (due.has(change.path) && save({ change, automatic: capture.revision })) break;
-    }
+    captureNext(data, save);
   }, [scan, session, paused, save]);
 }
 
-function needsCheck(scan: ReturnType<typeof useDirectoryScan>, idle: boolean) {
-  if (!idle || !scan.isSuccess || scan.isFetching) return false;
-  return !!scan.data?.changes.some(({ kind }) => kind === "pending");
+function needsCheck(scan: DirectoryScan, idle: boolean) {
+  return idle && !!currentScan(scan)?.changes.some(({ kind }) => kind === "pending");
+}
+
+// A manual attempt can become due while recovering a lost reply. Do not
+// automatically retry those bytes, but allow an explicit manual retry.
+function useAttempts() {
+  const attempted = useRef(new Map<string, string>());
+  return ({ capture }: Scan, { change, automatic }: Review) => {
+    if (!capture || change.kind !== "modified") return true;
+    const observation = `${capture.revision}:${change.revision_id}:${change.sha256}`;
+    const previous = attempted.current.get(change.path);
+    attempted.current.set(change.path, observation);
+    return !automatic || previous !== observation;
+  };
 }
 
 export function useExternalChanges(project: Project) {
   const client = useQueryClient();
   const writing = useRef(false);
-  const attempted = useRef(new Map<string, string>());
+  const beginAttempt = useAttempts();
   const [recovering, setRecovering] = useState(false);
   const apply = useMutation({
     mutationFn: ({ scan, review }: { scan: Scan; review: Review }) => applyChange(project.id, scan, review),
@@ -98,17 +119,10 @@ export function useExternalChanges(project: Project) {
   const resetPendingCheck = usePendingCheck(needsCheck(scan, apply.isIdle), scan.refetch);
 
   function save(review: Review) {
-    if (!scan.data || scan.isFetching || writing.current) return false;
-    const { change, automatic } = review;
-    const { capture } = scan.data;
-    if (capture && change.kind === "modified") {
-      // A manual attempt can become due while recovering a lost reply.
-      const observation = `${capture.revision}:${change.revision_id}:${change.sha256}`;
-      if (automatic && attempted.current.get(change.path) === observation) return false;
-      attempted.current.set(change.path, observation);
-    }
+    const data = currentScan(scan);
+    if (!data || writing.current || !beginAttempt(data, review)) return false;
     writing.current = true;
-    apply.mutate({ scan: scan.data, review });
+    apply.mutate({ scan: data, review });
     return true;
   }
 

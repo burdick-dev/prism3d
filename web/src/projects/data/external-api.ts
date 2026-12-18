@@ -54,8 +54,7 @@ function validChange(change: ExternalChange) {
 
 function validScan(reply: Scan, project: Project) {
   if (reply?.location_revision !== project.location_revision) return false;
-  if (!count(reply.generation) || !Array.isArray(reply.changes)) return false;
-  return validList(reply.changes) && validCapture(reply);
+  return count(reply.generation) && validList(reply.changes) && validCapture(reply);
 }
 
 function validCapture({ changes, capture }: Scan) {
@@ -66,7 +65,7 @@ function validCapture({ changes, capture }: Scan) {
 }
 
 function validList(changes: ExternalChange[]) {
-  if (!changes.every(validChange)) return false;
+  if (!Array.isArray(changes) || !changes.every(validChange)) return false;
   return new Set(changes.map(({ path }) => path)).size === changes.length;
 }
 

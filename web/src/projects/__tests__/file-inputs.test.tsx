@@ -170,6 +170,10 @@ test("an interrupted upload retries with the same ID, model and inputs", async (
   await user.click(input);
   await user.click(submit);
   await dialog.findByRole("alert");
+  const file = dialog.getByLabelText<HTMLInputElement>("Project file");
+  await user.upload(file, new File(["other"], "other.gcode"));
+  expect(file.files?.[0]?.name).toBe("clip.gcode");
+  expect(file.disabled).toBe(true);
   expect(model.disabled).toBe(true);
   expect(input.disabled).toBe(true);
   expect(dialog.getByRole<HTMLInputElement>("textbox", { name: "Tool" }).disabled).toBe(true);
@@ -178,6 +182,7 @@ test("an interrupted upload retries with the same ID, model and inputs", async (
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const [attempt, retry] = api.sent("POST", files).map(({ body }) => body as FormData);
   expect(retry.get("save_id")).toBe(attempt.get("save_id"));
+  expect(await (retry.get("file") as File).text()).toBe("slice");
   expect(retry.get("model_id")).toBe("base");
   expect(retry.get("derivation")).toBe(attempt.get("derivation"));
   expect(JSON.parse(String(retry.get("derivation"))).revision_ids).toEqual(["base-2"]);

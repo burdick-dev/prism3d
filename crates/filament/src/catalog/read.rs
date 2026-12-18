@@ -15,6 +15,7 @@ use super::ErratumKind;
 use super::Error;
 use super::Filament;
 use super::Hardness;
+use super::Made;
 use super::Measurement;
 use super::Range;
 use super::Size;
@@ -186,12 +187,25 @@ fn measurements(db: &Connection, filament: &str) -> rusqlite::Result<Vec<Measure
                 direction: row.get("direction")?,
                 value: row.get("value")?,
                 plus_minus: row.get("plus_minus")?,
+                low: row.get("low")?,
+                high: row.get("high")?,
+                approximate: flag(row, "approximate")?,
+                made: made(row)?,
                 unit: row.get("unit")?,
                 standard: row.get("standard")?,
                 source: source(row, "source")?,
             })
         })?
         .collect()
+}
+
+/// How a result's test pieces were made. Opening the catalog refuses a way Prism3D does not know.
+fn made(row: &Row) -> rusqlite::Result<Option<Made>> {
+    let id: Option<String> = row.get("made")?;
+    id.map(|id| {
+        Made::of(&id).ok_or_else(|| malformed(row, "made", format!("made: unknown way {id:?}")))
+    })
+    .transpose()
 }
 
 /// The filament's errata, in the catalog's order. An erratum the page could not read is skipped,

@@ -8,6 +8,7 @@ use filament::catalog::Error;
 use filament::catalog::Family;
 use filament::catalog::MAX_QUERY;
 use filament::catalog::MAX_WORDS;
+use filament::catalog::Made;
 use filament::catalog::Owned;
 use filament::catalog::Query;
 use filament::catalog::Source;
@@ -500,7 +501,7 @@ fn each_result_from_a_data_sheet_names_its_source_in_order() {
         .filament("prusa-petg")
         .expect("query")
         .expect("filament");
-    let results: Vec<(&str, Option<&str>, f64, Source)> = petg
+    let results: Vec<(&str, Option<&str>, Option<f64>, Source)> = petg
         .datasheet
         .iter()
         .map(|result| {
@@ -515,16 +516,64 @@ fn each_result_from_a_data_sheet_names_its_source_in_order() {
     assert_eq!(
         results,
         [
-            ("tensile_strength", Some("XY"), 50.0, Source::MakerDataSheet),
-            ("heat_deflection_045", None, 74.0, Source::MakerDataSheet),
-            ("vicat_softening", None, 85.0, Source::OpenFilamentDatabase),
-            ("melt_flow_rate", None, 20.0, Source::OpenFilamentDatabase),
+            (
+                "tensile_strength",
+                Some("XY"),
+                Some(50.0),
+                Source::MakerDataSheet
+            ),
+            (
+                "heat_deflection_045",
+                None,
+                Some(74.0),
+                Source::MakerDataSheet
+            ),
+            (
+                "vicat_softening",
+                None,
+                Some(85.0),
+                Source::OpenFilamentDatabase
+            ),
+            (
+                "melt_flow_rate",
+                None,
+                Some(20.0),
+                Source::OpenFilamentDatabase
+            ),
+            ("tensile_modulus", Some("XY"), None, Source::MakerDataSheet),
+            (
+                "flexural_strength",
+                None,
+                Some(68.0),
+                Source::MakerDataSheet
+            ),
         ]
     );
     assert_eq!(petg.datasheet[0].plus_minus, Some(1.5));
     assert_eq!(petg.datasheet[0].standard.as_deref(), Some("ISO 527"));
     assert_eq!(petg.sources.get("nozzle"), Some(Source::MakerDataSheet));
     assert_eq!(petg.min_nozzle, Some(0.25));
+}
+
+#[test]
+fn a_result_carries_its_range_whether_it_is_approximate_and_how_its_pieces_were_made() {
+    let catalog = catalog();
+    let petg = catalog
+        .filament("prusa-petg")
+        .expect("query")
+        .expect("filament");
+    let range = &petg.datasheet[4];
+    assert_eq!(
+        (range.value, range.low, range.high),
+        (None, Some(1900.0), Some(2100.0))
+    );
+    assert!(!range.approximate);
+    assert_eq!(range.made, Some(Made::Printed));
+    let moulded = &petg.datasheet[5];
+    assert_eq!((moulded.low, moulded.high), (None, None));
+    assert!(moulded.approximate);
+    assert_eq!(moulded.made, Some(Made::Moulded));
+    assert_eq!(petg.datasheet[2].made, None);
 }
 
 #[test]

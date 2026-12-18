@@ -33,6 +33,10 @@ pub fn values(details: &Details) -> Vec<(String, Value)> {
             "value": result.value,
             "unit": result.unit,
             "plus_minus": result.plus_minus,
+            "low": result.low,
+            "high": result.high,
+            "approximate": result.approximate,
+            "made": result.made,
             "standard": result.standard,
         });
         (key, value)

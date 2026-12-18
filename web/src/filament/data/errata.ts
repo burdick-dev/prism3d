@@ -10,13 +10,27 @@ export type Measurement = {
   property: string;
   /** "XY", "Z", or null when the sheet does not say. */
   direction: string | null;
-  value: number;
+  /** The one result; null when the sheet gives only a range or a bound. */
+  value: number | null;
   plus_minus: number | null;
+  /** The lowest, for a range or a lower bound such as "> 30". */
+  low: number | null;
+  /** The highest, for a range or an upper bound such as "< 35". */
+  high: number | null;
+  /** The sheet gives the value as approximate, such as "~1.24". */
+  approximate: boolean;
+  /** How the test pieces were made, for a result that depends on it; null when the sheet does not
+   * say, or for a property of the plastic itself, such as density. */
+  made: Made | null;
   unit: string;
   standard: string | null;
   /** The catalog this result came from; one filament's results can come from more than one. */
   source: Source;
 };
+
+/** How the pieces a result was measured on were made: printed, injection moulded, or printed then
+ * annealed. */
+export type Made = "printed" | "moulded" | "annealed";
 
 /** A value a maker's sheet or store page states that the catalog held back (#222). */
 export type Erratum = {

@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::Details;
 use super::MeasurementDetails;
+use crate::catalog::Made;
 
 /// The values edited on a spool, by field key, such as `color.hex` or `filament.bed`. A data
 /// sheet result is `datasheet.<property>.<direction>`, its direction `XY`, `Z` or `-`, and its
@@ -60,13 +61,22 @@ pub struct Effective {
     pub yours: BTreeSet<String>,
 }
 
-/// A data sheet result as an edit gives it.
+/// A data sheet result as an edit gives it: a value, a range or a bound, or both.
 #[derive(Deserialize)]
 struct Result {
-    value: f64,
+    #[serde(default)]
+    value: Option<f64>,
     unit: String,
     #[serde(default)]
     plus_minus: Option<f64>,
+    #[serde(default)]
+    low: Option<f64>,
+    #[serde(default)]
+    high: Option<f64>,
+    #[serde(default)]
+    approximate: bool,
+    #[serde(default)]
+    made: Option<Made>,
     #[serde(default)]
     standard: Option<String>,
 }
@@ -133,11 +143,20 @@ fn edit_result(
     }
     let result: Result = serde_json::from_value(edit.clone())
         .map_err(|error| format!("The data sheet value {key} does not fit: {error}"))?;
+    if result.value.is_none() && result.low.is_none() && result.high.is_none() {
+        return Err(format!(
+            "The data sheet value {key} needs a value, a range or a bound."
+        ));
+    }
     let measurement = MeasurementDetails {
         property: property.to_string(),
         direction,
         value: result.value,
         plus_minus: result.plus_minus,
+        low: result.low,
+        high: result.high,
+        approximate: result.approximate,
+        made: result.made,
         unit: result.unit,
         standard: result.standard,
         source: None,

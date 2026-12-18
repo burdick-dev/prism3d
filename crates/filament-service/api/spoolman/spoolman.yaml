@@ -1,0 +1,532 @@
+openapi: 3.1.0
+info:
+  title: Prism3D's Spoolman-compatible API
+  version: 1.0.0-draft
+  description: |
+    The spool library as Spoolman's REST API v1, so Moonraker, OctoPrint-Spoolman and Home
+    Assistant use Prism3D as if it were a Spoolman server (ADR 0014). A client's server URL is
+    `https://<prism3d>/spoolman`, and the routes are under `/spoolman/api/v1`.
+
+    The routes and shapes follow Spoolman 0.27.1, whose own document is pinned in `upstream/`.
+    Each place this document differs from it is marked `x-differs`, with the reason, and the
+    tests fail on any difference that is not marked.
+
+    This first part covers the calls Moonraker and OctoPrint-Spoolman make: listing spools,
+    reading one, reporting usage, and the spool websocket. The rest of what ADR 0014 serves
+    follows.
+
+    There is no sign-in. Every request and websocket is checked against a client-IP allowlist,
+    which starts empty, and any request or websocket upgrade with an `Origin` header is refused.
+
+    Answers follow Spoolman: a missing value is left out rather than sent as `null`, times are UTC
+    and end in `Z`, a color is hex without `#`, and each `extra` value is a JSON-encoded string.
+  contact:
+    name: Prism3D
+    url: https://github.com/burdick-dev/prism3d
+  license:
+    name: AGPL-3.0-or-later
+    identifier: AGPL-3.0-or-later
+  x-spoolman-release: 0.27.1
+servers:
+  - url: /spoolman/api/v1
+tags:
+  - name: Spool
+    description: Spools, the filament taken off them, and their changes.
+paths:
+  /spool:
+    get:
+      operationId: findSpools
+      tags: [Spool]
+      summary: List spools
+      description: |
+        Every spool that is not used up, oldest first, as Spoolman lists them. A spool that was
+        removed is left out even with `allow_archived`, and still reads by its id.
+
+        The same path is also a websocket. It sends a `SpoolEvent` for every change the filament
+        service makes to a spool, whatever caused it, answers pings, and answers any text with
+        `{"status":"healthy"}`. The `299` answer below describes its messages, as Spoolman's own
+        document does. Moonraker reports usage only while it holds this websocket open.
+      parameters:
+        - name: allow_archived
+          in: query
+          description: Whether used-up spools are listed too. `true` and `True` both count.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The spools, with their total count in `x-total-count`.
+          headers:
+            x-total-count:
+              description: How many spools there are.
+              schema:
+                type: string
+                pattern: "^[0-9]+$"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Spool"
+              examples:
+                spools:
+                  value:
+                    - id: 31
+                      registered: "2026-10-14T16:02:37Z"
+                      filament:
+                        id: 4
+                        registered: "2026-10-14T16:02:37Z"
+                        name: Matte Sage
+                        material: PLA
+                        density: 1.24
+                        diameter: 1.75
+                        weight: 1000
+                        color_hex: 8FA382
+                        extra: {}
+                        tags: []
+                      remaining_weight: 803
+                      initial_weight: 1000
+                      used_weight: 197
+                      remaining_length: 269243.9
+                      used_length: 66053.7
+                      archived: false
+                      extra:
+                        code: '"P3X8R"'
+                      tags: []
+        "299":
+          $ref: "#/components/responses/SpoolEvent"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /spool/{spool_id}:
+    parameters:
+      - $ref: "#/components/parameters/spool_id"
+    get:
+      operationId: getSpool
+      tags: [Spool]
+      summary: Read a spool
+      description: |
+        One spool by its number, including one that is used up or removed.
+
+        The same path is also a websocket, for the events of this spool only.
+      responses:
+        "200":
+          description: The spool.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spool"
+              examples:
+                spool:
+                  $ref: "#/components/examples/spool"
+        "299":
+          $ref: "#/components/responses/SpoolEvent"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /spool/{spool_id}/use:
+    parameters:
+      - $ref: "#/components/parameters/spool_id"
+    put:
+      operationId: useSpool
+      tags: [Spool]
+      summary: Take filament off a spool
+      description: |
+        Takes a weight in grams, or a length in millimeters, off the spool: the public filament
+        API's usage report, with no print and no report id. A length is weighed with the spool's
+        diameter and density.
+
+        The remaining weight never goes below zero. Nothing in the request lets a repeat be
+        recognized, so a `use` that is sent again is taken off again; OctoPrint-Spoolman sends it
+        again after one second, so it is answered quickly.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpoolUseParameters"
+            examples:
+              length:
+                summary: Moonraker and OctoPrint-Spoolman report a length.
+                value:
+                  use_length: 1250.4
+              weight:
+                value:
+                  use_weight: 5.3
+      responses:
+        "200":
+          description: The spool, with the filament taken off.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spool"
+              examples:
+                spool:
+                  $ref: "#/components/examples/spool"
+        "400":
+          description: Both a weight and a length, or neither, were sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                both:
+                  value:
+                    message: Only specify either use_weight or use_length.
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: A length was sent for a spool whose diameter or density is not known.
+          x-differs: >-
+            Spoolman always knows a filament's diameter and density. A Prism3D spool may not, and
+            then a length can't be weighed (ADR 0014).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                unknown:
+                  value:
+                    message: This spool's diameter or density is not known, so a length can't be weighed.
+        "422":
+          $ref: "#/components/responses/Invalid"
+components:
+  parameters:
+    spool_id:
+      name: spool_id
+      in: path
+      required: true
+      description: The spool's number, which Prism3D never gives to another spool.
+      schema:
+        type: integer
+  responses:
+    SpoolEvent:
+      description: Websocket message
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SpoolEvent"
+          examples:
+            updated:
+              value:
+                type: updated
+                resource: spool
+                date: "2026-12-18T09:15:02Z"
+                payload:
+                  id: 57
+                  registered: "2026-11-02T18:40:11Z"
+                  filament:
+                    id: 12
+                    registered: "2026-11-02T18:40:11Z"
+                    density: 1.24
+                    diameter: 1.75
+                    extra: {}
+                  used_weight: 388.1
+                  used_length: 130131.0
+                  archived: false
+                  extra:
+                    code: '"K7Q2M"'
+    Refused:
+      description: The caller's address is not on the allowlist, or the request carries an `Origin` header.
+      x-differs: >-
+        Spoolman answers anyone. Prism3D answers only the addresses on its allowlist, and never a
+        browser (ADR 0014).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Message"
+          examples:
+            refused:
+              value:
+                message: This address may not use the Spoolman-compatible API.
+    NotFound:
+      description: No spool has this number.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Message"
+          examples:
+            missing:
+              value:
+                message: No spool with ID 58 found.
+    Invalid:
+      description: Validation Error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPValidationError"
+          examples:
+            not_a_number:
+              value:
+                detail:
+                  - loc: [body, use_length]
+                    msg: Input should be a valid number
+                    type: float_parsing
+  examples:
+    spool:
+      value:
+        id: 57
+        registered: "2026-11-02T18:40:11Z"
+        first_used: "2026-11-03T08:12:45Z"
+        last_used: "2026-12-18T09:15:02Z"
+        filament:
+          id: 12
+          registered: "2026-11-02T18:40:11Z"
+          name: Galaxy Black
+          vendor:
+            id: 3
+            registered: "2026-11-02T18:40:11Z"
+            name: Prusament
+            extra: {}
+          material: PLA
+          density: 1.24
+          diameter: 1.75
+          weight: 1000
+          spool_weight: 193
+          settings_extruder_temp: 215
+          settings_bed_temp: 60
+          color_hex: 1A1A1E
+          extra: {}
+          tags: []
+        price: 24.99
+        remaining_weight: 612.4
+        initial_weight: 1000
+        spool_weight: 193
+        used_weight: 387.6
+        remaining_length: 205345.2
+        used_length: 129963.1
+        location: Shelf A
+        archived: false
+        extra:
+          code: '"K7Q2M"'
+        tags:
+          - uid: K7Q2M
+            format: qr
+            added: "2026-11-02T18:40:11Z"
+  schemas:
+    Spool:
+      type: object
+      required: [id, registered, filament, used_weight, used_length, archived, extra]
+      properties:
+        id:
+          type: integer
+          description: The spool's number.
+        registered:
+          $ref: "#/components/schemas/Time"
+        first_used:
+          $ref: "#/components/schemas/Time"
+        last_used:
+          $ref: "#/components/schemas/Time"
+        filament:
+          $ref: "#/components/schemas/Filament"
+        price:
+          type: number
+          minimum: 0
+        remaining_weight:
+          type: number
+          minimum: 0
+          description: Grams left, never below zero.
+        initial_weight:
+          type: number
+          minimum: 0
+          description: The spool's starting weight in grams, without the spool.
+        spool_weight:
+          type: number
+          minimum: 0
+          description: The empty spool's weight in grams.
+        used_weight:
+          type: number
+          minimum: 0
+        remaining_length:
+          type: number
+          minimum: 0
+        used_length:
+          type: number
+          minimum: 0
+        location:
+          type: string
+          maxLength: 64
+          description: The name of the spool's place.
+        lot_nr:
+          type: string
+          maxLength: 64
+        comment:
+          type: string
+          maxLength: 1024
+        archived:
+          type: boolean
+          description: Whether the spool is used up.
+        extra:
+          $ref: "#/components/schemas/Extra"
+        tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+    Filament:
+      type: object
+      description: |
+        A filament and color in one size, as the spools' own values describe it. Spools whose values
+        all match share a filament; a spool with a value of its own has a filament of its own.
+      required: [id, registered, density, diameter, extra]
+      properties:
+        id:
+          type: integer
+        registered:
+          $ref: "#/components/schemas/Time"
+        name:
+          type: string
+          maxLength: 64
+        vendor:
+          $ref: "#/components/schemas/Vendor"
+        material:
+          type: string
+          maxLength: 64
+        price:
+          type: number
+          minimum: 0
+        density:
+          type: number
+          exclusiveMinimum: 0
+        diameter:
+          type: number
+          exclusiveMinimum: 0
+        weight:
+          type: number
+          exclusiveMinimum: 0
+        spool_weight:
+          type: number
+          minimum: 0
+        article_number:
+          type: string
+          maxLength: 64
+        comment:
+          type: string
+          maxLength: 1024
+        settings_extruder_temp:
+          type: integer
+          minimum: 0
+        settings_bed_temp:
+          type: integer
+          minimum: 0
+        color_hex:
+          $ref: "#/components/schemas/Hex"
+        multi_color_hexes:
+          type: string
+          pattern: "^[0-9A-Fa-f]{6,8}(,[0-9A-Fa-f]{6,8})+$"
+        multi_color_direction:
+          type: string
+          enum: [coaxial, longitudinal]
+        external_id:
+          type: string
+          maxLength: 256
+        extra:
+          $ref: "#/components/schemas/Extra"
+        tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+    Vendor:
+      type: object
+      description: A brand, as the spools' own values name it.
+      required: [id, registered, name, extra]
+      properties:
+        id:
+          type: integer
+        registered:
+          $ref: "#/components/schemas/Time"
+        name:
+          type: string
+          maxLength: 64
+        comment:
+          type: string
+          maxLength: 1024
+        empty_spool_weight:
+          type: number
+          minimum: 0
+        external_id:
+          type: string
+          maxLength: 256
+        extra:
+          $ref: "#/components/schemas/Extra"
+    Tag:
+      type: object
+      description: A tag on a spool or a filament.
+      required: [uid, added]
+      properties:
+        uid:
+          type: string
+        format:
+          type: string
+          description: "`qr` for the spool's own label, `nfc`, or `bambu_rfid` for a Bambu Lab RFID tray UUID."
+        added:
+          $ref: "#/components/schemas/Time"
+    SpoolUseParameters:
+      type: object
+      properties:
+        use_length:
+          type: [number, "null"]
+          description: Millimeters to take off.
+        use_weight:
+          type: [number, "null"]
+          description: Grams to take off.
+    SpoolEvent:
+      type: object
+      required: [type, resource, date, payload]
+      properties:
+        type:
+          type: string
+          enum: [added, updated, deleted]
+        resource:
+          const: spool
+        date:
+          $ref: "#/components/schemas/Time"
+        payload:
+          $ref: "#/components/schemas/Spool"
+    Message:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+    HTTPValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationError"
+    ValidationError:
+      type: object
+      required: [loc, msg, type]
+      properties:
+        loc:
+          type: array
+          items:
+            type: [string, integer]
+        msg:
+          type: string
+        type:
+          type: string
+        input:
+          description: The value that was refused.
+        ctx:
+          type: object
+    Extra:
+      type: object
+      description: Each value is a JSON-encoded string. A spool's carries its code as `code`.
+      additionalProperties:
+        type: string
+    Time:
+      type: string
+      description: A UTC time ending in `Z`.
+      pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    Hex:
+      type: string
+      description: A color as hex without `#`, with an optional alpha.
+      pattern: "^[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"

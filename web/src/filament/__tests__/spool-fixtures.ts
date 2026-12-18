@@ -109,6 +109,7 @@ export const spool12: Spool = {
   notes: "Strings a little above 220 °C.",
   added_at: "2026-12-01T10:00:00Z",
   archived_at: null,
+  removed_at: null,
   archive_reason: null,
   home: { code: "a", path: "Shelf A", column: null, row: null },
   tags: [

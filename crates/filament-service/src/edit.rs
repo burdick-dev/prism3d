@@ -105,11 +105,34 @@ pub async fn edit(
     form: Result<Json<SpoolEdit>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
+    let mut change = state.pool.begin().await?;
+    apply(&mut change, &code, form).await?;
+    change.commit().await?;
+    answer(&state, &code).await
+}
+
+/// The spool `code`'s form as it is stored, for a public API client's patch to change.
+pub async fn stored(change: &mut Change<'_>, code: &str) -> Result<SpoolEdit, Failure> {
+    let now = details(change, code).await?;
+    Ok(SpoolEdit {
+        starting_weight_grams: now.starting,
+        empty_spool_weight_grams: now.own_spool,
+        bought_on: now.bought_on,
+        seller: now.seller,
+        order_number: now.order_number,
+        price: now.price,
+        currency: now.currency,
+        lot: now.lot,
+        notes: now.notes,
+    })
+}
+
+/// Changes the spool `code` to `form` in `change`, for the app and the public API alike.
+pub async fn apply(change: &mut Change<'_>, code: &str, form: SpoolEdit) -> Result<(), Failure> {
     let edit = form
         .check()
         .map_err(|refusal| Failure::Refused(refusal.message()))?;
-    let mut change = state.pool.begin().await?;
-    let before = details(&mut change, &code).await?;
+    let before = details(change, code).await?;
     // Only a spool still on the spool it came on has an empty weight of its own to set or
     // correct; leaving it out keeps the one stored.
     let own_spool = match (before.on_own_spool, edit.empty_spool_weight_grams) {
@@ -125,8 +148,7 @@ pub async fn edit(
     };
     let changed = changes(&before, &edit, own_spool);
     if changed.is_empty() {
-        change.commit().await?;
-        return answer(&state, &code).await;
+        return Ok(());
     }
     let (price, currency) = match &edit.price {
         Some(price) => (Some(price.amount), Some(price.currency.as_str())),
@@ -147,9 +169,8 @@ pub async fn edit(
     .bind(edit.lot.as_deref())
     .bind(edit.notes.as_deref())
     .bind(edit.order_number.as_deref())
-    .execute(&mut *change)
+    .execute(&mut **change)
     .await?;
-    record(&mut change, before.id, "edited", Value::Object(changed)).await?;
-    change.commit().await?;
-    answer(&state, &code).await
+    record(change, before.id, "edited", Value::Object(changed)).await?;
+    Ok(())
 }

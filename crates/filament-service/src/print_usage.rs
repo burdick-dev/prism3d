@@ -55,6 +55,9 @@ struct Used {
     spool_id: Option<Uuid>,
     applied: Option<f64>,
     taken: f64,
+    /// The starting weight of the spool the print was first charged to, once a delete moved it
+    /// to a replacement.
+    charged_net: Option<f64>,
     usage_at: Option<DateTime<Utc>>,
     settled: bool,
 }
@@ -109,10 +112,7 @@ const MAX_GRAMS: f64 = 100_000.0;
 /// Applies every job record not applied since it last changed. Answers how many prints changed.
 pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    // One apply at a time, so a print's grams are never taken off twice.
-    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: print usage'))")
-        .execute(&mut *tx)
-        .await?;
+    lock(&mut tx).await?;
     // A print already stored keeps its spool, so only a new one needs the spot's place.
     let records: Vec<Used> = sqlx::query_as(concat!(
         "select pp.job_id, pp.holder, pp.position, p.id as place_id, p.kind as place_kind, \
@@ -120,7 +120,8 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
          pp.updated_at, case when j.ended_at is not null then exists (select 1 from job_events e \
            where e.job_id = j.id and e.kind = 'finished') end as ending, \
          sp.job_id is not null as known, sp.spool_id, sp.grams::float8 as applied, \
-         coalesce(sp.taken, 0)::float8 as taken, sp.usage_at, coalesce(sp.settled, false) as settled \
+         coalesce(sp.taken, 0)::float8 as taken, sp.charged_net_grams::float8 as charged_net, \
+         sp.usage_at, coalesce(sp.settled, false) as settled \
          from job_usage pp join jobs j on j.id = pp.job_id left ",
         report_place!(),
         " left join spool_prints sp on sp.job_id = pp.job_id and sp.holder = pp.holder \
@@ -150,6 +151,16 @@ pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
     Ok(u64::try_from(prints.len()).unwrap_or(u64::MAX))
 }
 
+/// Waits for any other change to what prints took off spools: one apply at a time, so a print's
+/// grams are never taken off twice, and a delete that moves prints to a replacement never runs
+/// while their usage is being worked out.
+pub(crate) async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: print usage'))")
+        .execute(&mut **tx)
+        .await
+        .map(|_| ())
+}
+
 /// Applies one spot's weight change and returns the print to store when it changed.
 async fn apply_one<'a>(
     tx: &mut Transaction<'_, Postgres>,
@@ -167,7 +178,7 @@ async fn apply_one<'a>(
         // No spool of yours was there when the job was first seen: none is charged later.
         return Ok((!used.unchanged(None, 0.0)).then(|| used.write(None, None, 0.0)));
     };
-    let grams = grams(used, spool.net).map(thousandths);
+    let grams = grams(used, used.charged_net.unwrap_or(spool.net)).map(thousandths);
     let taken = thousandths(taking(used, grams, spool.remaining));
     if used.unchanged(grams, taken) {
         return Ok(None);
@@ -312,6 +323,7 @@ mod tests {
             spool_id: None,
             applied: None,
             taken: 0.0,
+            charged_net: None,
             updated_at: DateTime::<Utc>::MIN_UTC,
             usage_at: None,
             settled: false,

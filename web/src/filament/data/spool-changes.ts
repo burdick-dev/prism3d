@@ -84,7 +84,22 @@ export const archiveSpool = (code: string, reason: ArchiveReason) =>
 export const restoreSpool = (code: string, weighing: Weighing) =>
   send<Spool>("POST", `${spoolPath(code)}/restore`, weighing);
 
-export const deleteSpool = (code: string) => send<null>("DELETE", spoolPath(code));
+/**
+ * Deletes a spool. One with prints or drying recorded names a `replacement` they move to, and
+ * whether the grams its prints took off come off the replacement too.
+ */
+export function deleteSpool(code: string, replacement?: { code: string; takeUsage: boolean }) {
+  const query = replacement
+    ? `?${new URLSearchParams({ replacement: replacement.code, take_usage: String(replacement.takeUsage) })}`
+    : "";
+  return send<null>("DELETE", `${spoolPath(code)}${query}`);
+}
+
+/** Removes a used-up spool from every list and picker; its page and prints stay. */
+export const removeSpool = (code: string) => send<Spool>("POST", `${spoolPath(code)}/removed`);
+
+/** Brings a removed spool back, still used up. */
+export const unremoveSpool = (code: string) => send<Spool>("DELETE", `${spoolPath(code)}/removed`);
 
 export const putOnSpool = (code: string, reusableSpoolId: string) =>
   send<Spool>("PUT", `${spoolPath(code)}/holder`, { reusable_spool_id: reusableSpoolId });

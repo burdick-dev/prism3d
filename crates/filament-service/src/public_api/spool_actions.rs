@@ -29,6 +29,7 @@ use super::problem::Problem;
 use super::spools::answered;
 use super::units::grams;
 use crate::AppState;
+use crate::Failure;
 use crate::finishing;
 use crate::moving;
 use crate::tags;
@@ -38,9 +39,23 @@ const PLACES: &str = "places:write";
 const CONDITION: &str = "condition:write";
 
 /// A JSON body, or the problem with it. Its values are read one by one, so each wrong one is named.
-fn body(form: Result<Json<Value>, JsonRejection>) -> Result<Value, Problem> {
+pub(super) fn body(form: Result<Json<Value>, JsonRejection>) -> Result<Value, Problem> {
     form.map(|Json(value)| value)
         .map_err(|rejection| Problem::invalid(vec![FieldError::body("", rejection.body_text())]))
+}
+
+/// Makes `change` to the spool `code`, which needs only `spools:write` and takes no body, and
+/// answers the spool as it is afterwards.
+pub(super) async fn plain(
+    caller: &Caller,
+    (state, code): (&AppState, &str),
+    params: HashMap<String, String>,
+    change: impl Future<Output = Result<(), Failure>>,
+) -> Result<Response, Problem> {
+    caller.needs(SPOOLS)?;
+    let units = Params(params).only_units()?;
+    change.await?;
+    answered(state, code, units).await
 }
 
 pub async fn used_up(
@@ -49,10 +64,8 @@ pub async fn used_up(
     Path(code): Path<SpoolCode>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, Problem> {
-    caller.needs(SPOOLS)?;
-    let units = Params(params).only_units()?;
-    finishing::mark_used_up(&state, &code).await?;
-    answered(&state, &code, units).await
+    let change = finishing::mark_used_up(&state, &code);
+    plain(&caller, (&state, &code), params, change).await
 }
 
 /// Brings a used-up spool back. What is left is an observation, so it needs `condition:write` too.
@@ -169,20 +182,25 @@ fn destination(form: &Value) -> Result<Destination, Problem> {
         return Ok(Destination::default());
     }
     let mut errors = Vec::new();
-    let code = place["code"].as_str().map(str::to_string);
-    if code.is_none() {
-        errors.push(FieldError::body("/place/code", "Send the place's code."));
-    }
-    let destination = Destination {
-        place: code,
-        column: spot(place, "column", &mut errors),
-        row: spot(place, "row", &mut errors),
-        position: spot(place, "position", &mut errors),
-    };
+    let destination = place_of(place, &mut errors);
     if errors.is_empty() {
         Ok(destination)
     } else {
         Err(Problem::invalid(errors))
+    }
+}
+
+/// The place a request's `place` names, and the spot in it; each thing wrong goes in `errors`.
+pub(super) fn place_of(place: &Value, errors: &mut Vec<FieldError>) -> Destination {
+    let code = place["code"].as_str().map(str::to_string);
+    if code.is_none() {
+        errors.push(FieldError::body("/place/code", "Send the place's code."));
+    }
+    Destination {
+        place: code,
+        column: spot(place, "column", errors),
+        row: spot(place, "row", errors),
+        position: spot(place, "position", errors),
     }
 }
 

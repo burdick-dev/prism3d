@@ -103,6 +103,17 @@ impl Problem {
         }
     }
 
+    /// The spool changed since the version the client named in `If-Match`.
+    pub fn changed() -> Self {
+        Self {
+            status: StatusCode::PRECONDITION_FAILED,
+            kind: "changed",
+            title: "The spool changed since you read it.",
+            detail: None,
+            errors: None,
+        }
+    }
+
     fn internal() -> Self {
         Self {
             status: StatusCode::INTERNAL_SERVER_ERROR,

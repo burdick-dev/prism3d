@@ -81,6 +81,9 @@ pub struct NewSpools {
     /// is found from its starting weight and how it was bought.
     #[serde(default)]
     pub size: Option<SizeKey>,
+    /// Anything else about the spool. The app adds it with none; a public API client may send it.
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 /// What a custom spool's values start from: a catalog filament by its id, or one of your spools
@@ -194,6 +197,7 @@ pub struct Checked {
     pub size: Option<SizeKey>,
     /// The spool whose own values the new spools keep.
     pub like: Option<SpoolCode>,
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -309,6 +313,7 @@ impl NewSpools {
             order_number: filled(self.order_number),
             bought_on: self.bought_on,
             lot: filled(self.lot),
+            notes: filled(self.notes),
             nfc_tag,
             rfid_tag,
             remaining_weight_grams,

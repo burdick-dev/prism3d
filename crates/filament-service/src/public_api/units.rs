@@ -107,24 +107,87 @@ impl Units {
     }
 }
 
+/// A unit a request may send, with what converts it to the stored unit.
+type Unit = (&'static str, fn(f64) -> f64);
+
 /// A weight a request sends, such as `{"value": 1, "unit": "kg"}`, in grams; or what is wrong with
 /// it, at the JSON Pointer `pointer`. A request may send any unit of weight.
 pub fn grams(weight: Option<&Value>, pointer: &str) -> Result<f64, FieldError> {
-    let wrong = |detail: &str| FieldError::body(pointer, detail);
-    let weight =
-        weight.ok_or_else(|| wrong("Send a weight, such as {\"value\": 120, \"unit\": \"g\"}."))?;
-    let value = weight["value"]
+    let units: &[Unit] = &[
+        ("g", |g| g),
+        ("kg", |kg| kg * 1000.0),
+        ("oz", |oz| oz * 28.349_523_125),
+        ("lb", |lb| lb * 453.592_37),
+    ];
+    read(
+        weight,
+        pointer,
+        ("weight", "g, kg, oz or lb", "120, \"unit\": \"g"),
+        units,
+    )
+}
+
+/// A length a request sends, in millimeters.
+pub fn millimeters(length: Option<&Value>, pointer: &str) -> Result<f64, FieldError> {
+    let units: &[Unit] = &[
+        ("mm", |mm| mm),
+        ("m", |m| m * 1000.0),
+        ("ft", |ft| ft * 304.8),
+    ];
+    read(
+        length,
+        pointer,
+        ("length", "mm, m or ft", "1.75, \"unit\": \"mm"),
+        units,
+    )
+}
+
+/// A temperature a request sends, in degrees Celsius.
+pub fn celsius(temperature: Option<&Value>, pointer: &str) -> Result<f64, FieldError> {
+    let units: &[Unit] = &[("C", |c| c), ("F", |f| (f - 32.0) * 5.0 / 9.0)];
+    read(
+        temperature,
+        pointer,
+        ("temperature", "C or F", "210, \"unit\": \"C"),
+        units,
+    )
+}
+
+/// A density a request sends, in g/cm³.
+pub fn density(density: Option<&Value>, pointer: &str) -> Result<f64, FieldError> {
+    let units: &[Unit] = &[("g/cm3", |d| d)];
+    read(
+        density,
+        pointer,
+        ("density", "g/cm3", "1.24, \"unit\": \"g/cm3"),
+        units,
+    )
+}
+
+/// A quantity a request sends, converted by the function of its unit among `units`. `what` names
+/// the kind of quantity, its units in words, and an example for the refusal.
+fn read(
+    quantity: Option<&Value>,
+    pointer: &str,
+    (kind, named, example): (&str, &str, &str),
+    units: &[Unit],
+) -> Result<f64, FieldError> {
+    let wrong = |detail: String| FieldError::body(pointer, detail);
+    let quantity = quantity.ok_or_else(|| {
+        wrong(format!(
+            "Send a {kind}, such as {{\"value\": {example}\"}}."
+        ))
+    })?;
+    let value = quantity["value"]
         .as_f64()
         .filter(|value| value.is_finite())
-        .ok_or_else(|| wrong("A weight's value is a number."))?;
-    let per_unit = match weight["unit"].as_str() {
-        Some("g") => 1.0,
-        Some("kg") => 1000.0,
-        Some("oz") => 28.349_523_125,
-        Some("lb") => 453.592_37,
-        _ => return Err(wrong("A weight's unit is g, kg, oz or lb.")),
-    };
-    Ok(value * per_unit)
+        .ok_or_else(|| wrong(format!("A {kind}'s value is a number.")))?;
+    let unit = quantity["unit"].as_str().unwrap_or_default();
+    let (_, convert) = units
+        .iter()
+        .find(|(name, _)| *name == unit)
+        .ok_or_else(|| wrong(format!("A {kind}'s unit is {named}.")))?;
+    Ok(convert(value))
 }
 
 /// An amount, kept to six significant digits so a conversion does not answer
@@ -205,6 +268,26 @@ mod tests {
         assert_eq!(
             super::grams(None, "/remaining").unwrap_err().pointer,
             "#/remaining"
+        );
+    }
+
+    #[test]
+    fn a_requests_length_temperature_and_density_are_read_in_the_stored_units() {
+        let length = json!({ "value": 0.00175, "unit": "m" });
+        assert!((super::millimeters(Some(&length), "/d").unwrap() - 1.75).abs() < 1e-9);
+        let hot = json!({ "value": 410, "unit": "F" });
+        assert_eq!(super::celsius(Some(&hot), "/t"), Ok(210.0));
+        let density = json!({ "value": 1.24, "unit": "g/cm3" });
+        assert_eq!(super::density(Some(&density), "/d"), Ok(1.24));
+        let wrong = json!({ "value": 1.24, "unit": "kg/m3" });
+        let error = super::density(Some(&wrong), "/filament/density").unwrap_err();
+        assert_eq!(error.pointer, "#/filament/density");
+        assert_eq!(error.detail, "A density's unit is g/cm3.");
+        let error = super::celsius(None, "/t").unwrap_err();
+        assert!(
+            error.detail.starts_with("Send a temperature"),
+            "{}",
+            error.detail
         );
     }
 

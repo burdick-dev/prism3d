@@ -34,6 +34,7 @@ pub struct Row {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
+    pub removed_at: Option<DateTime<Utc>>,
     pub place_code: Option<String>,
     pub place_name: Option<String>,
     pub spot_column: Option<i32>,
@@ -93,7 +94,7 @@ pub async fn read(pool: &PgPool, codes: &[String]) -> Result<Vec<Read>, sqlx::Er
          s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
          coalesce(s.own_spool_weight_grams, r.empty_weight_grams)::float8 as empty_grams, \
          s.bought_on, s.seller, s.order_number, s.price::text as price, s.currency, s.lot, \
-         s.notes, s.created_at, s.archived_at, \
+         s.notes, s.created_at, s.archived_at, s.removed_at, \
          greatest(s.created_at, (select max(e.created_at) from spool_events e \
          where e.spool_id = s.id)) as updated_at, \
          p.code as place_code, place_name(p.name, p.label, pr.name) as place_name, \
@@ -165,6 +166,8 @@ pub struct Filter<'a> {
     pub material: Option<&'a str>,
     /// A tag's letters and digits in upper case, as tags are compared.
     pub tag: Option<String>,
+    /// Whether removed spools are kept too.
+    pub removed: bool,
 }
 
 /// The codes of the spools `filter` keeps, newest first.
@@ -181,6 +184,7 @@ pub async fn codes(pool: &PgPool, filter: &Filter<'_>) -> Result<Vec<String>, sq
              and upper(regexp_replace(t.value, '[^0-9A-Za-z]', '', 'g')) = $4)) \
          and ($5::text is null or lower(btrim(coalesce(s.details_edited ->> 'filament.material', \
              s.details -> 'filament' ->> 'material'))) = lower(btrim($5))) \
+         and ($6 or s.removed_at is null) \
          order by s.created_at desc, s.number desc",
     )
     .bind(filter.state)
@@ -188,6 +192,7 @@ pub async fn codes(pool: &PgPool, filter: &Filter<'_>) -> Result<Vec<String>, sq
     .bind(filter.color_id)
     .bind(&filter.tag)
     .bind(filter.material)
+    .bind(filter.removed)
     .fetch_all(pool)
     .await
 }

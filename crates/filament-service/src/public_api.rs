@@ -9,7 +9,11 @@ mod page;
 mod places;
 mod problem;
 mod spool_actions;
+mod spool_lifecycle;
+mod spool_patch;
 mod spool_reads;
+mod spool_request;
+mod spool_writes;
 mod spools;
 mod units;
 
@@ -51,11 +55,16 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/api/filament/v1/spools",
-            get(spools::list).fallback(no_such_operation),
+            get(spools::list)
+                .post(spool_writes::add)
+                .fallback(no_such_operation),
         )
         .route(
             "/api/filament/v1/spools/{code}",
-            get(spools::one).fallback(no_such_operation),
+            get(spools::one)
+                .patch(spool_writes::edit)
+                .delete(spool_lifecycle::delete)
+                .fallback(no_such_operation),
         )
         .route(
             "/api/filament/v1/spools/{code}/used-up",
@@ -64,6 +73,14 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/filament/v1/spools/{code}/in-stock",
             post(spool_actions::in_stock).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/spools/{code}/removed",
+            post(spool_lifecycle::remove).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/spools/{code}/restored",
+            post(spool_lifecycle::restore).fallback(no_such_operation),
         )
         .route(
             "/api/filament/v1/spools/{code}/tags",
@@ -101,16 +118,22 @@ async fn no_such_operation() -> Problem {
 /// `body` with an `ETag` of `version`: the resource in the default units, so a client that asks
 /// for other units sees the same version.
 fn tagged(version: &Value, body: Value) -> Response {
+    let mut response = Json(body).into_response();
+    let etag = HeaderValue::from_str(&etag(version));
+    response
+        .headers_mut()
+        .extend(etag.into_iter().map(|etag| (ETAG, etag)));
+    response
+}
+
+/// The `ETag` of `version`, quoted.
+fn etag(version: &Value) -> String {
     let digest = Sha256::digest(version.to_string().as_bytes());
     let hex: String = digest[..8]
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let mut response = Json(body).into_response();
-    if let Ok(etag) = HeaderValue::from_str(&format!("\"{hex}\"")) {
-        response.headers_mut().insert(ETAG, etag);
-    }
-    response
+    format!("\"{hex}\"")
 }
 
 /// A request's query parameters, read so that every wrong one is named in a single 422.

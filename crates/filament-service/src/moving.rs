@@ -137,7 +137,11 @@ pub(crate) async fn seen(
 }
 
 /// Moves the spool with `code` to `to`, and records where it came from.
-async fn move_to(change: &mut Change<'_>, code: &str, to: &Destination) -> Result<(), Failure> {
+pub(crate) async fn move_to(
+    change: &mut Change<'_>,
+    code: &str,
+    to: &Destination,
+) -> Result<(), Failure> {
     let spool = history::current(change, code).await?;
     spool.in_use()?;
     let from: Where = sqlx::query_as(

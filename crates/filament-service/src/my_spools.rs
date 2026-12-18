@@ -274,10 +274,11 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
     let rows = rows(&state.pool).await?;
     let mut shelf = shelf(rows, &state.catalog);
-    let used_up: i64 =
-        sqlx::query_scalar("select count(*) from spools where archived_at is not null")
-            .fetch_one(&state.pool)
-            .await?;
+    let used_up: i64 = sqlx::query_scalar(
+        "select count(*) from spools where archived_at is not null and removed_at is null",
+    )
+    .fetch_one(&state.pool)
+    .await?;
     shelf.counts.used_up = usize::try_from(used_up).unwrap_or_default();
     Ok(Json(shelf).into_response())
 }

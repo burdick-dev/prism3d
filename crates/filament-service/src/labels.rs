@@ -83,10 +83,23 @@ async fn color(
     Path(file): Path<String>,
     Query(picks): Query<Picks>,
 ) -> Result<Response, Failure> {
-    let missing = || Failure::NotFound("No catalog color has that label.".into());
-    let (id, format) = split(&file).ok_or_else(missing)?;
-    let (filament, color) = state.catalog.color(id)?.ok_or_else(missing)?;
+    let (id, format) = split(&file).ok_or_else(no_color)?;
     let choices = picks.choices(Choices::COLOR, false)?;
+    draw_color(&state, id, (format, choices), picks.download.is_some()).await
+}
+
+fn no_color() -> Failure {
+    Failure::NotFound("No catalog color has that label.".into())
+}
+
+/// The label of the catalog color `id`, for the app and the public API alike.
+pub(crate) async fn draw_color(
+    state: &AppState,
+    id: &str,
+    (format, choices): (Format, Choices),
+    download: bool,
+) -> Result<Response, Failure> {
+    let (filament, color) = state.catalog.color(id)?.ok_or_else(no_color)?;
     // One path segment, as the web app's own links write it, whatever the catalog's id holds.
     let link = format!(
         "{}/filament/catalog/colors/{}",
@@ -96,7 +109,7 @@ async fn color(
     let label = Label::for_color(&filament, &color, choices, link);
     let name = format!("{} {} {}", filament.brand.name, filament.name, color.name);
     let draw = move || render(&label, format);
-    Ok(answer(draw, format, &name, picks.download.is_some()).await)
+    Ok(answer(draw, format, &name, download).await)
 }
 
 /// The values of the spool with `code` and the name of its home, the place it lives, as the
@@ -122,22 +135,32 @@ async fn spool(
     Path(file): Path<String>,
     Query(picks): Query<Picks>,
 ) -> Result<Response, Failure> {
-    let missing = || Failure::NotFound("No spool has that code.".into());
-    let (code, format) = split(&file).ok_or_else(missing)?;
-    let code = SpoolCode::from(code);
-    let (stored, home) = spool_facts(&state.pool, &code).await?.ok_or_else(missing)?;
-    let details = stored.0.shown();
+    let (code, format) = split(&file).ok_or_else(no_spool)?;
     let choices = picks.choices(Choices::SPOOL, true)?;
+    draw_spool(&state, code, (format, choices), picks.download.is_some()).await
+}
+
+fn no_spool() -> Failure {
+    Failure::NotFound("No spool has that code.".into())
+}
+
+/// The label of the spool `code`, for the app and the public API alike.
+pub(crate) async fn draw_spool(
+    state: &AppState,
+    code: &str,
+    (format, choices): (Format, Choices),
+    download: bool,
+) -> Result<Response, Failure> {
+    let code = SpoolCode::from(code);
+    let (stored, home) = spool_facts(&state.pool, &code)
+        .await?
+        .ok_or_else(no_spool)?;
+    let details = stored.0.shown();
     // The short link Figma gives the spool, so the QR code stays small.
     let link = format!("{}/filament/s/{code}", state.public_url);
     let label = Label::for_spool(&code, details.as_ref(), home.as_deref(), choices, link);
-    Ok(answer(
-        move || render(&label, format),
-        format,
-        &format!("spool {code}"),
-        picks.download.is_some(),
-    )
-    .await)
+    let draw = move || render(&label, format);
+    Ok(answer(draw, format, &format!("spool {code}"), download).await)
 }
 
 /// The name of the place with `id`, as the Places page names it, when a spool added to it makes
@@ -171,8 +194,18 @@ async fn place(
     Path(file): Path<String>,
     Query(picks): Query<Picks>,
 ) -> Result<Response, Failure> {
-    let missing = || Failure::NotFound("No place has that code.".into());
-    let (code, format) = split(&file).ok_or_else(missing)?;
+    let (code, format) = split(&file).ok_or_else(places::no_place)?;
+    draw_place(&state, code, format, picks.download.is_some()).await
+}
+
+/// The place code of the place `code`, for the app and the public API alike.
+pub(crate) async fn draw_place(
+    state: &AppState,
+    code: &str,
+    format: Format,
+    download: bool,
+) -> Result<Response, Failure> {
+    let missing = places::no_place;
     let id = places::id_of(&state.pool, code)
         .await?
         .ok_or_else(missing)?;
@@ -180,13 +213,7 @@ async fn place(
     let link = format!("{}/filament/places/{code}", state.public_url);
     let label = PlaceLabel::new(&kind, &name, link);
     let draw = move || render_place(&label, format);
-    Ok(answer(
-        draw,
-        format,
-        &format!("place {name}"),
-        picks.download.is_some(),
-    )
-    .await)
+    Ok(answer(draw, format, &format!("place {name}"), download).await)
 }
 
 /// The label `draw` makes, named after `name` when it is saved. Drawing runs on a blocking

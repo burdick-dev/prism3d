@@ -153,6 +153,17 @@ pub fn celsius(temperature: Option<&Value>, pointer: &str) -> Result<f64, FieldE
     )
 }
 
+/// A duration a request sends, in minutes.
+pub fn minutes(duration: Option<&Value>, pointer: &str) -> Result<f64, FieldError> {
+    let units: &[Unit] = &[("min", |min| min), ("h", |h| h * 60.0)];
+    read(
+        duration,
+        pointer,
+        ("duration", "min or h", "240, \"unit\": \"min"),
+        units,
+    )
+}
+
 /// A density a request sends, in g/cm³.
 pub fn density(density: Option<&Value>, pointer: &str) -> Result<f64, FieldError> {
     let units: &[Unit] = &[("g/cm3", |d| d)];

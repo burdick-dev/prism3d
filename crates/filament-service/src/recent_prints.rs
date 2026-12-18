@@ -1,6 +1,8 @@
 //! A spool's Recent prints (#12, Figma 261:2730): the jobs it fed, newest first, with how each went
 //! and the grams taken off it. The job's name, printer and end are read from the printer service's
 //! `jobs` and `job_events`, and how far it got from `job_usage`; this service writes none of them.
+//! A print a public API client reported (`client_prints`) is listed with them, by the name, printer
+//! and outcome the client gave, as of its latest report.
 
 use std::collections::HashMap;
 
@@ -24,7 +26,8 @@ pub struct Print {
     pub printer: Option<String>,
     /// When it ended, or when it started while it is printing.
     pub at: DateTime<Utc>,
-    /// `printing`, `finished`, `failed`, `stopped`, or `ended` when the printer did not say how.
+    /// `printing`, `finished`, `failed`, `stopped`, or `ended` when the printer did not say how. A
+    /// client's cancelled print is `stopped`.
     pub state: String,
     /// How far it got, from 0 to 1, when the printer said.
     pub progress: Option<f64>,
@@ -47,7 +50,7 @@ pub async fn recent(
     let rows: Vec<SpoolPrint> = sqlx::query_as(
         "select requested.id as spool_id, p.* \
          from (select distinct unnest($1::uuid[]) as id) requested \
-         cross join lateral ( \
+         cross join lateral (select * from (( \
              select j.id as job_id, j.name, j.printer_name as printer, \
              coalesce(j.ended_at, j.started_at) as at, \
              case when j.ended_at is null then 'printing' else coalesce( \
@@ -60,6 +63,13 @@ pub async fn recent(
              from spool_prints sp join jobs j on j.id = sp.job_id \
              where sp.spool_id = requested.id \
              group by j.id order by at desc, j.id limit $2 \
+           ) union all ( \
+             select cp.id, cp.name, cp.printer, cp.updated_at, \
+             case cp.outcome when 'cancelled' then 'stopped' else coalesce(cp.outcome, 'ended') end, \
+             null::float8, cp.grams::float8 \
+             from client_prints cp where cp.spool_id = requested.id \
+             order by cp.updated_at desc, cp.id limit $2 \
+           )) both_kinds order by at desc, job_id limit $2 \
          ) p order by requested.id, p.at desc, p.job_id",
     )
     .bind(spools)

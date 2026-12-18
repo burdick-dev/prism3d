@@ -72,7 +72,7 @@ pub async fn add(
 
 /// Whether the spool at `version` may be edited: with no `If-Match`, or one naming that version
 /// or `*`.
-fn matches(headers: &HeaderMap, version: &str) -> bool {
+pub(super) fn matches(headers: &HeaderMap, version: &str) -> bool {
     headers.get(IF_MATCH).is_none_or(|expected| {
         expected.to_str().is_ok_and(|expected| {
             expected

@@ -14,6 +14,7 @@ mod api_clients;
 mod api_token;
 mod catalog;
 mod changes;
+mod client_usage;
 mod custom;
 mod deleting;
 mod details;

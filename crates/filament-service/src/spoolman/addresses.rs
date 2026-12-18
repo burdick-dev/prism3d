@@ -100,14 +100,20 @@ async fn overlap(pool: &PgPool, network: &str) -> Result<Option<Overlap>, sqlx::
     .await
 }
 
-fn overlapping(found: &Overlap) -> Failure {
-    let Overlap {
+/// Why an entry overlapping another was refused, naming the other when it is still there.
+fn overlapping(found: Option<Overlap>) -> Failure {
+    let Some(Overlap {
         name,
         shown,
         covers,
         ours,
-    } = found;
-    Failure::Conflict(if *covers {
+    }) = found
+    else {
+        return Failure::Conflict(
+            "Another entry covers part of this address. Reload to see it.".into(),
+        );
+    };
+    Failure::Conflict(if covers {
         format!("{ours} is already covered by {name}'s entry, {shown}.")
     } else {
         format!(
@@ -117,15 +123,14 @@ fn overlapping(found: &Overlap) -> Failure {
     })
 }
 
+/// Adds an entry. Entries never overlap: the table refuses one that would, and the refusal
+/// names the entry in the way.
 async fn add(
     State(state): State<AppState>,
     adding: Result<Json<Adding>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(adding) = adding?;
     let (network, name) = checked(&adding)?;
-    if let Some(found) = overlap(&state.pool, &network).await? {
-        return Err(overlapping(&found));
-    }
     let added: Result<Address, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "insert into spoolman_addresses (id, network, name) values ($1, network($2::inet), $3) \
          returning id, {SHOWN} as network, name, created_at, last_request_at"
@@ -137,10 +142,7 @@ async fn add(
     .await;
     match added {
         Ok(address) => Ok((StatusCode::CREATED, Json(address)).into_response()),
-        // Another entry was added meanwhile.
-        Err(error) if overlaps(&error) => Err(Failure::Conflict(
-            "Another entry covering this address was just added. Reload to see it.".into(),
-        )),
+        Err(error) if overlaps(&error) => Err(overlapping(overlap(&state.pool, &network).await?)),
         Err(error) => Err(error.into()),
     }
 }
@@ -175,4 +177,36 @@ pub async fn admits(pool: &PgPool, caller: IpAddr) -> Result<bool, sqlx::Error> 
     .await?
     .rows_affected();
     Ok(admitted > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(failure: Failure) -> String {
+        match failure {
+            Failure::Conflict(message) => message,
+            _ => panic!("not a conflict"),
+        }
+    }
+
+    #[test]
+    fn an_overlap_names_the_entry_in_the_way_either_way_round() {
+        let found = |covers| Overlap {
+            name: "Lab".into(),
+            shown: "10.0.0.0/8".into(),
+            covers,
+            ours: "10.1.2.3".into(),
+        };
+        assert_eq!(
+            said(overlapping(Some(found(true)))),
+            "10.1.2.3 is already covered by Lab's entry, 10.0.0.0/8."
+        );
+        assert!(said(overlapping(Some(found(false)))).contains("is inside it"));
+    }
+
+    #[test]
+    fn an_overlap_whose_entry_was_removed_meanwhile_asks_for_a_reload() {
+        assert!(said(overlapping(None)).contains("Reload"));
+    }
 }

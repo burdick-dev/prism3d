@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
+import { ProjectsApp } from "../app";
 import { fileProblem } from "../data/import-file";
 import { useSaveProject } from "../data/use-library";
 import { ImportDialog } from "../library/import-download";
+import { searchPath, settings, settingsPath } from "./fixtures";
 
 const library = "/api/projects/library";
 const listing = {
@@ -48,6 +50,42 @@ function drop(zone: HTMLElement, files: File[]) {
   return fireEvent.drop(zone, { dataTransfer: { files, items: [] } });
 }
 
+test("only the selected result resumes an interrupted import, even without a snippet or preview", async () => {
+  const other = { title: "Cable clip", url: "https://models.example/clip", domain: "models.example", snippet: null };
+  const api = fakeApi({
+    [`GET ${library}`]: { body: { storage_configured: true, projects: [] } },
+    [`GET ${settingsPath}`]: { body: settings },
+    [`POST ${searchPath}`]: { body: { results: [listing, other] } },
+    [`POST ${library}`]: { status: 502 },
+  });
+  window.history.replaceState(null, "", "/projects/");
+  const user = userEvent.setup();
+  render(<ProjectsApp />);
+  await user.type(await screen.findByRole("searchbox"), "clip{Enter}");
+  const selected = within(await screen.findByRole("article", { name: other.title }));
+  await user.click(selected.getByRole("button", { name: "Import this model" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Import from models.example" }));
+  expect(dialog.getByRole("link", { name: "Open models.example" }).getAttribute("href")).toBe(other.url);
+  expect(dialog.queryByAltText("")).toBeNull();
+  drop(dialog.getByRole("group", { name: "3MF file" }), [file()]);
+  await dialog.findByRole("alert");
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const first = within(screen.getByRole("article", { name: listing.title }));
+  expect(first.getByRole("button", { name: "Import this model" })).toBeTruthy();
+  await user.click(selected.getByRole("button", { name: "Resume import" }));
+  expect(screen.getByText(saved.file_name)).toBeTruthy();
+  api.route(`POST ${library}`, { status: 200, body: { ...saved, source_url: other.url } });
+  await user.click(screen.getByRole("button", { name: "Retry import" }));
+  expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
+  const [original, retry] = api.sent("POST", library).map(({ body }) => body as FormData);
+  expect(retry.get("import_id")).toBe(original.get("import_id"));
+  expect(retry.get("source_url")).toBe(other.url);
+  expect(retry.get("search_title")).toBe(other.title);
+  expect(retry.has("search_snippet")).toBe(false);
+  expect(retry.has("search_thumbnail_url")).toBe(false);
+});
+
 test("the dialog keeps the selected listing link and can be dismissed without uploading", async () => {
   const { api, user } = beginImport();
   expect(screen.getByRole("dialog", { name: "Import from MakerWorld" })).toBeTruthy();
@@ -72,6 +110,10 @@ test("dropping a file saves immediately with the result context and opens the co
   expect(drop(zone, [file()])).toBe(false);
   expect(await screen.findByText(saved.file_name)).toBeTruthy();
   expect(screen.getByRole("status").textContent).toContain("Workshop Library");
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+  act(() => dialog.close());
+  expect(dialog.open).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
   expect(window.location.pathname).toBe("/projects/");
   expect(drop(document.body, [file()])).toBe(false);
   expect(api.sent("POST", library)).toHaveLength(1);
@@ -105,8 +147,10 @@ test("file picker and interrupted retry keep the original upload ID and file", a
 
 test("invalid drops stay in the same dialog and do not fetch links or submit files", () => {
   const { api, zone } = beginImport();
+  fireEvent.dragEnter(zone);
   expect(fireEvent.dragOver(zone)).toBe(false);
   expect(drop(zone, [])).toBe(false);
+  expect(screen.getByText(/drop your downloaded 3mf here/i)).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toMatch(/link|downloaded file/i);
   drop(zone, [file(), file()]);
   expect(screen.getByRole("alert").textContent).toMatch(/one/i);

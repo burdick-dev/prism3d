@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Banner, Button } from "../../ui";
 import type { SearchResult } from "../data/api";
@@ -112,6 +112,13 @@ export function ImportDialog({
     dismiss();
   }
 
+  function handleClose({ currentTarget }: SyntheticEvent<HTMLDialogElement>) {
+    // A platform close request isn't always cancelable, even during an upload.
+    if (currentTarget.open || !currentTarget.isConnected) return;
+    if (submitting.current) currentTarget.showModal();
+    else dismiss();
+  }
+
   return (
     <dialog
       className="dialog import-download"
@@ -123,12 +130,7 @@ export function ImportDialog({
         event.preventDefault();
         cancel();
       }}
-      onClose={({ currentTarget }) => {
-        // A platform close request isn't always cancelable, even during an upload.
-        if (currentTarget.open || !currentTarget.isConnected) return;
-        if (submitting.current) currentTarget.showModal();
-        else dismiss();
-      }}
+      onClose={handleClose}
     >
       <div className="dialog-body">
         <header>
@@ -151,7 +153,7 @@ function Listing({ result, name }: { result: SearchResult; name: string }) {
   return (
     <>
       <div className="import-listing">
-        {result.thumbnail_url ? <ResultThumbnail src={result.thumbnail_url} /> : null}
+        <ResultThumbnail src={result.thumbnail_url} />
         <div>
           <strong>{result.title}</strong>
           {result.snippet ? <p className="library-excerpt">{result.snippet}</p> : null}

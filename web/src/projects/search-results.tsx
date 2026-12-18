@@ -151,7 +151,7 @@ function ResultCard({ result, canImport }: { result: SearchResult; canImport: bo
   return (
     <article className="card project-result" aria-labelledby={title}>
       <div className="project-result-main">
-        {result.thumbnail_url ? <ResultThumbnail key={result.thumbnail_url} src={result.thumbnail_url} /> : null}
+        <ResultThumbnail key={result.thumbnail_url} src={result.thumbnail_url} />
         <div>
           <p className="project-label">{result.domain}</p>
           <h3 id={title}>{result.title}</h3>

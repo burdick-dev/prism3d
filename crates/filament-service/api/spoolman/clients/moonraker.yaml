@@ -1,0 +1,37 @@
+# The calls Moonraker's `spoolman` component makes to a Spoolman server, and the fields it reads,
+# from its source (ADR 0014). Its [spoolman] section's `server` is `https://<prism3d>/spoolman`;
+# Moonraker adds `/api`, so each path here is under `/spoolman/api/v1`. Mainsail and Fluidd reach
+# the API through Moonraker's proxy, which passes any `/v1/` call on; their calls are their own
+# contracts.
+client: Moonraker
+source: https://github.com/Arksine/moonraker/blob/79bfd1d53679a1f9d36057c2edcf8ef5c7377f51/moonraker/components/spoolman.py
+read: 2026-12-18
+calls:
+  - what: >-
+      Holds the spool websocket open, and reports usage only while it is. On a `deleted` event for
+      the active spool, it forgets that spool. It pings every 20 seconds.
+    websocket: /spool
+    answers:
+      "299":
+        reads: [/resource, /type, /payload/id]
+  - what: On connecting, checks that the active spool still exists, and forgets it on a 404.
+    method: get
+    path: /spool/{spool_id}
+    answers:
+      "200": {}
+      "404":
+        reads: [/message]
+  - what: >-
+      Every `sync_rate` seconds, 5 by default, reports the length each spool used since the last
+      report. On a 404 it forgets the spool; on any other error it keeps the length for the next
+      report.
+    method: put
+    path: /spool/{spool_id}/use
+    body:
+      use_length: 412.873
+    answers:
+      "200": {}
+      "404":
+        reads: [/message]
+      "400":
+        reads: [/message]

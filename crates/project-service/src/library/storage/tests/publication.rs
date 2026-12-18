@@ -132,7 +132,7 @@ async fn invalid_paths_never_create_any_directories() {
 }
 
 #[tokio::test]
-async fn neither_substituted_parents_nor_linked_leaves_are_followed() {
+async fn substituted_parent_directories_are_not_followed() {
     let dir = root().await;
     let backend = register(&dir).await;
     let project = Uuid::new_v4();
@@ -144,32 +144,40 @@ async fn neither_substituted_parents_nor_linked_leaves_are_followed() {
     assert_eq!(entry_count(outside.path()).await, 0);
     fs::remove_file(projects).await.unwrap();
 
-    let path = dir.path().join(PATH);
     let models = dir.path().join(DIR).join("Models");
     fs::create_dir_all(models.parent().unwrap()).await.unwrap();
     fs::symlink(outside.path(), &models).await.unwrap();
     conflict(publish(&backend, PATH, b"data").await);
     assert_eq!(entry_count(outside.path()).await, 0);
-    fs::remove_file(models).await.unwrap();
+}
 
+#[tokio::test]
+async fn linked_working_files_and_manifests_are_not_followed_or_replaced() {
+    let dir = root().await;
+    let backend = register(&dir).await;
+    let project = Uuid::new_v4();
+    let outside = root().await;
+    let path = dir.path().join(PATH);
     fs::create_dir_all(path.parent().unwrap()).await.unwrap();
     let external = outside.path().join("original");
     let original = manifest(project, 1);
     fs::write(&external, &original).await.unwrap();
     let metadata = dir.path().join(DIR).join("project.json");
-    for link in [&path, &metadata] {
-        fs::symlink(&external, link).await.unwrap();
-    }
+    fs::symlink(&external, &path).await.unwrap();
+    fs::symlink(&external, &metadata).await.unwrap();
     conflict(publish(&backend, PATH, &original).await);
     conflict(save(&backend, project, 2).await);
-    for link in [&path, &metadata] {
-        assert_eq!(fs::read_link(link).await.unwrap(), external);
-        fs::remove_file(link).await.unwrap();
-        fs::hard_link(&external, link).await.unwrap();
-    }
+    replace_symlink_with_hard_link(&path, &external).await;
+    replace_symlink_with_hard_link(&metadata, &external).await;
     conflict(publish(&backend, PATH, &original).await);
     conflict(save(&backend, project, 2).await);
     assert_eq!(fs::read(&external).await.unwrap(), original);
+}
+
+async fn replace_symlink_with_hard_link(link: &std::path::Path, target: &std::path::Path) {
+    assert_eq!(fs::read_link(link).await.unwrap(), target);
+    fs::remove_file(link).await.unwrap();
+    fs::hard_link(target, link).await.unwrap();
 }
 
 #[tokio::test]
@@ -229,9 +237,11 @@ async fn invalid_or_oversized_metadata_is_neither_published_nor_replaced() {
     fs::create_dir_all(metadata.parent().unwrap())
         .await
         .unwrap();
-    for bytes in [b"{}".to_vec(), oversized] {
-        fs::write(&metadata, &bytes).await.unwrap();
+    let unchanged = async |bytes: &[u8]| {
+        fs::write(&metadata, bytes).await.unwrap();
         conflict(save(&backend, id, 2).await);
         assert_eq!(fs::read(&metadata).await.unwrap(), bytes);
-    }
+    };
+    unchanged(b"{}").await;
+    unchanged(&oversized).await;
 }

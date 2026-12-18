@@ -77,12 +77,7 @@ impl Root {
             None if self.atomic_write(name, None, create)? => return Ok(true),
             None => self.file(name)?, // A concurrent creator won the rename.
         };
-        if existing.metadata()?.len() != size {
-            return Ok(false);
-        }
-        let mut hash = Sha256::new();
-        let count = io::copy(&mut existing.take(size + 1), &mut hash)?;
-        Ok(count == size && hash.finalize()[..] == sha256)
+        matches_working_copy(existing, size, sha256)
     }
 
     fn store_manifest(&self, name: &str, manifest: &ProjectManifest) -> io::Result<bool> {
@@ -175,4 +170,13 @@ impl Root {
         }
         Ok(())
     }
+}
+
+fn matches_working_copy(existing: File, size: u64, sha256: [u8; 32]) -> io::Result<bool> {
+    if existing.metadata()?.len() != size {
+        return Ok(false);
+    }
+    let mut hash = Sha256::new();
+    let count = io::copy(&mut existing.take(size + 1), &mut hash)?;
+    Ok(count == size && hash.finalize()[..] == sha256)
 }

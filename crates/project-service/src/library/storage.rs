@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::ApiError;
 use crate::three_mf::{BlobKey, Limits, Manifest, StagedPackage};
 pub(super) use destination::{Destination, DestinationId};
+pub(super) use publication::{MANIFEST_LIMIT, portable_character};
 pub(crate) use s3::{Bucket, Storage};
 
 /// Only service-created fetch directories and fixed-width, hex-encoded keys

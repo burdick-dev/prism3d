@@ -24,6 +24,8 @@ use tokio_tungstenite::tungstenite;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 const PRINTER: &str = "192.168.1.42";
+/// Another printer's address, on its own allowlist entry.
+const OTHER: &str = "192.168.1.50";
 const USE: &str = "/spool/{spool_id}/use";
 const LIST: &str = "/spool";
 
@@ -106,6 +108,24 @@ async fn socket(service: &Service, path: &str, extra: &[(&str, &str)]) -> Result
         Err(tungstenite::Error::Http(response)) => Err(response.status().as_u16()),
         Err(error) => panic!("{error}"),
     }
+}
+
+/// The websocket for every spool, opened from the printer.
+async fn socket_every(service: &Service) -> Socket {
+    socket(service, LIST, &[]).await.expect("websocket")
+}
+
+/// Whether the service closes `socket` within `wait`, reading past anything it sends first.
+async fn closes(socket: &mut Socket, wait: Duration) -> bool {
+    let closed = async {
+        loop {
+            match socket.next().await {
+                None | Some(Ok(tungstenite::Message::Close(_)) | Err(_)) => return,
+                Some(Ok(_)) => {}
+            }
+        }
+    };
+    tokio::time::timeout(wait, closed).await.is_ok()
 }
 
 /// The next text the websocket sends, as JSON.
@@ -276,8 +296,12 @@ async fn a_spool_s_own_websocket_sends_only_its_changes() {
     red(&service).await;
     red(&service).await;
     let mut socket = socket(&service, "/spool/2", &[]).await.expect("websocket");
+    let mut every = socket_every(&service).await;
 
+    // Spool 1's change is announced on its own before spool 2's, so spool 2's websocket has one
+    // change with nothing of its own in it.
     take(&service, "1", r#"{"use_weight": 10}"#).await;
+    until(&mut every, |message| about(message, "updated", 1)).await;
     take(&service, "2", r#"{"use_weight": 20}"#).await;
     let (_, before) = until(&mut socket, |message| {
         about(message, "updated", 2) && message["payload"]["used_weight"] == 20.0
@@ -300,4 +324,73 @@ async fn a_browser_or_an_unlisted_address_can_not_open_a_websocket() {
     )
     .await;
     assert_eq!(unlisted.err(), Some(403));
+}
+
+#[tokio::test]
+async fn a_websocket_ignores_binary_and_ends_when_the_client_closes_it() {
+    let (service, _) = listed().await;
+    let mut socket = socket_every(&service).await;
+
+    socket
+        .send(tungstenite::Message::Binary(vec![1, 2, 3].into()))
+        .await
+        .expect("send");
+    socket
+        .send(tungstenite::Message::Text("ping".into()))
+        .await
+        .expect("send");
+    // The binary message is not answered: the first answer is the text's.
+    let first = tokio::time::timeout(Duration::from_secs(10), socket.next())
+        .await
+        .expect("an answer in time")
+        .expect("open")
+        .expect("a message");
+    assert_eq!(
+        first,
+        tungstenite::Message::Text(r#"{"status":"healthy"}"#.into())
+    );
+
+    socket
+        .send(tungstenite::Message::Close(None))
+        .await
+        .expect("close");
+    assert!(closes(&mut socket, Duration::from_secs(10)).await);
+}
+
+#[tokio::test]
+async fn a_websocket_closes_when_any_spool_may_have_changed() {
+    let (service, _) = listed().await;
+    red(&service).await;
+    let mut socket = socket_every(&service).await;
+
+    // What the change stream says when more spools changed at once than it names.
+    sqlx::query("select notify_filament_change('spools', null)")
+        .execute(&service.pool)
+        .await
+        .expect("notify");
+    assert!(closes(&mut socket, Duration::from_secs(10)).await);
+}
+
+#[tokio::test]
+async fn a_websocket_closes_within_a_minute_of_its_address_leaving_the_allowlist() {
+    let (service, entry) = listed().await;
+    let body = json!({ "network": OTHER, "name": "Prusa MK4" });
+    let (status, body) = service.post("/api/filament/spoolman/addresses", body).await;
+    assert_eq!(status, 201, "{body}");
+    let mut kept = socket(&service, LIST, &[("x-prism3d-client-address", OTHER)])
+        .await
+        .expect("websocket");
+    let mut dropped = socket_every(&service).await;
+
+    let path = format!("/api/filament/spoolman/addresses/{entry}");
+    let (status, _) = service.send(Method::DELETE, &path, None).await;
+    assert_eq!(status, 204);
+    assert!(closes(&mut dropped, Duration::from_secs(90)).await);
+
+    // The other websocket, opened first, was checked too, and is still open.
+    kept.send(tungstenite::Message::Text("hello".into()))
+        .await
+        .expect("send");
+    let healthy = json!({ "status": "healthy" });
+    until(&mut kept, |message| *message == healthy).await;
 }

@@ -36,7 +36,7 @@ A dryer is a place. Putting a spool there only changes where it sits. Drying is 
 
 ## Projects
 
-The [current release](../guides/projects-library.md) opens a local import form and uses one storage destination. The [proposed import and storage workflows](projects.md) below replace the Discover handoff and the workshop-wide destination lock, not the Library's manual import form.
+The [Library guide](../guides/projects-library.md) covers the Discover dialog and Library's manual import form. Both use one storage destination. The [proposed storage workflow](projects.md#next-multiple-workshop-storage-locations) replaces the workshop-wide destination lock.
 
 [Drop a downloaded 3MF](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-836) keeps the selected listing in a dialog over Discover. Sign in, choose a print profile and download on the original site in a separate window or tab. Drop the completed file into Projects or use **Choose file**. Either starts the import, leaves the local copy alone and opens the saved project on success.
 

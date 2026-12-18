@@ -1,6 +1,6 @@
 import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
-import type { ProjectImport } from "../data/library-api";
+import { discoveryDetails, newImportId, type ProjectImport } from "../data/library-api";
 import { useLibrary, useSaveProject } from "../data/use-library";
 import { webUrl } from "../data/web-url";
 import { type ImportContext, LIBRARY, navigateProjects, projectAddress } from "../location";
@@ -34,17 +34,13 @@ export function ImportPage({ focus, context }: { focus: boolean; context?: Impor
 function ImportForm({ context }: { context?: ImportContext }) {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
-  const [source, setSource] = useState(context?.source ?? "");
+  const [source, setSource] = useState("");
   const [creator, setCreator] = useState("");
   const [license, setLicense] = useState("");
   const importId = useRef<string | null>(null);
   const save = useSaveProject();
   const match = context?.results.find(({ url }) => source.trim() === url);
-  const discovery = match && {
-    title: match.title,
-    snippet: match.snippet ?? undefined,
-    thumbnail_url: match.thumbnail_url,
-  };
+  const discovery = match && discoveryDetails(match);
   const draft = save.isPending ? null : importDraft(file, { title, source_url: source, creator, license, discovery });
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -156,13 +152,4 @@ function Cancel({ disabled }: { disabled?: boolean }) {
       Cancel
     </Button>
   );
-}
-
-/** Use secure randomness for a version 4 UUID even on local installations served over HTTP. */
-function newImportId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }

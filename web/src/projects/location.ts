@@ -23,7 +23,7 @@ const pathAt = () => window.location.pathname.replace(/\/+$/, "");
 const navigation = new EventTarget();
 
 /** Carried only through in-app navigation, never in the address or history. */
-export type ImportContext = { results: SearchResult[]; source?: string };
+export type ImportContext = { results: SearchResult[] };
 
 export function useProjectsLocation() {
   const [location, setLocation] = useState<{ path: string; arrived: boolean; importContext?: ImportContext }>(() => ({

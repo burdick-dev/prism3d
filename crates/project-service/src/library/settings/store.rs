@@ -245,6 +245,7 @@ async fn reconcile_deployment(
     };
     let changed = sqlx::query(
         "update project_storage_locations set bound_destination=$1,
+            revision_rules=case when bound_destination is null then revision_rules else '{}' end,
             id=case when bound_destination is null then id else gen_random_uuid() end
          where id=$2 and (bound_destination is null or not exists(select from projects where location_id=$2))",
     )

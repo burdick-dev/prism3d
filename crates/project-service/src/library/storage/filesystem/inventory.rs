@@ -32,11 +32,12 @@ impl Filesystem {
         path: &str,
         sha256: &str,
         expected: &[u8],
+        minimum: u64,
     ) -> Result<File, ApiError> {
         let (path, sha256) = (path.to_owned(), sha256.to_owned());
         self.inspect(directory, expected, move |project, _| {
             let mut copy = tempfile::tempfile()?;
-            project.snapshot(&path, &sha256, &mut copy)?;
+            project.snapshot(&path, &sha256, minimum, &mut copy)?;
             copy.rewind()?;
             Ok(copy)
         })
@@ -127,33 +128,45 @@ impl Root {
         Ok(before)
     }
 
-    fn snapshot(&self, path: &str, sha256: &str, copy: &mut impl Write) -> io::Result<()> {
+    fn snapshot(
+        &self,
+        path: &str,
+        sha256: &str,
+        minimum: u64,
+        copy: &mut impl Write,
+    ) -> io::Result<()> {
         if let Some((name, child)) = path.split_once('/') {
             let dir = self.descend(name)?;
             let before = fs::fstat(&dir.0)?;
-            dir.snapshot(child, sha256, copy)?;
+            dir.snapshot(child, sha256, minimum, copy)?;
             return unchanged(&before, &self.stat(name)?);
         }
-        self.snapshot_leaf(path, sha256, copy)
+        self.snapshot_leaf(path, sha256, minimum, copy)
     }
 
-    fn snapshot_leaf(&self, name: &str, sha256: &str, copy: &mut impl Write) -> io::Result<()> {
+    fn snapshot_leaf(
+        &self,
+        name: &str,
+        sha256: &str,
+        minimum: u64,
+        copy: &mut impl Write,
+    ) -> io::Result<()> {
         let before = self.stat(name)?;
         let size = before.st_size as u64;
         if !inventory::hashable(size) {
             return Err(ErrorKind::InvalidData.into());
         }
-        let (digest, settled) = self.copy(name, &before, copy)?;
-        if !settled || digest != sha256 {
+        let (digest, quiet) = self.copy(name, &before, copy)?;
+        if quiet < minimum || digest != sha256 {
             return Err(ErrorKind::InvalidData.into());
         }
         Ok(())
     }
 
-    fn copy(&self, name: &str, before: &Stat, out: &mut impl Write) -> io::Result<(String, bool)> {
+    fn copy(&self, name: &str, before: &Stat, out: &mut impl Write) -> io::Result<(String, u64)> {
         let file = self.file(name)?;
         unchanged(before, &fs::fstat(&file)?)?;
-        let settled = inventory::settled(file.metadata()?.modified()?);
+        let quiet = inventory::quiet_seconds(file.metadata()?.modified()?);
         let size = before.st_size as u64;
         let digest = three_mf::copy_and_hash(&mut (&file).take(size + 1), out, name, size)
             .map_err(|error| match error {
@@ -162,7 +175,7 @@ impl Root {
             })?;
         unchanged(before, &fs::fstat(&file)?)?;
         unchanged(before, &self.stat(name)?)?;
-        Ok((digest.to_string(), settled))
+        Ok((digest.to_string(), quiet))
     }
 }
 
@@ -221,9 +234,9 @@ impl Scan<'_> {
         let mut file = Observed::pending(path, size);
         if inventory::hashable(size) {
             self.bytes = self.bytes.checked_sub(size).ok_or(ErrorKind::InvalidData)?;
-            let (digest, settled) = dir.copy(name, &stat, &mut io::sink())?;
+            let (digest, quiet) = dir.copy(name, &stat, &mut io::sink())?;
             file.sha256 = Some(digest);
-            file.settled = settled;
+            file.quiet_seconds = quiet;
         }
         self.files.push(file);
         Ok(())

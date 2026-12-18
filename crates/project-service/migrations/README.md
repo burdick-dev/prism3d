@@ -61,3 +61,8 @@ the base revision of a copy left on another drive. Existing reservations
 start at the project's current location. A file can prefer a confirmed
 external path without changing an immutable revision or its download name.
 Upgrade all Projects instances together before reviewing external changes.
+
+Migration 11 stores overrides with workshop settings, storage locations and
+projects. Existing scopes inherit manual capture, full retention and individual
+history. Revisions start unpinned. Automatic captures record the triggering
+writer separately from authors and reviewers. No working files or blobs change.

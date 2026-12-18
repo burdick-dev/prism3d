@@ -36,6 +36,8 @@ pub(super) struct Change {
 #[derive(sqlx::FromRow)]
 pub(super) struct Tracked {
     pub path: String,
+    pub kind: String,
+    pub revision_age: i64,
     pub file_id: Uuid,
     pub revision_id: Uuid,
     pub revision_number: i32,
@@ -78,7 +80,7 @@ impl Tracked {
     }
 
     fn edit_kind(&self, item: &Observed) -> Kind {
-        if !item.settled || item.sha256.is_none() {
+        if !item.settled() || item.sha256.is_none() {
             Kind::Pending
         } else if self.current {
             Kind::Modified
@@ -93,7 +95,7 @@ impl Tracked {
         }
         let mut change = self.change(self.edit_kind(item));
         change.size = item.size;
-        change.sha256 = item.sha256.clone().filter(|_| item.settled);
+        change.sha256 = item.sha256.clone().filter(|_| item.settled());
         Some(change)
     }
 }
@@ -113,7 +115,7 @@ fn untracked(item: Observed, models: &[Model]) -> Option<Change> {
     let model = models
         .iter()
         .find(|model| Some(model.path.as_str()) == parent);
-    let hash = item.sha256.filter(|_| item.settled);
+    let hash = if item.settled() { item.sha256 } else { None };
     Some(Change {
         kind: if hash.is_some() {
             Kind::New

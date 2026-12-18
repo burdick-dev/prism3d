@@ -151,6 +151,7 @@ async fn distinct_files_share_bytes_but_keep_their_own_revision_trees() {
         .s3
         .list_objects_v2()
         .bucket(BUCKET)
+        .prefix("parts/sha256/")
         .send()
         .await
         .unwrap();

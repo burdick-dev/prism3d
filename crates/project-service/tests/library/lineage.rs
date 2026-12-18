@@ -34,12 +34,12 @@ impl Library {
         response_json(response, status).await
     }
 
-    async fn put(&self, path: &str, body: Value, status: u16) -> Value {
+    pub(super) async fn put(&self, path: &str, body: Value, status: u16) -> Value {
         self.write_json(self.writer, Method::PUT, path, body, status)
             .await
     }
 
-    async fn create_model(&self, name: &str, status: u16) -> Value {
+    pub(super) async fn create_model(&self, name: &str, status: u16) -> Value {
         let body = json!({"name": name});
         self.write_json(self.writer, Method::POST, "models", body, status)
             .await
@@ -304,10 +304,7 @@ async fn invalid_and_cross_project_references_leave_both_projects_unchanged() {
     assert_eq!(response_json(read_other().await, 200).await, foreign);
 }
 
-#[tokio::test]
-async fn readers_see_models_and_inputs_but_cannot_change_them() {
-    let storage = Rustfs::start().await;
-    let case = Library::start(&storage).await;
+pub(super) async fn add_reader(case: &Library) -> Uuid {
     let reader = Uuid::new_v4();
     sqlx::query(
         "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
@@ -317,6 +314,14 @@ async fn readers_see_models_and_inputs_but_cannot_change_them() {
     .execute(case.api.pool())
     .await
     .unwrap();
+    reader
+}
+
+#[tokio::test]
+async fn readers_see_models_and_inputs_but_cannot_change_them() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let reader = add_reader(&case).await;
     let plate = uuid(&case.imported["revision_id"]);
     let source = upload(Uuid::new_v4(), "part.step", b"source", None);
     let source = uuid(&case.save(source, 201).await["revision_id"]);

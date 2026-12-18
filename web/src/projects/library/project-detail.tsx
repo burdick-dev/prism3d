@@ -11,6 +11,7 @@ import { MoveProject } from "./move-project";
 import { BackToLibrary, LibraryHeading, LibraryReadFeedback, ProjectMissing } from "./parts";
 import { ProjectCover } from "./project-cover";
 import { FileAction } from "./save-file";
+import { WorkingDirectory } from "./working-directory";
 
 export function ProjectDetail({ id, focus }: { id: string; focus: boolean }) {
   const project = useProject(id);
@@ -85,6 +86,7 @@ function ProjectAttribution({ project, focus }: { project: Project; focus: boole
         </dl>
       ) : null}
       <ProjectStorage project={project} />
+      <WorkingDirectory key={project.location_revision} project={project} />
     </div>
   );
 }

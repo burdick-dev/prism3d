@@ -6,7 +6,7 @@ use base64::engine::general_purpose::STANDARD;
 
 use crate::discover::communities;
 use crate::discover::credentials::Vault;
-use crate::library::{Inboxes, Storage, StorageKey};
+use crate::library::{Inboxes, Storage, StorageKey, SupportFolders};
 
 pub struct Config {
     pub(crate) builtin: Vec<communities::Entry>,
@@ -15,6 +15,7 @@ pub struct Config {
     pub(crate) storage: Storage,
     pub(crate) storage_key: Option<StorageKey>,
     pub(crate) storage_roots: BTreeMap<String, PathBuf>,
+    pub(crate) support_folders: SupportFolders,
     pub(crate) inboxes: Inboxes,
 }
 
@@ -27,6 +28,7 @@ impl Default for Config {
             storage: Storage::default(),
             storage_key: None,
             storage_roots: BTreeMap::new(),
+            support_folders: SupportFolders::default(),
             inboxes: Inboxes::default(),
         }
     }
@@ -65,6 +67,9 @@ impl Config {
         }
         if let Some(raw) = lookup("PROJECT_STORAGE_ROOTS").filter(|s| !s.is_empty()) {
             config.storage_roots = storage_roots(&raw)?;
+        }
+        if let Some(raw) = lookup("PROJECT_SUPPORT_FOLDERS").filter(|s| !s.is_empty()) {
+            config.support_folders = SupportFolders::parse(&raw)?;
         }
         if let Some(raw) = lookup("PROJECT_INBOXES").filter(|s| !s.is_empty()) {
             config.inboxes = Inboxes::parse(&raw, &config.storage_roots)?;
@@ -114,6 +119,25 @@ fn storage_roots(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {
 #[cfg(test)]
 mod tests {
     use super::{Config, Storage};
+
+    #[test]
+    fn support_folder_overrides_cannot_replace_core_folders_or_name_paths() {
+        let config = |value: &str| {
+            Config::from_lookup(|name| (name == "PROJECT_SUPPORT_FOLDERS").then(|| value.into()))
+        };
+        assert!(config(r#"{"documents":"Build notes","extras":"Hardware"}"#).is_ok());
+        for invalid in [
+            r#"{"models":"Design"}"#,
+            r#"{"documents":"../outside"}"#,
+            r#"{"images":"plates"}"#,
+            r#"{"images":"PROJECT.JSON"}"#,
+            r#"{"extras":"documents"}"#,
+            r#"{"images":"NUL"}"#,
+            r#"{"extras":""}"#,
+        ] {
+            assert!(config(invalid).is_err(), "accepted {invalid}");
+        }
+    }
 
     #[test]
     fn inboxes_require_explicit_access_and_separate_server_directories() {

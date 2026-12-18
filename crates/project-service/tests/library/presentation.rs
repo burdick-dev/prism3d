@@ -64,6 +64,11 @@ async fn the_library_reads_embedded_details_and_keeps_the_cover_private() {
     assert_eq!(saved["discovery"]["snippet"], "Indexed snippet");
     assert_eq!(saved["discovery"]["thumbnail_url"], BRAVE_PREVIEW);
     let detail = format!("/{}", saved["id"].as_str().unwrap());
+    let path = format!("{detail}/project.json");
+    let manifest = response_json(api.get(&path, Some(profile)).await, 200).await;
+    for field in ["title", "creator", "license", "source_url"] {
+        assert_eq!(manifest[field], saved[field]);
+    }
     let list = response_json(api.get("", Some(profile)).await, 200).await;
     assert_eq!(list["projects"][0], saved);
     assert_eq!(
@@ -194,6 +199,7 @@ async fn a_large_older_model_is_enriched_from_its_prefix() {
         .s3
         .list_objects_v2()
         .bucket(BUCKET)
+        .prefix("parts/sha256/")
         .send()
         .await
         .unwrap();

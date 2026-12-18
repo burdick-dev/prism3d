@@ -1,12 +1,14 @@
-//! A flat, dedicated directory. The marker and blobs are siblings so a single
+//! The marker, blobs and Projects directory are siblings so a single
 //! open directory pins the verified mount for the duration of each operation.
+
+mod publication;
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use flate2::bufread::GzDecoder;
-use rustix::fs::{self, AtFlags, Dir, Mode, OFlags, RenameFlags};
+use rustix::fs::{self, AtFlags, Dir, Mode, OFlags};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
@@ -297,27 +299,6 @@ impl Root {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(())
-    }
-
-    /// Publish only a complete file, returning false if another writer won.
-    fn publish(&self, name: &str, mut data: impl Read) -> io::Result<bool> {
-        let temp = format!(".pending-{}", Uuid::new_v4());
-        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-        let mut file = File::from(fs::openat(&self.0, &temp, flags, Mode::RUSR | Mode::WUSR)?);
-        let written = io::copy(&mut data, &mut file).and_then(|_| file.sync_all());
-        let result = written.and_then(|()| {
-            match fs::renameat_with(&self.0, &temp, &self.0, name, RenameFlags::NOREPLACE) {
-                Ok(()) => Ok(true),
-                Err(rustix::io::Errno::EXIST) => Ok(false),
-                Err(error) => Err(error.into()),
-            }
-        });
-        if matches!(result, Ok(true)) {
-            self.0.sync_all()?;
-        } else {
-            fs::unlinkat(&self.0, &temp, AtFlags::empty())?;
-        }
-        result
     }
 }
 

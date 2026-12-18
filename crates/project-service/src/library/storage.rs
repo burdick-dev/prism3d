@@ -1,6 +1,7 @@
 mod destination;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod filesystem;
+mod publication;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) mod read_only;
 mod s3;

@@ -45,3 +45,11 @@ Composite foreign keys keep both ends in the same project. `save_model_id` and
 `on_save` distinguish the original upload request from later organization and
 input annotations when replaying a receipt. No stored bytes move. Upgrade all
 Projects instances together; older writers cannot supply model names.
+
+Migration 9 tracks each project's working generation, supporting folder names,
+last successful publication and occupied working paths. Each path reservation
+commits before the copy; the completed copy and manifest receipt are scoped to
+the location revision. Existing projects start pending with default folders;
+the migration writes no files or objects. Upgrade Projects instances together
+so every writer advances the generation. Back up the database, immutable blobs
+and working directories: the latter may contain unsaved external changes.

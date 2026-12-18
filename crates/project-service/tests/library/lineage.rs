@@ -277,7 +277,7 @@ async fn invalid_and_cross_project_references_leave_both_projects_unchanged() {
 
     let other = form(Uuid::new_v4(), "Other", SOURCE, fixture());
     let other = response_json(case.api.import(case.writer, other).await, 201).await;
-    let other_path = format!("/{}/files", uuid(&other["id"]));
+    let other_path = format!("/{}/files", project_id(&other));
     let read_other = || case.api.get(&other_path, Some(case.writer));
     let foreign = response_json(read_other().await, 200).await;
     let foreign_model = uuid(&foreign["models"][0]["id"]);

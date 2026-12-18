@@ -265,7 +265,7 @@ async fn support_folder_defaults_are_per_project_not_per_server_restart() {
     let writer = Uuid::new_v4();
     let upload_project = || form(Uuid::new_v4(), "Desk bracket", SOURCE, fixture());
     let saved = response_json(api.import(writer, upload_project()).await, 201).await;
-    let old = uuid(&saved["id"]);
+    let old = project_id(&saved);
     let case = Library {
         api: Api::start_on(api.postgres.clone(), storage.config(BUCKET)).await,
         writer,
@@ -282,7 +282,7 @@ async fn support_folder_defaults_are_per_project_not_per_server_restart() {
         "Manuals/notes.txt"
     );
     let fresh = response_json(case.api.import(writer, upload_project()).await, 201).await;
-    let fresh = status(&case.api, uuid(&fresh["id"]), writer).await;
+    let fresh = status(&case.api, project_id(&fresh), writer).await;
     assert_ne!(fresh["directory"], info["directory"]);
 }
 
@@ -311,7 +311,7 @@ async fn project_attachments_are_native_files_in_their_kind_folders() {
 async fn moving_republishes_from_immutable_bytes_and_leaves_external_edits_at_the_source() {
     let storage = Rustfs::start().await;
     let case = LibraryMove::start(&storage, &storage.endpoint).await;
-    let id = uuid(&case.project["id"]);
+    let id = project_id(&case.project);
     let source = &case.project["location_id"];
     let info = status(&case.api, id, case.writer).await;
     let directory = ready_directory(&info, source);
@@ -363,7 +363,7 @@ async fn moving_republishes_from_immutable_bytes_and_leaves_external_edits_at_th
 async fn blocked_publication_preserves_a_foreign_file_until_a_writer_retries() {
     let storage = Rustfs::start().await;
     let case = LibraryMove::start(&storage, &storage.endpoint).await;
-    let id = uuid(&case.project["id"]);
+    let id = project_id(&case.project);
     case.move_to(case.writer, &case.project, &case.archive, 200)
         .await;
     let info = status(&case.api, id, case.writer).await;

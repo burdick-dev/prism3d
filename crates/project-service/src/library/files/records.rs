@@ -61,8 +61,9 @@ pub(super) async fn history(
         .fetch_one(&mut *tx)
         .await?;
     let rules = Layers::project(&mut tx, project).await?;
-    let inputs = sqlx::query_scalar(
-        "select input_revision_id from project_revision_inputs where project_id=$1",
+    let protected = sqlx::query_scalar(
+        "select input_revision_id from project_revision_inputs where project_id=$1
+         union select revision_id from project_snapshot_entries where project_id=$1",
     )
     .bind(project)
     .fetch_all(&mut *tx)
@@ -72,7 +73,7 @@ pub(super) async fn history(
     for file in &mut files {
         rules
             .rule(&file.kind)
-            .annotate(&mut file.revisions, &inputs);
+            .annotate(&mut file.revisions, &protected);
     }
     let models = sqlx::query_as(
         "select id, name from project_models where project_id = $1 order by lower(name), id",

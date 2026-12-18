@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 import type { ProjectHistory } from "../data/file-api";
 import { LibraryReadError, type Project } from "../data/library-api";
 import { fileCount, projectDescription, projectSource } from "../data/project-presentation";
@@ -15,6 +15,8 @@ import { ProjectCover } from "./project-cover";
 import { FileAction } from "./save-file";
 import { WorkingDirectory } from "./working-directory";
 import "./project-detail.css";
+
+const Snapshots = lazy(() => import("../snapshots/panel"));
 
 export function ProjectDetail({ id, focus }: { id: string; focus: boolean }) {
   const project = useProject(id);
@@ -143,6 +145,7 @@ function ProjectFiles({ project, directory }: Workspace) {
           {history.data && <FileActions project={project} history={history.data} />}
         </div>
       </header>
+      <SnapshotSection project={project} history={history.data} />
       {project.can_move && <RevisionPolicies projectId={project.id} />}
       {project.file_count !== undefined && (
         <LibraryReadFeedback
@@ -154,6 +157,32 @@ function ProjectFiles({ project, directory }: Workspace) {
       )}
       <FileList project={project} history={history.data} directory={directory} />
     </section>
+  );
+}
+
+function SnapshotSection({ project, history }: { project: Project; history?: ProjectHistory }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (!history || !Number.isSafeInteger(history.generation)) return null;
+  return (
+    <div>
+      <button
+        type="button"
+        className="project-chip"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        Snapshots
+      </button>
+      <section id={id} aria-label="Snapshots" hidden={!open}>
+        {open && (
+          <Suspense fallback={<p role="status">Loading snapshots…</p>}>
+            <Snapshots project={project} history={history} />
+          </Suspense>
+        )}
+      </section>
+    </div>
   );
 }
 

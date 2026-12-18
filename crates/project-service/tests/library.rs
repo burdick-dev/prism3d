@@ -19,6 +19,10 @@ mod presentation;
 mod revisions;
 #[path = "library/settings.rs"]
 mod settings;
+#[path = "library/snapshot_export.rs"]
+mod snapshot_export;
+#[path = "library/snapshots.rs"]
+mod snapshots;
 #[path = "library/working.rs"]
 mod working;
 

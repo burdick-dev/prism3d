@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::Details;
 use super::MeasurementDetails;
-use crate::catalog::Made;
+use crate::catalog::Amount;
 
 /// The values edited on a spool, by field key, such as `color.hex` or `filament.bed`. A data
 /// sheet result is `datasheet.<property>.<direction>`, its direction `XY`, `Z` or `-`, and its
@@ -61,22 +61,12 @@ pub struct Effective {
     pub yours: BTreeSet<String>,
 }
 
-/// A data sheet result as an edit gives it: a value, a range or a bound, or both.
+/// A data sheet result as an edit gives it: a value, a range or a bound, with its unit.
 #[derive(Deserialize)]
 struct Result {
-    #[serde(default)]
-    value: Option<f64>,
+    #[serde(flatten)]
+    amount: Amount,
     unit: String,
-    #[serde(default)]
-    plus_minus: Option<f64>,
-    #[serde(default)]
-    low: Option<f64>,
-    #[serde(default)]
-    high: Option<f64>,
-    #[serde(default)]
-    approximate: bool,
-    #[serde(default)]
-    made: Option<Made>,
     #[serde(default)]
     standard: Option<String>,
 }
@@ -164,27 +154,13 @@ fn typed_result(
 ) -> std::result::Result<MeasurementDetails, String> {
     let result: Result = serde_json::from_value(edit.clone())
         .map_err(|error| format!("The data sheet value {key} does not fit: {error}"))?;
-    if result.value.is_none() && result.low.is_none() && result.high.is_none() {
-        return Err(format!(
-            "The data sheet value {key} needs a value, a range or a bound."
-        ));
-    }
-    if let (Some(low), Some(high)) = (result.low, result.high)
-        && low > high
-    {
-        return Err(format!(
-            "The data sheet value {key} has its lowest, {low}, above its highest, {high}."
-        ));
+    if let Some(fault) = result.amount.fault() {
+        return Err(format!("The data sheet value {key} {fault}."));
     }
     Ok(MeasurementDetails {
         property: property.to_string(),
         direction,
-        value: result.value,
-        plus_minus: result.plus_minus,
-        low: result.low,
-        high: result.high,
-        approximate: result.approximate,
-        made: result.made,
+        amount: result.amount,
         unit: result.unit,
         standard: result.standard,
         source: None,
@@ -247,4 +223,80 @@ pub fn changed(before: &Details, after: &Details) -> Vec<String> {
         keys.push("other".to_string());
     }
     keys
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::MeasurementDetails;
+    use super::edit_result;
+
+    fn tensile(value: f64) -> MeasurementDetails {
+        let mut result = MeasurementDetails {
+            property: "tensile_strength".to_string(),
+            direction: Some("XY".to_string()),
+            unit: "MPa".to_string(),
+            ..MeasurementDetails::default()
+        };
+        result.amount.value = Some(value);
+        result
+    }
+
+    #[test]
+    fn an_edit_puts_a_result_in_changes_it_or_takes_it_out() {
+        let mut datasheet = vec![tensile(50.0)];
+        let range = json!({ "low": 48, "high": 55, "unit": "MPa" });
+        edit_result(&mut datasheet, "tensile_strength.XY", &range).expect("fits");
+        assert_eq!(datasheet.len(), 1);
+        assert_eq!(
+            (datasheet[0].amount.low, datasheet[0].amount.high),
+            (Some(48.0), Some(55.0))
+        );
+        assert_eq!(datasheet[0].source, None);
+        let vicat = json!({ "value": 85, "unit": "°C", "approximate": true });
+        edit_result(&mut datasheet, "vicat_softening.-", &vicat).expect("fits");
+        assert_eq!(datasheet[1].direction, None);
+        assert!(datasheet[1].amount.approximate);
+        edit_result(&mut datasheet, "tensile_strength.XY", &json!(null)).expect("fits");
+        assert_eq!(datasheet.len(), 1);
+        assert_eq!(datasheet[0].property, "vicat_softening");
+    }
+
+    #[test]
+    fn an_edit_refuses_a_result_it_cannot_hold() {
+        let mut datasheet = vec![tensile(50.0)];
+        let refused = |datasheet: &mut Vec<MeasurementDetails>, key: &str, edit| {
+            edit_result(datasheet, key, &edit).expect_err("refused")
+        };
+        assert_eq!(
+            refused(
+                &mut datasheet,
+                "tensile_strength.XY",
+                json!({ "low": 55, "high": 48, "unit": "MPa" })
+            ),
+            "The data sheet value tensile_strength.XY has its lowest, 55, above its highest, 48."
+        );
+        assert_eq!(
+            refused(
+                &mut datasheet,
+                "tensile_strength.XY",
+                json!({ "unit": "MPa" })
+            ),
+            "The data sheet value tensile_strength.XY needs a value, a range or a bound."
+        );
+        assert!(
+            refused(&mut datasheet, "tensile_strength.XY", json!({ "value": 1 }))
+                .contains("does not fit")
+        );
+        assert_eq!(
+            refused(
+                &mut datasheet,
+                "tensile_strength.sideways",
+                json!({ "value": 1, "unit": "MPa" })
+            ),
+            "A spool has no value called datasheet.tensile_strength.sideways."
+        );
+        assert_eq!(datasheet, vec![tensile(50.0)]);
+    }
 }

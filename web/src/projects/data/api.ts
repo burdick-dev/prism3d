@@ -32,8 +32,8 @@ const unavailableProjectsStatuses = new Set([403, 404, 502, 503]);
 
 export class ProjectsUnavailable extends Error {}
 
-export async function getDiscoverSettings(signal: AbortSignal): Promise<DiscoverSettings> {
-  const response = await request("/settings", { signal });
+export async function getDiscoverSettings(signal: AbortSignal, optional = false): Promise<DiscoverSettings> {
+  const response = await request("/settings", { signal }, optional);
   if (unavailableProjectsStatuses.has(response.status)) {
     throw new ProjectsUnavailable("Projects settings are unavailable");
   }
@@ -80,9 +80,12 @@ function requireSuccess(response: Response) {
   if (!response.ok) throw new Error(`Discover request failed (${response.status})`);
 }
 
-async function request(path: string, options: RequestInit): Promise<Response> {
+async function request(path: string, options: RequestInit, optional = false): Promise<Response> {
   const response = await fetch(root + path, { credentials: "same-origin", ...options });
   if (response.status === 401) {
+    // Reading the optional Projects panel must not force an anonymous
+    // visitor out of an otherwise open workshop's Settings page.
+    if (optional) throw new ProjectsUnavailable("Sign in to use Projects.");
     window.location.assign(loginPath(window.location.pathname + window.location.search));
   }
   return response;

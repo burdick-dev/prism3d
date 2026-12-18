@@ -46,8 +46,8 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 - Compose runs the proxy as Caddy. A Helm chart, when it exists, uses the cluster's ingress with the same routes and the same session check.
 
 **Sign-in:**
-- `prism3d` answers one session check: `GET /api/session/check` returns 204 when the caller is let in, the same rule as its own API, and 401 when not.
-- For every request to `/filament`, `/api/filament/`, `/projects` and `/api/projects/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.
+- ~~`prism3d` answers one session check: `GET /api/session/check` returns 204 when the caller is let in, the same rule as its own API, and 401 when not.~~
+- ~~For every request to `/filament`, `/api/filament/`, `/projects` and `/api/projects/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.~~
 - The check's 204 carries the signed-in profile's id in `X-Prism3D-Profile` ([ADR 0004](0004-oidc-sign-in.md)). The proxy removes any `X-Prism3D-Profile` the caller sent and forwards the check's, so the service knows whose settings to use, such as "Show developer tools". Each service trusts that header only because it is reachable only through the proxy.
 - Bundled with Prism3D, the filament service has no sign-in, identity provider or session key of its own. Run on its own, it signs people in itself ([ADR 0022](0022-filament-product.md)).
 - `/spoolman/` skips the session check. The filament service checks its client-IP allowlist there, using the client address the proxy reports (ADR 0014).
@@ -97,4 +97,12 @@ Chosen option: "A `filament-service` program with its own migration history, beh
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+### Distinguish workshop admission from a signed-in profile
+
+> `prism3d` answers one session check: `GET /api/session/check` returns 204 when the caller is let in, the same rule as its own API, and 401 when not.
+>
+> For every request to `/filament`, `/api/filament/`, `/projects` and `/api/projects/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.
+
+The proxy still passes cookies only to `prism3d` and forwards requests only on 204. Ordinary Filament requests use `/api/session/check` for workshop admission. Filament client management additionally requires workshop-wide sign-in (ADR 0021). Projects pages and APIs use `/api/session/profile`: they always need a valid session, even when the workshop is open. A signed-in visitor can use private project data without requiring everyone else to sign in to the workshop. A missing or invalid session returns 401; the proxy redirects page requests to sign-in and preserves the requested destination.

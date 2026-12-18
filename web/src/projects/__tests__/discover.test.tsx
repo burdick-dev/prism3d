@@ -189,6 +189,12 @@ test("a stored key that needs replacement shows setup guidance instead of search
   expect(screen.queryByRole("searchbox")).toBeNull();
 });
 
+test("a signed-out Discover settings read returns to Projects after sign-in", async () => {
+  const api = fakeApi({ [`GET ${settingsPath}`]: { status: 401 } });
+  openPage("/projects/?entry=nav");
+  await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fprojects%2F%3Fentry%3Dnav"]));
+});
+
 test("a signed-out search returns to Discover after signing in", async () => {
   const api = fakeApi({
     [`GET ${settingsPath}`]: { body: settings },

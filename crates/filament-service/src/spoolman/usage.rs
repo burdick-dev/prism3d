@@ -175,6 +175,10 @@ mod tests {
         assert_eq!(body["detail"][0]["loc"], json!(["body", "use_length"]));
         assert_eq!(body["detail"][0]["type"], "float_parsing");
         assert_eq!(body["detail"][0]["input"], "far");
+        let (status, body) = refusal(r#"{"use_weight": true}"#).await;
+        assert_eq!(status, 422);
+        assert_eq!(body["detail"][0]["loc"], json!(["body", "use_weight"]));
+        assert_eq!(body["detail"][0]["input"], true);
         let (_, body) = refusal("[1]").await;
         assert_eq!(body["detail"][0]["type"], "model_attributes_type");
         let (_, body) = refusal("{").await;

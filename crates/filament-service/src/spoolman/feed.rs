@@ -222,12 +222,14 @@ fn event(kind: &str, date: &str, spool: Value) -> Value {
 mod tests {
     use super::*;
 
-    /// A pool that never connects: the messages tested here are answered before any read.
+    /// A pool that never connects, and gives up at once: a read through it fails.
     fn unread() -> PgPool {
         let nowhere = sqlx::postgres::PgConnectOptions::new()
             .host("127.0.0.1")
             .port(1);
-        PgPool::connect_lazy_with(nowhere)
+        sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(200))
+            .connect_lazy_with(nowhere)
     }
 
     #[tokio::test]
@@ -252,6 +254,23 @@ mod tests {
             events(&unread(), places, Watched::Every).await,
             Some(Vec::new())
         );
+    }
+
+    #[tokio::test]
+    async fn a_websocket_closes_when_it_can_not_read_a_changed_spool() {
+        let mut spool = changes::Changed::default();
+        spool.add("spools:R7KQ");
+        let spool = Ok(changes::Message::Changed(spool));
+        assert_eq!(events(&unread(), spool, Watched::Every).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_websocket_stays_open_while_its_address_can_not_be_checked() {
+        let admitted = Admitted {
+            caller: "192.168.1.42".parse().expect("address"),
+            entry: Uuid::nil(),
+        };
+        assert!(still_admitted(&unread(), admitted).await);
     }
 
     #[test]

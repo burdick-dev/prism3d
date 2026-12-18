@@ -30,6 +30,8 @@ tailscale serve --bg 8080
 
 The workshop then answers at `https://<machine>.<tailnet>.ts.net`, to devices on the tailnet only. Set `PRISM3D_PUBLIC_URL` to that address.
 
+Prism3D can also run Tailscale in a container of its own, with its own tailnet name. [Put the workshop on your tailnet](tailscale.md) covers that, and letting printers on the tailnet use the spools.
+
 ## Then turn sign-in on
 
 A workshop that has no profile yet needs no moving: restart it with the new address and [make the first profile](first-sign-in.md) there. Otherwise, a passkey works only at the name it was made at, and once Prism3D has its new address, a passkey made at the old one signs in nowhere. A session already open at the old address carries on, so move people over with those.

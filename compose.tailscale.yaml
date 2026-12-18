@@ -1,0 +1,59 @@
+# Puts the workshop on your tailnet (ADR 0025, docs/guides/tailscale.md). Use it with compose.yaml:
+#   docker compose -f compose.yaml -f compose.tailscale.yaml up -d
+# The auth key comes from your environment or an .env file that is never committed. Tailscale keeps
+# the machine's identity on the tailscale_state volume, so the key is needed only on the first start.
+services:
+  tailscale:
+    image: tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
+    hostname: ${TS_HOSTNAME:-prism3d}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-prism3d}
+      TS_STATE_DIR: /var/lib/tailscale
+      # The kernel's network stack, so a tailnet device's request reaches the proxy from the
+      # device's own tailnet address rather than from Tailscale.
+      TS_USERSPACE: "false"
+      # tailscale serve: the workshop's tailnet HTTPS name, passed on to the proxy over loopback.
+      # Settings, Trusted proxies, Trust Tailscale serve lets the API callers it passes on through.
+      TS_SERVE_CONFIG: /config/serve.json
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - net_admin
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+    configs:
+      - source: tailscale_serve
+        target: /config/serve.json
+    # The proxy shares this container's network, so its port is published here.
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+  proxy:
+    network_mode: service:tailscale
+    ports: !reset []
+    depends_on:
+      tailscale:
+        condition: service_started
+
+  prism3d:
+    environment:
+      # Your tailnet name, such as https://prism3d.example-tailnet.ts.net (docs/guides/tailscale.md).
+      PRISM3D_PUBLIC_URL: ${PRISM3D_PUBLIC_URL:-http://localhost:8080}
+
+  filament:
+    environment:
+      PRISM3D_PUBLIC_URL: ${PRISM3D_PUBLIC_URL:-http://localhost:8080}
+
+volumes:
+  tailscale_state:
+
+configs:
+  # Tailscale fills in TS_CERT_DOMAIN itself; $$ keeps Compose from reading it.
+  tailscale_serve:
+    content: |
+      {
+        "TCP": { "443": { "HTTPS": true } },
+        "Web": { "$${TS_CERT_DOMAIN}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:8080" } } } }
+      }

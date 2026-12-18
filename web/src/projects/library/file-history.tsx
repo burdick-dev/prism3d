@@ -1,10 +1,11 @@
-import { type ReactNode, useId, useState } from "react";
+import { Fragment, type ReactNode, useId, useState } from "react";
 import { Button } from "../../ui";
 import type { FileRevision, ProjectFile } from "../data/file-api";
 import { type Project, projectDownload } from "../data/library-api";
 import { projectPlates, projectSize } from "../data/project-presentation";
 import { Lineage, useLineage } from "./lineage";
 import { RecordInputs } from "./record-inputs";
+import { RetentionPreview, RevisionPin } from "./revision-retention";
 import { FileAction } from "./save-file";
 
 const saved = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -22,20 +23,39 @@ function RevisionFacts({ file, revision }: { file: ProjectFile; revision: FileRe
 
 type FileProps = { project: Project; file: ProjectFile; children?: ReactNode };
 
+function revisionGroups(file: ProjectFile) {
+  const groups: { session?: number | null; start: number; revisions: FileRevision[] }[] = [];
+  for (const [index, revision] of file.revisions.entries()) {
+    const last = groups.at(-1);
+    if (last && last.session === revision.session) last.revisions.push(revision);
+    else groups.push({ session: revision.session, start: index + 1, revisions: [revision] });
+  }
+  return groups;
+}
+
 export function FileHistory({ project, file, children }: FileProps) {
   const numbers = new Map(file.revisions.map(({ id }, index) => [id, index + 1]));
   return (
     <div className="card library-file">
-      {file.revisions.map((revision, index) => (
-        <RevisionRow
-          key={revision.id}
-          project={project}
-          file={file}
-          revision={revision}
-          number={index + 1}
-          parent={numbers.get(revision.parent_revision_id ?? "")}
-        />
-      ))}
+      {revisionGroups(file).map(({ session, start, revisions }) => {
+        const rows = revisions.map((revision, index) => (
+          <RevisionRow
+            key={revision.id}
+            project={project}
+            file={file}
+            revision={revision}
+            number={start + index}
+            parent={numbers.get(revision.parent_revision_id ?? "")}
+          />
+        ));
+        if (!session) return <Fragment key={revisions[0].id}>{rows}</Fragment>;
+        return (
+          <fieldset key={revisions[0].id} className="revision-session">
+            <legend className="project-label">Session from revision {session}</legend>
+            {rows}
+          </fieldset>
+        );
+      })}
       {children}
     </div>
   );
@@ -56,6 +76,7 @@ function RevisionRow({ project, file, revision, number, parent }: RowProps) {
             <UploadHeading revision={revision} number={number} parent={parent} />
           )}
           <RevisionFacts file={file} revision={revision} />
+          <RetentionPreview revision={revision} />
           {!imported && <RevisionDetails file={file} revision={revision} label={label} />}
         </div>
         <RevisionActions project={project} revision={revision} number={number} />
@@ -83,6 +104,7 @@ function UploadHeading({ revision, number, parent }: Pick<RowProps, "revision" |
       {number === 1 ? <FileTitle name={name} /> : <strong>{name}</strong>}
       <p>{revisionSummary(number, parent, revision.origin)}</p>
       {revision.origin === "external" && <p>External edit</p>}
+      {revision.automatic && <p>Captured automatically</p>}
     </>
   );
 }
@@ -99,6 +121,7 @@ function RevisionActions({ project, revision, number }: Pick<RowProps, "project"
         </a>
       )}
       <FileAction project={project} parent={{ revision, number }} />
+      {project.can_move && <RevisionPin id={project.id} revision={revision} label={label} />}
       {lineage && <RecordInputs project={project} revision={revision} number={number} />}
     </div>
   );

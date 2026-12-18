@@ -1,0 +1,16 @@
+.revision-policies button.secondary:not(:disabled) {
+  color: var(--ink);
+  border: 1px solid var(--field);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.revision-policies button.secondary:not(:disabled):hover,
+.revision-policies button.secondary[aria-expanded="true"] {
+  background: var(--sunken);
+}
+
+.revision-policies :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

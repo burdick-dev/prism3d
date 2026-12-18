@@ -58,6 +58,16 @@ Writers `POST {}` as JSON to `/api/projects/library/{id}/external-changes/scan`.
 
 The server independently enumerates and verifies the selected entry. No request path is used as a storage locator without a matching server observation. Keep S3 `ListBucket` access for the `Projects/` prefix, `GetObject` with `If-Match` and the existing conditional writes. See [working directory limits](../guides/projects-library.md#work-in-an-external-editor). The Chromium scenario edits the disposable Compose test drive; Rust tests use disposable RustFS, Postgres and temporary directories.
 
+### Revision policies
+
+`GET /api/projects/revision-policies` reads workshop settings. Append `/locations/{id}` for a storage location or use `/api/projects/library/{id}/revision-policies` for a writable project. The response is `{revision, policies}`. Each file kind maps to `{source, policy}`. `PUT` the same route with `{revision, kind, policy}`. Send explicit `null` for `policy` to reset the kind. A changed scope, inherited revision or project binding returns 409. Unknown fields, modes or out-of-range values return 422.
+
+Example rule: `{"capture":"session","minutes":30,"retention":"last","amount":10,"presentation":"sessions"}`. Capture: `manual`, `every`, `session`, `scheduled`. Retention: `all`, `last`, `days`, `progressive`. Presentation: `individual`, `sessions`. Supply integer `minutes` (1–1440) and `amount` (1–10000) even when unused. See [revision policies](../guides/projects-library.md#revision-policies) for timing and retention.
+
+`/external-changes/scan` includes `capture: null` or `{revision, paths}` for automatic policies. Submit one due `modified` change to `/external-changes/apply` with `automatic` set to this revision. A scan never saves on its own. The server repeats the scan and checks the policy again under lock. Re-scan after each accepted change.
+
+History adds `automatic`, `pinned`, `session` (first revision number or null) and `retention` (`kept`, `protected`, `outside`). Writers send `PUT /api/projects/library/{id}/revisions/{revision}/pin` with `{"pinned":true}` or `{"pinned":false}`. Pinning does not publish a new working copy.
+
 ## Workshop screen
 
 From `web/`, `bun install`, `bun test`, and `bun run build`. The service serves `web/dist` at `/`, `/login`, and `/settings` when that build exists. `PRISM3D_WEB_ROOT` selects that directory. Without it, a build next to the crate is used. `bun run dev` proxies `/api`, `/login/start`, `/login/join`, `/login/callback`, and `/logout` to the service on port 8080. Without a build, `/` lists printers but cannot add one, `/login` is a plain page, and `/settings` is only a placeholder. The printer API accepts JSON only, so a form on another site cannot add or change a printer.

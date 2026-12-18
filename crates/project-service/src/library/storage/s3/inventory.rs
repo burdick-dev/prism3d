@@ -42,7 +42,7 @@ impl Bucket {
         let mut file = Observed::pending(path.to_owned(), size);
         if inventory::hashable(size) {
             *remaining = remaining.checked_sub(size).ok_or_else(changed)?;
-            file.settled = settled(object)?;
+            file.quiet_seconds = quiet_seconds(object)?;
             file.sha256 = Some(self.copy(object, &mut tokio::io::sink()).await?);
         }
         Ok(file)
@@ -54,10 +54,11 @@ impl Bucket {
         path: &str,
         sha256: &str,
         expected: &[u8],
+        minimum: u64,
     ) -> Result<std::fs::File, ApiError> {
         let listing = self.project_listing(directory, expected).await?;
         let object = listing.get(path).ok_or_else(changed)?;
-        if !inventory::hashable(size(object)?) || !settled(object)? {
+        if !inventory::hashable(size(object)?) || quiet_seconds(object)? < minimum {
             return Err(changed());
         }
         let mut copy =
@@ -233,8 +234,8 @@ fn size(object: &Object) -> Result<u64, ApiError> {
         .ok_or_else(changed)
 }
 
-fn settled(object: &Object) -> Result<bool, ApiError> {
+fn quiet_seconds(object: &Object) -> Result<u64, ApiError> {
     let time = *object.last_modified().ok_or_else(changed)?;
     let modified = SystemTime::try_from(time).map_err(|_| changed())?;
-    Ok(inventory::settled(modified))
+    Ok(inventory::quiet_seconds(modified))
 }

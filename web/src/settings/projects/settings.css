@@ -9,6 +9,10 @@
   max-width: 56rem;
 }
 
+.discover-settings .revision-policies {
+  margin-top: 0.75rem;
+}
+
 .discover-settings-panels h3,
 .discover-settings-panels h4 {
   color: var(--ink);

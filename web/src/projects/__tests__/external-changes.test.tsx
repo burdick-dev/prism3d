@@ -1,4 +1,5 @@
 import { expect, jest, test } from "bun:test";
+import { focusManager } from "@tanstack/react-query";
 import { act, screen, within } from "@testing-library/react";
 import {
   apply,
@@ -83,6 +84,182 @@ test("one read-only scan on open, then a manual rescan checks the working copies
   expect(api.sent("POST", apply)).toHaveLength(0);
 });
 
+test("automatic policies rescan after a minute and stop when the service returns to manual review", async () => {
+  jest.useFakeTimers();
+  try {
+    const { api } = openProject({ body: ready });
+    api.route(`POST ${scan}`, { body: { ...empty, capture: { revision: "policy", paths: [] } } });
+    await act(async () => {});
+    expect(screen.getByText(/Automatic capture is on/)).toBeTruthy();
+    api.route(`POST ${scan}`, { body: { ...binding, changes: [modified], capture: null } });
+    await act(async () => jest.advanceTimersByTime(59_999));
+    expect(api.sent("POST", scan)).toHaveLength(1);
+    await act(async () => jest.advanceTimersByTime(1));
+    expect(screen.getByText(modified.path)).toBeTruthy();
+    await act(async () => jest.advanceTimersByTime(60_000));
+    expect(api.sent("POST", scan)).toHaveLength(2);
+    expect(api.sent("POST", apply)).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+async function visibility(visible: boolean | undefined) {
+  await act(async () => focusManager.setFocused(visible));
+}
+
+test("a scan that finishes in the background cannot save until a new visible scan confirms an edit", async () => {
+  const { api } = openProject({ body: ready });
+  const initial = Promise.withResolvers<{ body: unknown }>();
+  api.route(`POST ${scan}`, () => initial.promise);
+  const capture = { revision: "policy", paths: [modified.path] };
+  await screen.findByText(/Scanning working copies/);
+  try {
+    await visibility(false);
+    await act(async () => initial.resolve({ body: { ...binding, changes: [modified], capture } }));
+    expect(api.sent("POST", apply)).toHaveLength(0);
+    const current = { ...modified, sha256: "c".repeat(64) };
+    api.route(`POST ${scan}`, { body: { ...binding, changes: [current], capture } });
+    api.route(`POST ${apply}`, { status: 409 });
+    await visibility(true);
+    expect(api.sent("POST", apply).map(({ body }) => body)).toEqual([
+      { ...binding, automatic: "policy", change: current },
+    ]);
+  } finally {
+    await visibility(undefined);
+  }
+});
+
+test("a scan spanning a hidden tab is stale even if its reply arrives after visibility returns", async () => {
+  const { api } = openProject({ body: ready });
+  const initial = Promise.withResolvers<{ body: unknown }>();
+  api.route(`POST ${scan}`, () => initial.promise);
+  await screen.findByText(/Scanning working copies/);
+  try {
+    await visibility(false);
+    api.route(`POST ${scan}`, { body: empty });
+    await visibility(true);
+    const capture = { revision: "policy", paths: [modified.path] };
+    await act(async () => initial.resolve({ body: { ...binding, changes: [modified], capture } }));
+    expect(api.sent("POST", apply)).toHaveLength(0);
+    expect(screen.getByText("No external changes.")).toBeTruthy();
+  } finally {
+    await visibility(undefined);
+  }
+});
+
+test("a policy captures only a due edit and does not retry a rejected automatic save", async () => {
+  const { api, user } = openProject({ body: ready });
+  const capture = { revision: "policy", paths: [modified.path] };
+  api.route(`POST ${scan}`, { body: { ...binding, changes: [added, modified], capture } });
+  api.route(`POST ${apply}`, { status: 409 });
+  await screen.findByText(/Scan again and review/);
+  expect(screen.queryByText(/Automatic capture.*paused.*Scan again/i)).toBeTruthy();
+  expect(screen.queryByText(/every minute/)).toBeNull();
+  expect(api.sent("POST", apply).map(({ body }) => body)).toEqual([
+    { ...binding, automatic: "policy", change: modified },
+  ]);
+  await user.click(screen.getByRole("button", again));
+  expect((await row()).getByRole("button", { name: "Save revision" })).toBeTruthy();
+  expect(screen.getByText(/every minute/)).toBeTruthy();
+  expect(api.sent("POST", apply)).toHaveLength(1);
+});
+
+test("a failed automatic scan shows checks paused until Scan again, even after returning to the tab", async () => {
+  const { api, user } = openProject({ body: ready });
+  const automatic = { ...empty, capture: { revision: "policy", paths: [] } };
+  api.route(`POST ${scan}`, { body: automatic });
+  await screen.findByText(/every minute/);
+  api.route(`POST ${scan}`, { status: 503 });
+  await user.click(screen.getByRole("button", again));
+  await screen.findByRole("alert");
+  api.route(`POST ${scan}`, { body: automatic });
+  await visibility(false);
+  await visibility(undefined);
+  expect(screen.queryByText(/Automatic capture.*paused.*Scan again/i)).toBeTruthy();
+  expect(screen.queryByText(/every minute/)).toBeNull();
+  await user.click(screen.getByRole("button", again));
+  expect(await screen.findByText(/every minute/)).toBeTruthy();
+});
+
+test("Scan again recovers a committed automatic save after a lost reply even if the directory is clean", async () => {
+  const { api, user } = openProject({ body: ready });
+  const capture = { revision: "policy", paths: [modified.path] };
+  api.route(`POST ${scan}`, { body: { ...binding, changes: [modified], capture } });
+  api.route(`POST ${apply}`, () => {
+    throw new TypeError("Connection lost");
+  });
+  await screen.findByRole("alert");
+  const child = { ...external, parent_revision_id: mesh.id, automatic: true };
+  const part = { ...history.files[1], revisions: [mesh, child] };
+  api.route(`GET ${detail}/files`, { body: { ...history, files: [history.files[0], part] } });
+  api.route(`GET ${endpoint}`, { body: { ...ready, directory: "Projects/Updated bracket" } });
+  api.route(`POST ${scan}`, { body: { ...empty, generation: 8, capture: { ...capture, paths: [] } } });
+  await user.click(screen.getByRole("button", again));
+  await screen.findByText("No external changes.");
+  expect(screen.queryByText("Captured automatically")).toBeTruthy();
+  expect(screen.queryByText("Projects/Updated bracket")).toBeTruthy();
+  expect(api.sent("POST", apply)).toHaveLength(1);
+});
+
+test("after a lost apply receipt, Scan again checks publication before scanning", async () => {
+  const { api, user } = review(modified);
+  const item = await row();
+  api.route(`POST ${apply}`, { body: { file_id: "part" } });
+  await user.click(item.getByRole("button", { name: "Save revision" }));
+  await screen.findByRole("alert");
+  api.route(`GET ${endpoint}`, { body: pending });
+  await user.click(screen.getByRole("button", again));
+  expect(screen.queryByRole("button", { name: "Prepare working directory" })).toBeTruthy();
+  expect(screen.queryByRole("region", changesPanel)).toBeNull();
+  expect(api.sent("POST", scan)).toHaveLength(1);
+});
+
+test("a rejected manual edit stays manual if it becomes due during recovery", async () => {
+  const { api, user } = openProject({ body: ready });
+  const review = { ...binding, changes: [modified], capture: { revision: "policy", paths: [] } };
+  api.route(`POST ${scan}`, { body: review });
+  const item = await row();
+  api.route(`POST ${apply}`, { status: 409 });
+  await user.click(item.getByRole("button", { name: "Save revision" }));
+  await screen.findByRole("alert");
+  api.route(`POST ${scan}`, { body: { ...review, capture: { revision: "policy", paths: [modified.path] } } });
+  await user.click(screen.getByRole("button", again));
+  expect(api.sent("POST", apply)).toHaveLength(1);
+  expect((await row()).getByRole("button", { name: "Save revision" })).toBeTruthy();
+});
+
+test("each automatic save waits for a new generation before capturing the next file", async () => {
+  const { api } = openProject({ body: ready });
+  const other = { ...modified, path: "other.obj", file_id: "second", revision_id: "old" };
+  const capture = { revision: "policy", paths: [modified.path, other.path] };
+  api.route(`POST ${scan}`, { body: { ...binding, changes: [modified, other], capture } });
+  const saving = Promise.withResolvers<{ body: unknown }>();
+  api.route(`POST ${apply}`, () => saving.promise);
+  await screen.findByText("Applying change…");
+  expect(api.sent("POST", apply)).toHaveLength(1);
+  const next = { ...binding, generation: 8, changes: [other], capture: { ...capture, paths: [other.path] } };
+  api.route(`POST ${scan}`, { body: next });
+  api.route(`POST ${apply}`, () => {
+    api.route(`POST ${scan}`, { body: { ...empty, generation: 9 } });
+    return { body: { file_id: other.file_id, revision_id: "new" } };
+  });
+  saving.resolve({ body: { file_id: modified.file_id, revision_id: "edit" } });
+  await screen.findByText("No external changes.");
+  expect(api.sent("POST", apply).map(({ body }) => body)).toEqual([
+    { ...binding, change: modified, automatic: "policy" },
+    { ...binding, generation: 8, change: other, automatic: "policy" },
+  ]);
+});
+
+test("a malformed policy cannot automatically confirm a new file", async () => {
+  const { api } = openProject({ body: ready });
+  const capture = { revision: "policy", paths: [added.path] };
+  api.route(`POST ${scan}`, { body: { ...binding, changes: [added], capture } });
+  await screen.findByText(/Could not check for external changes/);
+  expect(api.sent("POST", apply)).toHaveLength(0);
+});
+
 test("a pending file cannot be saved, and gets only one automatic follow-up even when still busy", async () => {
   jest.useFakeTimers();
   try {
@@ -129,6 +306,8 @@ test("an older service with no scan endpoint keeps the directory and never repor
   await user.click(screen.getByRole("link", { name: "Back to Library" }));
   await user.click(await screen.findByRole("link", { name: project.title }));
   await screen.findByRole("link", { name: "Download project.json" });
+  await visibility(false);
+  await visibility(undefined);
   expect(api.sent("POST", scan)).toHaveLength(1);
 });
 

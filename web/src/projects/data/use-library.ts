@@ -1,11 +1,18 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getProjectFiles, type ProjectHistory, recordInputs, saveFile } from "./file-api";
+import {
+  type FileRevision,
+  getProjectFiles,
+  type ProjectHistory,
+  pinRevision,
+  recordInputs,
+  saveFile,
+} from "./file-api";
 import { getInbox, getLibrary, getProject, type Library, moveProject, type Project, saveProject } from "./library-api";
 import { refreshWorkingDirectory } from "./working-directory";
 
 const libraryKey = ["library"] as const;
 const projectKey = (id: string) => ["project", id] as const;
-export const filesKey = (id: string) => ["project-files", id] as const;
+export const filesKey = (id?: string) => (id === undefined ? ["project-files"] : ["project-files", id]);
 // Allow up to 22 polls after the initial read to cover the 30-second server job.
 // Count failed reads too so repeated errors cannot keep polling alive.
 const detailReadLimit = 23;
@@ -73,6 +80,41 @@ export function useSaveFile() {
   });
 }
 
+// Keep confirmed metadata even if the next history read fails.
+async function updateRevision(
+  client: QueryClient,
+  id: string,
+  revisionId: string,
+  change: Partial<Pick<FileRevision, "derivation" | "pinned" | "retention">>,
+) {
+  const queryKey = filesKey(id);
+  await client.cancelQueries({ queryKey });
+  client.setQueryData<ProjectHistory>(queryKey, (history) => {
+    if (!history) return;
+    const files = history.files.map((file) => ({
+      ...file,
+      revisions: file.revisions.map((revision) => {
+        if (revision.id === revisionId) return { ...revision, ...change };
+        // Confirmed inputs are protected. Drop their old preview until the server recomputes it.
+        if (change.derivation?.revision_ids.includes(revision.id)) return { ...revision, retention: undefined };
+        return revision;
+      }),
+    }));
+    return { ...history, files };
+  });
+}
+
+export function usePinRevision(id: string, revisionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (pinned: boolean) => pinRevision(id, revisionId, pinned),
+    networkMode: "always",
+    // Only the server knows how a pin affects the retention preview.
+    onSuccess: (_, pinned) => updateRevision(client, id, revisionId, { pinned, retention: undefined }),
+    onSettled: () => client.invalidateQueries({ queryKey: filesKey(id) }),
+  });
+}
+
 export function useRecordInputs() {
   const client = useQueryClient();
   return useMutation({
@@ -82,22 +124,9 @@ export function useRecordInputs() {
     onSuccess: async (derivation, { id, revisionId }) => {
       void refreshWorkingDirectory(client, id);
       // A stale history read must not offer the one-time action again.
-      const queryKey = filesKey(id);
-      await client.cancelQueries({ queryKey });
-      client.setQueryData<ProjectHistory>(queryKey, (history) => {
-        if (!history) return;
-        const files = history.files.map((file) => ({
-          ...file,
-          revisions: file.revisions.map((revision) =>
-            revision.id === revisionId ? { ...revision, derivation } : revision,
-          ),
-        }));
-        return { ...history, files };
-      });
-      // The cancelled read may also have been fetching a newly saved revision.
-      void client.invalidateQueries({ queryKey });
+      await updateRevision(client, id, revisionId, { derivation });
     },
-    onError: (_, { id }) => {
+    onSettled: (_, _error, { id }) => {
       // Another writer or a lost reply may have filled in the inputs already.
       void client.invalidateQueries({ queryKey: filesKey(id) });
     },
@@ -130,9 +159,11 @@ export function useMoveProject() {
     mutationFn: moveProject,
     networkMode: "always",
     onSuccess: async (project) => {
-      // An older detail poll must not put the project back at the source.
+      // Neither a detail poll nor a history read should restore the source's
+      // location or its retention and grouping rules.
       const queryKey = projectKey(project.id);
-      await client.cancelQueries({ queryKey });
+      const history = filesKey(project.id);
+      await Promise.all([client.cancelQueries({ queryKey }), client.cancelQueries({ queryKey: history })]);
       client.setQueryData(queryKey, project);
       client.setQueryData<Library>(
         libraryKey,
@@ -142,6 +173,7 @@ export function useMoveProject() {
             projects: library.projects.map((current) => (current.id === project.id ? project : current)),
           },
       );
+      void client.invalidateQueries({ queryKey: history });
       void client.invalidateQueries({ queryKey: libraryKey });
     },
   });

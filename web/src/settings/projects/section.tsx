@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { ProjectsUnavailable } from "../../projects/data/api";
 import { useDiscoverSettings } from "../../projects/data/use-discover";
+import { RevisionPolicies } from "../../projects/revision-policies";
 import { Banner, Button } from "../../ui";
 import { Communities } from "./communities";
 import { SearchProvider } from "./provider";
@@ -20,10 +21,11 @@ export function ProjectsSettings() {
     <section className="discover-settings" aria-labelledby={title} hidden={!settings.isFetched && !storage.data}>
       <header className="section-head">
         <h2 id={title}>Projects</h2>
-        <p>Manage workshop storage and Discover search for your profile.</p>
+        <p>Manage workshop storage, revision policies and Discover search for your profile.</p>
       </header>
       <DiscoverSettingsPanel settings={settings} editor={editor} unavailable={discoverUnavailable} />
       <StoragePanel storage={storage} />
+      <RevisionPolicies key={storage.data?.revision} locations={storage.data?.locations ?? []} />
     </section>
   );
 }

@@ -498,6 +498,29 @@ async function reviewExternalEdit(page: Page) {
   expect(await buffer(await second.createReadStream())).toEqual(edited);
   const first = await download(page, "Download clip.obj, revision 1");
   expect(await buffer(await first.createReadStream())).toEqual(Buffer.from("Sample clip.obj"));
+  await captureExternalEdit(page, directory ?? "");
+}
+
+async function captureExternalEdit(page: Page, directory: string) {
+  await page.getByRole("button", { name: "Revision policies", exact: true }).click();
+  await page.getByRole("combobox", { name: "File kind" }).selectOption("mesh");
+  await page.getByRole("combobox", { name: "Capture" }).selectOption("every");
+  await page.getByRole("combobox", { name: "Retention" }).selectOption("last");
+  await page.getByRole("spinbutton", { name: /Amount/ }).fill("1");
+  await page.getByRole("combobox", { name: "History display" }).selectOption("sessions");
+  await page.getByRole("button", { name: "Save policy" }).click();
+  await expect(page.getByText(/Automatic capture is on/)).toBeVisible();
+  const third = clipMesh(34).buffer;
+  editOnTestDrive(directory, third);
+  await page.reload();
+  const captured = page.getByRole("group", { name: "clip.obj, revision 3", exact: true });
+  await expect(captured.getByText(/Captured automatically/)).toBeVisible();
+  const previous = page.getByRole("group", { name: "clip.obj, revision 2", exact: true });
+  await expect(previous.getByText(/Outside policy/)).toBeVisible();
+  await previous.getByRole("button", { name: /Pin clip.obj/ }).click();
+  await expect(previous.getByText(/Protected/)).toBeVisible();
+  const saved = await download(page, "Download clip.obj, revision 3");
+  expect(await buffer(await saved.createReadStream())).toEqual(third);
 }
 
 test("a filesystem becomes the default, then an explicit move enables external editing", async ({ page }) => {

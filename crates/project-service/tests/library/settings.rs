@@ -227,11 +227,20 @@ async fn correcting_an_unused_deployment_assigns_a_new_identity() {
     let wrong = Api::start(storage.config("typo")).await;
     let before = read(&wrong, profile).await;
     let stale = &before["locations"][0]["id"];
+    sqlx::query("update project_storage_locations set revision_rules=jsonb_build_object('version',gen_random_uuid()) where kind='deployment'")
+        .execute(wrong.pool()).await.unwrap();
     let fixed = Api::start_on(wrong.postgres.clone(), storage.config(BUCKET)).await;
     let after = read(&fixed, profile).await;
     assert_ne!(*stale, after["locations"][0]["id"]);
     assert_eq!(after["locations"][0]["is_default"], true);
     assert_eq!(after["locations"][0]["available"], true);
+    let cleared: bool = sqlx::query_scalar(
+        "select revision_rules='{}' from project_storage_locations where kind='deployment'",
+    )
+    .fetch_one(fixed.pool())
+    .await
+    .unwrap();
+    assert!(cleared);
     let old = form(Uuid::new_v4(), "Model", SOURCE, fixture())
         .text("location_id", stale.as_str().unwrap().to_owned());
     response_json(fixed.import(profile, old).await, 409).await;

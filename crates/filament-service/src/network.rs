@@ -47,18 +47,20 @@ pub struct Overlap {
     pub ours: String,
 }
 
-/// The oldest entry of `table`, a list with `name` and `network` columns, that overlaps `network`.
+/// The oldest entry of `table`, a list with `name` and `network` columns, that overlaps any of
+/// `networks`, with the first of them it overlaps as `ours`.
 pub async fn overlap(
     pool: &PgPool,
     table: &'static str,
-    network: &str,
+    networks: &[&str],
 ) -> Result<Option<Overlap>, sqlx::Error> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "select name, {SHOWN} as shown, network >>= network($1::inet) as covers, \
-         (select {SHOWN} from (select network($1::inet) as network) ours) as ours \
-         from {table} where network && network($1::inet) order by created_at limit 1"
+        "select name, {SHOWN} as shown, network >>= network(ours.address::inet) as covers, \
+         (select {SHOWN} from (select network(ours.address::inet) as network) shown) as ours \
+         from {table}, unnest($1::text[]) with ordinality as ours(address, place) \
+         where network && network(ours.address::inet) order by ours.place, created_at limit 1"
     )))
-    .bind(network)
+    .bind(networks)
     .fetch_optional(pool)
     .await
 }
@@ -102,16 +104,28 @@ where
         Ok(entry) => return Ok((StatusCode::CREATED, Json(entry)).into_response()),
         Err(error) => error,
     };
+    Err(refused(pool, error, refusals, &[&network]).await)
+}
+
+/// What to answer for `error`, from adding `networks`: the refusal of the constraint that kept
+/// them out, naming the entry in the way, or the error itself.
+pub async fn refused(
+    pool: &PgPool,
+    error: sqlx::Error,
+    refusals: &[Refusal],
+    networks: &[&str],
+) -> Failure {
     let refusal = refused_by(&error).and_then(|constraint| {
         refusals
             .iter()
             .find(|refusal| refusal.constraint == constraint)
     });
-    match refusal {
-        Some(refusal) => Err((refusal.says)(
-            overlap(pool, refusal.table, &network).await?,
-        )),
-        None => Err(error.into()),
+    let Some(refusal) = refusal else {
+        return error.into();
+    };
+    match overlap(pool, refusal.table, networks).await {
+        Ok(found) => (refusal.says)(found),
+        Err(error) => error.into(),
     }
 }
 

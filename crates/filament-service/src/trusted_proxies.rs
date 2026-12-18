@@ -165,11 +165,8 @@ async fn tailscale_serve(State(state): State<AppState>) -> Result<Response, Fail
             Ok((StatusCode::CREATED, Json(json!({ "proxies": added }))).into_response())
         }
         Err(error) if network::refused_by(&error) == Some("trusted_proxies_apart") => {
-            let [v4, v6] = TAILSCALE_SERVE;
-            let found = match network::overlap(&state.pool, "spoolman_addresses", v4).await? {
-                Some(found) => Some(found),
-                None => network::overlap(&state.pool, "spoolman_addresses", v6).await?,
-            };
+            let found =
+                network::overlap(&state.pool, "spoolman_addresses", &TAILSCALE_SERVE).await?;
             Err(allowed_address(found))
         }
         Err(error) => Err(error.into()),

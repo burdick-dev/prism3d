@@ -30,6 +30,14 @@ When [Inboxes are configured](../guides/projects-library.md#set-up-an-optional-i
 
 For non-3MF files, both revision download routes return the verified bytes as `application/octet-stream` attachments with `nosniff`. An extension is only a display hint; the service does not run a parser or a slicer for those files. A `.3mf` always follows the package validation and exact-original storage path. Project moves verify every retained revision, including files not associated with a model.
 
+### File browser and revision previews
+
+`GET /files` includes the project's `generation` from the same repeatable-read snapshot. Working-directory status includes `location_revision`, `generation` and `files` (`id`, `revision_id`, relative `path`), taken from the current publication receipt only. Pending status returns an empty list. Match the project binding, generation and latest revision IDs before displaying any paths. A model rename can change paths without changing file or revision IDs. Never build a storage request from these display paths.
+
+`GET /api/projects/library/{id}/revisions/{revision}/mesh` requires project membership. It returns a nonempty `application/octet-stream` sequence of triangles (three XYZ vertices each, little-endian float32 in millimeters, 36 bytes per triangle). Only the verified package relationships and model parts are read. Unsupported, unsafe or over-budget geometry returns 422, not a partial mesh. Preview limits are independent of upload/download limits.
+
+The Projects client loads the viewer on demand; non-package previews read the existing verified original download. [Supported types and limits](../guides/projects-library.md#preview-a-revision) are deliberately narrower than storage support. Keep source text inert, bound raster dimensions before decoding, and never follow references to external resources.
+
 ### Models and input revisions
 
 Under `/api/projects/library/{id}`, `GET /files` returns `models` (ID and name) with `files`. Each file has a nullable `model_id`. Each revision has a nullable `derivation`: `{"revision_ids":["…"],"tool":"FreeCAD 1.0","settings":"STEP export"}`. The IDs identify exact inputs in selection order, not file names or the latest revisions. Read access suffices to follow these links.

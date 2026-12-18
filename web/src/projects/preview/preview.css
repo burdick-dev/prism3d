@@ -1,0 +1,75 @@
+.dialog:has(.revision-preview) {
+  width: min(42rem, calc(100% - 2rem));
+}
+
+.dialog-body:has(.revision-preview) {
+  max-width: none;
+}
+
+.revision-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.preview-download {
+  justify-self: start;
+}
+
+@media (min-width: 360px) {
+  .dialog .dialog-body:has(.revision-preview) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .dialog-body:has(.revision-preview) > :is(h2, .revision-preview) {
+    grid-column: 1 / -1;
+  }
+}
+
+.preview-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font: var(--type-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.revision-preview canvas {
+  width: min(100%, 60dvh);
+  height: auto;
+  justify-self: center;
+  border-radius: 0.75rem;
+  background: var(--scrim);
+  color: var(--on-scrim);
+  touch-action: none;
+  cursor: grab;
+}
+
+.revision-preview canvas:active {
+  cursor: grabbing;
+}
+
+.revision-preview :is(canvas, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.revision-preview img {
+  justify-self: center;
+  max-width: 100%;
+  max-height: 52dvh;
+  object-fit: contain;
+}
+
+.revision-preview .preview-text {
+  max-height: 52dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: var(--type-body);
+  font-variant-numeric: tabular-nums;
+  padding: 0.75rem;
+  background: var(--sunken);
+  border-radius: 0.75rem;
+}

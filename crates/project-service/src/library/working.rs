@@ -46,8 +46,28 @@ pub(super) fn routes() -> Router<Library> {
 pub(super) struct Status {
     directory: String,
     location_id: Uuid,
+    location_revision: Uuid,
+    generation: i64,
     ready: bool,
     published: bool,
+    files: Vec<PublishedFile>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct PublishedFile {
+    id: Uuid,
+    revision_id: Uuid,
+    path: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct DirectoryReceipt {
+    title: String,
+    location_id: Uuid,
+    location_revision: Uuid,
+    generation: i64,
+    published: bool,
+    current: Option<Vec<u8>>,
 }
 
 pub(super) async fn status(
@@ -56,9 +76,10 @@ pub(super) async fn status(
     path: ProjectPath,
 ) -> Result<Json<Status>, ApiError> {
     let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    let (title, location_id, ready, published): (String, Uuid, bool, bool) = sqlx::query_as(
-        "select p.title, p.location_id, coalesce(w.generation=p.working_generation,false),
-                w.project_id is not null
+    let receipt: DirectoryReceipt = sqlx::query_as(
+        "select p.title, p.location_id, p.location_revision, w.project_id is not null as published,
+                p.working_generation as generation,
+                case when w.generation=p.working_generation then w.manifest end as current
          from projects p join project_members m on m.project_id=p.id
          left join project_working_directories w on w.project_id=p.id and w.location_revision=p.location_revision
          where p.id=$1 and m.profile_id=$2",
@@ -68,11 +89,21 @@ pub(super) async fn status(
     .fetch_optional(&state.pool)
     .await?
     .ok_or_else(ApiError::not_found)?;
+    // Never list unreviewed storage contents or show old path reservations
+    // as current after a move, new revision or model reassignment.
+    let baseline = receipt
+        .current
+        .as_deref()
+        .map(external::baseline)
+        .transpose()?;
     Ok(Json(Status {
-        directory: paths::directory(&title, id),
-        location_id,
-        ready,
-        published,
+        directory: paths::directory(&receipt.title, id),
+        location_id: receipt.location_id,
+        location_revision: receipt.location_revision,
+        generation: receipt.generation,
+        ready: baseline.is_some(),
+        published: receipt.published,
+        files: baseline.map(|entry| entry.files).unwrap_or_default(),
     }))
 }
 

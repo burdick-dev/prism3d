@@ -34,6 +34,14 @@ Show named models with their files, and a **Project files** group for unassigned
 
 Keep **From revision** (a previous save of this file) distinct from **Made from** (exact inputs from other files). Let members follow those links in either direction using **Used in**. Show the tool and settings when recorded. Do not silently choose the newest inputs. Let writers record a missing input set once, explaining that changes require another save.
 
+## File browser and previews
+
+Keep the cover and attribution above Files. Pair a searchable file index with model history on wide screens and stack them on small screens. Selection opens the most recent save without making it the parent of every future edit. Keep earlier saves reachable by their real revision numbers and indicate branch tips and pins. The size summary counts the latest files, not physical storage.
+
+Folder grouping reflects the current server publication, not guessed paths or a directory listing. Keep model browsing and downloads available if paths cannot be verified. Never use a working path to fetch a preview.
+
+Offer previews on request only. Show the saved name and revision, keyboard and pointer rotation for geometry, inert text for source and machine instructions, and a download fallback. Do not render untrusted markup or fetch linked resources. **Trace** follows the exact recorded inputs, distinguishes them from edit parents, and lets a reader follow direct outputs. Show unavailable references explicitly. History links must reveal and focus their targets across filtered views.
+
 ## Working directory
 
 Show the relative folder or bucket prefix beside the project's location, never server paths or credentials. Offer **Download project.json** for the last published state. Say whether publication is current, pending or unavailable. This status is not an external change scan. Distinguish in-place external edits from browser uploads, which use distinct names.

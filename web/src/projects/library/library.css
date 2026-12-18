@@ -180,21 +180,6 @@
   font: var(--type-body);
 }
 
-.library-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
-  align-items: start;
-  gap: clamp(1rem, 3vw, 1.875rem);
-}
-
-.library-hero .library-cover {
-  border-radius: 0.75rem;
-}
-
-.library-hero img {
-  object-fit: contain;
-}
-
 .library-tags {
   display: flex;
   flex-wrap: wrap;
@@ -276,10 +261,6 @@
 }
 
 @media (max-width: 599px) {
-  .library-hero {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .library-record {
     grid-template-columns: clamp(4rem, 20vw, 7rem) minmax(0, 1fr);
     align-items: start;

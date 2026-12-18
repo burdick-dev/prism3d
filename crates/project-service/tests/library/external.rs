@@ -295,7 +295,10 @@ async fn a_move_needs_one_matching_extension_and_hash_and_restore_never_replaces
     assert_eq!(case.apply(&restore).await, saved);
     assert_eq!(fs::read(&moved).await.unwrap(), b"geometry");
     assert_eq!(fs::read(directory.join(mesh)).await.unwrap(), b"geometry");
-    assert_eq!(case.files(case.writer).await, initial);
+    let restored = case.files(case.writer).await;
+    assert_eq!(restored["files"], initial["files"]);
+    assert_eq!(restored["models"], initial["models"]);
+    assert_eq!(restored["generation"], published["generation"]);
     let remaining = case.settled_scan().await;
     assert_eq!(remaining["changes"].as_array().unwrap().len(), 1);
     approval(&remaining, "new", mesh);

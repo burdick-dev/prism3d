@@ -29,6 +29,7 @@ const SESSION_MAX_AGE: u64 = 14 * 24 * 60 * 60;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/session/check", get(check))
+        .route("/api/session/profile", get(profile))
         .route("/api/session/public-api", get(public_api))
 }
 
@@ -62,8 +63,8 @@ struct Check {
     require_profile: bool,
 }
 
-/// The proxy asks this before forwarding. Routes that require a profile are
-/// unavailable while Prism3D sign-in is disabled.
+/// Filament follows workshop admission. API client management additionally
+/// requires workshop-wide sign-in, even when the caller has a session.
 async fn check(
     State(state): State<AppState>,
     Query(check): Query<Check>,
@@ -75,6 +76,15 @@ async fn check(
         }
         return Ok((StatusCode::NO_CONTENT, HeaderMap::new()));
     }
+    profile(State(state), headers).await
+}
+
+/// Projects always belongs to a profile. Signing in is possible even when
+/// the rest of the workshop is open, but anonymous access never suffices.
+async fn profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, HeaderMap), StatusCode> {
     let profile = current_profile(&state, &headers)
         .await
         .ok_or(StatusCode::UNAUTHORIZED)?;

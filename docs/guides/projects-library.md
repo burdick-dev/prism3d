@@ -12,7 +12,7 @@ Compose creates a private RustFS bucket for the Library and manages its local cr
 
 ## Import a model
 
-Library uses your Prism3D profile and requires sign-in.
+Library uses your Prism3D profile. An open workshop still asks you to sign in when you choose **Projects**. If you're already signed in, the same session opens Projects without another prompt.
 
 1. Choose **Import this model** on a Discover result. The original listing opens in a separate window or tab. If it doesn't open, use the site link in the import dialog.
 2. Sign in on the original site if needed, pick a print profile and download the `.3mf`.

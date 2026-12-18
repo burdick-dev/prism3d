@@ -27,10 +27,9 @@ async fn the_proxy_gets_a_profile_from_a_valid_prism3d_passkey_session() {
     let (app, mut passkey, _) = ada_in(&db).await;
     let mut browser = Browser::new(&app);
     assert_eq!(browser.sign_in(&mut passkey).await, StatusCode::NO_CONTENT);
-    let url = format!("{}/api/session/check?require_profile=true", app.url);
-    let check = || {
+    let check = |path: &str| {
         common::client()
-            .get(&url)
+            .get(format!("{}/api/session/{path}", app.url))
             .header("Cookie", browser.session().expect("passkey session"))
             .send()
     };
@@ -38,9 +37,12 @@ async fn the_proxy_gets_a_profile_from_a_valid_prism3d_passkey_session() {
         .fetch_one(&db.pool)
         .await
         .expect("passkey profile");
-    let accepted = check().await.expect("session check");
-    assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
-    assert_eq!(accepted.headers()["X-Prism3D-Profile"], profile.to_string());
+    let checks = ["check?require_profile=true", "profile"];
+    for path in checks {
+        let accepted = check(path).await.expect("session check");
+        assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+        assert_eq!(accepted.headers()["X-Prism3D-Profile"], profile.to_string());
+    }
 
     // Check session expiry once the stored credential is gone, independently of the People UI.
     sqlx::query("delete from passkeys where profile_id = $1")
@@ -48,13 +50,15 @@ async fn the_proxy_gets_a_profile_from_a_valid_prism3d_passkey_session() {
         .execute(&db.pool)
         .await
         .expect("revoke credential");
-    let refused = check().await.expect("session check after revocation");
-    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
-    assert!(!refused.headers().contains_key("X-Prism3D-Profile"));
+    for path in checks {
+        let refused = check(path).await.expect("session check after revocation");
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        assert!(!refused.headers().contains_key("X-Prism3D-Profile"));
+    }
 }
 
 #[tokio::test]
-async fn the_proxy_does_not_forward_a_project_profile_when_sign_in_is_off() {
+async fn projects_still_requires_a_valid_session_in_an_open_workshop() {
     let db = common::database().await;
     let (app, _, session) = ada_in(&db).await;
     sqlx::query("update sign_in_policy set required = false")
@@ -62,6 +66,33 @@ async fn the_proxy_does_not_forward_a_project_profile_when_sign_in_is_off() {
         .await
         .expect("turn off sign-in");
 
+    let profile = sqlx::query_scalar::<_, uuid::Uuid>("select id from profiles where name = 'Ada'")
+        .fetch_one(&db.pool)
+        .await
+        .expect("passkey profile");
+    let url = format!("{}/api/session/profile", app.url);
+    let request = || {
+        common::client()
+            .get(&url)
+            .header("X-Prism3D-Profile", uuid::Uuid::new_v4().to_string())
+    };
+    for denied in [
+        request(),
+        request().header("Cookie", "prism3d_session=invalid"),
+    ] {
+        let response = denied.send().await.expect("profile check");
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(!response.headers().contains_key("X-Prism3D-Profile"));
+    }
+    let accepted = request()
+        .header("Cookie", &session)
+        .send()
+        .await
+        .expect("signed in");
+    assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+    assert_eq!(accepted.headers()["X-Prism3D-Profile"], profile.to_string());
+
+    // Filament client management still requires workshop-wide sign-in (ADR 0021).
     let url = format!("{}/api/session/check?require_profile=true", app.url);
     let response = common::client()
         .get(url)
@@ -69,8 +100,6 @@ async fn the_proxy_does_not_forward_a_project_profile_when_sign_in_is_off() {
         .send()
         .await
         .expect("session check");
-    // A 401 would lead back to sign-in, which still recognizes the cookie and would return
-    // the caller to the same refused Projects route. Projects is unavailable in this mode.
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert!(!response.headers().contains_key("X-Prism3D-Profile"));
 }

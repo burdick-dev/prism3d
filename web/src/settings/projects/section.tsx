@@ -11,7 +11,7 @@ import { useEditor } from "./use-editor";
 import "./settings.css";
 
 export function ProjectsSettings() {
-  const settings = useDiscoverSettings();
+  const settings = useDiscoverSettings({ optional: true });
   const storage = useStorageSettings();
   const editor = useEditor(settings.refetch);
   const title = useId();

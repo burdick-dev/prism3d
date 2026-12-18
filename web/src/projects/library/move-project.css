@@ -1,0 +1,26 @@
+.move-project.dialog {
+  width: min(35rem, calc(100% - 2rem));
+  font: var(--type-body);
+}
+
+.move-project .dialog-body {
+  padding: clamp(1rem, 4vw, 1.5rem);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.move-project h2 {
+  font: var(--type-headline);
+}
+
+.move-summary {
+  display: grid;
+  grid-template-columns: clamp(4rem, 16vw, 5.5rem) minmax(0, 1fr);
+  gap: 0.875rem;
+  align-items: center;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.move-summary strong {
+  font: var(--type-card-title);
+}

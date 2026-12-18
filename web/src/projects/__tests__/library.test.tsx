@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
-import { searchPath, settings, settingsPath } from "./fixtures";
+import { archive, offline, oneLocation, searchPath, settings, settingsPath, storagePath, workshop } from "./fixtures";
 
 const libraryApi = "/api/projects/library";
 const libraryPath = "/projects/library";
@@ -17,6 +17,10 @@ const project = {
   license: "CC BY-SA",
   file_name: "desk-bracket.3mf",
   revision_id: "rev-1",
+  location_id: workshop.id,
+  location_revision: "7cd7d534-31bb-4d47-817b-e16996fcc4bc",
+  location_name: workshop.name,
+  can_move: false,
 };
 const empty = { storage_configured: true, projects: [] };
 const richProject = {
@@ -48,11 +52,12 @@ function projectNav() {
 }
 
 test("empty Library offers a local import, with Library active on both routes", async () => {
-  const api = fakeApi({ [`GET ${libraryApi}`]: { body: empty } });
+  const api = fakeApi({ ...oneLocation, [`GET ${libraryApi}`]: { body: empty } });
   const user = openPage(libraryPath);
   expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
   const entry = screen.getByRole("link", { name: "Import 3MF" });
   expect(entry.getAttribute("href")).toBe(importPath);
+  expect(api.sent("GET", storagePath)).toHaveLength(0);
   await user.click(entry);
   expect(window.location.pathname).toBe(importPath);
   const heading = await screen.findByRole("heading", { name: "Import 3MF" });
@@ -60,6 +65,8 @@ test("empty Library offers a local import, with Library active on both routes", 
   expect(projectNav().getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
   expect(projectNav().getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/projects/");
   expect(api.sent("GET", settingsPath)).toHaveLength(0);
+  expect(await screen.findByText(workshop.name)).toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: "Save to" })).toBeNull();
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
   expect(window.location.pathname).toBe(libraryPath);
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Library" }));
@@ -68,6 +75,7 @@ test("empty Library offers a local import, with Library active on both routes", 
 
 test("Discover offers import even when web search is not configured", async () => {
   fakeApi({
+    ...oneLocation,
     [`GET ${libraryApi}`]: { body: empty },
     [`GET ${settingsPath}`]: { body: { ...settings, provider: null, has_api_key: false } },
   });
@@ -93,7 +101,7 @@ test("Discover still searches when object storage is not configured", async () =
 test("Library keeps saved metadata visible without object storage and explains how to enable imports", async () => {
   fakeApi({ [`GET ${libraryApi}`]: { body: { storage_configured: false, projects: [project] } } });
   openPage(libraryPath);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/configure object storage/i);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/storage location/i);
   expect(screen.getByRole("link", { name: "Set up Projects Library" }).getAttribute("href")).toBe(
     "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md",
   );
@@ -105,7 +113,7 @@ test("Library keeps saved metadata visible without object storage and explains h
 test("a direct import address explains unavailable storage instead of accepting a file", async () => {
   fakeApi({ [`GET ${libraryApi}`]: { body: { ...empty, storage_configured: false } } });
   const user = openPage(importPath);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/configure object storage/i);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/storage location/i);
   expect(screen.queryByLabelText("3MF file")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(window.location.pathname).toBe(libraryPath);
@@ -201,9 +209,114 @@ test("a direct project address shows its saved file, revision download, and attr
   );
   expect(screen.getByText("by Ada Workshop")).toBeTruthy();
   expect(screen.getByText("CC BY-SA")).toBeTruthy();
+  expect(screen.getByText(workshop.name)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Move project" })).toBeNull();
   expect(screen.getByRole("link", { name: "View on models.example" }).getAttribute("href")).toBe(project.source_url);
   expect(screen.queryByRole("region", { name: "About this project" })).toBeNull();
   expect(files.queryByText(/plates|MB/)).toBeNull();
+});
+
+test("move confirms the original and selected locations, retries failed verification and updates the cached project", async () => {
+  const movePath = `${libraryApi}/proj-1/move`;
+  const original = { ...richProject, can_move: true };
+  const moved = {
+    ...original,
+    location_id: archive.id,
+    location_name: archive.name,
+    location_revision: "7615a9c2-b071-4156-80b7-524e6dac8153",
+  };
+  const api = fakeApi({
+    [`GET ${libraryApi}/proj-1`]: { body: original },
+    [`GET ${libraryApi}`]: { body: { ...empty, projects: [original] } },
+    [`GET ${storagePath}`]: { body: { locations: [workshop, offline, archive] } },
+    [`POST ${movePath}`]: { status: 503, body: { error: "Verification failed." } },
+  });
+  const user = openPage(libraryPath);
+  await user.click(await screen.findByRole("link", { name: project.title }));
+  expect(await screen.findByText(workshop.name)).toBeTruthy();
+  expect(api.sent("GET", storagePath)).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Move project" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Move project?" }));
+  expect(dialog.getByText(project.title)).toBeTruthy();
+  expect(dialog.getByText(workshop.name)).toBeTruthy();
+  const to = await dialog.findByRole("combobox", { name: "To" });
+  expect(dialog.queryByRole("option", { name: /Workshop Library/ })).toBeNull();
+  expect(dialog.getByRole<HTMLOptionElement>("option", { name: /Offsite Storage/ }).disabled).toBe(true);
+  const confirm = dialog.getByRole<HTMLButtonElement>("button", { name: "Move project" });
+  expect(confirm.disabled).toBe(true);
+  await user.selectOptions(to, archive.id);
+  expect(api.sent("POST", movePath)).toHaveLength(0);
+  await user.click(confirm);
+  expect((await dialog.findByRole("alert")).textContent).toContain("Verification failed.");
+  expect(dialog.getByText(workshop.name)).toBeTruthy();
+  const pending = Promise.withResolvers<{ body: typeof moved }>();
+  api.route(`POST ${movePath}`, () => pending.promise);
+  await user.click(dialog.getByRole("button", { name: "Retry move" }));
+  expect((await dialog.findByRole<HTMLButtonElement>("button", { name: /Moving/ })).disabled).toBe(true);
+  expect(dialog.getByRole<HTMLSelectElement>("combobox", { name: "To" }).disabled).toBe(true);
+  expect(api.sent("POST", movePath).map(({ body }) => body)).toEqual([
+    { source_id: workshop.id, location_id: archive.id, location_revision: original.location_revision },
+    { source_id: workshop.id, location_id: archive.id, location_revision: original.location_revision },
+  ]);
+  expect(api.sent("POST", movePath)[0].headers.get("Content-Type")).toBe("application/json");
+  await act(async () => pending.resolve({ body: moved }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await screen.findByText(archive.name)).toBeTruthy();
+  expect(window.location.pathname).toBe(projectPath);
+  api.route(`GET ${libraryApi}`, {
+    body: { ...empty, projects: [moved, { ...project, id: "new", title: "New bracket" }] },
+  });
+  await user.click(screen.getByRole("link", { name: "Back to Library" }));
+  expect(await screen.findByRole("link", { name: "New bracket" })).toBeTruthy();
+  await user.click(screen.getByRole("link", { name: project.title }));
+  expect(await screen.findByText(archive.name)).toBeTruthy();
+
+  api.route(`POST ${movePath}`, { body: { ...original, location_revision: "16a9092b-c35c-4656-b21e-25c6d895f113" } });
+  await user.click(screen.getByRole("button", { name: "Move project" }));
+  const back = within(await screen.findByRole("dialog"));
+  await user.selectOptions(await back.findByRole("combobox", { name: "To" }), workshop.id);
+  await user.click(back.getByRole("button", { name: "Move project" }));
+  expect(api.sent("POST", movePath)[2].body).toEqual({
+    source_id: archive.id,
+    location_id: workshop.id,
+    location_revision: moved.location_revision,
+  });
+  expect(await screen.findByText(workshop.name)).toBeTruthy();
+});
+
+test("a move with no available target can refresh the choices or cancel without changing storage", async () => {
+  const api = fakeApi({
+    [`GET ${libraryApi}/proj-1`]: { body: { ...project, can_move: true } },
+    ...oneLocation,
+  });
+  const user = openPage(projectPath);
+  await user.click(await screen.findByRole("button", { name: "Move project" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/add another location/i);
+  expect(dialog.queryByRole("combobox")).toBeNull();
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Move project" }).disabled).toBe(true);
+  api.route(`GET ${storagePath}`, { body: { locations: [workshop, archive] } });
+  await user.click(dialog.getByRole("button", { name: "Try again" }));
+  await user.selectOptions(await dialog.findByRole("combobox", { name: "To" }), archive.id);
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(workshop.name)).toBeTruthy();
+  expect(api.sent("POST", `${libraryApi}/proj-1/move`)).toHaveLength(0);
+});
+
+test("a move without a confirmed project stays retryable", async () => {
+  fakeApi({
+    [`GET ${libraryApi}/proj-1`]: { body: { ...project, can_move: true } },
+    [`GET ${storagePath}`]: { body: { locations: [workshop, archive] } },
+    [`POST ${libraryApi}/proj-1/move`]: { status: 200, body: project },
+  });
+  const user = openPage(projectPath);
+  await user.click(await screen.findByRole("button", { name: "Move project" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.selectOptions(await dialog.findByRole("combobox", { name: "To" }), archive.id);
+  await user.click(dialog.getByRole("button", { name: "Move project" }));
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/could not move/i);
+  expect(dialog.getByRole("button", { name: "Retry move" })).toBeTruthy();
 });
 
 test("project detail displays a non-web source as attribution without linking to it", async () => {
@@ -400,7 +513,7 @@ test("a temporary detail error can be retried without going back to Library", as
 });
 
 test("an import requires a 3MF and a web URL without requiring or replacing an edited name", async () => {
-  fakeApi({ [`GET ${libraryApi}`]: { body: empty } });
+  fakeApi({ ...oneLocation, [`GET ${libraryApi}`]: { body: empty } });
   const user = openPage(importPath, { applyAccept: false });
   const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
   const title = screen.getByRole<HTMLInputElement>("textbox", { name: "Project name" });
@@ -430,11 +543,16 @@ test("an import requires a 3MF and a web URL without requiring or replacing an e
 
 test("a failed import keeps the draft and resends the same multipart attempt on retry", async () => {
   const api = fakeApi({
+    [`GET ${storagePath}`]: { body: { locations: [archive, workshop, offline] } },
     [`GET ${libraryApi}`]: { body: empty },
     [`POST ${libraryApi}`]: { status: 503, body: { error: "Object storage did not respond." } },
   });
   const user = openPage(importPath);
   const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
+  const destination = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Save to" });
+  expect(destination.value).toBe(workshop.id);
+  expect(screen.getByRole<HTMLOptionElement>("option", { name: /Offsite Storage.*Unavailable/ }).disabled).toBe(true);
+  await user.selectOptions(destination, archive.id);
   await user.upload(file, new File(["local package"], project.file_name));
   const title = screen.getByRole<HTMLInputElement>("textbox", { name: "Project name" });
   await user.clear(title);
@@ -454,9 +572,12 @@ test("a failed import keeps the draft and resends the same multipart attempt on 
   expect(creator.value).toBe(project.creator);
   expect(license.value).toBe(project.license);
   expect(file.files?.[0]?.name).toBe(project.file_name);
+  expect(screen.getByText(archive.name)).toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: "Save to" })).toBeNull();
 
   const first = api.sent("POST", libraryApi)[0].body as FormData;
   const importId = first.get("import_id");
+  expect(first.get("location_id")).toBe(archive.id);
   expect(importId).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
   expect(first.get("title")).toBe(project.title);
   expect(first.get("source_url")).toBe(project.source_url);
@@ -465,12 +586,16 @@ test("a failed import keeps the draft and resends the same multipart attempt on 
   expect(first.getAll("file")).toHaveLength(1);
   expect(await (first.get("file") as File).text()).toBe("local package");
 
-  api.route(`POST ${libraryApi}`, { status: 200, body: project });
-  await user.click(save);
+  api.route(`POST ${libraryApi}`, {
+    status: 200,
+    body: { ...project, location_id: archive.id, location_name: archive.name },
+  });
+  await user.click(screen.getByRole("button", { name: "Retry import" }));
   expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
   expect(window.location.pathname).toBe(projectPath);
   const retry = api.sent("POST", libraryApi)[1].body as FormData;
   expect(retry.get("import_id")).toBe(importId);
+  expect(retry.get("location_id")).toBe(archive.id);
   expect((retry.get("file") as File).name).toBe(project.file_name);
 });
 
@@ -478,6 +603,7 @@ test("a pending manual save stays on import and a 201 opens the saved project", 
   const pending = Promise.withResolvers<{ status: number; body: unknown }>();
   const saved = { ...project, creator: null, license: null };
   const api = fakeApi({
+    ...oneLocation,
     [`GET ${libraryApi}`]: { body: empty },
     [`POST ${libraryApi}`]: ({ headers }) =>
       headers.get("X-Prism3D-Upload") === "1" ? pending.promise : { status: 403, body: { error: "Upload refused." } },
@@ -491,6 +617,7 @@ test("a pending manual save stays on import and a 201 opens the saved project", 
   const request = api.sent("POST", libraryApi)[0];
   expect(request.headers.has("Content-Type")).toBe(false);
   const body = request.body as FormData;
+  expect(body.get("location_id")).toBe(workshop.id);
   expect(body.has("title")).toBe(false);
   expect(body.has("search_title")).toBe(false);
   expect(body.has("search_snippet")).toBe(false);
@@ -525,6 +652,7 @@ test.each([
   },
 ])("manual import from Discover with $entry", async ({ source, metadata }) => {
   const api = fakeApi({
+    ...oneLocation,
     [`GET ${libraryApi}`]: { body: empty },
     [`GET ${settingsPath}`]: { body: settings },
     [`POST ${searchPath}`]: {
@@ -545,6 +673,7 @@ test.each([
   const user = openPage("/projects/");
   await user.type(await screen.findByRole("searchbox"), "bracket{Enter}");
   await screen.findByRole("article", { name: richProject.discovery.title });
+  expect(api.sent("GET", storagePath)).toHaveLength(0);
   await user.click(screen.getByRole("link", { name: "Import 3MF" }));
   const url = await screen.findByRole<HTMLInputElement>("textbox", { name: "Original listing URL" });
   expect(url.value).toBe("");
@@ -568,10 +697,12 @@ test.each([
   ["no JSON", { status: 502 }],
   ["an error instead of the project", { status: 200, body: { error: "Unrelated proxy reply" } }],
   ["no revision ID", { status: 201, body: { ...project, revision_id: "" } }],
+  ["no location", { status: 201, body: { ...project, location_id: "" } }],
+  ["no location revision", { status: 201, body: { ...project, location_revision: undefined } }],
   ["a missing nullable field", { status: 201, body: { ...project, creator: undefined } }],
   ["an unconfirmed save", { status: 202, body: project }],
 ] as const)("a save reply with %s leaves the user on the import form", async (_, reply) => {
-  fakeApi({ [`GET ${libraryApi}`]: { body: empty }, [`POST ${libraryApi}`]: reply });
+  fakeApi({ ...oneLocation, [`GET ${libraryApi}`]: { body: empty }, [`POST ${libraryApi}`]: reply });
   const user = openPage(importPath);
   const file = await screen.findByLabelText<HTMLInputElement>("3MF file");
   await user.upload(file, new File(["mesh"], project.file_name));
@@ -580,4 +711,68 @@ test.each([
   expect((await screen.findByRole("alert")).textContent).toBe("Could not save the project. Try again.");
   expect(window.location.pathname).toBe(importPath);
   expect(file.files?.[0]?.name).toBe(project.file_name);
+});
+
+test("a storage read failure and an unavailable default block saving until a location is chosen", async () => {
+  const api = fakeApi({
+    [`GET ${libraryApi}`]: { body: empty },
+    [`GET ${storagePath}`]: { status: 503 },
+  });
+  const user = openPage(importPath);
+  await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
+  await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
+  expect(save.disabled).toBe(true);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/storage locations/i);
+  api.route(`GET ${storagePath}`, { body: { locations: [archive, { ...workshop, available: false }] } });
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  const choice = await screen.findByRole("combobox", { name: "Save to" });
+  expect(save.disabled).toBe(true);
+  await user.selectOptions(choice, archive.id);
+  expect(save.disabled).toBe(false);
+});
+
+test("repeated manual submission before the pending state paints starts just one upload", async () => {
+  const api = fakeApi({
+    ...oneLocation,
+    [`GET ${libraryApi}`]: { body: empty },
+    [`POST ${libraryApi}`]: () => Promise.reject(new TypeError("offline")),
+  });
+  const user = openPage(importPath);
+  await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
+  await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
+  const form = screen.getByRole("form", { name: "Import 3MF" });
+  act(() => {
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+  });
+  expect(await screen.findByRole("button", { name: "Retry import" })).toBeTruthy();
+  expect(api.sent("POST", libraryApi)).toHaveLength(1);
+});
+
+test("a stale destination requires consent for the only remaining location, keeping the form", async () => {
+  const api = fakeApi({
+    ...oneLocation,
+    [`GET ${libraryApi}`]: { body: empty },
+    [`POST ${libraryApi}`]: { status: 409, body: { error: "Location removed." } },
+  });
+  const user = openPage(importPath);
+  await user.upload(await screen.findByLabelText("3MF file"), new File(["mesh"], project.file_name));
+  await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
+  await user.type(screen.getByRole("textbox", { name: "Project name" }), "Keep this title");
+  await screen.findByText(workshop.name);
+  api.route(`GET ${storagePath}`, { body: { locations: [{ ...archive, is_default: true }] } });
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
+  await user.click(save);
+  expect((await screen.findByRole("alert")).textContent).toContain("Location removed.");
+  const use = await screen.findByRole("button", { name: "Use Design Archive" });
+  expect(save.disabled).toBe(true);
+  await user.click(use);
+  await user.click(save);
+  const [first, second] = api.sent("POST", libraryApi).map(({ body }) => body as FormData);
+  expect(first.get("location_id")).toBe(workshop.id);
+  expect(second.get("location_id")).toBe(archive.id);
+  expect(second.get("import_id")).not.toBe(first.get("import_id"));
+  expect(second.get("title")).toBe("Keep this title");
+  expect((second.get("file") as File).name).toBe(project.file_name);
 });

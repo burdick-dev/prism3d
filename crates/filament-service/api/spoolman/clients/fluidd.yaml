@@ -1,0 +1,88 @@
+# The calls Fluidd makes to a Spoolman server, and the fields it reads, from its source (ADR 0014).
+# Fluidd lists spools and reads info and settings through Moonraker's `server.spoolman.proxy`, with
+# a path under `/v1/`, which Moonraker sends to its [spoolman] `server` plus `/api`; each such path
+# here is that Spoolman path, under `/api/v1`. It asks for v2 answers and shows an error's message.
+# It also opens the root websocket, and on a failure probes `/info`, from the browser, straight to
+# the [spoolman] `server` URL; `/spoolman` refuses both, since they carry an `Origin`. Its AFC
+# panel links to `<server>/spool/show/{id}` in the browser.
+client: Fluidd
+source: https://github.com/fluidd-core/fluidd/tree/3253754d95d4391b2fcc069a652a6ce98bbc645f/src
+read: 2026-12-18
+calls:
+  - what: >-
+      Lists the spools, with no query, when Moonraker connects to Spoolman or reconnects. Every
+      spool is read through a converter that reads `filament` and its `vendor` without a fallback,
+      and computes lengths from `density` and `diameter` where a length is missing. The spool
+      dialog leaves out `archived` spools; the spool card shows any of the fields chosen in
+      settings; the MMU and AFC panels read spools by `id`. A filament or vendor event matches
+      spools by `filament.id` or `filament.vendor.id`.
+    method: get
+    path: /spool
+    answers:
+      "200":
+        needs: [/*/id, /*/filament]
+        reads:
+          - /*/registered
+          - /*/first_used
+          - /*/last_used
+          - /*/price
+          - /*/initial_weight
+          - /*/spool_weight
+          - /*/remaining_weight
+          - /*/used_weight
+          - /*/remaining_length
+          - /*/used_length
+          - /*/location
+          - /*/lot_nr
+          - /*/comment
+          - /*/archived
+          - /*/filament/id
+          - /*/filament/registered
+          - /*/filament/name
+          - /*/filament/material
+          - /*/filament/price
+          - /*/filament/density
+          - /*/filament/diameter
+          - /*/filament/weight
+          - /*/filament/spool_weight
+          - /*/filament/color_hex
+          - /*/filament/multi_color_hexes
+          - /*/filament/multi_color_direction
+          - /*/filament/settings_extruder_temp
+          - /*/filament/settings_bed_temp
+          - /*/filament/vendor/id
+          - /*/filament/vendor/registered
+          - /*/filament/vendor/name
+          - /*/filament/vendor/empty_spool_weight
+  - what: >-
+      Reads the server's version when Moonraker connects to Spoolman, and reads the currency only
+      if it is a semver version of 0.16.0 or later.
+    method: get
+    path: /info
+    answers:
+      "200":
+        reads: [/version]
+  - what: >-
+      Reads the currency to show a spool's price. It strips quotes from `value` without a
+      fallback.
+    method: get
+    path: /setting/currency
+    answers:
+      "200":
+        needs: [/value]
+  - what: >-
+      Opened from the browser after the first spool list, for live changes. A spool event adds,
+      replaces or removes a spool by `id`, and its payload is read as a listed spool; an `updated`
+      filament or vendor event replaces it in every spool by `id`. Other resources are ignored.
+    websocket: /
+    answers:
+      "299":
+        reads: [/type, /resource, /payload/id, /payload/filament]
+  - what: >-
+      If the websocket closes before it opens, probes the server from the browser, with
+      `t=<milliseconds>` to skip caches, and again with `no-cors` if that fails. It reads only
+      whether an answer came, with any status.
+    method: get
+    path: /info
+    answers:
+      "200": {}

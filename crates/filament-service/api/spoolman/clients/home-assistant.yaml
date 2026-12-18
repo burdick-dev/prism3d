@@ -1,0 +1,146 @@
+# The calls the Spoolman Home Assistant integration makes to a Spoolman server, and the fields it
+# reads, from its source (ADR 0014). Home Assistant core has no Spoolman integration; the main one
+# is the custom integration Disane87/spoolman-homeassistant, installed through HACS. Its Spoolman
+# URL is `https://<prism3d>/spoolman`; it adds a trailing slash and `api/v1`. It polls every
+# `update_interval` minutes, 15 by default, and shows every field of a spool and a filament as
+# entity attributes, so the fields listed are those its sensors use. It decodes every `extra` value
+# as JSON and fails the whole refresh if one is not. It treats any non-2xx answer as an error.
+client: Home Assistant
+source: https://github.com/Disane87/spoolman-homeassistant/tree/0eb948ce8fe91ef0412f6ac8f9b3e9629455c724/custom_components/spoolman
+read: 2026-12-18
+calls:
+  - what: When the integration is set up or its options are saved, checks the server is healthy before reading its info.
+    method: get
+    path: /health
+    answers:
+      "200":
+        needs: [/status]
+  - what: After a healthy answer, keeps the info and shows the version and commit on its devices, or `unknown`.
+    method: get
+    path: /info
+    answers:
+      "200":
+        reads: [/version, /git_commit]
+  - what: >-
+      Lists the spools on every refresh, with `allow_archived=False`, or `allow_archived=True` when
+      "show archived" is on; Python writes the value with a capital letter. A spool sensor reads
+      `archived` and `filament` without a fallback, and finds spools by `id`. It sums
+      `remaining_weight` per `filament.id` over the spools that are not archived.
+    method: get
+    path: /spool
+    answers:
+      "200":
+        needs: [/*/id, /*/archived, /*/filament]
+        reads:
+          - /*/registered
+          - /*/first_used
+          - /*/last_used
+          - /*/price
+          - /*/spool_weight
+          - /*/remaining_weight
+          - /*/used_weight
+          - /*/remaining_length
+          - /*/used_length
+          - /*/location
+          - /*/lot_nr
+          - /*/comment
+          - /*/extra
+          - /*/filament/id
+          - /*/filament/name
+          - /*/filament/material
+          - /*/filament/vendor/name
+          - /*/filament/density
+          - /*/filament/diameter
+          - /*/filament/weight
+          - /*/filament/article_number
+          - /*/filament/color_hex
+          - /*/filament/multi_color_hexes
+          - /*/filament/multi_color_direction
+          - /*/filament/settings_extruder_temp
+          - /*/filament/settings_bed_temp
+  - what: Lists the filaments on every refresh, with no query, for one sensor per filament found by `id`.
+    method: get
+    path: /filament
+    answers:
+      "200":
+        needs: [/*/id]
+        reads:
+          - /*/name
+          - /*/material
+          - /*/vendor/name
+          - /*/color_hex
+          - /*/multi_color_hexes
+          - /*/multi_color_direction
+  - what: >-
+      On every refresh, reads the spool extra fields' definitions to type the sensors for `extra`
+      values. On an error it goes on without them; an item without `key` loses them all.
+    method: get
+    path: /field/spool
+    answers:
+      "200":
+        needs: [/*/key]
+        reads: [/*/name, /*/field_type, /*/unit, /*/choices, /*/multi_choice]
+  - what: >-
+      On every refresh, reads the Locations page's list, a JSON-encoded list of names in `value`,
+      for the location picker. On a 404 or other error it goes on without it.
+    method: get
+    path: /setting/locations
+    answers:
+      "200":
+        reads: [/value]
+  - what: >-
+      After the locations setting, reads the dashboard groups, a JSON-encoded object in `value`,
+      and adds the names in its `location` list. On a 404 or other error it goes on without it;
+      Prism3D has no dashboard groups, so it answers 404.
+    method: get
+    path: /setting/dashboard_groups
+    answers:
+      "404": {}
+  - what: >-
+      On every refresh, lists the locations spools use, and adds them to the picker. On an error it
+      takes the spools' own `location` values.
+    method: get
+    path: /location
+    answers:
+      "200":
+        reads: [/*]
+  - what: Moves a spool when someone picks a place in its location select.
+    method: patch
+    path: /spool/{spool_id}
+    body:
+      location: Dry box 2
+    answers:
+      "200": {}
+  - what: >-
+      The `spoolman.patch_spool` action, from an automation or script, sends the keys it is given.
+      It also takes `first_used`, `last_used`, `filament_id` and `extra`, which Prism3D refuses or
+      does not take, and refuses `remaining_weight` with `used_weight` itself.
+    method: patch
+    path: /spool/{spool_id}
+    body:
+      remaining_weight: 812.4
+      initial_weight: 1000
+      spool_weight: 196
+      price: 24.99
+      location: Shelf A
+      lot_nr: "52342"
+      comment: Opened for the bracket job
+      archived: false
+    answers:
+      "200": {}
+  - what: >-
+      The `spoolman.use_spool_filament` action, from an automation or script, takes either
+      `use_weight` in grams or `use_length` in millimeters.
+    method: put
+    path: /spool/{spool_id}/use
+    body:
+      use_weight: 12.5
+    answers:
+      "200": {}
+  - what: The same action with a length.
+    method: put
+    path: /spool/{spool_id}/use
+    body:
+      use_length: 4180.2
+    answers:
+      "200": {}

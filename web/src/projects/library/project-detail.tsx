@@ -76,11 +76,17 @@ function ProjectAttribution({ project, focus }: { project: Project; focus: boole
           <dd>{project.license}</dd>
         </dl>
       ) : null}
-      <div className="project-chips">
-        <span className="project-label">Storage location</span>
-        <strong>{project.location_name}</strong>
-        {project.can_move ? <MoveProject key={project.location_id} project={project} /> : null}
-      </div>
+      <ProjectStorage project={project} />
+    </div>
+  );
+}
+
+function ProjectStorage({ project }: { project: Project }) {
+  return (
+    <div className="project-chips">
+      <span className="project-label">Storage location</span>
+      <strong>{project.location_name}</strong>
+      {project.can_move ? <MoveProject key={project.location_id} project={project} /> : null}
     </div>
   );
 }

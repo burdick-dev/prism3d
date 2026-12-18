@@ -43,44 +43,50 @@ function isDestination(value: Partial<Destination> | null | undefined): value is
 
 async function request(options: RequestInit): Promise<StorageSettings> {
   const response = await fetch(path, { credentials: "same-origin", redirect: "error", ...options });
-  requireSuccess(response, options.method);
+  if (response.status !== 200) throw storageError(response.status, options.method);
   const data: Partial<StorageSettings> | null = await response.json();
   if (!isStorageSettings(data)) throw new Error("Unexpected project storage response");
   return data;
 }
 
-function requireSuccess(response: Response, method?: string) {
-  if (response.status === 200) return;
-  if (method === "PUT" && response.status === 409) throw new StorageConflict();
-  if (method === "PUT" && response.status === 422) throw new StorageInvalid();
+function storageError(status: number, method?: string) {
+  if (method === "PUT") {
+    if (status === 409) return new StorageConflict();
+    if (status === 422) return new StorageInvalid();
+  }
   // An upstream error can contain request data. Never display its body.
-  throw new Error(`Project storage request failed (${response.status})`);
+  return new Error(`Project storage request failed (${status})`);
+}
+
+function isList<T>(values: T[] | undefined, valid: (value: T) => boolean) {
+  return Array.isArray(values) && values.every(valid);
 }
 
 function isStorageSettings(data: Partial<StorageSettings> | null): data is StorageSettings {
-  if (!data) return false;
-  const { revision, can_add_s3, roots, locations } = data;
   return (
-    typeof revision === "string" &&
-    typeof can_add_s3 === "boolean" &&
-    Array.isArray(roots) &&
-    roots.every((root) => typeof root === "string") &&
-    Array.isArray(locations) &&
-    locations.every(isLocation)
+    typeof data?.revision === "string" &&
+    typeof data.can_add_s3 === "boolean" &&
+    isList(data.roots, (root) => typeof root === "string") &&
+    isList(data.locations, isLocation)
   );
 }
 
 function isLocation(location: Partial<StorageLocation> | null) {
   if (!location) return false;
-  const { id, name, kind, available, is_default, in_use, external, root } = location;
+  const { available, is_default, in_use } = location;
   return (
-    typeof id === "string" &&
-    typeof name === "string" &&
-    kinds.some((value) => value === kind) &&
+    hasLocationIdentity(location) &&
     [available, is_default, in_use].every((flag) => typeof flag === "boolean") &&
-    (external === null || isDestination(external)) &&
-    (root === null || typeof root === "string")
+    hasLocationDestination(location)
   );
+}
+
+function hasLocationIdentity({ id, name, kind }: Partial<StorageLocation>) {
+  return typeof id === "string" && typeof name === "string" && kinds.some((value) => value === kind);
+}
+
+function hasLocationDestination({ external, root }: Partial<StorageLocation>) {
+  return (external === null || isDestination(external)) && (root === null || typeof root === "string");
 }
 
 export function useStorageSettings() {

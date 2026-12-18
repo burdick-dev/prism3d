@@ -140,10 +140,14 @@ export async function moveProject({ id, source_id, location_id, location_revisio
   }).catch(() => {
     throw new Error(fallback);
   });
-  const reply: (Partial<Project> & { error?: unknown }) | null = await response.json().catch(() => null);
+  const reply = await projectReply(response);
   if (response.status !== 200) throw new Error(errorMessage(reply?.error, fallback));
-  if (!isProject(reply) || reply.id !== id || reply.location_id !== location_id) throw new Error(fallback);
+  if (!confirmsMove(reply, id, location_id)) throw new Error(fallback);
   return reply;
+}
+
+function confirmsMove(reply: Partial<Project> | null, id: string, locationId: string): reply is Project {
+  return isProject(reply) && reply.id === id && reply.location_id === locationId;
 }
 
 function importForm({ import_id, destination, source_url, file, title, creator, license, discovery }: ProjectImport) {
@@ -166,8 +170,12 @@ function importForm({ import_id, destination, source_url, file, title, creator, 
   return body;
 }
 
+function projectReply(response: Response): Promise<(Partial<Project> & { error?: unknown }) | null> {
+  return response.json().catch(() => null);
+}
+
 async function readSaveReply(response: Response): Promise<Project> {
-  const reply: (Partial<Project> & { error?: unknown }) | null = await response.json().catch(() => null);
+  const reply = await projectReply(response);
   const message = errorMessage(reply?.error, saveFallback);
   if (response.status === 409) throw new DestinationConflict(message);
   if ([413, 422].includes(response.status)) throw new InvalidImport(message);

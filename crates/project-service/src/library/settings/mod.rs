@@ -169,12 +169,12 @@ pub(super) async fn get(
         .collect();
     // Probe independently and outside the snapshot transaction. Preserve order.
     let locations = stream::iter(registry.locations)
-        .map(|location| location.summary(&state, registry.default_id))
+        .map(|location| location.summary(&state, registry.settings.default_id))
         .buffered(4)
         .collect()
         .await;
     Ok(Json(Settings {
-        revision: registry.revision,
+        revision: registry.settings.revision,
         can_add_s3: state.storage_key.is_some(),
         roots,
         locations,

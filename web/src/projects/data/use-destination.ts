@@ -10,15 +10,7 @@ import {
 } from "./library-api";
 import type { useSaveProject } from "./use-library";
 
-export function useDestination({
-  sourceId,
-  locked = false,
-  requireChoice = false,
-}: {
-  sourceId?: string;
-  locked?: boolean;
-  requireChoice?: boolean;
-}) {
+function useLocationSnapshot(locked: boolean, sourceId?: string) {
   // Each form gets a snapshot. Refocusing after a download must not pick a new default.
   const query = useQuery({
     queryKey: ["project-locations", useId()],
@@ -28,11 +20,25 @@ export function useDestination({
     staleTime: Infinity,
     gcTime: 0,
   });
+  // A failed refresh can leave the previous locations in the query cache.
+  const locations = query.isSuccess && !query.isFetching ? query.data.filter(({ id }) => id !== sourceId) : [];
+  return { query, locations };
+}
+
+export function useDestination({
+  sourceId,
+  locked = false,
+  requireChoice = sourceId !== undefined,
+}: {
+  sourceId?: string;
+  locked?: boolean;
+  requireChoice?: boolean;
+}) {
+  const { query, locations } = useLocationSnapshot(locked, sourceId);
+  // Only a fresh import can suggest the default. An empty choice waits for consent.
   const [choice, choose] = useState<string | undefined>(requireChoice ? "" : undefined);
-  const locations = query.data?.filter(({ id }) => id !== sourceId) ?? [];
-  const suggested = sourceId ? undefined : locations.find(({ is_default }) => is_default);
-  const selected = locations.find(({ id }) => id === (choice ?? suggested?.id));
-  const destination = selected?.available && !query.isFetching && !query.isError ? selected : undefined;
+  const selected = locations.find(({ id, is_default }) => (choice === undefined ? is_default : id === choice));
+  const destination = selected?.available ? selected : undefined;
 
   function refresh() {
     choose("");
@@ -45,8 +51,8 @@ export function useDestination({
 export function useImportDestination(save: ReturnType<typeof useSaveProject>, onSuccess: (project: Project) => void) {
   const submitting = useRef(false);
   const conflict = save.error instanceof DestinationConflict;
-  const interrupted = save.isError && !conflict && !(save.error instanceof InvalidImport);
-  const pinned = interrupted || save.isPending || save.isSuccess ? save.variables : undefined;
+  // Only a definite rejection releases the attempt. An uncertain retry must reuse its ID and file.
+  const pinned = conflict || save.error instanceof InvalidImport ? undefined : save.variables;
   const choice = useDestination({ locked: !!pinned, requireChoice: conflict });
   const destination = pinned?.destination ?? choice.destination;
 
@@ -63,5 +69,5 @@ export function useImportDestination(save: ReturnType<typeof useSaveProject>, on
     });
   }
 
-  return { ...choice, pinned, destination, submitting, submit, interrupted };
+  return { ...choice, pinned, destination, submitting, submit };
 }

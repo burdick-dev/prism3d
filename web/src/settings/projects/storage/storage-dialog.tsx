@@ -10,15 +10,18 @@ type DialogProps = ConnectionProps & {
   children: ReactNode;
 };
 
+function dialogHeading(target: DialogProps["target"], removing: boolean) {
+  if (target === "add") return "Connect a storage location";
+  return `${removing ? "Remove" : "Manage"} ${target.name}`;
+}
+
 export function StorageDialog({ target, children, fallbackFocus, ...editor }: DialogProps) {
   const [removing, setRemoving] = useState(false);
   const { cancel, busy, disabled, submit, clear } = editor;
-  const action = removing ? "Remove" : "Manage";
-  const heading = target === "add" ? "Connect a storage location" : `${action} ${target.name}`;
   return (
     <SettingsDialog
       className="storage-dialog"
-      heading={heading}
+      heading={dialogHeading(target, removing)}
       busy={busy}
       onCancel={cancel}
       fallbackFocus={fallbackFocus}
@@ -87,31 +90,40 @@ function RenameLocation({ location, disabled, submit, clear }: Omit<ManageProps,
   );
 }
 
+function removalBlockers(location: StorageLocation) {
+  if (!["external", "filesystem"].includes(location.kind)) {
+    return [
+      "Your deployment manages this location and its credentials. You can change its name, but cannot remove it.",
+    ];
+  }
+  const blockers: string[] = [];
+  if (location.is_default) blockers.push("Choose another default before removing this location.");
+  if (location.in_use) {
+    blockers.push("Move existing projects and wait for transfers to finish before removing this location.");
+  }
+  return blockers;
+}
+
 function ManageLocation({ location, remove, ...editor }: ManageProps) {
   const { settings, disabled, busy, cancel } = editor;
-  const editable = location.kind === "external" || location.kind === "filesystem";
-  const removable = editable && !location.in_use && !location.is_default;
+  const blockers = removalBlockers(location);
   return (
     <>
       <RenameLocation {...editor} location={location} />
-      {!editable && (
-        <p>Your deployment manages this location and its credentials. You can change its name, but cannot remove it.</p>
-      )}
       {location.kind === "external" &&
         (settings.can_add_s3 ? (
           <ConnectionForm {...editor} location={location} />
         ) : (
           <p>Ask the workshop operator to configure credential encryption before replacing the keys.</p>
         ))}
-      {editable && location.is_default && <p>Choose another default before removing this location.</p>}
-      {editable && location.in_use && (
-        <p>Move existing projects and wait for transfers to finish before removing this location.</p>
-      )}
+      {blockers.map((message) => (
+        <p key={message}>{message}</p>
+      ))}
       <div className="project-storage-actions">
         <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>
           Cancel
         </Button>
-        {removable && (
+        {blockers.length === 0 && (
           <Button type="button" className="link danger" disabled={disabled} onClick={remove}>
             Remove location
           </Button>

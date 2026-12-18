@@ -28,9 +28,14 @@ impl Location {
     }
 }
 
-pub(super) struct Registry {
+#[derive(sqlx::FromRow)]
+pub(in crate::library) struct Snapshot {
     pub revision: Uuid,
     pub default_id: Option<Uuid>,
+}
+
+pub(super) struct Registry {
+    pub settings: Snapshot,
     pub locations: Vec<Location>,
 }
 
@@ -45,7 +50,7 @@ impl Registry {
 
 pub(super) async fn read(pool: &PgPool) -> Result<Registry, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let (revision, default_id) = sqlx::query_as(
+    let settings = sqlx::query_as(
         "select revision, default_id from project_storage_settings where singleton for share",
     )
     .fetch_one(&mut *tx)
@@ -58,8 +63,7 @@ pub(super) async fn read(pool: &PgPool) -> Result<Registry, sqlx::Error> {
     .await?;
     tx.commit().await?;
     Ok(Registry {
-        revision,
-        default_id,
+        settings,
         locations,
     })
 }
@@ -75,10 +79,26 @@ pub(super) async fn location<'a>(db: impl PgExecutor<'a>, id: Uuid) -> Result<Lo
     .ok_or_else(conflict)
 }
 
-pub(in crate::library) async fn lock(tx: &mut PgTransaction<'_>) -> Result<Uuid, sqlx::Error> {
-    sqlx::query_scalar("select revision from project_storage_settings where singleton for update")
-        .fetch_one(&mut **tx)
-        .await
+pub(in crate::library) async fn lock(tx: &mut PgTransaction<'_>) -> Result<Snapshot, sqlx::Error> {
+    sqlx::query_as(
+        "select revision, default_id from project_storage_settings where singleton for update",
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// Replace the singleton settings under lock. Connections live in the separate
+/// location rows; an edit must publish their changes and the new revision together.
+pub(super) async fn replace(
+    tx: &mut PgTransaction<'_>,
+    snapshot: &Snapshot,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("update project_storage_settings set revision=$1, default_id=$2 where singleton")
+        .bind(snapshot.revision)
+        .bind(snapshot.default_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 pub(in crate::library) async fn default_id(tx: &mut PgTransaction<'_>) -> Result<Uuid, ApiError> {

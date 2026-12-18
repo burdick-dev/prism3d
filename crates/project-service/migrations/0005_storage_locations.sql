@@ -35,12 +35,14 @@ alter table project_storage_settings
     add column default_id uuid references project_storage_locations(id) on update cascade,
     drop column endpoint, drop column bucket, drop column region,
     drop column credentials, drop column bound_destination;
-update project_storage_settings set default_id = (select id from project_storage_locations);
+update project_storage_settings set default_id = (select id from project_storage_locations)
+where singleton and default_id is null;
 
 alter table projects
     add column location_id uuid references project_storage_locations(id),
     add column location_revision uuid not null default gen_random_uuid();
-update projects set location_id = (select default_id from project_storage_settings);
+update projects set location_id = (select default_id from project_storage_settings where singleton)
+where location_id is null;
 alter table projects alter column location_id set not null;
 create index projects_location on projects(location_id);
 

@@ -97,20 +97,34 @@ impl Move {
         }
         let source = settings::backend(tx, state, self.source_id).await?;
         let destination = settings::backend(tx, state, self.location_id).await?;
-        let mut revisions = records::revisions(tx, id, false);
-        let mut copied = Vec::new();
-        while let Some(revision) = revisions.try_next().await? {
-            let (key, manifest) = revision.checked()?;
-            copy(&source, &destination, manifest, state.limits, &lease).await?;
-            copied.push(key);
-        }
-        drop(revisions);
+        let copied = copy_history(tx, id, &source, &destination, state.limits, &lease).await?;
         let (current, revision) = records::writer_location(tx, profile, id, true).await?;
         if self.needed(current, revision)? {
             records::switch(tx, id, self.location_id, &copied).await?;
         }
         Ok(())
     }
+}
+
+async fn copy_history(
+    tx: &mut PgTransaction<'_>,
+    id: Uuid,
+    source: &Backend,
+    destination: &Backend,
+    limits: Limits,
+    lease: &Lease,
+) -> Result<Vec<records::Key>, ApiError> {
+    let mut revisions = records::revisions(tx, id, false);
+    let mut copied = Vec::new();
+    while let Some(revision) = revisions.try_next().await? {
+        let (key, manifest) = revision.checked()?;
+        copy(source, destination, manifest, limits, lease).await?;
+        copied.push(key);
+    }
+    if copied.is_empty() {
+        return Err(changed());
+    }
+    Ok(copied)
 }
 
 async fn copy(

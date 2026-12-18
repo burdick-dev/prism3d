@@ -276,7 +276,7 @@ async fn trusting_tailscale_serve_adds_neither_address_when_one_is_on_the_allowl
     assert!(trusted(&service).await.is_empty());
 
     // An IPv4 entry is found and named the same way.
-    let second = service().await;
+    let second = support::service().await;
     allow(&second, "127.0.0.0/8", "Loopback").await;
     let (status, body) = trust_tailscale_serve(&second).await;
     assert_eq!(status, 409);

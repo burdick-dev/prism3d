@@ -2,7 +2,7 @@ import { errorMessage, isNonEmptyString, projectApi, read } from "./library-api"
 import { saveTimeoutMs, upload } from "./upload";
 
 export type ProjectModel = { id: string; name: string };
-export type ProjectHistory = { models?: ProjectModel[]; files: ProjectFile[] };
+export type ProjectHistory = { generation?: number; models?: ProjectModel[]; files: ProjectFile[] };
 export type Derivation = { revision_ids: string[]; tool: string | null; settings: string | null };
 
 export type FileRevision = {

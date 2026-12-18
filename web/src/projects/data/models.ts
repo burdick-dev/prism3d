@@ -20,7 +20,11 @@ function useModelChange<Input, Result>(
       // Preserve a confirmed change even if the next read fails.
       const queryKey = filesKey(projectId);
       await client.cancelQueries({ queryKey });
-      client.setQueryData<ProjectHistory>(queryKey, (history) => history && update(history, result));
+      // The confirmation describes the new model, not its published paths.
+      client.setQueryData<ProjectHistory>(
+        queryKey,
+        (history) => history && update({ ...history, generation: undefined }, result),
+      );
       void client.invalidateQueries({ queryKey });
     },
   });

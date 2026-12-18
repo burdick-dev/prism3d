@@ -430,6 +430,10 @@ test("the detail uses the embedded description as literal text and preserves its
   const about = await screen.findByRole("region", { name: "About this project" });
   expect(within(about).getByText(/<b>Plain text only<\/b>/).textContent).toBe(richProject.details.description);
   const files = within(screen.getByRole("region", { name: "Files" }));
+  const jumps = within(screen.getByRole("navigation", { name: "Project sections" }));
+  expect(jumps.getByRole("link", { name: "About" }).getAttribute("href")).toBe(`#${about.id}`);
+  const link = jumps.getByRole<HTMLAnchorElement>("link", { name: "Browse files" });
+  expect(document.querySelector(link.hash)).toBe(screen.getByRole("region", { name: "Files" }));
   expect(files.getByRole("heading", { name: "Two-plate profile" })).toBeTruthy();
   expect(files.getByText("desk-bracket.3mf · Revision 1 · 44.8 MB · 2 plates")).toBeTruthy();
   expect(screen.getByRole("link", { name: "View on MakerWorld" }).getAttribute("href")).toBe(richProject.source_url);

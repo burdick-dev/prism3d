@@ -466,7 +466,81 @@ test("trace a slice through a plate to two models after a later mesh revision", 
   const original = group("clip.obj, revision 1");
   await expect(original).toBeFocused();
   await expect(original.getByRole("link", { name: /assembly\.3mf, revision 1/ })).toBeVisible();
+  await followHiddenInput(page);
 });
+
+async function followHiddenInput(page: Page) {
+  const browser = page.getByRole("navigation", { name: "File browser" });
+  await browser.getByRole("button", { name: "Folders" }).click();
+  await browser.getByRole("searchbox", { name: "Find files" }).fill("Sliced/");
+  await browser.getByRole("button", { name: /print\.gcode/ }).click();
+  const mesh = page.getByRole("group", { name: "clip.obj, revision 1", exact: true });
+  await expect(mesh).toHaveCount(0);
+  await page.getByRole("button", { name: "Trace print.gcode, revision 1" }).click();
+  const dialog = page.getByRole("dialog", { name: "Revision lineage" });
+  const inputs = dialog.getByRole("list", { name: "Input chain" });
+  await expect(inputs.getByRole("button", { name: /Follow .*clip\.obj, revision 2/ })).toHaveCount(0);
+  await inputs.getByRole("button", { name: /Follow .*clip\.obj, revision 1/ }).click();
+  await dialog.getByRole("button", { name: "Open in history" }).click();
+  await expect(mesh).toBeFocused();
+  await expect(mesh.getByRole("link", { name: "Download clip.obj, revision 1" })).toBeVisible();
+}
+
+test("browse published folders and preview saved mesh, print and text revisions", async ({ page }) => {
+  await importClip(page, "fixture.3mf", "Preview fixture");
+  await saveMesh(page, { number: 1, parent: null, mesh: clipMesh(10) });
+  await addRepresentation(page, "print.gcode", "Project files", "fixture.3mf");
+  const browser = page.getByRole("navigation", { name: "File browser" });
+  await browser.getByRole("button", { name: "Folders" }).click();
+  await expect(browser.getByRole("group", { name: "Plates" })).toBeVisible();
+  await browser.getByRole("button", { name: /fixture\.3mf/ }).click();
+  await previewMesh(page, "fixture.3mf", "4 triangles");
+  await browser.getByRole("button", { name: /clip\.obj/ }).click();
+  await previewMesh(page, "clip.obj", "1 triangle");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await browser.getByRole("button", { name: /print\.gcode/ }).click();
+  await page.getByRole("button", { name: "Preview print.gcode, revision 1" }).click();
+  const dialog = page.getByRole("dialog", { name: "Preview print.gcode, revision 1" });
+  await expect(dialog.getByRole("textbox", { name: "Revision text" })).toHaveValue("Sample print.gcode");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("a photo preview uses local image bytes and the original download remains exact", async ({ page }) => {
+  await importClip(page, "photo.3mf", "Assembly photos");
+  await page.getByRole("button", { name: "Add file", exact: true }).click();
+  const add = page.getByRole("dialog", { name: "Add file" });
+  await add.getByLabel("Project file", { exact: true }).setInputFiles({
+    name: "assembly.png",
+    mimeType: "image/png",
+    buffer: cover,
+  });
+  await add.getByRole("button", { name: "Add file", exact: true }).click();
+  const name = "Preview assembly.png, revision 1";
+  await page.getByRole("button", { name }).click();
+  const dialog = page.getByRole("dialog", { name });
+  const image = dialog.getByRole("img", { name: "assembly.png" });
+  await expect(image).toHaveAttribute("src", /^blob:/);
+  await expect(image).toHaveJSProperty("naturalWidth", 1);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  const saved = await download(page, "Download assembly.png, revision 1");
+  expect(await buffer(await saved.createReadStream())).toEqual(cover);
+});
+
+async function previewMesh(page: Page, file: string, count: string) {
+  const name = `Preview ${file}, revision 1`;
+  const trigger = page.getByRole("button", { name, exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name });
+  await expect(dialog.getByText(count, { exact: false })).toBeVisible();
+  const mesh = dialog.getByRole("img", { name: `3D preview of ${file}` });
+  const before = await mesh.screenshot();
+  await dialog.getByRole("button", { name: "Rotate left" }).click();
+  await expect.poll(async () => before.equals(await mesh.screenshot())).toBe(false);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(trigger).toBeFocused();
+}
 
 // Only touch the disposable test drive from e2e/compose.yaml, never a host
 // path. Pass the editor's bytes on stdin, not through a shell.

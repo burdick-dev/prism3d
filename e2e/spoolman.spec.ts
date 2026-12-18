@@ -41,3 +41,27 @@ test("an address added in Settings is listed with the server address, and remove
     .click();
   await expect(section.getByRole("button", { name: `Remove ${name}` })).toHaveCount(0);
 });
+
+// A trusted proxy is believed about who it forwards for (ADR 0025). Settings shows the address this
+// page's own request came from, so the proxy in front can be recognised and trusted.
+test("a trusted proxy is added in Settings beside the address this request came from, and removed there", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/settings");
+  const section = page.locator("section.trusted-proxies");
+  await expect(section.getByText(/^This request came from /)).toBeVisible();
+  await section.getByRole("button", { name: "Add a proxy" }).click();
+  const name = `NAS proxy ${Date.now()}`;
+  await section.getByRole("textbox", { name: "Address" }).fill("192.0.2.77");
+  await section.getByRole("textbox", { name: "What it is" }).fill(name);
+  await section.getByRole("button", { name: "Add", exact: true }).click();
+
+  await expect(section.getByText("192.0.2.77")).toBeVisible();
+  await section.getByRole("button", { name: `Remove ${name}` }).click();
+  await page
+    .getByRole("alertdialog", { name: `Stop trusting ${name}?` })
+    .getByRole("button", { name: "Stop trusting" })
+    .click();
+  await expect(section.getByRole("button", { name: `Remove ${name}` })).toHaveCount(0);
+});

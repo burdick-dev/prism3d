@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Banner, Button, Field } from "../../ui";
-import { hint, noAddress, noName } from "./addresses";
+import { noAddress, noName } from "./requests";
 
 /** What keeps an entry from being sent, or null when it can be. */
 function problemWith(network: string, name: string): string | null {
@@ -8,12 +8,14 @@ function problemWith(network: string, name: string): string | null {
   return name.trim() ? null : noName;
 }
 
-/** Adding an entry: the address or range, and what is there. */
+/** Adding an entry: the address or range, and what is there, with `hint` saying what belongs. */
 export function AddForm({
+  hint,
   busy,
   onAdd,
   onCancel,
 }: {
+  hint: string;
   busy: boolean;
   /** Answers null once the entry is added, or why it was not. */
   onAdd: (network: string, name: string) => Promise<string | null | undefined>;

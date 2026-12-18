@@ -5,6 +5,7 @@ import { People } from "./people/section";
 import { ProjectsSettings } from "./projects/section";
 import { SignInSettings } from "./sign-in/section";
 import { SpoolmanAccess } from "./spoolman/section";
+import { TrustedProxies } from "./trusted-proxies/section";
 
 export function Settings() {
   return (
@@ -15,6 +16,7 @@ export function Settings() {
       <HomeAssistant />
       <ApiClients />
       <SpoolmanAccess />
+      <TrustedProxies />
       <ProjectsSettings />
     </>
   );

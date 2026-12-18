@@ -12,13 +12,15 @@
 
 :8080 {
 	# The Spoolman-compatible API has no sign-in (ADR 0014). The filament service admits only the
-	# addresses on its allowlist, by the one the request came from, which this sets in its own
-	# header in place of any the caller sent; it trusts no other forwarding header. The filament
-	# service never sees the session cookie (ADR 0015).
+	# addresses on its allowlist. It reads the caller's address from two headers this sets in place
+	# of any the caller sent: the address the request came from, and the X-Forwarded-For it
+	# arrived with, which it follows only past the proxies Settings trusts (ADR 0025). It reads no
+	# other forwarding header. The filament service never sees the session cookie (ADR 0015).
 	handle /spoolman/* {
 		reverse_proxy filament:8080 {
 			header_up -Cookie
 			header_up X-Prism3D-Client-Address {remote_host}
+			header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
 		}
 	}
 
@@ -58,6 +60,9 @@
 		reverse_proxy filament:8080 {
 			header_up -Cookie
 			header_up -X-Prism3D-Profile
+			# Each client notes where it last called from, as for /spoolman (ADR 0025).
+			header_up X-Prism3D-Client-Address {remote_host}
+			header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
 		}
 	}
 
@@ -87,6 +92,9 @@
 		reverse_proxy filament:8080 {
 			header_up -Cookie
 			header_up -X-Prism3D-Profile
+			# Settings shows the address a request came from, to trust a proxy by (ADR 0025).
+			header_up X-Prism3D-Client-Address {remote_host}
+			header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
 		}
 	}
 

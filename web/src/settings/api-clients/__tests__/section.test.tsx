@@ -11,6 +11,8 @@ const scale = {
   scopes: ["condition:write"],
   created_at: "2026-12-14T12:00:00Z",
   last_token_at: null,
+  last_request_at: null,
+  last_address: null,
 };
 const assistant = {
   id: "c2",
@@ -18,7 +20,19 @@ const assistant = {
   scopes: ["spools:read", "condition:read", "condition:write"],
   created_at: "2026-12-12T12:00:00Z",
   last_token_at: "2026-12-17T09:41:00Z",
+  last_request_at: null,
+  last_address: null,
 };
+const printer = {
+  id: "c3",
+  name: "Print farm",
+  scopes: ["spools:read"],
+  created_at: "2026-12-12T12:00:00Z",
+  last_token_at: "2026-12-17T09:41:00Z",
+  last_request_at: "2026-12-18T09:41:00Z",
+  last_address: "100.70.12.9",
+};
+const unplaced = { ...printer, id: "c4", name: "Shelf scanner", last_address: null };
 
 function workshop(clients: unknown[] = [assistant]) {
   return fakeApi({ [`GET ${path}`]: { body: { clients, scopes: [] } } });
@@ -42,6 +56,13 @@ describe("the API clients section, listing", () => {
     expect(screen.getByText(/^Registered .* · last token /)).toBeTruthy();
     expect(screen.getByText(/^Registered .* · no token yet$/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Revoke Kitchen scale" })).toBeTruthy();
+  });
+
+  test("shows when and from where a client last called the API, once it has", async () => {
+    workshop([printer, unplaced]);
+    render(<ApiClients />);
+    expect(await screen.findByText(/^Registered .* · last request .*, from 100\.70\.12\.9$/)).toBeTruthy();
+    expect(screen.getByText(/^Registered .* · last request (?:(?!from).)*$/)).toBeTruthy();
   });
 
   test("while sign-in is off, says why there are no clients and offers no form", async () => {

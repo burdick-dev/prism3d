@@ -145,32 +145,34 @@ const TAILSCALE_SERVE_NAME: &str = "Tailscale serve";
 /// Trusts `tailscale serve` (ADR 0025): both loopback addresses, together or neither. One already
 /// trusted, by itself or within a range, is left as it is. Answers the proxies added.
 async fn tailscale_serve(State(state): State<AppState>) -> Result<Response, Failure> {
-    let mut transaction = state.pool.begin().await?;
-    let mut added: Vec<Proxy> = Vec::new();
-    for address in TAILSCALE_SERVE {
-        let inserted: Result<Option<Proxy>, sqlx::Error> =
-            sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "insert into trusted_proxies (id, network, name) \
-                 values ($1, network($2::inet), $3) on conflict do nothing \
-                 returning id, {SHOWN} as network, name, created_at, last_forwarded_at"
-            )))
-            .bind(Uuid::new_v4())
-            .bind(address)
-            .bind(TAILSCALE_SERVE_NAME)
-            .fetch_optional(&mut *transaction)
-            .await;
-        match inserted {
-            Ok(proxy) => added.extend(proxy),
-            Err(error) if network::refused_by(&error) == Some("trusted_proxies_apart") => {
-                drop(transaction);
-                let found = network::overlap(&state.pool, "spoolman_addresses", address).await?;
-                return Err(allowed_address(found));
-            }
-            Err(error) => return Err(error.into()),
+    // One statement, so an allowlist entry that refuses either address leaves both out.
+    let added: Result<Vec<Proxy>, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "insert into trusted_proxies (id, network, name) \
+         select gen_random_uuid(), network(address::inet), $2 \
+         from unnest($1::text[]) with ordinality as serve(address, place) order by place \
+         on conflict do nothing \
+         returning id, {SHOWN} as network, name, created_at, last_forwarded_at"
+    )))
+    .bind(TAILSCALE_SERVE)
+    .bind(TAILSCALE_SERVE_NAME)
+    .fetch_all(&state.pool)
+    .await;
+    match added {
+        Ok(mut added) => {
+            // Postgres need not return the rows in the order it inserted them.
+            added.sort_by_key(|proxy| proxy.network.contains(':'));
+            Ok((StatusCode::CREATED, Json(json!({ "proxies": added }))).into_response())
         }
+        Err(error) if network::refused_by(&error) == Some("trusted_proxies_apart") => {
+            let [v4, v6] = TAILSCALE_SERVE;
+            let found = match network::overlap(&state.pool, "spoolman_addresses", v4).await? {
+                Some(found) => Some(found),
+                None => network::overlap(&state.pool, "spoolman_addresses", v6).await?,
+            };
+            Err(allowed_address(found))
+        }
+        Err(error) => Err(error.into()),
     }
-    transaction.commit().await?;
-    Ok((StatusCode::CREATED, Json(json!({ "proxies": added }))).into_response())
 }
 
 async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {

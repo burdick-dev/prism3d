@@ -21,6 +21,11 @@ import { trustTailscaleServe } from "./requests";
 import { useProxiesScreen } from "./state";
 import "../api-clients/api-clients.css";
 
+type Write = ReturnType<typeof useWrite>["write"];
+
+/** What the section is asking about: removing a row, or trusting Tailscale serve. */
+type Asking = { removing: ProxyRow } | { serve: true };
+
 /**
  * The proxies whose forwarding is believed (ADR 0025), so the Spoolman-compatible API's allowlist and
  * the API clients' last address see the device behind them rather than the proxy.
@@ -28,12 +33,7 @@ import "../api-clients/api-clients.css";
 export function TrustedProxies() {
   const { hidden, read, error, notice, setNotice, screen } = useProxiesScreen();
   const { busy, write } = useWrite(() => setNotice(null));
-  const [adding, setAdding] = useState(false);
   const [asking, setAsking] = useState<Asking | null>(null);
-  const close = () => {
-    setAsking(null);
-    setNotice(null);
-  };
 
   if (hidden) return null;
   return (
@@ -48,65 +48,112 @@ export function TrustedProxies() {
       {error ? <Banner>{error}</Banner> : null}
       {notice && !asking ? <Banner>{notice}</Banner> : null}
       <Listing read={read} busy={busy} onRemove={(row) => setAsking({ removing: row })} />
-      {read && adding ? (
-        <AddForm
-          hint={hint}
+      {read ? (
+        <Adding read={read} busy={busy} write={write} screen={screen} onTrustServe={() => setAsking({ serve: true })} />
+      ) : null}
+      {asking ? (
+        <Asked
+          asking={asking}
+          seenFrom={read?.seen_from ?? null}
+          notice={notice}
           busy={busy}
-          onAdd={(network, name) => write(() => add(proxies, network, name, screen))}
-          onCancel={() => setAdding(false)}
+          write={write}
+          screen={screen}
+          onClose={() => {
+            setAsking(null);
+            setNotice(null);
+          }}
         />
-      ) : null}
-      {read && !adding ? (
-        <div className="actions">
-          <Button type="button" disabled={busy} onClick={() => setAdding(true)}>
-            Add a proxy
-          </Button>
-          {servesTrusted(read.proxies) ? null : (
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => setAsking({ serve: true })}>
-              Trust Tailscale serve
-            </Button>
-          )}
-        </div>
-      ) : null}
-      {asking && "removing" in asking ? (
-        <ConfirmChange
-          title={`Stop trusting ${asking.removing.name}?`}
-          confirm="Stop trusting"
-          notice={notice}
-          busy={busy}
-          write={write}
-          act={() => removeAll(asking.removing.ids, screen)}
-          onClose={close}
-        >
-          Requests through {asking.removing.network} are taken to come from it from now on. Devices behind it lose
-          access to the Spoolman-compatible API unless they connect to Prism3D another way.
-        </ConfirmChange>
-      ) : null}
-      {asking && "serve" in asking ? (
-        <ConfirmChange
-          title="Trust Tailscale serve?"
-          confirm="Trust"
-          busyConfirm="Trusting…"
-          notice={notice}
-          busy={busy}
-          write={write}
-          act={() => trustTailscaleServe(screen)}
-          onClose={close}
-        >
-          {serveDetail(read?.seen_from ?? null)}
-        </ConfirmChange>
       ) : null}
     </section>
   );
 }
 
-/** What the section is asking about: removing a row, or trusting Tailscale serve. */
-type Asking = { removing: ProxyRow } | { serve: true };
+/** The add form while it is open; otherwise the buttons that add a proxy or trust Tailscale serve. */
+function Adding({
+  read,
+  busy,
+  write,
+  screen,
+  onTrustServe,
+}: {
+  read: Proxies;
+  busy: boolean;
+  write: Write;
+  screen: Screen<Proxies>;
+  onTrustServe: () => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  if (adding) {
+    return (
+      <AddForm
+        hint={hint}
+        busy={busy}
+        onAdd={(network, name) => write(() => add(proxies, network, name, screen))}
+        onCancel={() => setAdding(false)}
+      />
+    );
+  }
+  return (
+    <div className="actions">
+      <Button type="button" disabled={busy} onClick={() => setAdding(true)}>
+        Add a proxy
+      </Button>
+      {servesTrusted(read.proxies) ? null : (
+        <Button type="button" variant="secondary" disabled={busy} onClick={onTrustServe}>
+          Trust Tailscale serve
+        </Button>
+      )}
+    </div>
+  );
+}
 
-/** Removes every proxy of a row. True once all are gone. */
+/** The confirm for what the section is asking about. */
+function Asked({
+  asking,
+  seenFrom,
+  screen,
+  ...change
+}: {
+  asking: Asking;
+  seenFrom: string | null;
+  notice: string | null;
+  busy: boolean;
+  write: Write;
+  screen: Screen<Proxies>;
+  onClose: () => void;
+}) {
+  if ("serve" in asking) {
+    return (
+      <ConfirmChange
+        {...change}
+        title="Trust Tailscale serve?"
+        confirm="Trust"
+        busyConfirm="Trusting…"
+        act={() => trustTailscaleServe(screen)}
+      >
+        {serveDetail(seenFrom)}
+      </ConfirmChange>
+    );
+  }
+  const row = asking.removing;
+  return (
+    <ConfirmChange
+      {...change}
+      title={`Stop trusting ${row.name}?`}
+      confirm="Stop trusting"
+      act={() => removeAll(row.ids, screen)}
+    >
+      Requests through {row.network} are taken to come from it from now on. Devices behind it lose access to the
+      Spoolman-compatible API unless they connect to Prism3D another way.
+    </ConfirmChange>
+  );
+}
+
+/** Removes every proxy of a row together. True once all are gone. */
 async function removeAll(ids: string[], screen: Screen<Proxies>): Promise<boolean> {
-  for (const id of ids) if (!(await remove(proxies, id, screen))) return false;
-  return true;
+  const gone = await Promise.all(ids.map((id) => remove(proxies, id, screen)));
+  return gone.every(Boolean);
 }
 
 /** Where this page's request seemed to come from, and the proxies, or why none are needed yet. */

@@ -14,7 +14,7 @@ const MODEL_RELATIONSHIP: &[u8] = br#"<Relationships xmlns="http://schemas.openx
   <Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/model.model"/>
 </Relationships>"#;
 
-fn rich_fixture() -> Vec<u8> {
+pub(super) fn rich_fixture() -> Vec<u8> {
     rich_fixture_with_model_tail(&[])
 }
 
@@ -282,7 +282,7 @@ async fn wait_for_projection(api: &Api, profile: Uuid) -> Value {
     .expect("the pending backfill should publish without another detail request")
 }
 
-async fn remove_projection(api: &Api, project: &Value) {
+pub(super) async fn remove_projection(api: &Api, project: &Value) {
     let revision = Uuid::parse_str(project["revision_id"].as_str().unwrap()).unwrap();
     sqlx::query("delete from project_revision_presentations where revision_id = $1")
         .bind(revision)

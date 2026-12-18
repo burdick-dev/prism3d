@@ -87,6 +87,21 @@ For example, to document a two-part print made in external tools:
 
 Inputs are optional. Leave them blank if you don't know what was used. You can record up to 32 inputs from other files in the same project. Once recorded, they stay with that revision. To change them, save a new revision. The parent selected by **Save revision** describes an edit to the same file, not the files used to produce it.
 
+## Save a project snapshot
+
+Use **Snapshots** in **Files** to remember a combination that worked, such as “Clamp v1 — first test fit”. A writer can enter a name, add notes and choose **Create snapshot**. Names are unique within a project, ignoring case.
+
+The snapshot takes the most recent **saved** revision of every file, even files hidden by filters. On a branched file that means the last save, not every tip. It also remembers model names and assignments, edit parents and recorded inputs. For example, if the last plate used mesh revision 2 but the latest mesh is revision 4, the snapshot keeps both: revision 4 as the editable mesh and revision 2 as the plate's input.
+
+Save or review external changes first. A snapshot does not read the working folder. If another save gets there first, refresh and check the files before trying again. Creating a snapshot does not copy the file contents.
+
+- **Compare with** the current project or another snapshot. Changes run from the open snapshot to the comparison target. A file added later shows as removed when comparing back to the older snapshot.
+- **Mark as release** identifies a checkpoint for others in the project. This is a permanent label, not a public upload, proof of a successful print or a command to a printer.
+- **Restore as new project** gives the restoring writer a separate Library entry and working directory at the project's current storage location. Choose a title and confirm. The original project and unsaved edits stay where they are. The new project starts with just you as a member. It keeps the selected files and their dependencies, not unrelated branches, other snapshots, pins or project-specific policy overrides. Revision numbers can change when branches are omitted. If publication is pending, retry the working directory in the new project rather than restoring again.
+- **Download ZIP** includes a `project.json` manifest, the selected native files and older dependencies. Check the older files, source links, notes, settings and license before sharing. Filenames may be made portable; the manifest maps paths to saved names and exact revisions. Legacy 3MFs with no original are identified as rebuilt. For more than 1,000 files including dependencies or a ZIP over 512 MiB, use individual downloads.
+
+Snapshots protect their revisions in the retention preview but share the underlying storage. They do not replace an independent backup.
+
 ## Work in an external editor
 
 After an import, open **Working directory** on the project to find its path relative to the selected server folder or bucket. Use a mounted share or an S3 client with access to that location. The bracketed tag separates projects with the same title. The browser doesn't mount the directory or grant storage access.
@@ -148,7 +163,7 @@ A project rule wins over its current storage location, which wins over the works
 
 With automatic capture on for a current file, Projects checks about once a minute while a writer has the project visible. Opening the page and **Scan again** also check for due edits. This is not a background backup: it cannot recover saves overwritten between checks. Scans read and hash files, including on S3. Use manual capture if reads are expensive or if others can write to the folder without your trust. An interrupted or rejected save needs a fresh scan. **Captured automatically** does not identify an author.
 
-**Retention** is a preview, not deletion. Keep everything (default), the last N saves per file, a rolling number of days, or progressively fewer checkpoints: all saves under 24 hours old, then the last per UTC day up to 30 days old, then the last per UTC month. The preview protects original revisions, branch tips, pinned revisions and recorded inputs. Use **Pin** to protect a particular revision. Even revisions outside the rule remain downloadable. No policy frees storage or changes a printer job.
+**Retention** is a preview, not deletion. Keep everything (default), the last N saves per file, a rolling number of days, or progressively fewer checkpoints: all saves under 24 hours old, then the last per UTC day up to 30 days old, then the last per UTC month. The preview protects original revisions, branch tips, pinned revisions, recorded inputs and snapshot selections and dependencies. Use **Pin** to protect a particular revision. Even revisions outside the rule remain downloadable. No policy frees storage or changes a printer job.
 
 **History display** can show individual revisions (default) or group consecutive saves by session. A branch or a gap of at least the configured number of minutes starts another session. Grouping never changes revision numbers, parents or inputs. The same minutes value applies to capture and grouping when both use it.
 

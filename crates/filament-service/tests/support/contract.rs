@@ -91,8 +91,13 @@ pub fn check(method: &str, template: &str, status: u16, content_type: &str, body
 /// A request a test sends on purpose to be refused is sent without this check.
 pub fn check_request(method: &str, template: &str, body: &Value) {
     let operation = &document()["paths"][template][method];
+    // A JSON body, or a JSON Merge Patch for an edit.
     let content = &operation["requestBody"]["content"];
-    let schema = content["application/json"]["schema"].clone();
+    let schema = ["application/json", "application/merge-patch+json"]
+        .iter()
+        .map(|media| content[media]["schema"].clone())
+        .find(Value::is_object)
+        .unwrap_or_default();
     assert!(
         schema.is_object(),
         "the contract takes no JSON body at {method} {template}"

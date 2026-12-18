@@ -16,6 +16,7 @@ use axum::routing::put;
 use filament::details::Details;
 use filament::details::Edits;
 use filament::import::plan::tag_key;
+use filament::place::Destination;
 use filament::place::check_position;
 use filament::spool::BoughtAs;
 use filament::spool::Checked;
@@ -32,6 +33,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::Failure;
 use crate::custom;
+use crate::deleting;
 use crate::details;
 use crate::details_edit;
 use crate::drying;
@@ -46,6 +48,7 @@ use crate::my_spools;
 use crate::one_spool;
 use crate::place_edit;
 use crate::places;
+use crate::removal;
 use crate::rfid_tags;
 use crate::tags;
 use crate::used_up;
@@ -60,7 +63,15 @@ pub fn routes() -> Router<AppState> {
             "/api/filament/spools/{code}",
             get(one_spool::one)
                 .patch(edit::edit)
-                .delete(finishing::delete),
+                .delete(deleting::delete),
+        )
+        .route(
+            "/api/filament/spools/{code}/deleting",
+            get(deleting::moving),
+        )
+        .route(
+            "/api/filament/spools/{code}/removed",
+            post(removal::removed).delete(removal::removed),
         )
         .route(
             "/api/filament/spools/{code}/details",
@@ -108,9 +119,9 @@ pub fn routes() -> Router<AppState> {
 }
 
 #[derive(Debug, Serialize)]
-struct Added {
-    id: Uuid,
-    code: String,
+pub struct Added {
+    pub id: Uuid,
+    pub code: String,
 }
 
 /// Adds one or more identical spools, each with its own copy of its values: what the catalog has
@@ -121,6 +132,17 @@ async fn add(
     form: Result<Json<NewSpools>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
+    let added = add_spools(&state, form, None).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "spools": added }))).into_response())
+}
+
+/// Adds the spools `form` asks for, for the app and the public API alike, and moves a single one
+/// to `spot` in the same change, as a public API client places it.
+pub async fn add_spools(
+    state: &AppState,
+    form: NewSpools,
+    spot: Option<&Destination>,
+) -> Result<Vec<Added>, Failure> {
     let spools = form
         .check()
         .map_err(|refusal| Failure::Refused(refusal.message()))?;
@@ -137,31 +159,18 @@ async fn add(
             )?
             .ok_or_else(|| Failure::Refused("That color is not in the catalog.".to_string()))?;
             let edits = match &spools.like {
-                Some(code) => details_edit::kept(&state, code, &copy).await?,
+                Some(code) => details_edit::kept(state, code, &copy).await?,
                 None => Edits::default(),
             };
             (Some(*color), copy, edits)
         }
         Of::Custom(values) => {
-            let copy = custom::copy(&state, values, spools.size).await?;
+            let copy = custom::copy(state, values, spools.size).await?;
             (None, copy, Edits::default())
         }
     };
     let mut transaction = state.pool.begin().await?;
-    if let Some(place) = &spools.place {
-        let positions: Option<Option<i32>> =
-            sqlx::query_scalar("select position_count from places where code = $1")
-                .bind(crate::places::normal(place))
-                .fetch_optional(&mut *transaction)
-                .await?;
-        let positions =
-            positions.ok_or_else(|| Failure::Refused("No place has that code.".to_string()))?;
-        check_position(positions, spools.position).map_err(Failure::Refused)?;
-    } else if spools.position.is_some() {
-        return Err(Failure::Refused(
-            "Choose the AMS for its position.".to_string(),
-        ));
-    }
+    check_place(&mut transaction, &spools).await?;
     let mut added = Vec::new();
     for _ in 0..spools.count {
         added.push(insert(&mut transaction, &spools, link, &copy, &edits).await?);
@@ -174,9 +183,36 @@ async fn add(
             rfid_tags::reported(&mut transaction, tag).await?;
             link_tag(&mut transaction, spool.id, tag.kind.as_str(), &tag.value).await?;
         }
+        if let Some(to) = spot {
+            moving::move_to(&mut transaction, &spool.code, to).await?;
+        }
     }
     transaction.commit().await?;
-    Ok((StatusCode::CREATED, Json(json!({ "spools": added }))).into_response())
+    Ok(added)
+}
+
+/// Refuses a place no place has, or a position that place does not have.
+async fn check_place(
+    transaction: &mut Transaction<'_, Postgres>,
+    spools: &Checked,
+) -> Result<(), Failure> {
+    let Some(place) = &spools.place else {
+        return match spools.position {
+            Some(_) => Err(Failure::Refused(
+                "Choose the AMS for its position.".to_string(),
+            )),
+            None => Ok(()),
+        };
+    };
+    let positions: Option<Option<i32>> =
+        sqlx::query_scalar("select position_count from places where code = $1")
+            .bind(crate::places::normal(place))
+            .fetch_optional(&mut **transaction)
+            .await?;
+    let positions =
+        positions.ok_or_else(|| Failure::Refused("No place has that code.".to_string()))?;
+    check_position(positions, spools.position).map_err(Failure::Refused)?;
+    Ok(())
 }
 
 /// Inserts one spool, linked to catalog color `link` or to none, with its own values `edits`. Its
@@ -196,10 +232,10 @@ async fn insert(
     let code: String = sqlx::query_scalar(
         "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
          remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
-         bought_on, lot, position, details, details_edited, order_number) values ($1, $2, \
+         bought_on, lot, position, details, details_edited, order_number, notes) values ($1, $2, \
          (select id from places where code = $3), \
          (select id from places where code = $3 and kind = any($16)), \
-         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17) returning code",
+         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17, $18) returning code",
     )
     .bind(id)
     .bind(link)
@@ -218,6 +254,7 @@ async fn insert(
     .bind(sqlx::types::Json(edits))
     .bind(&HOME_KINDS[..])
     .bind(spools.order_number.as_deref())
+    .bind(spools.notes.as_deref())
     .fetch_one(&mut **transaction)
     .await
     .map_err(too_large)?;

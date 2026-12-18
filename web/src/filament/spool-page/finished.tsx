@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner } from "../../ui";
 import { Chip } from "../catalog/filters";
 import { grams } from "../data/format";
-import { type ArchiveReason, archiveSpool, type Changed, deleteSpool, useUpSpool } from "../data/spool-changes";
-import { nameOf } from "../data/spool-names";
+import { type ArchiveReason, archiveSpool, type Changed, useUpSpool } from "../data/spool-changes";
 import type { Spool } from "../data/spools";
+import { DeleteSpool } from "./delete-spool";
 import "./finished.css";
 
 const reasons: [ArchiveReason, string][] = [
@@ -16,7 +15,7 @@ const reasons: [ArchiveReason, string][] = [
 
 /**
  * Finished with it, in Edit spool (Figma 159:2652): mark as used up, archive with filament left
- * for a reason, or delete a mistake after asking. Folded under Save until opened, so a change of
+ * for a reason, or delete a mistake after asking, moving what it has recorded to a replacement. Folded under Save until opened, so a change of
  * purchase does not walk past them.
  */
 export function FinishedWithIt({
@@ -34,7 +33,6 @@ export function FinishedWithIt({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const finish = async (change: () => Promise<Changed<Spool>>) => {
     setBusy(true);
     const saved = await change();
@@ -46,13 +44,6 @@ export function FinishedWithIt({
   const archive = () => {
     if (!reason) return setError("Choose why it is leaving: given away, damaged or other.");
     return finish(() => archiveSpool(spool.code, reason));
-  };
-  const remove = async () => {
-    setBusy(true);
-    const deleted = await deleteSpool(spool.code);
-    setBusy(false);
-    if (!deleted.ok) return setDeleteError(deleted.error);
-    onDeleted();
   };
   const inUse = spool.archived_at === null;
   return (
@@ -103,7 +94,7 @@ export function FinishedWithIt({
         <div className="spool-finish-row">
           <div>
             <h4 className="danger">Delete</h4>
-            <p>Only for a mistake, such as a spool added twice. Removes it for good.</p>
+            <p>For a mistake, such as a spool added twice. Its prints and drying runs move to a spool you choose.</p>
           </div>
           <button type="button" className="pill secondary danger" onClick={() => setConfirming(true)}>
             Delete…
@@ -112,22 +103,7 @@ export function FinishedWithIt({
       </details>
       {/* Outside the fold, so an outcome stays in sight even if it was folded while waiting. */}
       {error ? <Banner>{error}</Banner> : null}
-      {confirming ? (
-        <ConfirmDialog
-          title={`Delete spool ${nameOf(spool)}?`}
-          confirm="Delete spool"
-          busyConfirm="Deleting…"
-          notice={deleteError}
-          busy={busy}
-          onCancel={() => {
-            setConfirming(false);
-            setDeleteError(null);
-          }}
-          onConfirm={remove}
-        >
-          It is removed for good. If it was used, archive it instead.
-        </ConfirmDialog>
-      ) : null}
+      {confirming ? <DeleteSpool spool={spool} onDeleted={onDeleted} onCancel={() => setConfirming(false)} /> : null}
     </>
   );
 }

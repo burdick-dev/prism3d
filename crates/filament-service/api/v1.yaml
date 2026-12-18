@@ -1741,9 +1741,8 @@ components:
             starting:
               $ref: "#/components/schemas/Weight"
             empty_spool:
-              oneOf:
-                - $ref: "#/components/schemas/Weight"
-                - type: "null"
+              description: The empty weight of the spool it came on, corrected; it cannot be cleared. Only a spool still on its own spool has one to change.
+              $ref: "#/components/schemas/Weight"
         purchase:
           type: object
           properties:

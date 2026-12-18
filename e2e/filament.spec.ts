@@ -198,6 +198,17 @@ test("a person weighs a spool, uses it up, finds it under used up, and puts it b
   await page.getByRole("button", { name: /^Used up · \d+$/ }).click();
   await usedUpRow.click();
 
+  // Removed, it leaves Used up but its page still opens; Restore brings it back there.
+  await page.getByRole("region", { name: "Used up" }).getByRole("button", { name: "Remove" }).click();
+  const removed = page.getByRole("region", { name: "Removed" });
+  await expect(removed.getByText(/^Removed on /)).toBeVisible();
+  // The Used up chip hides at 0, so its list is read as the page reads it.
+  const listed = await page.request.get("/api/filament/spools/used-up");
+  const codes = ((await listed.json()) as { spools: { code: string }[] }).spools.map((spool) => spool.code);
+  expect(codes).not.toContain(code);
+  await removed.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText(/^Used up on /)).toBeVisible();
+
   await page.getByRole("button", { name: "Not used up after all" }).click();
   await page.getByRole("form", { name: "Not used up after all" }).getByLabel("Or set what is left").fill("200");
   await page.getByRole("button", { name: "Put back" }).click();

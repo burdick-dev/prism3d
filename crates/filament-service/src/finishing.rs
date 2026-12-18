@@ -1,13 +1,11 @@
-//! Weighing a spool, finishing with it, putting it back, and deleting one added by mistake
-//! (#123 step 5.3). Used up and archived are one state: an archived spool leaves the lists and
-//! totals, lets its NFC and Bambu RFID tags go, and keeps its history. Each change answers with
-//! the spool as it is afterwards.
+//! Weighing a spool, finishing with it, and putting it back (#123 step 5.3). Used up and archived
+//! are one state: an archived spool leaves the lists and totals, lets its NFC and Bambu RFID tags
+//! go, and keeps its history. Each change answers with the spool as it is afterwards.
 
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use filament::spool_change::ArchiveReason;
@@ -158,6 +156,11 @@ pub async fn bring_back(state: &AppState, code: &str, weighing: &Weighing) -> Re
     if !spool.archived {
         return Err(Failure::Conflict("This spool is not used up.".to_string()));
     }
+    if spool.removed {
+        return Err(Failure::Conflict(
+            "This spool is removed. Restore it first.".to_string(),
+        ));
+    }
     let remaining = weighed(weighing, &spool)?;
     if remaining.is_zero() {
         return Err(Failure::Refused(
@@ -204,28 +207,4 @@ async fn forget_lost_spots(change: &mut Change<'_>, id: Uuid) -> Result<(), sqlx
     .execute(&mut **change)
     .await?;
     Ok(())
-}
-
-/// Deletes a spool added by mistake, with its tags and history.
-pub async fn delete(
-    State(state): State<AppState>,
-    Path(code): Path<SpoolCode>,
-) -> Result<Response, Failure> {
-    let deleted = sqlx::query("delete from spools where code = $1")
-        .bind(code.as_str())
-        .execute(&state.pool)
-        .await;
-    match deleted {
-        Ok(done) if done.rows_affected() == 0 => Err(no_spool()),
-        Ok(_) => Ok(StatusCode::NO_CONTENT.into_response()),
-        // Prints and drying entries name the spool, so it has been used: archive it instead.
-        Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => {
-            Err(Failure::Conflict(
-                "Prints or drying are recorded for this spool, so it is not a mistake to delete. \
-                 Archive it instead."
-                    .to_string(),
-            ))
-        }
-        Err(error) => Err(Failure::from(error)),
-    }
 }

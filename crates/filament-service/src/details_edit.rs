@@ -25,6 +25,7 @@ use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
 use crate::finishing::answer;
+use crate::history::Change;
 use crate::history::no_spool;
 use crate::history::record;
 
@@ -130,18 +131,26 @@ pub async fn edit(
 ) -> Result<Response, Failure> {
     let Json(changes) = form?;
     let mut change = state.pool.begin().await?;
+    apply(&mut change, &code, &changes).await?;
+    change.commit().await?;
+    answer(&state, &code).await
+}
+
+/// Makes `changes` to the spool `code`'s own values in `change`, for the app and the public API
+/// alike.
+pub async fn apply(change: &mut Change<'_>, code: &str, changes: &Edits) -> Result<(), Failure> {
     let found: Option<(Uuid, sqlx::types::Json<Stored>)> = sqlx::query_as(concat!(
         "select s.id, ",
         stored!(),
         " from spools s where s.code = $1 for update"
     ))
-    .bind(code.as_str())
-    .fetch_optional(&mut *change)
+    .bind(code)
+    .fetch_optional(&mut **change)
     .await?;
     let (id, stored) = found.ok_or_else(no_spool)?;
     let Stored { copy, edited } = stored.0;
     let copy = copy.ok_or_else(no_copy)?;
-    let after = changed(&edited, &changes)?;
+    let after = changed(&edited, changes)?;
     copy.effective(&after)
         .and_then(|effective| effective.details.checked())
         .map_err(Failure::Refused)?;
@@ -157,10 +166,9 @@ pub async fn edit(
         sqlx::query("update spools set details_edited = $2 where id = $1")
             .bind(id)
             .bind(sqlx::types::Json(&after))
-            .execute(&mut *change)
+            .execute(&mut **change)
             .await?;
-        record(&mut change, id, "edited", json!({ "details": fields })).await?;
+        record(change, id, "edited", json!({ "details": fields })).await?;
     }
-    change.commit().await?;
-    answer(&state, &code).await
+    Ok(())
 }

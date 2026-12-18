@@ -39,6 +39,8 @@ pub struct Current {
     pub reusable_name: Option<String>,
     pub reusable_grams: Option<Decimal>,
     pub archived: bool,
+    pub removed: bool,
+    pub starting: Decimal,
 }
 
 impl Current {
@@ -78,7 +80,8 @@ pub async fn current(change: &mut Change<'_>, code: &str) -> Result<Current, Fai
     let found: Option<Current> = sqlx::query_as(
         "select s.id, s.remaining_weight_grams as remaining, s.bought_as, \
          s.own_spool_weight_grams as own_spool, r.id as reusable_id, r.name as reusable_name, \
-         r.empty_weight_grams as reusable_grams, s.archived_at is not null as archived \
+         r.empty_weight_grams as reusable_grams, s.archived_at is not null as archived, \
+         s.removed_at is not null as removed, s.starting_weight_grams as starting \
          from spools s left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
          where s.code = $1 for update of s",
     )

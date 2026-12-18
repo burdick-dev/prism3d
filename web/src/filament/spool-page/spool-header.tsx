@@ -31,45 +31,71 @@ export function HeaderAction({
   const more = (
     <MoreMenu code={spool.code} onEdit={() => onOpen("edit")} onDetails={() => onOpen("details")} onLink={onLink} />
   );
-  if (spool.archived_at) return <div className="spool-head-actions">{more}</div>;
-  const weigh = () => {
-    const field = document.getElementById(SCALE_FIELD);
-    field?.scrollIntoView?.({ block: "center" });
-    field?.focus();
-  };
+  // A removed spool offers only Restore, in its banner.
+  if (spool.removed_at) return null;
   return (
     <div className="spool-head-actions">
       {more}
+      {spool.archived_at ? null : <InStock spool={spool} moving={moving} onPutOn={onPutOn} onMove={onMove} />}
+    </div>
+  );
+}
+
+/** Brings the scale field into view and puts the cursor in it. */
+function weigh() {
+  const field = document.getElementById(SCALE_FIELD);
+  field?.scrollIntoView?.({ block: "center" });
+  field?.focus();
+}
+
+/** What a spool in stock offers beside More. */
+function InStock({
+  spool,
+  moving,
+  onPutOn,
+  onMove,
+}: {
+  spool: Spool;
+  moving: boolean;
+  onPutOn: () => void;
+  onMove: () => void;
+}) {
+  const weighable = spool.holder || spool.bought_as !== "refill";
+  return (
+    <>
       <button type="button" className="pill secondary" onClick={toLabel}>
         Print label
       </button>
       <button type="button" className="pill secondary" disabled={moving} onClick={onMove}>
         Move
       </button>
-      {spool.holder || spool.bought_as !== "refill" ? (
-        <button type="button" className="pill primary" onClick={weigh}>
-          Update weight
-        </button>
-      ) : (
-        <button type="button" className="pill primary" onClick={onPutOn}>
-          Put on a reusable spool
-        </button>
-      )}
-    </div>
+      <button type="button" className="pill primary" onClick={weighable ? weigh : onPutOn}>
+        {weighable ? "Update weight" : "Put on a reusable spool"}
+      </button>
+    </>
   );
+}
+
+type Badge = { tone: string; text: string } | null;
+
+/** A spool out of the library: removed, archived or used up. */
+function finished(spool: Spool): Badge {
+  if (spool.removed_at) return { tone: "removed", text: "Removed" };
+  if (spool.archived_at) return { tone: "used", text: spool.archive_reason ? "Archived" : "Used up" };
+  return null;
+}
+
+/** Where a spool in use is, when that is worth a badge. */
+function placed(spool: Spool): Badge {
+  const kind = spool.place?.kind;
+  if (kind === "ams" || kind === "external") return { tone: "printing", text: "In a printer" };
+  if (kind === "dryer") return { tone: "drying", text: "Drying" };
+  return spool.place ? null : { tone: "none", text: "Not placed" };
 }
 
 /** Where the spool is, when that is worth a badge. */
 export function Status({ spool }: { spool: Spool }) {
-  const status = spool.archived_at
-    ? { tone: "used", text: spool.archive_reason ? "Archived" : "Used up" }
-    : spool.place?.kind === "ams" || spool.place?.kind === "external"
-      ? { tone: "printing", text: "In a printer" }
-      : spool.place?.kind === "dryer"
-        ? { tone: "drying", text: "Drying" }
-        : spool.place
-          ? null
-          : { tone: "none", text: "Not placed" };
+  const status = finished(spool) ?? placed(spool);
   if (!status) return null;
   return (
     <span className="status-pill">

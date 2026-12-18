@@ -253,8 +253,9 @@ async fn bad_input_and_unknown_spools_are_refused_as_spoolman_refuses_them() {
 async fn a_method_not_served_on_a_spool_route_answers_as_an_unserved_route() {
     let service = listed().await;
     red(&service).await;
+    let client = reqwest::Client::new();
     for (method, path) in [(Method::POST, "/spool"), (Method::DELETE, "/spool/1")] {
-        let response = reqwest::Client::new()
+        let response = client
             .request(method, service.url(&format!("/spoolman/api/v1{path}")))
             .header("x-prism3d-client-address", PRINTER)
             .send()

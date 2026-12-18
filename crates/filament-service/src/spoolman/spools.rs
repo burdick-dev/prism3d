@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use axum::Extension;
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::Query;
@@ -19,6 +20,10 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::Admitted;
+use super::feed;
+use super::feed::Upgrade;
+use super::feed::Watched;
 use super::message;
 use super::numbers;
 use super::shape;
@@ -28,9 +33,10 @@ use crate::Failure;
 use crate::public_api::spool_reads;
 use crate::public_api::spool_reads::Read;
 
-/// A request Spoolman would refuse as invalid, in its validation error's shape.
-pub fn invalid(location: &str, name: &str, kind: &str, said: &str, input: &str) -> Response {
-    let detail = json!([{ "loc": [location, name], "msg": said, "type": kind, "input": input }]);
+/// A request Spoolman would refuse as invalid, in its validation error's shape: `loc` names where,
+/// as `["path", "spool_id"]`, and `input` is what was sent there.
+pub fn invalid(loc: Value, kind: &str, said: &str, input: Value) -> Response {
+    let detail = json!([{ "loc": loc, "msg": said, "type": kind, "input": input }]);
     (
         StatusCode::UNPROCESSABLE_ENTITY,
         Json(json!({ "detail": detail })),
@@ -47,11 +53,17 @@ fn flag(text: &str) -> Option<bool> {
     }
 }
 
-/// Spools that are not removed, oldest first; used-up ones only with `allow_archived`.
+/// Spools that are not removed, oldest first; used-up ones only with `allow_archived`. Asked to
+/// upgrade, the path is the websocket for every spool's changes instead.
 pub async fn list(
     State(state): State<AppState>,
+    Extension(admitted): Extension<Admitted>,
+    Upgrade(upgrade): Upgrade,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, Failure> {
+    if let Some(upgrade) = upgrade {
+        return Ok(feed::watch(state, admitted, upgrade, Watched::Every));
+    }
     let archived = match query
         .get("allow_archived")
         .map(|given| (given, flag(given)))
@@ -60,13 +72,8 @@ pub async fn list(
         Some((_, Some(archived))) => archived,
         Some((given, None)) => {
             let said = "Input should be a valid boolean, unable to interpret input";
-            return Ok(invalid(
-                "query",
-                "allow_archived",
-                "bool_parsing",
-                said,
-                given,
-            ));
+            let loc = json!(["query", "allow_archived"]);
+            return Ok(invalid(loc, "bool_parsing", said, json!(given)));
         }
     };
     let codes: Vec<String> = sqlx::query_scalar(
@@ -88,47 +95,63 @@ pub async fn list(
     Ok(answer)
 }
 
-/// One spool by its number, used up or removed too.
-pub async fn one(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Response, Failure> {
-    let Ok(number) = id.parse::<i64>() else {
+/// The spool number a path names, or Spoolman's answer to one that is not a number.
+pub fn number(id: &str) -> Result<i64, Response> {
+    id.parse::<i64>().map_err(|_| {
         let said = "Input should be a valid integer, unable to parse string as an integer";
-        return Ok(invalid("path", "spool_id", "int_parsing", said, &id));
-    };
-    let missing = || {
-        message(
-            StatusCode::NOT_FOUND,
-            &format!("No spool with ID {number} found."),
-        )
-    };
+        invalid(json!(["path", "spool_id"]), "int_parsing", said, json!(id))
+    })
+}
+
+/// A spool as Spoolman shows it, by its number, with its code; or the 404 that says why it is
+/// not shown. A used-up or removed spool is shown too.
+pub async fn found(
+    pool: &PgPool,
+    number: i64,
+) -> Result<Result<(String, Value), Response>, sqlx::Error> {
+    let not_found = |text: String| Err(message(StatusCode::NOT_FOUND, &text));
+    let missing = || not_found(format!("No spool with ID {number} found."));
     let code: Option<String> = sqlx::query_scalar("select code from spools where number = $1")
         .bind(number)
-        .fetch_optional(&state.pool)
+        .fetch_optional(pool)
         .await?;
     let Some(code) = code else {
         return Ok(missing());
     };
-    let reads = spool_reads::read(&state.pool, &[code]).await?;
-    match shaped(&state.pool, &reads).await?.pop().flatten() {
-        Some(spool) => Ok(Json(spool).into_response()),
-        None if reads.is_empty() => Ok(missing()),
-        None if reads[0].row.details.0.shown().is_none() => Ok(message(
-            StatusCode::NOT_FOUND,
-            &format!(
-                "Spool {number} has no filament values, so it can't be shown as a Spoolman \
-                 spool. Choose its color or enter its values in Prism3D."
-            ),
+    let reads = spool_reads::read(pool, std::slice::from_ref(&code)).await?;
+    Ok(match shaped(pool, &reads).await?.pop().flatten() {
+        Some(spool) => Ok((code, spool)),
+        None if reads.is_empty() => missing(),
+        None if reads[0].row.details.0.shown().is_none() => not_found(format!(
+            "Spool {number} has no filament values, so it can't be shown as a Spoolman spool. \
+             Choose its color or enter its values in Prism3D."
         )),
-        None => Ok(message(
-            StatusCode::NOT_FOUND,
-            &format!(
-                "Spool {number}'s diameter or density is not known, so it can't be shown as a \
-                 Spoolman spool. Add them to the spool in Prism3D."
-            ),
+        None => not_found(format!(
+            "Spool {number}'s diameter or density is not known, so it can't be shown as a \
+             Spoolman spool. Add them to the spool in Prism3D."
         )),
+    })
+}
+
+/// One spool by its number, used up or removed too. Asked to upgrade, the path is the websocket
+/// for that spool's changes instead.
+pub async fn one(
+    State(state): State<AppState>,
+    Extension(admitted): Extension<Admitted>,
+    Upgrade(upgrade): Upgrade,
+    Path(id): Path<String>,
+) -> Result<Response, Failure> {
+    let number = match number(&id) {
+        Ok(number) => number,
+        Err(refused) => return Ok(refused),
+    };
+    if let Some(upgrade) = upgrade {
+        return Ok(feed::watch(state, admitted, upgrade, Watched::One(number)));
     }
+    Ok(match found(&state.pool, number).await? {
+        Ok((_, spool)) => Json(spool).into_response(),
+        Err(not_found) => not_found,
+    })
 }
 
 /// Each spool in Spoolman's shape, in order, or `None` for one whose diameter or density is not

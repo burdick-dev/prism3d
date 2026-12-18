@@ -3,6 +3,7 @@
 //! print in the spool's Recent prints. A report sent with the client's own id is counted once: a
 //! retry is answered as the first was, and the id reused for another report is refused.
 
+use filament::details::Details;
 use rust_decimal::Decimal;
 use rust_decimal::RoundingStrategy;
 use serde_json::json;
@@ -33,13 +34,44 @@ pub struct Print {
     pub outcome: Option<String>,
 }
 
-/// One report from the client `client`.
+/// Who sent a report: a public API client, or a caller of the Spoolman-compatible API, by the
+/// allowlist entry that admitted it. Only a client sends a report id or a print.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Reporter {
+    Client(Uuid),
+    Spoolman(Uuid),
+}
+
+/// One report from `from`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
-    pub client: Uuid,
+    pub from: Reporter,
     pub id: Option<String>,
     pub amount: Amount,
     pub print: Option<Print>,
+}
+
+impl Report {
+    /// The public API client that sent the report, if one did.
+    fn client(&self) -> Option<Uuid> {
+        match self.from {
+            Reporter::Client(client) => Some(client),
+            Reporter::Spoolman(_) => None,
+        }
+    }
+}
+
+/// The diameter and density a length is weighed with: the diameter bought, or else the
+/// filament's first, and the filament's density, each only when it is more than 0.
+pub fn measures(details: &Details) -> Option<(f64, f64)> {
+    let positive = |value: &f64| *value > 0.0;
+    let diameter = details
+        .size
+        .diameter
+        .filter(positive)
+        .or_else(|| details.filament.diameters.first().copied().filter(positive))?;
+    let density = details.filament.density.filter(positive)?;
+    Some((diameter, density))
 }
 
 /// The grams `millimeters` of filament weigh, at `diameter` millimeters and `density` g/cm³.
@@ -86,12 +118,7 @@ async fn weight(change: &mut Change<'_>, id: Uuid, amount: Amount) -> Result<Dec
     .bind(id)
     .fetch_one(&mut **change)
     .await?;
-    let details = stored.0.shown();
-    let diameter = details.as_ref().and_then(|details| details.size.diameter);
-    let density = details
-        .as_ref()
-        .and_then(|details| details.filament.density);
-    let (Some(diameter), Some(density)) = (diameter, density) else {
+    let Some((diameter, density)) = stored.0.shown().as_ref().and_then(measures) else {
         return Err(Failure::Conflict(
             "This spool's diameter or density is not known, so a length can't be weighed. Report \
              grams instead, or add them to the spool."
@@ -108,14 +135,14 @@ type Sent = (Uuid, f64, String, Option<String>);
 /// same spool, amount and print, and `false` for a new one. The same id for a different report
 /// is refused. The amount is compared as it was sent, so a length is not weighed again.
 async fn seen(change: &mut Change<'_>, report: &Report, spool: Uuid) -> Result<bool, Failure> {
-    let Some(id) = &report.id else {
+    let (Some(id), Some(client)) = (&report.id, report.client()) else {
         return Ok(false);
     };
     let first: Option<Sent> = sqlx::query_as(
         "select spool_id, amount, amount_unit, print_ref from client_usage_reports \
          where client_id = $1 and report_ref = $2",
     )
-    .bind(report.client)
+    .bind(client)
     .bind(id)
     .fetch_optional(&mut **change)
     .await?;
@@ -144,7 +171,7 @@ async fn keep(
     spool: Uuid,
     grams: Decimal,
 ) -> Result<(), Failure> {
-    let Some(id) = &report.id else {
+    let (Some(id), Some(client)) = (&report.id, report.client()) else {
         return Ok(());
     };
     let (amount, unit) = report.amount.sent();
@@ -152,7 +179,7 @@ async fn keep(
         "insert into client_usage_reports (client_id, report_ref, spool_id, grams, amount, \
          amount_unit, print_ref) values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing",
     )
-    .bind(report.client)
+    .bind(client)
     .bind(id)
     .bind(spool)
     .bind(grams)
@@ -221,17 +248,16 @@ pub async fn report(state: &AppState, code: &str, report: &Report) -> Result<(),
     .bind(taken)
     .execute(&mut *change)
     .await?;
-    if let Some(print) = &report.print {
-        add_to_print(
-            &mut change,
-            (report.client, print),
-            spool.id,
-            (grams, taken),
-        )
-        .await?;
+    if let (Some(print), Some(client)) = (&report.print, report.client()) {
+        add_to_print(&mut change, (client, print), spool.id, (grams, taken)).await?;
     }
+    let spoolman = match report.from {
+        Reporter::Spoolman(entry) => Some(entry),
+        Reporter::Client(_) => None,
+    };
     let detail = json!({
-        "client": report.client,
+        "client": report.client(),
+        "spoolman": spoolman,
         "report": report.id,
         "print": report.print.as_ref().map(|print| &print.id),
         "grams": grams,
@@ -244,13 +270,34 @@ pub async fn report(state: &AppState, code: &str, report: &Report) -> Result<(),
 
 #[cfg(test)]
 mod tests {
+    use filament::details::Details;
+
     use super::grams_of_length;
     use super::kept;
+    use super::measures;
 
     #[test]
     fn a_meter_of_pla_at_one_point_seven_five_millimeters_weighs_about_three_grams() {
         let grams = grams_of_length(1000.0, 1.75, 1.24);
         assert!((grams - 2.982).abs() < 0.001, "{grams}");
+    }
+
+    #[test]
+    fn a_length_is_weighed_with_the_first_positive_diameter_and_a_positive_density() {
+        let of = |bought: Option<f64>, filament: &[f64], density: Option<f64>| {
+            let mut details = Details::default();
+            details.size.diameter = bought;
+            details.filament.diameters = filament.to_vec();
+            details.filament.density = density;
+            measures(&details)
+        };
+        assert_eq!(of(Some(2.85), &[1.75], Some(1.24)), Some((2.85, 1.24)));
+        assert_eq!(of(Some(0.0), &[1.75, 2.85], Some(1.24)), Some((1.75, 1.24)));
+        assert_eq!(of(None, &[1.75], Some(1.24)), Some((1.75, 1.24)));
+        assert_eq!(of(Some(0.0), &[0.0], Some(1.24)), None);
+        assert_eq!(of(None, &[], Some(1.24)), None);
+        assert_eq!(of(Some(1.75), &[], Some(0.0)), None);
+        assert_eq!(of(Some(1.75), &[], None), None);
     }
 
     #[test]

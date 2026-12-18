@@ -224,7 +224,10 @@ mod tests {
 
     /// A pool that never connects: the messages tested here are answered before any read.
     fn unread() -> PgPool {
-        PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none").expect("pool")
+        let nowhere = sqlx::postgres::PgConnectOptions::new()
+            .host("127.0.0.1")
+            .port(1);
+        PgPool::connect_lazy_with(nowhere)
     }
 
     #[tokio::test]

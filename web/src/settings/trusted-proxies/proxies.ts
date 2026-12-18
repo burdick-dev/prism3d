@@ -33,9 +33,46 @@ export const proxies: List<Proxies> = {
 };
 
 /** When a proxy was added, and when it last passed on a request. */
-export function proxyLine(proxy: TrustedProxy): string {
+export function proxyLine(proxy: Pick<TrustedProxy, "created_at" | "last_forwarded_at">): string {
   const used = proxy.last_forwarded_at
     ? `passed on a request ${day(proxy.last_forwarded_at)}`
     : "nothing passed on yet";
   return `Added ${day(proxy.created_at)} · ${used}`;
+}
+
+/** Where `tailscale serve` connects from in Prism3D's Tailscale container, which Trust Tailscale serve adds. */
+export const tailscaleServe = ["127.0.0.1", "::1"];
+
+/** Whether both of `tailscale serve`'s addresses are trusted already. */
+export function servesTrusted(list: TrustedProxy[]): boolean {
+  return tailscaleServe.every((address) => list.some((proxy) => proxy.network === address));
+}
+
+/** Proxies that share a name, such as Tailscale serve's two addresses, shown and removed as one. */
+export type ProxyRow = Omit<TrustedProxy, "network"> & { network: string; ids: string[] };
+
+const latest = (a: string | null, b: string | null) => (!a || (b && Date.parse(b) > Date.parse(a)) ? b : a);
+
+/** The proxies as rows: one per name, in the order the first of each was added. */
+export function proxyRows(list: TrustedProxy[]): ProxyRow[] {
+  const rows = new Map<string, ProxyRow>();
+  for (const proxy of list) {
+    const row = rows.get(proxy.name);
+    if (!row) {
+      rows.set(proxy.name, { ...proxy, ids: [proxy.id] });
+      continue;
+    }
+    row.ids.push(proxy.id);
+    row.network = `${row.network}, ${proxy.network}`;
+    row.last_forwarded_at = latest(row.last_forwarded_at, proxy.last_forwarded_at);
+  }
+  return [...rows.values()];
+}
+
+/** What trusting Tailscale serve adds, and, when this request came from elsewhere, what to trust instead on the host. */
+export function serveDetail(seenFrom: string | null): string {
+  const adds =
+    "Adds 127.0.0.1 and ::1, where tailscale serve connects from when it runs in Prism3D's Tailscale container.";
+  if (!seenFrom || tailscaleServe.includes(seenFrom)) return adds;
+  return `${adds} With Tailscale on the host, trust ${seenFrom} instead: the address this request came from.`;
 }

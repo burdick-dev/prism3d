@@ -14,6 +14,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::delete;
 use axum::routing::get;
+use axum::routing::post;
 use chrono::DateTime;
 use chrono::Utc;
 use serde::Deserialize;
@@ -32,6 +33,10 @@ use crate::network::SHOWN;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/trusted-proxies", get(list).post(add))
+        .route(
+            "/api/filament/trusted-proxies/tailscale-serve",
+            post(tailscale_serve),
+        )
         .route("/api/filament/trusted-proxies/{id}", delete(remove))
 }
 
@@ -130,6 +135,42 @@ fn allowed_address(found: Option<Overlap>) -> Failure {
         "{ours} overlaps {name}, {shown}, on the Spoolman allowlist. A trusted proxy can't overlap \
          an allowed address. Add only your proxy's address."
     ))
+}
+
+/// Where `tailscale serve` connects from when it runs in the bundled proxy's network, as in
+/// Prism3D's Tailscale container, and the name its entries are given.
+const TAILSCALE_SERVE: [&str; 2] = ["127.0.0.1", "::1"];
+const TAILSCALE_SERVE_NAME: &str = "Tailscale serve";
+
+/// Trusts `tailscale serve` (ADR 0025): both loopback addresses, together or neither. One already
+/// trusted, by itself or within a range, is left as it is. Answers the proxies added.
+async fn tailscale_serve(State(state): State<AppState>) -> Result<Response, Failure> {
+    let mut transaction = state.pool.begin().await?;
+    let mut added: Vec<Proxy> = Vec::new();
+    for address in TAILSCALE_SERVE {
+        let inserted: Result<Option<Proxy>, sqlx::Error> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "insert into trusted_proxies (id, network, name) \
+                 values ($1, network($2::inet), $3) on conflict do nothing \
+                 returning id, {SHOWN} as network, name, created_at, last_forwarded_at"
+            )))
+            .bind(Uuid::new_v4())
+            .bind(address)
+            .bind(TAILSCALE_SERVE_NAME)
+            .fetch_optional(&mut *transaction)
+            .await;
+        match inserted {
+            Ok(proxy) => added.extend(proxy),
+            Err(error) if network::refused_by(&error) == Some("trusted_proxies_apart") => {
+                drop(transaction);
+                let found = network::overlap(&state.pool, "spoolman_addresses", address).await?;
+                return Err(allowed_address(found));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(json!({ "proxies": added }))).into_response())
 }
 
 async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {

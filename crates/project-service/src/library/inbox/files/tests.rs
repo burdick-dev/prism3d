@@ -17,17 +17,14 @@ fn root() -> TempDir {
     tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap()
 }
 
-async fn inbox_with(setup: impl FnOnce(&Path) + Send + 'static) -> TempDir {
-    spawn_blocking(move || {
-        let dir = root();
-        setup(dir.as_ref());
-        dir
-    })
-    .await
-    .unwrap()
+async fn seed(path: &Path, bytes: &'static [u8], modified: u64) {
+    let path = path.to_owned();
+    spawn_blocking(move || write_dated(&path, bytes, modified))
+        .await
+        .unwrap();
 }
 
-fn write(path: &Path, bytes: &[u8], modified: u64) {
+fn write_dated(path: &Path, bytes: &[u8], modified: u64) {
     fs::write(path, bytes).unwrap();
     File::open(path)
         .unwrap()
@@ -60,8 +57,9 @@ fn future_mtime() -> u64 {
 async fn future_mtime_requires_a_settle_window_before_listing_and_snapshot() {
     let name = "clock-skew.3mf";
     let future = future_mtime();
-    let dir = inbox_with(move |path| write(&path.join(name), b"model", future)).await;
+    let dir = spawn_blocking(root).await.unwrap();
     let path = dir.path();
+    seed(&path.join(name), b"model", future).await;
     let started = Instant::now();
     let listing = success(list(path, 5).await);
     assert!(started.elapsed() >= Duration::from_secs(2));
@@ -83,12 +81,12 @@ fn future_mtime_does_not_hide_growth_or_replacement_between_observations() {
     let path = dir.path();
     let future = future_mtime();
     for name in ["growing.3mf", "replaced.3mf", "stable.3mf"] {
-        write(&path.join(name), b"first", future);
+        write_dated(&path.join(name), b"first", future);
     }
-    write(&path.join("older.3mf"), b"ready", 100);
+    write_dated(&path.join("older.3mf"), b"ready", 100);
     let scan = success(platform::scan(path, 10));
-    write(&path.join("growing.3mf"), b"longer", future);
-    write(&path.join("other"), b"other", future);
+    write_dated(&path.join("growing.3mf"), b"longer", future);
+    write_dated(&path.join("other"), b"other", future);
     fs::rename(path.join("other"), path.join("replaced.3mf")).unwrap();
     let listing = success(scan.recheck(path, 10));
     let names: Vec<_> = listing
@@ -99,9 +97,11 @@ fn future_mtime_does_not_hide_growth_or_replacement_between_observations() {
     assert_eq!(names, ["stable.3mf", "older.3mf"]);
 }
 
-fn mixed_files(path: &Path) {
-    write(&path.join("A.3mf"), b"old", 100);
-    write(&path.join("Z.3MF"), b"new!", 200);
+fn mixed_files() -> TempDir {
+    let dir = root();
+    let path = dir.path();
+    write_dated(&path.join("A.3mf"), b"old", 100);
+    write_dated(&path.join("Z.3MF"), b"new!", 200);
     for name in [
         ".hidden.3mf",
         "model.3mf.part",
@@ -110,13 +110,13 @@ fn mixed_files(path: &Path) {
         "x\\bad.3mf",
         "other.stl",
     ] {
-        write(&path.join(name), b"skip", 300);
+        write_dated(&path.join(name), b"skip", 300);
     }
-    write(&path.join("empty.3mf"), b"", 300);
-    write(&path.join("large.3mf"), b"large", 300);
+    write_dated(&path.join("empty.3mf"), b"", 300);
+    write_dated(&path.join("large.3mf"), b"large", 300);
     let nested = path.join("folder.3mf");
     fs::create_dir(&nested).unwrap();
-    write(&nested.join("inside.3mf"), b"deep", 300);
+    write_dated(&nested.join("inside.3mf"), b"deep", 300);
     symlink(nested.join("inside.3mf"), path.join("link.3mf")).unwrap();
     fs::hard_link(nested.join("inside.3mf"), path.join("hard.3mf")).unwrap();
     assert!(
@@ -128,11 +128,12 @@ fn mixed_files(path: &Path) {
     );
 
     fs::write(path.join("fresh.3mf"), b"new").unwrap();
+    dir
 }
 
 #[tokio::test]
 async fn only_settled_single_link_3mfs_are_listed_newest_first() {
-    let dir = inbox_with(mixed_files).await;
+    let dir = spawn_blocking(mixed_files).await.unwrap();
     let listing = success(list(dir.path(), 4).await);
     assert!(!listing.truncated);
     let entries: Vec<_> = listing
@@ -177,7 +178,7 @@ fn truncation_keeps_newest_candidates_and_counts_even_unrelated_children() {
     let dir = root();
     let path = dir.path();
     for i in 0..101 {
-        write(&path.join(format!("{i}.3mf")), b"x", 100 + i);
+        write_dated(&path.join(format!("{i}.3mf")), b"x", 100 + i);
     }
     let listing = success(platform::scan(path, 1)).listing();
     assert!(listing.truncated);
@@ -196,9 +197,10 @@ fn truncation_keeps_newest_candidates_and_counts_even_unrelated_children() {
 
 #[tokio::test]
 async fn snapshot_is_rewound_independent_and_does_not_modify_the_inbox() {
-    let dir = inbox_with(|path| write(&path.join("original.3mf"), b"initial", 100)).await;
+    let dir = spawn_blocking(root).await.unwrap();
     let path = dir.path();
     let input = path.join("original.3mf");
+    seed(&input, b"initial", 100).await;
     let entry = success(list(path, 7).await).files.remove(0);
     let copy = success(snapshot(path, &entry.name, &entry.version, 7).await);
     let mut files = async_fs::read_dir(&dir).await.unwrap();
@@ -220,8 +222,9 @@ fn stale<T>(result: Result<T, ApiError>) {
 #[tokio::test]
 async fn selection_rechecks_name_version_size_and_managed_marker() {
     let name = "original.3mf";
-    let dir = inbox_with(move |path| write(&path.join(name), b"initial", 100)).await;
+    let dir = spawn_blocking(root).await.unwrap();
     let path = dir.path();
+    seed(&path.join(name), b"initial", 100).await;
     let version = success(list(path, 7).await).files.remove(0).version;
     stale(snapshot(path, name, "malformed", 7).await);
     stale(snapshot(path, name, &"0".repeat(64), 7).await);
@@ -239,24 +242,20 @@ async fn selection_rechecks_name_version_size_and_managed_marker() {
 #[tokio::test]
 async fn moving_the_entire_inbox_or_replacing_a_file_invalidates_the_selection() {
     let name = "original.3mf";
-    let dir = inbox_with(move |root| {
-        let path = root.join("inbox");
-        fs::create_dir(&path).unwrap();
-        write(&path.join(name), b"initial", 100);
-        write(&root.join("replacement"), b"changed", 100);
-    })
-    .await;
+    let dir = spawn_blocking(root).await.unwrap();
     let root = dir.as_ref();
     let path = root.join("inbox");
+    let input = path.join(name);
+    let replacement = root.join("replacement");
+    async_fs::create_dir(&path).await.unwrap();
+    seed(&input, b"initial", 100).await;
+    seed(&replacement, b"changed", 100).await;
     let version = success(list(&path, 7).await).files.remove(0).version;
     let moved = root.join("moved");
     async_fs::rename(&path, &moved).await.unwrap();
     stale(snapshot(&moved, name, &version, 7).await);
     async_fs::rename(&moved, &path).await.unwrap();
-    let input = path.join(name);
-    async_fs::rename(root.join("replacement"), &input)
-        .await
-        .unwrap();
+    async_fs::rename(replacement, &input).await.unwrap();
     stale(snapshot(&path, name, &version, 7).await);
     let new = success(list(&path, 7).await).files.remove(0);
     let other = root.join("other");
@@ -290,7 +289,7 @@ fn changes_during_copy_invalidate_even_a_complete_read() {
     fs::create_dir(&path).unwrap();
     let name = "original.3mf";
     let file = path.join(name);
-    write(&file, b"first", 100);
+    write_dated(&file, b"first", 100);
     let version = success(platform::scan(&path, 5))
         .listing()
         .files
@@ -299,7 +298,7 @@ fn changes_during_copy_invalidate_even_a_complete_read() {
     let grow = OnWrite(Some(|| fs::write(&file, b"longer").unwrap()));
     stale(platform::copy(&path, name, &version, 5, grow));
 
-    write(&file, b"first", 100);
+    write_dated(&file, b"first", 100);
     let version = success(platform::scan(&path, 5))
         .listing()
         .files
@@ -308,7 +307,7 @@ fn changes_during_copy_invalidate_even_a_complete_read() {
     let replace_root = OnWrite(Some(|| {
         fs::rename(&path, dir.path().join("old")).unwrap();
         fs::create_dir(&path).unwrap();
-        write(&file, b"other", 100);
+        write_dated(&file, b"other", 100);
     }));
     stale(platform::copy(&path, name, &version, 5, replace_root));
 }

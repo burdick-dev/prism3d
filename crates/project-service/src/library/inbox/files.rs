@@ -74,6 +74,7 @@ pub(super) async fn snapshot(
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod platform {
+    use std::ffi::CStr;
     use std::fs::{File, Metadata};
     use std::io::{self, Read, Write};
     use std::os::unix::fs::MetadataExt;
@@ -259,22 +260,26 @@ mod platform {
                 break;
             }
             scanned += 1;
-            let Ok(name) = child.file_name().to_str() else {
-                continue;
-            };
-            let Some(candidate) = root.candidate(name, maximum) else {
-                continue;
-            };
-            if candidate.future {
-                scan.pending.push(candidate.entry);
-            } else {
-                scan.ready.push(candidate.entry);
-            }
+            scan.consider(&root, child.file_name(), maximum);
         }
         Ok(scan)
     }
 
     impl Scan {
+        fn consider(&mut self, root: &Root, name: &CStr, maximum: u64) {
+            let Ok(name) = name.to_str() else {
+                return;
+            };
+            let Some(candidate) = root.candidate(name, maximum) else {
+                return;
+            };
+            if candidate.future {
+                self.pending.push(candidate.entry);
+            } else {
+                self.ready.push(candidate.entry);
+            }
+        }
+
         pub(super) fn recheck(mut self, path: &Path, maximum: u64) -> Result<Listing, ApiError> {
             let root = Root::open(path)?;
             self.ready.extend(

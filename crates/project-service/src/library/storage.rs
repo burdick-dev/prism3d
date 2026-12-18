@@ -7,7 +7,7 @@ mod s3;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -16,6 +16,16 @@ use super::ApiError;
 use crate::three_mf::{BlobKey, Limits, Manifest, StagedPackage};
 pub(super) use destination::{Destination, DestinationId};
 pub(crate) use s3::{Bucket, Storage};
+
+/// Only service-created fetch directories and fixed-width, hex-encoded keys
+/// can name a download spool entry. Never accept a path from the caller.
+pub(super) fn open_fetched(spool: &TempDir, key: BlobKey) -> std::io::Result<std::fs::File> {
+    let entry = spool.as_ref().join(key.to_string());
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    return filesystem::open_spooled(&entry);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    std::fs::File::open(entry)
+}
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) async fn with_worker<T: Send + 'static>(
@@ -109,10 +119,39 @@ impl Backend {
         manifest: &Manifest,
         limits: Limits,
     ) -> Result<TempDir, ApiError> {
+        self.fetch_blobs(manifest.blob_keys(), spool_limit(limits))
+            .await
+    }
+
+    pub(super) async fn fetch_blobs(
+        &self,
+        keys: impl Iterator<Item = BlobKey>,
+        maximum: u64,
+    ) -> Result<TempDir, ApiError> {
         match self {
-            Self::S3(bucket) => bucket.fetch(manifest, limits).await,
+            Self::S3(bucket) => bucket.fetch(keys, maximum).await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Self::Filesystem(fs) => fs.fetch(manifest, limits).await,
+            Self::Filesystem(fs) => fs.fetch(keys, maximum).await,
+        }
+    }
+
+    /// The filesystem checks any existing file locally. For an S3 conflict
+    /// the caller must verify the existing object's contents before reuse.
+    pub(super) async fn put_original(
+        &self,
+        key: BlobKey,
+        path: PathBuf,
+        size: u64,
+    ) -> Result<bool, ApiError> {
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let _ = size;
+        match self {
+            Self::S3(bucket) => bucket.put_spooled(key, path).await,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Filesystem(fs) => {
+                fs.put_original(key, path, size).await?;
+                Ok(true)
+            }
         }
     }
 
@@ -147,5 +186,9 @@ impl Backend {
 // Gzip may be slightly bigger than incompressible input. Bound the aggregate
 // spool independently of both manifest and storage metadata.
 fn spool_limit(limits: Limits) -> u64 {
-    limits.expanded_bytes + limits.expanded_bytes / 16 + 1024 * limits.entries as u64
+    compressed_limit(limits.expanded_bytes, limits.entries)
+}
+
+pub(super) fn compressed_limit(bytes: u64, entries: usize) -> u64 {
+    bytes + bytes / 16 + 1024 * entries as u64
 }

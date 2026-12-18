@@ -153,6 +153,7 @@ async fn import_keeps_the_original_and_replays_after_the_input_disappears() {
     assert!(files.next_entry().await.unwrap().is_none());
     fs::remove_file(original).await.unwrap();
     assert_eq!(response_json(import().await, 200).await, project);
+    originals::assert_bytes(&inbox.api, inbox.profile, &project, &bytes).await;
     let path = format!(
         "/{}/revisions/{}/download",
         project["id"].as_str().unwrap(),
@@ -161,6 +162,39 @@ async fn import_keeps_the_original_and_replays_after_the_input_disappears() {
     assert_roundtrip(inbox.api.get(&path, Some(inbox.profile)).await).await;
     let list = response_json(inbox.api.get("", Some(inbox.profile)).await, 200).await;
     assert_eq!(list["projects"], json!([project]));
+}
+
+#[tokio::test]
+async fn filesystem_reuse_rejects_an_original_too_large_to_fetch() {
+    use sha2::{Digest, Sha256};
+
+    let inbox = Inbox::start().await;
+    let id = inbox.connect().await;
+    let bytes = fixture();
+    inbox.put(&bytes).await;
+    let version = inbox.version().await;
+    let import = || {
+        inbox
+            .api
+            .import(inbox.profile, selection(Uuid::new_v4(), &id, &version))
+    };
+    let saved = response_json(import().await, 201).await;
+
+    // The payload is correct, but this alternate gzip wraps it in a header
+    // larger than the download spool allows for this small archive.
+    let mut gzip = flate2::GzBuilder::new()
+        .comment("x".repeat(4096))
+        .write(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(&bytes).unwrap();
+    let key = hex::encode(Sha256::digest(&bytes));
+    let path = inbox.directory.path().join("output").join(key);
+    fs::write(path, gzip.finish().unwrap()).await.unwrap();
+    response_json(
+        originals::download(&inbox.api, inbox.profile, &saved).await,
+        503,
+    )
+    .await;
+    response_json(import().await, 503).await;
 }
 
 #[tokio::test]

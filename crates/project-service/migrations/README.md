@@ -22,3 +22,8 @@ their previous destination; no blob data moves during the upgrade. The
 service reconciles the deployment fingerprint before it starts listening.
 Filesystem locations store a root alias and marker UUID, never an unrestricted
 path supplied by a browser.
+
+Migration 6 adds optional original archive metadata to the importing revision.
+It records the filename at import, byte length and SHA-256. The revision already
+records the profile, time and source attribution. Older revisions keep their
+manifests and have no original; there is no backfill from rebuilt packages.

@@ -248,7 +248,7 @@ pub fn rebuild<R: Read, W: Write + Seek>(
     Ok(archive.finish()?)
 }
 
-fn copy_and_hash(
+pub(crate) fn copy_and_hash(
     source: &mut impl Read,
     destination: &mut impl Write,
     path: &str,

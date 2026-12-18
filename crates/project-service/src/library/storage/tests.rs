@@ -276,6 +276,9 @@ async fn move_refuses_a_link_in_place_of_the_spool_or_a_spooled_part() {
     tokio::fs::rename(&file, &outside).await.unwrap();
     tokio::fs::symlink(outside, file).await.unwrap();
     assert!(backend.put_parts(manifest, spool.path()).await.is_err());
+    spawn_blocking(move || assert!(super::open_fetched(&spool, key).is_err()))
+        .await
+        .unwrap();
     assert_eq!(entry_count(dir.path()).await, 1);
 }
 

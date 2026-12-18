@@ -98,7 +98,7 @@
 		}
 	}
 
-	# Bundled Projects uses the Prism3D session; it does not ask users to sign in again.
+	# Projects requires a valid Prism3D profile even when the workshop is open.
 	# Drop the caller's profile header before copying the session check's trusted profile.
 	# Keep the explicit order: Caddy otherwise runs forward_auth first.
 	@projectsApp path /projects /projects/*
@@ -106,7 +106,7 @@
                 route {
                         request_header -X-Prism3D-Profile
                         forward_auth prism3d:8080 {
-	                        uri /api/session/check?require_profile=true
+	                        uri /api/session/profile
 	                        copy_headers X-Prism3D-Profile
 	                        @refused status 401
 	                        handle_response @refused {
@@ -122,7 +122,7 @@
                 route {
 	                request_header -X-Prism3D-Profile
 	                forward_auth prism3d:8080 {
-	                        uri /api/session/check?require_profile=true
+	                        uri /api/session/profile
 	                        copy_headers X-Prism3D-Profile
 	                }
 	                import project_upstream

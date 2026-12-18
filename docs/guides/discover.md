@@ -40,7 +40,7 @@ If `/projects/` returns **404 after an upgrade**, check that `docker compose ps 
 
 ## Configure your search provider
 
-1. Sign in at your workshop address. Bundled Projects requires the workshop's **Require sign-in** setting to be on. See [first sign-in](first-sign-in.md) if you haven't set that up.
+1. Open **Projects** and sign in if prompted. Projects needs your profile, but **Require sign-in** can stay off for the rest of the workshop. See [first sign-in](first-sign-in.md) if you haven't set up a profile.
 2. Open **Settings → Projects**. Under **Search provider**, choose the provider with which you've activated API access, paste that provider's **Web search API key**, then use **Test connection** and **Save settings**. Don't paste `PROJECT_DISCOVER_KEY` into this form.
 3. Open **Projects → Discover**, select which communities to search, and enter a query. Results open on the original site. You can add custom community domains in Settings; they don't need separate accounts or keys.
 

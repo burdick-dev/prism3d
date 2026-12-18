@@ -104,8 +104,10 @@ fn extracts_makerworld_text_and_prefers_the_embedded_model_photo() {
                   <m:metadata name="ProfileTitle"><![CDATA[Large / Small]]></m:metadata>
                   <m:metadata name="DesignerCover">other-name.jpg</m:metadata>
                   <m:metadata name="Description">&amp;lt;p&amp;gt;A model &amp;amp; its stand.&amp;lt;/p&amp;gt;
+                    &amp;lt;p&amp;gt;&amp;amp;nbsp;&amp;lt;/p&amp;gt;
                     &amp;lt;script&amp;gt;DROP SCRIPT&amp;lt;/script&amp;gt;&amp;lt;style&amp;gt;DROP STYLE&amp;lt;/style&amp;gt;
-                    &amp;lt;p&amp;gt;Print a &amp;lt;strong&amp;gt;test&amp;lt;/strong&amp;gt;&amp;lt;br&amp;gt;Then scale.&amp;lt;/p&amp;gt;
+                    &amp;lt;p&amp;gt;Print&amp;amp;#160;a &amp;lt;strong&amp;gt;test&amp;lt;/strong&amp;gt;&amp;lt;br&amp;gt;Then scale.&amp;lt;/p&amp;gt;
+                    &amp;lt;p&amp;gt;Display &amp;amp;lt;example&amp;amp;gt; literally.&amp;lt;/p&amp;gt;
                     &amp;lt;img src="https://example.invalid/ignore.jpg" alt="DROP IMAGE"&amp;gt;
                     &amp;lt;ul&amp;gt;&amp;lt;li&amp;gt;PLA&amp;lt;/li&amp;gt;&amp;lt;li&amp;gt;PETG&amp;lt;/li&amp;gt;&amp;lt;/ul&amp;gt;
                   </m:metadata>
@@ -127,7 +129,9 @@ fn extracts_makerworld_text_and_prefers_the_embedded_model_photo() {
     assert_eq!(actual.profile_title.as_deref(), Some("Large / Small"));
     assert_eq!(
         actual.description.as_deref(),
-        Some("A model & its stand.\n\nPrint a test\nThen scale.\n\nPLA\nPETG")
+        Some(
+            "A model & its stand.\n\nPrint a test\nThen scale.\n\nDisplay <example> literally.\n\nPLA\nPETG"
+        )
     );
     let cover = actual.cover.unwrap();
     assert_eq!(cover.path, COVER);
@@ -411,6 +415,21 @@ fn plain_description_preserves_newlines_and_isolates_invalid_metadata_values() {
     assert_eq!(
         actual.description.as_deref(),
         Some("No HTML here & no guess.\n\nSecond paragraph.\nLast line.")
+    );
+}
+
+#[test]
+fn escaped_description_preserves_a_bare_ampersand_and_decodes_spacing() {
+    let staged = package(
+        "",
+        &[(
+            MODEL,
+            br#"<model><metadata name="Description"><![CDATA[&lt;p&gt;Salt & pepper&amp;nbsp;with oil&lt;/p&gt;]]></metadata></model>"#,
+        )],
+    );
+    assert_eq!(
+        read(&staged).description.as_deref(),
+        Some("Salt & pepper with oil")
     );
 }
 

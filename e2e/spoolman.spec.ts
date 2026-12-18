@@ -1,0 +1,43 @@
+import { expect, test } from "@playwright/test";
+import { signIn } from "./sign-in";
+
+// The Spoolman-compatible API has no sign-in and admits only the addresses on its allowlist
+// (ADR 0014). The proxy reports the address a request came from in its own header, so a caller
+// can't claim another address, and a browser is refused whatever its address.
+test("the proxy reports the caller's own address, not one the caller claims", async ({ page, playwright, baseURL }) => {
+  await signIn(page);
+  const added = await page.request.post("/api/filament/spoolman/addresses", {
+    data: { network: "198.51.100.42", name: `Claimed ${Date.now()}` },
+  });
+  expect(added.status()).toBe(201);
+  const entry = await added.json();
+
+  const printer = await playwright.request.newContext({ baseURL });
+  const claimed = await printer.get("/spoolman/api/v1/spool", {
+    headers: { "X-Prism3D-Client-Address": "198.51.100.42", "X-Forwarded-For": "198.51.100.42" },
+  });
+  expect(claimed.status()).toBe(403);
+  expect(await claimed.json()).toEqual({ message: "This address may not use the Spoolman-compatible API." });
+
+  expect((await page.request.delete(`/api/filament/spoolman/addresses/${entry.id}`)).status()).toBe(204);
+});
+
+test("an address added in Settings is listed with the server address, and removed there", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/settings");
+  const section = page.locator("section.spoolman-access");
+  await section.getByRole("button", { name: "Add an address" }).click();
+  const name = `Bench printer ${Date.now()}`;
+  await section.getByRole("textbox", { name: "Address" }).fill("203.0.113.7");
+  await section.getByRole("textbox", { name: "What it is" }).fill(name);
+  await section.getByRole("button", { name: "Add", exact: true }).click();
+
+  await expect(section.getByText("203.0.113.7")).toBeVisible();
+  await expect(section.getByText(/\/spoolman$/)).toBeVisible();
+  await section.getByRole("button", { name: `Remove ${name}` }).click();
+  await page
+    .getByRole("alertdialog", { name: `Remove ${name}?` })
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await expect(section.getByRole("button", { name: `Remove ${name}` })).toHaveCount(0);
+});

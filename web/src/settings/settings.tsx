@@ -4,6 +4,7 @@ import { HomeAssistant } from "./home-assistant/section";
 import { People } from "./people/section";
 import { ProjectsSettings } from "./projects/section";
 import { SignInSettings } from "./sign-in/section";
+import { SpoolmanAccess } from "./spoolman/section";
 
 export function Settings() {
   return (
@@ -13,6 +14,7 @@ export function Settings() {
       <Appearance />
       <HomeAssistant />
       <ApiClients />
+      <SpoolmanAccess />
       <ProjectsSettings />
     </>
   );

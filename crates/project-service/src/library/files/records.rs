@@ -4,7 +4,7 @@ use sqlx::types::Json;
 use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;
 
-use super::{ApiError, History, Save, Saved, extension, kind, models, store};
+use super::{ApiError, History, Save, Saved, Source, extension, kind, models, store};
 
 #[derive(sqlx::FromRow, Serialize)]
 pub(super) struct FileHistory {
@@ -65,6 +65,9 @@ impl Save {
         &self,
         tx: &mut PgTransaction<'_>,
     ) -> Result<Option<Saved>, ApiError> {
+        let Source::Upload(save_id) = self.source else {
+            return Ok(None);
+        };
         let existing: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
             "select r.file_id, r.id, f.project_id = $3
                 and r.parent_revision_id is not distinct from $4
@@ -77,7 +80,7 @@ impl Save {
              where r.saved_by=$1 and r.save_id=$2 and m.access='write'",
         )
         .bind(self.profile)
-        .bind(self.save_id)
+        .bind(save_id)
         .bind(self.project)
         .bind(self.parent)
         .bind(Json(&self.file.original))
@@ -160,30 +163,37 @@ impl Save {
             .map_err(|_| ApiError::internal("hash manifest"))?;
         // The project lock serializes numbering, not ancestry. Saving from an
         // earlier parent creates a sibling, never a replacement for its child.
-        let origin = if self.parent.is_some() {
-            "parent"
-        } else {
-            "local_upload"
+        let (origin, saved_by, save_id, reviewer) = match self.source {
+            Source::External => ("external", None, None, Some(self.profile)),
+            Source::Upload(id) => {
+                let origin = if self.parent.is_some() {
+                    "parent"
+                } else {
+                    "local_upload"
+                };
+                (origin, Some(self.profile), Some(id), None)
+            }
         };
         let saved = sqlx::query_as(
             "insert into project_file_revisions
              (id, file_id, revision_number, parent_revision_id, saved_by, saved_at,
-              origin, save_id, original, manifest, manifest_sha256, save_model_id)
+              origin, save_id, original, manifest, manifest_sha256, save_model_id, reviewed_by)
              values (gen_random_uuid(), $1,
                 (select coalesce(max(revision_number),0)+1 from project_file_revisions where file_id=$1),
-                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9)
+                $2, $3, clock_timestamp(), $4, $5, $6, $7, $8, $9, $10)
              on conflict (saved_by, save_id) do nothing
              returning id as revision_id, file_id"
         )
         .bind(file_id)
         .bind(self.parent)
-        .bind(self.profile)
+        .bind(saved_by)
         .bind(origin)
-        .bind(self.save_id)
+        .bind(save_id)
         .bind(Json(&self.file.original))
         .bind(manifest.map(Json))
         .bind(digest.as_ref().map(|hash| hash.as_slice()))
         .bind(self.model)
+        .bind(reviewer)
         .fetch_optional(&mut **tx)
         .await?;
         let saved: Saved = saved.ok_or_else(save_conflict)?;

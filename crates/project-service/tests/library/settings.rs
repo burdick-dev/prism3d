@@ -798,9 +798,10 @@ pub(super) async fn gated_rustfs_relay(
         let upstream = upstream.clone();
         let writing = writing_now.clone();
         let proceed = proceed.clone();
-        // A working manifest read is not an immutable part transfer.
+        // Do not hold a working inventory or manifest read in place of the
+        // immutable download a move or restore test intends to interrupt.
         let gate = request.method() == method
-            && !request.uri().path().contains("/Projects/")
+            && (method == reqwest::Method::HEAD || request.uri().path().contains("/parts/sha256/"))
             && first.swap(false, Ordering::SeqCst);
         async move {
             let (mut parts, body) = request.into_parts();

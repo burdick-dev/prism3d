@@ -1,6 +1,7 @@
 //! The marker, blobs and Projects directory are siblings so a single
 //! open directory pins the verified mount for the duration of each operation.
 
+mod inventory;
 mod publication;
 
 use std::fs::File;
@@ -11,11 +12,10 @@ use flate2::bufread::GzDecoder;
 use rustix::fs::{self, AtFlags, Dir, Mode, OFlags};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
-use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::read_only::{MARKER, directory, directory_flags, regular_file};
-use super::{ApiError, BlobKey, Limits, spool_limit};
+use super::{ApiError, BlobKey, Limits, blocking, spool_limit};
 
 #[derive(Clone)]
 pub(in crate::library) struct Filesystem {
@@ -205,27 +205,6 @@ pub(super) fn open_spooled(path: &Path) -> io::Result<File> {
     regular_file(dir, name)
 }
 
-async fn blocking<T: Send + 'static>(
-    operation: &'static str,
-    job: impl FnOnce() -> io::Result<T> + Send + 'static,
-) -> Result<T, ApiError> {
-    static WORKERS: Semaphore = Semaphore::const_new(16);
-    run(&WORKERS, operation, job).await
-}
-
-async fn run<T: Send + 'static>(
-    workers: &'static Semaphore,
-    operation: &'static str,
-    job: impl FnOnce() -> io::Result<T> + Send + 'static,
-) -> Result<T, ApiError> {
-    let permit = workers
-        .try_acquire()
-        .map_err(|_| ApiError::storage(operation))?;
-    super::with_worker(permit, operation, job)
-        .await?
-        .map_err(|_| ApiError::storage(operation))
-}
-
 struct Root(File);
 
 impl Root {
@@ -335,10 +314,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_cancelled_probe_keeps_its_slot_until_the_blocking_worker_exits() {
+        use crate::library::storage::run;
         static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
         let (started, ready) = tokio::sync::oneshot::channel();
         let (release, stalled) = std::sync::mpsc::channel();
-        let probe = tokio::spawn(super::run(&WORKERS, "probe", move || {
+        let probe = tokio::spawn(run(&WORKERS, "probe", move || {
             started.send(()).unwrap();
             let _ = stalled.recv();
             Ok(())
@@ -346,10 +326,10 @@ mod tests {
         ready.await.unwrap();
         probe.abort();
         assert!(matches!(probe.await, Err(err) if err.is_cancelled()));
-        assert!(super::run(&WORKERS, "extra", || Ok(())).await.is_err());
+        assert!(run(&WORKERS, "extra", || Ok(())).await.is_err());
         release.send(()).unwrap();
         drop(WORKERS.acquire().await.unwrap());
-        assert!(super::run(&WORKERS, "retry", || Ok(())).await.is_ok());
+        assert!(run(&WORKERS, "retry", || Ok(())).await.is_ok());
     }
 
     #[test]

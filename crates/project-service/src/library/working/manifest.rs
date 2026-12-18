@@ -47,7 +47,6 @@ struct Entry {
     rebuilt: bool,
     size: i64,
     sha256: String,
-    #[sqlx(skip)]
     path: String,
 }
 
@@ -61,7 +60,8 @@ impl Manifest {
         // Revision number is the save order within one file, not ancestry.
         // A branch saved from an older parent can be the newest working copy.
         let files = sqlx::query_as(
-            "select f.id, f.model_id, f.kind, coalesce(r.original->>'file_name',f.file_name) as file_name,
+            "select f.id, f.model_id, f.kind, coalesce(f.working_path,'') as path,
+                    coalesce(r.original->>'file_name',f.file_name) as file_name,
                     r.id as revision_id, r.revision_number, r.parent_revision_id, r.origin,
                     l.derivation, r.original is null as rebuilt,
                     coalesce((r.original->>'size')::bigint,0) as size,
@@ -99,6 +99,25 @@ impl Manifest {
         Ok(bytes)
     }
 
+    pub(super) async fn stage_restore(
+        &mut self,
+        publication: &mut Publication<'_>,
+        tx: &mut PgTransaction<'_>,
+        revision: Uuid,
+        expected: &str,
+    ) -> Result<File, ApiError> {
+        let entry = self
+            .files
+            .iter_mut()
+            .find(|file| file.revision_id == revision)
+            .ok_or_else(super::external::stale)?;
+        let file = entry.content(publication, tx).await?;
+        if entry.sha256 != expected {
+            return Err(super::external::stale());
+        }
+        Ok(file)
+    }
+
     pub(super) async fn publish(
         &mut self,
         publication: &mut Publication<'_>,
@@ -106,19 +125,21 @@ impl Manifest {
     ) -> Result<(), ApiError> {
         let work = publication.work;
         let reserved = sqlx::query_as(
-            "select path, revision_id from project_working_paths where project_id=$1",
+            "select path, revision_id from project_working_paths where project_id=$1 and location_id=$2",
         )
         .bind(work.id)
+        .bind(work.location_id)
         .fetch_all(&mut **tx)
         .await?;
         self.layout(&work.folders, Paths::previous(reserved));
         // Trust only server-recorded progress for this binding. Re-reading
         // editable copies here would turn a retry into external change detection.
         let prior: HashMap<String, (i64, String)> = sqlx::query_as::<_, (String, i64, String)>(
-            "select path, size, sha256 from project_working_paths where project_id=$1 and copied_to=$2",
+            "select path, size, sha256 from project_working_paths where project_id=$1 and copied_to=$2 and location_id=$3",
         )
         .bind(work.id)
         .bind(work.location_revision)
+        .bind(work.location_id)
         .fetch_all(&mut **tx)
         .await?
         .into_iter()
@@ -139,12 +160,17 @@ impl Manifest {
     }
 
     fn layout(&mut self, folders: &SupportFolders, mut paths: Paths) {
+        for file in self.files.iter_mut().filter(|file| !file.path.is_empty()) {
+            if !paths.prefer(&file.path, file.revision_id) {
+                file.path.clear();
+            }
+        }
         let mut models = HashMap::new();
         for model in &mut self.models {
             model.path = paths.model(&model.name);
             models.insert(model.id, model.path.as_str());
         }
-        for file in &mut self.files {
+        for file in self.files.iter_mut().filter(|file| file.path.is_empty()) {
             let model = file.model_id.and_then(|id| models.get(&id).copied());
             let folder = folders.folder(&file.kind, model);
             file.path = paths.file(
@@ -168,12 +194,13 @@ impl Entry {
         // transaction. FK locks must end before I/O and an interrupted
         // manifest must never release a name that may already be in use.
         sqlx::query(
-            "insert into project_working_paths (project_id, path, revision_id)
-             values ($1, $2, $3) on conflict do nothing",
+            "insert into project_working_paths (project_id, path, revision_id, location_id)
+             values ($1, $2, $3, $4) on conflict do nothing",
         )
         .bind(work.id)
         .bind(&self.path)
         .bind(self.revision_id)
+        .bind(work.location_id)
         .execute(publication.pool)
         .await?;
         let file = self.content(publication, tx).await?;
@@ -184,7 +211,7 @@ impl Entry {
             .await?;
         sqlx::query(
             "update project_working_paths set copied_to=$4, size=$5, sha256=$6
-             where project_id=$1 and path=$2 and revision_id=$3",
+             where project_id=$1 and path=$2 and revision_id=$3 and location_id=$7",
         )
         .bind(work.id)
         .bind(&self.path)
@@ -192,6 +219,7 @@ impl Entry {
         .bind(work.location_revision)
         .bind(self.size)
         .bind(&self.sha256)
+        .bind(work.location_id)
         .execute(publication.pool)
         .await?;
         Ok(())

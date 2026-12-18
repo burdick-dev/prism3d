@@ -4,12 +4,12 @@ use super::*;
 use sha2::{Digest, Sha256};
 use tokio::fs;
 
-async fn status(api: &Api, id: Uuid, profile: Uuid) -> Value {
+pub(super) async fn status(api: &Api, id: Uuid, profile: Uuid) -> Value {
     let path = format!("/{id}/working-directory");
     response_json(api.get(&path, Some(profile)).await, 200).await
 }
 
-fn ready_directory<'a>(status: &'a Value, location: &Value) -> &'a str {
+pub(super) fn ready_directory<'a>(status: &'a Value, location: &Value) -> &'a str {
     assert_eq!(status["location_id"], *location);
     assert_eq!(status["ready"], true, "{status}");
     assert_eq!(status["published"], true, "{status}");
@@ -32,7 +32,7 @@ async fn attachment(api: &Api, id: Uuid, profile: Uuid) -> Value {
     response_json(response, 200).await
 }
 
-async fn object(storage: &Rustfs, directory: &str, path: &str) -> Vec<u8> {
+pub(super) async fn object(storage: &Rustfs, directory: &str, path: &str) -> Vec<u8> {
     storage
         .s3
         .get_object()
@@ -49,11 +49,11 @@ async fn object(storage: &Rustfs, directory: &str, path: &str) -> Vec<u8> {
         .to_vec()
 }
 
-async fn manifest(storage: &Rustfs, directory: &str) -> Value {
+pub(super) async fn manifest(storage: &Rustfs, directory: &str) -> Value {
     serde_json::from_slice(&object(storage, directory, "project.json").await).unwrap()
 }
 
-async fn disk_manifest(directory: &std::path::Path) -> Value {
+pub(super) async fn disk_manifest(directory: &std::path::Path) -> Value {
     serde_json::from_slice(&fs::read(directory.join("project.json")).await.unwrap()).unwrap()
 }
 

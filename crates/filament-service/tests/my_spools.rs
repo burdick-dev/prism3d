@@ -26,6 +26,7 @@ async fn service() -> Service {
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog: test_support::catalog().to_path_buf(),
         web_root: "/nonexistent/web".into(),
+        tailscale_api: filament_service::DEFAULT_TAILSCALE_API.into(),
     };
     let (listener, router) = filament_service::start(&settings).await.expect("start");
     let address = listener.local_addr().expect("address").to_string();

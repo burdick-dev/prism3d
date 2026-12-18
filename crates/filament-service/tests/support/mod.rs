@@ -32,7 +32,20 @@ pub async fn service_with(
     catalog: std::path::PathBuf,
 ) -> Service {
     let url = postgres.url.clone();
-    let settings = settings(&url, catalog);
+    started(postgres, settings(&url, catalog)).await
+}
+
+/// The service asking the Tailscale API at `api`, such as a test's fake, instead of Tailscale's.
+#[allow(dead_code)]
+pub async fn service_asking_tailscale_at(api: &str) -> Service {
+    let postgres = test_support::migrated_by_prism3d().await;
+    let mut settings = settings(&postgres.url, test_support::catalog().to_path_buf());
+    settings.tailscale_api = api.to_string();
+    started(postgres, settings).await
+}
+
+async fn started(postgres: test_support::Postgres, settings: Settings) -> Service {
+    let url = postgres.url.clone();
     let (listener, router) = filament_service::start(&settings).await.expect("start");
     let address = listener.local_addr().expect("address").to_string();
     tokio::spawn(filament_service::serve(listener, router));
@@ -52,6 +65,7 @@ fn settings(url: &str, catalog: std::path::PathBuf) -> Settings {
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog,
         web_root: "/nonexistent/web".into(),
+        tailscale_api: filament_service::DEFAULT_TAILSCALE_API.into(),
     }
 }
 

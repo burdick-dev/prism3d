@@ -1,11 +1,14 @@
+mod moves;
 mod presentation;
 mod settings;
 mod storage;
 mod store;
 mod upload;
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Seek, SeekFrom};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,7 +18,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -25,8 +28,7 @@ use tokio_util::io::ReaderStream;
 use url::Url;
 use uuid::Uuid;
 
-pub(crate) use settings::StorageKey;
-use storage::DestinationId;
+pub(crate) use settings::{StorageKey, register_deployment};
 pub(crate) use storage::Storage;
 use store::Project;
 
@@ -43,6 +45,7 @@ struct Library {
     pool: PgPool,
     storage: Storage,
     storage_key: Option<StorageKey>,
+    storage_roots: Arc<BTreeMap<String, PathBuf>>,
     slots: Arc<Semaphore>,
     cover_slots: Arc<Semaphore>,
     backfills: Backfills,
@@ -53,6 +56,7 @@ type Lease = Arc<OwnedSemaphorePermit>;
 
 struct Import {
     import_id: Uuid,
+    location_id: Option<Uuid>,
     title: Option<String>,
     source_url: String,
     creator: Option<String>,
@@ -74,42 +78,22 @@ impl Library {
                 )
             })
     }
-
-    async fn publish_import(
-        &self,
-        profile: Uuid,
-        destination: DestinationId,
-        upload: Import,
-        embedded: Embedded,
-        manifest: &three_mf::Manifest,
-    ) -> Result<(StatusCode, Json<Project>), ApiError> {
-        let digest =
-            store::manifest_digest(manifest).map_err(|_| ApiError::internal("hash manifest"))?;
-        let mut tx = self.pool.begin().await?;
-        // Settings and imports serialize only at commit, after all S3 I/O.
-        let snapshot = settings::lock(&mut tx).await?;
-        if let Some(project) = store::replay(&mut *tx, profile, upload.import_id).await? {
-            tx.rollback().await?;
-            return Ok((StatusCode::OK, Json(project)));
-        }
-        if snapshot.destination(&self.storage) != Some(destination) {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                "Project storage changed during the import. Try the import again.",
-            ));
-        }
-        let project = store::insert(&mut tx, profile, upload, embedded, manifest, digest).await?;
-        settings::bind(&mut tx, destination).await?;
-        tx.commit().await?;
-        Ok((StatusCode::CREATED, Json(project)))
-    }
 }
 
-pub(crate) fn routes(pool: PgPool, storage: Storage, storage_key: Option<StorageKey>) -> Router {
+pub(crate) fn routes(
+    pool: PgPool,
+    storage: Storage,
+    storage_key: Option<StorageKey>,
+    storage_roots: BTreeMap<String, PathBuf>,
+) -> Router {
     let limits = Limits::default();
     Router::new()
         .route("/api/projects/library", get(list).post(import))
         .route("/api/projects/library/{id}", get(detail))
+        .route(
+            "/api/projects/library/{id}/move",
+            post(moves::move_project).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
         .route("/api/projects/library/{id}/cover", get(presentation::cover))
         .route(
             "/api/projects/library/{id}/revisions/{revision_id}/download",
@@ -132,6 +116,7 @@ pub(crate) fn routes(pool: PgPool, storage: Storage, storage_key: Option<Storage
             pool,
             storage,
             storage_key,
+            storage_roots: Arc::new(storage_roots),
             slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
             cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
             backfills: Backfills::default(),
@@ -147,7 +132,7 @@ struct List {
 
 async fn list(State(state): State<Library>, profile: Profile) -> Result<Json<List>, ApiError> {
     Ok(Json(List {
-        storage_configured: settings::read(&state.pool).await?.configured(&state),
+        storage_configured: settings::configured(&state).await?,
         projects: store::list(&state.pool, profile.0).await?,
     }))
 }
@@ -172,14 +157,7 @@ async fn import(
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<(StatusCode, Json<Project>), ApiError> {
-    // A cross-origin HTML form can send multipart with the session cookie but
-    // cannot set this non-simple header. Projects does not allow CORS.
-    if !headers.get_all("X-Prism3D-Upload").iter().eq(["1"]) {
-        return Err(ApiError(
-            StatusCode::FORBIDDEN,
-            "Open Projects to upload a 3MF file.",
-        ));
-    }
+    upload::require_header(&headers)?;
     let lease = state.begin_transfer()?;
     let multipart = multipart.map_err(|_| {
         ApiError(
@@ -192,7 +170,13 @@ async fn import(
     if let Some(project) = store::replay(&state.pool, profile.0, import_id).await? {
         return Ok((StatusCode::OK, Json(project)));
     }
-    let bucket = settings::read(&state.pool).await?.bucket(&state)?;
+    let mut tx = state.pool.begin().await?;
+    let location = match upload.location_id {
+        Some(id) => id,
+        None => settings::default_id(&mut tx).await?,
+    };
+    settings::reserve(&mut tx, location).await?;
+    let backend = settings::backend(&mut tx, &state, location).await?;
     let limits = state.limits;
     let (staged, embedded) = with_codec(lease.clone(), move || {
         let size = file.metadata().ok().map(|metadata| metadata.len());
@@ -201,12 +185,27 @@ async fn import(
         Ok((staged, embedded))
     })
     .await?;
-    tokio::time::timeout(STORAGE_TIMEOUT, bucket.put(&staged))
+    tokio::time::timeout(STORAGE_TIMEOUT, backend.put(&staged))
         .await
         .map_err(|_| ApiError::storage("time out storing package"))??;
-    state
-        .publish_import(profile.0, bucket.id, upload, embedded, staged.manifest())
-        .await
+    // Serialize receipt creation only after I/O. The location reservation
+    // prevents removal throughout; the current default is irrelevant here.
+    settings::lock(&mut tx).await?;
+    if let Some(project) = store::replay(&mut *tx, profile.0, import_id).await? {
+        tx.rollback().await?;
+        return Ok((StatusCode::OK, Json(project)));
+    }
+    let project = store::insert(
+        &mut tx,
+        profile.0,
+        upload,
+        embedded,
+        staged.manifest(),
+        location,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(project)))
 }
 
 async fn download(
@@ -219,7 +218,7 @@ async fn download(
     let revision = store::revision(&state.pool, profile.0, id, revision_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let bucket = settings::read(&state.pool).await?.bucket(&state)?;
+    let bucket = settings::reader(&state, revision.location_id).await?;
     let manifest = revision.manifest.0;
     if !store::manifest_digest(&manifest)
         .is_ok_and(|digest| digest.as_slice() == revision.manifest_sha256)
@@ -353,10 +352,10 @@ impl ApiError {
     }
 
     fn storage(operation: &'static str) -> Self {
-        tracing::warn!(operation, "Projects S3 storage unavailable");
+        tracing::warn!(operation, "Projects storage unavailable");
         Self(
             StatusCode::SERVICE_UNAVAILABLE,
-            "Project storage is unavailable. Ask the administrator to check S3 and try again.",
+            "Project storage is unavailable. Check the storage location and try again.",
         )
     }
 

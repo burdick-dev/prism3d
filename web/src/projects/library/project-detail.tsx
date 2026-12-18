@@ -2,6 +2,7 @@ import { useId } from "react";
 import { LibraryReadError, type Project, projectDownload } from "../data/library-api";
 import { projectDescription, projectPlates, projectSize, projectSource } from "../data/project-presentation";
 import { useProject } from "../data/use-library";
+import { MoveProject } from "./move-project";
 import { BackToLibrary, LibraryHeading, LibraryReadFeedback, ProjectMissing } from "./parts";
 import { ProjectCover } from "./project-cover";
 
@@ -75,6 +76,17 @@ function ProjectAttribution({ project, focus }: { project: Project; focus: boole
           <dd>{project.license}</dd>
         </dl>
       ) : null}
+      <ProjectStorage project={project} />
+    </div>
+  );
+}
+
+function ProjectStorage({ project }: { project: Project }) {
+  return (
+    <div className="project-chips">
+      <span className="project-label">Storage location</span>
+      <strong>{project.location_name}</strong>
+      {project.can_move ? <MoveProject key={project.location_id} project={project} /> : null}
     </div>
   );
 }

@@ -3,6 +3,17 @@ import type { DiscoverSettings } from "../data/api";
 export const settingsPath = "/api/projects/discover/settings";
 export const searchPath = "/api/projects/discover/search";
 export const testPath = "/api/projects/discover/test";
+export const storagePath = "/api/projects/storage/settings";
+export const workshop = {
+  id: "workshop",
+  name: "Workshop Library",
+  kind: "bundled",
+  is_default: true,
+  available: true,
+};
+export const archive = { id: "nas", name: "Design Archive", kind: "filesystem", is_default: false, available: true };
+export const offline = { id: "remote", name: "Offsite Storage", kind: "external", is_default: false, available: false };
+export const oneLocation = { [`GET ${storagePath}`]: { body: { locations: [workshop] } } };
 
 export const settings = {
   providers: [

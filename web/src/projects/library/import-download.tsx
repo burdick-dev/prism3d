@@ -2,11 +2,13 @@ import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Banner, Button } from "../../ui";
 import type { SearchResult } from "../data/api";
-import { discoveryDetails, InvalidImport, newImportId, type ProjectImport } from "../data/library-api";
+import { discoveryDetails, InvalidImport, type ProjectImport } from "../data/library-api";
 import { projectSize, projectSource } from "../data/project-presentation";
+import { useImportDestination } from "../data/use-destination";
 import { useSaveProject } from "../data/use-library";
 import { navigateProjects, projectAddress } from "../location";
 import { ResultThumbnail } from "../result-thumbnail";
+import { SaveTo } from "./destination";
 import { DropZone } from "./drop-zone";
 import "../../confirm-dialog.css";
 import "./import-download.css";
@@ -81,25 +83,14 @@ export function ImportDialog({
   const dialog = useDropDialog();
   const title = useId();
   const source = projectSource(result.url);
-  const submitting = useRef(false);
-
-  function submit(draft: ProjectImport) {
-    if (submitting.current) return;
-    submitting.current = true;
-    save.mutate(draft, {
-      onSuccess: (project) => navigateProjects(projectAddress(project.id)),
-      onError: () => {
-        submitting.current = false;
-      },
-    });
-  }
+  const choice = useImportDestination(save, (project) => navigateProjects(projectAddress(project.id)));
+  const { submitting, submit } = choice;
 
   function select(file: File) {
     submit({
       file,
       source_url: result.url,
       discovery: discoveryDetails(result),
-      import_id: newImportId(),
       title: "",
       creator: "",
       license: "",
@@ -140,10 +131,8 @@ export function ImportDialog({
           </Button>
         </header>
         <Listing result={result} name={source.name} />
-        <div className="import-destination">
-          Save to <strong>Workshop Library</strong>
-        </div>
-        <ImportTransfer save={save} select={select} retry={submit} />
+        <SaveTo choice={choice} />
+        <ImportTransfer save={save} destination={choice.destination?.name} select={select} retry={submit} />
       </div>
     </dialog>
   );
@@ -171,17 +160,19 @@ function Listing({ result, name }: { result: SearchResult; name: string }) {
 
 function ImportTransfer({
   save,
+  destination,
   select,
   retry,
 }: {
   save: ReturnType<typeof useSaveProject>;
+  destination?: string;
   select: (file: File) => void;
   retry: (draft: ProjectImport) => void;
 }) {
   if (save.isIdle || save.error instanceof InvalidImport) {
     return (
       <>
-        <DropZone onSelect={select} rejection={save.error?.message} />
+        <DropZone destination={destination} onSelect={select} rejection={save.error?.message} />
         <p className="import-hint">
           Import starts when you drop or choose a file. Your local copy stays on your device.
         </p>
@@ -196,13 +187,13 @@ function ImportTransfer({
       {save.isError ? (
         <>
           <Banner>{save.error.message}</Banner>
-          <Button type="button" autoFocus onClick={() => retry(save.variables)}>
+          <Button type="button" disabled={!destination} autoFocus onClick={() => retry(save.variables)}>
             Retry import
           </Button>
         </>
       ) : (
         <div role="status" tabIndex={-1} ref={(node) => node?.focus()}>
-          Saving to Workshop Library… Keep this window open.
+          Saving to {destination}… Keep this window open.
           <progress aria-label="Saving project" />
         </div>
       )}

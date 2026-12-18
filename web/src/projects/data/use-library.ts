@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getLibrary, getProject, type Library, saveProject } from "./library-api";
+import { getLibrary, getProject, type Library, moveProject, saveProject } from "./library-api";
 
 const libraryKey = ["library"] as const;
 const projectKey = (id: string) => ["project", id] as const;
@@ -42,6 +42,29 @@ export function useSaveProject() {
         libraryKey,
         (library) =>
           library && { ...library, projects: [project, ...library.projects.filter(({ id }) => id !== project.id)] },
+      );
+      void client.invalidateQueries({ queryKey: libraryKey });
+    },
+  });
+}
+
+export function useMoveProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: moveProject,
+    networkMode: "always",
+    onSuccess: async (project) => {
+      // An older detail poll must not put the project back at the source.
+      const queryKey = projectKey(project.id);
+      await client.cancelQueries({ queryKey });
+      client.setQueryData(queryKey, project);
+      client.setQueryData<Library>(
+        libraryKey,
+        (library) =>
+          library && {
+            ...library,
+            projects: library.projects.map((current) => (current.id === project.id ? project : current)),
+          },
       );
       void client.invalidateQueries({ queryKey: libraryKey });
     },

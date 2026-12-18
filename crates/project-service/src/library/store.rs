@@ -9,13 +9,18 @@ use super::presentation::{Details, Discovery, Embedded, filename_title};
 use crate::three_mf::Manifest;
 
 const SELECT: &str = "select library.id, library.title, library.source_url, library.creator,
-    library.license, library.file_name, library.revision_id, embedded, discovery
+    library.license, library.file_name, library.revision_id, embedded, discovery,
+    library.location_id, library.location_name, library.location_revision, library.can_move
     from project_library library left join project_revision_presentations
     using (revision_id)";
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct Project {
     pub(super) id: Uuid,
+    pub(super) location_id: Uuid,
+    pub(super) location_revision: Uuid,
+    location_name: String,
+    pub(super) can_move: bool,
     title: String,
     source_url: String,
     creator: Option<String>,
@@ -57,6 +62,7 @@ fn legacy_title<'a>(embedded: &'a Embedded, title: &str, file_name: &str) -> Opt
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Revision {
+    pub location_id: Uuid,
     pub file_name: String,
     pub manifest: Json<Manifest>,
     pub manifest_sha256: Vec<u8>,
@@ -117,8 +123,11 @@ pub(super) async fn revision(
     revision: Uuid,
 ) -> Result<Option<Revision>, sqlx::Error> {
     sqlx::query_as(
-        "select file_name, manifest, manifest_sha256 from project_library
-         where profile_id = $1 and id = $2 and revision_id = $3",
+        "select p.location_id, f.file_name, r.manifest, r.manifest_sha256
+         from projects p join project_members member on member.project_id=p.id
+         join project_models m on m.project_id=p.id join project_files f on f.model_id=m.id
+         join project_file_revisions r on r.file_id=f.id
+         where member.profile_id = $1 and p.id = $2 and r.id = $3",
     )
     .bind(profile)
     .bind(id)
@@ -134,10 +143,18 @@ pub(super) async fn insert(
     import: Import,
     embedded: Embedded,
     manifest: &Manifest,
-    digest: [u8; 32],
-) -> Result<Project, sqlx::Error> {
+    location_id: Uuid,
+) -> Result<Project, super::ApiError> {
+    let digest =
+        manifest_digest(manifest).map_err(|_| super::ApiError::internal("hash manifest"))?;
+    let location_name =
+        sqlx::query_scalar("select name from project_storage_locations where id=$1")
+            .bind(location_id)
+            .fetch_one(&mut **tx)
+            .await?;
     let Import {
         import_id,
+        location_id: _,
         title,
         source_url,
         creator,
@@ -151,6 +168,10 @@ pub(super) async fn insert(
         .unwrap_or_else(|| filename_title(&file_name));
     let project = Project {
         id: Uuid::new_v4(),
+        location_id,
+        location_revision: Uuid::new_v4(),
+        location_name,
+        can_move: true,
         title,
         source_url,
         creator,
@@ -192,11 +213,15 @@ async fn insert_project(
 ) -> Result<Uuid, sqlx::Error> {
     let model = Uuid::new_v4();
     let file = Uuid::new_v4();
-    sqlx::query("insert into projects (id, title) values ($1, $2)")
-        .bind(project.id)
-        .bind(&project.title)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "insert into projects (id, title, location_id, location_revision) values ($1, $2, $3, $4)",
+    )
+    .bind(project.id)
+    .bind(&project.title)
+    .bind(project.location_id)
+    .bind(project.location_revision)
+    .execute(&mut **tx)
+    .await?;
     sqlx::query(
         "insert into project_members (project_id, profile_id, access) values ($1, $2, 'write')",
     )

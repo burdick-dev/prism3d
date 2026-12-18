@@ -7,245 +7,454 @@ import { Settings } from "../settings";
 
 const path = "/api/projects/storage/settings";
 const bundled = {
-  mode: "bundled",
-  can_configure: true,
-  destination_locked: false,
-  revision: "initial",
+  id: "local",
+  name: "Workshop Library",
+  kind: "bundled",
+  available: true,
+  is_default: true,
+  in_use: true,
   external: null,
-  has_credentials: false,
+  root: null,
+};
+const folder = {
+  ...bundled,
+  id: "files",
+  name: "Design Archive",
+  kind: "filesystem",
+  root: "NAS mount",
+  is_default: false,
+  in_use: false,
 };
 const destination = { endpoint: null, bucket: "workshop-files", region: "us-east-1" };
+const credentials = { access_key_id: "example-id", secret_access_key: "example-secret" };
 const external = {
   ...bundled,
-  mode: "external",
-  revision: "connected",
+  id: "cloud",
+  name: "Offsite Storage",
+  kind: "external",
   external: destination,
-  has_credentials: true,
+  available: false,
+  is_default: false,
 };
-const credentials = { access_key_id: "example-id", secret_access_key: "example-secret" };
+const settings = {
+  revision: "initial",
+  can_add_s3: true,
+  roots: ["Server disk", "NAS mount"],
+  locations: [bundled],
+};
 
 async function openSettings() {
   window.history.replaceState(null, "", "/settings");
   const user = userEvent.setup();
   render(<Settings />);
   const projects = within(await screen.findByRole("region", { name: "Projects" }));
-  const storage = within(await projects.findByRole("region", { name: "Storage" }));
-  return { user, projects, storage };
+  const storage = within(await projects.findByRole("region", { name: "Storage locations" }));
+  const row = (name: string) => within(storage.getByRole("group", { name }));
+  return { user, projects, storage, row };
 }
 
-async function enterCredentials({ user, storage }: Awaited<ReturnType<typeof openSettings>>) {
+test("only connected alternatives can become the workshop default, even after imports", async () => {
+  const current = { ...settings, roots: [], locations: [bundled, folder, external] };
+  const api = fakeApi({
+    [`GET ${settingsPath}`]: { status: 403 },
+    [`GET ${path}`]: { body: current },
+    [`PUT ${path}`]: {
+      body: {
+        ...current,
+        revision: "changed",
+        locations: [{ ...bundled, is_default: false }, { ...folder, is_default: true }, external],
+      },
+    },
+  });
+  const { user, storage, row } = await openSettings();
+  expect(await storage.findByText(/new projects.*won’t move existing files/i)).toBeTruthy();
+  expect(row(bundled.name).getByText(/RustFS/)).toBeTruthy();
+  expect(row(bundled.name).getByText("Default")).toBeTruthy();
+  expect(row(bundled.name).queryByRole("button", { name: "Make default" })).toBeNull();
+  expect(row(external.name).getByText(/S3-compatible/)).toBeTruthy();
+  expect(row(external.name).getByText("Unavailable")).toBeTruthy();
+  expect(row(external.name).queryByRole("button", { name: "Make default" })).toBeNull();
+  expect(row(folder.name).getByText(/Filesystem.*NAS mount/)).toBeTruthy();
+  expect(row(folder.name).getByText("Connected")).toBeTruthy();
+  await user.click(row(folder.name).getByRole("button", { name: "Make default" }));
+  expect(await row(folder.name).findByText("Default")).toBeTruthy();
+  expect(row(bundled.name).getByRole("button", { name: "Make default" })).toBeTruthy();
+  expect(api.sent("PUT", path)[0].body).toEqual({ action: "make_default", id: "files", revision: "initial" });
+});
+
+test("a malformed save or unavailable destination never changes the displayed default", async () => {
+  const api = fakeApi({
+    [`GET ${path}`]: { body: { ...settings, locations: [bundled, folder] } },
+    [`PUT ${path}`]: { body: { ...settings, locations: [{ ...folder, in_use: undefined }] } },
+  });
+  const { user, storage, row } = await openSettings();
+  const change = await storage.findByRole("button", { name: "Make default" });
+  await user.click(change);
+  expect((await storage.findByRole("alert")).textContent).toMatch(/could not save/i);
+  expect(row(bundled.name).getByText("Default")).toBeTruthy();
+  api.route(`PUT ${path}`, { status: 422, body: { error: "private upstream message" } });
+  await user.click(change);
+  expect((await storage.findByRole("alert")).textContent).toMatch(/unavailable/i);
+  expect(storage.queryByText(/private upstream/i)).toBeNull();
+  expect(row(bundled.name).getByText("Default")).toBeTruthy();
+});
+
+test("an empty workshop explains how to enable storage when no locations can be added", async () => {
+  fakeApi({ [`GET ${path}`]: { body: { ...settings, roots: [], can_add_s3: false, locations: [] } } });
+  const { storage } = await openSettings();
+  expect(storage.getByText(/no storage locations.*operator/i)).toBeTruthy();
+  expect(storage.queryByRole("button", { name: "Add location" })).toBeNull();
+});
+
+test.each([
+  ["server error", { status: 500 }],
+  ["invalid root", { body: { ...settings, roots: [null] } }],
+  ["missing locations", { body: { ...settings, locations: null } }],
+  ["unknown kind", { body: { ...settings, locations: [{ ...folder, kind: "other" }] } }],
+  ["invalid folder", { body: { ...settings, locations: [{ ...folder, root: 42 }] } }],
+  [
+    "missing endpoint",
+    { body: { ...settings, locations: [{ ...external, external: { ...destination, endpoint: undefined } }] } },
+  ],
+] as const)("storage reads can be retried without hiding Discover: %s", async (_, reply) => {
+  const api = fakeApi({ [`GET ${settingsPath}`]: { body: discover }, [`GET ${path}`]: reply });
+  const { user, projects, storage } = await openSettings();
+  expect(await storage.findByText("Could not load storage settings.")).toBeTruthy();
+  expect(storage.queryByRole("button", { name: "Add location" })).toBeNull();
+  expect(projects.getByRole("combobox", { name: "Provider" })).toHaveProperty("value", discover.provider);
+  api.route(`GET ${path}`, { body: settings });
+  await user.click(storage.getByRole("button", { name: "Retry storage settings" }));
+  expect(await storage.findByText(bundled.name)).toBeTruthy();
+});
+
+type Page = Awaited<ReturnType<typeof openSettings>>;
+
+async function add({ storage, user }: Page) {
+  await user.click(await storage.findByRole("button", { name: "Add location" }));
+  return within(await storage.findByRole("dialog", { name: "Connect a storage location" }));
+}
+
+async function enterCredentials({ user, storage }: Page) {
   await user.type(storage.getByLabelText("Access key ID"), credentials.access_key_id);
+  expect(storage.getByRole("button", { name: "Test and save" })).toHaveProperty("disabled", true);
   await user.type(storage.getByLabelText("Secret access key"), credentials.secret_access_key);
 }
 
-test("connects one workshop bucket through the backend and clears both credentials without leaving Settings", async () => {
+test("adds only a named server folder without S3 permission, then uses the new revision and remaining roots", async () => {
+  const added = {
+    ...settings,
+    can_add_s3: false,
+    revision: "added",
+    locations: [bundled, folder],
+    roots: ["Server disk"],
+  };
+  const api = fakeApi({
+    [`GET ${path}`]: { body: { ...settings, can_add_s3: false } },
+    [`PUT ${path}`]: { body: added },
+  });
+  const page = await openSettings();
+  const { user, row, storage } = page;
+  const dialog = await add(page);
+  expect(dialog.queryByRole("button", { name: "S3-compatible" })).toBeNull();
+  expect(dialog.queryByLabelText("Access key ID")).toBeNull();
+  const root = dialog.getByRole("combobox", { name: "Server folder" });
+  expect(
+    within(root)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["Server disk", "NAS mount"]);
+  expect(dialog.getByRole("button", { name: "Test and save" })).toHaveProperty("disabled", true);
+  await user.selectOptions(root, "NAS mount");
+  await user.type(dialog.getByLabelText("Name"), " Design Archive ");
+  await user.click(dialog.getByRole("button", { name: "Test and save" }));
+  expect(await storage.findByText("Design Archive")).toBeTruthy();
+  expect(api.sent("PUT", path)[0].body).toEqual({
+    action: "add_filesystem",
+    revision: "initial",
+    name: "Design Archive",
+    root: "NAS mount",
+  });
+  expect(row(bundled.name).getByText("Default")).toBeTruthy();
+  expect((await add(page)).queryByRole("option", { name: "NAS mount" })).toBeNull();
+  await user.click(storage.getByRole("button", { name: "Cancel" }));
+  api.route(`PUT ${path}`, {
+    body: {
+      ...added,
+      locations: [
+        { ...folder, is_default: true },
+        { ...bundled, is_default: false },
+      ],
+    },
+  });
+  await user.click(row(folder.name).getByRole("button", { name: "Make default" }));
+  expect(await row(folder.name).findByText("Default")).toBeTruthy();
+  expect(api.sent("PUT", path)[1].body).toEqual({ action: "make_default", revision: "added", id: "files" });
+});
+
+test("an inaccessible server folder keeps its draft and shows no private path", async () => {
+  const reply = Promise.withResolvers<{ status: number; body: { error: string } }>();
+  fakeApi({
+    [`GET ${path}`]: { body: settings },
+    [`PUT ${path}`]: () => reply.promise,
+  });
+  const page = await openSettings();
+  const dialog = await add(page);
+  const { user } = page;
+  await user.type(dialog.getByLabelText("Name"), "Archive");
+  const save = dialog.getByRole("button", { name: "Test and save" });
+  await user.click(save);
+  expect(await dialog.findByRole("status")).toBeTruthy();
+  expect(save).toHaveProperty("disabled", true);
+  expect(dialog.getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", true);
+  reply.resolve({ status: 422, body: { error: "No access to /private/archive" } });
+  const problem = (await dialog.findByRole("alert")).textContent;
+  expect(problem).toMatch(/server folder/i);
+  expect(problem).not.toMatch(/private/);
+  expect(dialog.getByLabelText("Name")).toHaveProperty("value", "Archive");
+  expect(save).toHaveProperty("disabled", false);
+});
+
+test("adds an S3 bucket after imports without keeping credentials in Settings or affecting Discover", async () => {
   const api = fakeApi({
     [`GET ${settingsPath}`]: { body: discover },
-    [`GET ${path}`]: { body: bundled },
-    [`PUT ${path}`]: { body: external },
+    [`GET ${path}`]: { body: settings },
+    [`PUT ${path}`]: {
+      body: { ...settings, revision: "added", locations: [bundled, { ...external, available: true }] },
+    },
   });
   const page = await openSettings();
   const { user, projects, storage } = page;
-  expect(await storage.findByText(/current storage: bundled/i)).toBeTruthy();
-  expect(storage.getByText(/before the first import/i).textContent).toMatch(/no file migration/i);
-  expect(storage.getByRole("radio", { name: "Use bundled storage" })).toHaveProperty("checked", true);
-  await user.click(storage.getByRole("radio", { name: "Connect an existing bucket" }));
-  expect(storage.getByLabelText(/endpoint/i)).toHaveProperty("value", "");
-  expect(storage.getByLabelText("Region")).toHaveProperty("value", "us-east-1");
-  expect(storage.getByLabelText("Access key ID")).toHaveProperty("value", "");
-  expect(storage.getByLabelText("Secret access key")).toHaveProperty("value", "");
-  await user.type(storage.getByLabelText("Bucket"), "workshop-files");
+  const dialog = await add(page);
+  expect(dialog.getByRole("button", { name: "Filesystem", pressed: true })).toBeTruthy();
+  await user.click(dialog.getByRole("button", { name: "S3-compatible" }));
+  expect(dialog.queryByLabelText("Server folder")).toBeNull();
+  expect(dialog.getByLabelText(/endpoint/i)).toHaveProperty("value", "");
+  expect(dialog.getByLabelText("Region")).toHaveProperty("value", "us-east-1");
+  expect(dialog.getByLabelText("Access key ID")).toHaveProperty("type", "password");
+  expect(dialog.getByLabelText("Secret access key")).toHaveProperty("type", "password");
+  expect(dialog.getByText(/encrypted.*never shown/i)).toBeTruthy();
+  await user.type(dialog.getByLabelText("Name"), "Offsite Storage");
+  await user.type(dialog.getByLabelText("Bucket"), " workshop-files ");
   await enterCredentials(page);
-  await user.click(storage.getByRole("button", { name: "Test and save" }));
-  expect(await storage.findByText("Storage settings saved.")).toBeTruthy();
-  expect(storage.getByText(/current storage: external/i)).toBeTruthy();
-  expect(storage.getByLabelText("Access key ID")).toHaveProperty("value", "");
-  expect(storage.getByLabelText("Secret access key")).toHaveProperty("value", "");
+  await user.click(dialog.getByRole("button", { name: "Test and save" }));
+  expect(await storage.findByText(external.name)).toBeTruthy();
+  expect(storage.queryByRole("dialog")).toBeNull();
   expect(api.sent("PUT", path)[0].body).toEqual({
+    action: "add_s3",
+    name: "Offsite Storage",
     revision: "initial",
-    mode: "external",
     ...destination,
     ...credentials,
   });
-  expect(api.sent("PUT", settingsPath)).toEqual([]);
   expect(projects.getByRole("combobox", { name: "Provider" })).toHaveProperty("value", discover.provider);
   expect(window.location.pathname).toBe("/settings");
   expect(api.navigations()).toEqual([]);
   expect(localStorage.length).toBe(0);
   expect(sessionStorage.length).toBe(0);
+  await user.click((await add(page)).getByRole("button", { name: "S3-compatible" }));
+  expect(storage.getByLabelText("Access key ID")).toHaveProperty("value", "");
+  expect(storage.getByLabelText("Secret access key")).toHaveProperty("value", "");
 });
 
-test("switching to bundled storage submits only the mode and the current revision", async () => {
+test("a failed access test keeps the draft for correction without echoing secrets; switching type clears keys", async () => {
   const api = fakeApi({
-    [`GET ${settingsPath}`]: { body: discover },
-    [`GET ${path}`]: { body: external },
-    [`PUT ${path}`]: { body: { ...bundled, revision: "switched" } },
-  });
-  const { user, storage } = await openSettings();
-  await user.click(await storage.findByRole("radio", { name: "Use bundled storage" }));
-  await user.click(storage.getByRole("button", { name: "Save storage" }));
-  expect(await storage.findByText(/current storage: bundled/i)).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toEqual({ revision: "connected", mode: "bundled" });
-  expect(storage.queryByLabelText("Access key ID")).toBeNull();
-});
-
-test("a rejected bucket access test preserves the draft without echoing an API error containing the keys", async () => {
-  const api = fakeApi({
-    [`GET ${settingsPath}`]: { body: discover },
-    [`GET ${path}`]: { body: bundled },
+    [`GET ${path}`]: { body: settings },
     [`PUT ${path}`]: { status: 422, body: { error: "Refused example-id / example-secret" } },
   });
   const page = await openSettings();
-  const { user, storage } = page;
-  await user.click(await storage.findByRole("radio", { name: "Connect an existing bucket" }));
-  await user.type(storage.getByLabelText(/endpoint/i), "https://s3.example.invalid");
-  await user.type(storage.getByLabelText("Bucket"), "workshop-files");
-  await user.clear(storage.getByLabelText("Region"));
-  await user.type(storage.getByLabelText("Region"), "eu-west-1");
+  const { user } = page;
+  const dialog = await add(page);
+  await user.click(dialog.getByRole("button", { name: "S3-compatible" }));
+  await user.type(dialog.getByLabelText("Name"), "Cloud");
+  await user.type(dialog.getByLabelText(/endpoint/i), "https://s3.example.invalid");
+  await user.type(dialog.getByLabelText("Bucket"), "workshop-files");
+  await user.clear(dialog.getByLabelText("Region"));
+  await user.type(dialog.getByLabelText("Region"), "eu-west-1");
   await enterCredentials(page);
-  await user.click(storage.getByRole("button", { name: "Test and save" }));
-  const message = (await storage.findByRole("alert")).textContent;
+  await user.click(dialog.getByRole("button", { name: "Test and save" }));
+  const message = (await dialog.findByRole("alert")).textContent;
   expect(message).toMatch(/could not test and save/i);
   expect(message).not.toMatch(/example-id|example-secret/);
-  expect(storage.getByText(/current storage: bundled/i)).toBeTruthy();
-  expect(storage.getByLabelText(/endpoint/i)).toHaveProperty("value", "https://s3.example.invalid");
-  expect(storage.getByLabelText("Bucket")).toHaveProperty("value", "workshop-files");
-  expect(storage.getByLabelText("Region")).toHaveProperty("value", "eu-west-1");
-  expect(storage.getByLabelText("Access key ID")).toHaveProperty("value", credentials.access_key_id);
-  expect(storage.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
+  expect(dialog.getByLabelText("Bucket")).toHaveProperty("value", "workshop-files");
+  expect(dialog.getByLabelText("Access key ID")).toHaveProperty("value", credentials.access_key_id);
+  expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
   expect(api.sent("PUT", path)[0].body).toMatchObject({ endpoint: "https://s3.example.invalid", region: "eu-west-1" });
-  expect(api.navigations()).toEqual([]);
+  await user.click(dialog.getByRole("button", { name: "S3-compatible" }));
+  expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
+  await user.click(dialog.getByRole("button", { name: "Filesystem" }));
+  expect(dialog.queryByRole("alert")).toBeNull();
+  expect(dialog.getByLabelText("Name")).toHaveProperty("value", "Cloud");
+  await user.click(dialog.getByRole("button", { name: "S3-compatible" }));
+  expect(dialog.getByLabelText("Access key ID")).toHaveProperty("value", "");
+  expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", "");
 });
 
-test("a conflict keeps credentials until the operator reloads and sees the newly locked destination", async () => {
+test("a conflict locks writes until a successful reload discards the draft and refreshes permissions", async () => {
   const api = fakeApi({
-    [`GET ${settingsPath}`]: { body: discover },
-    [`GET ${path}`]: { body: external },
-    [`PUT ${path}`]: { status: 409, body: { error: "Project storage destination is locked" } },
+    [`GET ${path}`]: { body: { ...settings, roots: [] } },
+    [`PUT ${path}`]: { status: 409, body: { error: "private upstream details" } },
   });
   const page = await openSettings();
   const { user, storage } = page;
-  await storage.findByLabelText("Access key ID");
+  const dialog = await add(page);
+  expect(dialog.queryByLabelText("Server folder")).toBeNull();
+  await user.type(dialog.getByLabelText("Name"), "Cloud");
+  await user.type(dialog.getByLabelText("Bucket"), "workshop-files");
   await enterCredentials(page);
-  await user.click(storage.getByRole("button", { name: "Test and save" }));
-  expect((await storage.findByRole("alert")).textContent).toMatch(/changed or the destination is locked/i);
-  expect(storage.getByLabelText("Access key ID")).toHaveProperty("value", credentials.access_key_id);
-  expect(storage.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
-  expect(storage.getByRole("button", { name: "Test and save" })).toHaveProperty("disabled", true);
-
+  await user.click(dialog.getByRole("button", { name: "Test and save" }));
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/changed.*in use/i);
+  expect(dialog.getByRole("button", { name: "Test and save" })).toHaveProperty("disabled", true);
   api.route(`GET ${path}`, { status: 500 });
-  await user.click(storage.getByRole("button", { name: "Reload storage settings" }));
-  expect((await storage.findByRole("alert")).textContent).toMatch(/could not reload/i);
-  expect(storage.getByLabelText("Access key ID")).toHaveProperty("value", credentials.access_key_id);
-  expect(storage.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
-
-  api.route(`GET ${path}`, { body: { ...bundled, revision: "locked", destination_locked: true } });
-  await user.click(storage.getByRole("button", { name: "Reload storage settings" }));
-  expect(await storage.findByText(/current storage: bundled/i)).toBeTruthy();
-  expect(storage.getByText(/locked after the first import/i)).toBeTruthy();
-  expect(storage.queryByRole("radio", { name: "Connect an existing bucket" })).toBeNull();
-  expect(storage.queryByRole("button", { name: "Test and save" })).toBeNull();
-});
-
-test("locked external storage accepts new credentials for the saved endpoint, bucket and region only", async () => {
-  const savedDestination = { endpoint: "https://s3.example.invalid", bucket: "private-bucket", region: "eu-west-1" };
-  const locked = { ...external, external: savedDestination, destination_locked: true };
-  const api = fakeApi({
-    [`GET ${settingsPath}`]: { body: discover },
-    [`GET ${path}`]: { body: locked },
-    [`PUT ${path}`]: { body: { ...locked, revision: "rotated" } },
-  });
-  const page = await openSettings();
-  const { user, storage } = page;
-  expect((await storage.findByText(/locked after the first import/i)).textContent).toMatch(/same destination/i);
-  expect(storage.queryByRole("radio", { name: "Use bundled storage" })).toBeNull();
-  expect(storage.getByLabelText(/endpoint/i)).toHaveProperty("readOnly", true);
-  expect(storage.getByLabelText("Bucket")).toHaveProperty("readOnly", true);
-  expect(storage.getByLabelText("Region")).toHaveProperty("readOnly", true);
-  expect(storage.getByLabelText("Access key ID")).toHaveProperty("value", "");
-  expect(storage.getByLabelText("Secret access key")).toHaveProperty("value", "");
-  await enterCredentials(page);
-  await user.click(storage.getByRole("button", { name: "Test and save" }));
-  expect(await storage.findByText("Storage settings saved.")).toBeTruthy();
-  expect(api.sent("PUT", path)[0].body).toEqual({
-    revision: "connected",
-    mode: "external",
-    ...savedDestination,
-    ...credentials,
-  });
-  expect(storage.getByLabelText("Access key ID")).toHaveProperty("value", "");
-  expect(storage.getByLabelText("Secret access key")).toHaveProperty("value", "");
-});
-
-test("an existing external bucket without usable credentials explains how to restore access", async () => {
-  fakeApi({
-    [`GET ${settingsPath}`]: { body: discover },
-    [`GET ${path}`]: { body: { ...external, destination_locked: true, has_credentials: false } },
-  });
-  const { user, storage } = await openSettings();
-  expect(await storage.findByText(/re-enter both keys for the same destination/i)).toBeTruthy();
-  expect(storage.getByLabelText("Bucket")).toHaveProperty("value", "workshop-files");
-  expect(storage.getByLabelText("Bucket")).toHaveProperty("readOnly", true);
-  expect(storage.getByLabelText("Access key ID")).toHaveProperty("value", "");
-  expect(storage.getByLabelText("Secret access key")).toHaveProperty("value", "");
-  await user.type(storage.getByLabelText("Access key ID"), "example-id");
-  expect(storage.getByRole("button", { name: "Test and save" })).toHaveProperty("disabled", true);
-  await user.type(storage.getByLabelText("Secret access key"), "example-secret");
-  expect(storage.getByRole("button", { name: "Test and save" })).toHaveProperty("disabled", false);
-});
-
-test("an incomplete PUT response does not count as a successful bundled save", async () => {
-  fakeApi({
-    [`GET ${settingsPath}`]: { body: discover },
-    [`GET ${path}`]: { body: external },
-    [`PUT ${path}`]: { body: { mode: "bundled" } },
-  });
-  const { user, storage } = await openSettings();
-  const choice = await storage.findByRole("radio", { name: "Use bundled storage" });
-  await user.click(choice);
-  await user.click(storage.getByRole("button", { name: "Save storage" }));
-  expect((await storage.findByRole("alert")).textContent).toMatch(/could not save bundled storage/i);
-  expect(storage.getByText(/current storage: external/i)).toBeTruthy();
-  expect(choice).toHaveProperty("checked", true);
-});
-
-test("an external storage reply missing the endpoint cannot enable the editor", async () => {
-  const api = fakeApi({
-    [`GET ${settingsPath}`]: { body: discover },
-    [`GET ${path}`]: { body: { ...external, external: { ...destination, endpoint: undefined } } },
-  });
-  const { user, storage } = await openSettings();
-  expect(await storage.findByText("Could not load storage settings.")).toBeTruthy();
-  expect(storage.queryByRole("button", { name: "Test and save" })).toBeNull();
-  api.route(`GET ${path}`, { body: external });
-  await user.click(storage.getByRole("button", { name: "Retry storage settings" }));
-  expect(await storage.findByLabelText("Bucket")).toHaveProperty("value", destination.bucket);
-});
-
-test.each([
-  ["managed", "Managed", /managed by your deployment/i],
-  ["unavailable", "Unavailable", /no project storage is configured/i],
-  ["external", "External bucket", /storage settings are disabled/i],
-] as const)("read-only %s mode shows status without exposing configuration", async (mode, label, status) => {
-  fakeApi({
-    [`GET ${settingsPath}`]: { status: 403 },
-    [`GET ${path}`]: { body: { ...external, mode, can_configure: false } },
-  });
-  const { storage } = await openSettings();
-  expect(await storage.findByText(status)).toBeTruthy();
-  expect(storage.getByText(`Current storage: ${label}`)).toBeTruthy();
-  expect(storage.queryByRole("radio")).toBeNull();
-  expect(storage.queryByLabelText("Bucket")).toBeNull();
-  expect(storage.queryByLabelText("Access key ID")).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Reload storage settings" }));
+  expect((await dialog.findByRole("alert")).textContent).toMatch(/could not reload/i);
+  expect(dialog.getByLabelText("Access key ID")).toHaveProperty("value", credentials.access_key_id);
+  expect(dialog.getByLabelText("Secret access key")).toHaveProperty("value", credentials.secret_access_key);
+  api.route(`GET ${path}`, { body: { ...settings, roots: [], can_add_s3: false, locations: [bundled, folder] } });
+  await user.click(dialog.getByRole("button", { name: "Reload storage settings" }));
+  expect(await storage.findByText(folder.name)).toBeTruthy();
+  expect(storage.queryByRole("dialog")).toBeNull();
+  expect(storage.queryByRole("button", { name: "Add location" })).toBeNull();
   expect(storage.queryByLabelText("Secret access key")).toBeNull();
 });
 
-test("failure to load storage is retryable without hiding a working Discover configuration", async () => {
-  const api = fakeApi({ [`GET ${settingsPath}`]: { body: discover }, [`GET ${path}`]: { status: 500 } });
-  const { user, projects, storage } = await openSettings();
-  expect(await storage.findByText("Could not load storage settings.")).toBeTruthy();
-  expect(projects.getByRole("combobox", { name: "Provider" })).toHaveProperty("value", discover.provider);
-  api.route(`GET ${path}`, { body: bundled });
-  await user.click(storage.getByRole("button", { name: "Retry storage settings" }));
-  expect(await storage.findByText(/current storage: bundled/i)).toBeTruthy();
+async function manage({ user, storage, row }: Page, name: string) {
+  await user.click(row(name).getByRole("button", { name: "Manage" }));
+  return within(await storage.findByRole("dialog", { name: `Manage ${name}` }));
+}
+
+test.each(["bundled", "managed"])("%s locations allow rename but not removal or credential changes", async (kind) => {
+  const protectedLocation = { ...bundled, kind, is_default: false, in_use: false };
+  const current = { ...settings, locations: [protectedLocation, { ...folder, is_default: true }] };
+  const api = fakeApi({
+    [`GET ${path}`]: { body: current },
+    [`PUT ${path}`]: {
+      body: {
+        ...current,
+        revision: "renamed",
+        locations: [{ ...protectedLocation, name: "Studio" }, current.locations[1]],
+      },
+    },
+  });
+  const page = await openSettings();
+  const dialog = await manage(page, bundled.name);
+  expect(dialog.queryByRole("button", { name: "Remove location" })).toBeNull();
+  expect(dialog.queryByLabelText("Access key ID")).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Test and save" })).toBeNull();
+  expect(dialog.getByText(/deployment/i)).toBeTruthy();
+  const rename = dialog.getByRole("button", { name: "Rename" });
+  const field = dialog.getByLabelText("Name");
+  expect(rename).toHaveProperty("disabled", true);
+  await page.user.clear(field);
+  await page.user.type(field, " Studio ");
+  await page.user.click(rename);
+  expect(await page.storage.findByText("Studio")).toBeTruthy();
+  expect(api.sent("PUT", path)[0].body).toEqual({ action: "rename", id: "local", name: "Studio", revision: "initial" });
+});
+
+test("replace both keys on an unavailable, in-use S3 location without changing its destination", async () => {
+  const current = { ...settings, locations: [bundled, external] };
+  const api = fakeApi({
+    [`GET ${path}`]: { body: current },
+    [`PUT ${path}`]: {
+      body: { ...current, revision: "rotated", locations: [bundled, { ...external, available: true }] },
+    },
+  });
+  const page = await openSettings();
+  const { user, row, storage } = page;
+  await user.click(row(external.name).getByRole("button", { name: "Test connection" }));
+  const dialog = within(storage.getByRole("dialog"));
+  expect(dialog.getByText(/both.*keys/i)).toBeTruthy();
+  expect(dialog.getByLabelText(/endpoint/i)).toHaveProperty("readOnly", true);
+  expect(dialog.getByLabelText("Bucket")).toHaveProperty("readOnly", true);
+  expect(dialog.getByLabelText("Bucket")).toHaveProperty("value", "workshop-files");
+  expect(dialog.getByLabelText("Region")).toHaveProperty("readOnly", true);
+  expect(dialog.queryByRole("button", { name: "Remove location" })).toBeNull();
+  expect(dialog.getByText(/move.*projects.*transfers/i)).toBeTruthy();
+  await enterCredentials(page);
+  await user.click(dialog.getByRole("button", { name: "Test and save" }));
+  expect(await row(external.name).findByText("Connected")).toBeTruthy();
+  expect(api.sent("PUT", path)[0].body).toEqual({ action: "rotate", id: "cloud", revision: "initial", ...credentials });
+  const reopened = await manage(page, external.name);
+  expect(reopened.getByLabelText("Access key ID")).toHaveProperty("value", "");
+  expect(reopened.getByLabelText("Secret access key")).toHaveProperty("value", "");
+});
+
+test("without a storage key an external default cannot rotate or be removed", async () => {
+  fakeApi({
+    [`GET ${path}`]: {
+      body: {
+        ...settings,
+        roots: [],
+        can_add_s3: false,
+        locations: [{ ...external, is_default: true, in_use: false }],
+      },
+    },
+  });
+  const page = await openSettings();
+  expect(page.row(external.name).queryByRole("button", { name: "Test connection" })).toBeNull();
+  const dialog = await manage(page, external.name);
+  expect(dialog.queryByLabelText("Access key ID")).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Remove location" })).toBeNull();
+  expect(dialog.getByText(/another default/i)).toBeTruthy();
+  expect(dialog.getByText(/encryption/i)).toBeTruthy();
+});
+
+test("an unavailable bucket cannot be tested without credential encryption", async () => {
+  fakeApi({ [`GET ${path}`]: { body: { ...settings, can_add_s3: false, locations: [bundled, external] } } });
+  const { row } = await openSettings();
+  const bucket = row(external.name);
+  expect(bucket.getByText("Unavailable")).toBeTruthy();
+  expect(bucket.getAllByRole("button").map((button) => button.textContent)).toEqual(["Manage"]);
+});
+
+test("a default server folder still in use explains both steps needed for removal", async () => {
+  const current = { ...folder, is_default: true, in_use: true };
+  fakeApi({ [`GET ${path}`]: { body: { ...settings, locations: [current] } } });
+  const dialog = await manage(await openSettings(), folder.name);
+  expect(dialog.getByText(/another default/i)).toBeTruthy();
+  expect(dialog.getByText(/move.*projects.*transfers/i)).toBeTruthy();
+  expect(dialog.queryByRole("button", { name: "Remove location" })).toBeNull();
+});
+
+test.each([folder, { ...external, in_use: false }])(
+  "removing unused $kind storage requires confirmation",
+  async (target) => {
+    const api = fakeApi({
+      [`GET ${path}`]: { body: { ...settings, roots: [], locations: [bundled, target] } },
+      [`PUT ${path}`]: { body: { ...settings, revision: "removed" } },
+    });
+    const page = await openSettings();
+    const { user, storage } = page;
+    const dialog = await manage(page, target.name);
+    expect(dialog.queryByLabelText("Server folder")).toBeNull();
+    expect(document.activeElement === dialog.getByRole("heading", { name: `Manage ${target.name}` })).toBe(true);
+    await user.click(dialog.getByRole("button", { name: "Remove location" }));
+    expect(document.activeElement === dialog.getByRole("heading", { name: `Remove ${target.name}` })).toBe(true);
+    await user.click(storage.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement === page.row(target.name).getByRole("button", { name: "Manage" })).toBe(true);
+    expect(api.sent("PUT", path)).toEqual([]);
+    const reopened = await manage(page, target.name);
+    await user.click(reopened.getByRole("button", { name: "Remove location" }));
+    await user.click(storage.getByRole("button", { name: "Remove" }));
+    expect(await storage.findByText("Storage settings saved.")).toBeTruthy();
+    expect(storage.queryByText(target.name)).toBeNull();
+    expect(document.activeElement === storage.getByRole("heading", { name: "Storage locations" })).toBe(true);
+    expect(api.sent("PUT", path)[0].body).toEqual({ action: "remove", id: target.id, revision: "initial" });
+  },
+);
+
+test("a location that becomes busy cannot be removed after reloading the conflict", async () => {
+  const api = fakeApi({
+    [`GET ${path}`]: { body: { ...settings, roots: [], locations: [bundled, folder] } },
+    [`PUT ${path}`]: { status: 409 },
+  });
+  const page = await openSettings();
+  const { user, storage } = page;
+  const dialog = await manage(page, folder.name);
+  await user.click(dialog.getByRole("button", { name: "Remove location" }));
+  await user.click(storage.getByRole("button", { name: "Remove" }));
+  expect((await storage.findByRole("alert")).textContent).toMatch(/in use/i);
+  api.route(`GET ${path}`, { body: { ...settings, roots: [], locations: [bundled, { ...folder, in_use: true }] } });
+  await user.click(storage.getByRole("button", { name: "Reload storage settings" }));
+  expect((await manage(page, folder.name)).queryByRole("button", { name: "Remove location" })).toBeNull();
 });

@@ -10,6 +10,10 @@ export type Project = {
   license: string | null;
   file_name: string;
   revision_id: string;
+  location_id: string;
+  location_revision: string;
+  location_name: string;
+  can_move: boolean;
   details?: ProjectDetails | null;
   details_pending?: boolean;
   discovery?: ProjectDiscovery | null;
@@ -34,8 +38,17 @@ export type Library = {
   projects: Project[];
 };
 
+export type StorageLocation = {
+  id: string;
+  name: string;
+  kind: "bundled" | "managed" | "external" | "filesystem";
+  is_default: boolean;
+  available: boolean;
+};
+
 export type ProjectImport = {
   import_id: string;
+  destination: StorageLocation;
   title: string;
   source_url: string;
   creator: string;
@@ -60,6 +73,8 @@ export function newImportId() {
 /** A rejected package needs a different file, not another attempt at the same upload. */
 export class InvalidImport extends Error {}
 
+export class DestinationConflict extends Error {}
+
 export class LibraryReadError extends Error {
   constructor(readonly status: number) {
     super(`Library request failed (${status})`);
@@ -68,6 +83,11 @@ export class LibraryReadError extends Error {
 
 export function getLibrary(signal: AbortSignal): Promise<Library> {
   return read(libraryApi, signal);
+}
+
+export async function getLocations(signal: AbortSignal) {
+  const { locations } = await read<{ locations: StorageLocation[] }>("/api/projects/storage/settings", signal);
+  return locations.map(({ id, name, kind, is_default, available }) => ({ id, name, kind, is_default, available }));
 }
 
 export function getProject(id: string, signal: AbortSignal): Promise<Project> {
@@ -108,9 +128,32 @@ export async function saveProject(project: ProjectImport): Promise<Project> {
   return readSaveReply(response);
 }
 
-function importForm({ import_id, source_url, file, title, creator, license, discovery }: ProjectImport) {
+type ProjectMove = { id: string; source_id: string; location_id: string; location_revision: string };
+
+export async function moveProject({ id, source_id, location_id, location_revision }: ProjectMove): Promise<Project> {
+  const fallback = "Could not move the project. Try again.";
+  const response = await fetch(`${projectApi(id)}/move`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source_id, location_id, location_revision }),
+    signal: AbortSignal.timeout(saveTimeoutMs),
+  }).catch(() => {
+    throw new Error(fallback);
+  });
+  const reply = await projectReply(response);
+  if (response.status !== 200) throw new Error(errorMessage(reply?.error, fallback));
+  if (!confirmsMove(reply, id, location_id)) throw new Error(fallback);
+  return reply;
+}
+
+function confirmsMove(reply: Partial<Project> | null, id: string, locationId: string): reply is Project {
+  return isProject(reply) && reply.id === id && reply.location_id === locationId;
+}
+
+function importForm({ import_id, destination, source_url, file, title, creator, license, discovery }: ProjectImport) {
   const body = new FormData();
   body.set("import_id", import_id);
+  body.set("location_id", destination.id);
   body.set("source_url", source_url);
   body.set("file", file);
   const optional = {
@@ -127,24 +170,39 @@ function importForm({ import_id, source_url, file, title, creator, license, disc
   return body;
 }
 
+function projectReply(response: Response): Promise<(Partial<Project> & { error?: unknown }) | null> {
+  return response.json().catch(() => null);
+}
+
 async function readSaveReply(response: Response): Promise<Project> {
-  const reply: (Partial<Project> & { error?: unknown }) | null = await response.json().catch(() => null);
-  if ([413, 422].includes(response.status)) throw new InvalidImport(saveErrorMessage(reply?.error));
-  if (![200, 201].includes(response.status)) throw new Error(saveErrorMessage(reply?.error));
+  const reply = await projectReply(response);
+  const message = errorMessage(reply?.error, saveFallback);
+  if (response.status === 409) throw new DestinationConflict(message);
+  if ([413, 422].includes(response.status)) throw new InvalidImport(message);
+  if (![200, 201].includes(response.status)) throw new Error(message);
   if (!isProject(reply)) throw new Error(saveFallback);
   return reply;
 }
 
-function saveErrorMessage(error: unknown) {
-  return (typeof error === "string" ? error.trim() : "") || saveFallback;
+function errorMessage(error: unknown, fallback: string) {
+  return (typeof error === "string" ? error.trim() : "") || fallback;
 }
 
 function isProject(reply: Partial<Project> | null): reply is Project {
   if (!reply) return false;
   const { id, title, file_name, source_url, revision_id, creator, license } = reply;
-  const required = [id, title, file_name, source_url, revision_id];
+  const required = [
+    id,
+    title,
+    file_name,
+    source_url,
+    revision_id,
+    reply.location_id,
+    reply.location_revision,
+    reply.location_name,
+  ];
   const attribution = [creator, license];
-  return required.every(isNonEmptyString) && attribution.every(isNullableString);
+  return required.every(isNonEmptyString) && attribution.every(isNullableString) && typeof reply.can_move === "boolean";
 }
 
 function isNonEmptyString(value: unknown) {

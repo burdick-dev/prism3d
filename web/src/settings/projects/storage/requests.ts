@@ -3,23 +3,35 @@ import { useState } from "react";
 
 const path = "/api/projects/storage/settings";
 const key = ["projects-storage-settings"];
-const modes = ["bundled", "external", "managed", "unavailable"] as const;
+const kinds = ["bundled", "external", "managed", "filesystem"] as const;
 
 export type Destination = { endpoint: string | null; bucket: string; region: string };
-export type StorageSettings = {
-  mode: (typeof modes)[number];
-  can_configure: boolean;
-  destination_locked: boolean;
-  revision: string;
+export type StorageLocation = {
+  id: string;
+  name: string;
+  kind: (typeof kinds)[number];
+  available: boolean;
+  is_default: boolean;
+  in_use: boolean;
   external: Destination | null;
-  has_credentials: boolean;
+  root: string | null;
 };
-export type StorageUpdate = { revision: string } & (
-  | { mode: "bundled" }
-  | ({ mode: "external"; access_key_id: string; secret_access_key: string } & Destination)
-);
+export type StorageSettings = {
+  revision: string;
+  can_add_s3: boolean;
+  roots: string[];
+  locations: StorageLocation[];
+};
+export type Credentials = { access_key_id: string; secret_access_key: string };
+export type StorageUpdate =
+  | { action: "make_default" | "remove"; id: string }
+  | { action: "rename"; id: string; name: string }
+  | ({ action: "rotate"; id: string } & Credentials)
+  | { action: "add_filesystem"; name: string; root: string }
+  | ({ action: "add_s3"; name: string } & Destination & Credentials);
 
 export class StorageConflict extends Error {}
+export class StorageInvalid extends Error {}
 
 function isDestination(value: Partial<Destination> | null | undefined): value is Destination {
   if (value == null) return false;
@@ -31,31 +43,50 @@ function isDestination(value: Partial<Destination> | null | undefined): value is
 
 async function request(options: RequestInit): Promise<StorageSettings> {
   const response = await fetch(path, { credentials: "same-origin", redirect: "error", ...options });
-  requireSuccess(response, options.method);
+  if (response.status !== 200) throw storageError(response.status, options.method);
   const data: Partial<StorageSettings> | null = await response.json();
   if (!isStorageSettings(data)) throw new Error("Unexpected project storage response");
   return data;
 }
 
-function requireSuccess(response: Response, method?: string) {
-  if (response.ok) return;
-  if (method === "PUT" && response.status === 409) throw new StorageConflict();
+function storageError(status: number, method?: string) {
+  if (method === "PUT") {
+    if (status === 409) return new StorageConflict();
+    if (status === 422) return new StorageInvalid();
+  }
   // An upstream error can contain request data. Never display its body.
-  throw new Error(`Project storage request failed (${response.status})`);
+  return new Error(`Project storage request failed (${status})`);
+}
+
+function isList<T>(values: T[] | undefined, valid: (value: T) => boolean) {
+  return Array.isArray(values) && values.every(valid);
 }
 
 function isStorageSettings(data: Partial<StorageSettings> | null): data is StorageSettings {
-  if (!data) return false;
-  return modes.some((mode) => mode === data.mode) && hasEditState(data) && hasExpectedDestination(data);
+  return (
+    typeof data?.revision === "string" &&
+    typeof data.can_add_s3 === "boolean" &&
+    isList(data.roots, (root) => typeof root === "string") &&
+    isList(data.locations, isLocation)
+  );
 }
 
-function hasExpectedDestination({ mode, external }: Partial<StorageSettings>) {
-  return external === null ? mode !== "external" : isDestination(external);
+function isLocation(location: Partial<StorageLocation> | null) {
+  if (!location) return false;
+  const { available, is_default, in_use } = location;
+  return (
+    hasLocationIdentity(location) &&
+    [available, is_default, in_use].every((flag) => typeof flag === "boolean") &&
+    hasLocationDestination(location)
+  );
 }
 
-function hasEditState({ can_configure, destination_locked, revision, has_credentials }: Partial<StorageSettings>) {
-  const flags = [can_configure, destination_locked, has_credentials];
-  return typeof revision === "string" && flags.every((flag) => typeof flag === "boolean");
+function hasLocationIdentity({ id, name, kind }: Partial<StorageLocation>) {
+  return typeof id === "string" && typeof name === "string" && kinds.some((value) => value === kind);
+}
+
+function hasLocationDestination({ external, root }: Partial<StorageLocation>) {
+  return (external === null || isDestination(external)) && (root === null || typeof root === "string");
 }
 
 export function useStorageSettings() {
@@ -70,7 +101,7 @@ export function useStorageSettings() {
     client,
   );
 
-  async function save(update: StorageUpdate) {
+  async function save(update: StorageUpdate & { revision: string }) {
     const saved = await request({
       method: "PUT",
       headers: { "Content-Type": "application/json" },

@@ -5,7 +5,7 @@ import { projectDescription, projectPlates, projectSource } from "../data/projec
 import { useLibrary } from "../data/use-library";
 import { DISCOVER, projectAddress } from "../location";
 import { ProjectLink } from "../project-link";
-import { ImportLink, LibraryHeading, LibraryReadFeedback, NoObjectStorage } from "./parts";
+import { ImportLink, LibraryHeading, LibraryReadFeedback, NoStorageLocation } from "./parts";
 import { ProjectCover } from "./project-cover";
 
 export function LibraryPage({ focus }: { focus: boolean }) {
@@ -33,7 +33,7 @@ function LibraryContents({ library }: { library?: Library }) {
   if (!library) return null;
   return (
     <>
-      {library.storage_configured === false && <NoObjectStorage />}
+      {library.storage_configured === false && <NoStorageLocation />}
       <SavedProjects projects={library.projects} canImport={library.storage_configured === true} />
     </>
   );
@@ -107,7 +107,7 @@ function EmptyLibrary({ canImport }: { canImport: boolean }) {
       <p>
         {canImport
           ? "Import a 3MF file from your device to keep it in your Library."
-          : "Once object storage is configured, you can import a 3MF file from your device."}
+          : "Once a storage location is configured, you can import a 3MF file from your device."}
       </p>
       <ProjectLink className="project-chip" href={DISCOVER}>
         Go to Discover

@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -13,6 +14,7 @@ pub struct Config {
     pub(crate) web_root: Option<PathBuf>,
     pub(crate) storage: Storage,
     pub(crate) storage_key: Option<StorageKey>,
+    pub(crate) storage_roots: BTreeMap<String, PathBuf>,
 }
 
 impl Default for Config {
@@ -23,6 +25,7 @@ impl Default for Config {
             web_root: None,
             storage: Storage::default(),
             storage_key: None,
+            storage_roots: BTreeMap::new(),
         }
     }
 }
@@ -58,14 +61,68 @@ impl Config {
                 tracing::warn!("Projects could not read a valid storage settings key file");
             }
         }
+        if let Some(raw) = lookup("PROJECT_STORAGE_ROOTS").filter(|s| !s.is_empty()) {
+            config.storage_roots = storage_roots(&raw)?;
+        }
         config.storage = Storage::from_lookup(lookup, bundled_credentials.as_deref());
         Ok(config)
     }
 }
 
+fn valid_root(name: &str, path: &Path) -> bool {
+    valid_root_name(name) && absolute_directory(path)
+}
+
+fn valid_root_name(name: &str) -> bool {
+    (1..=80).contains(&name.chars().count())
+        && name == name.trim()
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+}
+
+fn absolute_directory(path: &Path) -> bool {
+    path.is_absolute()
+        && path.parent().is_some()
+        && !path.as_os_str().as_encoded_bytes().contains(&0)
+        && !path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+}
+
+fn storage_roots(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {
+    const INVALID: &str =
+        "PROJECT_STORAGE_ROOTS must map root names to dedicated absolute directories";
+    let roots: BTreeMap<String, PathBuf> = serde_json::from_str(raw).map_err(|_| INVALID)?;
+    for (name, path) in &roots {
+        if !valid_root(name, path)
+            || roots
+                .iter()
+                .any(|(other, dir)| other != name && path.starts_with(dir))
+        {
+            return Err(INVALID.into());
+        }
+    }
+    Ok(roots)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Config, Storage};
+
+    #[test]
+    fn managed_roots_are_dedicated_absolute_paths() {
+        for invalid in [
+            r#"{"A":"relative"}"#,
+            r#"{"A":"/"}"#,
+            r#"{"A":"/a/../b"}"#,
+            r#"{"A":"/a\u0000b"}"#,
+            r#"{"A":"/a","B":"/a/b"}"#,
+        ] {
+            assert!(super::storage_roots(invalid).is_err());
+        }
+        assert!(super::storage_roots(r#"{"My NAS":"/data/models"}"#).is_ok());
+    }
 
     fn bundled_credentials() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();

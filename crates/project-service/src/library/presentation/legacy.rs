@@ -7,7 +7,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::Embedded;
-use crate::library::{ApiError, Library, settings, storage::Bucket, store, with_codec};
+use crate::library::{ApiError, Library, settings, storage::Backend, store, with_codec};
 use crate::three_mf::{BlobKey, Manifest, Part, metadata};
 
 const DETAIL_WAIT: Duration = Duration::from_secs(4);
@@ -134,7 +134,7 @@ async fn read_saved_details(
     {
         return Err(ApiError::storage("verify project presentation manifest"));
     }
-    let bucket = settings::read(&state.pool).await?.bucket(state)?;
+    let bucket = settings::reader(state, revision_row.location_id).await?;
     let manifest = Arc::new(manifest);
     let prefetched = prefetch(&bucket, manifest.clone(), flight).await?;
     let mut embedded = with_codec(flight.clone(), move || {
@@ -148,7 +148,7 @@ async fn read_saved_details(
 }
 
 async fn prefetch(
-    bucket: &Bucket,
+    bucket: &Backend,
     manifest: Arc<Manifest>,
     flight: &Arc<Flight>,
 ) -> Result<Blobs, ApiError> {
@@ -172,7 +172,7 @@ async fn prefetch(
     Ok(cached)
 }
 
-async fn read_relationships(bucket: &Bucket, manifest: &Manifest) -> Result<Blobs, ApiError> {
+async fn read_relationships(bucket: &Backend, manifest: &Manifest) -> Result<Blobs, ApiError> {
     let relationships = manifest
         .parts()
         .iter()
@@ -209,7 +209,7 @@ impl From<&Part> for Candidate {
 impl Candidate {
     async fn cache(
         self,
-        bucket: &Bucket,
+        bucket: &Backend,
         cached: &mut Blobs,
         remaining: u64,
     ) -> Result<u64, ApiError> {
@@ -224,7 +224,7 @@ impl Candidate {
         Ok(size)
     }
 
-    async fn read(self, bucket: &Bucket, remaining: u64) -> Result<Option<Vec<u8>>, ApiError> {
+    async fn read(self, bucket: &Backend, remaining: u64) -> Result<Option<Vec<u8>>, ApiError> {
         if self.model {
             let limit = remaining.min(metadata::COMPRESSED_MODEL_PREFIX_LIMIT);
             return bucket.read_part_prefix(self.key, limit).await.map(Some);

@@ -1,0 +1,15 @@
+rules:
+  - id: prism3d-storage-leaf-path
+    message: >-
+      Semgrep CI flags paths built from file names in managed storage
+      (rust.actix.path-traversal.tainted-path.tainted-path). Validate a single
+      leaf and open it relative to a pinned directory descriptor.
+    severity: ERROR
+    languages: [rust]
+    paths:
+      include:
+        - "**/library/storage/filesystem.rs"
+        - "**/library/storage/read_only.rs"
+    pattern-either:
+      - pattern: regular_file($DIR, Path::new($NAME))
+      - pattern: File::create_new($DIR.join($NAME))

@@ -117,4 +117,9 @@ fn each_wrong_part_of_a_weighing_is_named() {
             .err()
             .unwrap();
     assert_eq!(pointers(&huge), ["#/weight"]);
+    let unit =
+        weighing_of(&json!({ "weight": { "value": 1, "unit": "stone" }, "includes_spool": true }))
+            .err()
+            .unwrap();
+    assert_eq!(pointers(&unit), ["#/weight"]);
 }

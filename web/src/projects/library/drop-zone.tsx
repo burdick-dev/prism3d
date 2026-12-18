@@ -1,4 +1,4 @@
-import { type DragEvent, useId, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, useId, useRef, useState } from "react";
 import { Banner, Button } from "../../ui";
 import { fileProblem } from "../data/import-file";
 
@@ -7,11 +7,23 @@ export function DropZone({ onSelect, rejection }: { onSelect: (file: File) => vo
   const hint = useId();
   const [over, setOver] = useState(false);
   const [error, setError] = useState(rejection ?? null);
+  const [instruction, detail] = over
+    ? ["Release to import", "Workshop Library"]
+    : ["Drop your downloaded 3MF here", "One .3mf file · Up to 64 MiB"];
 
   function select(files: FileList, hasFolder = false) {
     const problem = fileProblem(files, hasFolder);
     setError(problem);
     if (!problem) onSelect(files[0]);
+  }
+
+  function choose({ currentTarget }: ChangeEvent<HTMLInputElement>) {
+    if (currentTarget.files?.length) select(currentTarget.files);
+    currentTarget.value = "";
+  }
+
+  function leave({ relatedTarget, currentTarget }: DragEvent<HTMLFieldSetElement>) {
+    if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) setOver(false);
   }
 
   function drop(event: DragEvent<HTMLFieldSetElement>) {
@@ -30,25 +42,12 @@ export function DropZone({ onSelect, rejection }: { onSelect: (file: File) => vo
         data-over={over}
         onDragEnter={() => setOver(true)}
         onDragOver={(event) => event.preventDefault()}
-        onDragLeave={(event) => {
-          const next = event.relatedTarget;
-          if (!(next instanceof Node && event.currentTarget.contains(next))) setOver(false);
-        }}
+        onDragLeave={leave}
         onDrop={drop}
       >
-        <strong>{over ? "Release to import" : "Drop your downloaded 3MF here"}</strong>
-        <span id={hint}>{over ? "Workshop Library" : "One .3mf file · Up to 64 MiB"}</span>
-        <input
-          hidden
-          ref={input}
-          type="file"
-          accept=".3mf"
-          aria-label="Choose file"
-          onChange={({ currentTarget }) => {
-            if (currentTarget.files?.length) select(currentTarget.files);
-            currentTarget.value = "";
-          }}
-        />
+        <strong>{instruction}</strong>
+        <span id={hint}>{detail}</span>
+        <input hidden ref={input} type="file" accept=".3mf" aria-label="Choose file" onChange={choose} />
         <Button type="button" aria-describedby={hint} onClick={() => input.current?.click()}>
           Choose file
         </Button>

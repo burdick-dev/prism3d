@@ -121,9 +121,7 @@ function RevisionActions({ project, revision, number }: Pick<RowProps, "project"
         </a>
       )}
       <FileAction project={project} parent={{ revision, number }} />
-      {project.can_move && typeof revision.pinned === "boolean" && (
-        <RevisionPin id={project.id} revision={revision} label={label} />
-      )}
+      {project.can_move && <RevisionPin id={project.id} revision={revision} label={label} />}
       {lineage && <RecordInputs project={project} revision={revision} number={number} />}
     </div>
   );

@@ -35,14 +35,19 @@ function numberField(name: keyof typeof limits, value: number, change: (update: 
   };
 }
 
+// Both numbers are required on the wire, even after hiding an unfinished field.
+function hiddenDefault(name: keyof typeof limits, value: number, visible: boolean) {
+  if (visible || validNumber(name, value)) return value;
+  return name === "minutes" ? 30 : 10;
+}
+
 export function PolicyFields({ policy, edit, disabled }: Props) {
   const { capture, retention, presentation, minutes, amount } = policy;
   const time = timing(policy);
   function change(update: Partial<Policy>) {
     const next = { ...policy, ...update };
-    // Both numbers are required on the wire, even after hiding an unfinished field.
-    if (!timing(next) && !validNumber("minutes", next.minutes)) next.minutes = 30;
-    if (!needsAmount(next.retention) && !validNumber("amount", next.amount)) next.amount = 10;
+    next.minutes = hiddenDefault("minutes", next.minutes, !!timing(next));
+    next.amount = hiddenDefault("amount", next.amount, needsAmount(next.retention));
     edit(next);
   }
   return (
@@ -66,8 +71,8 @@ export function PolicyFields({ policy, edit, disabled }: Props) {
       </fieldset>
       <p>
         With automatic capture, Projects scans every minute while a writer has a project in view. Only settled edits to
-        tracked files can be saved. Edits overwritten between scans can’t be recovered.
-        {presentation === "sessions" && " A branch or an idle gap starts a new session."}
+        tracked files can be saved. Edits overwritten between scans can’t be recovered. Grouped history starts a new
+        session after a branch or an idle gap.
       </p>
       <fieldset className="policy-fields" disabled={disabled}>
         <Select
@@ -85,11 +90,17 @@ export function PolicyFields({ policy, edit, disabled }: Props) {
           />
         )}
       </fieldset>
-      <p>
-        {retention === "progressive" &&
-          "Keep all revisions for 24 hours, then the last per UTC day for 30 days, then the last per UTC month. "}
-        Retention is a preview only. Nothing is deleted. Pin a revision to protect it.
-      </p>
+      <RetentionHint retention={retention} />
     </>
+  );
+}
+
+function RetentionHint({ retention }: Pick<Policy, "retention">) {
+  return (
+    <p>
+      {retention === "progressive" &&
+        "Keep all revisions for 24 hours, then the last per UTC day for 30 days, then the last per UTC month. "}
+      Retention is a preview only. Nothing is deleted. Pin a revision to protect it.
+    </p>
   );
 }

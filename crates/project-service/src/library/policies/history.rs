@@ -26,6 +26,12 @@ pub(in crate::library) struct Revision {
     facts: serde_json::Map<String, serde_json::Value>,
 }
 
+impl Revision {
+    fn protected(&self, inputs: &HashSet<Uuid>) -> bool {
+        self.pinned || self.parent_revision_id.is_none() || inputs.contains(&self.id)
+    }
+}
+
 impl Rule {
     pub(in crate::library) fn annotate(self, revisions: &mut [Revision], inputs: &HashSet<Uuid>) {
         if matches!(self.presentation, Presentation::Sessions) {
@@ -35,20 +41,11 @@ impl Rule {
         let mut buckets = HashSet::new();
         for (offset, revision) in revisions.iter_mut().rev().enumerate() {
             let keep = self.keep(revision, offset, &mut buckets);
-            let root = revision.parent_revision_id.is_none();
             let tip = !parents.contains(&revision.id);
             parents.extend(revision.parent_revision_id);
-            revision.retention = if revision.pinned
-                || root
-                || inputs.contains(&revision.id)
-                || (tip && !matches!(self.retention, Retention::All))
-            {
-                "protected"
-            } else if keep {
-                "kept"
-            } else {
-                "outside"
-            };
+            let protected =
+                revision.protected(inputs) || (tip && !matches!(self.retention, Retention::All));
+            revision.retention = retention_label(protected, keep);
         }
     }
 
@@ -77,6 +74,14 @@ impl Rule {
             revision.session = Some(start);
             previous = Some((revision.id, revision.age_us));
         }
+    }
+}
+
+fn retention_label(protected: bool, keep: bool) -> &'static str {
+    match (protected, keep) {
+        (true, _) => "protected",
+        (false, true) => "kept",
+        (false, false) => "outside",
     }
 }
 

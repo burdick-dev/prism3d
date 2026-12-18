@@ -41,18 +41,24 @@ function LibraryPolicies() {
   );
 }
 
+function scopeFor(projectId: string | undefined, locationId: string) {
+  if (projectId) return "project";
+  return locationId ? "location" : "workshop";
+}
+
 function useEditor(projectId?: string) {
   const [locationId, setLocation] = useState("");
   const [kind, setKind] = useState<FileKind>("source");
   const [draft, setDraft] = useState<Policy>();
   const { query, save } = useRevisionPolicies(projectId, locationId);
   const entry = query.data?.policies[kind];
-  const scope = projectId ? "project" : locationId ? "location" : "workshop";
+  const scope = scopeFor(projectId, locationId);
   const inherited = scope !== entry?.source;
   const policy = draft ?? entry?.policy;
-  const problem = policy && policyProblem(policy);
+  const problem = policyProblem(policy);
   const status = save.error instanceof LibraryReadError ? save.error.status : undefined;
   const stale = status === 409;
+  const controls = policyControls(save.isPending || stale, inherited, problem);
   const writing = useRef(false);
 
   function edit(next?: Policy) {
@@ -60,11 +66,12 @@ function useEditor(projectId?: string) {
     setDraft(next);
   }
 
-  function submit(reset: boolean) {
-    if (writing.current || stale || !query.isSuccess || !policy || (reset ? inherited : problem)) return;
+  function submit(next: Policy | null, disabled: boolean) {
+    if (writing.current || !query.isSuccess) return;
+    if (disabled) return;
     writing.current = true;
     save.mutate(
-      { revision: query.data.revision, kind, policy: reset ? null : policy },
+      { revision: query.data.revision, kind, policy: next },
       {
         onSuccess: () => setDraft(undefined),
         onSettled: () => {
@@ -93,10 +100,16 @@ function useEditor(projectId?: string) {
     problem,
     stale,
     status,
+    ...controls,
     edit,
-    submit,
+    savePolicy: (next: Policy) => submit(next, controls.saveDisabled),
+    resetPolicy: () => submit(null, controls.resetDisabled),
     reload,
   };
+}
+
+function policyControls(disabled: boolean, inherited: boolean, problem?: string) {
+  return { disabled, saveDisabled: disabled || !!problem, resetDisabled: disabled || inherited };
 }
 
 type FormProps = { projectId?: string; locations?: StorageLocation[] };
@@ -104,8 +117,8 @@ type State = ReturnType<typeof useEditor>;
 
 function PolicyForm({ projectId, locations }: FormProps) {
   const editor = useEditor(projectId);
-  const { query, save, policy, stale, submit, edit, source, inherited, scope } = editor;
-  const ready = query.isSuccess && !query.isFetching;
+  const { query, policy, savePolicy } = editor;
+  const ready = query.isSuccess && !query.isFetching && policy;
   return (
     <form
       aria-label="Revision policies"
@@ -113,47 +126,47 @@ function PolicyForm({ projectId, locations }: FormProps) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        submit(false);
+        if (ready) savePolicy(policy);
       }}
     >
       <PolicySelection editor={editor} locations={locations} />
-      {ready && policy && (
-        <>
-          <p aria-live="polite">
-            {inherited
-              ? `Inherited from ${source} settings. Save to override for this ${scope}.`
-              : `Set for this ${scope}. Reset to inherit all settings for this file kind.`}
-          </p>
-          <PolicyFields policy={policy} edit={edit} disabled={save.isPending || stale} />
-          <div className="policy-actions">
-            <Button type="submit" disabled={save.isPending || stale || !!editor.problem}>
-              Save policy
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={save.isPending || stale || inherited}
-              onClick={() => submit(true)}
-            >
-              Reset policy
-            </Button>
-          </div>
-        </>
-      )}
+      {ready && <RuleEditor policy={policy} editor={editor} />}
       <Feedback editor={editor} />
     </form>
   );
 }
 
+function RuleEditor({ policy, editor }: { policy: Policy; editor: State }) {
+  const { inherited, source, scope, edit, resetPolicy, disabled, saveDisabled, resetDisabled } = editor;
+  return (
+    <>
+      <p aria-live="polite">
+        {inherited
+          ? `Inherited from ${source} settings. Save to override for this ${scope}.`
+          : `Set for this ${scope}. Reset to inherit all settings for this file kind.`}
+      </p>
+      <PolicyFields policy={policy} edit={edit} disabled={disabled} />
+      <div className="policy-actions">
+        <Button type="submit" disabled={saveDisabled}>
+          Save policy
+        </Button>
+        <Button type="button" variant="secondary" disabled={resetDisabled} onClick={resetPolicy}>
+          Reset policy
+        </Button>
+      </div>
+    </>
+  );
+}
+
 function PolicySelection({ editor, locations }: { editor: State; locations?: StorageLocation[] }) {
-  const { locationId, setLocation, kind, setKind, save, stale, edit } = editor;
+  const { locationId, setLocation, kind, setKind, disabled, edit } = editor;
   return (
     <div className="policy-fields">
       {locations && (
         <Select
           label="Policy scope"
           value={locationId}
-          disabled={save.isPending || stale}
+          disabled={disabled}
           onChange={(event) => {
             edit();
             setLocation(event.currentTarget.value);
@@ -170,7 +183,7 @@ function PolicySelection({ editor, locations }: { editor: State; locations?: Sto
       <Select
         label="File kind"
         value={kind}
-        disabled={save.isPending || stale}
+        disabled={disabled}
         onChange={(event) => {
           edit();
           setKind(event.currentTarget.value as FileKind);
@@ -187,25 +200,35 @@ function PolicySelection({ editor, locations }: { editor: State; locations?: Sto
 }
 
 function Feedback({ editor }: { editor: State }) {
-  const { query, save, stale, problem, status, reload } = editor;
+  const { query, stale, reload } = editor;
   if (query.isFetching) return <p role="status">Loading revision policies…</p>;
-  if (query.isError || stale) {
-    return (
-      <div className="policy-actions">
-        <Banner>
-          {stale
-            ? "Revision policies changed. Reload to discard edits and review the latest settings."
-            : "Could not load revision policies."}
-        </Banner>
-        <Button type="button" variant="secondary" onClick={reload}>
-          Reload policies
-        </Button>
-      </div>
-    );
-  }
+  if (query.isError || stale) return <ReloadPolicies stale={stale} reload={reload} />;
+  return <SaveFeedback {...editor} />;
+}
+
+function ReloadPolicies({ stale, reload }: Pick<State, "stale" | "reload">) {
+  return (
+    <div className="policy-actions">
+      <Banner>
+        {stale
+          ? "Revision policies changed. Reload to discard edits and review the latest settings."
+          : "Could not load revision policies."}
+      </Banner>
+      <Button type="button" variant="secondary" onClick={reload}>
+        Reload policies
+      </Button>
+    </div>
+  );
+}
+
+function SaveFeedback({ save, status, problem }: Pick<State, "save" | "status" | "problem">) {
   if (save.isPending) return <p role="status">Saving policy…</p>;
   if (save.isSuccess) return <p role="status">{save.variables.policy ? "Policy saved." : "Policy reset."}</p>;
+  return <SaveProblem error={save.isError} status={status} problem={problem} />;
+}
+
+function SaveProblem({ error, status, problem }: Pick<State, "status" | "problem"> & { error: boolean }) {
   if (status === 422) return <Banner>Check the policy values and try again.</Banner>;
-  if (save.isError) return <Banner>Could not confirm the policy change. Try again.</Banner>;
+  if (error) return <Banner>Could not confirm the policy change. Try again.</Banner>;
   return problem ? <Banner>{problem}</Banner> : null;
 }

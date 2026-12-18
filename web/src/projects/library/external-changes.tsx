@@ -33,38 +33,49 @@ export function ExternalChanges({ project }: { project: Project }) {
           Scan again
         </Button>
       </header>
-      {scan.data?.capture && (
-        <p className="library-file-meta">
-          {scan.isError || apply.isError
-            ? "Automatic capture is paused. Choose Scan again to resume."
-            : "Automatic capture is on for selected file kinds. Projects checks every minute while this page is visible."}
-        </p>
-      )}
+      <CaptureStatus scan={scan} apply={apply} />
       <ReviewList {...changes} models={history.data?.models} />
     </section>
   );
 }
 
-function ReviewList({ scan, apply, save, models, recovering }: Changes & { models?: ProjectModel[] }) {
+function CaptureStatus({ scan, apply }: Pick<Changes, "scan" | "apply">) {
+  if (!scan.data?.capture) return null;
+  const paused = scan.isError || apply.isError;
+  return (
+    <p className="library-file-meta">
+      {paused
+        ? "Automatic capture is paused. Choose Scan again to resume."
+        : "Automatic capture is on for selected file kinds. Projects checks every minute while this page is visible."}
+    </p>
+  );
+}
+
+type ReviewPropsWithScan = Changes & { models?: ProjectModel[] };
+
+function ReviewList(props: ReviewPropsWithScan) {
+  const { scan, apply, recovering } = props;
   if (recovering) return <p role="status">Checking project history and publication…</p>;
   if (apply.error) return <Banner>{externalError(apply.error, "Could not confirm the save. Scan again.")}</Banner>;
-  if (scan.isFetching && !scan.data?.capture) return <p role="status">Scanning working copies…</p>;
   if (scan.error)
     return <Banner>{externalError(scan.error, "Could not check for external changes. Scan again.")}</Banner>;
+  return <ReviewRows {...props} />;
+}
+
+function ReviewRows({ scan, apply, save, models }: ReviewPropsWithScan) {
+  const automatic = !!scan.data?.capture;
+  if (scan.isFetching && !automatic) return <p role="status">Scanning working copies…</p>;
+  const disabled = apply.isPending || scan.isFetching;
   return (
     <>
       <p role="status" className="library-file-meta">
-        {scan.isFetching ? "Scanning working copies…" : reviewStatus(scan.data?.changes, apply.isPending)}
+        {reviewStatus(scan, apply.isPending)}
       </p>
       {scan.data?.changes.map((change) => (
         <ChangeRow
-          key={
-            change.kind === "new" && scan.data?.capture
-              ? JSON.stringify(change)
-              : `${scan.dataUpdatedAt}:${change.path}`
-          }
+          key={change.kind === "new" && automatic ? JSON.stringify(change) : `${scan.dataUpdatedAt}:${change.path}`}
           change={change}
-          disabled={apply.isPending || scan.isFetching}
+          disabled={disabled}
           models={models}
           save={save}
         />
@@ -73,9 +84,10 @@ function ReviewList({ scan, apply, save, models, recovering }: Changes & { model
   );
 }
 
-function reviewStatus(changes: ExternalChange[] | undefined, applying: boolean) {
+function reviewStatus(scan: Changes["scan"], applying: boolean) {
+  if (scan.isFetching) return "Scanning working copies…";
   if (applying) return "Applying change…";
-  if (!changes?.length) return "No external changes.";
+  if (!scan.data?.changes.length) return "No external changes.";
   return "Review the changes below before saving them manually.";
 }
 

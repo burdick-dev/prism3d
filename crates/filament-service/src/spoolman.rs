@@ -126,7 +126,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
 }
 
 /// An answer in Spoolman's shape, `{"message": …}`.
-fn message(status: StatusCode, text: &str) -> Response {
+pub(crate) fn message(status: StatusCode, text: &str) -> Response {
     (status, Json(json!({ "message": text }))).into_response()
 }
 
@@ -174,7 +174,7 @@ async fn everything(
     feed::Upgrade(upgrade): feed::Upgrade,
 ) -> Response {
     match upgrade {
-        Some(upgrade) => feed::watch(state, admitted, upgrade, feed::Watched::All),
+        Some(upgrade) => feed::watch(state, admitted, upgrade, feed::Watched::All).await,
         None => unserved().await,
     }
 }

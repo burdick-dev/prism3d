@@ -27,6 +27,7 @@ use axum::extract::ws::Message;
 use axum::extract::ws::Utf8Bytes;
 use axum::extract::ws::WebSocket;
 use axum::extract::ws::WebSocketUpgrade;
+use axum::http::StatusCode;
 use axum::http::header::UPGRADE;
 use axum::http::request::Parts;
 use axum::response::IntoResponse;
@@ -112,15 +113,23 @@ struct Seen {
     vendor: i64,
 }
 
-/// Opens the websocket. It listens before it answers, so no change after the upgrade is missed.
-pub fn watch(
+/// Opens the websocket. It listens, and reads the numbers given so far, before it answers, so no
+/// change after the upgrade is missed and no filament or vendor first shown after it is taken as
+/// seen, whichever websocket numbered it.
+pub async fn watch(
     state: AppState,
     admitted: Admitted,
     upgrade: WebSocketUpgrade,
     watched: Watched,
 ) -> Response {
     let changes = state.changes.subscribe();
-    upgrade.on_upgrade(move |socket| serve(state, admitted, socket, changes, watched))
+    let Some(seen) = opened(&state.pool).await else {
+        return super::message(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Prism3D could not open the websocket. Try again.",
+        );
+    };
+    upgrade.on_upgrade(move |socket| serve(state, admitted, socket, changes, watched, seen))
 }
 
 async fn serve(
@@ -129,12 +138,9 @@ async fn serve(
     mut socket: WebSocket,
     mut changes: broadcast::Receiver<changes::Message>,
     watched: Watched,
+    mut seen: Seen,
 ) {
     let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + RECHECK, RECHECK);
-    let Some(mut seen) = opened(&state.pool).await else {
-        let _ = socket.send(Message::Close(None)).await;
-        return;
-    };
     loop {
         let open = tokio::select! {
             incoming = socket.recv() => answer(&mut socket, incoming).await,

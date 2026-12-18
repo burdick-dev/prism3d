@@ -270,3 +270,57 @@ async fn a_spool_added_by_mistake_is_deleted_and_one_with_drying_recorded_is_kep
     assert_eq!(status, 409, "{body}");
     assert_eq!(public_spool(&service, &code).await["code"], code);
 }
+
+#[tokio::test]
+async fn what_a_spool_can_not_take_is_refused_with_a_message() {
+    let service = listed().await;
+    let (id, _) = spool(&service).await;
+    let bare = service
+        .add(json!({
+            "color_id": support::BASIC_RED,
+            "starting_weight_grams": 1000,
+            "bought_as": "refill",
+        }))
+        .await;
+    let bare = number(&service, &bare).await;
+
+    let weigh = |id: i64| format!("/spool/{id}/measure");
+    let (status, _) = call(&service, Method::PUT, &weigh(id), json!({ "weight": -5 })).await;
+    assert_eq!(status, 400, "a weight below nothing");
+    let (status, _) = call(&service, Method::PUT, &weigh(99), json!({ "weight": 5 })).await;
+    assert_eq!(status, 404);
+
+    let (status, body) = patch(&service, bare, json!({ "price": 10 })).await;
+    assert_eq!(status, 400, "no currency to keep a price in: {body}");
+    let (_, shown) = get(&service, &format!("/spool/{bare}")).await;
+    let filament = shown["filament"]["id"].clone();
+    let body = json!({ "filament_id": filament, "price": 10 });
+    let (status, body) = call(&service, Method::POST, "/spool", body).await;
+    assert_eq!(status, 400, "{body}");
+
+    shelf(&service, "Shelf A").await;
+    shelf(&service, "shelf a").await;
+    let (status, body) = patch(&service, id, json!({ "location": "Shelf A" })).await;
+    assert_eq!(status, 400, "two places have that name: {body}");
+
+    let (status, _) = call(
+        &service,
+        Method::POST,
+        "/spool/99/tag",
+        json!({ "uid": "04A2" }),
+    )
+    .await;
+    assert_eq!(status, 404);
+    let (status, _) = call(
+        &service,
+        Method::POST,
+        &format!("/spool/{id}/tag"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 422);
+    let (status, _) = send(&service, Method::DELETE, "/spool/99/tag/04A2", None).await;
+    assert_eq!(status, 404);
+    let (status, _) = send(&service, Method::DELETE, "/spool/first", None).await;
+    assert_eq!(status, 422);
+}

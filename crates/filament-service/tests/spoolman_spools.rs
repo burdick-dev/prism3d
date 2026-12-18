@@ -254,7 +254,12 @@ async fn a_method_not_served_on_a_spool_route_answers_as_an_unserved_route() {
     let service = listed().await;
     red(&service).await;
     let client = reqwest::Client::new();
-    for (method, path) in [(Method::POST, "/spool"), (Method::DELETE, "/spool/1")] {
+    for (method, path) in [
+        (Method::PUT, "/spool"),
+        (Method::POST, "/spool/1"),
+        (Method::GET, "/spool/1/use"),
+        (Method::GET, "/backup"),
+    ] {
         let response = client
             .request(method, service.url(&format!("/spoolman/api/v1{path}")))
             .header("x-prism3d-client-address", PRINTER)

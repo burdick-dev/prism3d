@@ -159,12 +159,16 @@ impl Manifest {
         Ok(())
     }
 
-    fn layout(&mut self, folders: &SupportFolders, mut paths: Paths) {
+    fn reserve_external_paths(&mut self, paths: &mut Paths) {
         for file in self.files.iter_mut().filter(|file| !file.path.is_empty()) {
             if !paths.prefer(&file.path, file.revision_id) {
                 file.path.clear();
             }
         }
+    }
+
+    fn layout(&mut self, folders: &SupportFolders, mut paths: Paths) {
+        self.reserve_external_paths(&mut paths);
         let mut models = HashMap::new();
         for model in &mut self.models {
             model.path = paths.model(&model.name);

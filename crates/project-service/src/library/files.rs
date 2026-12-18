@@ -123,15 +123,7 @@ pub(super) async fn save(
             "The project moved. Reload it and try again.",
         ));
     }
-    let saved = save.publish(&mut tx).await?;
-    if save.parent.is_some() {
-        sqlx::query(
-            "update project_files set working_path=null where id=$1 and working_path is not null",
-        )
-        .bind(saved.file_id)
-        .execute(&mut *tx)
-        .await?;
-    }
+    let saved = save.publish_upload(&mut tx).await?;
     let incoming = (saved.revision_id, save.file.content);
     super::working::commit(&state, tx, project, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(saved)))

@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind, Read, Seek, Write};
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, Stat};
 
 use super::{ApiError, Filesystem, Root, directory_flags};
-use crate::library::storage::{Observed, inventory, publication::MANIFEST};
+use crate::library::storage::{Observed, inventory, publication::MANIFEST, read_only};
 use crate::three_mf;
 
 impl Filesystem {
@@ -134,12 +134,16 @@ impl Root {
             dir.snapshot(child, sha256, copy)?;
             return unchanged(&before, &self.stat(name)?);
         }
-        let before = self.stat(path)?;
+        self.snapshot_leaf(path, sha256, copy)
+    }
+
+    fn snapshot_leaf(&self, name: &str, sha256: &str, copy: &mut impl Write) -> io::Result<()> {
+        let before = self.stat(name)?;
         let size = before.st_size as u64;
         if !inventory::hashable(size) {
             return Err(ErrorKind::InvalidData.into());
         }
-        let (digest, settled) = self.copy(path, &before, copy)?;
+        let (digest, settled) = self.copy(name, &before, copy)?;
         if !settled || digest != sha256 {
             return Err(ErrorKind::InvalidData.into());
         }
@@ -209,9 +213,11 @@ impl Scan<'_> {
     }
 
     fn leaf(&mut self, dir: &Root, name: &str, path: String, stat: Stat) -> io::Result<()> {
-        let regular =
-            FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile && stat.st_nlink == 1;
-        let size = if regular { stat.st_size as u64 } else { 0 };
+        let size = if read_only::is_single_file(&stat) {
+            stat.st_size as u64
+        } else {
+            0
+        };
         let mut file = Observed::pending(path, size);
         if inventory::hashable(size) {
             self.bytes = self.bytes.checked_sub(size).ok_or(ErrorKind::InvalidData)?;

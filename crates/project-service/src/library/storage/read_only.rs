@@ -3,7 +3,6 @@ use std::fs::File;
 use std::io;
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path};
 
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
@@ -39,6 +38,10 @@ fn leaf_name(name: &OsStr) -> io::Result<&OsStr> {
     Ok(name)
 }
 
+pub(super) fn is_single_file(stat: &fs::Stat) -> bool {
+    FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile && stat.st_nlink == 1
+}
+
 /// Only a single direct child may be opened relative to the pinned directory.
 /// NOFOLLOW alone would still allow a symlink in an intermediate component.
 pub(in crate::library) fn regular_file(dir: impl AsFd, name: &OsStr) -> io::Result<File> {
@@ -46,14 +49,13 @@ pub(in crate::library) fn regular_file(dir: impl AsFd, name: &OsStr) -> io::Resu
     // Never knowingly open a device. Keep the descriptor checks too: an
     // external editor can replace a directory entry between statat and openat.
     let stat = fs::statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile || stat.st_nlink != 1 {
+    if !is_single_file(&stat) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     // NONBLOCK keeps an unexpected FIFO from hanging the worker.
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
     let file = File::from(fs::openat(dir, name, flags, Mode::empty())?);
-    let metadata = file.metadata()?;
-    if !metadata.is_file() || metadata.nlink() != 1 {
+    if !is_single_file(&fs::fstat(&file)?) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(file)

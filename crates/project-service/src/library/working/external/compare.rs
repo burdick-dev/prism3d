@@ -61,21 +61,47 @@ impl Tracked {
         }
     }
 
-    fn observed(&self, item: &Observed) -> Option<Change> {
-        if item.sha256.as_ref() == Some(&self.sha256) && item.size == self.size as u64 {
+    fn classify(&self, leaves: &BTreeMap<String, Observed>) -> Option<Change> {
+        if !storage::eligible_working_path(&self.path) {
             return None;
         }
-        let kind = if !item.settled || item.sha256.is_none() {
+        if let Some(item) = leaves.get(&self.path) {
+            return self.observed(item);
+        }
+        self.current.then(|| {
+            let mut change = self.change(Kind::Missing);
+            if blocked(&self.path, leaves) {
+                change.mark_pending();
+            }
+            change
+        })
+    }
+
+    fn edit_kind(&self, item: &Observed) -> Kind {
+        if !item.settled || item.sha256.is_none() {
             Kind::Pending
         } else if self.current {
             Kind::Modified
         } else {
             Kind::Conflict
-        };
-        let mut change = self.change(kind);
+        }
+    }
+
+    fn observed(&self, item: &Observed) -> Option<Change> {
+        if item.sha256.as_ref() == Some(&self.sha256) && item.size == self.size as u64 {
+            return None;
+        }
+        let mut change = self.change(self.edit_kind(item));
         change.size = item.size;
         change.sha256 = item.sha256.clone().filter(|_| item.settled);
         Some(change)
+    }
+}
+
+impl Change {
+    fn mark_pending(&mut self) {
+        self.kind = Kind::Pending;
+        self.sha256 = None;
     }
 }
 
@@ -122,57 +148,57 @@ pub(super) fn compare(
     observed: Vec<Observed>,
     models: &[Model],
 ) -> Vec<Change> {
-    let mut identities = HashMap::new();
-    let mut paths = HashSet::new();
-    let mut current = BTreeMap::new();
-    for item in &tracked {
-        *identities
-            .entry(identity(&item.path, &item.sha256))
-            .or_insert(0) += 1;
-        paths.insert(item.path.as_str());
-        if item.current {
-            current.insert(item.path.to_lowercase(), ());
-        }
-    }
+    let identities = identity_counts(&tracked, &observed);
+    let paths: HashSet<_> = tracked.iter().map(|item| item.path.as_str()).collect();
     let leaves: BTreeMap<_, _> = observed
         .into_iter()
         .map(|item| (item.path.clone(), item))
         .collect();
-    let mut changes = Vec::new();
-    for item in &tracked {
-        if !storage::eligible_working_path(&item.path) {
-            continue;
-        }
-        if let Some(found) = leaves.get(&item.path) {
-            changes.extend(item.observed(found));
-        } else if item.current {
-            let mut change = item.change(Kind::Missing);
-            if blocked(&item.path, &leaves) {
-                change.kind = Kind::Pending;
-                change.sha256 = None;
-            }
-            changes.push(change);
-        }
-    }
-    for (path, item) in leaves {
-        if let Some(hash) = &item.sha256 {
-            *identities.entry(identity(&path, hash)).or_insert(0) += 1;
-        }
-        if !paths.contains(path.as_str()) {
-            changes.extend(untracked(item, models));
-        }
-    }
-    // A restored file and a new file must never require the same path to be
-    // both a directory and a regular file, even on case-insensitive storage.
-    for change in &mut changes {
-        if blocked(&change.path.to_lowercase(), &current) {
-            change.kind = Kind::Pending;
-            change.sha256 = None;
-        }
-    }
+    let mut changes: Vec<_> = tracked
+        .iter()
+        .filter_map(|item| item.classify(&leaves))
+        .collect();
+    changes.extend(
+        leaves
+            .into_values()
+            .filter(|item| !paths.contains(item.path.as_str()))
+            .filter_map(|item| untracked(item, models)),
+    );
+    block_overlaps(&tracked, &mut changes);
     pair_moves(&mut changes, &identities);
     changes.sort_by(|a, b| a.path.cmp(&b.path));
     changes
+}
+
+fn block_overlaps(tracked: &[Tracked], changes: &mut [Change]) {
+    // A restored file and a new file must never require the same path to be
+    // both a directory and a regular file, even on case-insensitive storage.
+    let current = tracked
+        .iter()
+        .filter(|item| item.current)
+        .map(|item| (item.path.to_lowercase(), ()))
+        .collect();
+    for change in changes {
+        if blocked(&change.path.to_lowercase(), &current) {
+            change.mark_pending();
+        }
+    }
+}
+
+type Counts = HashMap<(String, String), usize>;
+
+fn identity_counts(tracked: &[Tracked], observed: &[Observed]) -> Counts {
+    let known = tracked
+        .iter()
+        .map(|item| identity(&item.path, &item.sha256));
+    let found = observed
+        .iter()
+        .filter_map(|item| Some(identity(&item.path, item.sha256.as_ref()?)));
+    let mut counts = Counts::new();
+    for key in known.chain(found) {
+        *counts.entry(key).or_default() += 1;
+    }
+    counts
 }
 
 fn identity(path: &str, hash: &str) -> (String, String) {
@@ -180,7 +206,7 @@ fn identity(path: &str, hash: &str) -> (String, String) {
     (hash.to_owned(), files::extension(name))
 }
 
-fn pair_moves(changes: &mut Vec<Change>, counts: &HashMap<(String, String), usize>) {
+fn pair_moves(changes: &mut Vec<Change>, counts: &Counts) {
     // Only one known source and one observed destination, never a guess
     // between equal-content files. The writer still confirms the move.
     let candidates: HashMap<_, _> = changes

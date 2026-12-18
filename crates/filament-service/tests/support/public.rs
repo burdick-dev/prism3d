@@ -63,11 +63,13 @@ pub async fn revoke(service: &Service, client: &Client) {
     assert_eq!(response.status().as_u16(), 204);
 }
 
-/// An answer: its status, its headers and its body, `null` for none.
+/// An answer: its status, its headers and its body, `null` for none. A file, such as a label, is
+/// its bytes, and its body is their text.
 pub struct Answer {
     pub status: u16,
     pub headers: reqwest::header::HeaderMap,
     pub body: Value,
+    pub bytes: Vec<u8>,
 }
 
 impl Answer {
@@ -80,24 +82,40 @@ impl Answer {
     }
 }
 
+/// The body of an answer of `content_type`: JSON read, a file as its text, `null` for none.
+fn body_of(content_type: &str, bytes: &[u8]) -> Value {
+    if bytes.is_empty() {
+        return Value::Null;
+    }
+    if content_type.contains("json") {
+        return serde_json::from_slice(bytes)
+            .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(bytes)));
+    }
+    Value::String(String::from_utf8_lossy(bytes).into_owned())
+}
+
 /// Reads `response` and checks it as an answer of `method` at `template`.
 async fn answer(response: reqwest::Response, method: &str, template: &str) -> Answer {
     let status = response.status().as_u16();
     let headers = response.headers().clone();
-    let text = response.text().await.unwrap_or_default();
-    let body: Value = if text.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"))
-    };
-    let answer = Answer {
+    let bytes = response
+        .bytes()
+        .await
+        .map(|bytes| bytes.to_vec())
+        .unwrap_or_default();
+    let content_type = headers
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let body = body_of(&content_type, &bytes);
+    contract::check(method, template, status, &content_type, &body);
+    Answer {
         status,
         headers,
         body,
-    };
-    let content_type = answer.header("content-type").to_string();
-    contract::check(method, template, status, &content_type, &answer.body);
-    answer
+        bytes,
+    }
 }
 
 /// `GET` of `path` under the API with `token`, checked as an answer of the operation at

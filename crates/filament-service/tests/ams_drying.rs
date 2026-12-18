@@ -183,7 +183,7 @@ async fn each_dried_spool_shows_its_run_from_the_ams_while_it_runs_and_its_own_t
         )
         .await;
     assert_eq!(
-        status, 422,
+        status, 409,
         "a person cannot edit what the AMS recorded: {body}"
     );
 }

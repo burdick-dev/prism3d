@@ -18,11 +18,11 @@ Run `bun run api:lint`. CI runs it on every pull request, and fails on any warni
 
 ## What it covers so far
 
-The token endpoint, spools and their tags, places, moving a spool, usage reports, weighings, drying runs, the catalog and labels: every scope the ADR names. Until the service serves all of this document, its `info.version` stays `1.0.0-draft`, and nothing promises it to a client.
+The token endpoint, spools and their tags, places, moving a spool, usage reports, weighings, drying runs, the catalog and labels: every scope the ADR names. The service serves all of it, but `info.version` stays `1.0.0-draft` until `v1` is first published, and until then nothing promises it to a client.
 
 ## What the service serves so far
 
-The token endpoint, the catalog's three reads, reading spools and places (`GET /spools`, `/spools/{code}`, `/places` and `/places/{place_code}`), adding a spool (`POST /spools`), editing one by JSON Merge Patch with `If-Match` (`PATCH /spools/{code}`), deleting one, with a `replacement` once prints or drying name it (`DELETE /spools/{code}`), and a spool's actions: `used-up`, `in-stock`, `removed`, `restored`, adding and taking off tags, `move` and `return`. Every other address under `/api/filament/v1` answers a `not-found` problem.
+The token endpoint, the catalog's three reads, reading spools and places (`GET /spools`, `/spools/{code}`, `/places` and `/places/{place_code}`), adding a spool (`POST /spools`), editing one by JSON Merge Patch with `If-Match` (`PATCH /spools/{code}`), deleting one, with a `replacement` once prints or drying name it (`DELETE /spools/{code}`), a spool's actions: `used-up`, `in-stock`, `removed`, `restored`, adding and taking off tags, `move` and `return`, reporting usage (`POST /spools/{code}/usage`) and weighing (`POST /spools/{code}/weighings`), drying runs (`GET` and `POST /drying`, `GET` and `PATCH /drying/{run_id}`), and the spool, color and place labels (`/labels/…`). That is every operation in this document. Any other address under `/api/filament/v1` answers a `not-found` problem.
 
 The service's tests check each answer they get from it against this document: `tests/support/contract.rs` finds the operation's response for the status and content type, and validates the body against its schema. An answer the document does not describe fails the test that got it, and so does a status it does not list for the operation. Each request body a test sends is checked against the operation's `requestBody` too, except one sent on purpose to be refused.
 

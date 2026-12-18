@@ -5,6 +5,10 @@
 
 mod caller;
 mod catalog;
+mod condition;
+mod drying_request;
+mod drying_runs;
+mod labels;
 mod page;
 mod places;
 mod problem;
@@ -54,6 +58,45 @@ pub fn routes() -> Router<AppState> {
             get(catalog::color).fallback(no_such_operation),
         )
         .route(
+            "/api/filament/v1/drying",
+            get(drying_runs::list)
+                .post(drying_runs::record)
+                .fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/drying/{run_id}",
+            get(drying_runs::one)
+                .patch(drying_runs::correct)
+                .fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/labels/spools/{code}",
+            get(labels::spool).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/labels/colors/{color_id}",
+            get(labels::color).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/labels/places/{place_code}",
+            get(labels::place).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/places",
+            get(places::list).fallback(no_such_operation),
+        )
+        .route(
+            "/api/filament/v1/places/{place_code}",
+            get(places::one).fallback(no_such_operation),
+        )
+        .merge(spool_routes())
+        .route("/api/filament/v1/{*rest}", any(no_such_operation))
+}
+
+/// A spool's operations: reading and changing it, its actions, and what is observed about it.
+fn spool_routes() -> Router<AppState> {
+    Router::new()
+        .route(
             "/api/filament/v1/spools",
             get(spools::list)
                 .post(spool_writes::add)
@@ -99,14 +142,13 @@ pub fn routes() -> Router<AppState> {
             post(spool_actions::return_spool).fallback(no_such_operation),
         )
         .route(
-            "/api/filament/v1/places",
-            get(places::list).fallback(no_such_operation),
+            "/api/filament/v1/spools/{code}/usage",
+            post(condition::report_usage).fallback(no_such_operation),
         )
         .route(
-            "/api/filament/v1/places/{place_code}",
-            get(places::one).fallback(no_such_operation),
+            "/api/filament/v1/spools/{code}/weighings",
+            post(condition::weigh).fallback(no_such_operation),
         )
-        .route("/api/filament/v1/{*rest}", any(no_such_operation))
 }
 
 /// Any other address under the public API, or a method its operation does not take, so a client

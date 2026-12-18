@@ -11,7 +11,7 @@ mod drying_request;
 mod drying_runs;
 mod labels;
 mod page;
-mod places;
+pub(crate) mod places;
 mod problem;
 mod spool_actions;
 mod spool_lifecycle;

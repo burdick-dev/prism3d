@@ -24,8 +24,8 @@ use super::Admitted;
 use super::feed;
 use super::feed::Upgrade;
 use super::feed::Watched;
+use super::filaments;
 use super::message;
-use super::numbers;
 use super::shape;
 use super::shape::Used;
 use crate::AppState;
@@ -45,7 +45,7 @@ pub fn invalid(loc: Value, kind: &str, said: &str, input: Value) -> Response {
 }
 
 /// A query flag as Spoolman reads one: `true`, `True`, `1`, `yes`, `on` and the like.
-fn flag(text: &str) -> Option<bool> {
+pub(super) fn flag(text: &str) -> Option<bool> {
     match text.to_ascii_lowercase().as_str() {
         "true" | "1" | "yes" | "on" | "t" | "y" => Some(true),
         "false" | "0" | "no" | "off" | "f" | "n" => Some(false),
@@ -97,9 +97,14 @@ pub async fn list(
 
 /// The spool number a path names, or Spoolman's answer to one that is not a number.
 pub fn number(id: &str) -> Result<i64, Response> {
+    number_in(id, "spool_id")
+}
+
+/// The number the path parameter `name` holds, or Spoolman's answer to one that is not a number.
+pub fn number_in(id: &str, name: &str) -> Result<i64, Response> {
     id.parse::<i64>().map_err(|_| {
         let said = "Input should be a valid integer, unable to parse string as an integer";
-        invalid(json!(["path", "spool_id"]), "int_parsing", said, json!(id))
+        invalid(json!(["path", name]), "int_parsing", said, json!(id))
     })
 }
 
@@ -133,6 +138,21 @@ pub async fn found(
     })
 }
 
+/// The spool a path's `spool_id` names: its number, its code and how it is shown; or the answer
+/// to an id that is not a number or a spool that is not shown.
+pub async fn spool_at(
+    pool: &PgPool,
+    id: &str,
+) -> Result<Result<(i64, String, Value), Response>, sqlx::Error> {
+    let number = match number(id) {
+        Ok(number) => number,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    Ok(found(pool, number)
+        .await?
+        .map(|(code, spool)| (number, code, spool)))
+}
+
 /// One spool by its number, used up or removed too. Asked to upgrade, the path is the websocket
 /// for that spool's changes instead.
 pub async fn one(
@@ -159,27 +179,16 @@ pub async fn one(
 pub async fn shaped(pool: &PgPool, reads: &[Read]) -> Result<Vec<Option<Value>>, sqlx::Error> {
     let keys: Vec<Option<Value>> = reads.iter().map(shape::filament_key).collect();
     let known: Vec<Value> = keys.iter().flatten().cloned().collect();
-    let brands: Vec<String> = known
-        .iter()
-        .filter_map(|key| key["brand"].as_str().map(str::to_string))
-        .collect();
-    let mut filaments = numbers::filaments(pool, &known).await?.into_iter();
-    let mut vendors = numbers::vendors(pool, &brands).await?.into_iter();
+    let mut filaments = filaments::shaped(pool, &known).await?.into_iter();
     let ids: Vec<Uuid> = reads.iter().map(|read| read.row.id).collect();
     let used = used(pool, &ids).await?;
-    // The numbers come in the order asked for: one filament for each known key, and one vendor
-    // for each of those with a brand.
+    // One filament comes for each known key, in order.
     Ok(reads
         .iter()
         .zip(keys)
         .map(|(read, key)| {
-            let key = key?;
-            let number = filaments.next().flatten();
-            let vendor = key["brand"]
-                .is_string()
-                .then(|| vendors.next().flatten())
-                .flatten();
-            let filament = shape::filament(&key, number?, vendor);
+            key?;
+            let filament = filaments.next().flatten()?;
             let used = used.get(&read.row.id).copied().unwrap_or_default();
             Some(shape::spool(read, filament, used))
         })

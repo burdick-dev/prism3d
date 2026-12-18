@@ -11,12 +11,14 @@
 }
 
 :8080 {
-	# The Spoolman-compatible API has no sign-in. Its client-IP allowlist comes with that API
-	# (ADR 0014); until then the filament service answers 404 here. The filament service never
-	# sees the session cookie (ADR 0015).
+	# The Spoolman-compatible API has no sign-in (ADR 0014). The filament service admits only the
+	# addresses on its allowlist, by the one the request came from, which this sets in its own
+	# header in place of any the caller sent; it trusts no other forwarding header. The filament
+	# service never sees the session cookie (ADR 0015).
 	handle /spoolman/* {
 		reverse_proxy filament:8080 {
 			header_up -Cookie
+			header_up X-Prism3D-Client-Address {remote_host}
 		}
 	}
 

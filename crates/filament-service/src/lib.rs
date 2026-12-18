@@ -51,6 +51,7 @@ mod removal;
 mod reported;
 mod rfid_tags;
 mod spool_name;
+mod spoolman;
 mod spools;
 mod tags;
 mod used_up;
@@ -279,6 +280,7 @@ fn app(
         .merge(labels::routes())
         .merge(place_climate::routes())
         .merge(spools::routes())
+        .merge(spoolman::routes(state.clone()))
         .merge(printer_slot::routes())
         .merge(public_api::routes())
         .merge(rfid_tags::routes())

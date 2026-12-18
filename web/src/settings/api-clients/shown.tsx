@@ -2,8 +2,16 @@ import { useState } from "react";
 import { Button } from "../../ui";
 import { type Registered, tokenAddress } from "./clients";
 
-/** A value to copy into the client, with its own Copy button. */
-function Copyable({ label, value, onCopied }: { label: string; value: string; onCopied: (said: string) => void }) {
+/** A value to copy into a program, with its own Copy button. */
+export function Copyable({
+  label,
+  value,
+  onCopied,
+}: {
+  label: string;
+  value: string;
+  onCopied: (said: string) => void;
+}) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);

@@ -94,12 +94,15 @@ async function write(path: string, body: object, method = "POST") {
   return response.json();
 }
 
+function confirmsCapture(result: Summary, body: Capture) {
+  // Another writer may have promoted it between the original request and a replay.
+  const releaseMatches = !body.release || result.release;
+  return result.name === body.name && result.generation === body.generation && releaseMatches;
+}
+
 export async function create(path: string, body: Capture): Promise<Summary> {
   const result = await write(path, body);
-  if (!validSummary(result)) throw new Error();
-  if (result.name !== body.name || result.generation !== body.generation) throw new Error();
-  // Another writer may have promoted it between the original request and a replay.
-  if (body.release && !result.release) throw new Error();
+  if (!validSummary(result) || !confirmsCapture(result, body)) throw new Error();
   return result;
 }
 

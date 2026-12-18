@@ -31,11 +31,16 @@ function process(input: Derivation | null) {
   return input && JSON.stringify([input.revision_ids, input.tool, input.settings]);
 }
 
+function groupChange(before: File, after: File) {
+  if (before.model_id !== after.model_id) return "model assignment";
+  if (before.group !== after.group) return "model renamed";
+}
+
 function reasons(before: File, after: File) {
   const changes = [];
   if (before.revision_id !== after.revision_id) changes.push("revision");
-  if (before.model_id !== after.model_id) changes.push("model assignment");
-  else if (before.group !== after.group) changes.push("model renamed");
+  const group = groupChange(before, after);
+  if (group) changes.push(group);
   if (process(before.derivation) !== process(after.derivation)) changes.push("derivation");
   return changes;
 }
@@ -44,12 +49,15 @@ function describe(file: File) {
   return `${file.file_name}, revision ${file.revision_number} · ${file.group}`;
 }
 
-function fileChange(before?: File, after?: File) {
-  if (!after && before) return `Removed: ${describe(before)}`;
-  if (!after) return;
-  if (!before) return `Added: ${describe(after)}`;
+function changedFile(before: File, after: File) {
   const changes = reasons(before, after);
   if (changes.length) return `Changed: ${describe(before)} → ${describe(after)} (${changes.join(", ")})`;
+}
+
+function fileChange(before?: File, after?: File) {
+  if (!after) return before && `Removed: ${describe(before)}`;
+  if (!before) return `Added: ${describe(after)}`;
+  return changedFile(before, after);
 }
 
 function modelChange(before?: string, after?: string) {

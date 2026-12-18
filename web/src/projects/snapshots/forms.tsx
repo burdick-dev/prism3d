@@ -9,15 +9,21 @@ import { useCreate, useRelease, useRestore } from "./use-write";
 const releaseNote = "A release is a permanent label. It does not publish anything.";
 type Attempt = ReturnType<typeof useCreate> | ReturnType<typeof useRestore>;
 
+function failureMessage(error: Error) {
+  return error instanceof Rejection ? error.message : "Could not confirm the result. Retry this same request.";
+}
+
+function retrying(attempt: Attempt) {
+  return attempt.pinned && attempt.error;
+}
+
 function Feedback({ attempt, reload }: { attempt: Attempt; reload: string }) {
   const { error, stale, pending } = attempt;
   if (pending) return <p role="status">Saving…</p>;
   if (!error) return null;
   return (
     <>
-      <Banner>
-        {error instanceof Rejection ? error.message : "Could not confirm the result. Retry this same request."}
-      </Banner>
+      <Banner>{failureMessage(error)}</Banner>
       {stale && (
         <Button
           type="button"
@@ -105,7 +111,7 @@ export function CreateSnapshot({ id, generation, snapshots, select }: CreateProp
       <p className="library-file-meta">{releaseNote}</p>
       <Feedback attempt={attempt} reload="Reload files" />
       <Button type="submit" disabled={disabled}>
-        {attempt.pinned && attempt.error ? "Retry snapshot" : "Create snapshot"}
+        {retrying(attempt) ? "Retry snapshot" : "Create snapshot"}
       </Button>
     </form>
   );
@@ -180,7 +186,7 @@ export function RestoreSnapshot({ project, snapshot }: { project: Project; snaps
       <Feedback attempt={attempt} reload="Reload project" />
       <div className="project-chips">
         <Button type="submit" disabled={disabled}>
-          {attempt.pinned && attempt.error ? "Retry restore" : "Confirm restore"}
+          {retrying(attempt) ? "Retry restore" : "Confirm restore"}
         </Button>
         <Button type="button" variant="secondary" disabled={!!attempt.pinned} onClick={() => setOpen(false)}>
           Cancel

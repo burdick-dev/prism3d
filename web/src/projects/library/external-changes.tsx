@@ -15,7 +15,7 @@ type ItemProps = ReviewProps & { change: ExternalChange };
 export function ExternalChanges({ project }: { project: Project }) {
   const title = useId();
   const changes = useExternalChanges(project);
-  const { scan, apply, rescan } = changes;
+  const { scan, apply, rescan, recovering } = changes;
   const history = useProjectFiles(project, { refetchOnMount: false });
   if (scan.data === null) return null;
   return (
@@ -24,30 +24,47 @@ export function ExternalChanges({ project }: { project: Project }) {
         <h3 id={title} className="library-subtitle">
           External changes
         </h3>
-        <Button type="button" variant="secondary" disabled={scan.isFetching || apply.isPending} onClick={rescan}>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={scan.isFetching || apply.isPending || recovering}
+          onClick={rescan}
+        >
           Scan again
         </Button>
       </header>
+      {scan.data?.capture && (
+        <p className="library-file-meta">
+          {scan.isError || apply.isError
+            ? "Automatic capture is paused. Choose Scan again to resume."
+            : "Automatic capture is on for selected file kinds. Projects checks every minute while this page is visible."}
+        </p>
+      )}
       <ReviewList {...changes} models={history.data?.models} />
     </section>
   );
 }
 
-function ReviewList({ scan, apply, save, models }: Changes & { models?: ProjectModel[] }) {
+function ReviewList({ scan, apply, save, models, recovering }: Changes & { models?: ProjectModel[] }) {
+  if (recovering) return <p role="status">Checking project history and publication…</p>;
   if (apply.error) return <Banner>{externalError(apply.error, "Could not confirm the save. Scan again.")}</Banner>;
-  if (scan.isFetching) return <p role="status">Scanning working copies…</p>;
+  if (scan.isFetching && !scan.data?.capture) return <p role="status">Scanning working copies…</p>;
   if (scan.error)
     return <Banner>{externalError(scan.error, "Could not check for external changes. Scan again.")}</Banner>;
   return (
     <>
       <p role="status" className="library-file-meta">
-        {reviewStatus(scan.data?.changes, apply.isPending)}
+        {scan.isFetching ? "Scanning working copies…" : reviewStatus(scan.data?.changes, apply.isPending)}
       </p>
       {scan.data?.changes.map((change) => (
         <ChangeRow
-          key={`${scan.dataUpdatedAt}:${change.path}`}
+          key={
+            change.kind === "new" && scan.data?.capture
+              ? JSON.stringify(change)
+              : `${scan.dataUpdatedAt}:${change.path}`
+          }
           change={change}
-          disabled={apply.isPending}
+          disabled={apply.isPending || scan.isFetching}
           models={models}
           save={save}
         />
@@ -59,7 +76,7 @@ function ReviewList({ scan, apply, save, models }: Changes & { models?: ProjectM
 function reviewStatus(changes: ExternalChange[] | undefined, applying: boolean) {
   if (applying) return "Applying change…";
   if (!changes?.length) return "No external changes.";
-  return "Review each file before saving. Nothing is imported automatically.";
+  return "Review the changes below before saving them manually.";
 }
 
 const actions = {

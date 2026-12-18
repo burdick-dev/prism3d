@@ -10,7 +10,7 @@ type Directory = {
 };
 
 const directoryKey = (id: string) => ["working-directory", id];
-export const scanKey = (id: string) => ["external-changes", id];
+export const scanKey = (id?: string) => (id === undefined ? ["external-changes"] : ["external-changes", id]);
 
 export function readyForReview(data: Directory | null | undefined, locationId: unknown) {
   if (!data) return false;

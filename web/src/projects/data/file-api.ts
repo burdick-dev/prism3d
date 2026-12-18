@@ -13,6 +13,10 @@ export type FileRevision = {
   size: number | null;
   sha256: string | null;
   saved_at: string;
+  session?: number | null;
+  retention?: "kept" | "protected" | "outside";
+  pinned?: boolean;
+  automatic?: boolean;
 } & (
   | { origin: "manual_import" | "local_upload" | "parent"; saved_by: string }
   | { origin: "external"; saved_by: null }
@@ -28,6 +32,13 @@ export type ProjectFile = {
 
 export function getProjectFiles(id: string, signal: AbortSignal) {
   return read<ProjectHistory>(`${projectApi(id)}/files`, signal);
+}
+
+export async function pinRevision(id: string, revisionId: string, pinned: boolean) {
+  const fallback = "Could not confirm the pin change. Try again.";
+  const path = `${projectApi(id)}/revisions/${encodeURIComponent(revisionId)}/pin`;
+  const reply = await writeProjectJson(path, "PUT", { pinned }, fallback);
+  if (reply?.pinned !== pinned) throw new Error(fallback);
 }
 
 /** Input checkboxes and lineage links must identify the same revision, even for duplicate uploads. */

@@ -44,7 +44,13 @@ Only writers may prepare or retry. A blocked working copy is not a failed revisi
 
 When a writer opens a project with a current publication, scan its working copies once. Offer **Scan again** and allow one follow-up for recent writes. Do not expose another person's unpublished paths to readers. Distinguish a successful empty scan from a blocked scan, and withdraw stale actions after a failure.
 
-Show the relative path, size, change and base revision where known. Require a decision for each change. A branch requires explicit acknowledgement that the newer revision is retained. Offer to restore missing copies, never to delete their history. A move suggestion must name both paths and preserve identity. Display **External edit**, not the name of the person who accepted the file, in history.
+Show the relative path, size, change and base revision where known. Require a decision for each change unless a revision policy is due for a current, settled edit. A branch requires explicit acknowledgement that the newer revision is retained. Offer to restore missing copies, never to delete their history. A move suggestion must name both paths and preserve identity. Display **External edit**, not the name of the person who accepted the file, in history.
+
+## Revision policies
+
+Let members edit one file kind at a time, with the effective rule and where it came from visible. Choose workshop defaults or a storage location in Settings or Library; writers can override them on a project. Resetting an override restores inheritance. Never replace someone else's edit silently.
+
+Default to manual capture, keeping everything and individual revisions. Explain automatic capture before saving and while it is active. Keep **Scan again** and manual saves available. Grouping history into sessions must preserve revision links and actions. Label retention as a preview, including which revisions fall outside the rule. Writers can pin revisions. Nothing disappears.
 
 ## Multiple workshop storage locations
 

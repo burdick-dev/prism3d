@@ -65,3 +65,20 @@ test("a trusted proxy is added in Settings beside the address this request came 
     .click();
   await expect(section.getByRole("button", { name: `Remove ${name}` })).toHaveCount(0);
 });
+
+// Without a Tailscale token nothing asks Tailscale's API, and the allowlist takes addresses typed in
+// (ADR 0025).
+test("without a Tailscale token, Settings offers to add one and the allowlist has no tailnet to pick from", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/settings");
+  const tailscale = page.locator("section.tailscale");
+  await expect(tailscale.getByRole("button", { name: "Add a token" })).toBeVisible();
+  await tailscale.getByRole("button", { name: "Add a token" }).click();
+  await tailscale.getByRole("button", { name: "Save" }).click();
+  await expect(tailscale.getByRole("alert")).toHaveText("Paste an API access token, or an OAuth client's secret.");
+  await expect(page.locator("section.spoolman-access").getByRole("button", { name: "Add from tailnet" })).toHaveCount(
+    0,
+  );
+});

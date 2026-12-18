@@ -37,6 +37,18 @@ A printer can also skip `tailscale serve` and use `http://prism3d:8080/spoolman`
 
 Never add `127.0.0.1` or `::1` to the allowlist itself. Every request `tailscale serve` passes on, from any device on the tailnet, would be let in. Settings refuses an allowlist entry that overlaps a trusted proxy.
 
+## Pick printers by name
+
+Instead of typing each printer's tailnet address, let Prism3D read your tailnet's devices.
+
+1. In the Tailscale admin console, make an [API access token](https://tailscale.com/kb/1101/api), or an [OAuth client](https://tailscale.com/kb/1215/oauth-clients) that can only read devices.
+2. In Settings, under Tailscale, choose Add a token and paste it. For an OAuth client, give its client ID as well. Prism3D checks it with Tailscale before saving it, and never shows it again.
+3. Under Spoolman-compatible API, choose Add from tailnet, then Add beside each printer.
+
+An entry added this way follows its device. Prism3D reads the tailnet every five minutes and whenever Settings opens, and moves the entry if the device's addresses or name change. A device that leaves the tailnet keeps its entry at its last addresses, marked as gone, until you remove it. If a read fails, for example because the token expired, Settings says why and keeps the devices as last read. Remove token forgets the token at once; entries added from the tailnet stay as ordinary entries.
+
+Prism3D asks Tailscale's API only while a token is saved. Putting the workshop on your tailnet, above, needs no token.
+
 ## Tailscale on the host instead
 
 If Tailscale runs on the machine rather than in this container, `tailscale serve --bg 8080` reaches Prism3D from Docker's address for the host, such as `172.18.0.1`. Open Settings through your tailnet name: Trusted proxies shows the address the request came from. Add that address as a proxy with Add a proxy.

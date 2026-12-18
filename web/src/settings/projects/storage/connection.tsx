@@ -20,63 +20,53 @@ export type ConnectionProps = {
   clear: () => void;
 };
 
-export function ConnectionForm({
-  settings,
-  disabled,
-  submit,
-  cancel,
-  clear,
-  busy,
-  location,
-}: ConnectionProps & { location?: StorageLocation }) {
+type FormProps = ConnectionProps & { location?: StorageLocation };
+
+function useConnectionDraft({ settings, clear, location }: FormProps) {
   const { roots, can_add_s3 } = settings;
-  const [filesystem, setFilesystem] = useState(!location && roots.length > 0);
+  const canAddFolder = !location && roots.length > 0;
+  const canChoose = canAddFolder && can_add_s3;
+  const [filesystem, setFilesystem] = useState(canAddFolder);
   const [root, setRoot] = useState(roots[0]);
   const [draft, setDraft] = useState({ ...emptyBucket, name: "" });
-  const name = draft.name.trim();
-  const update = filesystem ? folderUpdate(name, root) : connectionUpdate(draft, location?.id);
+  const update = filesystem ? folderUpdate(draft.name.trim(), root) : connectionUpdate(draft, location?.id);
 
   function change(values: Partial<BucketDraft>) {
     setDraft({ ...draft, ...values });
     clear();
   }
 
+  function chooseType(folder: boolean) {
+    if (folder === filesystem) return;
+    setFilesystem(folder);
+    change(emptyBucket);
+  }
+
+  function chooseRoot(value: string) {
+    setRoot(value);
+    clear();
+  }
+
+  return { canChoose, filesystem, root, draft, update, change, chooseType, chooseRoot };
+}
+
+export function ConnectionForm(props: FormProps) {
+  const { settings, disabled, submit, cancel, busy, location } = props;
+  const form = useConnectionDraft(props);
+  const update = disabled ? null : form.update;
+
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (update && !disabled) submit(update);
+    if (update) submit(update);
   }
 
   return (
     <form className="project-storage-form" onSubmit={save} autoComplete="off">
       <fieldset disabled={disabled} className="project-storage-fields">
-        {!location && roots.length && can_add_s3 ? (
-          <StorageChoices
-            filesystem={filesystem}
-            choose={(folder) => {
-              if (folder === filesystem) return;
-              setFilesystem(folder);
-              change(emptyBucket);
-            }}
-          />
-        ) : null}
-        {!location && (
-          <Field label="Name" value={draft.name} required onChange={(event) => change({ name: event.target.value })} />
-        )}
-        {filesystem ? (
-          <ServerFolder
-            roots={roots}
-            root={root}
-            choose={(value) => {
-              setRoot(value);
-              clear();
-            }}
-          />
-        ) : (
-          <ExternalFields draft={draft} change={change} location={location} />
-        )}
+        <ConnectionFields settings={settings} location={location} form={form} />
       </fieldset>
       <div className="project-storage-actions">
-        <Button type="submit" disabled={disabled || !update}>
+        <Button type="submit" disabled={!update}>
           Test and save
         </Button>
         {!location && (
@@ -91,6 +81,27 @@ export function ConnectionForm({
 
 function folderUpdate(name: string, root: string): StorageUpdate | null {
   return name && root ? { action: "add_filesystem", name, root } : null;
+}
+
+function ConnectionFields({
+  settings,
+  location,
+  form,
+}: Pick<FormProps, "settings" | "location"> & { form: ReturnType<typeof useConnectionDraft> }) {
+  const { filesystem, root, draft, change, chooseType, chooseRoot } = form;
+  return (
+    <>
+      {form.canChoose && <StorageChoices filesystem={filesystem} choose={chooseType} />}
+      {!location && (
+        <Field label="Name" value={draft.name} required onChange={(event) => change({ name: event.target.value })} />
+      )}
+      {filesystem ? (
+        <ServerFolder roots={settings.roots} root={root} choose={chooseRoot} />
+      ) : (
+        <ExternalFields draft={draft} change={change} location={location} />
+      )}
+    </>
+  );
 }
 
 function ServerFolder({ roots, root, choose }: { roots: string[]; root: string; choose: (value: string) => void }) {
@@ -139,17 +150,21 @@ type StorageFieldsProps = {
   change: (values: Partial<BucketDraft>) => void;
 };
 
+function bucketDestination(draft: BucketDraft, location?: StorageLocation) {
+  if (location) return { destination: location.external, readOnly: true };
+  return { destination: draft, readOnly: false, endpointHint: "Leave blank for Amazon S3." };
+}
+
 function ExternalFields({ draft, change, location }: StorageFieldsProps) {
-  const destination = location ? location.external : draft;
-  const readOnly = Boolean(location);
+  const { destination, readOnly, endpointHint } = bucketDestination(draft, location);
   return (
     <>
-      {location && <p>Enter both new keys to replace credentials for this location. The destination won’t change.</p>}
+      {readOnly && <p>Enter both new keys to replace credentials for this location. The destination won’t change.</p>}
       {destination && (
         <>
           <Field
             label="Endpoint (optional)"
-            hint={readOnly ? undefined : "Leave blank for Amazon S3."}
+            hint={endpointHint}
             type="url"
             readOnly={readOnly}
             value={destination.endpoint ?? ""}

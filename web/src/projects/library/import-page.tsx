@@ -74,12 +74,7 @@ function ImportForm({ context }: { context?: ImportContext }) {
         <Attribution fields={fields} update={setFields} filename={file.source?.file.name} matched={!!discovery} />
       </fieldset>
       <ImportFeedback save={save} />
-      <div className="project-chips">
-        <Cancel disabled={save.isPending} />
-        <Button type="submit" disabled={!draft || !choice.destination}>
-          {choice.interrupted ? "Retry import" : "Save project"}
-        </Button>
-      </div>
+      <ImportActions save={save} choice={choice} hasDraft={!!draft} />
     </form>
   );
 }
@@ -156,6 +151,26 @@ function ImportFile({ source, localInput, select }: ReturnType<typeof useImportS
         </p>
       ) : null}
     </>
+  );
+}
+
+function ImportActions({
+  save,
+  choice,
+  hasDraft,
+}: {
+  save: ReturnType<typeof useSaveProject>;
+  choice: ReturnType<typeof useImportDestination>;
+  hasDraft: boolean;
+}) {
+  const retry = save.isError && choice.pinned;
+  return (
+    <div className="project-chips">
+      <Cancel disabled={save.isPending} />
+      <Button type="submit" disabled={!hasDraft || !choice.destination}>
+        {retry ? "Retry import" : "Save project"}
+      </Button>
+    </div>
   );
 }
 

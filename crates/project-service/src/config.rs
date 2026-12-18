@@ -75,19 +75,24 @@ impl Config {
 }
 
 pub(crate) fn valid_root(name: &str, path: &Path) -> bool {
-    let valid_name = !name.is_empty()
+    valid_root_name(name) && absolute_directory(path)
+}
+
+fn valid_root_name(name: &str) -> bool {
+    (1..=80).contains(&name.chars().count())
         && name == name.trim()
-        && name.chars().count() <= 80
         && !name
             .chars()
-            .any(|c| c.is_control() || matches!(c, '/' | '\\'));
-    let absolute_directory = path.is_absolute()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+}
+
+fn absolute_directory(path: &Path) -> bool {
+    path.is_absolute()
         && path.parent().is_some()
         && !path.as_os_str().as_encoded_bytes().contains(&0)
         && !path
             .components()
-            .any(|c| c == std::path::Component::ParentDir);
-    valid_name && absolute_directory
+            .any(|c| c == std::path::Component::ParentDir)
 }
 
 fn storage_roots(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {

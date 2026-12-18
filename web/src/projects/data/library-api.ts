@@ -66,15 +66,6 @@ export function discoveryDetails(result: SearchResult): ProjectDiscovery {
   return { title: result.title, snippet: result.snippet, thumbnail_url: result.thumbnail_url };
 }
 
-/** Use secure randomness for a version 4 UUID even on local installations served over HTTP. */
-export function newImportId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 /** Unlike an interrupted save, a rejected import can be edited before resubmitting. */
 export class ImportRejected extends Error {}
 
@@ -154,10 +145,14 @@ export async function moveProject({ id, source_id, location_id, location_revisio
   }).catch(() => {
     throw new Error(fallback);
   });
-  const reply: (Partial<Project> & { error?: unknown }) | null = await response.json().catch(() => null);
+  const reply = await projectReply(response);
   if (response.status !== 200) throw new Error(errorMessage(reply?.error, fallback));
-  if (!isProject(reply) || reply.id !== id || reply.location_id !== location_id) throw new Error(fallback);
+  if (!confirmsMove(reply, id, location_id)) throw new Error(fallback);
   return reply;
+}
+
+function confirmsMove(reply: Partial<Project> | null, id: string, locationId: string): reply is Project {
+  return isProject(reply) && reply.id === id && reply.location_id === locationId;
 }
 
 function importForm({ import_id, destination, source_url, source, title, creator, license, discovery }: ProjectImport) {
@@ -188,8 +183,12 @@ function importForm({ import_id, destination, source_url, source, title, creator
 
 type SaveReply = Partial<Project> & { error?: unknown; code?: unknown };
 
+function projectReply(response: Response): Promise<SaveReply | null> {
+  return response.json().catch(() => null);
+}
+
 async function readSaveReply(response: Response, source: ImportSource): Promise<Project> {
-  const reply: SaveReply | null = await response.json().catch(() => null);
+  const reply = await projectReply(response);
   if (![200, 201].includes(response.status)) throw saveError(response.status, source, reply);
   if (!isProject(reply)) throw new Error(saveFallback);
   return reply;

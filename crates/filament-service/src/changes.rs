@@ -55,7 +55,7 @@ pub struct Changed(BTreeMap<String, Option<BTreeSet<String>>>);
 
 impl Changed {
     /// Adds a `kind:id` notice. An empty id, or too many ids, means any of the kind.
-    fn add(&mut self, notice: &str) {
+    pub(crate) fn add(&mut self, notice: &str) {
         let Some((kind, id)) = notice.split_once(':') else {
             return;
         };

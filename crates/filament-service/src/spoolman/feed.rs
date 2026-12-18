@@ -5,9 +5,11 @@
 //! `{"status":"healthy"}`. Moonraker reports usage only while it holds `/spool` open.
 //!
 //! The change stream names what changed. When it can't, because more than its limit changed at
-//! once or its listener missed notices, no event is sent: Spoolman has no event for "anything may
-//! have changed". A spool deleted outright, rather than removed, is gone before its event can be
-//! read, so it sends none either; a client that asks for it next is answered 404.
+//! once, its listener missed notices, or this websocket fell behind, or when a changed spool can't
+//! be read, the websocket is closed: Spoolman has no event for "anything may have changed", and
+//! Moonraker reads its spool again when it reconnects. A spool deleted outright, rather than
+//! removed, is gone before its event can be read, so it sends none; a client that asks for it
+//! next is answered 404.
 //!
 //! The allowlist is checked again every minute while a websocket is open, so one whose address is
 //! taken off the list is closed.
@@ -104,21 +106,18 @@ async fn serve(
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
                 Some(Ok(_)) => {}
             },
-            message = changes.recv() => match message {
-                Ok(changes::Message::Changed(changed)) => {
-                    let Some(Some(codes)) = changed.of("spools") else {
-                        continue;
-                    };
-                    for event in events(&state.pool, codes, watched).await {
-                        let text = Utf8Bytes::from(event.to_string());
-                        if socket.send(Message::Text(text)).await.is_err() {
-                            return;
-                        }
+            message = changes.recv() => {
+                let Some(events) = events(&state.pool, message, watched).await else {
+                    let _ = socket.send(Message::Close(None)).await;
+                    return;
+                };
+                for event in events {
+                    let text = Utf8Bytes::from(event.to_string());
+                    if socket.send(Message::Text(text)).await.is_err() {
+                        return;
                     }
                 }
-                Ok(changes::Message::Reset) | Err(RecvError::Lagged(_)) => {}
-                Err(RecvError::Closed) => return,
-            },
+            }
             _ = recheck.tick() => {
                 if !still_admitted(&state.pool, admitted).await {
                     let _ = socket.send(Message::Close(None)).await;
@@ -130,8 +129,8 @@ async fn serve(
 }
 
 async fn still_admitted(pool: &PgPool, admitted: Admitted) -> bool {
-    match addresses::admits(pool, admitted.caller).await {
-        Ok(entry) => entry.is_some(),
+    match addresses::covers(pool, admitted.caller).await {
+        Ok(covered) => covered,
         Err(error) => {
             tracing::warn!(%error, "a Spoolman websocket's address could not be checked");
             // A database that can't be asked closes nothing; the next check asks again.
@@ -140,14 +139,28 @@ async fn still_admitted(pool: &PgPool, admitted: Admitted) -> bool {
     }
 }
 
-/// The events for the spools with `codes` that `watched` follows, in Spoolman's shape. A spool not
-/// shown as a Spoolman spool sends none.
-async fn events(pool: &PgPool, codes: &BTreeSet<String>, watched: Watched) -> Vec<Value> {
+/// The events a change stream message makes for the spools `watched` follows, in Spoolman's
+/// shape; a spool not shown as a Spoolman spool sends none. `None` when the websocket can't tell
+/// what changed, or can't read it, and must close.
+async fn events(
+    pool: &PgPool,
+    message: Result<changes::Message, RecvError>,
+    watched: Watched,
+) -> Option<Vec<Value>> {
+    let changed = match message {
+        Ok(changes::Message::Changed(changed)) => changed,
+        Ok(changes::Message::Reset) | Err(_) => return None,
+    };
+    let codes = match changed.of("spools") {
+        None => return Some(Vec::new()),
+        Some(None) => return None,
+        Some(Some(codes)) => codes,
+    };
     match read(pool, codes, watched).await {
-        Ok(events) => events,
+        Ok(events) => Some(events),
         Err(error) => {
             tracing::warn!(%error, "the Spoolman websocket could not read changed spools");
-            Vec::new()
+            None
         }
     }
 }
@@ -208,6 +221,35 @@ fn event(kind: &str, date: &str, spool: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pool that never connects: the messages tested here are answered before any read.
+    fn unread() -> PgPool {
+        PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none").expect("pool")
+    }
+
+    #[tokio::test]
+    async fn a_websocket_closes_when_it_can_not_tell_which_spools_changed() {
+        let pool = unread();
+        let reset = Ok(changes::Message::Reset);
+        assert_eq!(events(&pool, reset, Watched::Every).await, None);
+        let behind = Err(RecvError::Lagged(3));
+        assert_eq!(events(&pool, behind, Watched::Every).await, None);
+        let mut any = changes::Changed::default();
+        any.add("spools:");
+        let any = Ok(changes::Message::Changed(any));
+        assert_eq!(events(&pool, any, Watched::One(1)).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_change_to_no_spool_sends_nothing_and_keeps_the_websocket_open() {
+        let mut places = changes::Changed::default();
+        places.add("places:7");
+        let places = Ok(changes::Message::Changed(places));
+        assert_eq!(
+            events(&unread(), places, Watched::Every).await,
+            Some(Vec::new())
+        );
+    }
 
     #[test]
     fn an_event_carries_the_spool_as_spoolman_sends_it() {

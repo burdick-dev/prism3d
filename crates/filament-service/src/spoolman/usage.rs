@@ -42,8 +42,8 @@ pub async fn take(
         Err(refused) => return Ok(refused),
     };
     // A spool Spoolman's clients can't see is not there for them to use.
-    let code = match found(&state.pool, number).await? {
-        Ok((code, _)) => code,
+    let (code, before) = match found(&state.pool, number).await? {
+        Ok(found) => found,
         Err(not_found) => return Ok(not_found),
     };
     let report = Report {
@@ -58,15 +58,22 @@ pub async fn take(
         Err(Failure::Conflict(text)) => return Ok(message(StatusCode::CONFLICT, &text)),
         Err(failure) => return Err(failure),
     }
-    Ok(match found(&state.pool, number).await? {
-        Ok((_, spool)) => Json(spool).into_response(),
-        Err(not_found) => not_found,
-    })
+    // The use is taken off now. An answer that said otherwise would have it sent again and taken
+    // off twice, so a spool that can't be read again is answered as it was before.
+    let spool = match found(&state.pool, number).await {
+        Ok(Ok((_, spool))) => spool,
+        Ok(Err(_)) => before,
+        Err(error) => {
+            tracing::warn!(%error, "a spool could not be read again after a Spoolman use");
+            before
+        }
+    };
+    Ok(Json(spool).into_response())
 }
 
 /// The amount the body asks for, or Spoolman's answer to a body it would refuse.
 fn amount(body: &[u8]) -> Result<Amount, Response> {
-    let form: Value = serde_json::from_slice(body).map_err(|_| {
+    let Json(form) = Json::<Value>::from_bytes(body).map_err(|_| {
         let input = String::from_utf8_lossy(body);
         invalid(
             json!(["body", 0]),

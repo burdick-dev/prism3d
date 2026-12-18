@@ -179,6 +179,17 @@ pub async fn admits(pool: &PgPool, caller: IpAddr) -> Result<Option<Uuid>, sqlx:
     .await
 }
 
+/// Whether an entry still covers `caller`, without noting a request: an open websocket asks this,
+/// and holding one open is not making requests.
+pub async fn covers(pool: &PgPool, caller: IpAddr) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "select exists (select 1 from spoolman_addresses where network >>= $1::inet)",
+    )
+    .bind(caller.to_string())
+    .fetch_one(pool)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

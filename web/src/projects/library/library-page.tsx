@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Button } from "../../ui";
 import type { Library, Project } from "../data/library-api";
-import { projectDescription, projectPlates, projectSource } from "../data/project-presentation";
+import { fileCount, projectDescription, projectPlates, projectSource } from "../data/project-presentation";
 import { useLibrary } from "../data/use-library";
 import { DISCOVER, projectAddress } from "../location";
 import { ProjectLink } from "../project-link";
@@ -79,7 +79,7 @@ function SavedProjectResults({ matches, clearSearch }: { matches: Project[]; cle
         <span role="status">
           {count} {count === 1 ? "project" : "projects"}
         </span>
-        {count > 0 && <span>Saved file</span>}
+        {count > 0 && <span>Saved files</span>}
       </header>
       {count > 0 ? (
         <ul className="library-list">
@@ -134,7 +134,7 @@ function SavedProject({ project }: { project: Project }) {
       <div className="library-file-facts">
         <p>3MF</p>
         <p className="library-file-meta">
-          {["1 file", projectPlates(project.details?.plate_count)].filter(Boolean).join(" · ")}
+          {[fileCount(project.file_count), projectPlates(project.details?.plate_count)].filter(Boolean).join(" · ")}
         </p>
       </div>
     </li>

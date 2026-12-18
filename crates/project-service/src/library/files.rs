@@ -1,0 +1,187 @@
+//! Files attached to an existing project. Only a parent revision ID selects
+//! an existing file; equal names and equal bytes never imply an edit.
+
+mod records;
+
+use std::fs::File;
+
+use axum::Json;
+use axum::extract::multipart::MultipartRejection;
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Multipart, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use serde::Serialize;
+use tokio::time::timeout;
+use uuid::Uuid;
+
+use super::original::StagedFile;
+use super::{ApiError, Library, STORAGE_TIMEOUT, settings, store, upload, with_codec};
+use crate::Profile;
+
+#[derive(Serialize)]
+pub(super) struct History {
+    files: Vec<records::FileHistory>,
+}
+
+pub(super) async fn list(
+    State(state): State<Library>,
+    profile: Profile,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<History>, ApiError> {
+    let Path(project) = path.map_err(|_| ApiError::not_found())?;
+    let files = records::history(&state.pool, profile.0, project).await?;
+    if files.is_empty() {
+        return Err(ApiError::not_found());
+    }
+    Ok(Json(History { files }))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub(super) struct Saved {
+    file_id: Uuid,
+    revision_id: Uuid,
+}
+
+struct Save {
+    project: Uuid,
+    profile: Uuid,
+    save_id: Uuid,
+    parent: Option<Uuid>,
+    file: StagedFile,
+}
+
+pub(super) async fn save(
+    State(state): State<Library>,
+    profile: Profile,
+    path: Result<Path<Uuid>, PathRejection>,
+    headers: HeaderMap,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> Result<(StatusCode, Json<Saved>), ApiError> {
+    upload::require_header(&headers)?;
+    let Path(project) = path.map_err(|_| ApiError::not_found())?;
+    let binding = store::writer_location(&state.pool, profile.0, project, false).await?;
+    let lease = state.begin_transfer()?;
+    let multipart = multipart.map_err(|_| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Send the file as multipart form data.",
+        )
+    })?;
+    let limits = state.limits;
+    let input = timeout(
+        upload::UPLOAD_TIMEOUT,
+        receive(multipart, limits.archive_bytes),
+    )
+    .await
+    .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "File upload timed out."))??;
+    let file = with_codec(lease.clone(), move || {
+        StagedFile::stage(input.file, input.name, limits)
+    })
+    .await?;
+    let save = Save {
+        project,
+        profile: profile.0,
+        save_id: input.save_id,
+        parent: input.parent,
+        file,
+    };
+    let mut tx = state.pool.begin().await?;
+    if let Some(saved) = save.replay(&mut tx).await? {
+        return Ok((StatusCode::OK, Json(saved)));
+    }
+    save.check_parent(&mut tx).await?;
+    settings::reserve(&mut tx, binding.0).await?;
+    let backend = settings::backend(&mut tx, &state, binding.0).await?;
+    timeout(STORAGE_TIMEOUT, save.file.store(&backend, limits, &lease))
+        .await
+        .map_err(|_| ApiError::storage("time out storing project file"))??;
+    // Only hold project and membership locks while publishing. A move or
+    // permission change during transfer must not strand a committed revision.
+    let current = store::writer_location(&mut *tx, profile.0, project, true).await?;
+    if let Some(saved) = save.replay(&mut tx).await? {
+        return Ok((StatusCode::OK, Json(saved)));
+    }
+    if current != binding {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "The project moved. Reload it and try again.",
+        ));
+    }
+    let saved = save.publish(&mut tx).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(saved)))
+}
+
+struct Input {
+    save_id: Uuid,
+    parent: Option<Uuid>,
+    name: String,
+    file: File,
+}
+
+async fn receive(mut multipart: Multipart, limit: u64) -> Result<Input, ApiError> {
+    let mut save_id = None;
+    let mut parent = None;
+    let mut file = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(upload::multipart_failed)?
+    {
+        match field.name() {
+            Some("save_id") if save_id.is_none() && field.file_name().is_none() => {
+                save_id = Some(parse_id(&upload::read_text(field).await?)?);
+            }
+            Some("parent_revision_id") if parent.is_none() && field.file_name().is_none() => {
+                parent = Some(parse_id(&upload::read_text(field).await?)?);
+            }
+            Some("file") if file.is_none() => {
+                let name = file_name(field.file_name().unwrap_or_default())?;
+                file = Some((name, upload::spool(field, limit).await?));
+            }
+            _ => return Err(ApiError::invalid("Unexpected or repeated file field.")),
+        }
+    }
+    let (name, file) = file.ok_or_else(|| ApiError::invalid("Choose a file."))?;
+    Ok(Input {
+        save_id: save_id.ok_or_else(|| ApiError::invalid("A save ID is required."))?,
+        parent,
+        name,
+        file,
+    })
+}
+
+fn parse_id(value: &str) -> Result<Uuid, ApiError> {
+    Uuid::parse_str(value).map_err(|_| ApiError::invalid("Expected a valid UUID."))
+}
+
+fn file_name(name: &str) -> Result<String, ApiError> {
+    if !upload::safe_name(name)
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || name.trim() != name
+    {
+        return Err(ApiError::invalid("Choose a file with a valid name."));
+    }
+    Ok(name.to_owned())
+}
+
+fn extension(name: &str) -> String {
+    name.rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+// A display hint, not an assertion that a file is safe to open or print.
+fn kind(name: &str) -> &'static str {
+    match extension(name).as_str() {
+        "fcstd" | "f3d" | "scad" | "sldprt" | "sldasm" | "ipt" | "cad" => "source",
+        "step" | "stp" | "iges" | "igs" => "exchange",
+        "stl" | "obj" | "ply" => "mesh",
+        "3mf" => "print",
+        "gcode" | "bgcode" => "sliced",
+        "pdf" | "txt" | "md" | "csv" => "document",
+        "png" | "jpg" | "jpeg" | "svg" | "webp" => "image",
+        _ => "other",
+    }
+}

@@ -1,11 +1,14 @@
 import { useId, useState } from "react";
 import { Button } from "../../ui";
+import type { ProjectFile } from "../data/file-api";
 import { LibraryReadError, type Project, projectDownload } from "../data/library-api";
-import { projectDescription, projectPlates, projectSize, projectSource } from "../data/project-presentation";
-import { useProject } from "../data/use-library";
+import { fileCount, projectDescription, projectPlates, projectSize, projectSource } from "../data/project-presentation";
+import { useProject, useProjectFiles } from "../data/use-library";
+import { FileHistory, RevisionFacts } from "./file-history";
 import { MoveProject } from "./move-project";
 import { BackToLibrary, LibraryHeading, LibraryReadFeedback, ProjectMissing } from "./parts";
 import { ProjectCover } from "./project-cover";
+import { FileAction } from "./save-file";
 
 export function ProjectDetail({ id, focus }: { id: string; focus: boolean }) {
   const project = useProject(id);
@@ -94,31 +97,65 @@ function ProjectStorage({ project }: { project: Project }) {
 
 function ProjectFiles({ project }: { project: Project }) {
   const filesId = useId();
-  const rebuiltId = useId();
+  const history = useProjectFiles(project);
+  const files = history.data ?? [];
+  const imported = files.find((file) => file.revisions[0]?.id === project.revision_id);
   return (
     <section className="library-files" aria-labelledby={filesId}>
       <header className="project-result-heading">
         <h3 id={filesId} className="library-section-title">
           Files
         </h3>
-        <p>1 file</p>
-      </header>
-      <div className="card library-file">
-        <FileHeading project={project} />
-        <OriginalDownload project={project} />
-        <div className="library-file-row">
-          <p id={rebuiltId}>Rebuilt from saved parts. The file may differ from the import.</p>
-          <a
-            className={project.original ? "project-chip" : "project-open"}
-            href={projectDownload(project, "rebuilt")}
-            aria-describedby={rebuiltId}
-            download
-          >
-            Download 3MF
-          </a>
+        <div className="project-chips">
+          <p>{fileCount(history.data?.length ?? project.file_count)}</p>
+          {history.data && <FileAction project={project} />}
         </div>
-      </div>
+      </header>
+      {project.file_count !== undefined && (
+        <LibraryReadFeedback
+          query={history}
+          loading="Loading project files…"
+          failure="Could not load project files."
+          stale="Could not refresh project files. The revision history may be out of date."
+        />
+      )}
+      <ImportedFile project={project} file={imported} />
+      {files
+        .filter((file) => file !== imported)
+        .map((file) => (
+          <div key={file.id} className="card library-file">
+            <FileHistory project={project} file={file} />
+          </div>
+        ))}
     </section>
+  );
+}
+
+function ImportedFile({ project, file }: { project: Project; file?: ProjectFile }) {
+  const rebuiltId = useId();
+  return (
+    <div className="card library-file">
+      <div className="project-result-heading">
+        <div>
+          <FileHeading project={project} />
+          {file && <RevisionFacts file={file} revision={file.revisions[0]} />}
+        </div>
+        {file && <FileAction project={project} parent={{ revision: file.revisions[0], number: 1 }} />}
+      </div>
+      <OriginalDownload project={project} />
+      <div className="library-file-row">
+        <p id={rebuiltId}>Rebuilt from saved parts. The file may differ from the import.</p>
+        <a
+          className={project.original ? "project-chip" : "project-open"}
+          href={projectDownload(project, "rebuilt")}
+          aria-describedby={rebuiltId}
+          download
+        >
+          Download 3MF
+        </a>
+      </div>
+      {file && <FileHistory project={project} file={file} />}
+    </div>
   );
 }
 

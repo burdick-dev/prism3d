@@ -1,5 +1,19 @@
 const maxFileBytes = 64 * 1024 * 1024;
 
+function extension(name: string) {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot).toLowerCase();
+}
+
+export function revisionProblem(file: Pick<File, "name" | "size">, parent?: string) {
+  if (!file.size) return "This file is empty. Choose a nonempty file.";
+  if (file.size > maxFileBytes) return "Choose a file up to 64 MiB.";
+  if (!parent) return null;
+  const expected = extension(parent);
+  if (extension(file.name) === expected) return null;
+  return expected ? `Choose a ${expected} file for this revision.` : "Choose a file without an extension.";
+}
+
 export function fileProblem(files: ArrayLike<Pick<File, "name" | "size">>, hasFolder: boolean) {
   if (hasFolder) return "Drop a single .3mf file, not a folder.";
   if (!files.length) return "Drop the downloaded file, not a link or image from the listing.";

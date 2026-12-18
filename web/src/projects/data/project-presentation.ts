@@ -22,6 +22,10 @@ export function projectPlates(count: number | null | undefined) {
   return count == null ? undefined : `${count} ${count === 1 ? "plate" : "plates"}`;
 }
 
+export function fileCount(count = 1) {
+  return `${count} ${count === 1 ? "file" : "files"}`;
+}
+
 const decimal = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 
 export function projectSize(bytes: number | null | undefined) {

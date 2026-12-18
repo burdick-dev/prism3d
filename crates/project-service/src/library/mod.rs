@@ -1,3 +1,5 @@
+mod download;
+mod files;
 mod inbox;
 mod moves;
 mod original;
@@ -8,25 +10,20 @@ mod store;
 mod upload;
 
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::{Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Body;
 use axum::extract::multipart::MultipartRejection;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use futures_util::StreamExt;
 use serde::Serialize;
 use sqlx::PgPool;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio_util::io::ReaderStream;
 use url::Url;
 use uuid::Uuid;
 
@@ -36,7 +33,7 @@ pub(crate) use storage::Storage;
 use store::Project;
 
 use crate::Profile;
-use crate::three_mf::{self, Limits};
+use crate::three_mf::Limits;
 use presentation::{Backfills, Discovery, Embedded};
 
 const CONCURRENT_TRANSFERS: usize = 2;
@@ -91,17 +88,21 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .route("/api/projects/inbox", get(inbox::list))
         .route("/api/projects/library/{id}", get(detail))
         .route(
+            "/api/projects/library/{id}/files",
+            get(files::list).post(files::save),
+        )
+        .route(
             "/api/projects/library/{id}/move",
             post(moves::move_project).layer(DefaultBodyLimit::max(16 * 1024)),
         )
         .route("/api/projects/library/{id}/cover", get(presentation::cover))
         .route(
             "/api/projects/library/{id}/revisions/{revision_id}/download",
-            get(download),
+            get(download::revision),
         )
         .route(
             "/api/projects/library/{id}/revisions/{revision_id}/original",
-            get(original::download),
+            get(download::original),
         )
         .route(
             "/api/projects/storage/settings",
@@ -194,8 +195,8 @@ async fn import(
     let limits = state.limits;
     let file_name = upload.file_name.clone();
     let (staged, embedded) = with_codec(lease.clone(), move || {
-        let staged = original::Package::stage(file, file_name, limits)?;
-        let embedded = Embedded::from_staged(&staged.parts, Some(staged.size()));
+        let staged = original::StagedFile::stage(file, file_name, limits)?;
+        let embedded = Embedded::from_staged(staged.package()?, Some(staged.original.size));
         Ok((staged, embedded))
     })
     .await
@@ -215,69 +216,6 @@ async fn import(
     Ok((StatusCode::CREATED, Json(project)))
 }
 
-async fn download(
-    State(state): State<Library>,
-    profile: Profile,
-    path: Result<Path<(Uuid, Uuid)>, PathRejection>,
-) -> Result<Response, ApiError> {
-    let Path((id, revision_id)) = path.map_err(|_| ApiError::not_found())?;
-    let lease = state.begin_transfer()?;
-    let revision = store::revision(&state.pool, profile.0, id, revision_id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    let bucket = settings::reader(&state, revision.location_id).await?;
-    let manifest = revision.manifest.0;
-    if !store::manifest_digest(&manifest)
-        .is_ok_and(|digest| digest.as_slice() == revision.manifest_sha256)
-    {
-        return Err(ApiError::storage("verify manifest"));
-    }
-    let directory = tokio::time::timeout(STORAGE_TIMEOUT, bucket.fetch(&manifest, state.limits))
-        .await
-        .map_err(|_| ApiError::storage("time out reading package"))??;
-    let (file, length) = with_codec(lease.clone(), move || {
-        let output = tempfile::tempfile().map_err(|_| ApiError::local("create rebuilt spool"))?;
-        let mut file = three_mf::rebuild(&manifest, output, |key| {
-            storage::open_fetched(&directory, key)
-        })
-        .map_err(|_| ApiError::storage("verify and rebuild package"))?;
-        let length = file
-            .stream_position()
-            .map_err(|_| ApiError::local("size rebuilt spool"))?;
-        file.seek(SeekFrom::Start(0))
-            .map_err(|_| ApiError::local("rewind rebuilt spool"))?;
-        Ok((file, length))
-    })
-    .await?;
-    Ok(attachment_response(
-        file,
-        length,
-        &revision.file_name,
-        lease,
-    ))
-}
-
-fn attachment_response(file: File, length: u64, file_name: &str, lease: Lease) -> Response {
-    let stream = ReaderStream::new(tokio::fs::File::from_std(file)).map(move |chunk| {
-        // Include the lifetime of the open temporary file in the transfer limit.
-        let _lease = &lease;
-        chunk
-    });
-    (
-        [
-            (header::CONTENT_TYPE, HeaderValue::from_static("model/3mf")),
-            (header::CONTENT_LENGTH, HeaderValue::from(length)),
-            (header::CONTENT_DISPOSITION, attachment(file_name)),
-            (
-                header::X_CONTENT_TYPE_OPTIONS,
-                HeaderValue::from_static("nosniff"),
-            ),
-        ],
-        Body::from_stream(stream),
-    )
-        .into_response()
-}
-
 async fn with_codec<T: Send + 'static>(
     lease: impl Send + 'static,
     job: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
@@ -288,22 +226,7 @@ async fn with_codec<T: Send + 'static>(
         job()
     })
     .await
-    .map_err(|_| ApiError::internal("run 3MF codec"))?
-}
-
-fn attachment(file_name: &str) -> HeaderValue {
-    use std::fmt::Write;
-    // Encode every byte except a small ASCII allowlist; nothing user-supplied
-    // can escape a parameter or become another HTTP header.
-    let mut value = "attachment; filename=\"project.3mf\"; filename*=UTF-8''".to_owned();
-    for byte in file_name.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.') {
-            value.push(char::from(byte));
-        } else {
-            let _ = write!(value, "%{byte:02X}");
-        }
-    }
-    HeaderValue::from_str(&value).expect("attachment uses only safe ASCII")
+    .map_err(|_| ApiError::internal("process project file"))?
 }
 
 fn credential_free_http_url(value: &str) -> Option<Url> {
@@ -346,7 +269,7 @@ impl ApiError {
     fn size_limit() -> Self {
         Self(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "The upload exceeds the 3MF size or part limit.",
+            "The upload exceeds the file size or 3MF part limit.",
         )
     }
 

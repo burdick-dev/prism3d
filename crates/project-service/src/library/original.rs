@@ -1,45 +1,52 @@
-//! An original identifies the uploaded container bytes, independently of the
-//! package manifest. Never reconstruct it from parts or reopen the Inbox path.
+//! Every upload retains its exact bytes. Only a 3MF also has a part manifest.
+//! Never reconstruct an original from parts or reopen the Inbox path.
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, BufWriter, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Seek, Write};
 use std::iter;
 
-use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
-use axum::response::Response;
 use flate2::{Compression, bufread::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 use tempfile::{NamedTempFile, TempDir, TempPath};
-use uuid::Uuid;
 
 use super::storage::{self, Backend};
-use super::{ApiError, Lease, Library, STORAGE_TIMEOUT, settings, store, upload, with_codec};
-use crate::Profile;
+use super::{ApiError, Lease, STORAGE_TIMEOUT, upload, with_codec};
 use crate::three_mf::{self, BlobKey, Limits, StagedPackage};
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Original {
-    file_name: String,
-    size: u64,
-    sha256: BlobKey,
+    pub file_name: String,
+    pub size: u64,
+    pub sha256: BlobKey,
 }
 
-pub(super) struct Package {
-    pub parts: StagedPackage,
+pub(super) struct StagedFile {
+    pub parts: Option<StagedPackage>,
     pub original: Original,
     archive: TempPath,
 }
 
-impl Package {
+impl StagedFile {
     pub(super) fn stage(
         mut input: File,
         file_name: String,
         limits: Limits,
     ) -> Result<Self, ApiError> {
-        let parts = three_mf::stage(&mut input, limits).map_err(upload::stage_error)?;
-        let (sha256, size, archive) =
-            stage_archive(input).map_err(|_| ApiError::local("stage original archive"))?;
+        let size = input
+            .metadata()
+            .map_err(|_| ApiError::local("size upload"))?
+            .len();
+        if size == 0 {
+            return Err(ApiError::invalid("Choose a non-empty file."));
+        }
+        if size > limits.archive_bytes {
+            return Err(ApiError::size_limit());
+        }
+        let parts = upload::has_3mf_extension(&file_name)
+            .then(|| three_mf::stage(&mut input, limits).map_err(upload::stage_error))
+            .transpose()?;
+        let (sha256, archive) =
+            stage_bytes(input, size).map_err(|_| ApiError::local("stage original bytes"))?;
         Ok(Self {
             parts,
             original: Original {
@@ -51,8 +58,10 @@ impl Package {
         })
     }
 
-    pub(super) fn size(&self) -> u64 {
-        self.original.size
+    pub(super) fn package(&self) -> Result<&StagedPackage, ApiError> {
+        self.parts
+            .as_ref()
+            .ok_or_else(|| ApiError::invalid("Choose a 3MF package."))
     }
 
     pub(super) async fn store(
@@ -61,7 +70,9 @@ impl Package {
         limits: Limits,
         lease: &Lease,
     ) -> Result<(), ApiError> {
-        backend.put(&self.parts).await?;
+        if let Some(parts) = &self.parts {
+            backend.put(parts).await?;
+        }
         let stored = backend
             .put_original(
                 self.original.sha256,
@@ -76,16 +87,14 @@ impl Package {
     }
 }
 
-fn stage_archive(mut input: File) -> Result<(BlobKey, u64, TempPath), three_mf::Error> {
-    let size = input.seek(SeekFrom::End(0))?;
+fn stage_bytes(mut input: File, size: u64) -> Result<(BlobKey, TempPath), three_mf::Error> {
     input.rewind()?;
     let archive = NamedTempFile::new()?;
-    // ZIP data is already compressed. Use the same gzip envelope and SHA-256
-    // namespace as parts without doing a second expensive compression pass.
+    // Use the same envelope as parts without recompressing opaque uploads.
     let mut gzip = GzEncoder::new(BufWriter::new(archive.as_file()), Compression::none());
     let digest = three_mf::copy_and_hash(&mut input, &mut gzip, "original", size)?;
     gzip.finish()?.flush()?;
-    Ok((digest, size, archive.into_temp_path()))
+    Ok((digest, archive.into_temp_path()))
 }
 
 impl Original {
@@ -156,34 +165,22 @@ impl Original {
 }
 
 pub(super) async fn download(
-    State(state): State<Library>,
-    profile: Profile,
-    path: Result<Path<(Uuid, Uuid)>, PathRejection>,
-) -> Result<Response, ApiError> {
-    let Path((project, revision)) = path.map_err(|_| ApiError::not_found())?;
-    let lease = state.begin_transfer()?;
-    let record = store::revision(&state.pool, profile.0, project, revision)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    let original = record.original.ok_or_else(ApiError::not_found)?.0;
-    let backend = settings::reader(&state, record.location_id).await?;
-    let spool = tokio::time::timeout(STORAGE_TIMEOUT, original.fetch(&backend, state.limits))
+    original: Original,
+    backend: &Backend,
+    limits: Limits,
+    lease: &Lease,
+) -> Result<(File, u64), ApiError> {
+    let spool = tokio::time::timeout(STORAGE_TIMEOUT, original.fetch(backend, limits))
         .await
         .map_err(|_| ApiError::storage("time out reading original"))??;
-    let (file, original) = with_codec(lease.clone(), move || {
+    with_codec(lease.clone(), move || {
         let mut output =
             tempfile::tempfile().map_err(|_| ApiError::local("create original spool"))?;
         original.read(&spool, &mut output)?;
         output
             .rewind()
             .map_err(|_| ApiError::local("rewind original spool"))?;
-        Ok((output, original))
+        Ok((output, original.size))
     })
-    .await?;
-    Ok(super::attachment_response(
-        file,
-        original.size,
-        &original.file_name,
-        lease,
-    ))
+    .await
 }

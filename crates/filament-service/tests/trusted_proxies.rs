@@ -274,4 +274,17 @@ async fn trusting_tailscale_serve_adds_neither_address_when_one_is_on_the_allowl
             .starts_with("::1 overlaps Moonraker on this host, ::1, on the Spoolman allowlist.")
     );
     assert!(trusted(&service).await.is_empty());
+
+    // An IPv4 entry is found and named the same way.
+    let service = service().await;
+    allow(&service, "127.0.0.0/8", "Loopback").await;
+    let (status, body) = trust_tailscale_serve(&service).await;
+    assert_eq!(status, 409);
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("127.0.0.1 overlaps Loopback, 127.0.0.0/8,")
+    );
+    assert!(trusted(&service).await.is_empty());
 }

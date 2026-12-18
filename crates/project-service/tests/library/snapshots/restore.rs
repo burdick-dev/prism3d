@@ -126,10 +126,20 @@ async fn restore_once(case: &Library, path: &str, moved: &Value) -> Uuid {
     assert_eq!(post(case, &route, &request, 200).await, receipt);
     request["title"] = json!("Different");
     post(case, &route, &request, 409).await;
-    let copy = uuid(&receipt["project_id"]);
-    assert_ne!(copy, case.id);
     let list = response_json(case.api.get("", Some(case.writer)).await, 200).await;
-    assert_eq!(list["projects"].as_array().unwrap().len(), 2);
+    let ids: Vec<_> = list["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(project_id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert!(ids.contains(&case.id));
+    let copy = ids
+        .into_iter()
+        .find(|id| *id != case.id)
+        .expect("restored project");
+    assert_eq!(receipt, json!({"project_id": copy}));
     copy
 }
 

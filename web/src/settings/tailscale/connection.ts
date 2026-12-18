@@ -20,7 +20,7 @@ export const noToken =
 export const savedLine = "Prism3D reads your tailnet's devices with the token you saved. It isn't shown again.";
 export const hint =
   "Make one in Tailscale's admin console that can read devices and nothing else. For an OAuth client, give its ID too; for an access token, leave the ID empty. Prism3D checks it with Tailscale before saving it, and never shows it again.";
-export const noSecret = "Paste an API access token, or an OAuth client's secret.";
+export const askForCredential = "Paste an API access token, or an OAuth client's secret.";
 
 /** The event the Tailscale section sends when the saved token or the devices read may have changed. */
 export const changedEvent = "prism3d:tailscale";

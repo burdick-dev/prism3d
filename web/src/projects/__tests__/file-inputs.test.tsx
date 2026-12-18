@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within }
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { ProjectsApp } from "../app";
+import { FileDialogs } from "../library/file-dialogs";
 import { RecordInputs } from "../library/record-inputs";
 import { FileAction } from "../library/save-file";
 import { workshop } from "./fixtures";
@@ -62,7 +63,11 @@ function show(action: React.ReactNode, body: unknown = history) {
   const api = fakeApi({ [`GET ${files}`]: { body }, [`POST ${files}`]: saved });
   const user = userEvent.setup();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}>{action}</QueryClientProvider>);
+  render(
+    <QueryClientProvider client={client}>
+      <FileDialogs>{action}</FileDialogs>
+    </QueryClientProvider>,
+  );
   return { api, user };
 }
 
@@ -204,7 +209,94 @@ test("32 selected revisions block only further selections until one is cleared",
 });
 
 const inputs = "/api/projects/library/clip/revisions/base-2/inputs";
-const action = <RecordInputs project={project} file={base} revision={second} number={2} />;
+const action = <RecordInputs project={project} revision={second} number={2} />;
+
+async function openHistory() {
+  const api = fakeApi({
+    "GET /api/projects/library/clip": { body: project },
+    [`GET ${files}`]: { body: history },
+    [`POST ${files}`]: saved,
+  });
+  window.history.replaceState(null, "", "/projects/library/clip");
+  const user = userEvent.setup();
+  render(<ProjectsApp />);
+  await screen.findByRole("group", { name: "clip.step, revision 2" });
+  return { api, user };
+}
+
+test("regrouping during an upload preserves the retry and its original revision ID", async () => {
+  const { api, user } = await openHistory();
+  const move = Promise.withResolvers<{ body: unknown }>();
+  api.route(`PUT ${files}/bottom/model`, () => move.promise);
+  const moved = { ...base, model_id: null };
+  api.route(`GET ${files}`, { body: { models, files: [plate, moved, lid] } });
+  const group = within(screen.getByRole("region", { name: "Base" }));
+  await user.selectOptions(group.getByRole("combobox"), "Project files");
+  await user.click(group.getByRole("button", { name: /Save revision from clip.step, revision 2/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.upload(dialog.getByLabelText("Project file"), new File(["edit"], "clip.step"));
+  await user.click(dialog.getByRole("checkbox", { name: /Lid/ }));
+  const upload = Promise.withResolvers<never>();
+  api.route(`POST ${files}`, () => upload.promise);
+  await user.click(dialog.getByRole("button", { name: "Save revision" }));
+  await dialog.findByRole("status");
+  move.resolve({ body: { file_id: "bottom", model_id: null } });
+  await group.findByText("No files yet.");
+  upload.reject(new TypeError("lost reply"));
+  await screen.findByRole("alert");
+  api.route(`POST ${files}`, saved);
+  await user.click(screen.getByRole("button", { name: "Retry save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const [attempt, retry] = api.sent("POST", files).map(({ body }) => body as FormData);
+  expect(retry.get("save_id")).toBe(attempt.get("save_id"));
+  expect(retry.get("parent_revision_id")).toBe("base-2");
+  expect(JSON.parse(String(retry.get("derivation"))).revision_ids).toEqual(["lid-1"]);
+});
+
+test("recording inputs while a save refresh is pending still shows the saved file", async () => {
+  const { api, user } = await openHistory();
+  const refresh = Promise.withResolvers<{ body: unknown }>();
+  api.route(`GET ${files}`, () => refresh.promise);
+  await user.click(screen.getByRole("button", { name: "Add file" }));
+  const add = within(screen.getByRole("dialog"));
+  await user.upload(add.getByLabelText("Project file"), new File(["note"], "notes.txt"));
+  await user.click(add.getByRole("button", { name: "Add file" }));
+  await waitFor(() => expect(api.sent("GET", files)).toHaveLength(2));
+  const derivation = { revision_ids: ["lid-1"], tool: null, settings: null };
+  const note = { ...first, id: "saved", file_name: "notes.txt" };
+  const updated = { ...base, revisions: [first, { ...second, derivation }] };
+  const added = { ...base, id: "output", file_name: note.file_name, revisions: [note] };
+  api.route(`GET ${files}`, { body: { models, files: [plate, updated, lid, added] } });
+  api.route(`PUT ${inputs}`, { body: derivation });
+  await user.click(screen.getByRole("button", { name: /Record inputs for clip.step, revision 2/ }));
+  const record = within(screen.getByRole("dialog"));
+  await user.click(record.getByRole("checkbox", { name: /Lid/ }));
+  await user.click(record.getByRole("button", { name: "Record inputs" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  refresh.resolve({ body: history });
+  expect(await screen.findByRole("heading", { name: "notes.txt" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Record inputs for clip.step, revision 2/ })).toBeNull();
+});
+
+test("a competing record stays visible with the actual inputs rather than dismissing as success", async () => {
+  const { api, user } = await openHistory();
+  const derivation = { revision_ids: ["import"], tool: "CAD editor", settings: null };
+  const updated = { ...base, revisions: [first, { ...second, derivation }] };
+  api.route(`GET ${files}`, { body: { models, files: [plate, updated, lid] } });
+  api.route(`PUT ${inputs}`, { status: 409, body: { error: "Inputs already recorded." } });
+  await user.click(screen.getByRole("button", { name: /Record inputs for clip.step, revision 2/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(dialog.getByRole("checkbox", { name: /Lid/ }));
+  await user.click(dialog.getByRole("button", { name: "Record inputs" }));
+  await screen.findByRole("link", { name: "Project files · clip.3mf, revision 1" });
+  const conflict = within(screen.getByRole("dialog"));
+  expect(conflict.getByRole("alert").textContent).toContain("Inputs already recorded");
+  expect(conflict.getByText("Project files · clip.3mf, revision 1")).toBeTruthy();
+  expect(conflict.getByText("CAD editor")).toBeTruthy();
+  expect(conflict.queryByRole("checkbox")).toBeNull();
+  await user.click(conflict.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
 
 test("recording uses cached choices and replaces the action with confirmed inputs even if history goes offline", async () => {
   const api = fakeApi({
@@ -264,8 +356,8 @@ test("readers and revisions with recorded inputs have no write action", () => {
   show(
     <>
       <FileAction project={reader} />
-      <RecordInputs project={reader} file={base} revision={first} number={1} />
-      <RecordInputs project={project} file={base} revision={recorded} number={2} />
+      <RecordInputs project={reader} revision={first} number={1} />
+      <RecordInputs project={project} revision={recorded} number={2} />
     </>,
   );
   expect(screen.queryByRole("button")).toBeNull();

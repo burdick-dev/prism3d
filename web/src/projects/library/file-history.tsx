@@ -58,7 +58,7 @@ function RevisionRow({ project, file, revision, number, parent }: RowProps) {
           <RevisionFacts file={file} revision={revision} />
           {!imported && <RevisionDetails file={file} revision={revision} label={label} />}
         </div>
-        <RevisionActions project={project} file={file} revision={revision} number={number} />
+        <RevisionActions project={project} revision={revision} number={number} />
       </div>
       <Lineage revision={revision} />
       {imported && <ImportDownloads project={project} />}
@@ -82,7 +82,7 @@ function UploadHeading({ name, number, parent }: { name: string; number: number;
   );
 }
 
-function RevisionActions({ project, file, revision, number }: RowProps) {
+function RevisionActions({ project, revision, number }: Pick<RowProps, "project" | "revision" | "number">) {
   const label = `${revision.file_name}, revision ${number}`;
   const download = projectDownload({ id: project.id, revision_id: revision.id }, "original");
   const lineage = useLineage();
@@ -94,7 +94,7 @@ function RevisionActions({ project, file, revision, number }: RowProps) {
         </a>
       )}
       <FileAction project={project} parent={{ revision, number }} />
-      {lineage && <RecordInputs project={project} file={file} revision={revision} number={number} />}
+      {lineage && <RecordInputs project={project} revision={revision} number={number} />}
     </div>
   );
 }

@@ -35,10 +35,10 @@ export function revisionChoices(history: ProjectHistory) {
   const counts = new Map<string, number>();
   const choices = history.files.flatMap((file) => {
     const model = models.get(file.model_id ?? "") ?? "Project files";
-    return file.revisions.map(({ id, file_name }, index) => {
+    return file.revisions.map(({ id, file_name, derivation }, index) => {
       const label = `${model} · ${file_name}, revision ${index + 1}`;
       counts.set(label, (counts.get(label) ?? 0) + 1);
-      return { fileId: file.id, id, label };
+      return { fileId: file.id, id, label, derivation };
     });
   });
   for (const choice of choices) {

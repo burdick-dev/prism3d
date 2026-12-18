@@ -75,10 +75,12 @@ export function newImportId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** A rejected package needs a different file, not another attempt at the same upload. */
-export class InvalidImport extends Error {}
+/** Unlike an interrupted save, a rejected import can be edited before resubmitting. */
+export class ImportRejected extends Error {}
 
-export class DestinationConflict extends Error {}
+export class InvalidFile extends ImportRejected {}
+
+export class DestinationConflict extends ImportRejected {}
 
 export class LibraryReadError extends Error {
   constructor(readonly status: number) {
@@ -184,19 +186,33 @@ function importForm({ import_id, destination, source_url, source, title, creator
   return body;
 }
 
+type SaveReply = Partial<Project> & { error?: unknown; code?: unknown };
+
 async function readSaveReply(response: Response, source: ImportSource): Promise<Project> {
-  const reply: (Partial<Project> & { error?: unknown }) | null = await response.json().catch(() => null);
-  const message = errorMessage(reply?.error, saveFallback);
-  if (response.status === 409) throw new DestinationConflict(message);
-  if (response.status === 422 && source.kind === "inbox") {
-    throw new InvalidImport(
-      "The Inbox file changed or is invalid. Reopen the Inbox to refresh and select a 3MF again.",
-    );
-  }
-  if ([413, 422].includes(response.status)) throw new InvalidImport(message);
-  if (![200, 201].includes(response.status)) throw new Error(message);
+  const reply: SaveReply | null = await response.json().catch(() => null);
+  if (![200, 201].includes(response.status)) throw saveError(response.status, source, reply);
   if (!isProject(reply)) throw new Error(saveFallback);
   return reply;
+}
+
+function saveError(status: number, source: ImportSource, reply: SaveReply | null) {
+  const error = reply?.error;
+  if (status === 409) return new DestinationConflict(errorMessage(error, saveFallback));
+  if (status === 413) return new InvalidFile(errorMessage(error, "The 3MF exceeds the size or part limit."));
+  if (status === 422) return validationError(source, reply);
+  return new Error(errorMessage(error, saveFallback));
+}
+
+function validationError(source: ImportSource, reply: SaveReply | null) {
+  const message = errorMessage(reply?.error, "");
+  if (!message) {
+    const fallback =
+      source.kind === "inbox"
+        ? "The Inbox file changed or is invalid. Reopen the Inbox to refresh and select a 3MF again."
+        : "Choose a valid 3MF file again.";
+    return new InvalidFile(fallback);
+  }
+  return reply?.code === "invalid_file" ? new InvalidFile(message) : new ImportRejected(message);
 }
 
 function errorMessage(error: unknown, fallback: string) {

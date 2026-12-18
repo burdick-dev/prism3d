@@ -1,5 +1,7 @@
-use std::fs::{self, File};
 use std::time::SystemTime;
+
+use tokio::fs;
+use tokio::task::spawn_blocking;
 
 use super::*;
 
@@ -12,10 +14,10 @@ struct Inbox {
 impl Inbox {
     async fn start() -> Self {
         let profile = Uuid::new_v4();
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
-        fs::create_dir(root.join("input")).unwrap();
-        fs::create_dir(root.join("output")).unwrap();
+        let directory = spawn_blocking(tempfile::tempdir).await.unwrap().unwrap();
+        let root = fs::canonicalize(directory.path()).await.unwrap();
+        fs::create_dir(root.join("input")).await.unwrap();
+        fs::create_dir(root.join("output")).await.unwrap();
         let config = Config::from_lookup(|key| match key {
             "PROJECT_INBOXES" => Some(
                 json!({
@@ -49,12 +51,14 @@ impl Inbox {
         response["locations"][0]["id"].as_str().unwrap().to_owned()
     }
 
-    fn put(&self, bytes: &[u8]) -> std::path::PathBuf {
+    async fn put(&self, bytes: &[u8]) -> std::path::PathBuf {
         let path = self.directory.path().join("input").join(FILE_NAME);
-        fs::write(&path, bytes).unwrap();
-        File::open(&path)
+        fs::write(&path, bytes).await.unwrap();
+        fs::File::open(&path)
+            .await
             .unwrap()
             .set_modified(SystemTime::now() - Duration::from_secs(60))
+            .await
             .unwrap();
         path
     }
@@ -102,7 +106,7 @@ async fn only_allowed_profiles_see_or_import_from_a_named_inbox() {
     );
     let empty = inbox.list(Some(inbox.profile), "My models", 200).await;
     assert_eq!(empty, json!({"files":[],"truncated":false}));
-    inbox.put(&fixture());
+    inbox.put(&fixture()).await;
     let id = inbox.connect().await;
     let version = inbox.version().await;
     inbox.list(None, "My models", 401).await;
@@ -130,7 +134,7 @@ async fn import_keeps_the_original_and_replays_after_the_input_disappears() {
     let inbox = Inbox::start().await;
     let id = inbox.connect().await;
     let bytes = fixture();
-    let original = inbox.put(&bytes);
+    let original = inbox.put(&bytes).await;
     let version = inbox.version().await;
     let receipt = Uuid::new_v4();
     let import = || {
@@ -143,9 +147,11 @@ async fn import_keeps_the_original_and_replays_after_the_input_disappears() {
     assert_eq!(project["title"], "From Discover");
     assert_eq!(project["source_url"], SOURCE);
     assert_eq!(project["location_id"], id);
-    assert_eq!(fs::read(&original).unwrap(), bytes);
-    assert_eq!(fs::read_dir(original.parent().unwrap()).unwrap().count(), 1);
-    fs::remove_file(original).unwrap();
+    assert_eq!(fs::read(&original).await.unwrap(), bytes);
+    let mut files = fs::read_dir(original.parent().unwrap()).await.unwrap();
+    assert_eq!(files.next_entry().await.unwrap().unwrap().path(), original);
+    assert!(files.next_entry().await.unwrap().is_none());
+    fs::remove_file(original).await.unwrap();
     assert_eq!(response_json(import().await, 200).await, project);
     let path = format!(
         "/{}/revisions/{}/download",
@@ -161,12 +167,19 @@ async fn import_keeps_the_original_and_replays_after_the_input_disappears() {
 async fn changed_invalid_and_ambiguous_inbox_inputs_never_publish() {
     let inbox = Inbox::start().await;
     let id = inbox.connect().await;
-    inbox.put(b"not a 3mf");
+    inbox.put(b"not a 3mf").await;
     let old = inbox.version().await;
     let submit = |form| inbox.api.import(inbox.profile, form);
-    response_json(submit(selection(Uuid::new_v4(), &id, &old)).await, 422).await;
-    inbox.put(&fixture());
-    response_json(submit(selection(Uuid::new_v4(), &id, &old)).await, 422).await;
+    let invalid = response_json(submit(selection(Uuid::new_v4(), &id, &old)).await, 422).await;
+    assert_eq!(invalid["code"], "invalid_file");
+    assert_eq!(invalid["error"], "The file is not a supported 3MF package.");
+    inbox.put(&fixture()).await;
+    let stale = response_json(submit(selection(Uuid::new_v4(), &id, &old)).await, 422).await;
+    assert_eq!(stale["code"], "invalid_file");
+    assert_eq!(
+        stale["error"],
+        "Refresh the Inbox and choose the file again."
+    );
     let version = inbox.version().await;
     let with_file = selection(Uuid::new_v4(), &id, &version)
         .part("file", Part::bytes(fixture()).file_name(FILE_NAME));
@@ -180,4 +193,28 @@ async fn changed_invalid_and_ambiguous_inbox_inputs_never_publish() {
     }
     let list = response_json(inbox.api.get("", Some(inbox.profile)).await, 200).await;
     assert_eq!(list["projects"], json!([]));
+}
+
+#[tokio::test]
+async fn correcting_text_after_a_validation_failure_can_reuse_the_same_inbox_file() {
+    let inbox = Inbox::start().await;
+    let id = inbox.connect().await;
+    inbox.put(&fixture()).await;
+    let version = inbox.version().await;
+    let submit = |form| inbox.api.import(inbox.profile, form);
+    let invalid = selection(Uuid::new_v4(), &id, &version).text("title", "X".repeat(4097));
+    let rejection = response_json(submit(invalid).await, 422).await;
+    assert!(rejection.get("code").is_none());
+    assert_eq!(
+        rejection["error"],
+        "Import text fields must be at most 4096 bytes."
+    );
+    let bad_id = selection(Uuid::new_v4(), "not-a-location", &version);
+    let rejection = response_json(submit(bad_id).await, 422).await;
+    assert!(rejection.get("code").is_none());
+    assert_eq!(rejection["error"], "Choose a valid storage location.");
+    let corrected = selection(Uuid::new_v4(), &id, &version).text("title", "Corrected");
+    let saved = response_json(submit(corrected).await, 201).await;
+    assert_eq!(saved["title"], "Corrected");
+    assert_eq!(saved["file_name"], FILE_NAME);
 }

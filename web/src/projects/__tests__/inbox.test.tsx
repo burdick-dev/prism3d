@@ -108,7 +108,50 @@ test("the Discover Inbox replaces the drop target and can switch back without sa
   expect(api.sent("POST", library)).toHaveLength(0);
 });
 
-test("Discover reopens the rejected file's Inbox without dropping the listing or importing automatically", async () => {
+test("Discover keeps the Inbox version and listing while a rejected destination is corrected", async () => {
+  const { api, user } = open("/projects/", [downloads]);
+  await user.type(await screen.findByRole("searchbox"), "zebra{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Import this model" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.selectOptions(await dialog.findByRole("combobox", { name: "Save to" }), archive.id);
+  await user.click(dialog.getByRole("button", { name: "Choose from Inbox" }));
+  const error = "Choose a valid storage location.";
+  api.route(`POST ${library}`, { status: 422, body: { error } });
+  await user.click(await dialog.findByRole("button", { name: "Import zebra.3mf" }));
+  expect((await dialog.findByRole("alert")).textContent).toBe(error);
+  expect(dialog.getByText(file.name)).toBeTruthy();
+  expect(dialog.getByRole<HTMLSelectElement>("combobox", { name: "Save to" }).value).toBe(archive.id);
+
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Resume import" }));
+  const destination = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Save to" });
+  expect(destination.value).toBe(archive.id);
+  await user.selectOptions(destination, workshop.id);
+  api.route(`POST ${library}`, {
+    status: 201,
+    body: { ...saved, location_id: workshop.id, location_name: workshop.name },
+  });
+  await user.click(screen.getByRole("button", { name: "Retry import" }));
+  expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
+  const retry = api.sent("POST", library)[1].body as FormData;
+  expect(Object.fromEntries(retry)).toMatchObject({
+    location_id: workshop.id,
+    source_url: listing.url,
+    search_title: listing.title,
+    search_snippet: listing.snippet,
+    search_thumbnail_url: listing.thumbnail_url,
+    inbox: downloads,
+    inbox_file: file.name,
+    inbox_version: file.version,
+  });
+});
+
+test.each([
+  [{ status: 422, body: { code: "invalid_file", error: "Unsupported 3MF package." } }, /^Unsupported 3MF package\.$/],
+  [{ status: 422, body: { code: "invalid_file" } }, /refresh.*select/i],
+  [{ status: 422 }, /refresh.*select/i],
+  [{ status: 413 }, /size|limit|large/i],
+] as const)("Discover requires fresh selection and remembers the folder (%p)", async (reply, reason) => {
   const { api, user } = open("/projects/", ["Shared", downloads]);
   await user.type(await screen.findByRole("searchbox"), "zebra{Enter}");
   await user.click(await screen.findByRole("button", { name: "Import this model" }));
@@ -116,9 +159,9 @@ test("Discover reopens the rejected file's Inbox without dropping the listing or
   await dialog.findByRole("combobox", { name: "Save to" });
   await user.click(dialog.getByRole("button", { name: "Choose from Inbox" }));
   await user.selectOptions(dialog.getByRole("combobox", { name: "Inbox folder" }), downloads);
-  api.route(`POST ${library}`, { status: 422 });
+  api.route(`POST ${library}`, reply);
   await user.click(await dialog.findByRole("button", { name: "Import zebra.3mf" }));
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/refresh.*select/i);
+  expect((await dialog.findByRole("alert")).textContent).toMatch(reason);
   expect(dialog.getByText(listing.title)).toBeTruthy();
   expect(dialog.queryByRole("button", { name: "Retry import" })).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Choose from Inbox" }));
@@ -225,6 +268,40 @@ test("manual selection can switch back to a local upload without sending Inbox f
   expect(body.has("inbox_version")).toBe(false);
 });
 
+test("manual import can correct overlong text without reselecting the Inbox file or destination", async () => {
+  const { api, user } = open(manual, [downloads]);
+  await user.click(await screen.findByRole("button", { name: "Choose from Inbox" }));
+  await user.click(await screen.findByRole("button", { name: "Select zebra.3mf" }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Save to" }), archive.id);
+  await user.type(screen.getByLabelText("Original listing URL"), listing.url);
+  await user.type(screen.getByLabelText("Creator (optional)"), "Ada");
+  const title = screen.getByLabelText<HTMLInputElement>("Project name");
+  await user.click(title);
+  await user.paste("x".repeat(4097));
+  const error = "Import text fields must be at most 4096 bytes.";
+  api.route(`POST ${library}`, { status: 422, body: { error } });
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
+  await user.click(save);
+  expect((await screen.findByRole("alert")).textContent).toBe(error);
+  expect(screen.getByRole("status").textContent).toContain(file.name);
+  expect(title.value).toHaveLength(4097);
+  await user.clear(title);
+  await user.type(title, saved.title);
+  api.route(`POST ${library}`, { status: 201, body: saved });
+  await user.click(save);
+  expect(await screen.findByRole("heading", { name: saved.title })).toBeTruthy();
+  const retry = api.sent("POST", library)[1].body as FormData;
+  expect(Object.fromEntries(retry)).toMatchObject({
+    location_id: archive.id,
+    source_url: listing.url,
+    creator: "Ada",
+    title: saved.title,
+    inbox: downloads,
+    inbox_file: file.name,
+    inbox_version: file.version,
+  });
+});
+
 test("a rejected Inbox version requires a fresh choice without losing the manual attribution", async () => {
   const { api, user } = open(manual, ["Shared", downloads]);
   const choose = await screen.findByRole("button", { name: "Choose from Inbox" });
@@ -234,10 +311,10 @@ test("a rejected Inbox version requires a fresh choice without losing the manual
   await user.type(screen.getByLabelText("Original listing URL"), listing.url);
   await user.type(screen.getByLabelText("Creator (optional)"), "Ada");
   await user.selectOptions(screen.getByRole("combobox", { name: "Save to" }), archive.id);
-  api.route(`POST ${library}`, { status: 422, body: { error: "File changed." } });
+  api.route(`POST ${library}`, { status: 422, body: { code: "invalid_file", error: "File changed." } });
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
   await user.click(save);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/refresh.*select/i);
+  expect((await screen.findByRole("alert")).textContent).toBe("File changed.");
   expect(save.disabled).toBe(true);
 
   api.route(`GET ${inbox}`, { body: { files: [{ ...file, version: "new" }], truncated: false } });

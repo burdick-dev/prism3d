@@ -16,6 +16,7 @@ use crate::details::stored;
 #[derive(Debug, sqlx::FromRow)]
 pub struct Row {
     pub id: Uuid,
+    pub number: i64,
     pub code: String,
     pub details: Json<Stored>,
     pub color_id: Option<String>,
@@ -87,7 +88,7 @@ pub async fn read(pool: &PgPool, codes: &[String]) -> Result<Vec<Read>, sqlx::Er
         .execute(&mut *tx)
         .await?;
     let rows: Vec<Row> = sqlx::query_as(concat!(
-        "select s.id, s.code, ",
+        "select s.id, s.number, s.code, ",
         stored!(),
         " as details, s.catalog_id::text as color_id, \
          s.remaining_weight_grams::float8 as remaining_grams, \

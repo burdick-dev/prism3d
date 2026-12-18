@@ -33,7 +33,7 @@ fn hexes(color: &Color) -> Vec<String> {
 /// A color's hexes as `#RRGGBB`, once each: each of a multicolor filament's `hexes`, or its one
 /// `hex`. A hex with alpha keeps its color, and one that is not a color is left out. A spool's
 /// copy of a color and the catalog's color answer the same way.
-pub(super) fn hex_list(hexes: &[String], hex: Option<&String>) -> Vec<String> {
+pub(crate) fn hex_list(hexes: &[String], hex: Option<&String>) -> Vec<String> {
     let given: Vec<&String> = if hexes.is_empty() {
         hex.into_iter().collect()
     } else {

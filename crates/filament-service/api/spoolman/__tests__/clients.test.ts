@@ -20,8 +20,14 @@ const moonraker = () => structuredClone(contracts["moonraker.yaml"]);
 const octoprint = () => structuredClone(contracts["octoprint-spoolman.yaml"]);
 
 describe("each client's contract", () => {
-  test("covers Moonraker and OctoPrint-Spoolman, from pinned source", () => {
-    expect(names.sort()).toEqual(["moonraker.yaml", "octoprint-spoolman.yaml"]);
+  test("covers each client ADR 0014 names, from pinned source", () => {
+    expect(names.sort()).toEqual([
+      "fluidd.yaml",
+      "home-assistant.yaml",
+      "mainsail.yaml",
+      "moonraker.yaml",
+      "octoprint-spoolman.yaml",
+    ]);
     for (const contract of Object.values(contracts)) {
       expect(contract.source).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+\/(blob|tree)\/[0-9a-f]{40}\//);
       expect(contract.read).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -37,8 +43,8 @@ describe("each client's contract", () => {
 describe("holding a contract against the document", () => {
   test("names a call the document does not serve", () => {
     const contract = moonraker();
-    contract.calls.push({ what: "Weighs", method: "put", path: "/spool/{spool_id}/measure", answers: {} });
-    expect(misfits(document(), contract)).toEqual(["Moonraker: PUT /spool/{spool_id}/measure is not served"]);
+    contract.calls.push({ what: "Backs up", method: "post", path: "/backup", answers: {} });
+    expect(misfits(document(), contract)).toEqual(["Moonraker: POST /backup is not served"]);
   });
 
   test("names a websocket on a path that has none", () => {
@@ -90,5 +96,21 @@ describe("holding a contract against the document", () => {
     expect(misfits(spool, octoprint())).toEqual([
       "OctoPrint-Spoolman GET /spool: 200 /*/used_weight: used_weight is not always sent",
     ]);
+  });
+
+  test("reaches a templated path by a concrete one", () => {
+    const contract = moonraker();
+    contract.calls = [{ what: "Reads", method: "get", path: "/setting/currency", answers: { "200": { needs: ["/value"] } } }];
+    expect(misfits(document(), contract)).toEqual([]);
+    contract.calls[0].path = "/setting/currency/history";
+    expect(misfits(document(), contract)).toEqual(["Moonraker: GET /setting/currency/history is not served"]);
+  });
+
+  test("follows a field into any one of several answers", () => {
+    const contract = moonraker();
+    contract.calls = [{ what: "Watches", websocket: "/", answers: { "299": { reads: ["/payload/filament", "/payload/name"] } } }];
+    expect(misfits(document(), contract)).toEqual([]);
+    contract.calls[0].answers["299"].reads = ["/payload/spool_code"];
+    expect(misfits(document(), contract)).toEqual(["Moonraker websocket /: 299 /payload/spool_code: no spool_code"]);
   });
 });

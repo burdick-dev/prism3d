@@ -41,8 +41,14 @@ function typeOf(value: unknown): string {
   return typeof value;
 }
 
-/** Walks `pointer`, where `*` is any item of a list, and says where it stops or is not always sent. */
+/** Walks `pointer`, where `*` is any item of a list, and says where it stops or is not always sent.
+ * Where a schema is one of several, the pointer may follow any of them. */
 function follow(document: Node, schema: Node, pointer: string, needed: boolean): string | undefined {
+  const options = resolve(document, schema)?.oneOf;
+  if (Array.isArray(options)) {
+    const problems = options.map((option: Node) => follow(document, option, pointer, needed));
+    return problems.includes(undefined) ? undefined : problems[0];
+  }
   let at = resolve(document, schema);
   for (const segment of pointer.split("/").slice(1)) {
     if (segment === "*") {
@@ -58,11 +64,25 @@ function follow(document: Node, schema: Node, pointer: string, needed: boolean):
   return undefined;
 }
 
+/** Whether `template`, such as `/field/{entity_type}`, names `path`, such as `/field/spool`. */
+function names(template: string, path: string): boolean {
+  const pattern = template.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{[^/}]+\}/g, "[^/]+");
+  return new RegExp(`^${pattern}$`).test(path);
+}
+
+/** The path item a call's path reaches: its own, or else a template that names it. */
+function pathItem(document: Node, path: string): Node {
+  const paths = document.paths ?? {};
+  if (paths[path]) return paths[path];
+  const template = Object.keys(paths).find((template) => template.includes("{") && names(template, path));
+  return template ? paths[template] : undefined;
+}
+
 /** The operation a call reaches, or why it reaches none. */
 function operationOf(document: Node, call: Call): Node | string {
   const path = call.websocket ?? call.path ?? "";
   const method = call.websocket ? "get" : (call.method ?? "");
-  const operation = document.paths?.[path]?.[method];
+  const operation = pathItem(document, path)?.[method];
   if (!operation) return `${method.toUpperCase()} ${path} is not served`;
   if (call.websocket && !operation.responses?.["299"]) return `${path} is not a websocket`;
   return operation;

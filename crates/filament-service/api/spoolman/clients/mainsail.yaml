@@ -1,0 +1,63 @@
+# The calls Mainsail makes to a Spoolman server, and the fields it reads, from its source
+# (ADR 0014). Mainsail reaches Spoolman only through Moonraker's `server.spoolman.proxy`, with a
+# path under `/v1/`, which Moonraker sends to its [spoolman] `server` plus `/api`; each path here
+# is that Spoolman path, under `/api/v1`. It asks for v2 answers, so an error reaches it as
+# Moonraker's status and message, which it shows. It opens no Spoolman websocket, and its button to
+# the spool manager opens the [spoolman] `server` URL in the browser.
+client: Mainsail
+source: https://github.com/mainsail-crew/mainsail/tree/d5fc19d066ea117bd65ce0c842e23d23673502d6/src
+read: 2026-12-18
+calls:
+  - what: >-
+      Lists the spools, with no query, so archived spools are left out: when Moonraker connects to
+      Spoolman or reconnects, and each time the change-spool dialog opens. The dialog, the tool,
+      MMU and AFC panels read spools from this list by `id`; the dialog reads `filament` without a
+      fallback, and searches `comment`, `location`, and the filament's name, material and vendor.
+    method: get
+    path: /spool
+    answers:
+      "200":
+        needs: [/*/id, /*/filament]
+        reads:
+          - /*/comment
+          - /*/location
+          - /*/last_used
+          - /*/initial_weight
+          - /*/remaining_weight
+          - /*/used_weight
+          - /*/remaining_length
+          - /*/filament/name
+          - /*/filament/material
+          - /*/filament/vendor/name
+          - /*/filament/weight
+          - /*/filament/color_hex
+          - /*/filament/multi_color_hexes
+          - /*/filament/multi_color_direction
+          - /*/filament/settings_extruder_temp
+          - /*/filament/settings_bed_temp
+  - what: >-
+      Reads Moonraker's active spool: when it connects, when the active spool changes, every 30
+      seconds while printing, and when a print pauses or ends. It replaces that spool in the list
+      by `id`, and the active-spool panel and print-start dialog read `filament` without a fallback.
+    method: get
+    path: /spool/{spool_id}
+    answers:
+      "200":
+        needs: [/id, /filament]
+        reads:
+          - /comment
+          - /location
+          - /last_used
+          - /initial_weight
+          - /remaining_weight
+          - /used_weight
+          - /remaining_length
+          - /filament/name
+          - /filament/material
+          - /filament/vendor/name
+          - /filament/weight
+          - /filament/color_hex
+          - /filament/multi_color_hexes
+          - /filament/multi_color_direction
+          - /filament/settings_extruder_temp
+          - /filament/settings_bed_temp

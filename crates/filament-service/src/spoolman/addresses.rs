@@ -14,6 +14,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::delete;
 use axum::routing::get;
+use axum::routing::post;
 use chrono::DateTime;
 use chrono::Utc;
 use serde::Deserialize;
@@ -32,6 +33,7 @@ use crate::network::SHOWN;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/spoolman/addresses", get(list).post(add))
+        .route("/api/filament/spoolman/addresses/tailnet", post(add_device))
         .route("/api/filament/spoolman/addresses/{id}", delete(remove))
 }
 
@@ -43,12 +45,20 @@ pub struct Address {
     pub name: String,
     pub created_at: DateTime<Utc>,
     pub last_request_at: Option<DateTime<Utc>>,
+    /// The tailnet device this entry follows (ADR 0025), when it was added from one.
+    #[sqlx(default)]
+    pub tailnet_device: Option<String>,
+    /// When that device left the tailnet. Its entries stay at its last addresses.
+    #[sqlx(default)]
+    pub device_gone_since: Option<DateTime<Utc>>,
 }
 
 async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     let addresses: Vec<Address> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "select id, {SHOWN} as network, name, created_at, last_request_at \
-         from spoolman_addresses order by created_at, id"
+        "select s.id, {SHOWN} as network, s.name, s.created_at, s.last_request_at, \
+         s.tailnet_device, d.gone_since as device_gone_since \
+         from spoolman_addresses s left join tailnet_devices d on d.id = s.tailnet_device \
+         order by s.created_at, network, s.id"
     )))
     .fetch_all(&state.pool)
     .await?;
@@ -97,21 +107,24 @@ async fn add(
         "spoolman_addresses",
         "last_request_at",
         checked,
-        &[
-            Refusal {
-                constraint: "spoolman_addresses_no_overlap",
-                table: "spoolman_addresses",
-                says: overlapping,
-            },
-            Refusal {
-                constraint: "spoolman_addresses_apart",
-                table: "trusted_proxies",
-                says: proxy_in_the_way,
-            },
-        ],
+        &REFUSALS,
     )
     .await
 }
+
+/// What refuses an entry: another entry, or a trusted proxy, in the way.
+const REFUSALS: [Refusal; 2] = [
+    Refusal {
+        constraint: "spoolman_addresses_no_overlap",
+        table: "spoolman_addresses",
+        says: overlapping,
+    },
+    Refusal {
+        constraint: "spoolman_addresses_apart",
+        table: "trusted_proxies",
+        says: proxy_in_the_way,
+    },
+];
 
 /// Why an entry overlapping a trusted proxy was refused: the allowlist would admit everyone behind
 /// the proxy.
@@ -128,6 +141,53 @@ fn proxy_in_the_way(found: Option<Overlap>) -> Failure {
         "{ours} overlaps {name}, {shown}, a trusted proxy. An allowed address can't be a trusted \
          proxy's, or everyone behind the proxy could reach the Spoolman-compatible API."
     ))
+}
+
+#[derive(Deserialize)]
+struct AddingDevice {
+    device: String,
+}
+
+/// Adds a tailnet device (ADR 0025): one entry for each of its addresses, named for it, which then
+/// follow it as its addresses change. Refused like an entry typed in when one of them overlaps.
+async fn add_device(
+    State(state): State<AppState>,
+    adding: Result<Json<AddingDevice>, JsonRejection>,
+) -> Result<Response, Failure> {
+    let Json(adding) = adding?;
+    let device: Option<(String, Vec<String>, bool)> = sqlx::query_as(
+        "select d.name, array(select host(a) from unnest(d.addresses) a), \
+         exists (select 1 from spoolman_addresses s where s.tailnet_device = d.id) \
+         from tailnet_devices d where d.id = $1 and d.gone_since is null",
+    )
+    .bind(&adding.device)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((name, addresses, listed)) = device else {
+        return Err(Failure::NotFound(
+            "That device is not on the tailnet now. Reload to see the devices there are.".into(),
+        ));
+    };
+    if listed {
+        return Err(Failure::Conflict(format!("{name} is already listed.")));
+    }
+    let added: Result<Vec<Address>, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "insert into spoolman_addresses (id, network, name, tailnet_device) \
+         select gen_random_uuid(), network(a::inet), $2, $3 from unnest($1::text[]) a \
+         returning id, {SHOWN} as network, name, created_at, last_request_at, tailnet_device"
+    )))
+    .bind(&addresses)
+    .bind(&name)
+    .bind(&adding.device)
+    .fetch_all(&state.pool)
+    .await;
+    match added {
+        Ok(added) => Ok((StatusCode::CREATED, Json(json!({ "addresses": added }))).into_response()),
+        Err(error) => {
+            let networks: Vec<&str> = addresses.iter().map(String::as_str).collect();
+            Err(network::refused(&state.pool, error, &REFUSALS, &networks).await)
+        }
+    }
 }
 
 async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {

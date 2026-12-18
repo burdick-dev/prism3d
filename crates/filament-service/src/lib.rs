@@ -56,6 +56,7 @@ mod spool_name;
 mod spoolman;
 mod spools;
 mod tags;
+mod tailscale;
 mod trusted_proxies;
 mod used_up;
 mod web;
@@ -83,6 +84,8 @@ pub struct AppState {
     pub public_url: Arc<str>,
     /// The change streams open on this process (ADR 0020).
     pub changes: changes::Changes,
+    /// Tailscale's API, asked only while Settings keeps a credential (ADR 0025).
+    pub tailscale: tailscale::api::Api,
 }
 
 /// This service's migration history. `prism3d` records its own in `_sqlx_migrations`.
@@ -100,6 +103,9 @@ pub const DEFAULT_CATALOG: &str = "/usr/share/filament/catalog";
 /// image puts it here.
 pub const DEFAULT_WEB_ROOT: &str = "/usr/share/filament/web";
 
+/// Where Tailscale's API is unless `TAILSCALE_API_URL` says otherwise (ADR 0025).
+pub use tailscale::api::DEFAULT_API as DEFAULT_TAILSCALE_API;
+
 /// Everything the service reads from its environment, checked before anything starts.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -108,11 +114,13 @@ pub struct Settings {
     pub bind: SocketAddr,
     pub catalog: PathBuf,
     pub web_root: PathBuf,
+    /// Tailscale's API, `https://api.tailscale.com` unless `TAILSCALE_API_URL` says otherwise.
+    pub tailscale_api: String,
 }
 
 impl Settings {
     /// Reads `DATABASE_URL`, `PRISM3D_PUBLIC_URL`, `FILAMENT_BIND`, `FILAMENT_CATALOG` and
-    /// `FILAMENT_WEB_ROOT` through `lookup`, which is `std::env::var` in the program.
+    /// `FILAMENT_WEB_ROOT` and `TAILSCALE_API_URL` through `lookup`, which is `std::env::var` in the program.
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
         let public_url = lookup("PRISM3D_PUBLIC_URL")
@@ -126,12 +134,15 @@ impl Settings {
         };
         let catalog = lookup("FILAMENT_CATALOG").unwrap_or_else(|| DEFAULT_CATALOG.into());
         let web_root = lookup("FILAMENT_WEB_ROOT").unwrap_or_else(|| DEFAULT_WEB_ROOT.into());
+        let tailscale_api =
+            lookup("TAILSCALE_API_URL").unwrap_or_else(|| DEFAULT_TAILSCALE_API.into());
         Ok(Self {
             database_url,
             public_url,
             bind,
             catalog: catalog.into(),
             web_root: web_root.into(),
+            tailscale_api,
         })
     }
 }
@@ -193,6 +204,8 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
     tokio::spawn(printer_moves::watch(pool.clone()));
+    let tailscale = tailscale::api::Api::new(&settings.tailscale_api);
+    tokio::spawn(tailscale::watch(pool.clone(), tailscale.clone()));
     let changes = changes::Changes::default();
     // The listener's own pool, so the service's pool can close while it holds its connection.
     let listener_pool = sqlx::postgres::PgPoolOptions::new()
@@ -208,6 +221,7 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), String>
         &settings.web_root,
         &settings.public_url,
         changes,
+        tailscale,
     );
     Ok((listener, router))
 }
@@ -256,6 +270,7 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
         web_root,
         public_url,
         changes::Changes::default(),
+        tailscale::api::Api::new(tailscale::api::DEFAULT_API),
     )
 }
 
@@ -265,12 +280,14 @@ fn app(
     web_root: &Path,
     public_url: &str,
     changes: changes::Changes,
+    tailscale: tailscale::api::Api,
 ) -> Router {
     let state = AppState {
         pool,
         catalog: Arc::new(catalog),
         public_url: public_url.into(),
         changes,
+        tailscale,
     };
     Router::new()
         .route("/api/filament/health", get(health))
@@ -285,6 +302,7 @@ fn app(
         .merge(spools::routes())
         .merge(spoolman::routes(state.clone()))
         .merge(trusted_proxies::routes())
+        .merge(tailscale::routes())
         .merge(printer_slot::routes())
         .merge(public_api::routes())
         .merge(rfid_tags::routes())

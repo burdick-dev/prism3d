@@ -2,8 +2,10 @@ import { useId, useState } from "react";
 import { Button } from "../ui";
 import type { Community, SearchResult, SearchScope } from "./data/api";
 import type { useDiscoverSearch } from "./data/use-discover";
-import { IMPORT_PROJECT, type ImportContext, LIBRARY } from "./location";
+import { ImportDownload } from "./library/import-download";
+import { LIBRARY } from "./location";
 import { ProjectLink } from "./project-link";
+import { ResultThumbnail } from "./result-thumbnail";
 
 type SearchViewProps = {
   submitted: SearchScope;
@@ -60,15 +62,11 @@ function SearchMatches({
       <header className="project-result-heading">
         <h2>Results for “{query}”</h2>
         <p role="status">
-          {results.length} {results.length === 1 ? "result" : "results"}. Opens the original site in a new tab.
+          {results.length} {results.length === 1 ? "result" : "results"}. Listings open in a separate window or tab.
         </p>
       </header>
       {results.map((result) => (
-        <ResultCard
-          key={result.url}
-          result={result}
-          importContext={canImport ? { results, source: result.url } : undefined}
-        />
+        <ResultCard key={result.url} result={result} canImport={canImport} />
       ))}
     </section>
   );
@@ -137,7 +135,7 @@ function NoResults({
   );
 }
 
-function ResultCard({ result, importContext }: { result: SearchResult; importContext?: ImportContext }) {
+function ResultCard({ result, canImport }: { result: SearchResult; canImport: boolean }) {
   const title = useId();
   const [copyStatus, setCopyStatus] = useState("");
 
@@ -161,37 +159,15 @@ function ResultCard({ result, importContext }: { result: SearchResult; importCon
         </div>
       </div>
       <div className="project-result-actions">
-        <a className="project-open" href={result.url} target="_blank" rel="noreferrer">
+        {canImport ? <ImportDownload result={result} /> : null}
+        <a className={canImport ? "project-chip" : "project-open"} href={result.url} target="_blank" rel="noreferrer">
           Open on site <span aria-hidden="true">↗</span>
         </a>
         <Button type="button" className="project-chip" onClick={() => void copy()}>
           Copy source link
         </Button>
-        {importContext ? (
-          <ProjectLink className="project-chip" href={IMPORT_PROJECT} importContext={importContext}>
-            Import this model
-          </ProjectLink>
-        ) : null}
         <p role="status">{copyStatus}</p>
       </div>
     </article>
-  );
-}
-
-function ResultThumbnail({ src }: { src: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return null;
-  return (
-    <img
-      className="project-result-thumbnail"
-      src={src}
-      alt=""
-      width={96}
-      height={96}
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-    />
   );
 }

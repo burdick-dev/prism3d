@@ -34,7 +34,8 @@ pub struct Moving {
     pub grams: f64,
     pub drying_runs: i64,
     pub tags: i64,
-    /// Records of a job that name the spool, which the app does not list.
+    /// Records of a job, and usage reports from clients, that name the spool, which the app does
+    /// not list.
     #[serde(skip)]
     pub job_records: i64,
 }
@@ -143,14 +144,47 @@ async fn replacing(change: &mut Change<'_>, code: &str, other: &str) -> Result<C
     Ok(target)
 }
 
+/// Moves the prints clients reported on the spool `from` to `to`, oldest first, each keeping what
+/// is left of `budget` of what it took. A print the client also reported on `to` becomes one with
+/// it. Answers what is taken off `to`.
+async fn move_client_prints(
+    change: &mut Change<'_>,
+    (from, to): (Uuid, Uuid),
+    budget: Decimal,
+) -> Result<Decimal, sqlx::Error> {
+    sqlx::query_scalar(
+        "with moved as (select id, client_id, print_ref, grams, \
+           greatest(0, least(taken, $3 - (sum(taken) over (order by created_at, id) - taken))) \
+             as taken \
+           from client_prints where spool_id = $1), \
+         merged as (update client_prints t set grams = t.grams + m.grams, \
+           taken = t.taken + m.taken, updated_at = now() from moved m \
+           where t.spool_id = $2 and t.client_id = m.client_id and t.print_ref = m.print_ref \
+           returning m.id, m.taken), \
+         gone as (delete from client_prints where id in (select id from merged)), \
+         done as (update client_prints p set spool_id = $2, taken = m.taken from moved m \
+           where p.id = m.id and m.id not in (select id from merged) returning p.taken) \
+         select coalesce((select sum(taken) from done), 0) \
+           + coalesce((select sum(taken) from merged), 0)",
+    )
+    .bind(from)
+    .bind(to)
+    .bind(budget.max(Decimal::ZERO))
+    .fetch_one(&mut **change)
+    .await
+}
+
 /// What the spool `id` has recorded.
 async fn recorded(change: &mut Change<'_>, id: Uuid) -> Result<Moving, sqlx::Error> {
     sqlx::query_as(
-        "select (select count(*) from spool_prints where spool_id = $1) as prints, \
-         (select coalesce(sum(taken), 0)::float8 from spool_prints where spool_id = $1) as grams, \
+        "select (select count(*) from spool_prints where spool_id = $1) \
+           + (select count(*) from client_prints where spool_id = $1) as prints, \
+         (select coalesce(sum(taken), 0)::float8 from spool_prints where spool_id = $1) \
+           + (select coalesce(sum(taken), 0)::float8 from client_prints where spool_id = $1) as grams, \
          (select count(*) from drying_entry_spools where spool_id = $1) as drying_runs, \
          (select count(*) from spool_tags where spool_id = $1 and released_at is null) as tags, \
-         (select count(*) from job_events where spool_id = $1) as job_records",
+         (select count(*) from job_events where spool_id = $1) \
+           + (select count(*) from client_usage_reports where spool_id = $1) as job_records",
     )
     .bind(id)
     .fetch_one(&mut **change)
@@ -189,6 +223,7 @@ async fn move_to(
     .bind(budget)
     .fetch_one(&mut **change)
     .await?;
+    let taken = taken + move_client_prints(change, (spool.id, target.id), budget - taken).await?;
     sqlx::query(
         "update spools set remaining_weight_grams = remaining_weight_grams - $2 where id = $1",
     )
@@ -210,6 +245,11 @@ async fn move_to(
         .execute(&mut **change)
         .await?;
     sqlx::query("update job_events set spool_id = $2 where spool_id = $1")
+        .bind(spool.id)
+        .bind(target.id)
+        .execute(&mut **change)
+        .await?;
+    sqlx::query("update client_usage_reports set spool_id = $2 where spool_id = $1")
         .bind(spool.id)
         .bind(target.id)
         .execute(&mut **change)

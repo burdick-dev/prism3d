@@ -124,7 +124,7 @@ impl Problem {
         }
     }
 
-    fn body(&self) -> Value {
+    pub(super) fn body(&self) -> Value {
         let errors = self.errors.as_ref().map(|errors| {
             errors
                 .iter()

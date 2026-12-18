@@ -32,16 +32,22 @@ pub async fn answer(state: &AppState, code: &str) -> Result<Response, Failure> {
     Ok(Json(spool).into_response())
 }
 
-fn weighed(weighing: &Weighing, spool: &Current) -> Result<Decimal, Failure> {
+/// What is left by `weighing`. A scale reading of a spool whose empty weight is not known is
+/// refused: the app treats it as a wrong value, and the public API, by `conflict`, as one the
+/// spool's state does not allow.
+fn weighed(weighing: &Weighing, spool: &Current, conflict: bool) -> Result<Decimal, Failure> {
     // A spool on its own spool whose empty weight was never given cannot be weighed with it.
     let unknown =
         spool.own_spool.is_none() && spool.reusable_id.is_none() && spool.bought_as != "refill";
     if unknown && weighing.scale_grams.is_some() {
-        return Err(Failure::Refused(
-            "This spool's empty weight is not known, so a scale reading cannot be used. Set what \
-             is left, or add its empty weight in Edit."
-                .to_string(),
-        ));
+        let detail = "This spool's empty weight is not known, so a scale reading cannot be used. \
+                      Set what is left, or add its empty weight in Edit."
+            .to_string();
+        return Err(if conflict {
+            Failure::Conflict(detail)
+        } else {
+            Failure::Refused(detail)
+        });
     }
     weighing
         .remaining(spool.holder_grams())
@@ -70,10 +76,21 @@ pub async fn weigh(
     weighing: Result<Json<Weighing>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(weighing) = weighing?;
+    weigh_spool(&state, &code, &weighing, false).await?;
+    answer(&state, &code).await
+}
+
+/// Weighs the spool `code`, for the app and, with `conflict`, the public API.
+pub async fn weigh_spool(
+    state: &AppState,
+    code: &str,
+    weighing: &Weighing,
+    conflict: bool,
+) -> Result<(), Failure> {
     let mut change = state.pool.begin().await?;
-    let spool = current(&mut change, &code).await?;
+    let spool = current(&mut change, code).await?;
     spool.in_use()?;
-    let remaining = weighed(&weighing, &spool)?;
+    let remaining = weighed(weighing, &spool, conflict)?;
     sqlx::query("update spools set remaining_weight_grams = $2 where id = $1")
         .bind(spool.id)
         .bind(remaining)
@@ -86,7 +103,7 @@ pub async fn weigh(
         use_up(&mut change, &emptied, "weighed").await?;
     }
     change.commit().await?;
-    answer(&state, &code).await
+    Ok(())
 }
 
 /// Mark as used up: 0 g and archived, whatever the scale says.
@@ -161,7 +178,7 @@ pub async fn bring_back(state: &AppState, code: &str, weighing: &Weighing) -> Re
             "This spool is removed. Restore it first.".to_string(),
         ));
     }
-    let remaining = weighed(weighing, &spool)?;
+    let remaining = weighed(weighing, &spool, false)?;
     if remaining.is_zero() {
         return Err(Failure::Refused(
             "Give the weight it has left; a spool put back has more than 0 g.".to_string(),

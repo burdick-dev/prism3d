@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::{BytesDecl, BytesStart, Event};
 use quick_xml::{Reader, XmlVersion, escape::resolve_xml_entity};
 
 const PACKAGE_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -16,34 +16,43 @@ pub(super) type Parsed<T> = Result<T, Invalid>;
 pub(super) fn check_links(input: &str, path: &str) -> Parsed<()> {
     let mut xml = Xml::new(input);
     xml.root("Relationships", PACKAGE_NS, &["xmlns"])?;
-    let mut found = false;
+    let mut models = 0;
     while let Some(link) = xml.child()? {
         link.check("Relationship", &["Id", "Type", "Target", "TargetMode"])?;
-        let target = link.required("Target")?;
-        if !matches!(link.get("TargetMode").as_deref(), None | Some("Internal"))
-            || target.contains([':', '\\', '?', '#', '%'])
-            || target.starts_with("//")
-        {
-            return Err(Invalid);
-        }
+        let target = link.internal_target()?;
         if link.required("Type")? == MODEL_TYPE {
-            let target = target.strip_prefix('/').unwrap_or(&target);
-            if found || !path.eq_ignore_ascii_case(target) {
-                return Err(Invalid);
-            }
-            found = true;
+            check_model_path(&target, path)?;
+            models += 1;
         }
         xml.end()?;
     }
-    if !found {
+    if models != 1 {
         return Err(Invalid);
     }
     xml.finish()
 }
 
+fn check_model_path(target: &str, path: &str) -> Parsed<()> {
+    let relative = target.strip_prefix('/').unwrap_or(target);
+    path.eq_ignore_ascii_case(relative)
+        .then_some(())
+        .ok_or(Invalid)
+}
+
 pub(super) struct Tag<'a>(BytesStart<'a>);
 
 impl Tag<'_> {
+    fn internal_target(&self) -> Parsed<Cow<'_, str>> {
+        let target = self.required("Target")?;
+        if !matches!(self.get("TargetMode").as_deref(), None | Some("Internal"))
+            || target.contains([':', '\\', '?', '#', '%'])
+            || target.starts_with("//")
+        {
+            return Err(Invalid);
+        }
+        Ok(target)
+    }
+
     pub(super) fn name(&self) -> &str {
         self.0.name().0
     }
@@ -63,15 +72,10 @@ impl Tag<'_> {
         // Cap the list before doing any attribute lookups.
         for (index, attr) in self.0.attributes().enumerate() {
             let attr = attr.map_err(|_| Invalid)?;
-            // A producer may declare unused prefixes. Never interpret prefixed
-            // elements or attributes (in particular, a production part path).
-            let declaration = attr.key.0.starts_with("xmlns:");
-            if index >= 16
-                || !(declaration || fields.contains(&attr.key.0))
-                || attr.value.contains('<')
-            {
+            if index >= 16 {
                 return Err(Invalid);
             }
+            check_attribute(attr.key.0, &attr.value, fields)?;
             attr.normalized_value(XmlVersion::Implicit1_0)
                 .map_err(|_| Invalid)?;
         }
@@ -89,6 +93,27 @@ impl Tag<'_> {
     pub(super) fn required(&self, key: &str) -> Parsed<Cow<'_, str>> {
         self.get(key).ok_or(Invalid)
     }
+}
+
+// A producer may declare unused prefixes. Never interpret prefixed
+// elements or attributes (in particular, a production part path).
+fn check_attribute(key: &str, value: &str, fields: &[&str]) -> Parsed<()> {
+    let known = key.starts_with("xmlns:") || fields.contains(&key);
+    if !known || value.contains('<') {
+        return Err(Invalid);
+    }
+    Ok(())
+}
+
+fn check_declaration(decl: &BytesDecl<'_>) -> Parsed<()> {
+    if decl.len() > 256 || decl.version().map_err(|_| Invalid)? != "1.0" {
+        return Err(Invalid);
+    }
+    let encoding = decl.encoding().transpose().map_err(|_| Invalid)?;
+    if encoding.is_some_and(|value| !value.eq_ignore_ascii_case("utf-8")) {
+        return Err(Invalid);
+    }
+    Ok(())
 }
 
 pub(super) struct Xml<'a> {
@@ -121,14 +146,7 @@ impl<'a> Xml<'a> {
     pub(super) fn root(&mut self, name: &str, namespace: &str, fields: &[&str]) -> Parsed<Tag<'a>> {
         let mut event = self.next()?;
         if let Event::Decl(decl) = event {
-            if decl.len() > 256 || decl.version().map_err(|_| Invalid)? != "1.0" {
-                return Err(Invalid);
-            }
-            if let Some(encoding) = decl.encoding()
-                && !encoding.map_err(|_| Invalid)?.eq_ignore_ascii_case("utf-8")
-            {
-                return Err(Invalid);
-            }
+            check_declaration(&decl)?;
             event = self.next()?;
         }
         let Event::Start(start) = event else {

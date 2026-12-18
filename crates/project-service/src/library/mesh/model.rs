@@ -44,17 +44,7 @@ fn resources(xml: &mut Xml<'_>) -> Parsed<Objects> {
     let mut triangles = TRIANGLES;
     let mut components = TRIANGLES * 2;
     while let Some(tag) = xml.child()? {
-        tag.check(
-            "object",
-            &["id", "type", "name", "partnumber", "pid", "pindex"],
-        )?;
-        let id = object_id(&tag, "id")?;
-        if !matches!(tag.get("type").as_deref(), None | Some("model"))
-            || objects.len() >= 4096
-            || objects.contains_key(&id)
-        {
-            return Err(Invalid);
-        }
+        let id = new_object_id(&tag, &objects)?;
         let shape = xml.child()?.ok_or(Invalid)?;
         shape.attributes(&[])?;
         let faces = match shape.name() {
@@ -66,6 +56,21 @@ fn resources(xml: &mut Xml<'_>) -> Parsed<Objects> {
         objects.insert(id, faces);
     }
     Ok(objects)
+}
+
+fn new_object_id(tag: &Tag<'_>, objects: &Objects) -> Parsed<u32> {
+    tag.check(
+        "object",
+        &["id", "type", "name", "partnumber", "pid", "pindex"],
+    )?;
+    let id = object_id(tag, "id")?;
+    if !matches!(tag.get("type").as_deref(), None | Some("model"))
+        || objects.len() >= 4096
+        || objects.contains_key(&id)
+    {
+        return Err(Invalid);
+    }
+    Ok(id)
 }
 
 fn object_id(tag: &Tag<'_>, name: &str) -> Parsed<u32> {

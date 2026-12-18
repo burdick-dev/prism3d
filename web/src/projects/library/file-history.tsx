@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { Button } from "../../ui";
-import { RevisionMap } from "../browser/revision-map";
+import { RevisionMap, revisionGroups } from "../browser/revision-map";
 import type { FileRevision, ProjectFile } from "../data/file-api";
 import { type Project, projectDownload } from "../data/library-api";
 import { projectPlates, projectSize } from "../data/project-presentation";
@@ -25,17 +25,6 @@ function RevisionFacts({ file, revision }: { file: ProjectFile; revision: FileRe
 }
 
 type FileProps = { project: Project; file: ProjectFile; path?: string; latest?: boolean; children?: ReactNode };
-
-function revisionGroups(file: ProjectFile, latest?: boolean) {
-  const groups: { session?: number | null; start: number; revisions: FileRevision[] }[] = [];
-  if (latest) return [{ start: file.revisions.length, session: null, revisions: file.revisions.slice(-1) }];
-  for (const [index, revision] of file.revisions.entries()) {
-    const last = groups.at(-1);
-    if (last && last.session === revision.session) last.revisions.push(revision);
-    else groups.push({ session: revision.session, start: index + 1, revisions: [revision] });
-  }
-  return groups;
-}
 
 export function FileHistory({ project, file, path, latest, children }: FileProps) {
   const numbers = new Map(file.revisions.map(({ id }, index) => [id, index + 1]));

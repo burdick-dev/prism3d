@@ -1,7 +1,7 @@
 //! Only compare a complete listing against the database. The storage copy of
 //! project.json is a byte-for-byte guard, never a source of paths.
 
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use axum::http::StatusCode;
 
@@ -20,7 +20,7 @@ pub(in crate::library) struct Observed {
     pub size: u64,
     pub sha256: Option<String>,
     /// A recent digest can rule out a change, but cannot authorize an import.
-    pub settled: bool,
+    pub quiet_seconds: u64,
 }
 
 impl Observed {
@@ -29,8 +29,12 @@ impl Observed {
             path,
             size,
             sha256: None,
-            settled: false,
+            quiet_seconds: 0,
         }
+    }
+
+    pub(in crate::library) fn settled(&self) -> bool {
+        self.quiet_seconds >= SETTLE_SECONDS
     }
 }
 
@@ -38,10 +42,10 @@ pub(super) fn hashable(size: u64) -> bool {
     (1..=Limits::default().archive_bytes).contains(&size)
 }
 
-pub(super) fn settled(modified: SystemTime) -> bool {
-    modified
-        .elapsed()
-        .is_ok_and(|age| age >= Duration::from_secs(2))
+pub(super) const SETTLE_SECONDS: u64 = 2;
+
+pub(super) fn quiet_seconds(modified: SystemTime) -> u64 {
+    modified.elapsed().unwrap_or_default().as_secs()
 }
 
 pub(super) fn changed() -> ApiError {
@@ -148,20 +152,22 @@ impl Backend {
         path: &str,
         sha256: &str,
         expected_manifest: &[u8],
+        quiet: u64,
     ) -> Result<std::fs::File, ApiError> {
         check_receipt(directory, expected_manifest)?;
         if !eligible(directory, path) || sha256.len() != 64 {
             return Err(changed());
         }
+        let minimum = quiet.max(SETTLE_SECONDS);
         match self {
             Self::S3(bucket) => {
                 bucket
-                    .snapshot_working(directory, path, sha256, expected_manifest)
+                    .snapshot_working(directory, path, sha256, expected_manifest, minimum)
                     .await
             }
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => {
-                fs.snapshot_working(directory, path, sha256, expected_manifest)
+                fs.snapshot_working(directory, path, sha256, expected_manifest, minimum)
                     .await
             }
         }

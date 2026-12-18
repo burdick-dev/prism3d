@@ -53,7 +53,7 @@ async fn only_a_verified_complete_directory_can_report_absence() {
     settled(&path.join("part"), b"abc").await;
     assert_eq!(
         backend
-            .snapshot_working(DIR, "part", ABC, &receipt)
+            .snapshot_working(DIR, "part", ABC, &receipt, 0)
             .await
             .unwrap_err()
             .0,
@@ -74,6 +74,20 @@ async fn only_a_verified_complete_directory_can_report_absence() {
 }
 
 #[tokio::test]
+async fn a_rewrite_with_identical_bytes_restarts_the_quiet_period() {
+    let (dir, backend, receipt) = project().await;
+    let path = dir.path().join(DIR).join("part.step");
+    settled(&path, b"abc").await;
+    let files = success(backend.scan_working(DIR, &receipt).await);
+    assert!(files[0].quiet_seconds >= 3600);
+    write_dated(&path, b"abc", SystemTime::now() - Duration::from_secs(10)).await;
+    let snapshot = backend
+        .snapshot_working(DIR, "part.step", ABC, &receipt, 3600)
+        .await;
+    assert_eq!(snapshot.unwrap_err().0, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
 async fn inventory_hashes_native_bytes_inside_the_exact_project_only() {
     let (dir, backend, receipt) = project().await;
     let path = dir.path().join(DIR);
@@ -88,9 +102,9 @@ async fn inventory_hashes_native_bytes_inside_the_exact_project_only() {
     assert_eq!(ready.len(), 1);
     assert_eq!(ready[0].path, name);
     assert_eq!(ready[0].size, 3);
-    assert!(ready[0].settled);
+    assert!(ready[0].settled());
     assert_eq!(ready[0].sha256.as_deref(), Some(ABC));
-    let copy = success(backend.snapshot_working(DIR, name, ABC, &receipt).await);
+    let copy = success(backend.snapshot_working(DIR, name, ABC, &receipt, 0).await);
     settled(&path.join(name), b"xyz").await;
     let mut contents = String::new();
     File::from_std(copy)
@@ -100,7 +114,7 @@ async fn inventory_hashes_native_bytes_inside_the_exact_project_only() {
     assert_eq!(contents, "abc");
     assert_eq!(
         backend
-            .snapshot_working(DIR, name, ABC, &receipt)
+            .snapshot_working(DIR, name, ABC, &receipt, 0)
             .await
             .unwrap_err()
             .0,
@@ -109,7 +123,7 @@ async fn inventory_hashes_native_bytes_inside_the_exact_project_only() {
     tokio::fs::remove_file(path.join(name)).await.unwrap();
     assert_eq!(
         backend
-            .snapshot_working(DIR, name, ABC, &receipt)
+            .snapshot_working(DIR, name, ABC, &receipt, 0)
             .await
             .unwrap_err()
             .0,
@@ -161,12 +175,12 @@ async fn unstable_or_unsafe_leaves_are_present_but_cannot_be_imported() {
     assert_eq!(files.len(), expected.len());
     for (name, size, digest) in expected {
         let file = files.iter().find(|f| f.path == name).expect(name);
-        assert!(!file.settled, "{name}");
+        assert!(!file.settled(), "{name}");
         assert_eq!(file.size, size, "{name}");
         assert_eq!(file.sha256.as_deref(), digest, "{name}");
         assert_eq!(
             backend
-                .snapshot_working(DIR, name, ABC, &receipt)
+                .snapshot_working(DIR, name, ABC, &receipt, 0)
                 .await
                 .unwrap_err()
                 .0,
@@ -176,7 +190,7 @@ async fn unstable_or_unsafe_leaves_are_present_but_cannot_be_imported() {
     }
     assert!(
         backend
-            .snapshot_working(DIR, "escape/other", ABC, &receipt)
+            .snapshot_working(DIR, "escape/other", ABC, &receipt, 0)
             .await
             .is_err()
     );
@@ -191,7 +205,7 @@ async fn both_reads_pin_the_mount_project_and_manifest() {
         assert!(backend.scan_working(DIR, &receipt).await.is_err());
         assert!(
             backend
-                .snapshot_working(DIR, "file", ABC, &receipt)
+                .snapshot_working(DIR, "file", ABC, &receipt, 0)
                 .await
                 .is_err()
         );
@@ -240,7 +254,7 @@ async fn ignored_and_unsafe_paths_cannot_be_selected_even_with_a_matching_hash()
         assert!(!eligible_working_path(name), "{name}");
         assert!(
             backend
-                .snapshot_working(DIR, name, ABC, &receipt)
+                .snapshot_working(DIR, name, ABC, &receipt, 0)
                 .await
                 .is_err(),
             "{name}"
@@ -257,7 +271,7 @@ async fn ignored_and_unsafe_paths_cannot_be_selected_even_with_a_matching_hash()
         assert!(!eligible_working_path(name), "{name}");
         assert!(
             backend
-                .snapshot_working(DIR, name, ABC, &receipt)
+                .snapshot_working(DIR, name, ABC, &receipt, 0)
                 .await
                 .is_err(),
             "{name}"
@@ -272,7 +286,7 @@ async fn ignored_and_unsafe_paths_cannot_be_selected_even_with_a_matching_hash()
         assert!(backend.scan_working(directory, &receipt).await.is_err());
         assert!(
             backend
-                .snapshot_working(directory, "file", ABC, &receipt)
+                .snapshot_working(directory, "file", ABC, &receipt, 0)
                 .await
                 .is_err()
         );
@@ -309,7 +323,7 @@ async fn empty_directories_block_import_but_not_missing_children() {
     assert!(
         files
             .iter()
-            .all(|f| f.size == 0 && f.sha256.is_none() && !f.settled)
+            .all(|f| f.size == 0 && f.sha256.is_none() && !f.settled())
     );
 }
 

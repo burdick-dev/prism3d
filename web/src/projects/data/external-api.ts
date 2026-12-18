@@ -19,9 +19,10 @@ export type Scan = {
   generation: number;
   location_revision: string;
   changes: ExternalChange[];
+  capture?: { revision: string; paths: string[] } | null;
 };
 
-export type Review = { change: ExternalChange; model_id?: string | null };
+export type Review = { change: ExternalChange; model_id?: string | null; automatic?: string };
 
 function count(value: number | null, minimum = 0) {
   return value !== null && Number.isSafeInteger(value) && value >= minimum;
@@ -53,12 +54,18 @@ function validChange(change: ExternalChange) {
 
 function validScan(reply: Scan, project: Project) {
   if (reply?.location_revision !== project.location_revision) return false;
-  if (!count(reply.generation) || !Array.isArray(reply.changes)) return false;
-  return validList(reply.changes);
+  return count(reply.generation) && validList(reply.changes) && validCapture(reply);
+}
+
+function validCapture({ changes, capture }: Scan) {
+  if (capture == null) return true;
+  if (!isNonEmptyString(capture.revision) || !Array.isArray(capture.paths)) return false;
+  const edits = new Set(changes.filter(({ kind }) => kind === "modified").map(({ path }) => path));
+  return capture.paths.every((path) => edits.delete(path));
 }
 
 function validList(changes: ExternalChange[]) {
-  if (!changes.every(validChange)) return false;
+  if (!Array.isArray(changes) || !changes.every(validChange)) return false;
   return new Set(changes.map(({ path }) => path)).size === changes.length;
 }
 

@@ -13,6 +13,8 @@ const APPLY: &str = "external-changes/apply";
 
 #[path = "external/moves.rs"]
 mod binding;
+#[path = "external/policies.rs"]
+mod policies;
 
 impl Library {
     async fn on_disk(storage: &Rustfs) -> (Self, tempfile::TempDir, PathBuf) {

@@ -218,3 +218,11 @@ Treat scans as observations, not saves. Compare a bounded inventory of one verif
 A writer confirms one change after a fresh comparison. Store stable edits as immutable revisions of their exact base. Preserve edits to older copies as explicit branches. Add unknown files only by request. Record the reviewer separately from the unknown external author. Reuse normal 3MF validation, part storage and exact-byte downloads. Accepting an edit records the bytes already at its path without writing them back. A confirmed move changes only the working path. A restore creates a missing copy only after rechecking access and location, and never replaces a different file.
 
 Reconcile only what can be observed. A scan cannot recover intermediate saves overwritten between scans. Automatic capture and retention policies are separate decisions.
+
+### Resolve revision policy in Projects
+
+Choose a complete rule for each existing file kind from the project, its current location, the workshop or the built-in defaults, in that order. Scope choices belong to the service, not browser storage or `project.json`. Reject stale settings and automatic saves after a policy or location change.
+
+An active writer's browser can request automatic captures from a read-only scan. The service rechecks both eligibility and content before accepting one settled in-place edit. Use storage modification time only for quiet periods and server save time for checkpoint intervals. Neither determines identity. Record the triggering profile separately from a human reviewer. With no writer present there is no scheduled access to the workshop.
+
+Compute retention and presentation over complete histories. Preview which revisions would be kept, protect originals, branch tips, pins and recorded inputs, and keep **all** bytes. Preview is not permission to evict. Dropping sliced bytes still requires reproducible slicing, protection for printed revisions and live jobs, and reference accounting for shared blobs.

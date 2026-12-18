@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
+import { AddForm } from "../address-list/form";
 import { Copyable } from "../api-clients/shown";
 import { useWrite } from "../people/state";
-import { type Address, addressLine, empty, serverAddress } from "./addresses";
-import { AddForm } from "./form";
+import { type Address, addressLine, empty, hint, serverAddress } from "./addresses";
 import { add, remove, type Screen } from "./requests";
 import { useAddressesScreen } from "./state";
 import "../api-clients/api-clients.css";
@@ -118,7 +118,7 @@ function Adding({
   onAdd: (network: string, name: string) => Promise<string | null | undefined>;
 }) {
   if (!open) return null;
-  if (adding) return <AddForm busy={busy} onAdd={onAdd} onCancel={() => setAdding(false)} />;
+  if (adding) return <AddForm hint={hint} busy={busy} onAdd={onAdd} onCancel={() => setAdding(false)} />;
   return (
     <div className="actions">
       <Button type="button" disabled={busy} onClick={() => setAdding(true)}>

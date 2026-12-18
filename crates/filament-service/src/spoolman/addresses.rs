@@ -22,16 +22,11 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::network;
 use crate::AppState;
 use crate::Failure;
-
-/// The longest name an entry may have.
-const NAME_LIMIT: usize = 80;
-
-/// An entry as settings shows it: one address bare, a range with its prefix.
-const SHOWN: &str = "case when masklen(network) = case family(network) when 4 then 32 else 128 end \
-                     then host(network) else network::text end";
+use crate::network;
+use crate::network::Overlap;
+use crate::network::SHOWN;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -65,41 +60,6 @@ struct Adding {
     name: String,
 }
 
-/// The entry and its name, trimmed, or what is wrong with them.
-fn checked(adding: &Adding) -> Result<(String, String), Failure> {
-    let network = network::entry(&adding.network).map_err(Failure::Refused)?;
-    let name = adding.name.trim();
-    if name.is_empty() {
-        return Err(Failure::Refused("Say what is at this address.".into()));
-    }
-    if name.chars().count() > NAME_LIMIT {
-        return Err(Failure::Refused(format!(
-            "A name is at most {NAME_LIMIT} characters."
-        )));
-    }
-    Ok((network, name.to_string()))
-}
-
-/// An entry that overlaps `network`, and whether it holds all of it, named for a refusal.
-#[derive(sqlx::FromRow)]
-struct Overlap {
-    name: String,
-    shown: String,
-    covers: bool,
-    ours: String,
-}
-
-async fn overlap(pool: &PgPool, network: &str) -> Result<Option<Overlap>, sqlx::Error> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "select name, {SHOWN} as shown, network >>= network($1::inet) as covers, \
-         (select {SHOWN} from (select network($1::inet) as network) ours) as ours \
-         from spoolman_addresses where network && network($1::inet) order by created_at limit 1"
-    )))
-    .bind(network)
-    .fetch_optional(pool)
-    .await
-}
-
 /// Why an entry overlapping another was refused, naming the other when it is still there.
 fn overlapping(found: Option<Overlap>) -> Failure {
     let Some(Overlap {
@@ -130,7 +90,7 @@ async fn add(
     adding: Result<Json<Adding>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(adding) = adding?;
-    let (network, name) = checked(&adding)?;
+    let (network, name) = network::checked(&adding.network, &adding.name)?;
     let added: Result<Address, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "insert into spoolman_addresses (id, network, name) values ($1, network($2::inet), $3) \
          returning id, {SHOWN} as network, name, created_at, last_request_at"
@@ -142,16 +102,33 @@ async fn add(
     .await;
     match added {
         Ok(address) => Ok((StatusCode::CREATED, Json(address)).into_response()),
-        Err(error) if overlaps(&error) => Err(overlapping(overlap(&state.pool, &network).await?)),
-        Err(error) => Err(error.into()),
+        Err(error) => match network::refused_by(&error) {
+            Some("spoolman_addresses_no_overlap") => Err(overlapping(
+                network::overlap(&state.pool, "spoolman_addresses", &network).await?,
+            )),
+            Some("spoolman_addresses_apart") => Err(proxy_in_the_way(
+                network::overlap(&state.pool, "trusted_proxies", &network).await?,
+            )),
+            _ => Err(error.into()),
+        },
     }
 }
 
-fn overlaps(error: &sqlx::Error) -> bool {
-    error
-        .as_database_error()
-        .and_then(|error| error.constraint())
-        .is_some_and(|constraint| constraint == "spoolman_addresses_no_overlap")
+/// Why an entry overlapping a trusted proxy was refused: the allowlist would admit everyone behind
+/// the proxy.
+fn proxy_in_the_way(found: Option<Overlap>) -> Failure {
+    let Some(Overlap {
+        name, shown, ours, ..
+    }) = found
+    else {
+        return Failure::Conflict(
+            "A trusted proxy covers part of this address. Reload to see it.".into(),
+        );
+    };
+    Failure::Conflict(format!(
+        "{ours} overlaps {name}, {shown}, a trusted proxy. An allowed address can't be a trusted \
+         proxy's, or everyone behind the proxy could reach the Spoolman-compatible API."
+    ))
 }
 
 async fn remove(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, Failure> {
@@ -219,5 +196,19 @@ mod tests {
     #[test]
     fn an_overlap_whose_entry_was_removed_meanwhile_asks_for_a_reload() {
         assert!(said(overlapping(None)).contains("Reload"));
+        assert!(said(proxy_in_the_way(None)).contains("Reload"));
+    }
+
+    #[test]
+    fn an_overlap_with_a_trusted_proxy_names_it() {
+        let found = Overlap {
+            name: "Caddy on the NAS".into(),
+            shown: "192.168.1.5".into(),
+            covers: false,
+            ours: "192.168.1.0/24".into(),
+        };
+        assert!(said(proxy_in_the_way(Some(found))).starts_with(
+            "192.168.1.0/24 overlaps Caddy on the NAS, 192.168.1.5, a trusted proxy."
+        ));
     }
 }

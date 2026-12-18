@@ -194,3 +194,11 @@ The importing revision records the original alongside its provenance. Reusing th
 A project belongs to its members and holds models and files. Files belong directly to one project; a file may additionally belong to a model in that project. This lets a person add design files before organizing models and keep project-wide instructions or reference material without inventing a model. In addition to the five design and fabrication kinds, recognize `document`, `image` and `other`. Unknown formats are opaque attachments.
 
 A file ID identifies the logical file. A revision ID identifies one save, including its filename at that time. Content hashes identify bytes, not files or ancestry. A local upload can start a history without claiming a community origin. Subsequent saves explicitly name one parent on the same file. Two saves from one parent start separate lines of work, even when the names match. A different representation is a separate file, not an edit. Adding a file does not claim how it was derived.
+
+### Model membership and revision inputs
+
+Model names are unique within a project, ignoring case. A writer may group a file's whole history under a model, rename the model, or leave the file at project level. Membership is current organization, not a historical claim. Moving a file between groups does not change its revision IDs, attribution or downloads.
+
+Record the exact input revisions of a conversion or arrangement separately from the edit parent. A single operation can use inputs from multiple models, with optional tool and settings shared by that operation. An uploaded file may have no known inputs. A writer can record them at save time or once afterward, without rewriting the save. To use different inputs, save a new revision. Do not assume the parent's inputs were used again.
+
+These links stay inside one project. A same-file edit belongs in the parent tree, not the input list. Reject cycles through either kind of link, including concurrent attempts to form a cycle. Saving, organizing or identifying an externally sliced file does not run a slicer or submit a print.

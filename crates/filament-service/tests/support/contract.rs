@@ -10,15 +10,23 @@ use serde_json::json;
 use yaml_rust2::Yaml;
 use yaml_rust2::YamlLoader;
 
-/// The contract as JSON, read once.
+/// The public API's contract as JSON, read once.
 fn document() -> &'static Value {
     static DOCUMENT: OnceLock<Value> = OnceLock::new();
-    DOCUMENT.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/api/v1.yaml");
-        let text = std::fs::read_to_string(path).expect("read api/v1.yaml");
-        let yaml = YamlLoader::load_from_str(&text).expect("parse api/v1.yaml");
-        json_of(&yaml[0])
-    })
+    DOCUMENT.get_or_init(|| read("api/v1.yaml"))
+}
+
+/// The Spoolman-compatible API's contract as JSON, read once (ADR 0014).
+fn spoolman() -> &'static Value {
+    static DOCUMENT: OnceLock<Value> = OnceLock::new();
+    DOCUMENT.get_or_init(|| read("api/spoolman/spoolman.yaml"))
+}
+
+fn read(path: &str) -> Value {
+    let path = format!("{}/{path}", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("read {path}"));
+    let yaml = YamlLoader::load_from_str(&text).unwrap_or_else(|_| panic!("parse {path}"));
+    json_of(&yaml[0])
 }
 
 fn json_of(yaml: &Yaml) -> Value {
@@ -45,10 +53,10 @@ fn json_of(yaml: &Yaml) -> Value {
     }
 }
 
-/// What `#/a/b` names in the document.
-fn at(reference: &str) -> &'static Value {
+/// What `#/a/b` names in `document`.
+fn at(document: &'static Value, reference: &str) -> &'static Value {
     let pointer = reference.strip_prefix('#').expect("a local reference");
-    document()
+    document
         .pointer(pointer)
         .unwrap_or_else(|| panic!("the contract has no {reference}"))
 }
@@ -56,14 +64,37 @@ fn at(reference: &str) -> &'static Value {
 /// Fails unless the contract says `method` on `template` (such as `/catalog/filaments/{filament_id}`)
 /// may answer `status` with `body` as `content_type`.
 pub fn check(method: &str, template: &str, status: u16, content_type: &str, body: &Value) {
-    let operation = &document()["paths"][template][method];
+    checked(document(), method, template, status, content_type, body);
+}
+
+/// As [`check`], for the Spoolman-compatible API's contract.
+pub fn check_spoolman(method: &str, template: &str, status: u16, body: &Value) {
+    checked(
+        spoolman(),
+        method,
+        template,
+        status,
+        "application/json",
+        body,
+    );
+}
+
+fn checked(
+    document: &'static Value,
+    method: &str,
+    template: &str,
+    status: u16,
+    content_type: &str,
+    body: &Value,
+) {
+    let operation = &document["paths"][template][method];
     assert!(
         operation.is_object(),
         "the contract has no {method} {template}"
     );
     let mut response = &operation["responses"][status.to_string()];
     if let Some(reference) = response["$ref"].as_str() {
-        response = at(reference);
+        response = at(document, reference);
     }
     assert!(
         response.is_object(),
@@ -83,7 +114,7 @@ pub fn check(method: &str, template: &str, status: u16, content_type: &str, body
         "the contract does not let {method} {template} answer {status} as {media}"
     );
     let what = format!("{method} {template} answered {status}");
-    valid(schema, body, &what);
+    valid(document, schema, body, &what);
 }
 
 /// Checks a request the tests send to `method` at `template` against its `requestBody`, so a test
@@ -102,11 +133,16 @@ pub fn check_request(method: &str, template: &str, body: &Value) {
         schema.is_object(),
         "the contract takes no JSON body at {method} {template}"
     );
-    valid(schema, body, &format!("{method} {template} was sent"));
+    valid(
+        document(),
+        schema,
+        body,
+        &format!("{method} {template} was sent"),
+    );
 }
 
-fn valid(schema: Value, body: &Value, what: &str) {
-    let mut root = document().clone();
+fn valid(document: &Value, schema: Value, body: &Value, what: &str) {
+    let mut root = document.clone();
     root["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
     root["$defs"] = json!({ "answer": schema });
     root["$ref"] = json!("#/$defs/answer");
@@ -124,5 +160,5 @@ fn valid(schema: Value, body: &Value, what: &str) {
 
 /// The value of the document's example `name`, under `components.examples`.
 pub fn example(name: &str) -> Value {
-    at(&format!("#/components/examples/{name}"))["value"].clone()
+    at(document(), &format!("#/components/examples/{name}"))["value"].clone()
 }

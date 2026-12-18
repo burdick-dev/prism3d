@@ -13,7 +13,8 @@ use support::Service;
 use support::service;
 
 const ADDRESSES: &str = "/api/filament/spoolman/addresses";
-const SPOOLS: &str = "/spoolman/api/v1/spool";
+/// A route Spoolman itself lacks, so an admitted caller is always told it is not served.
+const UNSERVED: &str = "/spoolman/api/v2/spool";
 
 async fn settings(
     service: &Service,
@@ -43,7 +44,7 @@ async fn listed(service: &Service) -> Vec<Value> {
 
 /// A request to `/spoolman` as the proxy forwards it from `from`, with any `extra` headers.
 async fn spoolman(service: &Service, from: Option<&str>, extra: &[(&str, &str)]) -> (u16, Value) {
-    let mut request = reqwest::Client::new().get(service.url(SPOOLS));
+    let mut request = reqwest::Client::new().get(service.url(UNSERVED));
     if let Some(from) = from {
         request = request.header("x-prism3d-client-address", from);
     }

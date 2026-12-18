@@ -276,9 +276,9 @@ async fn trusting_tailscale_serve_adds_neither_address_when_one_is_on_the_allowl
     assert!(trusted(&service).await.is_empty());
 
     // An IPv4 entry is found and named the same way.
-    let service = service().await;
-    allow(&service, "127.0.0.0/8", "Loopback").await;
-    let (status, body) = trust_tailscale_serve(&service).await;
+    let second = service().await;
+    allow(&second, "127.0.0.0/8", "Loopback").await;
+    let (status, body) = trust_tailscale_serve(&second).await;
     assert_eq!(status, 409);
     assert!(
         body["error"]
@@ -286,5 +286,5 @@ async fn trusting_tailscale_serve_adds_neither_address_when_one_is_on_the_allowl
             .unwrap_or_default()
             .starts_with("127.0.0.1 overlaps Loopback, 127.0.0.0/8,")
     );
-    assert!(trusted(&service).await.is_empty());
+    assert!(trusted(&second).await.is_empty());
 }

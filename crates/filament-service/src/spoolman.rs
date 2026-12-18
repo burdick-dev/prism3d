@@ -3,15 +3,22 @@
 //! address as the bundled proxy reports it, followed back through the proxies Settings trusts
 //! (ADR 0025), and nothing else. A request with an `Origin`
 //! header, which only browsers send, is refused whatever its address. Its routes follow the
-//! contract in `api/spoolman/`; one not served yet answers 404 in Spoolman's shape.
+//! contract in `api/spoolman/`; one it does not serve answers 404 in Spoolman's shape.
 
+mod about;
 mod addresses;
+mod changing;
 mod feed;
+mod filaments;
+mod form;
+mod lifecycle;
 mod numbers;
 mod shape;
 mod spools;
+mod tags;
 mod usage;
 
+use axum::Extension;
 use axum::Json;
 use axum::Router;
 use axum::extract::Request;
@@ -24,7 +31,9 @@ use axum::middleware::from_fn_with_state;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::any;
+use axum::routing::delete;
 use axum::routing::get;
+use axum::routing::post;
 use axum::routing::put;
 use serde_json::json;
 use std::net::IpAddr;
@@ -37,17 +46,76 @@ use crate::caller_address;
 /// The settings routes for the allowlist, and `/spoolman` behind it.
 pub fn routes(state: AppState) -> Router<AppState> {
     let api = Router::new()
+        .route("/spoolman/api/v1/", get(everything).fallback(unserved))
+        .route("/spoolman/api/v1/info", get(about::info).fallback(unserved))
+        .route(
+            "/spoolman/api/v1/health",
+            get(about::health).fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/location",
+            get(about::locations).fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/field/{entity_type}",
+            get(about::fields).fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/setting/{key}",
+            get(about::setting).fallback(unserved),
+        )
         .route(
             "/spoolman/api/v1/spool",
-            get(spools::list).fallback(unserved),
+            get(spools::list).post(lifecycle::add).fallback(unserved),
         )
         .route(
             "/spoolman/api/v1/spool/{spool_id}",
-            get(spools::one).fallback(unserved),
+            get(spools::one)
+                .patch(changing::change)
+                .delete(lifecycle::delete)
+                .fallback(unserved),
         )
         .route(
             "/spoolman/api/v1/spool/{spool_id}/use",
             put(usage::take).fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/spool/{spool_id}/measure",
+            put(usage::measure).fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/spool/{spool_id}/tag",
+            post(tags::link).fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/spool/{spool_id}/tag/{uid}",
+            delete(tags::unlink).fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/filament",
+            get(filaments::list)
+                .post(filaments::kept_filament)
+                .fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/filament/{filament_id}",
+            get(filaments::one)
+                .patch(filaments::kept_filament)
+                .delete(filaments::kept_filament_number)
+                .fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/vendor",
+            get(filaments::vendors)
+                .post(filaments::kept_vendor)
+                .fallback(unserved),
+        )
+        .route(
+            "/spoolman/api/v1/vendor/{vendor_id}",
+            get(filaments::vendor)
+                .patch(filaments::kept_vendor)
+                .delete(filaments::kept_vendor)
+                .fallback(unserved),
         )
         .route("/spoolman", any(unserved))
         .route("/spoolman/{*rest}", any(unserved))
@@ -97,7 +165,19 @@ async fn admits(state: &AppState, headers: &HeaderMap) -> Result<Option<Admitted
     Ok(entry.map(|entry| Admitted { caller, entry }))
 }
 
-/// A route of Spoolman's that Prism3D does not serve, or not yet.
+/// The root websocket, for every event; the path serves nothing else.
+async fn everything(
+    State(state): State<AppState>,
+    Extension(admitted): Extension<Admitted>,
+    feed::Upgrade(upgrade): feed::Upgrade,
+) -> Response {
+    match upgrade {
+        Some(upgrade) => feed::watch(state, admitted, upgrade, feed::Watched::All),
+        None => unserved().await,
+    }
+}
+
+/// A route of Spoolman's that Prism3D does not serve.
 async fn unserved() -> Response {
     message(
         StatusCode::NOT_FOUND,

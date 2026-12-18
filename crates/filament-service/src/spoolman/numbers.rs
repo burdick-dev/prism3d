@@ -83,6 +83,51 @@ pub async fn filaments(
     Ok(placed(keys.len(), rows))
 }
 
+#[derive(sqlx::FromRow)]
+struct Kept<T> {
+    #[sqlx(flatten)]
+    numbered: Numbered,
+    kept: T,
+}
+
+/// The filament with `number`, and the values it shows, if one was ever given it.
+pub async fn filament(
+    pool: &PgPool,
+    number: i64,
+) -> Result<Option<(Numbered, Value)>, sqlx::Error> {
+    let found: Option<Kept<sqlx::types::Json<Value>>> = sqlx::query_as(
+        "select number, created_at as registered, key as kept from spoolman_filaments \
+         where number = $1",
+    )
+    .bind(number)
+    .fetch_optional(pool)
+    .await?;
+    Ok(found.map(|found| (found.numbered, found.kept.0)))
+}
+
+/// The vendor with `number`, and its brand as first shown, if one was ever given it.
+pub async fn vendor(pool: &PgPool, number: i64) -> Result<Option<(Numbered, String)>, sqlx::Error> {
+    let found: Option<Kept<String>> = sqlx::query_as(
+        "select number, created_at as registered, brand as kept from spoolman_vendors \
+         where number = $1",
+    )
+    .bind(number)
+    .fetch_optional(pool)
+    .await?;
+    Ok(found.map(|found| (found.numbered, found.kept)))
+}
+
+/// The highest filament and vendor numbers given so far, 0 for none: a number above them is one
+/// given since.
+pub async fn latest(pool: &PgPool) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "select (select coalesce(max(number), 0) from spoolman_filaments), \
+         (select coalesce(max(number), 0) from spoolman_vendors)",
+    )
+    .fetch_one(pool)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

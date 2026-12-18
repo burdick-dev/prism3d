@@ -2,6 +2,7 @@
 //! /spool/{spool_id}/use`, as Moonraker and OctoPrint-Spoolman send it. It is the public API's
 //! usage report with no print and no report id, recorded against the allowlist entry that sent it.
 //! Nothing in the request lets a repeat be recognized, so a `use` sent again is taken off again.
+//! `PUT /spool/{spool_id}/measure` is the public API's weighing, from the spool's gross weight.
 
 use axum::Extension;
 use axum::Json;
@@ -11,10 +12,12 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
-use serde_json::Value;
-use serde_json::json;
 
 use super::Admitted;
+use super::form::answered;
+use super::form::decimal;
+use super::form::number_at;
+use super::form::object;
 use super::message;
 use super::spools::found;
 use super::spools::invalid;
@@ -25,6 +28,10 @@ use crate::client_usage;
 use crate::client_usage::Amount;
 use crate::client_usage::Report;
 use crate::client_usage::Reporter;
+use crate::finishing;
+use filament::spool_change::Weighing;
+use serde_json::Value;
+use serde_json::json;
 
 /// Takes `use_weight` grams or `use_length` millimeters off the spool, and answers the spool.
 pub async fn take(
@@ -71,26 +78,67 @@ pub async fn take(
     Ok(Json(spool).into_response())
 }
 
+/// Weighs the spool from its gross weight on a scale, through the public API's weighing, which
+/// takes the empty spool's weight off, and answers the spool.
+pub async fn measure(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Response, Failure> {
+    let number = match number(&id) {
+        Ok(number) => number,
+        Err(refused) => return Ok(refused),
+    };
+    let scale = match gross(&body) {
+        Ok(scale) => scale,
+        Err(refused) => return Ok(refused),
+    };
+    let code = match found(&state.pool, number).await? {
+        Ok((code, _)) => code,
+        Err(not_found) => return Ok(not_found),
+    };
+    let weighing = Weighing {
+        scale_grams: Some(scale),
+        remaining_grams: None,
+    };
+    if let Err(failure) = finishing::weigh_spool(&state, &code, &weighing, false).await {
+        return answered(failure);
+    }
+    shown(&state, number).await
+}
+
+/// The spool as it is now, or the 404 that says why it is not shown.
+pub async fn shown(state: &AppState, number: i64) -> Result<Response, Failure> {
+    Ok(match found(&state.pool, number).await? {
+        Ok((_, spool)) => Json(spool).into_response(),
+        Err(not_found) => not_found,
+    })
+}
+
+/// The gross weight a `measure` sends, which Spoolman requires.
+fn gross(body: &[u8]) -> Result<rust_decimal::Decimal, Response> {
+    let fields = object(body)?;
+    if !fields.contains_key("weight") {
+        let detail = Value::Object(fields.clone());
+        return Err(invalid(
+            json!(["body", "weight"]),
+            "missing",
+            "Field required",
+            detail,
+        ));
+    }
+    match number_at(fields.get("weight"), "weight")? {
+        Some(grams) if grams >= 0.0 => decimal(grams),
+        _ => Err(message(
+            StatusCode::BAD_REQUEST,
+            "Send the spool's weight on the scale, in grams.",
+        )),
+    }
+}
+
 /// The amount the body asks for, or Spoolman's answer to a body it would refuse.
 fn amount(body: &[u8]) -> Result<Amount, Response> {
-    let Json(form) = Json::<Value>::from_bytes(body).map_err(|_| {
-        let input = String::from_utf8_lossy(body);
-        invalid(
-            json!(["body", 0]),
-            "json_invalid",
-            "JSON decode error",
-            json!(input),
-        )
-    })?;
-    let Value::Object(fields) = &form else {
-        let said = "Input should be a valid dictionary or object to extract fields from";
-        return Err(invalid(
-            json!(["body"]),
-            "model_attributes_type",
-            said,
-            form,
-        ));
-    };
+    let fields = object(body)?;
     let weight = number_at(fields.get("use_weight"), "use_weight")?;
     let length = number_at(fields.get("use_length"), "use_length")?;
     match (weight, length) {
@@ -105,24 +153,6 @@ fn amount(body: &[u8]) -> Result<Amount, Response> {
             "Either use_weight or use_length must be specified.",
         )),
     }
-}
-
-/// A number field as Spoolman reads one: absent or `null` is none, and a number may be sent as
-/// text, as Spoolman's validation allows.
-fn number_at(value: Option<&Value>, name: &str) -> Result<Option<f64>, Response> {
-    let read = match value {
-        None | Some(Value::Null) => return Ok(None),
-        Some(Value::Number(number)) => number.as_f64(),
-        Some(Value::String(text)) => text.trim().parse::<f64>().ok(),
-        Some(_) => None,
-    };
-    read.filter(|number| number.is_finite())
-        .map(Some)
-        .ok_or_else(|| {
-            let said = "Input should be a valid number";
-            let input = value.cloned().unwrap_or(Value::Null);
-            invalid(json!(["body", name]), "float_parsing", said, input)
-        })
 }
 
 #[cfg(test)]

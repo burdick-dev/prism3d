@@ -64,7 +64,7 @@ struct Filter {
 
 /// The runs `filter` lets through, newest first, `limit` of them from `offset`.
 async fn rows(
-    state: &AppState,
+    executor: impl sqlx::PgExecutor<'_>,
     filter: &Filter,
     (offset, limit): (i64, i64),
 ) -> Result<Vec<Row>, sqlx::Error> {
@@ -90,7 +90,7 @@ async fn rows(
     .bind(filter.since)
     .bind(offset)
     .bind(limit)
-    .fetch_all(&state.pool)
+    .fetch_all(executor)
     .await
 }
 
@@ -118,12 +118,12 @@ fn answer(row: &Row, units: Units) -> Value {
 }
 
 /// The run `id`, or a 404.
-async fn one_row(state: &AppState, id: Uuid) -> Result<Row, Problem> {
+async fn one_row(executor: impl sqlx::PgExecutor<'_>, id: Uuid) -> Result<Row, Problem> {
     let filter = Filter {
         id: Some(id),
         ..Filter::default()
     };
-    rows(state, &filter, (0, 1))
+    rows(executor, &filter, (0, 1))
         .await?
         .pop()
         .ok_or_else(|| Problem::not_found("No drying run has that id."))
@@ -131,7 +131,7 @@ async fn one_row(state: &AppState, id: Uuid) -> Result<Row, Problem> {
 
 /// The run `id` as the contract's `DryingRun`, in `units`, with its `ETag`.
 async fn answered(state: &AppState, id: Uuid, units: Units) -> Result<Response, Problem> {
-    let row = one_row(state, id).await?;
+    let row = one_row(&state.pool, id).await?;
     Ok(tagged(&answer(&row, Units::default()), answer(&row, units)))
 }
 
@@ -176,7 +176,7 @@ pub async fn list(
     let (filter, page, units) = filter_of(&Params(params))?;
     let offset = i64::try_from(page.offset).unwrap_or(i64::MAX);
     let limit = i64::try_from(page.limit).unwrap_or(i64::MAX);
-    let shown = rows(&state, &filter, (offset, limit)).await?;
+    let shown = rows(&state.pool, &filter, (offset, limit)).await?;
     let total = shown.first().map_or(0, |row| row.total);
     let items: Vec<Value> = shown.iter().map(|row| answer(row, units)).collect();
     let next = page.next(items.len(), usize::try_from(total).unwrap_or(0));
@@ -229,12 +229,13 @@ pub async fn correct(
     let units = Params(params).only_units()?;
     let patch = body(form)?;
     let mut change = state.pool.begin().await?;
-    // Held until the correction is stored, so the version checked is the one corrected.
+    // Held until the correction is stored, so the version checked is the one corrected. The run
+    // is read on the same connection, so a correction never waits for a second one.
     sqlx::query("select 1 from drying_entries where id = $1 for update")
         .bind(id)
         .execute(&mut *change)
         .await?;
-    let row = one_row(&state, id).await?;
+    let row = one_row(&mut *change, id).await?;
     if !matches(&headers, &super::etag(&answer(&row, Units::default()))) {
         return Err(Problem::changed());
     }

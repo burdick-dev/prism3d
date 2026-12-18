@@ -33,6 +33,9 @@ create table client_usage_reports (
     report_ref text not null check (length(report_ref) between 1 and 128),
     spool_id uuid not null references spools (id),
     grams numeric(12, 3) not null check (grams > 0),
+    -- The amount as the client sent it, so a retry is recognized without weighing a length again.
+    amount double precision not null,
+    amount_unit text not null check (amount_unit in ('g', 'mm')),
     print_ref text,
     created_at timestamptz not null default now(),
     primary key (client_id, report_ref)

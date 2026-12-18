@@ -2,18 +2,32 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from "r
 import type { ProjectFile } from "../data/file-api";
 import { type Catalog, catalog, emptyFilters, type Filters, filterFiles, publishedPaths } from "./catalog";
 
+function revisionFragment() {
+  return window.location.hash.startsWith("#revision-") ? window.location.hash.slice(1) : "";
+}
+
 function clearFragment() {
-  if (!window.location.hash.startsWith("#revision-")) return;
+  if (!revisionFragment()) return;
   window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+}
+
+function usePendingFocus() {
+  const [target, setTarget] = useState("");
+  useLayoutEffect(() => {
+    if (!target) return;
+    document.getElementById(target)?.focus();
+    setTarget("");
+  }, [target]);
+  return setTarget;
 }
 
 // An input, output or trace link can point outside the current selection.
 // Reveal the exact revision before focusing it, including on Back/Forward.
 function useRevisionLinks(files: ProjectFile[], reveal: (id: string) => void) {
-  const [target, setTarget] = useState("");
+  const setTarget = usePendingFocus();
   const follow = useEffectEvent(() => {
-    const hash = window.location.hash.slice(1);
-    if (!hash.startsWith("revision-")) return;
+    const hash = revisionFragment();
+    if (!hash) return;
     const row = document.getElementById(hash);
     if (row) return row.focus();
     const id = hash.slice("revision-".length);
@@ -28,11 +42,6 @@ function useRevisionLinks(files: ProjectFile[], reveal: (id: string) => void) {
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);
-  useLayoutEffect(() => {
-    if (!target) return;
-    document.getElementById(target)?.focus();
-    setTarget("");
-  }, [target]);
 }
 
 export function useBrowser(props: Catalog) {

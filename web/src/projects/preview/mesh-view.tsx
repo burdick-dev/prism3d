@@ -53,31 +53,30 @@ function useRotation() {
   };
 }
 
+function draw(canvas: HTMLCanvasElement, mesh: Float32Array, pose: Pose) {
+  const { width, height } = canvas;
+  const context = canvas.getContext("2d");
+  if (!context) return "This browser cannot draw a 3D preview.";
+  try {
+    const pixels = renderFrame(mesh, pose, width, height);
+    context.putImageData(new ImageData(pixels, width, height), 0, 0);
+    context.globalCompositeOperation = "source-in";
+    context.fillStyle = getComputedStyle(canvas).color;
+    context.fillRect(0, 0, width, height);
+    return "";
+  } catch (problem) {
+    context.clearRect(0, 0, width, height);
+    return problem instanceof PreviewProblem ? problem.message : "Could not draw the model.";
+  }
+}
+
 function useDrawing(mesh: Float32Array, pose: Pose) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const { width, height } = canvas;
-    const frame = requestAnimationFrame(() => {
-      const context = canvas.getContext("2d");
-      if (!context) {
-        setError("This browser cannot draw a 3D preview.");
-        return;
-      }
-      try {
-        const pixels = renderFrame(mesh, pose, width, height);
-        context.putImageData(new ImageData(pixels, width, height), 0, 0);
-        context.globalCompositeOperation = "source-in";
-        context.fillStyle = getComputedStyle(canvas).color;
-        context.fillRect(0, 0, width, height);
-        setError("");
-      } catch (problem) {
-        context.clearRect(0, 0, width, height);
-        setError(problem instanceof PreviewProblem ? problem.message : "Could not draw the model.");
-      }
-    });
+    const frame = requestAnimationFrame(() => setError(draw(canvas, mesh, pose)));
     return () => cancelAnimationFrame(frame);
   }, [mesh, pose]);
   return { ref, error };

@@ -1,16 +1,14 @@
 import { useState } from "react";
-import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
 import { Entries } from "../address-list/entries";
 import { AddForm } from "../address-list/form";
-import { add, remove, type Screen } from "../address-list/requests";
+import { RemoveDialog } from "../address-list/remove-dialog";
+import { add, remove } from "../address-list/requests";
 import { Copyable } from "../api-clients/shown";
 import { useWrite } from "../people/state";
 import { empty, hint, type Proxies, proxies, proxyLine, type TrustedProxy } from "./proxies";
 import { useProxiesScreen } from "./state";
 import "../api-clients/api-clients.css";
-
-type Write = ReturnType<typeof useWrite>["write"];
 
 /**
  * The proxies whose forwarding is believed (ADR 0025), so the Spoolman-compatible API's allowlist and
@@ -51,17 +49,23 @@ export function TrustedProxies() {
           </div>
         )
       ) : null}
-      <RemoveDialog
-        proxy={removing}
-        notice={notice}
-        busy={busy}
-        write={write}
-        screen={screen}
-        onClose={() => {
-          setRemoving(null);
-          setNotice(null);
-        }}
-      />
+      {removing ? (
+        <RemoveDialog
+          title={`Stop trusting ${removing.name}?`}
+          confirm="Stop trusting"
+          notice={notice}
+          busy={busy}
+          write={write}
+          remove={() => remove(proxies, removing.id, screen)}
+          onClose={() => {
+            setRemoving(null);
+            setNotice(null);
+          }}
+        >
+          Requests through {removing.network} are taken to come from it from now on. Devices behind it lose access to
+          the Spoolman-compatible API unless {removing.network} is on its allowlist, which it should not be.
+        </RemoveDialog>
+      ) : null}
     </section>
   );
 }
@@ -98,43 +102,5 @@ function Listing({
         <p className="hint">{empty}</p>
       )}
     </>
-  );
-}
-
-function RemoveDialog({
-  proxy,
-  notice,
-  busy,
-  write,
-  screen,
-  onClose,
-}: {
-  proxy: TrustedProxy | null;
-  notice: string | null;
-  busy: boolean;
-  write: Write;
-  screen: Screen<Proxies>;
-  onClose: () => void;
-}) {
-  if (!proxy) return null;
-  return (
-    <ConfirmDialog
-      title={`Stop trusting ${proxy.name}?`}
-      confirm="Stop trusting"
-      busyConfirm="Removing…"
-      notice={notice}
-      busy={busy}
-      onConfirm={() =>
-        void write(async () => {
-          if (await remove(proxies, proxy.id, screen)) onClose();
-        })
-      }
-      onCancel={() => {
-        if (!busy) onClose();
-      }}
-    >
-      Requests through {proxy.network} are taken to come from it from now on. Devices behind it lose access to the
-      Spoolman-compatible API unless {proxy.network} is on its allowlist, which it should not be.
-    </ConfirmDialog>
   );
 }

@@ -132,7 +132,6 @@ function ProjectFiles({ project }: { project: Project }) {
 }
 
 function ImportedFile({ project, file }: { project: Project; file?: ProjectFile }) {
-  const rebuiltId = useId();
   return (
     <div className="card library-file">
       <div className="project-result-heading">
@@ -143,18 +142,25 @@ function ImportedFile({ project, file }: { project: Project; file?: ProjectFile 
         {file && <FileAction project={project} parent={{ revision: file.revisions[0], number: 1 }} />}
       </div>
       <OriginalDownload project={project} />
-      <div className="library-file-row">
-        <p id={rebuiltId}>Rebuilt from saved parts. The file may differ from the import.</p>
-        <a
-          className={project.original ? "project-chip" : "project-open"}
-          href={projectDownload(project, "rebuilt")}
-          aria-describedby={rebuiltId}
-          download
-        >
-          Download 3MF
-        </a>
-      </div>
+      <RebuiltDownload project={project} />
       {file && <FileHistory project={project} file={file} />}
+    </div>
+  );
+}
+
+function RebuiltDownload({ project }: { project: Project }) {
+  const rebuiltId = useId();
+  return (
+    <div className="library-file-row">
+      <p id={rebuiltId}>Rebuilt from saved parts. The file may differ from the import.</p>
+      <a
+        className={project.original ? "project-chip" : "project-open"}
+        href={projectDownload(project, "rebuilt")}
+        aria-describedby={rebuiltId}
+        download
+      >
+        Download 3MF
+      </a>
     </div>
   );
 }

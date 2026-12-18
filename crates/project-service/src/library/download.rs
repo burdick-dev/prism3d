@@ -7,6 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
@@ -112,19 +113,13 @@ async fn rebuild(
 }
 
 fn attachment(file_name: &str, package: bool) -> HeaderValue {
-    use std::fmt::Write;
+    const ESCAPE: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.');
     let fallback = if package {
         "project.3mf"
     } else {
         "project.bin"
     };
-    let mut value = format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''");
-    for byte in file_name.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.') {
-            value.push(char::from(byte));
-        } else {
-            let _ = write!(value, "%{byte:02X}");
-        }
-    }
+    let encoded = utf8_percent_encode(file_name, ESCAPE);
+    let value = format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}");
     HeaderValue::from_str(&value).expect("attachment uses only safe ASCII")
 }

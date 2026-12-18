@@ -245,11 +245,10 @@ async fn restored_history_omits_sibling_branches_and_rechecks_access_on_retry() 
 }
 
 #[tokio::test]
-async fn readers_can_inspect_but_only_writers_can_create_release_or_restore() {
+async fn invalid_snapshot_and_restore_requests_leave_no_extra_records() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
-    let reader = lineage::add_reader(&case).await;
-    let history = case.files(reader).await;
+    let history = case.files(case.writer).await;
     let mut invalid = snapshot(&history, "Notes");
     invalid["description"] = json!("x".repeat(2001));
     for body in [
@@ -260,6 +259,24 @@ async fn readers_can_inspect_but_only_writers_can_create_release_or_restore() {
     ] {
         post(&case, "snapshots", &body, 422).await;
     }
+    assert_eq!(get(&case, "snapshots").await["snapshots"], json!([]));
+    let summary = post(&case, "snapshots", &snapshot(&history, "Draft"), 201).await;
+    let restore_path = format!("snapshots/{}/restore", uuid(&summary["id"]));
+    for title in [" ".to_owned(), "x".repeat(161)] {
+        let mut body = restore(&case.imported);
+        body["title"] = json!(title);
+        post(&case, &restore_path, &body, 422).await;
+    }
+    let list = response_json(case.api.get("", Some(case.writer)).await, 200).await;
+    assert_eq!(list["projects"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn readers_can_inspect_but_only_writers_can_create_release_or_restore() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let reader = lineage::add_reader(&case).await;
+    let history = case.files(reader).await;
     let summary = post(&case, "snapshots", &snapshot(&history, "Draft"), 201).await;
     let path = format!("snapshots/{}", uuid(&summary["id"]));
     let detail = get(&case, &path).await;
@@ -277,11 +294,6 @@ async fn readers_can_inspect_but_only_writers_can_create_release_or_restore() {
         response_json(case.api.get(&url, None).await, 401).await;
     }
     let restore_path = format!("{path}/restore");
-    for title in [" ".to_owned(), "x".repeat(161)] {
-        let mut body = restore(&case.imported);
-        body["title"] = json!(title);
-        post(&case, &restore_path, &body, 422).await;
-    }
     let fresh = case.files(case.writer).await;
     for (method, route, body) in [
         (Method::POST, "snapshots", snapshot(&fresh, "Denied")),

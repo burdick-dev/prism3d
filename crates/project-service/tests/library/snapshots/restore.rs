@@ -60,28 +60,32 @@ fn assert_capture(detail: &Value, history: &Value, project: &Value) {
     assert_eq!(detail["file_count"], 3);
     assert_eq!(detail["files"].as_array().unwrap().len(), 3);
     assert_eq!(detail["dependencies"].as_array().unwrap().len(), 6);
-    let dependencies = detail["dependencies"].as_array().unwrap();
     for model in history["models"].as_array().unwrap() {
         assert!(detail["models"].as_array().unwrap().contains(model));
     }
     for source in history["files"].as_array().unwrap() {
-        let revisions = source["revisions"].as_array().unwrap();
-        for (index, revision) in revisions.iter().enumerate() {
-            let entry = json!({
-                "id": source["id"], "kind": source["kind"], "model_id": source["model_id"],
-                "revision_id": revision["id"], "revision_number": index + 1,
-                "file_name": revision["file_name"], "origin": revision["origin"],
-                "size": revision["size"], "sha256": revision["sha256"],
-                "parent_revision_id": revision["parent_revision_id"], "derivation": revision["derivation"]
-            });
-            if index + 1 == revisions.len() {
-                assert_eq!(file(detail, &source["id"]), &entry);
-            } else {
-                assert!(
-                    dependencies.contains(&entry),
-                    "missing {entry} in {dependencies:?}"
-                );
-            }
+        assert_captured_file(detail, source);
+    }
+}
+
+fn assert_captured_file(detail: &Value, source: &Value) {
+    let dependencies = detail["dependencies"].as_array().unwrap();
+    let revisions = source["revisions"].as_array().unwrap();
+    for (index, revision) in revisions.iter().enumerate() {
+        let entry = json!({
+            "id": source["id"], "kind": source["kind"], "model_id": source["model_id"],
+            "revision_id": revision["id"], "revision_number": index + 1,
+            "file_name": revision["file_name"], "origin": revision["origin"],
+            "size": revision["size"], "sha256": revision["sha256"],
+            "parent_revision_id": revision["parent_revision_id"], "derivation": revision["derivation"]
+        });
+        if index + 1 == revisions.len() {
+            assert_eq!(file(detail, &source["id"]), &entry);
+        } else {
+            assert!(
+                dependencies.contains(&entry),
+                "missing {entry} in {dependencies:?}"
+            );
         }
     }
 }

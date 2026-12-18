@@ -117,19 +117,23 @@ async fn duplicate_and_reserved_names_under_a_hostile_model_stay_distinct_and_po
         }
         let path = entry["path"].as_str().unwrap();
         assert!(paths.insert(path.to_lowercase()));
-        assert!(path.starts_with("Models/") && path.contains("Axle"));
-        assert!(path.to_lowercase().ends_with(".step"));
-        assert!(!path.contains(['\\', ':']));
-        assert_eq!(path.split('/').count(), 3);
-        for part in path.split('/') {
-            assert!(!part.is_empty() && !part.ends_with(['.', ' ']));
-            let stem = part.split('.').next().unwrap().to_uppercase();
-            assert!(!matches!(stem.as_str(), "CON" | "LPT¹"));
-        }
+        assert_portable_step_path(path);
         let bytes = expected.remove(&uuid(&entry["revision_id"])).unwrap();
         assert_eq!(read_entry(&mut zip, entry, false), bytes.as_bytes());
     }
     assert!(expected.is_empty());
+}
+
+fn assert_portable_step_path(path: &str) {
+    assert!(path.starts_with("Models/") && path.contains("Axle"));
+    assert!(path.to_lowercase().ends_with(".step"));
+    assert!(!path.contains(['\\', ':']));
+    assert_eq!(path.split('/').count(), 3);
+    for part in path.split('/') {
+        assert!(!part.is_empty() && !part.ends_with(['.', ' ']));
+        let stem = part.split('.').next().unwrap().to_uppercase();
+        assert!(!matches!(stem.as_str(), "CON" | "LPT¹"));
+    }
 }
 
 #[tokio::test]

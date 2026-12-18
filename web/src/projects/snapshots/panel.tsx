@@ -24,15 +24,23 @@ export default function Snapshots({ project, history }: Props) {
       {project.can_move && history.generation !== undefined && (
         <CreateSnapshot id={project.id} generation={history.generation} snapshots={snapshots} select={select} />
       )}
-      {!snapshots.length && <p>No snapshots yet.</p>}
-      <div className="snapshot-layout">
-        <div className="snapshot-list">
-          {snapshots.map((item) => (
-            <SnapshotRow key={item.id} item={item} active={item.id === selected} select={select} />
-          ))}
-        </div>
-        {selected && <Selection key={selected} project={project} history={history} id={selected} list={snapshots} />}
+      <SnapshotList project={project} history={history} snapshots={snapshots} selected={selected} select={select} />
+    </div>
+  );
+}
+
+type ListProps = Props & { snapshots: Summary[]; selected: string; select: (id: string) => void };
+
+function SnapshotList({ project, history, snapshots, selected, select }: ListProps) {
+  if (!snapshots.length) return <p>No snapshots yet.</p>;
+  return (
+    <div className="snapshot-layout">
+      <div className="snapshot-list">
+        {snapshots.map((item) => (
+          <SnapshotRow key={item.id} item={item} active={item.id === selected} select={select} />
+        ))}
       </div>
+      {selected && <Selection key={selected} project={project} history={history} id={selected} list={snapshots} />}
     </div>
   );
 }
@@ -79,8 +87,12 @@ function SnapshotDetail({ project, snapshot, list, history }: Props & { snapshot
         {snapshot.name}
       </h4>
       {snapshot.description && <p className="snapshot-notes">{snapshot.description}</p>}
-      {project.can_move && !snapshot.release && <Release snapshot={snapshot} />}
-      {project.can_move && <RestoreSnapshot project={project} snapshot={snapshot} />}
+      {project.can_move && (
+        <>
+          {!snapshot.release && <Release snapshot={snapshot} />}
+          <RestoreSnapshot project={project} snapshot={snapshot} />
+        </>
+      )}
       <Compare snapshot={snapshot} history={history} list={list} />
       <CapturedFiles snapshot={snapshot} />
     </div>

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -69,22 +69,28 @@ impl Config {
     }
 }
 
+fn valid_root(name: &str, path: &Path) -> bool {
+    let valid_name = !name.is_empty()
+        && name == name.trim()
+        && name.chars().count() <= 80
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'));
+    let absolute_directory = path.is_absolute()
+        && path.parent().is_some()
+        && !path.as_os_str().as_encoded_bytes().contains(&0)
+        && !path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir);
+    valid_name && absolute_directory
+}
+
 fn storage_roots(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {
     const INVALID: &str =
         "PROJECT_STORAGE_ROOTS must map root names to dedicated absolute directories";
     let roots: BTreeMap<String, PathBuf> = serde_json::from_str(raw).map_err(|_| INVALID)?;
     for (name, path) in &roots {
-        if name.is_empty()
-            || name != name.trim()
-            || name.chars().count() > 80
-            || name
-                .chars()
-                .any(|c| c.is_control() || matches!(c, '/' | '\\'))
-            || !path.is_absolute()
-            || path.parent().is_none()
-            || path
-                .components()
-                .any(|c| c == std::path::Component::ParentDir)
+        if !valid_root(name, path)
             || roots
                 .iter()
                 .any(|(other, dir)| other != name && path.starts_with(dir))
@@ -105,6 +111,7 @@ mod tests {
             r#"{"A":"relative"}"#,
             r#"{"A":"/"}"#,
             r#"{"A":"/a/../b"}"#,
+            r#"{"A":"/a\u0000b"}"#,
             r#"{"A":"/a","B":"/a/b"}"#,
         ] {
             assert!(super::storage_roots(invalid).is_err());

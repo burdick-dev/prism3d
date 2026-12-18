@@ -27,4 +27,10 @@ In [Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-
 - Show the project's current location on its detail page. **Move project** [confirms the source and destination](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=422-1081). Copy and verify all retained revisions before switching. If verification fails, keep the original active and offer **Retry move**. A move doesn't create a new project or revision.
 - A location that is the default or still has data or transfers depending on it cannot be removed. Explain what must change first. Changing a display name or rotating credentials doesn't redirect existing projects.
 
-An Inbox would be a separate **input** for ordinary files, not a storage location or a prerequisite for drag-and-drop. No folder watching, local cleanup or extension permissions are part of these workflows. See [storage rules](../adr/0023-project-app.md#multiple-storage-locations) and [source boundaries](../adr/0024-model-connectors.md#user-initiated-file-handoff).
+## Optional filesystem Inbox
+
+An [Inbox](../guides/projects-library.md#set-up-an-optional-inbox) is an **input** for ordinary files, not a storage location. The operator grants access to a named folder to specific profiles or to the whole workshop. Without an accessible Inbox, the local workflows don't change.
+
+**Choose from Inbox** opens a list of completed 3MF candidates. The user can refresh the list and choose a file. Discover already has the listing and imports on the file's **Import** action. Library keeps the selected file on its form until **Save project**. Both paths use the same **Save to** choice, metadata, package validation and retry rules as local uploads. A changed file requires a fresh selection.
+
+The server reads only on request and never deletes, moves or edits Inbox files. It doesn't watch browser downloads or require an extension. See [storage rules](../adr/0023-project-app.md#multiple-storage-locations) and [source boundaries](../adr/0024-model-connectors.md#user-initiated-file-handoff).

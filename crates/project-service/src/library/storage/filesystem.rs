@@ -3,7 +3,7 @@
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use flate2::bufread::GzDecoder;
 use rustix::fs::{self, AtFlags, Dir, Mode, OFlags, RenameFlags};
@@ -12,14 +12,8 @@ use tempfile::TempDir;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use super::read_only::regular_file;
+use super::read_only::{MARKER, directory, directory_flags, regular_file};
 use super::{ApiError, BlobKey, Limits, Manifest, spool_limit};
-
-const MARKER: &str = ".prism3d-projects";
-
-fn directory_flags() -> OFlags {
-    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
-}
 
 #[derive(Clone)]
 pub(in crate::library) struct Filesystem {
@@ -205,34 +199,16 @@ async fn run<T: Send + 'static>(
     let permit = workers
         .try_acquire()
         .map_err(|_| ApiError::storage(operation))?;
-    tokio::task::spawn_blocking(move || {
-        // A timed-out request cannot cancel a worker stuck on a mounted drive.
-        let _permit = permit;
-        job()
-    })
-    .await
-    .map_err(|_| ApiError::internal(operation))?
-    .map_err(|_| ApiError::storage(operation))
+    super::with_worker(permit, operation, job)
+        .await?
+        .map_err(|_| ApiError::storage(operation))
 }
 
 struct Root(File);
 
 impl Root {
     fn open(path: &Path) -> io::Result<Self> {
-        let mut components = path.components();
-        if components.next() != Some(Component::RootDir) || path.parent().is_none() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        // NOFOLLOW only protects the last component of each openat.
-        let flags = directory_flags();
-        let mut dir = fs::open("/", flags, Mode::empty())?;
-        for component in components {
-            let Component::Normal(name) = component else {
-                return Err(io::ErrorKind::InvalidInput.into());
-            };
-            dir = fs::openat(dir, name, flags, Mode::empty())?;
-        }
-        Ok(Self(dir.into()))
+        directory(path).map(Self)
     }
 
     fn require_empty(&self) -> io::Result<()> {

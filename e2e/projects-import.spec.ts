@@ -238,6 +238,25 @@ test("Escape returns to the Discover result for a keyboard file import", async (
   await expectImportedWallHook(page, title);
 });
 
+test("Discover imports a server Inbox file with its listing and no local file chooser", async ({ page }) => {
+  const title = "Inbox wall hook";
+  const { trigger, dialog } = await findWallHook(page, title);
+  const opened = page.context().waitForEvent("page");
+  await trigger.click();
+  await (await opened).close();
+  await dialog.getByRole("button", { name: "Choose from Inbox" }).click();
+  const choose = dialog.getByRole("button", { name: "Import hook.3mf", exact: true });
+  await expect(choose).toBeEnabled();
+  await choose.click();
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download 3MF", exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("hook.3mf");
+  expect(unzipSync(await readFile(await file.path()))).toEqual(unzipSync(untitled.buffer));
+});
+
 test("adding a filesystem after import changes only new defaults until an explicit move", async ({ page }) => {
   await signIn(page);
   await page.goto("/projects/library/import");

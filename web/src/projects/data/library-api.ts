@@ -36,7 +36,12 @@ type ProjectDiscovery = {
 export type Library = {
   storage_configured: boolean;
   projects: Project[];
+  inboxes?: string[];
 };
+
+export type InboxFile = { name: string; size: number; version: string; modified_at: number };
+export type InboxSource = { kind: "inbox"; inbox: string; file: InboxFile };
+export type ImportSource = { kind: "local"; file: File } | InboxSource;
 
 export type StorageLocation = {
   id: string;
@@ -53,7 +58,7 @@ export type ProjectImport = {
   source_url: string;
   creator: string;
   license: string;
-  file: File;
+  source: ImportSource;
   discovery?: ProjectDiscovery;
 };
 
@@ -83,6 +88,13 @@ export class LibraryReadError extends Error {
 
 export function getLibrary(signal: AbortSignal): Promise<Library> {
   return read(libraryApi, signal);
+}
+
+export function getInbox(name: string, signal: AbortSignal) {
+  return read<{ files: InboxFile[]; truncated: boolean }>(
+    `/api/projects/inbox?name=${encodeURIComponent(name)}`,
+    signal,
+  );
 }
 
 export async function getLocations(signal: AbortSignal) {
@@ -125,7 +137,7 @@ export async function saveProject(project: ProjectImport): Promise<Project> {
   }).catch(() => {
     throw new Error(saveFallback);
   });
-  return readSaveReply(response);
+  return readSaveReply(response, project.source);
 }
 
 type ProjectMove = { id: string; source_id: string; location_id: string; location_revision: string };
@@ -146,12 +158,18 @@ export async function moveProject({ id, source_id, location_id, location_revisio
   return reply;
 }
 
-function importForm({ import_id, destination, source_url, file, title, creator, license, discovery }: ProjectImport) {
+function importForm({ import_id, destination, source_url, source, title, creator, license, discovery }: ProjectImport) {
   const body = new FormData();
   body.set("import_id", import_id);
   body.set("location_id", destination.id);
   body.set("source_url", source_url);
-  body.set("file", file);
+  if (source.kind === "local") {
+    body.set("file", source.file);
+  } else {
+    body.set("inbox", source.inbox);
+    body.set("inbox_file", source.file.name);
+    body.set("inbox_version", source.file.version);
+  }
   const optional = {
     title,
     creator,
@@ -166,10 +184,15 @@ function importForm({ import_id, destination, source_url, file, title, creator, 
   return body;
 }
 
-async function readSaveReply(response: Response): Promise<Project> {
+async function readSaveReply(response: Response, source: ImportSource): Promise<Project> {
   const reply: (Partial<Project> & { error?: unknown }) | null = await response.json().catch(() => null);
   const message = errorMessage(reply?.error, saveFallback);
   if (response.status === 409) throw new DestinationConflict(message);
+  if (response.status === 422 && source.kind === "inbox") {
+    throw new InvalidImport(
+      "The Inbox file changed or is invalid. Reopen the Inbox to refresh and select a 3MF again.",
+    );
+  }
   if ([413, 422].includes(response.status)) throw new InvalidImport(message);
   if (![200, 201].includes(response.status)) throw new Error(message);
   if (!isProject(reply)) throw new Error(saveFallback);

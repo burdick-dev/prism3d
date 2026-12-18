@@ -2,7 +2,7 @@ mod destination;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod filesystem;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-mod read_only;
+pub(super) mod read_only;
 mod s3;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
@@ -16,6 +16,21 @@ use super::ApiError;
 use crate::three_mf::{BlobKey, Limits, Manifest, StagedPackage};
 pub(super) use destination::{Destination, DestinationId};
 pub(crate) use s3::{Bucket, Storage};
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) async fn with_worker<T: Send + 'static>(
+    permit: tokio::sync::SemaphorePermit<'static>,
+    operation: &'static str,
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        // A timed-out request cannot cancel a worker stuck on a mounted drive.
+        let _permit = permit;
+        job()
+    })
+    .await
+    .map_err(|_| ApiError::internal(operation))
+}
 
 #[derive(Clone)]
 pub(in crate::library) enum Backend {

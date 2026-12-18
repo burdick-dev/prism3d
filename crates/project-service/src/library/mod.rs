@@ -1,3 +1,4 @@
+mod inbox;
 mod moves;
 mod presentation;
 mod settings;
@@ -28,6 +29,7 @@ use tokio_util::io::ReaderStream;
 use url::Url;
 use uuid::Uuid;
 
+pub(crate) use inbox::Inboxes;
 pub(crate) use settings::{StorageKey, register_deployment};
 pub(crate) use storage::Storage;
 use store::Project;
@@ -46,6 +48,7 @@ struct Library {
     storage: Storage,
     storage_key: Option<StorageKey>,
     storage_roots: Arc<BTreeMap<String, PathBuf>>,
+    inboxes: Inboxes,
     slots: Arc<Semaphore>,
     cover_slots: Arc<Semaphore>,
     backfills: Backfills,
@@ -80,15 +83,11 @@ impl Library {
     }
 }
 
-pub(crate) fn routes(
-    pool: PgPool,
-    storage: Storage,
-    storage_key: Option<StorageKey>,
-    storage_roots: BTreeMap<String, PathBuf>,
-) -> Router {
+pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
     let limits = Limits::default();
     Router::new()
         .route("/api/projects/library", get(list).post(import))
+        .route("/api/projects/inbox", get(inbox::list))
         .route("/api/projects/library/{id}", get(detail))
         .route(
             "/api/projects/library/{id}/move",
@@ -114,9 +113,10 @@ pub(crate) fn routes(
         .layer(axum::middleware::from_fn(crate::no_store))
         .with_state(Library {
             pool,
-            storage,
-            storage_key,
-            storage_roots: Arc::new(storage_roots),
+            storage: config.storage.clone(),
+            storage_key: config.storage_key.clone(),
+            storage_roots: Arc::new(config.storage_roots.clone()),
+            inboxes: config.inboxes.clone(),
             slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
             cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
             backfills: Backfills::default(),
@@ -128,12 +128,15 @@ pub(crate) fn routes(
 struct List {
     storage_configured: bool,
     projects: Vec<Project>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    inboxes: Vec<String>,
 }
 
 async fn list(State(state): State<Library>, profile: Profile) -> Result<Json<List>, ApiError> {
     Ok(Json(List {
         storage_configured: settings::configured(&state).await?,
         projects: store::list(&state.pool, profile.0).await?,
+        inboxes: state.inboxes.names(profile),
     }))
 }
 
@@ -172,11 +175,14 @@ async fn import(
             "Send the import as multipart form data.",
         )
     })?;
-    let (upload, file) = upload::receive(multipart, state.limits).await?;
+    let (upload, source) = upload::receive(multipart, state.limits).await?;
     let import_id = upload.import_id;
     if let Some(project) = store::replay(&state.pool, profile.0, import_id).await? {
         return Ok((StatusCode::OK, Json(project)));
     }
+    // A committed receipt survives removal of the original Inbox file. Only
+    // a new attempt needs the source, and no database lock waits on its mount.
+    let file = source.resolve(&state, profile, &upload.file_name).await?;
     let mut tx = state.pool.begin().await?;
     let location = match upload.location_id {
         Some(id) => id,
@@ -187,7 +193,7 @@ async fn import(
     let limits = state.limits;
     let (staged, embedded) = with_codec(lease.clone(), move || {
         let size = file.metadata().ok().map(|metadata| metadata.len());
-        let staged = three_mf::stage(file, limits).map_err(stage_error)?;
+        let staged = three_mf::stage(file, limits).map_err(upload::stage_error)?;
         let embedded = Embedded::from_staged(&staged, size);
         Ok((staged, embedded))
     })
@@ -280,23 +286,6 @@ async fn with_codec<T: Send + 'static>(
     })
     .await
     .map_err(|_| ApiError::internal("run 3MF codec"))?
-}
-
-fn stage_error(error: three_mf::Error) -> ApiError {
-    use std::io::ErrorKind;
-    use three_mf::Error;
-    match error {
-        Error::Limit(_) => ApiError::size_limit(),
-        Error::Io(error)
-            if !matches!(
-                error.kind(),
-                ErrorKind::InvalidData | ErrorKind::UnexpectedEof
-            ) =>
-        {
-            ApiError::local("stage package")
-        }
-        _ => ApiError::invalid("The file is not a supported 3MF package."),
-    }
 }
 
 fn attachment(file_name: &str) -> HeaderValue {

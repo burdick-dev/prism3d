@@ -24,6 +24,8 @@ For a file you already have or to enter your own attribution, open **Projects �
 
 Both paths open the saved project. Use **Download 3MF** on its page to open the saved revision in your slicer.
 
+If your workshop has a [filesystem Inbox](#set-up-an-optional-inbox), **Choose from Inbox** lets you pick a file already on the server instead of uploading it. **Save to** still controls where Projects keeps the saved revision.
+
 The Library lists one row per project, with the embedded cover and a short description when available. Open a row to see the full description, attribution and saved file. The selected Discover result supplies a preview or excerpt when the file lacks one; Prism3D doesn't open the listing to fill in missing details.
 
 Opening a project saved before this feature starts reading its embedded details from the saved revision. If the page opens before slower storage responds, it checks for those details in the background. If storage is unavailable, reopen the project once storage is reachable again. You don't need to re-upload the file.
@@ -70,3 +72,34 @@ services:
 Mount the NAS before starting Projects. Recreate the service with `docker compose up -d --no-deps projects`, then choose **Add location → Filesystem**, enter a location name, select **Workshop NAS** and choose **Test and save**. The browser sees only the configured folder names. Roots must not overlap or use symlinks. The filesystem must support atomic no-replace renames and syncing directories.
 
 This is managed storage, not an Inbox. Don't edit its files or put downloads in it. Back up the entire directory, including the hidden `.prism3d-projects` identity marker. A missing or different marker makes the location unavailable. Keep the configured folder name stable; change the display name in **Manage**.
+
+## Set up an optional Inbox
+
+An Inbox is a folder of ordinary `.3mf` files that the Projects server can read. It can be on a mounted NAS. It is **not** permanent Library storage, and it does not let the server see a browser's Downloads folder. To use it, save or copy a completed model into the shared folder from your computer. A local-only download still needs drag-and-drop or **Choose file**.
+
+On Linux or macOS, create a dedicated input folder and give the Projects service (UID `10001` in Compose) permission to list and read it. Keep it separate from every managed storage location and other Inbox. Mount it read-only. For example, add this to `compose.override.yaml`:
+
+```yaml
+services:
+  projects:
+    environment:
+      PROJECT_INBOXES: '{"Shared models":{"path":"/mnt/incoming","access":"workshop"}}'
+    volumes:
+      - type: bind
+        source: /srv/nas/incoming
+        target: /mnt/incoming
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+**`"access":"workshop"` allows every signed-in member to see and import the files.** For a private Inbox, replace `"workshop"` with a nonempty array of allowed profile UUIDs, for example `["d4464fe5-f670-41c5-a3a0-becd71e938ff"]`. Use actual profile IDs, not names. In a bundled installation the operator can look them up with `docker compose exec postgres psql -U prism3d -d prism3d -c 'select id, name from profiles'`. File share permissions are separate from Projects access.
+
+`PROJECT_INBOXES` accepts multiple named entries. Each needs its own absolute path inside the service and an access setting. Recreate Projects with `docker compose up -d --no-deps projects` after configuration changes. Leave the setting unset to disable the feature.
+
+1. In a Discover import, check **Save to**, then **Choose from Inbox**. Choose the folder if there are several. Use **Import** on the file you want. Discover supplies the original listing.
+2. Alternatively, in **Library → Import 3MF**, use **Choose from Inbox** and select the file. Enter the original listing URL, check the destination and choose **Save project**.
+
+Use **Refresh Inbox** after a transfer completes. Only files directly in the folder are eligible. Hidden files, links, empty files, downloads over 64 MiB and files modified in the last two seconds are excluded. For reliable handoff, transfer under a temporary name, then rename to `.3mf` when complete. The server checks that the selection hasn't changed and validates the 3MF before saving.
+
+The Inbox is read on request. There is no watcher, automatic import or cleanup. A saved project is independent of the original: you can remove the input yourself after verifying the save. **Retry import** repeats the same attempt, but starting a new import of the same file creates another project.

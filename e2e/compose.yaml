@@ -3,6 +3,9 @@ services:
   projects:
     environment:
       PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive"}'
+      PROJECT_INBOXES: '{"Downloads":{"path":"/mnt/inbox","access":"workshop"}}'
+    volumes:
+      - ./e2e/fixtures/inbox:/mnt/inbox:ro
     tmpfs:
       - /mnt/archive:uid=10001,mode=0700
   prism3d:

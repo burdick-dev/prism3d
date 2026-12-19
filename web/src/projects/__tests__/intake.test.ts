@@ -10,6 +10,8 @@ test("a suggested name match cannot substitute for an explicit grouping decision
   const targets = new Map<string, IntakeTarget>([["one", { type: "initial_model" }]]);
   expect(previewIntake(entries, destination, targets).plan).toBeNull();
   targets.set("two", { type: "project" });
+  expect(previewIntake(entries, { type: "new", initial_entry_id: "missing" }, targets).plan).toBeNull();
+  expect(previewIntake(entries, { type: "new", initial_entry_id: "two" }, targets).plan).toBeNull();
   const preview = previewIntake(entries, destination, targets);
   expect(preview.groups[0]?.entryIds).toEqual(["one", "two"]);
   expect(preview.plan).toEqual({

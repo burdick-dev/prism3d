@@ -17,20 +17,30 @@ function allowed(destination: Destination, id: string, target: IntakeTarget) {
   return target.type === "project" && id !== destination.initial_entry_id;
 }
 
+function validSelection(selection: readonly Selection[], destination: Destination) {
+  const ids = new Set(selection.map((entry) => entry.id));
+  if (ids.size !== selection.length) return false;
+  if (destination.type === "existing") return true;
+  return ids.has(destination.initial_entry_id);
+}
+
+function decision(entry: Selection, destination: Destination, target?: IntakeTarget) {
+  if (!target || !allowed(destination, entry.id, target)) return null;
+  const member = "member" in entry ? entry.member : undefined;
+  return { id: entry.id, member, target };
+}
+
 function decisions(
   selection: readonly Selection[],
   destination: Destination,
   targets: ReadonlyMap<string, IntakeTarget>,
 ) {
-  const ids = new Set(selection.map((entry) => entry.id));
-  if (ids.size !== selection.length || ids.size < 1 || ids.size > 32) return null;
-  if (destination.type === "new" && !ids.has(destination.initial_entry_id)) return null;
+  if (!validSelection(selection, destination)) return null;
   const entries: { id: string; member?: string; target: IntakeTarget }[] = [];
   for (const entry of selection) {
-    const target = targets.get(entry.id);
-    if (!target || !allowed(destination, entry.id, target)) return null;
-    const member = "member" in entry ? entry.member : undefined;
-    entries.push({ id: entry.id, member, target });
+    const reviewed = decision(entry, destination, targets.get(entry.id));
+    if (!reviewed) return null;
+    entries.push(reviewed);
   }
   return { destination, entries };
 }
@@ -43,7 +53,8 @@ export function previewIntake(
   models?: readonly ProjectModel[],
 ) {
   const names = selection.map((item) => ({ id: item.id, name: "member" in item ? item.member : item.name }));
-  return { groups: suggestGroups(names, models), plan: decisions(selection, destination, targets) };
+  const inRange = selection.length >= 1 && selection.length <= 32;
+  return { groups: suggestGroups(names, models), plan: inRange ? decisions(selection, destination, targets) : null };
 }
 
 /** Compare only the leaf of a reviewed design path; a match never selects an action. */

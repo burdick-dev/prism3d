@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Banner, Button, PageHeader } from "../../ui";
 import { type Design, DesignError, type DesignQueue } from "../data/designs";
 import { type DesignWrite, type Refresh, useDesignWrite } from "../data/use-designs";
-import { Detail } from "./detail";
+import { Detail, Linked } from "./detail";
 import { DesignForm } from "./form";
 import type { ItemScreen, Show, WorkScreen } from "./navigation";
+import { Picker } from "./picker";
 import { Reorder } from "./reorder";
 
 type Props = { screen: WorkScreen; show: Show; queue: DesignQueue; refresh: Refresh };
@@ -14,7 +15,7 @@ function needsRefresh(screen: WorkScreen, status: number, stale: boolean) {
   // and confirmation screens depend on the exact list the person saw.
   if (screen.kind === "edit") return [404, 412].includes(status);
   if ([404, 409, 412].includes(status)) return true;
-  return stale && ["order", "set_aside", "complete", "remove"].includes(screen.kind);
+  return stale && ["order", "set_aside", "complete", "remove", "relink"].includes(screen.kind);
 }
 
 export function DesignPage(props: Props) {
@@ -22,7 +23,7 @@ export function DesignPage(props: Props) {
   const [original] = useState(queue.revision);
   const write = useDesignWrite(queue, refresh);
   const status = write.error instanceof DesignError ? write.error.status : 0;
-  const stale = original !== queue.revision && write.isIdle;
+  const stale = original !== queue.revision && ["idle", "error"].includes(write.status);
   if (needsRefresh(screen, status, stale)) return <Changed {...props} />;
   return (
     <>
@@ -57,14 +58,28 @@ function Changed({ refresh, show }: Props) {
 
 function Content(props: Props & { write: DesignWrite }) {
   const { screen, show, queue, write } = props;
-  if (screen.kind === "choose") return <Choose show={show} />;
-  if (!("id" in screen)) return <DesignForm mode={screen.kind} show={show} write={write} />;
+  if (!("id" in screen)) {
+    if (screen.kind === "choose") return <Choose show={show} />;
+    if (screen.kind === "pick") return <Picker queue={queue} show={show} write={write} projectId={screen.projectId} />;
+    return <DesignForm mode={screen.kind} show={show} write={write} />;
+  }
+  return <WorkItem {...props} screen={screen} />;
+}
+
+function WorkItem(props: Props & { screen: ItemScreen; write: DesignWrite }) {
+  const { screen, show, queue, write } = props;
   const item = queue.items.find((item) => item.id === screen.id);
   if (!item) return <Changed {...props} />;
+  if (screen.kind === "relink") return <Picker queue={queue} item={item} show={show} write={write} />;
+  if (screen.kind === "linked") return <Linked item={item} show={show} write={write} />;
   return <ItemPage kind={screen.kind} queue={queue} item={item} show={show} write={write} />;
 }
 
-function ItemPage({ kind, queue, ...props }: ItemProps & { kind: ItemScreen["kind"]; queue: DesignQueue }) {
+function ItemPage({
+  kind,
+  queue,
+  ...props
+}: ItemProps & { kind: Exclude<ItemScreen["kind"], "relink" | "linked">; queue: DesignQueue }) {
   if (kind === "detail") return <Detail {...props} />;
   if (kind === "edit") return <DesignForm mode="edit" {...props} />;
   if (kind === "order") return <Reorder {...props} items={queue.items.filter((row) => row.status === "active")} />;
@@ -96,6 +111,15 @@ function Choose({ show }: { show: Show }) {
             onClick={() => show({ kind: "link" })}
           >
             Save a link<small>Store the address as text. No preview or download.</small>
+          </button>
+          <button
+            type="button"
+            className="design-choice"
+            id="pick-design"
+            aria-label="Choose from Library"
+            onClick={() => show({ kind: "pick" })}
+          >
+            Choose from Library<small>Select a project, model, file revision or snapshot.</small>
           </button>
           <Button variant="secondary" onClick={() => show({ kind: "list" })}>
             Cancel

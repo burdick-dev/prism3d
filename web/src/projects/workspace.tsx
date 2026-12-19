@@ -1,10 +1,12 @@
+import { useEffect } from "react";
 import { Banner, Button, PageHeader } from "../ui";
 import type { DesignQueue } from "./data/designs";
 import type { Project } from "./data/library-api";
 import { type Refresh, useDesigns } from "./data/use-designs";
 import { useLibrary } from "./data/use-library";
+import { ReferenceVisit } from "./data/use-references";
 import { DesignList } from "./designs/list";
-import { useDesignNavigation } from "./designs/navigation";
+import { type Show, useDesignNavigation } from "./designs/navigation";
 import { DesignPage } from "./designs/page";
 import { LibraryReadFeedback } from "./library/parts";
 import { ProjectCover } from "./library/project-cover";
@@ -12,8 +14,12 @@ import { LIBRARY, projectAddress, type ReturnPoint, useReturnFocus, WORKSPACE } 
 import { ProjectLink } from "./project-link";
 import "./workspace.css";
 
-export function Workspace({ point }: { point?: ReturnPoint }) {
+export function Workspace({ point, onScope }: { point?: ReturnPoint; onScope: (scope: string) => void }) {
   const { query, check, concealed, refresh } = useDesigns();
+  const scope = query.data?.scope;
+  useEffect(() => {
+    if (scope) onScope(scope);
+  }, [scope, onScope]);
   if (!query.isSuccess) {
     return (
       <>
@@ -32,39 +38,53 @@ export function Workspace({ point }: { point?: ReturnPoint }) {
   }
   return (
     <div hidden={concealed}>
-      <PersonalWork key={query.data.scope} queue={query.data} refresh={refresh} point={point} check={check} />
+      <PersonalWork
+        key={query.data.scope}
+        queue={query.data}
+        refresh={refresh}
+        point={point}
+        check={check}
+        checking={query.isPlaceholderData}
+      />
     </div>
   );
 }
 
-function PersonalWork({
-  queue,
-  refresh,
-  point,
-  check,
-}: {
+type WorkProps = {
   queue: DesignQueue;
   refresh: Refresh;
   point?: ReturnPoint;
   check: number;
-}) {
-  const { screen, show, section } = useDesignNavigation();
+};
+
+function PersonalWork({ checking, ...props }: WorkProps & { checking: boolean }) {
+  const { queue, refresh, point, check } = props;
+  const { screen, show, section } = useDesignNavigation(queue.items, checking, point);
   const list = screen.kind === "list";
-  useReturnFocus(point, queue.items.length > 0);
+  if (checking && screen.kind === "detail") return null;
   return (
     <div className="design-workspace" ref={section} tabIndex={-1}>
       {list ? (
-        <>
-          <WorkspaceHeader />
-          <div className="workspace-panels">
-            <DesignList items={queue.items} show={show} browse={<BrowseLibrary />} />
-            {!queue.items.length && <LibrarySummary key={check} point={point} />}
-          </div>
-        </>
+        <List {...props} show={show} />
       ) : (
-        <DesignPage key={screen.kind} screen={screen} show={show} queue={queue} refresh={refresh} />
+        <ReferenceVisit value={{ check, point }}>
+          <DesignPage key={screen.kind} screen={screen} show={show} queue={queue} refresh={refresh} />
+        </ReferenceVisit>
       )}
     </div>
+  );
+}
+
+function List({ queue, show, point, check, refresh }: WorkProps & { show: Show }) {
+  useReturnFocus(point, queue.items.length > 0);
+  return (
+    <>
+      <WorkspaceHeader />
+      <div className="workspace-panels">
+        <DesignList items={queue.items} show={show} browse={<BrowseLibrary />} verify={() => void refresh(true)} />
+        {!queue.items.length && <LibrarySummary key={check} point={point} />}
+      </div>
+    </>
   );
 }
 

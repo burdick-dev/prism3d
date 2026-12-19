@@ -1,8 +1,8 @@
 import { type FormEvent, useRef, useState } from "react";
 import { Banner, Button, Field, PageHeader, Select } from "../../ui";
-import { type Design, type DesignDetails, DesignError, priorities, stages } from "../data/designs";
+import { type Design, type DesignDetails, priorities, stages } from "../data/designs";
 import { newId } from "../data/id";
-import type { DesignWrite } from "../data/use-designs";
+import { type DesignWrite, pendingCreation } from "../data/use-designs";
 import type { Show } from "./navigation";
 
 const modes = {
@@ -13,7 +13,7 @@ const modes = {
 type Mode = keyof typeof modes;
 type Props = { mode: Mode; item?: Design; show: Show; write: DesignWrite };
 
-function read(form: HTMLFormElement): DesignDetails {
+export function readDesign(form: HTMLFormElement): DesignDetails {
   const fields = new FormData(form);
   const value = (key: string) => String(fields.get(key) ?? "").trim();
   const optional = (key: string) => value(key) || null;
@@ -28,17 +28,6 @@ function read(form: HTMLFormElement): DesignDetails {
   };
 }
 
-function isCreation(request: DesignWrite["variables"]) {
-  return request !== undefined && "requestId" in request;
-}
-
-function attempt(write: DesignWrite) {
-  const { variables, error } = write;
-  if (!isCreation(variables)) return;
-  if (error instanceof DesignError && [413, 422].includes(error.status)) return;
-  return variables;
-}
-
 function changes(original: DesignDetails, draft: DesignDetails): Partial<DesignDetails> {
   return Object.fromEntries(
     Object.entries(draft).filter(([key, value]) => original[key as keyof DesignDetails] !== value),
@@ -46,14 +35,14 @@ function changes(original: DesignDetails, draft: DesignDetails): Partial<DesignD
 }
 
 function submission(item: Design | undefined, original: DesignDetails | undefined, form: HTMLFormElement) {
-  const draft = read(form);
+  const draft = readDesign(form);
   if (item && original) return { action: "edit" as const, id: item.id, details: changes(original, draft) };
   return { requestId: newId(), details: draft };
 }
 
 function useDraft({ mode, item, show, write }: Props) {
   const sending = useRef(false);
-  const pinned = attempt(write);
+  const pinned = pendingCreation(write);
   const [details] = useState(item?.details);
   const [reviewed, review] = useState(details);
   const conflict = reviewed && item && Object.keys(changes(reviewed, item.details)).length > 0;

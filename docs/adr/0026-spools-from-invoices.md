@@ -37,7 +37,7 @@ Chosen option: "Read a dropped file on the filament service: a parser for each e
 
 It does not take pasted text, an order URL, or Outlook's `.msg`. Order pages need the person's store sign-in, which the server does not hold. The drop zone is the one Projects uses for a 3MF, made general: the label, the accepted types and the file check are its caller's.
 
-**Who reads it.** The filament service reads the file. It tries the vendor parsers first. A parser recognises its vendor's PDF or email and reads it exactly. If none does, and the person has an AI provider ([ADR 0027](0027-one-ai-provider.md)), the service sends the file to it and reads back the same lines a parser gives. Without one, the import says which vendors it reads and that a provider in Settings reads the rest. An image always needs the provider. The public filament API ([ADR 0021](0021-public-filament-api.md)) takes the same file, so a script or a phone shortcut can send one.
+**Who reads it.** The filament service reads the file. It tries the vendor parsers first. A parser recognises its vendor's PDF or email and reads it exactly. If none does, and the person has an AI provider ([ADR 0027](0027-one-ai-provider.md)), the service sends the file to it and reads back the same lines a parser gives. Without one, the import says which vendors it reads and that a provider in Settings reads the rest. An image always needs the provider. The public filament API ([ADR 0021](0021-public-filament-api.md)) does not take invoices. The review is for a person to check the matches and counts before anything is stored, and a script would skip that check and could spend the person's AI provider unwatched.
 
 **Which vendors get a parser.** A vendor gets a parser when its real invoices and emails show a stable layout that names the filament well enough to match the catalog. Bambu Lab and Prusa are in, subject to real samples. A marketplace such as Amazon, whose lines are each seller's own product titles, is read by the AI reader; a parser may still read its order number, date and prices.
 
@@ -80,14 +80,14 @@ Each spool gets the seller, the order number, the order date as bought on, and a
 
 ### Read a dropped file on the filament service, with parsers and an optional AI reader
 
-- Good, because one path serves the web app and the public API, and parsers are tested in Rust.
+- Good, because the parsers and the AI reader share one path, and the parsers are tested in Rust.
 - Good, because AI is only used where no parser applies and the person chose it.
 - Bad, because the invoice reaches the server, which is the person's own but is still another copy while the import runs.
 
 ### Parse in the browser, as 3DFilamentProfiles does
 
 - Good, because a parsed invoice never leaves the device.
-- Bad, because the AI reader runs on the server anyway, so there would be two paths, and the public API could not take an invoice.
+- Bad, because the AI reader runs on the server anyway, so there would be two paths.
 - Bad, because the privacy it buys matters for a hosted service more than for a server the person runs.
 
 ### AI reader only

@@ -72,3 +72,11 @@ selected revisions and dependencies, and restore receipts. A nullable reference
 to an immutable derivation distinguishes an unannotated save at capture time
 from one annotated later. Existing projects start without snapshots. No files
 are read or copied by the migration.
+
+Migration 13 adds a personal Design Queue for each profile that adds work.
+Existing Library projects do not populate it. A queue revision serializes
+edits, and a creation receipt distinguishes retries from separate experiments.
+Removal deletes the item and its personal content, leaving only the IDs and
+request fingerprint for retry detection. Library links are bookmarks: the
+view checks current membership and the exact target, without pinning a file
+or requiring another service's tables.

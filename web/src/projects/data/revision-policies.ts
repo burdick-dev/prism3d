@@ -1,10 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 import type { ProjectFile } from "./file-api";
 import { isNonEmptyString, LibraryReadError, projectApi } from "./library-api";
 import { saveTimeoutMs } from "./upload";
-import { filesKey } from "./use-library";
-import { scanKey } from "./working-directory";
 
 export type FileKind = ProjectFile["kind"];
 export const kinds = {
@@ -42,6 +40,7 @@ export type Policy = {
 type Source = "default" | "workshop" | "location" | "project";
 type Policies = { revision: string; policies: Record<FileKind, { source: Source; policy: Policy }> };
 type Change = { revision: string; kind: FileKind; policy: Policy | null };
+export type PolicyTarget = { scope: "workshop" } | { scope: "location" | "project"; id: string };
 
 export const limits = { minutes: 1440, amount: 10000 };
 
@@ -80,20 +79,20 @@ async function request(path: string, options: RequestInit): Promise<Policies> {
   return data;
 }
 
-function policyPath(projectId?: string, locationId?: string) {
-  if (projectId) return `${projectApi(projectId)}/revision-policies`;
+function policyPath(target: PolicyTarget) {
+  if (target.scope === "project") return `${projectApi(target.id)}/revision-policies`;
   const root = "/api/projects/revision-policies";
-  return locationId ? `${root}/locations/${encodeURIComponent(locationId)}` : root;
+  return target.scope === "location" ? `${root}/locations/${encodeURIComponent(target.id)}` : root;
 }
 
-export function useRevisionPolicies(projectId?: string, locationId?: string) {
+export function useRevisionPolicies(target: PolicyTarget | null) {
   const client = useQueryClient();
-  const path = policyPath(projectId, locationId);
+  const path = target && policyPath(target);
   // A late save from a closed editor must not advance a new draft's revision.
   const queryKey = ["revision-policies", path, useId()];
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => request(path, { signal }),
+    queryFn: path ? ({ signal }) => request(path, { signal }) : skipToken,
     // Edit the exact snapshot shown, even when returning from another tab.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -102,20 +101,16 @@ export function useRevisionPolicies(projectId?: string, locationId?: string) {
   });
   const save = useMutation({
     networkMode: "always",
-    mutationFn: (change: Change) =>
-      request(path, {
+    mutationFn: (change: Change) => {
+      if (!path) throw new Error("Choose a policy target before saving.");
+      return request(path, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(change),
         signal: AbortSignal.timeout(saveTimeoutMs),
-      }),
-    onSuccess: async (saved) => {
-      client.setQueryData(queryKey, saved);
-      // Invalidation alone may reuse an in-flight first read from before the policy change.
-      const keys = [filesKey(projectId), scanKey(projectId)];
-      await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
-      for (const queryKey of keys) void client.invalidateQueries({ queryKey });
+      });
     },
+    onSuccess: (saved) => client.setQueryData(queryKey, saved),
   });
   return { query, save };
 }

@@ -1,4 +1,4 @@
-# Coverage is published to Codecov and gated on two statuses:
+# The Repository check enforces both Codecov targets:
 #   project: total coverage must be at least 95%.
 #   patch:   at least 95% of the lines a pull request adds or changes must be covered.
 # Rust and web are separate flags. A pull request that skips a job, such as a docs-only change,
@@ -6,7 +6,10 @@
 # Codecov posts its statuses only when CI's coverage job tells it to, after every test has passed
 # and every report is sent, so it never judges a pull request on part of its coverage.
 codecov:
+  # Repository waits for Codecov. Don't make Codecov wait for Repository.
+  require_ci_to_pass: false
   notify:
+    wait_for_ci: false
     manual_trigger: true
 
 coverage:

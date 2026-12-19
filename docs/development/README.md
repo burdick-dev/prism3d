@@ -1,6 +1,6 @@
 # Development
 
-[`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main` and open a pull request. `main` requires that pull request and passing `scripts`, `rust`, `web`, and `lint` checks. It rejects a direct push, a force-push, and deletion. A second approving review is not required.
+[`burdick-dev/prism3d`](https://github.com/burdick-dev/prism3d) `main` is the source. Branch from `origin/main` and open a pull request. The [Repository check](testing.md#today) reports the combined result of the PR workflow. CodeQL, CodeRabbit and Repowise report separately. `main` rejects a direct push, a force-push, and deletion. A second approving review is not required.
 
 The workspace includes `crates/prism3d`, `crates/filament-service`, `crates/filament`, `crates/project-service`, and `crates/test-support`, the disposable Postgres and the test filament catalog the integration tests share. The filament and project services keep their own migrations and history tables ([ADR 0015](../adr/0015-filament-service-process.md)). The workshop screen is the React app in `web/`. A printer-protocol crate waits for its own issue. The checks are in [testing](testing.md), and the layout rules and size limits are in [code structure](code-structure.md).
 

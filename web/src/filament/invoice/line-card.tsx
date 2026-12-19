@@ -1,11 +1,17 @@
 import { counted, weight } from "../data/format";
 import { type InvoiceColor, type InvoiceLine, money } from "../data/invoice";
 import { Swatch } from "../swatch";
+import type { Screen } from "./edits";
 
 export const twoDigits = (at: number) => String(at + 1).padStart(2, "0");
 
-/** One line of the review (Figma 729:235): what it is, what it adds, and what it costs. A bundle is a `BundleCard`. */
-export function LineCard({ at, line, currency }: { at: number; line: InvoiceLine; currency: string | null }) {
+type Props = { at: number; line: InvoiceLine; currency: string | null; onScreen: (screen: Screen) => void };
+
+/**
+ * One line of the review (Figma 729:235): what it is, what it adds, what it costs, and what can be
+ * changed about it. A bundle is a `BundleCard`.
+ */
+export function LineCard({ at, line, currency, onScreen }: Props) {
   const { match } = line;
   const label = `${twoDigits(at)} / ${eyebrow(line)}`;
   return (
@@ -23,9 +29,32 @@ export function LineCard({ at, line, currency }: { at: number; line: InvoiceLine
         </div>
       </div>
       <p className="invoice-count">{count(line, currency)}</p>
+      <div className="invoice-actions">
+        {actions[match.kind].map(([text, kind, style]) => (
+          <button key={kind} type="button" className={style} onClick={() => onScreen({ kind, at })}>
+            {text}
+          </button>
+        ))}
+      </div>
     </article>
   );
 }
+
+type Action = [string, "match" | "counts" | "line-kind", string];
+
+const actions: Record<InvoiceLine["match"]["kind"], Action[]> = {
+  matched: [
+    ["Change match", "match", "pill secondary"],
+    ["Edit count", "counts", "pill secondary"],
+  ],
+  unmatched: [
+    ["Choose filament", "match", "pill secondary"],
+    ["Edit count", "counts", "link"],
+    ["Change line kind", "line-kind", "link"],
+  ],
+  not_filament: [["Change line kind", "line-kind", "link"]],
+  bundle: [],
+};
 
 function eyebrow(line: InvoiceLine): string {
   if (line.match.kind === "matched") return "Matched";
@@ -33,9 +62,9 @@ function eyebrow(line: InvoiceLine): string {
   return [line.color, line.net_grams ? weight(line.net_grams) : null].filter(Boolean).join(" · ") || "Unmatched";
 }
 
-const colorName = (color: InvoiceColor) => [color.filament, color.color].filter(Boolean).join(" · ");
+export const colorName = (color: InvoiceColor) => [color.filament, color.color].filter(Boolean).join(" · ");
 
-function identity(line: InvoiceLine): string {
+export function identity(line: InvoiceLine): string {
   if (line.match.kind === "matched") return colorName(line.match.color);
   return line.match.kind === "not_filament" ? line.name : "To be chosen";
 }

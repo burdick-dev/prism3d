@@ -5,6 +5,7 @@ import { mySpoolsAddress } from "../data/remembered-search";
 import { Link } from "../link";
 import { BundleCard } from "./bundle-card";
 import { type Edit, type Edits, editedLines, isBundle, type Screen, spoolsOf, totalOf, withCount } from "./edits";
+import { ARRIVAL_TITLE, Importing } from "./importing";
 import { Columns } from "./intake";
 import { LineCard } from "./line-card";
 import { type ScreenContext, ScreenView, titles } from "./review-screens";
@@ -25,14 +26,15 @@ type Props = {
 /**
  * 02 Review (Figma 729:235–729:249 and the bundle review): what the file would add, line by line,
  * with the order's details and the spools and money it comes to. A line's match, counts and kind,
- * and each bundle spool's color, are changed on a screen of their own; nothing is stored. A repeat
- * of an order already added is said once.
+ * and each bundle spool's color, are changed on a screen of their own. A repeat of an order already
+ * added is said once. Choose arrival goes on to import the spools; nothing is stored until then.
  */
 export function Review({ name, review, onAgain, onTitle }: Props) {
   const [edits, setEdits] = useState<Edits>({});
   const [screen, setScreen] = useState<Screen | null>(null);
   // The bundle shown open; it stays open while its screens come and go.
   const [open, setOpen] = useState(() => review.lines.findIndex(isBundle));
+  const [importing, setImporting] = useState(false);
   const lines = editedLines(review, edits);
   const go = (next: Screen | null) => {
     setScreen(next);
@@ -50,8 +52,23 @@ export function Review({ name, review, onAgain, onTitle }: Props) {
     count: (at, pack) => save(at, (was) => withCount(was, pack, lines[at].quantity)),
     close: () => go(null),
   };
+  const back = () => {
+    setImporting(false);
+    onTitle(null);
+  };
+  if (importing) return <Importing {...{ review, lines, edits, onTitle }} onBack={back} />;
   if (screen) return <ScreenView screen={screen} context={context} />;
-  return <Lines {...{ name, review, lines, edits, open, onAgain }} onOpen={setOpen} onScreen={go} />;
+  return (
+    <Lines
+      {...{ name, review, lines, edits, open, onAgain }}
+      onOpen={setOpen}
+      onScreen={go}
+      onImport={() => {
+        setImporting(true);
+        onTitle(ARRIVAL_TITLE);
+      }}
+    />
+  );
 }
 
 type LinesProps = {
@@ -63,9 +80,10 @@ type LinesProps = {
   onAgain: () => void;
   onOpen: (at: number) => void;
   onScreen: (screen: Screen) => void;
+  onImport: () => void;
 };
 
-function Lines({ name, review, lines, edits, open, onAgain, onOpen, onScreen }: LinesProps) {
+function Lines({ name, review, lines, edits, open, onAgain, onOpen, onScreen, onImport }: LinesProps) {
   const currency = review.order.currency;
   const card = (line: InvoiceLine, at: number) =>
     isBundle(line) ? (
@@ -95,7 +113,7 @@ function Lines({ name, review, lines, edits, open, onAgain, onOpen, onScreen }: 
         context={
           <>
             <OrderDetails order={review.order} />
-            <Summary lines={lines} currency={currency} onAgain={onAgain} />
+            <Summary lines={lines} currency={currency} onAgain={onAgain} onImport={onImport} />
           </>
         }
       />
@@ -134,9 +152,9 @@ function OrderDetails({ order }: { order: InvoiceReview["order"] }) {
   );
 }
 
-type SummaryProps = { lines: InvoiceLine[]; currency: string | null; onAgain: () => void };
+type SummaryProps = { lines: InvoiceLine[]; currency: string | null; onAgain: () => void; onImport: () => void };
 
-function Summary({ lines, currency, onAgain }: SummaryProps) {
+function Summary({ lines, currency, onAgain, onImport }: SummaryProps) {
   const uncounted = lines.flatMap((line, at) => (isBundle(line) && line.pack === null ? [at] : []));
   return (
     <section className="invoice-card" aria-labelledby="invoice-summary">
@@ -158,6 +176,9 @@ function Summary({ lines, currency, onAgain }: SummaryProps) {
       ))}
       <p className="invoice-note">You can import unmatched rolls and choose the filament later.</p>
       <div className="invoice-actions">
+        <button type="button" className="pill primary" disabled={spoolsOf(lines) === 0} onClick={onImport}>
+          Choose arrival
+        </button>
         <button type="button" className="pill secondary" onClick={onAgain}>
           Choose another file
         </button>

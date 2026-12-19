@@ -1,7 +1,6 @@
 name: Repowise runtime evidence
 on:
-  push:
-    branches: [main]
+  # Restore the main push trigger after Repowise accepts a manual Rust profile again.
   workflow_dispatch:
     inputs:
       profile_format:

@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
-import { Banner, Button } from "../../ui";
+import { Banner } from "../../ui";
 import { SettingsHeading } from "../heading";
-import { lastPasskey, lastProfile, type Person, signInFirst } from "./people";
+import { Invite } from "./invite";
+import { lastPasskey, lastProfile, type Person, type ShownCode } from "./people";
 import "./people.css";
 import { invite, makeCode, remove, rename, type Screen } from "./requests";
-import { CreatedCode, type Handlers, MadeCode, Rows } from "./rows";
+import { type Handlers, MadeCode, Rows } from "./rows";
 import { usePeopleScreen, useWrite } from "./state";
 
 /** A profile or passkey waiting for the remover to confirm. */
@@ -14,12 +15,10 @@ type Removal = { title: string; body: string; path: string; last: string };
 type Write = <T>(work: () => Promise<T>) => Promise<T | undefined>;
 
 export function People() {
-  const { list, error, notice, setNotice, created, code, screen } = usePeopleScreen();
+  const people = usePeopleScreen();
+  const { error, notice, setNotice, screen } = people;
   const { busy, write } = useWrite(() => setNotice(null));
   const [removing, setRemoving] = useState<Removal | null>(null);
-  const signedIn = Boolean(list?.you);
-  const handlers = handlersFor(screen, write, list?.you ?? null, setRemoving);
-  const codeFor = list?.people.find((person) => person.id === code?.for)?.name ?? "";
 
   return (
     <section className="settings-card people">
@@ -28,10 +27,7 @@ export function People() {
         chose.
       </SettingsHeading>
       <Banners messages={[error, removing ? null : notice]} />
-      {list ? <Rows list={list} busy={busy} signedIn={signedIn} handlers={handlers} /> : null}
-      {code ? <MadeCode shown={code} name={codeFor} /> : null}
-      {created ? <CreatedCode created={created} /> : null}
-      {list ? <Invite signedIn={signedIn} busy={busy} onInvite={() => void write(() => invite(screen))} /> : null}
+      <PeopleRoster state={people} busy={busy} write={write} setRemoving={setRemoving} />
       {removing ? (
         <RemoveDialog
           removing={removing}
@@ -50,6 +46,35 @@ export function People() {
       ) : null}
     </section>
   );
+}
+
+function PeopleRoster({
+  state: { list, created, code, screen },
+  busy,
+  write,
+  setRemoving,
+}: {
+  state: Pick<ReturnType<typeof usePeopleScreen>, "list" | "created" | "code" | "screen">;
+  busy: boolean;
+  write: Write;
+  setRemoving: (removal: Removal | null) => void;
+}) {
+  if (!list) return null;
+  const signedIn = Boolean(list.you);
+  const handlers = handlersFor(screen, write, list.you, setRemoving);
+  return (
+    <>
+      <Rows list={list} busy={busy} signedIn={signedIn} handlers={handlers} />
+      <DeviceCode code={code} people={list.people} />
+      <Invite signedIn={signedIn} busy={busy} created={created} onInvite={() => void write(() => invite(screen))} />
+    </>
+  );
+}
+
+function DeviceCode({ code, people }: { code: ShownCode | null; people: Person[] }) {
+  if (!code) return null;
+  const person = people.find((entry) => entry.id === code.for);
+  return <MadeCode shown={code} name={person?.name ?? ""} />;
 }
 
 function handlersFor(
@@ -113,18 +138,6 @@ function RemoveDialog({
     >
       {removing.body}
     </ConfirmDialog>
-  );
-}
-
-/** The button that makes an invite, or, while sign-in is off, why there is none. */
-function Invite({ signedIn, busy, onInvite }: { signedIn: boolean; busy: boolean; onInvite: () => void }) {
-  if (!signedIn) return <p className="hint">{signInFirst}</p>;
-  return (
-    <div className="actions">
-      <Button type="button" disabled={busy} onClick={onInvite}>
-        Create invite code
-      </Button>
-    </div>
   );
 }
 

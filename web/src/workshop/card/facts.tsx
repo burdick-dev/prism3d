@@ -14,12 +14,15 @@ export function CardFacts({
   details,
   doorRaised,
   notices = [],
+  warningsOnly = false,
 }: {
   details: Details;
   doorRaised?: boolean;
   notices?: PrinterError[];
+  warningsOnly?: boolean;
 }) {
-  const list = facts(details, doorRaised, notices.length);
+  const allFacts = facts(details, doorRaised, notices.length);
+  const list = warningsOnly ? allFacts.filter(isWarning) : allFacts;
   if (list.length === 0) return null;
   return (
     <ul className="facts" aria-label="Printer facts">
@@ -32,6 +35,10 @@ export function CardFacts({
       )}
     </ul>
   );
+}
+
+function isWarning(fact: PassiveFact | NoticesFact) {
+  return fact.kind === "notices" || (fact.kind === "door" && fact.open);
 }
 
 function PassiveFactChip({ fact }: { fact: PassiveFact }) {

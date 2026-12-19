@@ -24,6 +24,12 @@
   margin-top: 0.8rem;
 }
 
+.people .actions button[aria-disabled="true"] {
+  background: var(--sunken);
+  color: var(--muted);
+  cursor: default;
+}
+
 .people .provider {
   flex-wrap: wrap;
 }

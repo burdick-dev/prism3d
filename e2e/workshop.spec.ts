@@ -402,10 +402,11 @@ test("appearance follows the system or a saved theme across Prism3D", async ({ p
   await expect(darkChoice).toBeChecked();
   await expect(body).toHaveCSS("background-color", dark);
 
-  await page.getByRole("link", { name: "Printers" }).click();
+  const navigation = page.getByRole("navigation", { name: "Main" });
+  await navigation.getByRole("link", { name: "Printers" }).click();
   await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
   await expect(body).toHaveCSS("background-color", dark);
-  await page.getByRole("link", { name: "Filament" }).click();
+  await navigation.getByRole("link", { name: "Filament" }).click();
   await expect(page.getByRole("heading", { name: "Filament", exact: true })).toBeVisible();
   await expect(body).toHaveCSS("background-color", dark);
 

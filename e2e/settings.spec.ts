@@ -75,9 +75,10 @@ for (const [width, scheme, accent, axis] of [
     await page.goto("/settings");
     const nav = categories(page);
     const general = nav.getByRole("link", { name: "General" });
+    const printers = nav.getByRole("link", { name: "Printers" });
     const filament = nav.getByRole("link", { name: "Filament" });
     const library = nav.getByRole("link", { name: "Library" });
-    await expect(nav.getByRole("link")).toHaveText(["General", "Filament", "Library"]);
+    await expect(nav.getByRole("link")).toHaveText(["General", "Printers", "Filament", "Library"]);
     await expect(general).toHaveAttribute("aria-current", "page");
     await expect(nav).toHaveCSS("color-scheme", scheme);
     const theme = page.getByRole("radiogroup", { name: "Theme" });
@@ -85,6 +86,8 @@ for (const [width, scheme, accent, axis] of [
     await expect(chosen).toHaveCSS("border-color", accent);
     await expect(chosen).toHaveCSS("border-width", "2px");
     await general.focus();
+    await page.keyboard.press("Tab");
+    await expect(printers).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(filament).toBeFocused();
     await page.keyboard.press("Enter");

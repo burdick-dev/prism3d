@@ -9,6 +9,7 @@ mod printers;
 mod sign_in;
 
 pub use ai::SettingsKey;
+pub use ai::checked_settings_key;
 pub use app::AppState;
 pub use app::router;
 pub use app::web_root;

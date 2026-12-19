@@ -6,10 +6,13 @@ use axum::Router;
 use axum::extract::FromRequestParts;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
+use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header;
 use axum::http::request::Parts;
+use axum::middleware;
 use axum::response::IntoResponse;
+use axum::response::Response;
 use axum::routing::get;
 use axum::routing::put;
 use serde::Serialize;
@@ -33,8 +36,8 @@ use crate::sign_in::current_profile;
 
 const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
 
-const NO_SETTINGS_KEY: &str = "This server has no settings key, so it cannot keep a provider key. \
-                               Set PRISM3D_SETTINGS_KEY_FILE.";
+const NO_SETTINGS_KEY: &str = "This server cannot keep a provider key: it has no settings key, or \
+                               not the one saved keys were sealed with. Its log says which.";
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -44,6 +47,19 @@ pub(crate) fn routes() -> Router<AppState> {
             put(save_server).delete(remove_server),
         )
         .route("/api/ai/providers/mine", put(save_mine).delete(remove_mine))
+        .layer(middleware::map_response(no_store))
+}
+
+/// No reply about providers is cached, a refusal included.
+async fn no_store(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// A key the form sent; a blank one, like one left out, keeps the saved key.
+pub(super) fn sent_key(key: Option<&str>) -> Option<&str> {
+    key.filter(|key| !key.trim().is_empty())
 }
 
 /// The caller's profile, checked before a body is read. In a workshop open without sign-in, a
@@ -127,7 +143,7 @@ async fn answer(state: &AppState, profile: Uuid) -> ApiResult {
         used,
         keeps_keys: state.settings_key.is_some(),
     };
-    Ok(([(header::CACHE_CONTROL, "no-store")], Json(providers)).into_response())
+    Ok(Json(providers).into_response())
 }
 
 async fn save_server(
@@ -196,7 +212,7 @@ async fn save(
         form.confirmed_host.as_deref(),
     )
     .map_err(refused)?;
-    let sealed = match &form.key {
+    let sealed = match sent_key(form.key.as_deref()) {
         Some(new) => Some(seal(state, scope, form.kind, new)?),
         None => None,
     };

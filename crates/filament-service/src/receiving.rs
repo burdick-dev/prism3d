@@ -104,22 +104,35 @@ pub struct Receiving {
 }
 
 impl Receiving {
+    /// What is wrong with the request, the first rule it breaks; `None` when it breaks none.
+    fn refusal(&self) -> Option<String> {
+        let several = self.spools.len() > 1;
+        [
+            (
+                self.spools.is_empty(),
+                "Choose the spools that arrived.".to_string(),
+            ),
+            (
+                self.spools.len() > MOST_RECEIVED,
+                format!("Receive at most {MOST_RECEIVED} spools at once."),
+            ),
+            (
+                self.to.place.is_none(),
+                "Choose a place to put them in.".to_string(),
+            ),
+            (
+                several && self.to.position.is_some(),
+                "Only one spool can take an AMS position.".to_string(),
+            ),
+        ]
+        .into_iter()
+        .find_map(|(broken, text)| broken.then_some(text))
+    }
+
     /// The codes to receive, sorted so two Receives lock them in the same order.
     fn codes(&self) -> Result<Vec<String>, Failure> {
-        let refused = |text: &str| Err(Failure::Refused(text.to_string()));
-        if self.spools.is_empty() {
-            return refused("Choose the spools that arrived.");
-        }
-        if self.spools.len() > MOST_RECEIVED {
-            return Err(Failure::Refused(format!(
-                "Receive at most {MOST_RECEIVED} spools at once."
-            )));
-        }
-        if self.to.place.is_none() {
-            return refused("Choose a place to put them in.");
-        }
-        if self.spools.len() > 1 && self.to.position.is_some() {
-            return refused("Only one spool can take an AMS position.");
+        if let Some(text) = self.refusal() {
+            return Err(Failure::Refused(text));
         }
         let mut codes: Vec<String> = self.spools.iter().map(|code| code.to_string()).collect();
         codes.sort();

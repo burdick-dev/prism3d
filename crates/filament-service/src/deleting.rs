@@ -136,6 +136,12 @@ async fn replacing(change: &mut Change<'_>, code: &str, other: &str) -> Result<C
         }
         found => found?,
     };
+    in_hand(&target)?;
+    Ok(target)
+}
+
+/// Refuses a replacement that is removed or still on order, which prints and usage can't move to.
+fn in_hand(target: &Current) -> Result<(), Failure> {
     if target.removed {
         return Err(Failure::Refused(
             "The replacement is removed. Choose a spool that is not.".to_string(),
@@ -146,7 +152,7 @@ async fn replacing(change: &mut Change<'_>, code: &str, other: &str) -> Result<C
             "The replacement is on order. Choose a spool you have.".to_string(),
         ));
     }
-    Ok(target)
+    Ok(())
 }
 
 /// Moves the prints clients reported on the spool `from` to `to`, oldest first, each keeping what

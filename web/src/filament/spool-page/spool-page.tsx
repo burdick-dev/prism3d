@@ -123,7 +123,15 @@ function SpoolTitle({
   );
 }
 
-/** The side cards of a spool in hand: where it is, its details, tags and drying. */
+/** What is left on a spool in hand; a spool on order has nothing to weigh until it is received. */
+function InHandWeight(props: Parameters<typeof Weight>[0]) {
+  return props.spool.on_order ? null : <Weight {...props} />;
+}
+
+/**
+ * The side cards of a spool in hand: where it is, its details, tags and drying. A spool on order
+ * has only its details until it is received.
+ */
 function InHand({
   spool,
   narrow,
@@ -139,6 +147,7 @@ function InHand({
   setOpen: (open: Open) => void;
   replace: (spool: SpoolType) => void;
 }) {
+  if (spool.on_order) return <Details spool={spool} onEdit={() => setOpen("edit")} />;
   return (
     <>
       <WhereItIs
@@ -204,18 +213,12 @@ export function SpoolPage({ code, search = "" }: { code: string; search?: string
       <OnOrderBanner spool={spool} />
       <div className="spool-columns">
         <div className="spool-main">
-          {spool.on_order ? null : (
-            <Weight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
-          )}
+          <InHandWeight spool={spool} narrow={narrow} onChanged={replace} onMove={() => setOpen("holder")} />
           <RecentPrints spool={spool} narrow={narrow} />
           <SpoolDatasheet spool={spool} />
         </div>
         <div className="spool-side">
-          {spool.on_order ? (
-            <Details spool={spool} onEdit={() => setOpen("edit")} />
-          ) : (
-            <InHand spool={spool} narrow={narrow} moves={moves} drying={drying} setOpen={setOpen} replace={replace} />
-          )}
+          <InHand spool={spool} narrow={narrow} moves={moves} drying={drying} setOpen={setOpen} replace={replace} />
           {/* The service records every change to the spool, though the page does not list them, so the preview follows their count. */}
           <LabelCard of={{ spool: spool.code }} revision={spool.history.length} />
         </div>

@@ -32,9 +32,11 @@ export function spotReady(target: PlaceCard, spot: Spot): boolean {
   return (spot.column === null) === (spot.row === null);
 }
 
+const positionOf = (spot: Spot): SpotChoice | null => (spot.position === null ? null : { position: spot.position });
+
 /** What Receive sends for the spot: a row and column, unless the place has one; or an AMS position. */
 export function spotChoiceOf(target: PlaceCard, spot: Spot): SpotChoice | null {
-  if (target.kind === "ams") return spot.position === null ? null : { position: spot.position };
+  if (target.kind === "ams") return positionOf(spot);
   if (!gridAt(target) || spot.row === null) return null;
   // A place with one column offers no column to choose, so the service takes column 1.
   return { column: spot.column ?? undefined, row: spot.row };

@@ -266,9 +266,12 @@ test("changing to desktop closes an open phone menu without changing the rail pr
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav).toBeVisible();
+  const settings = nav.getByRole("link", { name: "Settings" });
+  await settings.focus();
+  await expect(settings).toBeFocused();
 
   await page.setViewportSize(desktop);
-  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeFocused();
   await expect(page.getByRole("button", { name: "Menu", exact: true, includeHidden: true })).toHaveAttribute(
     "aria-expanded",
     "false",

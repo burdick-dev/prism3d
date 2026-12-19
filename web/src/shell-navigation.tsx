@@ -1,4 +1,4 @@
-import type { FocusEvent } from "react";
+import type { FocusEvent, Ref } from "react";
 import { LIBRARY, WORKSPACE } from "./projects/paths";
 import { prism3dRepository, SidebarAbout } from "./sidebar-about";
 import { useIconTooltip } from "./use-icon-tooltip";
@@ -48,11 +48,27 @@ export function WorkshopLinks({ current, standaloneProjects, collapsed, onSelect
   ));
 }
 
-export function SidebarSettingsLink({ current, onClick }: { current: string; onClick?: () => void }) {
-  return <SidebarLink item={settings} active={current === settings.label} collapsed={false} onClick={onClick} />;
+export function SidebarSettingsLink({
+  current,
+  onClick,
+  ref,
+}: {
+  current: string;
+  onClick?: () => void;
+  ref?: Ref<HTMLAnchorElement>;
+}) {
+  return (
+    <SidebarLink ref={ref} item={settings} active={current === settings.label} collapsed={false} onClick={onClick} />
+  );
 }
 
-type LinkProps = { item: Destination; active: boolean; collapsed: boolean; onClick?: () => void };
+type LinkProps = {
+  item: Destination;
+  active: boolean;
+  collapsed: boolean;
+  onClick?: () => void;
+  ref?: Ref<HTMLAnchorElement>;
+};
 
 function useSidebarTooltip(enabled = true) {
   const tip = useIconTooltip(!enabled);
@@ -76,10 +92,11 @@ function SidebarTooltip({ label }: { label: string }) {
   );
 }
 
-function SidebarLink({ item, active, collapsed, onClick }: LinkProps) {
+function SidebarLink({ item, active, collapsed, onClick, ref }: LinkProps) {
   const tip = useSidebarTooltip(collapsed);
   return (
     <a
+      ref={ref}
       className="sidebar-link"
       href={item.href}
       aria-label={item.label}
@@ -94,13 +111,28 @@ function SidebarLink({ item, active, collapsed, onClick }: LinkProps) {
   );
 }
 
-export function SidebarToggle({ collapsed, onClick }: { collapsed: boolean; onClick: () => void }) {
+export function SidebarToggle({
+  collapsed,
+  onClick,
+  ref,
+}: {
+  collapsed: boolean;
+  onClick: () => void;
+  ref: Ref<HTMLButtonElement>;
+}) {
   const tip = useSidebarTooltip();
   const [label, chevron] = collapsed
     ? ["Expand sidebar", "m3.5-10 2.5 2.5-2.5 2.5"]
     : ["Collapse sidebar", "m5.5-10-2.5 2.5 2.5 2.5"];
   return (
-    <button className="sidebar-width-button" type="button" aria-label={label} onClick={onClick} {...tip.events}>
+    <button
+      ref={ref}
+      className="sidebar-width-button"
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      {...tip.events}
+    >
       <SidebarIcon
         path={`M4 2.5h12A1.5 1.5 0 0 1 17.5 4v12a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V4A1.5 1.5 0 0 1 4 2.5ZM7.5 2.5v15 ${chevron}`}
       />

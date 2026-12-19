@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { GlobalWindow } from "happy-dom";
 import { Shell } from "../shell";
 
 afterEach(() => localStorage.removeItem("prism3d.sidebar"));
@@ -225,4 +226,26 @@ describe("the shell's menu button", () => {
     expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(action);
   });
+});
+
+test.each(["Settings", "Close", "Library"])("resizing the open phone menu preserves focus from %s", async (name) => {
+  const { happyDOM, innerWidth } = window as unknown as GlobalWindow;
+  const user = userEvent.setup();
+  happyDOM.setViewport({ width: 390 });
+  render(<Shell current="Printers">Page content</Shell>);
+  try {
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    const nav = within(screen.getByRole("navigation", { name: "Main" }));
+    const focused = name === "Close" ? screen.getByRole("button", { name }) : nav.getByRole("link", { name });
+    act(() => focused.focus());
+    act(() => happyDOM.setViewport({ width: 400 }));
+    expect(screen.getByRole("button", { name: "Close" }).getAttribute("aria-expanded")).toBe("true");
+
+    act(() => happyDOM.setViewport({ width: 1280 }));
+    expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
+    const expected = name === "Library" ? focused : screen.getByRole("button", { name: "Collapse sidebar" });
+    expect(document.activeElement === expected).toBe(true);
+  } finally {
+    happyDOM.setViewport({ width: innerWidth });
+  }
 });

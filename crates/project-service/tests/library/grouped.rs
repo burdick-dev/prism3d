@@ -41,7 +41,7 @@ fn additions(item: &Value) -> Value {
 #[tokio::test]
 async fn a_single_file_receipt_prevents_grouped_additions_with_the_same_id() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let location = local::location(&api, writer).await;
     let id = Uuid::new_v4();
@@ -61,7 +61,7 @@ async fn a_single_file_receipt_prevents_grouped_additions_with_the_same_id() {
 #[tokio::test]
 async fn a_grouped_retry_survives_removal_of_the_original_location_after_a_move() {
     let storage = Rustfs::start().await;
-    let mut case = moves::LibraryMove::start(&storage, &storage.endpoint).await;
+    let mut case = moves::LibraryMove::start(&storage, &storage.server.endpoint).await;
     let writer = case.writer;
     let archive = uuid(&case.archive);
     let group = plan(archive);
@@ -159,7 +159,7 @@ fn bundled(location: Uuid, paths: &[&str]) -> Value {
 #[tokio::test]
 async fn zip_preserves_each_representation_and_two_separate_print_profiles() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let profile = fixture();
     let files: &[(&str, &[u8])] = &[
@@ -210,7 +210,7 @@ async fn zip_preserves_each_representation_and_two_separate_print_profiles() {
 #[tokio::test]
 async fn a_bad_final_member_or_unreviewed_member_writes_nothing() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let location = local::location(&api, writer).await;
     for (last, reviewed) in [
@@ -231,7 +231,7 @@ async fn a_bad_final_member_or_unreviewed_member_writes_nothing() {
     let objects = storage
         .s3
         .list_objects_v2()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .send()
         .await
         .unwrap();
@@ -252,7 +252,7 @@ fn updates(p: &Value) -> Form {
 #[tokio::test]
 async fn mixed_inputs_can_start_from_a_bundled_profile_and_require_exact_coverage() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let location = local::location(&api, writer).await;
     let mut plan = bundled(location, &["print.3mf"]);
@@ -290,7 +290,7 @@ async fn mixed_inputs_can_start_from_a_bundled_profile_and_require_exact_coverag
 #[tokio::test]
 async fn a_malformed_plan_never_falls_back_to_single_file_intake() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let p = plan(local::location(&api, writer).await);
     let mut invalid = p.clone();
@@ -374,7 +374,7 @@ fn request(api: &Api, profile: Uuid, form: Form) -> reqwest::RequestBuilder {
 #[tokio::test]
 async fn grouped_receipts_are_private_and_cannot_be_reused_for_another_selection() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let location = local::location(&api, writer).await;
     let plan = plan(location);
@@ -418,13 +418,13 @@ async fn losing_private_access_during_storage_rejects_the_entire_update() {
     let storage = Rustfs::start().await;
     let initial = hex::encode(Sha256::digest(b"initial"));
     let (relay, task, putting, resume) =
-        settings::gated_relay(storage.endpoint.clone(), move |request| {
+        settings::gated_relay(storage.server.endpoint.clone(), move |request| {
             request.method() == reqwest::Method::PUT
                 && request.uri().path().contains("/parts/sha256/")
                 && !request.uri().path().ends_with(&initial)
         })
         .await;
-    let api = Api::start(storage.config_at(BUCKET, &relay)).await;
+    let api = Api::start(storage.config_at(&relay)).await;
     let writer = Uuid::new_v4();
     let location = local::location(&api, writer).await;
     let single = local::upload(Uuid::new_v4(), location, "start.step", b"initial");
@@ -463,7 +463,7 @@ async fn losing_private_access_during_storage_rejects_the_entire_update() {
 #[tokio::test]
 async fn one_explicit_anchor_and_distinct_files_even_with_equal_names_and_bytes() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let plan = plan(local::location(&api, writer).await);
     let receipt = response_json(send(&api, writer, loose(&plan)).await, 201).await;

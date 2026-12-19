@@ -170,7 +170,7 @@ async fn damaged_or_missing_dependency_rejects_the_entire_zip_even_if_parts_exis
     storage
         .s3
         .delete_object()
-        .bucket(BUCKET)
+        .bucket(&storage.bucket)
         .key(key)
         .send()
         .await
@@ -213,7 +213,7 @@ async fn legacy_packages_report_rebuilt_bytes_and_require_a_verified_manifest() 
 async fn a_move_during_export_rejects_the_spool_and_retry_uses_the_new_location() {
     let storage = Rustfs::start().await;
     let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.endpoint.clone(), Method::GET).await;
+        settings::gated_rustfs_relay(storage.server.endpoint.clone(), Method::GET).await;
     let case = moves::LibraryMove::start(&storage, &relay).await;
     let project = project_id(&case.project);
     let id = snapshot(&case.api, project, case.writer).await;

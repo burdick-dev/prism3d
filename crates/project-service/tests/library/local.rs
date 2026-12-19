@@ -39,7 +39,7 @@ pub(super) async fn send(api: &Api, profile: Uuid, form: Form) -> Response {
 #[tokio::test]
 async fn a_step_file_starts_a_private_project_without_a_listing_or_a_3mf() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let dest = location(&api, writer).await;
     let form = upload(Uuid::new_v4(), dest, "Bracket.STEP", STEP);
@@ -114,7 +114,7 @@ async fn a_step_file_starts_a_private_project_without_a_listing_or_a_3mf() {
 #[tokio::test]
 async fn initial_representations_share_the_later_save_kind_and_keep_exact_originals() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let dest = location(&api, profile).await;
     for (name, kind) in [
@@ -163,7 +163,7 @@ async fn initial_representations_share_the_later_save_kind_and_keep_exact_origin
 #[tokio::test]
 async fn local_retries_bind_to_the_reviewed_selection_and_recover_without_an_upload() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let dest = location(&api, profile).await;
     let id = Uuid::new_v4();
@@ -226,7 +226,7 @@ async fn local_retries_bind_to_the_reviewed_selection_and_recover_without_an_upl
 #[tokio::test]
 async fn listing_checks_the_destination_before_decoding_a_corrupt_package() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let id = Uuid::new_v4();
     let invalid = |dest: Uuid| {
@@ -248,7 +248,7 @@ async fn listing_checks_the_destination_before_decoding_a_corrupt_package() {
 #[tokio::test]
 async fn committed_local_receipts_reject_changed_bytes_even_when_the_package_is_invalid() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let dest = location(&api, profile).await;
     let id = Uuid::new_v4();
@@ -270,7 +270,7 @@ async fn committed_local_receipts_reject_changed_bytes_even_when_the_package_is_
 #[tokio::test]
 async fn a_corrupt_reused_part_blocks_publication_and_receipt_creation() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
     let destination = location(&api, writer).await;
     moves::corrupt_model(&storage).await;
@@ -337,7 +337,7 @@ async fn the_import_scope_is_a_precondition_not_authentication_or_an_upload_head
 #[tokio::test]
 async fn only_explicit_local_designs_at_the_reviewed_destination_can_start_a_history() {
     let storage = Rustfs::start().await;
-    let api = Api::start(storage.config(BUCKET)).await;
+    let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let dest = location(&api, profile).await;
     let id = Uuid::new_v4();

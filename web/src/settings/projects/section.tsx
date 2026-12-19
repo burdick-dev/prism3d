@@ -3,6 +3,8 @@ import { ProjectsUnavailable } from "../../projects/data/api";
 import { useDiscoverSettings } from "../../projects/data/use-discover";
 import { RevisionPolicies } from "../../projects/revision-policies";
 import { Banner, Button } from "../../ui";
+import { useSectionAvailability } from "../availability";
+import { SettingsHeading } from "../heading";
 import { Communities } from "./communities";
 import { SearchProvider } from "./provider";
 import { StoragePanel } from "./storage/panel";
@@ -16,16 +18,22 @@ export function ProjectsSettings() {
   const editor = useEditor(settings.refetch);
   const title = useId();
   const discoverUnavailable = isDiscoverUnavailable(settings);
-  if (discoverUnavailable && !storage.data) return null;
+  const unavailable = discoverUnavailable && storage.isError && !storage.data;
+  useSectionAvailability("projects", unavailable);
+  if (unavailable) return null;
   return (
-    <section className="discover-settings" aria-labelledby={title} hidden={!settings.isFetched && !storage.data}>
-      <header className="section-head">
-        <h2 id={title}>Projects</h2>
-        <p>Manage workshop storage, revision policies and Discover search for your profile.</p>
-      </header>
-      <DiscoverSettingsPanel settings={settings} editor={editor} unavailable={discoverUnavailable} />
-      <StoragePanel storage={storage} />
-      <RevisionPolicies key={storage.data?.revision} locations={storage.data?.locations ?? []} />
+    <section className="discover-settings" aria-labelledby={title}>
+      <h2 id={title} className="settings-sr-only">
+        Projects
+      </h2>
+      <div className="settings-columns settings-projects">
+        <StoragePanel storage={storage} />
+        <DiscoverSettingsPanel settings={settings} editor={editor} unavailable={discoverUnavailable} />
+        <div className="settings-card settings-project-policies">
+          <SettingsHeading title="Project configuration" scope="Workshop" />
+          <RevisionPolicies key={storage.data?.revision} locations={storage.data?.locations ?? []} />
+        </div>
+      </div>
     </section>
   );
 }

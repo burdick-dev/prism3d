@@ -1,25 +1,86 @@
+import type { ReactNode } from "react";
+import { DialogVisibility } from "../dialog-visibility";
+import { PageHeader } from "../ui";
 import { ApiClients } from "./api-clients/section";
 import { Appearance } from "./appearance";
+import { SettingsAvailability, useSettingsAvailability } from "./availability";
+import { SettingsHeading } from "./heading";
 import { HomeAssistant } from "./home-assistant/section";
+import { useSettingsLocation } from "./location";
+import { type Category, categories, settingsPath } from "./paths";
 import { People } from "./people/section";
 import { ProjectsSettings } from "./projects/section";
 import { SignInSettings } from "./sign-in/section";
 import { SpoolmanAccess } from "./spoolman/section";
 import { TailscaleSettings } from "./tailscale/section";
 import { TrustedProxies } from "./trusted-proxies/section";
+import "./settings-page.css";
 
 export function Settings() {
+  const { requested, navigation, follow } = useSettingsLocation();
+  const { report, missing, networkUnavailable } = useSettingsAvailability();
+  const active = missing[requested] ? "workshop" : requested;
+  const unavailable = categories.find(({ key }) => key === requested && missing[key]);
   return (
-    <>
-      <SignInSettings />
-      <People />
-      <Appearance />
-      <HomeAssistant />
-      <ApiClients />
-      <SpoolmanAccess />
-      <TrustedProxies />
-      <TailscaleSettings />
-      <ProjectsSettings />
-    </>
+    <div className="settings-page">
+      <PageHeader title="Settings" />
+      <nav ref={navigation} className="settings-categories" aria-label="Settings categories">
+        {categories
+          .filter(({ key }) => !missing[key])
+          .map(({ key, label }) => (
+            <a
+              key={key}
+              href={settingsPath(key)}
+              aria-current={active === key ? "page" : undefined}
+              onClick={(event) => follow(event, key)}
+            >
+              {label}
+            </a>
+          ))}
+      </nav>
+      {unavailable && (
+        <p className="settings-unavailable" role="status">
+          {unavailable.label} settings are not available here.
+        </p>
+      )}
+      <SettingsAvailability value={report}>
+        <CategoryPane active={active} category="workshop">
+          <div className="settings-columns settings-workshop">
+            <div className="settings-stack">
+              <SignInSettings />
+              <People />
+            </div>
+            <div className="settings-stack">
+              <Appearance />
+              <HomeAssistant />
+            </div>
+            <section className="settings-card settings-network" aria-label="Network" hidden={networkUnavailable}>
+              <SettingsHeading title="Network" scope="Workshop" />
+              <TrustedProxies />
+              <TailscaleSettings />
+            </section>
+          </div>
+        </CategoryPane>
+        <CategoryPane active={active} category="filament">
+          <div className="settings-columns">
+            <ApiClients />
+            <SpoolmanAccess />
+          </div>
+        </CategoryPane>
+        <CategoryPane active={active} category="projects">
+          <ProjectsSettings />
+        </CategoryPane>
+      </SettingsAvailability>
+    </div>
+  );
+}
+
+function CategoryPane({ category, active, children }: { category: Category; active: Category; children: ReactNode }) {
+  const visible = category === active;
+  // Retain editor drafts and their pending requests while showing only the current category.
+  return (
+    <DialogVisibility value={visible}>
+      <div hidden={!visible}>{children}</div>
+    </DialogVisibility>
   );
 }

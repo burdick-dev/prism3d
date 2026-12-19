@@ -1,4 +1,4 @@
-import { loginPath } from "../../sign-in/flow";
+import { signInToSettings } from "../paths";
 import type { Discovery } from "./sensors";
 
 const path = "/api/settings/home-assistant";
@@ -58,7 +58,7 @@ async function request<T>(
       signal,
     });
     if (response.status === 401) {
-      window.location.assign(loginPath("/settings"));
+      signInToSettings();
       return { ok: false, error: "Sign in again to continue." };
     }
     if (!response.ok) return refusal(response, fallback, redact);

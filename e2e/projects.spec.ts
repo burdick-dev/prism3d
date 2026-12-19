@@ -57,8 +57,8 @@ test("Discover and its settings use the existing Prism3D sign-in", async ({ page
   await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open Discover settings" })).toHaveCount(0);
 
-  await page.goto("/settings");
-  await expect(page.getByRole("heading", { name: "Search provider" })).toBeVisible();
+  await page.goto("/settings?category=projects");
+  await expect(page.getByRole("heading", { name: "Discover search" })).toBeVisible();
   await expect(page.getByRole("option", { name: "Brave Search" })).toHaveCount(1);
   await expect(page.getByRole("option", { name: "Mojeek" })).toHaveCount(1);
 

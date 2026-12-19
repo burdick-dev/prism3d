@@ -1,4 +1,4 @@
-import { loginPath } from "../../sign-in/flow";
+import { signInToSettings as signIn } from "../paths";
 
 /**
  * A settings list of addresses kept by the filament service, such as the Spoolman-compatible API's
@@ -26,9 +26,6 @@ export const unconfirmed =
   "The connection dropped, so the change could not be confirmed. The list shows what was saved.";
 export const noAddress = "Give the address.";
 export const noName = "Say what is at this address.";
-
-/** Sends someone whose session ended to sign in, and back to Settings. */
-const signIn = () => window.location.assign(loginPath("/settings"));
 
 /** Reads the list into the screen, or says why it could not be read. */
 export async function load<Read>(list: List<Read>, screen: Screen<Read>): Promise<void> {

@@ -5,11 +5,23 @@
 }
 
 .discover-settings-panels {
-  margin-top: 0.75rem;
   max-width: 56rem;
 }
 
-.discover-settings .revision-policies {
+.settings-projects .project-storage {
+  margin-top: 0;
+}
+
+.settings-projects .discover-community-panel,
+.settings-projects .discover-settings-panels > form {
+  padding: 1rem;
+}
+
+.settings-projects .discover-community-panel > header {
+  display: block;
+}
+
+.settings-projects .settings-heading-row + p {
   margin-top: 0.75rem;
 }
 

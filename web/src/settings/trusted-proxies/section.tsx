@@ -5,6 +5,7 @@ import { Entries } from "../address-list/entries";
 import { AddForm } from "../address-list/form";
 import { add, removeAll, type Screen } from "../address-list/requests";
 import { Copyable } from "../api-clients/shown";
+import { useSectionAvailability } from "../availability";
 import { useWrite } from "../people/state";
 import {
   empty,
@@ -34,12 +35,13 @@ export function TrustedProxies() {
   const { hidden, read, error, notice, setNotice, screen } = useProxiesScreen();
   const { busy, write } = useWrite(() => setNotice(null));
   const [asking, setAsking] = useState<Asking | null>(null);
+  useSectionAvailability("proxies", hidden);
 
   if (hidden) return null;
   return (
     <section className="api-clients trusted-proxies">
       <div className="section-head">
-        <h2>Trusted proxies</h2>
+        <h3>Trusted proxies</h3>
         <p>
           When another proxy sits in front of this one, every request seems to come from it. Trust it here and requests
           to the Spoolman-compatible and filament APIs are followed back to the device that sent them.

@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useEffectEvent, useId, useRef } from "react";
+import { type ReactNode, useContext, useEffect, useEffectEvent, useId, useRef } from "react";
+import { DialogVisibility } from "../dialog-visibility";
 import "../confirm-dialog.css";
 
 function focusOpener(opener: HTMLElement | null) {
@@ -7,8 +8,7 @@ function focusOpener(opener: HTMLElement | null) {
   return document.activeElement === opener;
 }
 
-function openModal(node: HTMLDialogElement | null) {
-  const opener = document.activeElement as HTMLElement | null;
+function openModal(node: HTMLDialogElement | null, opener: HTMLElement | null) {
   if (node && !node.open) node.showModal();
   return () => {
     if (node?.open) node.close();
@@ -32,22 +32,26 @@ export function SettingsDialog({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
+  const visible = useContext(DialogVisibility);
   const getFallback = useEffectEvent(() => fallbackFocus?.());
 
   useEffect(() => {
-    const closeAndFocusOpener = openModal(dialog.current);
+    if (!visible) return;
+    opener.current ??= document.activeElement as HTMLElement | null;
+    const closeAndFocusOpener = openModal(dialog.current, opener.current);
     return () => {
       if (closeAndFocusOpener()) return;
       const fallback = getFallback();
       if (fallback?.isConnected) fallback.focus();
     };
-  }, []);
+  }, [visible]);
 
   useEffect(() => {
-    title.current?.focus();
-  }, [heading]);
+    if (visible) title.current?.focus();
+  }, [heading, visible]);
 
   return (
     <dialog

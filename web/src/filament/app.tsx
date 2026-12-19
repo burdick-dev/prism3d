@@ -49,7 +49,7 @@ function pageAt(path: string, search: string): { key: string; view: ReactNode } 
   if (path === ADD_SPOOL) return { key: path + search, view: <AddSpool search={search} /> };
   if (path === IMPORT_SPOOLS) return { key: path, view: <ImportSpools /> };
   if (path === ADD_FROM_INVOICE) return { key: path, view: <AddFromInvoice /> };
-  if (path === RECEIVE) return { key: path + search, view: <Receive search={search} /> };
+  if (path === RECEIVE) return { key: path + search, view: <Receive key={search} search={search} /> };
   if (path === CATALOG) return { key: "", view: <Catalog search={search} /> };
   if (path === PLACES) return { key: "", view: <Places /> };
   const place = placeKey(path);

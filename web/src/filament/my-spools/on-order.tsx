@@ -108,8 +108,8 @@ function Selecting({
   selected: string[] | null;
   onSelect: (selected: string[] | null) => void;
 }) {
-  if (spools.length < 2) return null;
   if (!selected) {
+    if (spools.length < 2) return null;
     return (
       <div className="on-order-actions">
         <button type="button" className="pill primary" onClick={() => onSelect([])}>

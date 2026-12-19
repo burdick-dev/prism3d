@@ -94,6 +94,20 @@ describe("On order in My spools", () => {
     expect(within(list()).getByText("No spool matches. Try another search.")).toBeTruthy();
   });
 
+  test("a search that leaves one spool keeps the selection's Receive and Cancel", async () => {
+    const user = userEvent.setup();
+    open("/filament/spools?ordered=true");
+
+    await user.click(await screen.findByRole("button", { name: "Select spools to receive" }));
+    await user.click(within(list()).getByRole("checkbox", { name: "Select P7Q3K, Ocean Blue" }));
+    await user.type(screen.getByRole("searchbox", { name: "Find a spool" }), "ocean");
+
+    expect(within(list()).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list()).getByRole("link", { name: "Receive 1 spool" })).toBeTruthy();
+    await user.click(within(list()).getByRole("button", { name: "Cancel" }));
+    expect(within(list()).queryByRole("checkbox")).toBeNull();
+  });
+
   test("with nothing on order, it says so", async () => {
     open("/filament/spools?ordered=true", { "GET /api/filament/spools/on-order": { body: { spools: [] } } });
 

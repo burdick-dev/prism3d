@@ -132,7 +132,7 @@ async fn a_spool_on_order_takes_no_change_that_needs_it_in_hand() {
         "started_at": "2026-12-08T14:00:00Z",
     });
     let (status, body) = service.post("/api/filament/drying", run).await;
-    assert_eq!(status, 422, "{body}");
+    assert_eq!(status, 409, "{body}");
     let refused = body["error"].as_str().expect("detail");
     assert!(
         refused.ends_with("is on order, so it can't be dried."),

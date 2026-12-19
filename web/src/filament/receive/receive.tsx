@@ -19,11 +19,14 @@ const BACK = `${MY_SPOOLS}?ordered=true`;
 
 type Done = { spools: OnOrderSpool[]; place: string; waiting: number; labels: boolean };
 
+/** An order: its number at its store, as two stores may use the same number. */
+const orderOf = (spool: OnOrderSpool) => `${spool.seller ?? ""}\u0000${spool.order_number ?? ""}`;
+
 /** How many other spools of the same order are still on order once `received` are in. */
 function waitingOf(all: OnOrderSpool[], received: OnOrderSpool[]): number {
-  const orders = new Set(received.map((spool) => spool.order_number).filter(Boolean));
+  const orders = new Set(received.filter((spool) => spool.order_number).map(orderOf));
   const codes = new Set(received.map((spool) => spool.code));
-  return all.filter((spool) => orders.has(spool.order_number) && !codes.has(spool.code)).length;
+  return all.filter((spool) => orders.has(orderOf(spool)) && !codes.has(spool.code)).length;
 }
 
 type Receiving = { all: OnOrderSpool[]; spools: OnOrderSpool[]; target: PlaceCard; spot: Spot; labels: boolean };
@@ -121,7 +124,7 @@ function PlaceStep({ page }: { page: Page }) {
 function ConfirmStep({ page, all, spools }: { page: Page; all: OnOrderSpool[]; spools: OnOrderSpool[] }) {
   const { choice, sending } = page;
   const target = page.places.value?.places.find((place) => place.code === choice.spot.place);
-  if (!target) return null;
+  if (!target) return <PlaceGone onChange={() => page.setConfirming(false)} />;
   return (
     <Confirm
       spools={spools}
@@ -132,6 +135,18 @@ function ConfirmStep({ page, all, spools }: { page: Page; all: OnOrderSpool[]; s
       onChange={() => page.setConfirming(false)}
       back={() => navigate(BACK)}
     />
+  );
+}
+
+/** The place chosen was removed while Receive asked to confirm it. */
+function PlaceGone({ onChange }: { onChange: () => void }) {
+  return (
+    <div className="empty">
+      <p>The place you chose is no longer there.</p>
+      <button type="button" className="pill primary" onClick={onChange}>
+        Choose another place
+      </button>
+    </div>
   );
 }
 

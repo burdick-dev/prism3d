@@ -51,6 +51,12 @@
   border-top: 0;
 }
 
+.browser-history > .model-files:focus,
+.browser-history > .model-files:target {
+  outline: 2px solid var(--accent);
+  outline-offset: 0.375rem;
+}
+
 .file-browser {
   position: sticky;
   top: 1rem;

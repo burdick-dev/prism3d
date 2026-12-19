@@ -24,7 +24,7 @@ export type DesignDetails = {
 };
 
 const statuses = ["active", "set_aside", "completed"] as const;
-type LibraryTarget = { project_id: string; model_id?: string; revision_id?: string; snapshot_id?: string };
+export type LibraryTarget = { project_id: string; model_id?: string; revision_id?: string; snapshot_id?: string };
 export type Design = {
   id: string;
   status: (typeof statuses)[number];
@@ -198,9 +198,14 @@ function checkSource(value: unknown) {
   if (!validSource(value)) throw new DesignError(422);
 }
 
-export async function createDesign(scope: string, requestId: string, details: DesignDetails): Promise<string> {
+export async function createDesign(
+  scope: string,
+  requestId: string,
+  details: DesignDetails,
+  target?: LibraryTarget,
+): Promise<string> {
   checkSource(details.source_url);
-  const { id } = await write("POST", scope, { request_id: requestId, details });
+  const { id } = await write("POST", scope, { request_id: requestId, details, target });
   return confirmedString(id);
 }
 

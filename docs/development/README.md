@@ -8,6 +8,8 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 ## Projects service
 
+The [Library intake contract](library-intake.md) describes the proposed extension beyond the first 3MF, including per-revision attribution and compatibility checks. The routes and behavior below describe the current implementation.
+
 `docker compose up --build -d` starts Projects and its private RustFS bucket with the workshop. Compose generates and keeps the bucket credentials locally. Projects does not wait for RustFS to accept requests, so Discover still works when storage is unavailable. The proxy does not wait for Projects. Caddy routes `/projects` and `/api/projects/` to it without publishing its port. Bundled Projects uses the existing Prism3D session, so a person who has signed in with a passkey does not sign in again. The bundled build opens [Discover](../guides/discover.md) at `/projects/` and [Library](../guides/projects-library.md) at `/projects/library`.
 
 The Projects page and API use `GET /api/session/profile`, which checks the caller's session independently of the workshop's **Require sign-in** switch. A valid session supplies the trusted profile header. Without one, page requests go to sign-in with a return address and API requests return 401. The optional Projects panel in an open workshop's Settings stays hidden for anonymous visitors. Filament API client management still requires workshop-wide sign-in. Upgrade `prism3d` and reload the proxy's Caddyfile together.
@@ -129,6 +131,10 @@ Use a fresh request UUID per experiment, even when two experiments use the same 
 | `remove` | Delete the personal item, never its Library content. |
 
 Unknown or other profiles' item IDs and inaccessible links return 404 against the current list. Resuming or reopening an unavailable link also returns 404. The owner can still detach it or remove the item. No operation changes a production request or starts a printer.
+
+The Library handoff opens `/projects/workspace?add={project_id}`. This preselects a project, never submits a request. Workspace reads available references under the current session and writes only on confirmation. Personal titles and notes are not part of the address or browser history.
+
+**Open project** uses `/projects/library/{project_id}` with `#model-{id}`, `#revision-{id}` or `#snapshot-{id}` when applicable. Resolve the exact ID against fresh Library data, not a name or list position. The linked revision number comes from save order, while a snapshot's selection comes from its captured entries, not its dependencies. Unavailable references must not expose previous labels or fall back to another save.
 
 ## Workshop screen
 

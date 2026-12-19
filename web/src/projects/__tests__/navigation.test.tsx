@@ -148,8 +148,8 @@ test("Workspace waits for a fresh Library before restoring a recent project link
     return response.promise;
   });
   act(() => window.history.back());
-  await started.promise;
   await screen.findByRole("region", { name: "In your Library" });
+  await started.promise;
   expect(screen.queryByRole("link", { name: project.title })).toBeNull();
   response.resolve({ body: { projects: [project] } });
   const restored = await screen.findByRole("link", { name: project.title });

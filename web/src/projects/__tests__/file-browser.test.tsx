@@ -150,6 +150,27 @@ test("model groups can collapse and a file kind filter never changes the model a
   expect(group("assembly.3mf, revision 1")).toBeTruthy();
 });
 
+test("a delayed hash notification leaves focus on the control but an explicit revisit refocuses the row", async () => {
+  openProject({ status: 404 }, true, files);
+  await browser();
+  const previous = window.location.href;
+  const revisit = () => window.dispatchEvent(new Event("hashchange"));
+  act(() => {
+    window.history.replaceState(null, "", "#revision-third");
+    revisit();
+  });
+  const pin = screen.getByRole("button", { name: "Pin thin.obj, revision 3" });
+  pin.focus();
+  act(() => {
+    window.dispatchEvent(new window.HashChangeEvent("hashchange", { oldURL: previous, newURL: window.location.href }));
+  });
+  expect(document.activeElement === pin).toBe(true);
+  act(() => {
+    revisit();
+  });
+  expect(document.activeElement === group("thin.obj, revision 3")).toBe(true);
+});
+
 test("refreshing a linked revision after pinning does not move focus away from the control", async () => {
   const { api, user } = openProject({ status: 404 }, true, files);
   await browser();

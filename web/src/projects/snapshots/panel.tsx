@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { Unavailable } from "../browser/fragment";
 import type { ProjectHistory } from "../data/file-api";
 import type { Project } from "../data/library-api";
 import { fileCount } from "../data/project-presentation";
@@ -10,11 +11,11 @@ import { CreateSnapshot, Release, RestoreSnapshot } from "./forms";
 import "./snapshots.css";
 
 type Props = { project: Project; history: ProjectHistory };
+type PanelProps = Props & { selected: string; select: (id: string) => void };
 const saved = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
-export default function Snapshots({ project, history }: Props) {
+export default function Snapshots({ project, history, selected, select }: PanelProps) {
   const list = useSnapshots(project.id);
-  const [selected, select] = useState("");
   if (!list.isSuccess) {
     return <LibraryReadFeedback query={list} loading="Loading snapshots…" failure="Snapshots are unavailable." />;
   }
@@ -29,10 +30,10 @@ export default function Snapshots({ project, history }: Props) {
   );
 }
 
-type ListProps = Props & { snapshots: Summary[]; selected: string; select: (id: string) => void };
+type ListProps = PanelProps & { snapshots: Summary[] };
 
 function SnapshotList({ project, history, snapshots, selected, select }: ListProps) {
-  if (!snapshots.length) return <p>No snapshots yet.</p>;
+  if (!snapshots.length && !selected) return <p>No snapshots yet.</p>;
   return (
     <div className="snapshot-layout">
       <div className="snapshot-list">
@@ -68,7 +69,14 @@ function SnapshotRow({ item, active, select }: { item: Summary; active: boolean;
   );
 }
 
-function Selection({ project, id, list, history }: Props & { id: string; list: Summary[] }) {
+type SelectionProps = Props & { id: string; list: Summary[] };
+
+function Selection(props: SelectionProps) {
+  if (!props.list.some((item) => item.id === props.id)) return <Unavailable kind="snapshot" />;
+  return <SelectedSnapshot {...props} />;
+}
+
+function SelectedSnapshot({ project, id, list, history }: SelectionProps) {
   const query = useSnapshot(project.id, id);
   if (!query.isSuccess) {
     return <LibraryReadFeedback query={query} loading="Loading snapshot…" failure="This snapshot is unavailable." />;
@@ -83,7 +91,7 @@ function SnapshotDetail({ project, snapshot, list, history }: Props & { snapshot
   }, []);
   return (
     <div className="card library-file">
-      <h4 className="library-subtitle" tabIndex={-1} ref={title}>
+      <h4 className="library-subtitle" id={`snapshot-${snapshot.id}`} tabIndex={-1} ref={title}>
         {snapshot.name}
       </h4>
       {snapshot.description && <p className="snapshot-notes">{snapshot.description}</p>}

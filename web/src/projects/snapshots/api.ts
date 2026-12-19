@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Derivation, ProjectFile, ProjectModel } from "../data/file-api";
-import { isNonEmptyString, projectApi, read } from "../data/library-api";
+import { isNonEmptyString, LibraryReadError, projectApi, read } from "../data/library-api";
 import { directoryPost } from "../data/working-directory";
 
 export type Summary = {
@@ -44,26 +44,31 @@ function validSummary(item: Summary) {
   return numbers.every(Number.isSafeInteger) && typeof item.release === "boolean";
 }
 
+export async function getSnapshots(projectId: string, signal: AbortSignal) {
+  const list = await read<{ snapshots: Summary[] }>(collection(projectId), signal);
+  if (!list.snapshots.every(validSummary)) throw new Error();
+  return list;
+}
+
 export function useSnapshots(projectId: string) {
   return useQuery({
     queryKey: ["snapshots", projectId],
-    queryFn: async ({ signal }) => {
-      const list = await read<{ snapshots: Summary[] }>(collection(projectId), signal);
-      if (!list.snapshots.every(validSummary)) throw new Error();
-      return list;
-    },
+    queryFn: ({ signal }) => getSnapshots(projectId, signal),
     gcTime: 0,
   });
+}
+
+export async function getSnapshot(projectId: string, id: string, signal: AbortSignal) {
+  const snapshot = await read<Detail>(snapshotPath(projectId, id), signal);
+  if (![snapshot.project_id, snapshot.id].every(isNonEmptyString)) throw new Error();
+  if (snapshot.project_id !== projectId || snapshot.id !== id) throw new LibraryReadError(404);
+  return snapshot;
 }
 
 export function useSnapshot(projectId: string, id: string) {
   return useQuery({
     queryKey: ["snapshots", projectId, id],
-    queryFn: async ({ signal }) => {
-      const snapshot = await read<Detail>(snapshotPath(projectId, id), signal);
-      if (snapshot.project_id !== projectId || snapshot.id !== id) throw new Error();
-      return snapshot;
-    },
+    queryFn: ({ signal }) => getSnapshot(projectId, id, signal),
     gcTime: 0,
   });
 }

@@ -207,3 +207,10 @@ test("a total too large for ordinary money still shares among the bundle's spool
 
   expect(within(card("01")).getByText("USD 600000000000000000000.00")).toBeTruthy();
 });
+
+test("a total near the largest number still shares without overflowing", async () => {
+  await openBundle([bundle({ total: 1e308, pack: 2, spools: 2 })]);
+
+  // Money past 1e21 is written with an exponent; what matters is that it is not Infinity.
+  expect(within(card("01")).getByText("USD 5e+307")).toBeTruthy();
+});

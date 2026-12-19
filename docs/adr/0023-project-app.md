@@ -232,3 +232,15 @@ Compute retention and presentation over complete histories. Preview which revisi
 Capture the latest revision per file under the same project lock and generation check as other writers. Freeze model organization and the presence of derivations: an operation recorded later must not silently become part of an earlier snapshot. Retain the transitive closure of edit parents and recorded inputs, including historical versions of a file whose latest revision is also selected. Reference immutable revisions, not storage paths, working copies or duplicate blobs. A release is a one-way project-local designation, not a publication mechanism.
 
 Restore into a new writer-private project at the current location rather than replacing tips or appending synthetic edits in the source. This preserves the exact file set without deleting newer additions, rewinding a collaborator's work or reusing the source's editable paths. Remap file, revision, model and input IDs together; the storage location can subsequently change independently for either project. A portable export includes historical dependencies separately from the selected working set.
+
+### Personal work is not project membership
+
+> A **project** belongs to its **members** and holds models. It holds nothing else.
+
+Keep personal work outside the shared project. The `project-service` owns **My Designs** for each signed-in profile in both [bundled and standalone Projects](0008-frontend-composition.md#two-destinations-in-the-projects-frontend). The list is not derived from Library membership, project recency or the workshop's production schedule.
+
+Each work item has its own identity. It can start without a project or reference an accessible project, model, revision or snapshot by ID. Two experiments may refer to the same project, even to the same revision. Distinguish an intentional second item from a retry of the first save. Never copy files into the list or silently advance an exact reference to a newer save.
+
+The profile owns the item's notes, stage, priority, preferences and resume point, and the manual order of its list. Priority does not determine position. Project membership grants no access to another person's items. Scope reads, edits and reordering to the authenticated profile, not a caller-supplied owner. Recheck Library access before returning linked details or resuming work. A reference is not an access grant. On revocation, withhold protected data and actions; switching profiles must not reveal the previous person's cached work.
+
+Completing or removing an item changes neither the Library nor a production request. Saving a revision, releasing a snapshot or preparing a plate does not submit work. Submission is explicit, and production can accept an already sliced plate without a personal item. A finished print does not close a design.

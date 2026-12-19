@@ -1,5 +1,5 @@
 import { Chip } from "../catalog/filters";
-import type { SpoolFilters } from "../data/spool-filters";
+import { outOfStock, type SpoolFilters } from "../data/spool-filters";
 import type { Counts } from "../data/spools";
 import { type Change, everySpool, showsEverySpool } from "./counts";
 
@@ -19,31 +19,38 @@ const choices = (filters: SpoolFilters): Choice[] => [
     label: "In printers",
     short: "In printers",
     count: "in_printers",
-    on: !filters.used && filters.in === "printers",
-    pick: { in: "printers", low: false, used: false },
+    on: !outOfStock(filters) && filters.in === "printers",
+    pick: { in: "printers", low: false, used: false, ordered: false },
     wide: true,
   },
   {
     label: "Drying",
     short: "Drying",
     count: "drying",
-    on: !filters.used && filters.in === "drying",
-    pick: { in: "drying", low: false, used: false },
+    on: !outOfStock(filters) && filters.in === "drying",
+    pick: { in: "drying", low: false, used: false, ordered: false },
     wide: true,
   },
   {
     label: "Running low",
     short: "Low",
     count: "running_low",
-    on: filters.low,
-    pick: { low: true, used: false, in: null },
+    on: !outOfStock(filters) && filters.low,
+    pick: { low: true, used: false, ordered: false, in: null },
   },
   {
     label: "Used up",
     short: "Used up",
     count: "used_up",
     on: filters.used,
-    pick: { used: true, low: false, in: null },
+    pick: { used: true, ordered: false, low: false, in: null },
+  },
+  {
+    label: "On order",
+    short: "On order",
+    count: "on_order",
+    on: filters.ordered,
+    pick: { ordered: true, used: false, low: false, in: null },
   },
 ];
 

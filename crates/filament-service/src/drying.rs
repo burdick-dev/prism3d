@@ -218,29 +218,31 @@ async fn dryer(change: &mut PgConnection, code: &str) -> Result<Uuid, Failure> {
     }
 }
 
-/// The ids of the spools with `codes`, each one not used up.
+/// The ids of the spools with `codes`, each one neither used up nor on order.
 async fn in_use(change: &mut PgConnection, codes: &[&str]) -> Result<Vec<Uuid>, Failure> {
-    let found: Vec<(String, Uuid, bool, sqlx::types::Json<Stored>)> = sqlx::query_as(concat!(
-        "select s.code, s.id, s.archived_at is not null, ",
-        stored!(),
-        " from spools s where s.code = any($1)"
-    ))
-    .bind(codes)
-    .fetch_all(&mut *change)
-    .await?;
-    let by_code: HashMap<String, (Uuid, bool, sqlx::types::Json<Stored>)> = found
+    let found: Vec<(String, Uuid, Option<String>, sqlx::types::Json<Stored>)> =
+        sqlx::query_as(concat!(
+            "select s.code, s.id, case when s.on_order then 'is on order' \
+             when s.archived_at is not null then 'is used up' end, ",
+            stored!(),
+            " from spools s where s.code = any($1)"
+        ))
+        .bind(codes)
+        .fetch_all(&mut *change)
+        .await?;
+    let by_code: HashMap<String, (Uuid, Option<String>, sqlx::types::Json<Stored>)> = found
         .into_iter()
-        .map(|(code, id, archived, stored)| (code, (id, archived, stored)))
+        .map(|(code, id, unready, stored)| (code, (id, unready, stored)))
         .collect();
     codes
         .iter()
         .map(|code| match by_code.get(*code) {
             None => Err(Failure::NotFound(format!("No spool has the code {code}."))),
-            Some((_, true, stored)) => Err(Failure::Refused(format!(
-                "Spool {} is used up, so it can't be dried.",
+            Some((_, Some(unready), stored)) => Err(Failure::Refused(format!(
+                "Spool {} {unready}, so it can't be dried.",
                 spool_name(code, &stored.0)
             ))),
-            Some((id, false, _)) => Ok(*id),
+            Some((id, None, _)) => Ok(*id),
         })
         .collect()
 }

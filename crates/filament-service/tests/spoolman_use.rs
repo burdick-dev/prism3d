@@ -291,6 +291,39 @@ async fn the_spool_websocket_sends_each_change_and_answers_text() {
 }
 
 #[tokio::test]
+async fn a_spool_on_order_is_sent_as_added_once_it_is_received() {
+    let (service, _) = listed().await;
+    red(&service).await;
+    let mut socket = socket(&service, LIST, &[]).await.expect("websocket");
+    let ordered = json!({
+        "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool",
+        "on_order": true,
+    });
+    let code = service.add(ordered).await;
+    // A change the websocket sends, so it reads the spools after the one on order was added.
+    take(&service, "1", r#"{"use_weight": 10}"#).await;
+    let (_, mut sent) = until(&mut socket, |message| about(message, "updated", 1)).await;
+
+    let shelf = json!({ "name": "Shelf A", "kind": "shelf" });
+    let (_, shelf) = service.post("/api/filament/places", shelf).await;
+    let receiving = json!({ "spools": [code], "to": { "place": shelf["code"] } });
+    let (status, body) = service
+        .post("/api/filament/spools/receive", receiving)
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let (added, before) = until(&mut socket, |message| {
+        about(message, "added", 2) && message["payload"]["location"] == "Shelf A"
+    })
+    .await;
+    assert_eq!(added["payload"]["id"], 2, "sent once received");
+    sent.extend(before);
+    assert!(
+        sent.iter().all(|message| message["payload"]["id"] != 2),
+        "nothing about it while it was on order: {sent:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_spool_s_own_websocket_sends_only_its_changes() {
     let (service, _) = listed().await;
     red(&service).await;

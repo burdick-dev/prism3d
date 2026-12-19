@@ -128,7 +128,7 @@ fn answer(read: &Read, units: Units) -> Value {
     });
     json!({
         "code": row.code,
-        "state": if row.archived_at.is_some() { "used_up" } else { "in_stock" },
+        "state": state(row),
         "removed_at": row.removed_at,
         "filament": filament(read, units),
         "amount": {
@@ -154,6 +154,15 @@ fn answer(read: &Read, units: Units) -> Value {
     })
 }
 
+/// The spool's state as the API names it.
+fn state(row: &spool_reads::Row) -> &'static str {
+    match (row.on_order, row.archived_at) {
+        (true, _) => "on_order",
+        (false, Some(_)) => "used_up",
+        (false, None) => "in_stock",
+    }
+}
+
 /// Brings what printers reported into the spools before they are read, as the app's pages do.
 async fn caught_up(state: &AppState) -> Result<(), Problem> {
     printer_moves::apply(&state.pool).await?;
@@ -161,6 +170,9 @@ async fn caught_up(state: &AppState) -> Result<(), Problem> {
     ams_drying::apply(&state.pool).await?;
     Ok(())
 }
+
+/// The states a spool can be in.
+const STATES: [&str; 3] = ["in_stock", "on_order", "used_up"];
 
 /// A query parameter's value, or `None` when it is left out or blank, so `?material=` keeps
 /// every spool as leaving it out does.
@@ -174,10 +186,10 @@ fn filter_of(params: &Params) -> Result<(Filter<'_>, super::page::Page, Units), 
     let units = params.units(&mut errors);
     let page = params.page(&mut errors);
     let state = given(params, "state");
-    if let Some(state) = state.filter(|state| !["in_stock", "used_up"].contains(state)) {
+    if let Some(state) = state.filter(|state| !STATES.contains(state)) {
         errors.push(FieldError::parameter(
             "state",
-            format!("{state} is not a state. Send in_stock or used_up."),
+            format!("{state} is not a state. Send in_stock, on_order or used_up."),
         ));
     }
     let removed = params.flag("removed", &mut errors);

@@ -153,6 +153,8 @@ pub struct Counts {
     pub running_low: usize,
     /// Used up and archived spools, which the rest of the counts leave out.
     pub used_up: usize,
+    /// Spools bought but not yet received, which the rest of the counts leave out too.
+    pub on_order: usize,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -256,7 +258,8 @@ fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
     }
 }
 
-/// The spools you have, archived spools left out, in the order they were added.
+/// The spools you have, archived spools and spools on order left out, in the order they were
+/// added.
 pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(concat!(
         "select s.id, s.code, ",
@@ -277,7 +280,7 @@ pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
                    where e.spool_id = s.id and e.kind = 'moved' \
                    order by e.position desc limit 1) l \
              where l.detail->>'to' is null) m on s.place_id is null \
-         where s.archived_at is null order by s.number",
+         where s.archived_at is null and not s.on_order order by s.number",
     ))
     .fetch_all(pool)
     .await
@@ -287,12 +290,14 @@ pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
     printer_moves::apply(&state.pool).await?;
     let rows = rows(&state.pool).await?;
     let mut shelf = shelf(rows, &state.catalog);
-    let used_up: i64 = sqlx::query_scalar(
-        "select count(*) from spools where archived_at is not null and removed_at is null",
+    let (used_up, on_order): (i64, i64) = sqlx::query_as(
+        "select count(*) filter (where archived_at is not null and removed_at is null), \
+         count(*) filter (where on_order) from spools",
     )
     .fetch_one(&state.pool)
     .await?;
     shelf.counts.used_up = usize::try_from(used_up).unwrap_or_default();
+    shelf.counts.on_order = usize::try_from(on_order).unwrap_or_default();
     Ok(Json(shelf).into_response())
 }
 

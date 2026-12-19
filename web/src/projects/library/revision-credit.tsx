@@ -1,5 +1,6 @@
 import type { RevisionRights } from "../data/file-api";
 import type { Project } from "../data/library-api";
+import { projectSource } from "../data/project-presentation";
 import "./revision-credit.css";
 
 export function InitialCredit({ project }: { project: Project }) {
@@ -35,6 +36,7 @@ function Claim({ value }: { value?: string | null }) {
 function Attribution({ attribution }: Pick<RevisionRights, "attribution">) {
   if (!attribution) return <p>Attribution unknown</p>;
   const { method, acquired_at, user, embedded } = attribution;
+  const source = projectSource(user.source_url ?? null);
   return (
     <>
       <p>
@@ -58,6 +60,14 @@ function Attribution({ attribution }: Pick<RevisionRights, "attribution">) {
           ))}
         </tbody>
       </table>
+      {source.href && (
+        <p>
+          <a className="library-text-link" href={source.href} target="_blank" rel="noreferrer">
+            Open listing on {source.name} <span aria-hidden="true">↗</span>
+          </a>{" "}
+          to check for updates, credit the creator or post a make.
+        </p>
+      )}
     </>
   );
 }

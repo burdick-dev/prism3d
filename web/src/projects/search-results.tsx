@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Button } from "../ui";
-import type { Community, SearchResult, SearchScope } from "./data/api";
+import { type Community, listingTitle, type SearchResult, type SearchScope } from "./data/api";
 import type { useDiscoverSearch } from "./data/use-discover";
 import { ImportDownload } from "./library/import-download";
 import { LIBRARY } from "./location";
@@ -154,7 +154,7 @@ function ResultCard({ result, canImport }: { result: SearchResult; canImport: bo
         <ResultThumbnail key={result.thumbnail_url} src={result.thumbnail_url} />
         <div>
           <p className="project-label">{result.domain}</p>
-          <h3 id={title}>{result.title}</h3>
+          <h3 id={title}>{listingTitle(result)}</h3>
           {result.snippet ? <p className="project-snippet">{result.snippet}</p> : null}
         </div>
       </div>

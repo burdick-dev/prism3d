@@ -69,7 +69,7 @@ Choose **Resume → Open project** to return to the selected work. If the select
 
 When a MakerWorld result links to a specific profile, Discover shows its number beside the title. This identifies the link, not the file. If you download a different profile, use **Import 3MF** with the correct listing address for a new project, or [save it in an existing project](#compare-an-updated-download). Projects doesn't read the other tab or track your downloads.
 
-If the connection drops, use **Retry import** so the server can recognize a save that already succeeded. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results, check Library before starting over.
+If the connection drops, **Retry import** first checks whether the save succeeded. If it did, Projects opens the saved project without uploading again or reopening the Inbox. If the service confirms there's no receipt for your profile, the same attempt can be sent again. If you dismiss the error, **Resume import** on that search result brings the attempt back. After leaving the results or switching profiles, check Library before starting over.
 
 For a file you already have or to enter your own attribution, open **Library → Projects → Import 3MF**. Choose the file, paste the listing URL, check **Save to** and select **Save project**. Leave the name, creator or license blank to use information in the 3MF when available.
 

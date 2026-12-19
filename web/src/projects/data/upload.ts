@@ -6,11 +6,14 @@ export function newSaveId() {
 
 // Allow the service's 120 s upload and 180 s storage limits plus processing time.
 export const saveTimeoutMs = 330_000;
+export const importScopeHeader = "X-Prism3D-Import-Scope";
 
-export function upload(path: string, body: FormData, fallback: string) {
+export function upload(path: string, body: FormData, fallback: string, scope?: string) {
+  const headers = new Headers({ "X-Prism3D-Upload": "1" });
+  if (scope) headers.set(importScopeHeader, scope);
   return fetch(path, {
     method: "POST",
-    headers: { "X-Prism3D-Upload": "1" },
+    headers,
     body,
     signal: AbortSignal.timeout(saveTimeoutMs),
   }).catch(() => {

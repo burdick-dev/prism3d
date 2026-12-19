@@ -68,7 +68,15 @@ impl Source {
         match self {
             Self::Local(file) => Ok(file),
             Self::Inbox { name, version } => {
-                inbox::snapshot(state, profile, &name, file_name, &version).await
+                inbox::snapshot(
+                    state,
+                    profile,
+                    &name,
+                    file_name,
+                    &version,
+                    state.limits.archive_bytes,
+                )
+                .await
             }
         }
     }

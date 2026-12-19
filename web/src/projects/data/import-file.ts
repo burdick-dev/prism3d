@@ -8,7 +8,7 @@ export function listingProblem(value: string) {
   if (new TextEncoder().encode(value).length > 4096) return "Use a shorter listing URL (up to 4,096 bytes).";
 }
 
-function extension(name: string) {
+export function extension(name: string) {
   const dot = name.lastIndexOf(".");
   return dot < 0 ? "" : name.slice(dot).toLowerCase();
 }

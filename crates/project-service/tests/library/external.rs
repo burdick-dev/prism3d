@@ -226,7 +226,10 @@ async fn an_old_copy_cannot_store_a_restricted_branch_before_authorization() {
     let parent = uuid(&saved["entries"][0]["revision_id"]);
     let old = "Models/Model 1/part.step";
     let current = upload(Uuid::new_v4(), "part.step", b"new", Some(parent));
-    case.save(current, 201).await;
+    let latest = case.save(current, 201).await;
+    let grant = &group["entries"][0]["permission"];
+    let review = rights::declare(&case, uuid(&latest["revision_id"]), grant).await;
+    assert_eq!(review.status(), 204);
     let path = format!("revisions/{parent}/inputs");
     let input = &saved["entries"][1]["revision_id"];
     case.put(&path, json!({"revision_ids":[input]}), 200).await;

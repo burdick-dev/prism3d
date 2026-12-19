@@ -14,7 +14,7 @@ use crate::library::{Library, Profile, intake, store};
 pub(in crate::library) fn routes() -> Router<Library> {
     Router::new().route(
         "/api/projects/library/{id}/revisions/{revision}/permission",
-        put(declare).layer(DefaultBodyLimit::max(16 * 1024)),
+        put(declare).layer(DefaultBodyLimit::max(super::REVIEW_BYTES)),
     )
 }
 
@@ -55,6 +55,7 @@ async fn declare(
         }
         None => {}
     }
+    reserve_review(&mut tx, project).await?;
     let review = request.permission.save(&mut tx, revision).await?;
     sqlx::query(
         "update project_revision_credits set review_id=$2
@@ -66,6 +67,23 @@ async fn declare(
     .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reserve_review(tx: &mut PgTransaction<'_>, project: Uuid) -> Result<(), ApiError> {
+    // Never wait here: the mover may need the writer lock we already hold.
+    let exclusive: bool = sqlx::query_scalar(
+        "select pg_try_advisory_xact_lock(hashtextextended($1::uuid::text, 16))",
+    )
+    .bind(project)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !exclusive {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "A copy is in progress. Review the destination again when it finishes.",
+        ));
+    }
+    Ok(())
 }
 
 impl Declaration {

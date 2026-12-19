@@ -94,6 +94,7 @@ impl Move {
         if !self.needed(current, revision)? {
             return Ok(());
         }
+        super::rights::reserve_copy(tx, id).await?;
         let source = settings::backend(tx, state, self.source_id).await?;
         let destination = settings::backend(tx, state, self.location_id).await?;
         let copied = copy_history(tx, id, &source, &destination, state.limits, &lease).await?;

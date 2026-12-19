@@ -34,8 +34,14 @@ export function CapturedFiles({ snapshot }: { snapshot: Detail }) {
 
 type Action = "zip_export" | "restore";
 
+function effectiveUse({ permissions }: Entry, action: Action) {
+  const declared = permissions?.uses[action] ?? "unknown";
+  if (declared === "allowed" && permissions?.in_scope === false) return "unknown";
+  return declared;
+}
+
 function affectedRevision(snapshot: Detail, action: Action) {
-  const matches = ({ permissions }: Entry) => (permissions?.uses[action] ?? "unknown") === snapshot[action];
+  const matches = (entry: Entry) => effectiveUse(entry, action) === snapshot[action];
   const dependency = snapshot.dependencies.find(matches);
   const entry = dependency ?? snapshot.files.find(matches);
   if (!entry) return "Check selected files and historical dependencies.";

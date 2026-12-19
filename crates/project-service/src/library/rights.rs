@@ -13,6 +13,22 @@ use uuid::Uuid;
 use super::{ApiError, credential_free_http_url, presentation::Embedded};
 pub(super) use access::{Access, check_remix, remixable_parents, snapshot};
 
+pub(super) const REVIEW_BYTES: usize = 64 * 1024;
+
+// Project-scoped, transaction-local reservations are separate from writer
+// locks. Concurrent copies may proceed, but a first review cannot change
+// their authorization halfway through I/O (namespace 16, publisher uses 9).
+pub(super) async fn reserve_copy(
+    tx: &mut PgTransaction<'_>,
+    project: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query("select pg_advisory_xact_lock_shared(hashtextextended($1::uuid::text, 16))")
+        .bind(project)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Claims {

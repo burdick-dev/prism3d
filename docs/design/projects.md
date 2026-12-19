@@ -1,8 +1,38 @@
-# Projects: import a download and choose where to keep it
+# Projects: navigation, personal work and storage
 
-Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and storage locations following [#15](https://github.com/burdick-dev/prism3d/issues/15). For setup, see the [Library guide](../guides/projects-library.md).
+## Library and Workspace
+
+Approved [desktop](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7468&starting-point-node-id=750-7468&scaling=scale-down) and [phone](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7469&starting-point-node-id=750-7469&scaling=scale-down) walkthroughs for [#363](https://github.com/burdick-dev/prism3d/issues/363). Use page 18 for destinations and personal work. The review guide, scenario switches and sample data are not product controls.
+
+In Prism3D, use **Printers**, **Filament**, **Library**, **Workspace**, **Settings**, in that order on desktop and in the phone menu. Keep the workshop landing on Printers. [Library](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7470) opens **Projects** with **Discover** alongside it. [Workspace](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7512) opens **My Designs**. Show **Production Queue** alongside it only when the shared workflow is available. Keep configuration in Settings and open tools from the work they act on.
+
+[Standalone Projects](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7580) offers Library, Workspace and Settings. Keep personal work, available preparation tools and downloads usable without the workshop. Omit fleet, physical inventory and dispatch controls rather than offering links that cannot work.
+
+### Saved links and return paths
+
+| Address | Destination |
+| --- | --- |
+| `/projects`, `/projects/`, `/projects/discover` | Library → Discover |
+| `/projects/library` | Library → Projects (the new Library link) |
+| `/projects/library/import` | Import a project |
+| `/projects/library/{id}` | The requested project, not the list |
+| `/projects/workspace` | Workspace → My Designs |
+
+Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) with direct loads, reload, Back and Forward. Mark the containing destination active, including on detail pages. Return a signed-out visitor to the requested destination after sign-in, even when the rest of the workshop is open. Do not turn an unavailable project into an unrelated Discover page. Restore selection, scroll position and focus to the invoking control when returning from a detail or cancelling an action. Test keyboard and phone navigation as well as pointer input.
+
+### My Designs
+
+- A full Library can coexist with [an empty personal list](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7486). Offer **Add a design** and **Browse Library**. Opening or importing a project never adds work automatically.
+- Start with an idea, a URL or **Add to My Designs** from Library. Saving a URL does not fetch it. Let a person distinguish multiple experiments on the same project by their own titles and notes. Make the selected model, revision or snapshot clear.
+- Keep manual order independent of priority (**High**, **Normal**, **Low**). Editing priority must not move an item; moving it must not change its priority. Provide keyboard and touch controls that do not require dragging.
+- On a [work item](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7515), choose **Idea**, **Design**, **Preparing**, **Testing** or **Ready**. Allow skipping stages and going back. Keep notes, stage, optional printer type and material preferences, and resume context private. Preferences do not assign a machine or reserve a spool.
+- Keep **Set aside** and **Resume** distinct from **Complete** and **Reopen**. All four actions and **Remove** affect only the personal item. A design can be ready for production without being complete.
+- Resume the chosen work, not the latest project revision. If access has changed, show the reference as unavailable without displaying cached project details. Check this with two profiles sharing a project and after switching profiles.
+- Show preparation progress in context when available. Do not add a separate workflow or slicing queue tab. Sending a plate to production is a separate choice from saving or completing a design and never starts the printer.
 
 ## First: drop one 3MF from Discover
+
+Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and storage locations following [#15](https://github.com/burdick-dev/prism3d/issues/15). For setup, see the [Library guide](../guides/projects-library.md).
 
 The [desktop dialog](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=632-6303) works with the existing bucket. It doesn't depend on additional locations, an Inbox, an extension or a desktop app.
 

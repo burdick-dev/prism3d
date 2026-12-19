@@ -22,7 +22,7 @@ Power is shown with the printer. The spool is not filed here. The screen does no
 
 The [printer-card icon design](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-204) uses a shared bulb in the card and camera and transport icons for Pause and Resume. Icon-only actions have a spoken name and hover/focus help; Stop and plug power keep visible labels and their confirmations. A plug shows watts only when on and the reading is available; a meter without a plug switch is read-only. Wi-Fi retains its dBm reading, and an open-door warning retains its words. Cooling and Heating stay labeled, with a blue snowflake or an orange flame when selected.
 
-Settings is its own route. The filament app is its own build on this origin. The phone opens it directly, and the shell can load it. The slicer and CAD are module-federation remotes. None of these is a separate site. WebAssembly is the slicer engine and the CAD kernel, not the page.
+Settings is its own route. The filament app is its own build on this origin. The phone opens it directly, and the shell can load it. The slicer and CAD are module-federation remotes. None of these is a separate site. The slicer has one preparation and preview interface, first for server jobs and later for optional browser execution. WebAssembly runs the browser engines, not the pages ([ADR 0008](../adr/0008-frontend-composition.md#one-slicer-interface-two-execution-locations)).
 
 A finished job keeps the events worth remembering, such as started, paused, failed, finished, and filament used. It does not keep a temperature sample for every second. For the history graphs, the printer service keeps sampled readings for a limited time ([ADR 0013](../adr/0013-sampled-readings.md)).
 
@@ -41,6 +41,8 @@ A spool code opens that spool in the filament app. A location code files the spo
 A dryer is a place. Putting a spool there only changes where it sits. Drying is a separate entry: when, how hot, how long, and which spools were inside. A person can type that entry. An AMS writes the same kind of entry for the spools loaded in it, and a finished print reduces what remains. A live sale price is not part of this screen.
 
 ## Projects
+
+Follow the approved [Library and Workspace navigation and My Designs flow](projects.md#library-and-workspace) for [#363](https://github.com/burdick-dev/prism3d/issues/363). The older import and detail frames below still describe those operations, not the top-level navigation.
 
 The [Library guide](../guides/projects-library.md) covers the Discover dialog and Library's manual import form. Both [show the destination](projects.md#multiple-workshop-storage-locations) before saving.
 

@@ -16,7 +16,7 @@ function text(value: string) {
 
 function address(value?: string) {
   if (value === undefined) return true;
-  if (/[\s\\]/.test(value)) return false;
+  if (/[\s\\\p{Cc}]/u.test(value)) return false;
   return /^https?:\/\/[^@/?#]+(?:[/?#]|$)/i.test(value) && webUrl(value) !== null;
 }
 

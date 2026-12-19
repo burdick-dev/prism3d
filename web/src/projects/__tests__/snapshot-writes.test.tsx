@@ -143,7 +143,8 @@ test.each(["restricted", "unknown"])("withhold only restore when its permission 
   await user.click(button("View snapshot Baseline"));
   await section.findByRole("heading", { name: "Baseline" });
   expect(section.queryAllByRole("button", { name: /restore/i }).length).toBe(0);
-  expect(section.getByText(/restore.*historical dependenc/i).textContent).toContain(restore);
+  const reason = restore === "unknown" ? /restore.*selected file.*clip.obj/i : /restore.*historical dependenc/i;
+  expect(section.getByText(reason).textContent).toContain(restore);
   expect(section.getByRole("link", { name: "Download ZIP" })).toBeTruthy();
   expect(button("Mark as release")).toBeTruthy();
 });
@@ -165,7 +166,7 @@ test("unknown ZIP permission still permits an unreviewed legacy restore", async 
   await user.click(button("View snapshot Baseline"));
   await section.findByRole("heading", { name: "Baseline" });
   expect(section.queryAllByRole("link", { name: "Download ZIP" }).length).toBe(0);
-  expect(section.getByText(/ZIP export.*unknown.*historical dependenc/i)).toBeTruthy();
+  expect(section.getByText(/ZIP export.*unknown.*selected file.*clip.obj/i)).toBeTruthy();
   await user.click(button("Restore as new project"));
   expect(button("Confirm restore")).toBeTruthy();
 });

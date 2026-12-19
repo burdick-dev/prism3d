@@ -2,6 +2,10 @@ use super::revisions::{Library, file, upload, uuid};
 use super::*;
 use reqwest::Method;
 
+#[path = "rights/review.rs"]
+mod review;
+pub(super) use review::declare;
+
 const PROOF: &str = "Private permission letter 42";
 
 fn permission() -> Value {
@@ -152,7 +156,12 @@ async fn reviewed_access_is_not_portable_to_another_audience_or_location() {
     case.move_to(case.writer, &case.project, &case.archive, 403)
         .await;
     assert_unused_destination(case.root.path()).await;
-    let library = open(case.api, case.writer, &receipt).await;
+    let library = Library {
+        id: project_id(&case.project),
+        api: case.api,
+        writer: case.writer,
+        imported: case.project,
+    };
     let history = library.files(library.writer).await;
     let profile = file(&history, &receipt["entries"][1]["file_id"]);
     assert_eq!(profile["revisions"][0]["origin"], "attributed_import");
@@ -182,7 +191,7 @@ async fn reviewed_access_is_not_portable_to_another_audience_or_location() {
     );
     library
         .api
-        .prepare_directory(project, library.writer, 403)
+        .prepare_directory(library.id, library.writer, 403)
         .await;
     let stranger = Uuid::new_v4();
     response_json(library.api.get(&path, Some(stranger)).await, 404).await;

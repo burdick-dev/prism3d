@@ -108,6 +108,7 @@ pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> Router {
         .route("/api/projects/library/{id}", get(detail))
         .merge(working::routes())
         .merge(policies::routes())
+        .merge(rights::routes())
         .merge(snapshots::routes())
         .route(
             "/api/projects/library/{id}/files",

@@ -35,8 +35,7 @@ export function CapturedFiles({ snapshot }: { snapshot: Detail }) {
 type Action = "zip_export" | "restore";
 
 function affectedRevision(snapshot: Detail, action: Action) {
-  const matches = ({ permissions }: Entry) =>
-    permissions && (permissions.uses[action] ?? "unknown") === snapshot[action];
+  const matches = ({ permissions }: Entry) => (permissions?.uses[action] ?? "unknown") === snapshot[action];
   const dependency = snapshot.dependencies.find(matches);
   const entry = dependency ?? snapshot.files.find(matches);
   if (!entry) return "Check selected files and historical dependencies.";

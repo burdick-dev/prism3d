@@ -25,6 +25,8 @@ test("review is local and a missing, restricted or unsupported decision withhold
     { attribution: { license: "CC0" } },
     { permission: { basis: "permission", uses } },
     { ...permission, attribution: { source_url: "https://user:pass@example.org/" } },
+    { ...permission, attribution: { source_url: "https://example.org/\u007f" } },
+    { ...permission, attribution: { license_url: "https://example.org/\u0001" } },
     { ...permission, attribution: { creator: "   " } },
     { permission: { ...permission.permission, evidence: { granted_by: "A", reference: "" } } },
     { permission: { ...permission.permission, uses: { managed_storage: "allowed" } } },

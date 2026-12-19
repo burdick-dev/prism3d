@@ -1,10 +1,13 @@
 //! The browser schedules scans, never decides whether a file is due.
 //! Only current, settled edits can be accepted without a human decision.
 use super::{
-    ApiError, Apply, Kind, Model, Observed, Scan, Tracked, Working, compare, policies, stale,
+    ApiError, Apply, Kind, Model, Observed, Scan, Tracked, Working, compare, policies, rights,
+    stale,
 };
 use serde::Serialize;
+use sqlx::PgConnection;
 use std::collections::HashMap;
+use uuid::Uuid;
 
 #[derive(Serialize)]
 pub(super) struct Plan {
@@ -17,7 +20,26 @@ pub(super) struct Plan {
 struct Due {
     path: String,
     #[serde(skip)]
+    parent: Uuid,
+    #[serde(skip)]
     quiet: u64,
+}
+
+impl Plan {
+    pub(super) async fn retain_remixable(
+        &mut self,
+        db: &mut PgConnection,
+        project: Uuid,
+        profile: Uuid,
+    ) -> Result<(), ApiError> {
+        if self.paths.is_empty() {
+            return Ok(());
+        }
+        let parents: Vec<_> = self.paths.iter().map(|due| due.parent).collect();
+        let allowed = rights::remixable_parents(db, project, profile, &parents).await?;
+        self.paths.retain(|due| allowed.contains(&due.parent));
+        Ok(())
+    }
 }
 
 impl Scan {
@@ -41,6 +63,7 @@ impl Scan {
                 .filter_map(|change| {
                     Some(Due {
                         quiet: *due.get(&change.path)?,
+                        parent: change.revision_id?,
                         path: change.path.clone(),
                     })
                 })

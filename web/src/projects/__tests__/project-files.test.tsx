@@ -79,6 +79,15 @@ test("a location-bound save explains why the project cannot move", async () => {
   expect(screen.getByRole("button", { name: "Add file" })).toBeTruthy();
 });
 
+test("the initial credit note also applies to a single file's later revisions", async () => {
+  fakeApi({
+    [`GET ${detail}`]: { body: { ...project, file_count: 1 } },
+    [`GET ${files}`]: { body: { files: [exchange] } },
+  });
+  openProject();
+  expect(await screen.findByText(/initial save/i)).toBeTruthy();
+});
+
 test("the project credits describe only the initial save in a multi-file project", async () => {
   fakeApi({
     [`GET ${detail}`]: { body: project },

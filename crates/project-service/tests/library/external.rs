@@ -188,6 +188,33 @@ async fn only_a_writer_can_review_and_import_a_rustfs_file_then_edit_it_in_place
 }
 
 #[tokio::test]
+async fn the_writer_can_review_an_external_capture_without_reuploading() {
+    let storage = Rustfs::start().await;
+    let (case, _root, directory) = Library::on_disk(&storage).await;
+    let path = "Models/authorized.step";
+    fs::create_dir_all(directory.join("Models")).await.unwrap();
+    write_settled(&directory.join(path), b"original").await;
+    let scan = case.settled_scan().await;
+    let entry = case.apply(&approval(&scan, "new", path)).await;
+    let id = uuid(&entry["revision_id"]);
+    let grant = json!({"basis":"own_design","uses":{
+        "managed_storage":"allowed","editable_copy":"allowed","remix":"allowed"
+    }});
+    let result = rights::declare(&case, id, &grant).await;
+    assert_eq!(result.status(), 204);
+    let history = case.files(case.writer).await;
+    let save = &file(&history, &entry["file_id"])["revisions"][0];
+    assert_eq!(save["attribution"]["method"], "working_directory");
+    assert_eq!(save["permissions"]["uses"]["remix"], "allowed");
+    assert_eq!(save["permissions"]["in_scope"], true);
+    case.save(
+        upload(Uuid::new_v4(), "authorized.step", b"edit", Some(id)),
+        201,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn an_old_copy_cannot_store_a_restricted_branch_before_authorization() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config(BUCKET)).await;

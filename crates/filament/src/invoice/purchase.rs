@@ -83,6 +83,8 @@ impl Purchase {
     pub fn refusal(&self) -> Option<String> {
         let spools = self.spool_count();
         let placed = self.to.is_some();
+        // Checked before it is shared, as a share of a total just below 0 rounds to 0.
+        let below_zero = self.lines.iter().any(|line| line.total < Decimal::ZERO);
         let several_positioned =
             spools > 1 && self.to.as_ref().is_some_and(|to| to.position.is_some());
         [
@@ -102,6 +104,7 @@ impl Purchase {
                 !self.on_order && self.place().is_none(),
                 "Choose a place to put them in.".to_string(),
             ),
+            (below_zero, "The price cannot be below 0.".to_string()),
             (
                 several_positioned,
                 "Only one spool can take an AMS position.".to_string(),

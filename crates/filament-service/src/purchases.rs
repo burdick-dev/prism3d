@@ -64,6 +64,7 @@ async fn put_away(
     let Some(to) = to else {
         return Ok(());
     };
+    moving::check_room(change, to, added.len()).await?;
     for spool in added {
         moving::place_it(change, spool.id, to).await?;
     }

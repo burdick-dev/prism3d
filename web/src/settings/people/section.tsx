@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
 import { SettingsHeading } from "../heading";
-import { lastPasskey, lastProfile, type Person, signInFirst } from "./people";
+import { day, lastPasskey, lastProfile, type NewInvite, type Person, signInFirst } from "./people";
 import "./people.css";
 import { invite, makeCode, remove, rename, type Screen } from "./requests";
-import { CreatedCode, type Handlers, MadeCode, Rows } from "./rows";
+import { type Handlers, MadeCode, Rows } from "./rows";
 import { usePeopleScreen, useWrite } from "./state";
 
 /** A profile or passkey waiting for the remover to confirm. */
@@ -30,8 +30,9 @@ export function People() {
       <Banners messages={[error, removing ? null : notice]} />
       {list ? <Rows list={list} busy={busy} signedIn={signedIn} handlers={handlers} /> : null}
       {code ? <MadeCode shown={code} name={codeFor} /> : null}
-      {created ? <CreatedCode created={created} /> : null}
-      {list ? <Invite signedIn={signedIn} busy={busy} onInvite={() => void write(() => invite(screen))} /> : null}
+      {list ? (
+        <Invite signedIn={signedIn} busy={busy} created={created} onInvite={() => void write(() => invite(screen))} />
+      ) : null}
       {removing ? (
         <RemoveDialog
           removing={removing}
@@ -116,15 +117,55 @@ function RemoveDialog({
   );
 }
 
-/** The button that makes an invite, or, while sign-in is off, why there is none. */
-function Invite({ signedIn, busy, onInvite }: { signedIn: boolean; busy: boolean; onInvite: () => void }) {
+/** Keep the one-time result next to its action and reveal it after the list refreshes. */
+function Invite({
+  signedIn,
+  busy,
+  created,
+  onInvite,
+}: {
+  signedIn: boolean;
+  busy: boolean;
+  created: NewInvite | null;
+  onInvite: () => void;
+}) {
+  const result = useRef<HTMLDivElement>(null);
+  const requestFocus = useRef<Element | null>(null);
+  useEffect(() => {
+    if (!created || busy) return;
+    // Reveal the result without stealing focus or scrolling away from a control the caller moved to.
+    if (document.activeElement === requestFocus.current) {
+      result.current?.scrollIntoView({ block: "nearest" });
+    }
+    requestFocus.current = null;
+  }, [created, busy]);
+
   if (!signedIn) return <p className="hint">{signInFirst}</p>;
   return (
-    <div className="actions">
-      <Button type="button" disabled={busy} onClick={onInvite}>
-        Create invite code
-      </Button>
-    </div>
+    <>
+      <div className="actions">
+        <Button
+          type="button"
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (busy) return;
+            requestFocus.current = document.activeElement;
+            onInvite();
+          }}
+        >
+          Create invite code
+        </Button>
+      </div>
+      {created ? (
+        <div className="invite-code" role="status" ref={result}>
+          <p>
+            Give this code to the person you are inviting. It works once, until {day(created.expires_at)}, and is not
+            shown again.
+          </p>
+          <code>{created.code}</code>
+        </div>
+      ) : null}
+    </>
   );
 }
 

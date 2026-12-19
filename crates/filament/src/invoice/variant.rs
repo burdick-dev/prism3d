@@ -20,11 +20,12 @@ pub fn filament(brand: &str, product: &str, variant: &str) -> Option<Filament> {
     Some(Filament {
         brand: brand.to_string(),
         product: product.trim().to_string(),
-        color,
+        color: Some(color),
         code,
         bought_as: bought_as(sold)?,
-        net_grams: grams(weight)?,
-        pack: 1,
+        net_grams: Some(grams(weight)?),
+        pack: Some(1),
+        bundle: false,
     })
 }
 
@@ -55,7 +56,7 @@ fn bought_as(text: &str) -> Option<BoughtAs> {
 }
 
 /// `1 kg`, `1kg`, `500 g` or `0.5kg` in grams.
-fn grams(text: &str) -> Option<Decimal> {
+pub fn grams(text: &str) -> Option<Decimal> {
     let text = text.to_lowercase().replace(' ', "");
     let (number, scale) = match text.strip_suffix("kg") {
         Some(number) => (number, Decimal::from(1000)),
@@ -81,19 +82,22 @@ mod tests {
         )
         .expect("filament");
         assert_eq!(read.product, "PLA Basic");
-        assert_eq!(read.color, "Titan Gray");
+        assert_eq!(read.color.as_deref(), Some("Titan Gray"));
         assert_eq!(read.code.as_deref(), Some("31101"));
         assert_eq!(read.bought_as, BoughtAs::Refill);
-        assert_eq!(read.net_grams, Decimal::from(1000));
+        assert_eq!(read.net_grams, Some(Decimal::from(1000)));
         let half = filament(
             "Bambu Lab",
             "PLA Basic",
             "Black / Filament with spool / 500 g",
         )
         .expect("filament");
-        assert_eq!((half.code, half.net_grams), (None, Decimal::from(500)));
+        assert_eq!(
+            (half.code, half.net_grams),
+            (None, Some(Decimal::from(500)))
+        );
         let small = filament("Bambu Lab", "PLA", "Red (1) / spool / 0.25kg").expect("filament");
-        assert_eq!(small.net_grams, Decimal::from(250));
+        assert_eq!(small.net_grams, Some(Decimal::from(250)));
     }
 
     #[test]

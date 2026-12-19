@@ -42,13 +42,16 @@ It does not take pasted text, an order URL, or Outlook's `.msg`. Order pages nee
 **Which vendors get a parser.** A vendor gets a parser when its real invoices and emails show a stable layout that names the filament well enough to match the catalog. Bambu Lab and Prusa are in, subject to real samples. A marketplace such as Amazon, whose lines are each seller's own product titles, is read by the AI reader; a parser may still read its order number, date and prices.
 
 **What the file becomes.** Each line is one of:
-- a filament matched to the catalog, with a spool count of pack size × quantity;
+- a filament matched to the catalog, by the maker's color code when the line has one and by its name when it does not, with a spool count of pack size × quantity;
 - a filament the review could not match;
+- a bundle, such as `Prusament ASA Color Bundle 5+1 FREE`, whose colors the line does not name;
 - not filament, such as a nozzle or a build plate, shown greyed out and not added unless the person turns it back on.
+
+A bundle becomes one row per spool, each with a color picker limited to the bundle's brand and material. The spool count comes from the name, such as 6 for `5+1`, 4 for `4-pack` or 3 for `x3`. When the name gives none, the review asks for the count before showing the rows. The person chooses each color now, or leaves a row empty and it is added as a spool whose filament is to be chosen. A store's page for the bundle might say what it holds; reading it is not decided here.
 
 The person can change a match, a count, or a line's kind. A line that is still unmatched can be imported as spools whose filament is to be chosen, shown as such, and fixed from the spool's page. AMS matching skips such a spool until it has a filament.
 
-Each spool gets the seller, the order number, the order date as bought on, and a price. The price is the line's total after the line's promotions and discounts, divided by its spools, in the invoice's currency. Tax and shipping are left out.
+Each spool gets the seller, the order number, the order date as bought on, and a price. The seller is the store the person shopped at, such as Prusa Research, even when the receipt names a merchant of record that sells for it, such as Global-e. The bought-on date is the invoice date when the file has no order date. The price is the line's total after the line's promotions and discounts, divided by its spools, in the invoice's currency, each spool rounded to the cent the same way, half up, so the spools may be a cent off the line's total. A bundle's free spools share its total evenly with the rest, because the free one was paid for in the bundle's price. A free gift line is priced 0, as a spool someone gave would be. Tax and shipping are left out.
 
 **When.** The review asks whether the spools have arrived. If they have, the person chooses where they go, and may print labels, as with Add a spool. If not, the spools are added **On order**: they have no place, and they count in no stock, AMS matching, usage or drying until **Receive** gives them one. Receive asks where they go and offers labels.
 
@@ -70,7 +73,7 @@ Each spool gets the seller, the order number, the order date as bought on, and a
 
 - Each parser's tests read saved sample invoices and emails, with personal details removed, and check every line, count and price. No test contacts a vendor.
 - A test shows the AI reader is not called when a parser reads the file, and is not called at all without a provider.
-- Tests show the price after a line discount, a multi-pack split into spools, a non-filament line left out, an unmatched line imported with its filament to be chosen, an On order spool absent from stock and AMS matching, and the repeat warning.
+- Tests show the price after a line discount, a multi-pack split into spools, a bundle's count read from its name or asked for, its total shared with its free spools, a non-filament line left out, an unmatched line imported with its filament to be chosen, an On order spool absent from stock and AMS matching, and the repeat warning.
 - Review rejects storing or logging an invoice's content, a fetch of an order page, and a parser that needs the person's store sign-in.
 
 ## Pros and Cons of the Options
@@ -103,7 +106,7 @@ Each spool gets the seller, the order number, the order date as bought on, and a
 - [ADR 0019](0019-physical-places.md) records places, which an On order spool does not have yet.
 - A desk audit (December 2026), from storefront data rather than real invoices, found:
   - Bambu Lab's variant names carry the product line, colour, five-digit colour code, refill or spool, and weight, as in `PLA Basic - Jade White (10100) / Refill / 1kg`. Invoices are downloadable from order history.
-  - Prusa emails a final invoice on shipment. Its line format is unconfirmed.
+  - Prusa emails a final invoice on shipment. A real US order (December 2026) came as a Global-e receipt PDF: Global-e is named as the seller, each line is a description such as `Prusament ASA Natural 800g (NFC)` with quantity, unit price and subtotal, and there is no SKU or color code. Bundles such as `Prusament ASA Color Bundle 5+1 FREE` do not name their colors.
   - Polymaker and SUNLU run on Shopify with structured variant SKUs, such as SUNLU's `DLZ-US-SL-PLA-BK-1KG`, and are likely candidates from their emails.
   - Elegoo runs on Shopify but most variants have no SKU, so colour and pack contents are hard to resolve.
   - eSUN and Creality are unclear, and Creality sends no invoice by default.

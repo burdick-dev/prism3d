@@ -1,9 +1,56 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { signIn } from "./sign-in";
 
 function categories(page: Page) {
   return page.getByRole("navigation", { name: "Settings categories" });
 }
+
+async function cardBox(card: Locator) {
+  const box = await card.boundingBox();
+  if (!box) throw new Error("The settings card was not laid out");
+  return box;
+}
+
+test("General settings fill the shorter column and stack on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 1356, height: 844 });
+  await signIn(page);
+  await page.goto("/settings");
+  await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeVisible();
+  const cards = ["Sign-in", "Appearance", "People", "Home Assistant", "Network"].map((name) =>
+    page.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) }),
+  );
+
+  async function expectPacked() {
+    await expect(async () => {
+      const [left, right, ...rest] = await Promise.all(cards.map(cardBox));
+      expect(right.x).toBeGreaterThan(left.x);
+      expect(right.y).toBe(left.y);
+      const columns = [left, right];
+      for (const card of rest) {
+        const [shorter] = columns.sort((a, b) => a.y + a.height - (b.y + b.height) || a.x - b.x);
+        expect(card.x).toBe(shorter.x);
+        expect(Math.abs(card.y - (shorter.y + shorter.height) - 20)).toBeLessThan(1);
+        columns[0] = card;
+      }
+    }).toPass({ timeout: 3000 });
+  }
+
+  const connect = page.getByRole("button", { name: "Connect Home Assistant" });
+  await expect(connect).toBeVisible();
+  await expectPacked();
+  await connect.click();
+  await expect(page.getByRole("textbox", { name: "Home Assistant URL" })).toBeVisible();
+  await expectPacked();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(async () => {
+    const stacked = await Promise.all(cards.map(cardBox));
+    for (const [index, card] of stacked.entries()) {
+      expect(card.x).toBe(stacked[0].x);
+      if (index > 0) expect(card.y).toBeGreaterThan(stacked[index - 1].y + stacked[index - 1].height);
+    }
+  }).toPass({ timeout: 3000 });
+});
 
 test("an existing Projects settings URL returns to Library after sign-in and reload", async ({ page }) => {
   await page.goto("/settings?category=projects");

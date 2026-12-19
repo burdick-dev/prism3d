@@ -27,9 +27,9 @@ test("only a changed choice in the Default view dialog saves the starting layout
 
   await user.click(choose);
   dialog = await screen.findByRole("dialog", { name: "Default view" });
-  await user.click(within(dialog).getByRole("button", { name: "Compact" }));
-  expect(await screen.findByRole("button", { name: "Default view: Compact" })).toBeTruthy();
-  expect(api.sent("PUT", path).map(({ body }) => body)).toEqual([{ default_view: "compact", profile_scope: profile }]);
+  await user.click(within(dialog).getByRole("button", { name: "Cameras" }));
+  expect(await screen.findByRole("button", { name: "Default view: Cameras" })).toBeTruthy();
+  expect(api.sent("PUT", path).map(({ body }) => body)).toEqual([{ default_view: "cameras", profile_scope: profile }]);
 });
 
 test("a signed-out visitor opening the Printers settings deep link can still use General", async () => {

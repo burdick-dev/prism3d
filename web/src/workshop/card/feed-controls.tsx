@@ -1,4 +1,6 @@
-import { type RefObject, useEffect, useState } from "react";
+import type { RefObject } from "react";
+import { useCanFloatCamera } from "../cameras/camera-viewport";
+import { useFullScreen } from "../cameras/full-screen";
 import { availableControls, type Control, type Printer } from "../data/printers";
 import { LightAction } from "./light-action";
 
@@ -11,38 +13,22 @@ export function feedLight(printer: Printer, onControl?: (control: Control) => vo
   return { on, onToggle: () => onControl(on ? "light_off" : "light_on") };
 }
 
-const icon = {
+const paths = {
   zoomOut: "M5 7h4M10.5 10.5 14 14",
   zoomIn: "M5 7h4M7 5v4M10.5 10.5 14 14",
   float:
     "M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.5 3zM8.5 8h3.5v3.5H8.5z",
   fullScreen: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
+  close: "M4 4l8 8m0-8-8 8",
 };
 
-function Icon({ path, lens }: { path: string; lens?: boolean }) {
+export function FeedIcon({ icon }: { icon: keyof typeof paths }) {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      {lens ? <circle cx="7" cy="7" r="4.5" /> : null}
-      <path d={path} />
+      {icon === "zoomIn" || icon === "zoomOut" ? <circle cx="7" cy="7" r="4.5" /> : null}
+      <path d={paths[icon]} />
     </svg>
   );
-}
-
-/** Whether `target` fills the screen, kept up to date as the browser enters and leaves full screen. */
-function useFullScreen(target: RefObject<HTMLElement | null>) {
-  const [full, setFull] = useState(false);
-  useEffect(() => {
-    const changed = () => setFull(document.fullscreenElement === target.current && target.current !== null);
-    document.addEventListener("fullscreenchange", changed);
-    return () => document.removeEventListener("fullscreenchange", changed);
-  }, [target]);
-  // An iPhone can't put a page element in full screen.
-  const canFill = typeof HTMLElement.prototype.requestFullscreen === "function";
-  function toggle() {
-    if (full) void document.exitFullscreen?.();
-    else void target.current?.requestFullscreen?.();
-  }
-  return { full, canFill, toggle };
 }
 
 /**
@@ -60,26 +46,28 @@ export function FeedControls({
   onFloat?: () => void;
   feed: RefObject<HTMLElement | null>;
 }) {
-  const screen = useFullScreen(feed);
+  const canFloat = useCanFloatCamera();
+  const float = canFloat ? onFloat : undefined;
+  const screen = useFullScreen(feed, { fallback: !canFloat });
   return (
     <div className="feed-controls">
       <button type="button" aria-label="Zoom out" disabled={!zoom.canZoomOut} onClick={zoom.zoomOut}>
-        <Icon path={icon.zoomOut} lens />
+        <FeedIcon icon="zoomOut" />
       </button>
       <span className="zoom-level">{Math.round(zoom.scale * 100)}%</span>
       <button type="button" aria-label="Zoom in" disabled={!zoom.canZoomIn} onClick={zoom.zoomIn}>
-        <Icon path={icon.zoomIn} lens />
+        <FeedIcon icon="zoomIn" />
       </button>
-      {light || onFloat || screen.canFill ? <i aria-hidden="true" /> : null}
+      {light || float || screen.canFill ? <i aria-hidden="true" /> : null}
       {light ? <LightAction name="Light" on={light.on} onToggle={light.onToggle} camera /> : null}
-      {onFloat ? (
-        <button type="button" aria-label="Float the camera" onClick={onFloat}>
-          <Icon path={icon.float} />
+      {float ? (
+        <button type="button" aria-label="Float the camera" onClick={float}>
+          <FeedIcon icon="float" />
         </button>
       ) : null}
       {screen.canFill ? (
         <button type="button" aria-label="Full screen" aria-pressed={screen.full} onClick={screen.toggle}>
-          <Icon path={icon.fullScreen} />
+          <FeedIcon icon="fullScreen" />
         </button>
       ) : null}
     </div>

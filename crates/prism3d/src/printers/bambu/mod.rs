@@ -78,7 +78,7 @@ async fn open(target: Target<'_>) -> Result<Link, ProbeError> {
 pub struct Live {
     link: Option<Link>,
     /// Carries a revoked manual confirmation through MQTT reconnects within this session.
-    verified_on_previous_link: bool,
+    conclusive_on_previous_link: bool,
     files_port: u16,
     /// What the slicer planned the last job read from its 3MF to use.
     planned: Option<slicer::Planned>,
@@ -88,7 +88,7 @@ impl Default for Live {
     fn default() -> Self {
         Self {
             link: None,
-            verified_on_previous_link: false,
+            conclusive_on_previous_link: false,
             files_port: ftps::PORT,
             planned: None,
         }
@@ -141,7 +141,7 @@ impl Live {
             .link
             .as_ref()
             .map_or_else(BambuObservation::default, Link::observation);
-        observed.verified_seen |= self.verified_on_previous_link;
+        observed.conclusive_seen |= self.conclusive_on_previous_link;
         if !answered || !self.link.as_ref().is_some_and(Link::is_alive) {
             observed.mode = DeveloperMode::Unverified;
         }
@@ -150,7 +150,7 @@ impl Live {
 
     fn reset_link(&mut self) {
         if let Some(link) = self.link.take() {
-            self.verified_on_previous_link |= link.observation().verified_seen;
+            self.conclusive_on_previous_link |= link.observation().conclusive_seen;
         }
     }
 
@@ -177,7 +177,7 @@ impl Live {
     ) -> Result<(), ControlError> {
         let link = self.link.as_ref().ok_or(ControlError::Unreachable)?;
         link.publish_control(REFRESH_REPORT, |report, observed| {
-            let manual = manual && !observed.verified_seen && !self.verified_on_previous_link;
+            let manual = manual && !observed.conclusive_seen && !self.conclusive_on_previous_link;
             BambuControls::effective(observed.mode, manual).allow(automatic)?;
             request(report, control)
         })

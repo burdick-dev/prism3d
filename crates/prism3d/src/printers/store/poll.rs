@@ -60,7 +60,7 @@ pub(in crate::printers) async fn record(
              errors = CASE WHEN $19 THEN $20 ELSE errors END,
              door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END,
              developer_mode = coalesce($23, developer_mode),
-             bambu_manual = bambu_manual AND NOT $24
+             bambu_manual = bambu_manual AND coalesce($23, developer_mode) = 'unverified' AND NOT $24
          where id = $1 and address = $16 and access_token is not distinct from $17
            and serial is not distinct from $18 and connection_revision = $22",
     )
@@ -87,8 +87,59 @@ pub(in crate::printers) async fn record(
     .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
     .bind(printer.revision)
     .bind(bambu.map(|report| report.mode.as_str()))
-    .bind(bambu.is_some_and(|report| report.verified_seen))
+    .bind(bambu.is_some_and(|report| report.conclusive_seen))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::printers::protocol::DeveloperMode;
+    use crate::printers::store;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn a_conclusive_mode_saves_readings_and_clears_manual_even_without_history() {
+        let postgres = test_support::postgres().await;
+        let pool = &postgres.pool;
+        crate::migrate(pool).await.expect("migrate");
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "insert into printers (id, name, protocol, address, bambu_manual)
+             values ($1, 'Printer', 'bambu', 'printer.test', true)",
+        )
+        .bind(id)
+        .execute(pool)
+        .await
+        .expect("printer");
+        let printer = store::connection(pool, id).await.unwrap().unwrap();
+        let status = crate::printers::bambu::parse_report(&json!({
+            "print": {"gcode_state": "RUNNING", "bed_temper": 61.0}
+        }));
+
+        assert!(
+            record(
+                pool,
+                &printer,
+                &status,
+                Some(BambuObservation {
+                    mode: DeveloperMode::Off,
+                    ..BambuObservation::default()
+                }),
+            )
+            .await
+            .expect("record Off without depending on the observation history")
+        );
+        let stored: (String, bool, String, f64) = sqlx::query_as(
+            "select developer_mode, bambu_manual, job_state, bed_temp from printers where id = $1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .expect("stored poll");
+        assert_eq!(stored, ("off".into(), false, "printing".into(), 61.0));
+    }
 }

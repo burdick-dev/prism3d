@@ -125,7 +125,9 @@ describe("adding a Bambu Lab printer", () => {
     await screen.findByRole("heading", { name: "Printers" });
     expect(api.sent("POST", "/api/printers")[0].body).toMatchObject({ bambu_controls: "monitoring_only" });
   });
+});
 
+describe("recovering from Bambu connection check failures", () => {
   test("checks again with the same draft and keeps it editable if a retry fails", async () => {
     const api = setupAdd();
     api.route(addCheck, { body: { developer_mode: "off" } });
@@ -139,6 +141,25 @@ describe("adding a Bambu Lab printer", () => {
     expect(api.sent("POST", "/api/printers")).toHaveLength(0);
     expect(screen.getByLabelText<HTMLInputElement>("LAN access code").value).toBe(newPrinter.token);
     expect(screen.queryByRole("button", { name: /monitoring only|I checked Developer Mode/ })).toBeNull();
+  });
+
+  test("a lost check keeps the draft and offers no way to save before checking again", async () => {
+    const api = setupAdd();
+    api.route(addCheck, () => Promise.reject(new TypeError("Failed to fetch")));
+    const user = await fillAdd();
+    const check = screen.getByRole("button", { name: "Check connection" });
+    await user.click(check);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The connection was lost before the printer check finished. Try the check again.",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Address").value).toBe(newPrinter.address);
+    expect(screen.getByLabelText<HTMLInputElement>("LAN access code").value).toBe(newPrinter.token);
+    expect(screen.queryByRole("button", { name: /monitoring only|I checked Developer Mode|Save printer/ })).toBeNull();
+    expect(api.sent("POST", "/api/printers")).toHaveLength(0);
+
+    api.route(addCheck, { body: { developer_mode: "unverified" } });
+    await user.click(check);
+    await screen.findByRole("button", { name: "Save for monitoring only" });
   });
 });
 

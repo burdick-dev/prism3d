@@ -6,6 +6,7 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
+use super::Filament;
 use super::Invoice;
 use super::Line;
 use super::Vendor;
@@ -100,23 +101,26 @@ pub fn review(invoice: &Invoice, catalog: &Catalog) -> Result<Review, Error> {
     })
 }
 
+/// The catalog color `filament`'s code names, or the candidates when it names none or several.
+fn matched(filament: &Filament, catalog: &Catalog) -> Result<Match, Error> {
+    let ids = match &filament.code {
+        Some(code) => catalog.colors_with_code(&filament.brand, code)?,
+        None => Vec::new(),
+    };
+    let mut colors = Vec::new();
+    for id in &ids {
+        colors.extend(catalog.color_choice(id)?);
+    }
+    Ok(match <[ColorChoice; 1]>::try_from(colors) {
+        Ok([color]) => Match::Matched { color },
+        Err(candidates) => Match::Unmatched { candidates },
+    })
+}
+
 fn line_review(line: &Line, catalog: &Catalog) -> Result<LineReview, Error> {
     let found = match &line.filament {
         None => Match::NotFilament,
-        Some(filament) => {
-            let ids = match &filament.code {
-                Some(code) => catalog.colors_with_code(&filament.brand, code)?,
-                None => Vec::new(),
-            };
-            let mut colors = Vec::new();
-            for id in &ids {
-                colors.extend(catalog.color_choice(id)?);
-            }
-            match <[ColorChoice; 1]>::try_from(colors) {
-                Ok([color]) => Match::Matched { color },
-                Err(candidates) => Match::Unmatched { candidates },
-            }
-        }
+        Some(filament) => matched(filament, catalog)?,
     };
     let pack = line.filament.as_ref().map_or(1, |filament| filament.pack);
     let spools = if line.filament.is_some() {

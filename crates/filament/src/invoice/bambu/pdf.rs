@@ -27,16 +27,11 @@ pub fn from_pdf(lines: &[String]) -> Option<Invoice> {
     if skus.is_empty() {
         return None;
     }
-    let mut read = Vec::new();
-    for (nth, &at) in skus.iter().enumerate() {
-        let end = match skus.get(nth + 1) {
-            Some(&next) => first_of_item(lines, next),
-            None => (at..lines.len())
-                .find(|&after| lines[after] == "INVOICE")
-                .unwrap_or(lines.len()),
-        };
-        read.push(item(lines, at, end)?);
-    }
+    let read = skus
+        .iter()
+        .enumerate()
+        .map(|(nth, &at)| item(lines, at, item_end(lines, &skus, nth)))
+        .collect::<Option<Vec<Line>>>()?;
     Some(Invoice {
         vendor: Vendor::BambuLab,
         order_number: value(lines, "Order Number:"),
@@ -46,6 +41,16 @@ pub fn from_pdf(lines: &[String]) -> Option<Invoice> {
         currency: currency(lines),
         lines: read,
     })
+}
+
+/// Where the `nth` item ends: where the next starts, or at the header after the last.
+fn item_end(lines: &[String], skus: &[usize], nth: usize) -> usize {
+    match skus.get(nth + 1) {
+        Some(&next) => first_of_item(lines, next),
+        None => (skus[nth]..lines.len())
+            .find(|&after| lines[after] == "INVOICE")
+            .unwrap_or(lines.len()),
+    }
 }
 
 /// Where the item whose `SKU:` run is at `sku` starts: its product, or the `Gift` before it.

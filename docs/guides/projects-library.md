@@ -195,7 +195,7 @@ To rename the three supporting folders for **new imports only**, set `PROJECT_SU
 
 ## Revision policies
 
-Open **Revision policies** in **Settings → Projects** or the standalone **Library**. Any signed-in workshop member can set workshop or storage-location rules. Project writers can instead open **Revision policies** on a project. Choose a file kind: CAD source, exchange, mesh, print project, sliced output, document, image or other. For example, save every observed edit to CAD sources on your NAS but keep STEP exports manual.
+Open **Revision policies** in **Settings → Library** or the standalone **Library**. Any signed-in workshop member can set workshop or storage-location rules. Project writers can instead open **Revision policies** on a project. Choose a file kind: CAD source, exchange, mesh, print project, sliced output, document, image or other. For example, save every observed edit to CAD sources on your NAS but keep STEP exports manual.
 
 A project rule wins over its current storage location, which wins over the workshop. **Save policy** sets the whole rule for just that kind. **Reset policy** removes that override. Moving follows the new location's defaults unless the project has its own rule.
 
@@ -216,7 +216,7 @@ With automatic capture on for a current file, Projects checks about once a minut
 
 ## Storage locations
 
-Open **Settings → Projects → Storage locations**. Any signed-in workshop member can add a location, rename it or change the default. Use only storage trusted by the whole workshop. People with direct access to a bucket or folder can read its contents outside Prism3D.
+Open **Settings → Library → Storage locations**. Any signed-in workshop member can add a location, rename it or change the default. Use only storage trusted by the whole workshop. People with direct access to a bucket or folder can read its contents outside Prism3D.
 
 **Make default** suggests that location for new projects. With multiple locations, **Save to** lets you override it for an import. If a location is unavailable, restore access or explicitly choose another. Changing the default never moves a project or redirects an import already in progress.
 

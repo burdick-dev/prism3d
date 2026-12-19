@@ -154,7 +154,7 @@ function CredentialNotice({ settings }: { settings: DiscoverSettings }) {
       <p>
         This server cannot use search credentials until the workshop operator sets <code>PROJECT_DISCOVER_KEY</code>.{" "}
         <a className="guide-link" href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md">
-          Set up Projects Discover →
+          Set up Discover →
         </a>
       </p>
     );

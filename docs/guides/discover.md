@@ -40,8 +40,8 @@ If `/projects/` returns **404 after an upgrade**, check that `docker compose ps 
 
 ## Configure your search provider
 
-1. Open **Library** and sign in if prompted. Projects needs your profile, but **Require sign-in** can stay off for the rest of the workshop. See [first sign-in](first-sign-in.md) if you haven't set up a profile.
-2. Open **Settings → Projects**. Under **Search provider**, choose the provider with which you've activated API access, paste that provider's **Web search API key**, then use **Test connection** and **Save settings**. Don't paste `PROJECT_DISCOVER_KEY` into this form.
+1. Open **Library** and sign in if prompted. The Library needs your profile, but **Require sign-in** can stay off for the rest of the workshop. See [first sign-in](first-sign-in.md) if you haven't set up a profile.
+2. Open **Settings → Library**. Under **Search provider**, choose the provider with which you've activated API access, paste that provider's **Web search API key**, then use **Test connection** and **Save settings**. Don't paste `PROJECT_DISCOVER_KEY` into this form.
 3. Open **Library → Discover**, select which communities to search, and enter a query. Results open on the original site. You can add custom community domains in Settings; they don't need separate accounts or keys.
 
 Your queries go to the provider you choose. Check its API plans, costs, and terms before setting up access; you only need one provider. When Brave Web Search supplies a thumbnail through Brave's image proxy, your browser loads it from Brave. Results without a thumbnail still show their title and any available excerpt. Prism3D doesn't save search history, make a separate image search, or download files from source sites. If you choose **Import this model** and save a project, Library retains that result's title, excerpt, and preview URL when available as fallbacks for details missing from the 3MF.

@@ -47,7 +47,7 @@ async function openSettings() {
   window.history.replaceState(null, "", "/settings?category=projects");
   const user = userEvent.setup();
   render(<Settings />);
-  const projects = within(await screen.findByRole("region", { name: "Projects" }));
+  const projects = within(await screen.findByRole("region", { name: "Library" }));
   const storage = within(await projects.findByRole("region", { name: "Storage locations" }));
   const row = (name: string) => within(storage.getByRole("group", { name }));
   return { user, projects, storage, row };

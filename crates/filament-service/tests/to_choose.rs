@@ -9,6 +9,9 @@ use serde_json::json;
 use support::BASIC_RED;
 use support::service;
 
+/// Another source's id for Basic Red, which the test catalog keeps as an alias.
+const RED_ALIAS: &str = "7a1d0c2e-0002-4000-8000-000000000001";
+
 /// A color id the test catalog does not have.
 const MISSING: &str = "0f6c2f6e-0001-4000-8000-0000000000ff";
 
@@ -25,7 +28,7 @@ fn ocean_blue(candidates: Value) -> Value {
 #[tokio::test]
 async fn a_spool_to_be_chosen_is_listed_by_the_name_it_was_sold_as() {
     let service = service().await;
-    let code = service.add(ocean_blue(json!([MISSING, BASIC_RED]))).await;
+    let code = service.add(ocean_blue(json!([MISSING, RED_ALIAS]))).await;
     service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
@@ -64,7 +67,7 @@ async fn a_spool_to_be_chosen_is_listed_by_the_name_it_was_sold_as() {
     assert_eq!(
         ids,
         [json!(BASIC_RED)],
-        "a color the catalog lacks is left out"
+        "a color the catalog lacks is left out, and an alias names its color"
     );
     assert_eq!(choices["candidates"][0]["color"], "Red");
 }

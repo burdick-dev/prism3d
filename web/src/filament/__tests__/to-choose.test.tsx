@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { FilamentApp } from "../app";
@@ -76,10 +76,8 @@ describe("a spool whose filament is to be chosen", () => {
     const notice = screen.getByRole("region", { name: "Filament to be chosen" });
     expect(within(notice).getByText("AMS matching skips this roll until you choose its filament.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "More ▾" }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Add another like this",
-      "Edit purchase",
-    ]);
+    // Nothing to copy or edit until its filament is chosen.
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Edit purchase"]);
     await user.keyboard("{Escape}");
     await user.click(within(notice).getByRole("button", { name: "Choose filament" }));
 
@@ -145,13 +143,46 @@ describe("a spool whose filament is to be chosen", () => {
     await user.click(await within(dialog).findByRole("button", { name: "Select ELEGOO PLA Sparkle · Dark Gray" }));
     const cancel = within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
     expect(cancel.disabled).toBe(true);
-    await act(async () => {
-      dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
-    });
+    // Escape, as the browser sends it to a modal dialog.
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
     expect(screen.getByRole("dialog", { name: "Choose filament" })).toBeTruthy();
     await act(async () => answer({ body: { spools: [chosen] } }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("region", { name: "Filament matched" })).toBeTruthy();
+  });
+});
+
+describe("when Choose filament cannot finish", () => {
+  test("a retry clears the last refusal, and a spool gone once saved says so", async () => {
+    const user = userEvent.setup();
+    let tries = 0;
+    let answer: (value: { body: unknown }) => void = () => {};
+    open("/filament/spools/P7Q3K?choose", {
+      "POST /api/filament/spools/link": () => {
+        tries += 1;
+        if (tries === 1) return { status: 422, body: { error: "That color is not in the catalog." } };
+        return new Promise((resolve) => (answer = resolve));
+      },
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Choose filament" });
+    const select = await within(dialog).findByRole("button", { name: "Select ELEGOO PLA Sparkle · Dark Gray" });
+    await user.click(select);
+    expect(await within(dialog).findByText("That color is not in the catalog.")).toBeTruthy();
+    await user.click(select);
+    expect(within(dialog).queryByText("That color is not in the catalog.")).toBeNull();
+    await act(async () => answer({ body: { spools: [] } }));
+    expect(await within(dialog).findByText("This spool is no longer there. Go back to My spools.")).toBeTruthy();
+  });
+
+  test("a removed spool offers no Choose filament", async () => {
+    open("/filament/spools/P7Q3K?choose", {
+      "GET /api/filament/spools/P7Q3K": {
+        body: { ...ocean, archived_at: "2026-12-18T10:00:00Z", removed_at: "2026-12-18T10:00:00Z" },
+      },
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Ocean Blue" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Filament to be chosen" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   test("Find another in the catalog opens the search beside the matches", async () => {
@@ -195,7 +226,16 @@ describe("Choose filament's other ways", () => {
         },
       },
     });
-    const group = await screen.findByRole("region", { name: "Filament to be chosen" });
+    await screen.findByRole("region", { name: "Filament to be chosen" });
+    // The search finds it by what the seller called it, and leaves out the rest.
+    await user.type(screen.getByRole("searchbox", { name: "Find a spool" }), "ocean");
+    await waitFor(() =>
+      expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"))).toContain(
+        "Filament to be chosen",
+      ),
+    );
+    const group = screen.getByRole("region", { name: "Filament to be chosen" });
+    expect(screen.queryByRole("region", { name: "Polymaker PolyTerra PLA" })).toBeNull();
     expect(within(group).getByText("AMS matching skips these until you choose their filament")).toBeTruthy();
     expect(within(group).getByRole("link", { name: "Ocean Blue" }).getAttribute("href")).toBe("/filament/spools/P7Q3K");
     await user.click(within(group).getByRole("link", { name: "Choose a match →" }));

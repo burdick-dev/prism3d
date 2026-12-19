@@ -234,6 +234,8 @@ test("rejects folders even with a 3MF name, and accepts files up to exactly 64 M
   const name = "model.3mf";
   const size = 64 * 1024 * 1024;
   expect(fileProblem([{ name, size }], true)).toMatch(/folder/i);
+  expect(fileProblem([{ name: " .3MF", size }], false)).toMatch(/choose a \.3mf/i);
+  expect(fileProblem([{ name: "model.3mf.DOWNLOAD", size }], false)).toMatch(/finish/i);
   expect(fileProblem([{ name, size }], false)).toBeNull();
   expect(fileProblem([{ name, size: size + 1 }], false)).toMatch(/64 MiB/);
 });

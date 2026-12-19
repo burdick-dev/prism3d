@@ -144,39 +144,152 @@ test("an order already added is said once at the top, and nothing is left out", 
   expect(screen.getAllByRole("article")).toHaveLength(3);
 });
 
-test("a bundle, a gift and an order without a currency read as they are", async () => {
-  const bundle = line({
-    name: "Prusament PETG Color Bundle",
-    detail: null,
-    quantity: 1,
-    pack: null,
-    spools: null,
-    total: 99.99,
-    price_each: null,
-    color: null,
-    code: null,
-    net_grams: null,
-    bought_as: "spool",
-    match: { kind: "bundle", candidates: [] },
-  });
+test("a gift and an order without a currency read as they are", async () => {
   const gift = line({ quantity: 1, pack: 1, spools: 1, total: 0, price_each: 0, gift: true });
   const answer = {
     ...review,
     vendor: "prusa",
     order: { ...review.order, seller: "Prusa Research", currency: null, bought_on: null },
-    lines: [bundle, gift],
+    lines: [gift],
   };
   const { user } = await open({ [REVIEW]: { body: answer } });
 
   await choose(user);
 
-  const first = await screen.findByRole("article", { name: "Line 01" });
-  expect(within(first).getByText("01 / Bundle")).toBeTruthy();
-  expect(within(first).getByText("Each spool’s color to be chosen")).toBeTruthy();
-  expect(within(first).getByText("spools not stated · 99.99 net")).toBeTruthy();
-  expect(screen.getByText("1 spool · 0.00 net · Gift")).toBeTruthy();
+  expect(await screen.findByText("1 spool · 0.00 net · Gift")).toBeTruthy();
   expect(screen.getByRole("heading", { name: /^Prusa parser · No AI/ })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Order details" })).getAllByText("—")).toHaveLength(2);
+});
+
+const asa = (id: string, name: string, hex: string) => ({
+  ...color,
+  id,
+  filament_id: "prusament-asa",
+  brand: "Prusament",
+  filament: "ASA",
+  material: "ASA",
+  color: name,
+  hex,
+});
+
+const bundle = (changes: Partial<InvoiceLine>) =>
+  line({
+    name: "Prusament ASA Color Bundle 5+1 FREE",
+    detail: null,
+    quantity: 1,
+    pack: 6,
+    spools: 6,
+    total: 154.99,
+    price_each: 25.83,
+    color: null,
+    code: null,
+    net_grams: null,
+    bought_as: "spool",
+    match: {
+      kind: "bundle",
+      candidates: [asa("asa-orange", "Prusa Orange", "#FF7A1A"), asa("asa-black", "Galaxy Black", "#333333")],
+    },
+    ...changes,
+  });
+
+async function openBundle(lines: InvoiceLine[], spools: number) {
+  const answer = { ...review, vendor: "prusa", lines, spools, total: 214.98 };
+  const opened = await open({ [REVIEW]: { body: answer } });
+  await choose(opened.user);
+  await screen.findByRole("heading", { level: 1, name: "Review purchase" });
+  return opened;
+}
+
+const spoolsToAdd = () =>
+  within(screen.getByRole("region", { name: "Import summary" })).getByText(/^\d+ spools?$/).textContent;
+
+test("a bundle the name counts has a row per spool, each chosen from its brand and material", async () => {
+  const { user } = await openBundle([bundle({})], 6);
+
+  const card = screen.getByRole("article", { name: "Line 01" });
+  expect(within(card).getByText("01 / Bundle · Qty 1")).toBeTruthy();
+  expect(within(card).getByText("6 spools")).toBeTruthy();
+  expect(within(card).getByText("USD 154.99 total")).toBeTruthy();
+  expect(
+    within(card).getByText("The name suggests 6 spools. The total is shared evenly, free spools included."),
+  ).toBeTruthy();
+  expect(within(card).getByText("USD 25.83")).toBeTruthy();
+  const rows = within(card).getAllByRole("combobox");
+  expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Spool ${n} color`));
+  const options = within(rows[0])
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+  expect(options).toEqual(["To be chosen", "Prusa Orange", "Galaxy Black"]);
+
+  await user.selectOptions(within(card).getByLabelText("Spool 2 color"), "Galaxy Black");
+
+  const chosen = within(card)
+    .getAllByRole<HTMLSelectElement>("combobox")
+    .map((row) => row.selectedOptions[0].textContent);
+  expect(chosen).toEqual([
+    "To be chosen",
+    "Galaxy Black",
+    "To be chosen",
+    "To be chosen",
+    "To be chosen",
+    "To be chosen",
+  ]);
+  expect(spoolsToAdd()).toBe("6 spools");
+});
+
+test("changing a bundle's count changes its rows, its price per spool and the spools to add", async () => {
+  const { user } = await openBundle([bundle({}), line({ quantity: 1, pack: 1, spools: 1, total: 60 })], 7);
+  const card = screen.getByRole("article", { name: "Line 01" });
+
+  await user.click(within(card).getByRole("button", { name: "Change count" }));
+  const field = within(card).getByLabelText("Spools per bundle");
+  expect(document.activeElement).toBe(field);
+  await user.clear(field);
+  await user.type(field, "4");
+  await user.click(within(card).getByRole("button", { name: "Save count" }));
+
+  expect(within(card).getAllByRole("combobox")).toHaveLength(4);
+  expect(within(card).getByText("4 spools")).toBeTruthy();
+  expect(within(card).getByText("USD 38.75")).toBeTruthy();
+  expect(within(card).getByText("The total is shared evenly, free spools included.")).toBeTruthy();
+  expect(spoolsToAdd()).toBe("5 spools");
+
+  await user.click(within(card).getByRole("button", { name: "Change count" }));
+  await user.clear(within(card).getByLabelText("Spools per bundle"));
+  await user.type(within(card).getByLabelText("Spools per bundle"), "0");
+  await user.click(within(card).getByRole("button", { name: "Save count" }));
+  await user.click(within(card).getByRole("button", { name: "Cancel" }));
+  expect(within(card).getAllByRole("combobox")).toHaveLength(4);
+});
+
+test("a bundle whose name gives no count asks for it, and isn't counted until then", async () => {
+  const starter = bundle({
+    name: "Prusament PLA Starter Bundle",
+    pack: null,
+    spools: null,
+    price_each: null,
+    total: 59.99,
+  });
+  const { user } = await openBundle([starter, line({ quantity: 1, pack: 1, spools: 1, total: 60 })], 1);
+  const card = screen.getByRole("article", { name: "Line 01" });
+  const summary = screen.getByRole("region", { name: "Import summary" });
+
+  expect(within(card).getByText("How many spools?")).toBeTruthy();
+  expect(within(card).getByText(/No count was printed on the receipt/)).toBeTruthy();
+  expect(within(card).queryByRole("combobox")).toBeNull();
+  expect(
+    within(summary).getByText("Prusament PLA Starter Bundle isn’t counted until you enter the quantity."),
+  ).toBeTruthy();
+  expect(spoolsToAdd()).toBe("1 spool");
+
+  await user.click(within(card).getByRole("button", { name: "Enter count" }));
+  await user.type(within(card).getByLabelText("Spools per bundle"), "3");
+  await user.click(within(card).getByRole("button", { name: "Save count" }));
+
+  expect(within(card).getAllByRole("combobox")).toHaveLength(3);
+  expect(within(card).getByText("USD 20.00")).toBeTruthy();
+  expect(spoolsToAdd()).toBe("4 spools");
+  expect(within(summary).queryByText(/isn’t counted/)).toBeNull();
 });
 
 test("each refusal says what to do, and Choose another file starts again", async () => {

@@ -37,13 +37,14 @@ function useFloatingFeed(fleet: Printer[], inCameras: boolean) {
   const dock = views?.dock;
   const keep = inCameras || !views?.floatingFromFleet;
   const source = keep ? fleet.find((printer) => printer.id === id) : undefined;
-  const printer = viewable(source);
+  const camera = source?.camera;
 
   useEffect(() => {
-    if (id && !printer) dock?.();
-  }, [id, printer, dock]);
+    // Losing reach temporarily frees the live slot, but the viewer follows the same camera back.
+    if (id && !camera) dock?.();
+  }, [id, camera, dock]);
 
-  return { printer, dock };
+  return { printer: viewable(source), dock };
 }
 
 function viewable(printer?: Printer) {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { WorkshopScreen } from "../screen";
@@ -15,6 +15,7 @@ const profile = "67156da3-620e-499c-889b-8359d95ddd16";
 
 function openFleet(overrides: Record<string, unknown> = {}, printers = [atlas, lab, core]) {
   const api = workshop(printers);
+  const stream = api.stream("/api/printers/events");
   api.route(`GET ${preferencesPath}`, {
     body: {
       profile_scope: profile,
@@ -27,7 +28,7 @@ function openFleet(overrides: Record<string, unknown> = {}, printers = [atlas, l
   });
   const user = userEvent.setup();
   render(<WorkshopScreen />);
-  return { api, user };
+  return { api, stream, user };
 }
 
 function tile(name: string) {
@@ -219,6 +220,41 @@ test("leaving Cameras docks a fleet float without switching on the ordinary card
   expect(tile("Atlas").getByRole("button", { name: "Camera on Atlas", pressed: false })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Cameras" }));
   expect(tile("Atlas").getByRole("img", { name: "Live camera" })).toBeTruthy();
+});
+
+test("a floating feed resumes after its printer reconnects", async () => {
+  const { stream, user } = openFleet({ live_feeds: "limited", max_live_feeds: 1 });
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  await screen.findByRole("img", { name: "Live camera" });
+  await user.click(tile("Atlas").getByRole("button", { name: "Float camera, Atlas" }));
+  const viewer = await screen.findByRole("region", { name: "Atlas camera" });
+
+  act(() => stream.send("printer", { ...atlas, status: "unavailable" }));
+  await tile("Atlas").findByText("Printer offline");
+  expect(viewer.isConnected).toBe(false);
+  expect(tile("Lab").getByRole("img", { name: "Live camera" })).toBeTruthy();
+
+  act(() => stream.send("printer", atlas));
+  const resumed = await screen.findByRole("region", { name: "Atlas camera" });
+  expect(within(resumed).getByRole("img", { name: "Live camera" })).toBeTruthy();
+  expect(tile("Atlas").getByText("Playing in floating view")).toBeTruthy();
+  expect(tile("Lab").queryByRole("img", { name: "Live camera" })).toBeNull();
+});
+
+test.each([
+  ["deleting the printer", "removed", { id: atlas.id }],
+  ["removing its camera", "printer", { ...atlas, camera: null }],
+])("%s releases the floating viewer even if the camera is added again", async (_reason, event, update) => {
+  const { stream, user } = openFleet();
+  await user.click(await screen.findByRole("button", { name: "Cameras" }));
+  await screen.findAllByRole("img", { name: "Live camera" });
+  await user.click(tile("Atlas").getByRole("button", { name: "Float camera, Atlas" }));
+  const viewer = await screen.findByRole("region", { name: "Atlas camera" });
+  act(() => stream.send(event, update));
+  await waitFor(() => expect(viewer.isConnected).toBe(false));
+  act(() => stream.send("printer", atlas));
+  await waitFor(() => expect(tile("Atlas").getByRole("img", { name: "Live camera" })).toBeTruthy());
+  expect(screen.queryByRole("region", { name: "Atlas camera" })).toBeNull();
 });
 
 test("the full card's camera button can start and stop a paused feed", async () => {

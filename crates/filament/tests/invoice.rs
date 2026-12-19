@@ -14,12 +14,6 @@ use filament::invoice::Vendor;
 use filament::invoice::read;
 use filament::invoice::review;
 use filament::spool::BoughtAs;
-use lopdf::Document;
-use lopdf::Object;
-use lopdf::Stream;
-use lopdf::content::Content;
-use lopdf::content::Operation;
-use lopdf::dictionary;
 use rust_decimal::Decimal;
 
 const RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
@@ -103,58 +97,87 @@ const PDF_RUNS: &[&str] = &[
     "$102.35",
 ];
 
-/// A one-page PDF that draws each of `runs` as its own text run, as an invoice PDF does.
+/// A one-page PDF that draws each of `runs` as its own text object, as an invoice PDF does.
 fn pdf_of(runs: &[&str]) -> Vec<u8> {
-    let mut document = Document::with_version("1.7");
-    let pages = document.new_object_id();
-    let font = document.add_object(dictionary! {
-        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
-        "Encoding" => "WinAnsiEncoding",
-    });
-    let resources = document.add_object(dictionary! { "Font" => dictionary! { "F1" => font } });
-    let mut operations = Vec::new();
-    for (at, run) in runs.iter().enumerate() {
-        let y = 820 - 10 * i64::try_from(at).expect("few runs");
-        operations.extend([
-            Operation::new("BT", vec![]),
-            Operation::new("Tf", vec!["F1".into(), 8.into()]),
-            Operation::new("Td", vec![40.into(), y.into()]),
-            Operation::new("Tj", vec![win_ansi(run)]),
-            Operation::new("ET", vec![]),
-        ]);
-    }
-    let content = Content { operations }.encode().expect("content");
-    let contents = document.add_object(Stream::new(dictionary! {}, content));
-    let page = document.add_object(dictionary! {
-        "Type" => "Page", "Parent" => pages, "Contents" => contents, "Resources" => resources,
-        "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
-    });
-    document.objects.insert(
-        pages,
-        Object::Dictionary(
-            dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 },
-        ),
+    pdf_of_pages(&[runs])
+}
+
+/// A PDF whose pages draw `pages`' runs in the standard Helvetica font, in WinAnsi, as invoice
+/// generators write them: written out by hand, objects and cross-reference table.
+fn pdf_of_pages(pages: &[&[&str]]) -> Vec<u8> {
+    let mut objects: Vec<Vec<u8>> = Vec::new();
+    let kids: Vec<String> = (0..pages.len())
+        .map(|page| format!("{} 0 R", 4 + 2 * page))
+        .collect();
+    objects.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+    objects.push(
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            pages.len()
+        )
+        .into_bytes(),
     );
-    let root = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
-    document.trailer.set("Root", root);
-    let mut file = Vec::new();
-    document.save_to(&mut file).expect("saved");
+    objects.push(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_vec(),
+    );
+    for (page, runs) in pages.iter().enumerate() {
+        let mut content = Vec::new();
+        for (at, run) in runs.iter().enumerate() {
+            let y = 820 - 10 * at;
+            content.extend(format!("BT /F1 8 Tf 40 {y} Td (").into_bytes());
+            content.extend(win_ansi(run));
+            content.extend(b") Tj ET\n");
+        }
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] \
+                 /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
+                5 + 2 * page
+            )
+            .into_bytes(),
+        );
+        let mut stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+        stream.extend(content);
+        stream.extend(b"\nendstream");
+        objects.push(stream);
+    }
+    let mut file = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (at, object) in objects.iter().enumerate() {
+        offsets.push(file.len());
+        file.extend(format!("{} 0 obj\n", at + 1).into_bytes());
+        file.extend(object);
+        file.extend(b"\nendobj\n");
+    }
+    let xref = file.len();
+    file.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).into_bytes());
+    for offset in offsets {
+        file.extend(format!("{offset:010} 00000 n \n").into_bytes());
+    }
+    file.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .into_bytes(),
+    );
     file
 }
 
-/// `run` as a PDF string in the font's WinAnsi encoding, where the euro sign is byte 0x80.
-fn win_ansi(run: &str) -> Object {
-    let bytes = run
-        .chars()
-        .map(|c| {
-            if c == '€' {
-                0x80
-            } else {
-                u8::try_from(c).expect("Latin-1")
-            }
-        })
-        .collect();
-    Object::String(bytes, lopdf::StringFormat::Literal)
+/// `run` as a PDF string's bytes in WinAnsi, where the euro sign is 0x80, with the characters a
+/// literal string escapes escaped.
+fn win_ansi(run: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for c in run.chars() {
+        match c {
+            '€' => bytes.push(0x80),
+            '(' | ')' | '\\' => bytes.extend([b'\\', u8::try_from(c).expect("ASCII")]),
+            _ => bytes.push(u8::try_from(c).expect("Latin-1")),
+        }
+    }
+    bytes
 }
 
 fn catalog() -> Catalog {
@@ -374,34 +397,10 @@ fn another_bambu_lab_store_names_its_currency_by_its_symbol_or_not_at_all() {
 
 #[test]
 fn a_pdf_with_more_pages_than_any_invoice_is_refused() {
-    let mut document = Document::load_mem(&pdf_of(&["Receipt"])).expect("pdf");
-    let root = document
-        .trailer
-        .get(b"Root")
-        .and_then(Object::as_reference)
-        .expect("root");
-    let pages = document
-        .get_object(root)
-        .and_then(Object::as_dict)
-        .and_then(|catalog| catalog.get(b"Pages"))
-        .and_then(Object::as_reference)
-        .expect("pages");
-    let first = *document.get_pages().values().next().expect("a page");
-    let page = document
-        .get_object(first)
-        .and_then(Object::as_dict)
-        .expect("page")
-        .clone();
-    let kids: Vec<Object> = (0..201)
-        .map(|_| document.add_object(page.clone()).into())
-        .collect();
-    let tree = document
-        .get_object_mut(pages)
-        .and_then(Object::as_dict_mut)
-        .expect("tree");
-    tree.set("Kids", kids);
-    tree.set("Count", 201);
-    let mut file = Vec::new();
-    document.save_to(&mut file).expect("saved");
-    assert_eq!(read(&file), Err(Refusal::Unreadable));
+    let page: &[&str] = &["Receipt"];
+    assert_eq!(
+        read(&pdf_of_pages(&[page; 200])),
+        Ok(Reading::NoParser(FileKind::Pdf))
+    );
+    assert_eq!(read(&pdf_of_pages(&[page; 201])), Err(Refusal::Unreadable));
 }

@@ -8,6 +8,7 @@
 mod bambu;
 mod document;
 mod money;
+mod pdf_text;
 mod review;
 mod variant;
 
@@ -140,7 +141,7 @@ pub fn read(file: &[u8]) -> Result<Reading, Refusal> {
         return Ok(Reading::NoParser(FileKind::Image));
     }
     if document::is_pdf(file) {
-        let lines = document::pdf_lines(file)?;
+        let lines = pdf_text::lines(file)?;
         return Ok(bambu::from_pdf(&lines).map_or(Reading::NoParser(FileKind::Pdf), Reading::Read));
     }
     let Some(email) = document::email(file) else {
@@ -150,7 +151,7 @@ pub fn read(file: &[u8]) -> Result<Reading, Refusal> {
         return Ok(Reading::Read(invoice));
     }
     for attached in &email.pdfs {
-        if let Ok(lines) = document::pdf_lines(attached)
+        if let Ok(lines) = pdf_text::lines(attached)
             && let Some(invoice) = bambu::from_pdf(&lines)
         {
             return Ok(Reading::Read(invoice));

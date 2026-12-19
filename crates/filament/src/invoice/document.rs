@@ -4,8 +4,6 @@
 use chrono::NaiveDate;
 use mail_parser::MessageParser;
 
-use super::Refusal;
-
 /// A saved email, as a parser reads it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Email {
@@ -35,32 +33,6 @@ pub fn is_image(file: &[u8]) -> bool {
         || file.starts_with(b"GIF8")
         || (file.starts_with(b"RIFF") && file.get(8..12) == Some(b"WEBP"))
         || heic
-}
-
-/// The most pages, and the most text, read from one PDF: far more than any invoice has, and a
-/// bound on a file whose pages all draw one large shared stream.
-const MAX_PAGES: usize = 200;
-const MAX_TEXT: usize = 4 * 1024 * 1024;
-
-/// Each text run of every page of the PDF `file`, trimmed, in the order the PDF draws them.
-/// Refuses a PDF that does not open, or has more pages or text than [`MAX_PAGES`] and [`MAX_TEXT`].
-pub fn pdf_lines(file: &[u8]) -> Result<Vec<String>, Refusal> {
-    let document = lopdf::Document::load_mem(file).map_err(|_| Refusal::Unreadable)?;
-    let pages: Vec<u32> = document.get_pages().keys().copied().collect();
-    if pages.len() > MAX_PAGES {
-        return Err(Refusal::Unreadable);
-    }
-    let mut text = String::new();
-    for page in pages {
-        let page_text = document
-            .extract_text(&[page])
-            .map_err(|_| Refusal::Unreadable)?;
-        if text.len() + page_text.len() > MAX_TEXT {
-            return Err(Refusal::Unreadable);
-        }
-        text.push_str(&page_text);
-    }
-    Ok(lines(&text))
 }
 
 /// `file` as a saved email, when it is one: it starts with a header and has a sender.

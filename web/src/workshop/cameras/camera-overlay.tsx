@@ -27,20 +27,26 @@ function joinFacts(...facts: (string | null | undefined)[]) {
   return facts.filter(Boolean).join(" · ");
 }
 
+function jobDetail(printer: Printer) {
+  const { layer, total_layers: total } = printer.details ?? {};
+  const layers = layer != null && total != null ? `Layer ${layer} of ${total}` : null;
+  return joinFacts(printer.job_name?.trim(), layers);
+}
+
 function jobFacts(printer: Printer) {
   const state = reach(printer);
   if (state === "idle") return { headline: "Ready to print", detail: "No active job", progress: null };
   if (state === "offline") return { headline: "Not reporting", detail: "", progress: null };
-  const preparing = state === "printing" ? printer.details?.preparing : null;
-  const progress = preparing ? null : progressPercent(printer);
+  const detail = jobDetail(printer);
+  const preparing = state === "printing" && printer.details?.preparing;
+  if (preparing) return { headline: preparing, detail, progress: null };
+  const progress = progressPercent(printer);
   const left = secondsLeft(printer);
   const time = left == null ? null : formatLeft(left).replace(/ m\b/, " min");
-  const { layer, total_layers: total } = printer.details ?? {};
-  const layers = layer != null && total != null ? `Layer ${layer} of ${total}` : null;
   return {
     progress,
-    headline: preparing || joinFacts(progress == null ? null : `${progress}%`, time) || reachLabel(state),
-    detail: joinFacts(printer.job_name?.trim(), layers),
+    headline: joinFacts(progress == null ? null : `${progress}%`, time) || reachLabel(state),
+    detail,
   };
 }
 

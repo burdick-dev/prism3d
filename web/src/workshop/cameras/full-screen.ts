@@ -1,7 +1,7 @@
 import "./full-screen.css";
 import { type RefObject, useEffect, useState } from "react";
 
-async function requestNative(node: HTMLElement) {
+export async function requestNative(node: Pick<HTMLElement, "requestFullscreen">) {
   try {
     await node.requestFullscreen();
     return true;
@@ -11,7 +11,10 @@ async function requestNative(node: HTMLElement) {
   }
 }
 
-function showInViewport(node: HTMLElement) {
+type ViewportSurface = Pick<HTMLElement, "setAttribute" | "removeAttribute"> &
+  Partial<Pick<HTMLElement, "showPopover">>;
+
+export function showInViewport(node: ViewportSurface) {
   node.setAttribute("data-camera-fullscreen", "");
   // A top-layer popover also works inside cards that establish a CSS containing block.
   if (typeof node.showPopover === "function") {

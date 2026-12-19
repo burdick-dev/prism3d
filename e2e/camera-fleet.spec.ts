@@ -72,6 +72,12 @@ test("Cameras limits live feeds, can replace the floating viewer, and docks when
   await expect(atlas.getByRole("img", { name: "Live camera" })).toBeVisible();
   await expect(lab.getByRole("img", { name: "Snapshot from Lab" })).toBeVisible();
   await expect(lab.getByRole("button", { name: "Float camera, Lab" })).toBeFocused();
+
+  await lab.getByRole("button", { name: "Float camera, Lab" }).click();
+  await page.getByRole("textbox", { name: "Find a printer" }).fill("Atlas");
+  await expect(lab).toHaveCount(0);
+  await nextViewer.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Cameras", exact: true })).toBeFocused();
   expect(commands).toEqual([]);
 });
 

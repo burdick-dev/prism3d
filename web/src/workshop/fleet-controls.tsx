@@ -1,16 +1,9 @@
-import { useId, useRef } from "react";
+import { type RefObject, useId, useRef } from "react";
 import { Select } from "../ui";
-import {
-  type FleetResults,
-  type FleetView,
-  type GroupBy,
-  type PrintOrder,
-  printerCount,
-  type StatusFilter,
-} from "./data/fleet";
+import type { FleetResults, FleetView, GroupBy, PrintOrder, StatusFilter } from "./data/fleet";
 import { fleetCounts, type Printer } from "./data/printers";
 import type { FleetDisplay } from "./data/use-fleet-display";
-import { FleetLayoutSwitch } from "./fleet-layout-switch";
+import { FleetResultLine } from "./fleet-layout-switch";
 
 export type ChangeFleet = (change: Partial<FleetView>) => void;
 
@@ -64,6 +57,7 @@ export function FleetToolbar({
   view,
   display,
   camerasHidden = 0,
+  camerasButton,
   onChange,
 }: {
   hasPrinters: boolean;
@@ -71,25 +65,20 @@ export function FleetToolbar({
   view: FleetView;
   display: Pick<FleetDisplay, "layout" | "setLayout">;
   camerasHidden?: number;
+  camerasButton: RefObject<HTMLButtonElement | null>;
   onChange: ChangeFleet;
 }) {
-  const emptySearch = results.searching && results.shown.length === 0 && !camerasHidden;
-  const count = camerasHidden
-    ? `${results.shown.length} of ${printerCount(results.shown.length + camerasHidden)} · ${camerasHidden} without a camera hidden`
-    : `${printerCount(results.shown.length)}${results.searching ? " found" : ""}`;
   return (
     <div className="fleet-overview">
       <div className="fleet-toolbar">
         <FleetSearch query={view.query} searching={results.searching} onChange={onChange} />
-        <div className="fleet-result-line">
-          {hasPrinters ? (
-            <div className={emptySearch ? "fleet-results empty" : "fleet-results"}>
-              <h2 aria-live="polite">{emptySearch ? "No matching printers" : count}</h2>
-              {emptySearch ? <p>Try another printer name or model.</p> : null}
-            </div>
-          ) : null}
-          <FleetLayoutSwitch {...display} />
-        </div>
+        <FleetResultLine
+          {...display}
+          shown={hasPrinters ? results.shown.length : null}
+          hidden={camerasHidden}
+          searching={results.searching}
+          camerasButton={camerasButton}
+        />
         {hasPrinters ? <FleetResultControls view={view} results={results} onChange={onChange} /> : null}
       </div>
     </div>

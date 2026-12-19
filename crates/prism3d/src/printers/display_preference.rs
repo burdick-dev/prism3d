@@ -9,11 +9,10 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use serde::Deserialize;
 use serde::Serialize;
-use uuid::Uuid;
 
+use super::profile_preferences::ScopedPreference;
 use super::profile_preferences::SignedInProfile;
-use super::profile_preferences::UNAUTHORIZED;
-use super::profile_preferences::no_store_json;
+use super::profile_preferences::save_response;
 use crate::app::AppState;
 use crate::error;
 use crate::error::ApiResult;
@@ -34,34 +33,23 @@ enum FleetView {
 #[derive(Deserialize, Serialize)]
 struct Preference {
     default_view: FleetView,
-    profile_scope: Uuid,
 }
 
-async fn read(
-    State(state): State<AppState>,
-    SignedInProfile(profile): SignedInProfile,
-) -> ApiResult {
-    let default_view = store::read(&state.pool, profile)
+async fn read(State(state): State<AppState>, profile: SignedInProfile) -> ApiResult {
+    let view = store::read(&state.pool, profile.0)
         .await
-        .map_err(error::internal("read fleet display preference"))?
-        .ok_or(UNAUTHORIZED)?;
-    Ok(no_store_json(Preference {
-        default_view,
-        profile_scope: profile,
-    }))
+        .map_err(error::internal("read fleet display preference"))?;
+    profile.read_response(view.map(|default_view| Preference { default_view }))
 }
 
 async fn save(
     State(state): State<AppState>,
     profile: SignedInProfile,
-    Json(preference): Json<Preference>,
+    Json(input): Json<ScopedPreference<Preference>>,
 ) -> ApiResult<StatusCode> {
-    profile.require_scope(preference.profile_scope)?;
+    let preference = profile.require_scope(input)?;
     let saved = store::save(&state.pool, profile.0, preference.default_view)
         .await
         .map_err(error::internal("save fleet display preference"))?;
-    if !saved {
-        return Err(UNAUTHORIZED);
-    }
-    Ok(StatusCode::NO_CONTENT)
+    save_response(saved)
 }

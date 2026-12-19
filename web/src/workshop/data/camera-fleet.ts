@@ -20,8 +20,16 @@ export function useCameraVisit() {
     window.addEventListener("pageshow", restore);
     return () => window.removeEventListener("pageshow", restore);
   }, []);
+  function cameraCard(id: string) {
+    return cards.get(id) ?? "tile";
+  }
+  function cameraHidden(id: string) {
+    const mode = cameraCard(id);
+    return mode === "row" || (mode === "card" && muted.has(id));
+  }
   return {
-    cameraCard: (id: string) => cards.get(id) ?? "tile",
+    cameraCard,
+    cameraHidden,
     show: (id: string, mode: CameraCardMode) => setCards((previous) => new Map(previous).set(id, mode)),
     cameraPlayed: (id: string) => played.has(id),
     playCamera: (id: string) => setPlayed((previous) => new Set(previous).add(id)),
@@ -55,28 +63,31 @@ type PlaybackOptions = {
 };
 
 /** Use display order, including group order, and reserve one live slot for the floating feed. */
-export function cameraPlayback({
-  results,
-  preferences,
-  floating,
-  loading,
-  unavailable,
-  isHidden,
-  isPlayed,
-}: PlaybackOptions) {
+export function cameraPlayback(options: PlaybackOptions) {
+  const { results, preferences, floating, isHidden } = options;
   const ordered = results.groups.length ? results.groups.flatMap((group) => group.printers) : results.shown;
-  const limited = preferences.liveFeeds === "limited";
   let slots = preferences.maxLiveFeeds - Number(floating !== null);
   const playback = new Map<string, CameraPlayback>();
   for (const printer of ordered) {
     if (!printer.camera || isHidden(printer.id)) continue;
-    const fixed = fixedPlayback(printer, floating, loading, unavailable);
-    if (fixed) playback.set(printer.id, fixed);
-    else if (preferences.liveFeeds === "paused" && !isPlayed(printer.id)) playback.set(printer.id, "pause");
-    else if (limited && slots-- <= 0) playback.set(printer.id, "snapshot");
-    else playback.set(printer.id, "live");
+    const state = scheduledPlayback(printer, options);
+    playback.set(printer.id, state ?? (slots-- > 0 ? "live" : "snapshot"));
   }
   return playback;
+}
+
+/** A null result asks the fleet to allocate a slot in limited mode. */
+function scheduledPlayback(printer: Printer, options: PlaybackOptions): CameraPlayback | null {
+  const fixed = fixedPlayback(printer, options.floating, options.loading, options.unavailable);
+  if (fixed) return fixed;
+  switch (options.preferences.liveFeeds) {
+    case "all":
+      return "live";
+    case "paused":
+      return options.isPlayed(printer.id) ? "live" : "pause";
+    case "limited":
+      return null;
+  }
 }
 
 function fixedPlayback(printer: Printer, floating: string | null, loading: boolean, unavailable?: boolean) {

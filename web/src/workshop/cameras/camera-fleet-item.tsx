@@ -4,10 +4,10 @@ import { CameraView } from "../card/camera";
 import { feedLight } from "../card/feed-controls";
 import { PlaceMessage } from "../card/place-message";
 import { type CardActions, PrinterCard } from "../card/printer-card";
-import type { CameraPlayback } from "../data/camera-fleet";
+import type { CameraCardMode, CameraPlayback } from "../data/camera-fleet";
 import { useCameraViewsHere } from "../data/camera-views";
 import { aboutCamera } from "../data/errors";
-import type { Printer } from "../data/printers";
+import type { Camera, Printer } from "../data/printers";
 import type { FleetDisplay } from "../data/use-fleet-display";
 import type { PrinterPowerReading } from "../data/use-power-readings";
 import { CameraPlaybackView } from "./camera-playback";
@@ -16,30 +16,28 @@ import { CameraTile } from "./camera-tile";
 import { CameraTileAction } from "./camera-tile-actions";
 
 type Display = Pick<FleetDisplay, "cameraCard" | "showCameraCard" | "playCamera" | "toggleCameraMedia" | "cameraMuted">;
-
-export function CameraFleetItem({
-  printer,
-  actions,
-  display,
-  playback,
-  interval,
-  printTotal,
-  powerReading,
-  refreshPower,
-}: {
+type CardData = {
   printer: Printer;
   actions: CardActions;
-  display: Display;
-  playback: CameraPlayback;
-  interval: number;
   printTotal?: string;
   powerReading?: PrinterPowerReading;
   refreshPower: () => void;
+};
+
+export function CameraFleetItem({
+  display,
+  playback,
+  interval,
+  ...card
+}: CardData & {
+  display: Display;
+  playback: CameraPlayback;
+  interval: number;
 }) {
-  const { id, name, camera } = printer;
+  const { printer, actions } = card;
+  const { id, camera } = printer;
   const mode = display.cameraCard(id);
   const views = useCameraViewsHere();
-  const muted = mode === "card" && display.cameraMuted(id);
   const slot = useRef<HTMLDivElement>(null);
   const focus = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -48,7 +46,7 @@ export function CameraFleetItem({
     focus.current = null;
   }, [mode, playback]);
 
-  function change(next: "tile" | "row" | "card", to: string) {
+  function change(next: CameraCardMode, to: string) {
     focus.current = to;
     if (next === "row" && views?.floating === id) views.dock();
     display.showCameraCard(id, next);
@@ -65,31 +63,13 @@ export function CameraFleetItem({
   return (
     <div className="camera-fleet-item" data-camera-printer={id} ref={slot}>
       {mode === "card" ? (
-        <PrinterCard
-          printer={printer}
-          actions={actions}
-          printTotal={printTotal}
-          powerReading={powerReading}
-          refreshPower={refreshPower}
-          cameraSlot={{
-            feed: camera && !muted ? <FullCardFeed {...media} light={light} /> : null,
-            open: !muted && playback !== "pause" && playback !== "offline",
-            onToggle: () => {
-              if (!muted && playback === "pause") display.playCamera(id);
-              else {
-                if (views?.floating === id) views.dock();
-                display.toggleCameraMedia(id);
-              }
-            },
-          }}
-          headerAction={
-            <CameraTileAction
-              focusTarget="return"
-              icon="collapse"
-              label={`Return to camera, ${name}`}
-              onClick={() => change("tile", "card")}
-            />
-          }
+        <FleetPrinterCard
+          {...card}
+          playback={playback}
+          interval={interval}
+          play={play}
+          display={display}
+          returnToTile={() => change("tile", "card")}
         />
       ) : mode === "row" || !camera ? (
         <CameraRow printer={printer} open={() => change("tile", "collapse")} showCard={showCard} />
@@ -106,22 +86,76 @@ export function CameraFleetItem({
   );
 }
 
+function FleetPrinterCard({
+  display,
+  playback,
+  interval,
+  play,
+  returnToTile,
+  ...card
+}: CardData & {
+  display: Display;
+  playback: CameraPlayback;
+  interval: number;
+  play: () => void;
+  returnToTile: () => void;
+}) {
+  const { printer, actions } = card;
+  const { id, name, camera } = printer;
+  const views = useCameraViewsHere();
+  const muted = display.cameraMuted(id);
+  const waiting = playback === "pause" && !muted;
+  function toggle() {
+    if (waiting) return display.playCamera(id);
+    if (views?.floating === id) views.dock();
+    display.toggleCameraMedia(id);
+  }
+  return (
+    <PrinterCard
+      {...card}
+      cameraSlot={{
+        feed:
+          camera && !muted ? (
+            <FullCardFeed
+              printer={printer}
+              camera={camera}
+              playback={playback}
+              interval={interval}
+              play={play}
+              light={feedLight(printer, actions.onControl)}
+            />
+          ) : null,
+        open: !muted && !waiting && playback !== "offline",
+        onToggle: toggle,
+      }}
+      headerAction={
+        <CameraTileAction
+          focusTarget="return"
+          icon="collapse"
+          label={`Return to camera, ${name}`}
+          onClick={returnToTile}
+        />
+      }
+    />
+  );
+}
+
 function FullCardFeed({
   printer,
+  camera,
   playback,
   interval,
   play,
   light,
 }: {
   printer: Printer;
+  camera: Camera;
   playback: CameraPlayback;
   interval: number;
   play: () => void;
   light: ReturnType<typeof feedLight>;
 }) {
   const views = useCameraViewsHere();
-  const camera = printer.camera;
-  if (!camera) return null;
   const warning = printer.errors?.find(aboutCamera);
   return (
     <section className="card-camera" aria-label={`${printer.name} card camera`}>

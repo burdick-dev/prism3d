@@ -2,7 +2,7 @@ import { type ReactNode, useRef } from "react";
 import { CameraSurface } from "../card/camera";
 import type { FeedLight } from "../card/feed-controls";
 import type { CameraPlayback } from "../data/camera-fleet";
-import { useCameraViewsHere } from "../data/camera-views";
+import { type CameraViews, useCameraViewsHere } from "../data/camera-views";
 import type { Camera, Printer } from "../data/printers";
 import { CameraIdentity, CameraPrintOverlay } from "./camera-overlay";
 import { CameraPlaybackView } from "./camera-playback";
@@ -76,44 +76,14 @@ function TileOverlay({
   collapse: () => void;
   media?: ReactNode;
 }) {
-  const views = useCameraViewsHere();
-  const canFloat = useCanFloatCamera();
-  const { id, name } = printer;
-  const floating = playback === "floating";
+  const { name } = printer;
   return (
     <>
       <CameraIdentity printer={printer}>
         <CameraNotice printer={printer} open={showCard} />
       </CameraIdentity>
       <CameraTileActions>
-        {canFloat && views && !screen.full ? (
-          <CameraTileAction
-            icon="float"
-            focusTarget="float"
-            label={`${floating ? "Return floating camera" : "Float camera"}, ${name}`}
-            onClick={() => {
-              if (floating) views.dock();
-              else {
-                if (playback === "pause") play();
-                views.floatFromFleet(id);
-              }
-            }}
-            disabled={
-              playback === "offline" ||
-              playback === "loading" ||
-              playback === "unavailable" ||
-              printer.camera?.kind === "unsupported"
-            }
-            pressed={floating}
-          />
-        ) : (
-          <CameraTileAction
-            icon="full"
-            label={`${screen.full ? "Exit full screen" : "Full screen"}, ${name}`}
-            onClick={screen.toggle}
-            pressed={screen.full}
-          />
-        )}
+        <TileWindowAction printer={printer} playback={playback} screen={screen} play={play} />
         <CameraTileAction icon="card" focusTarget="card" label={`Show full card, ${name}`} onClick={showCard} />
         <CameraTileAction
           icon="collapse"
@@ -125,5 +95,48 @@ function TileOverlay({
       {media}
       <CameraPrintOverlay printer={printer} light={light} />
     </>
+  );
+}
+
+type WindowAction = {
+  printer: Printer;
+  playback: CameraPlayback;
+  screen: ReturnType<typeof useFullScreen>;
+  play: () => void;
+};
+
+function TileWindowAction({ printer, playback, screen, play }: WindowAction) {
+  const views = useCameraViewsHere();
+  const canFloat = useCanFloatCamera();
+  if (canFloat && views && !screen.full) {
+    return <TileFloat printer={printer} playback={playback} play={play} views={views} />;
+  }
+  return (
+    <CameraTileAction
+      icon="full"
+      label={`${screen.full ? "Exit full screen" : "Full screen"}, ${printer.name}`}
+      onClick={screen.toggle}
+      pressed={screen.full}
+    />
+  );
+}
+
+const noFloat = new Set<CameraPlayback>(["offline", "loading", "unavailable"]);
+
+function TileFloat({ printer, playback, play, views }: Omit<WindowAction, "screen"> & { views: CameraViews }) {
+  const floating = playback === "floating";
+  function float() {
+    if (playback === "pause") play();
+    views.floatFromFleet(printer.id);
+  }
+  return (
+    <CameraTileAction
+      icon="float"
+      focusTarget="float"
+      label={`${floating ? "Return floating camera" : "Float camera"}, ${printer.name}`}
+      onClick={floating ? views.dock : float}
+      disabled={noFloat.has(playback) || printer.camera?.kind === "unsupported"}
+      pressed={floating}
+    />
   );
 }

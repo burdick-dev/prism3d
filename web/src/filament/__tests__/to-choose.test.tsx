@@ -202,18 +202,34 @@ describe("when Choose filament cannot finish", () => {
 });
 
 describe("Choose filament's other ways", () => {
-  test("matches that cannot be read say why", async () => {
+  test("matches that cannot be read say why, and the search stays, credited, while a choice saves", async () => {
+    const user = userEvent.setup();
+    let answer: (value: { status: number; body: unknown }) => void = () => {};
     open("/filament/spools/P7Q3K?choose", {
       "GET /api/filament/spools/P7Q3K/choices": {
         status: 409,
         body: { error: "This spool's filament is already chosen." },
       },
+      "GET /api/filament/catalog/filaments/elegoo-pla-sparkle": { body: { ...sparklePage, attribution } },
+      "POST /api/filament/spools/link": () => new Promise((resolve) => (answer = resolve)),
     });
     const dialog = await screen.findByRole("dialog", { name: "Choose filament" });
     expect(await within(dialog).findByText("This spool's filament is already chosen.")).toBeTruthy();
     expect(within(dialog).queryByRole("region", { name: "Catalog matches" })).toBeNull();
-    // The catalog search still works without them.
-    expect(within(dialog).getByRole("combobox", { name: "Catalog filament" })).toBeTruthy();
+    await user.type(within(dialog).getByRole("combobox", { name: "Catalog filament" }), "sparkle");
+    await user.click(await within(dialog).findByRole("option", { name: /ELEGOO PLA Sparkle/ }));
+    const colors = await within(dialog).findByRole("radiogroup", { name: "Color" });
+    // The dialog shows no matches, so the search credits the catalog (ADR 0016).
+    expect((await within(dialog).findByRole("contentinfo")).textContent).toBe(attribution);
+    await user.click(within(colors).getByRole("radio", { name: /Dark Gray/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Choose" }));
+
+    // While it saves, and after a refusal, the search keeps the color picked.
+    const gray = () => within(dialog).getByRole("radio", { name: /Dark Gray/ }) as HTMLInputElement;
+    expect(gray().checked).toBe(true);
+    await act(async () => answer({ status: 422, body: { error: "That color is not in the catalog." } }));
+    expect(await within(dialog).findByText("That color is not in the catalog.")).toBeTruthy();
+    expect(gray().checked).toBe(true);
   });
 
   test("My spools lists it under Filament to be chosen, with Choose a match (Figma 729:267)", async () => {

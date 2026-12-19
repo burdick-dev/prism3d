@@ -7,14 +7,28 @@ import shlex
 import subprocess
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
 SHARDS = ("prism3d", "projects", "filament", "interfaces")
 
 
+def shard_for(package, kind, name):
+    """Keep all workspace unit tests together; balance integration tests by #403 timings."""
+    if kind in ("lib", "bin"):
+        return "interfaces"
+    if kind != "test":
+        raise ValueError(f"unhandled test target: {kind} {name}")
+    if package == "prism3d":
+        return "prism3d"
+    if package == "filament-service":
+        return "interfaces" if name in ("public_api", "spoolman", "printers") else "filament"
+    return "projects"
+
+
 def plan(packages):
-    """Balance by the timings in #403. All selectors apply across the workspace."""
+    """Check that workspace-wide Cargo selectors don't overlap across shards."""
     groups = {name: [] for name in SHARDS}
     owners = {}
     for package in packages:
@@ -23,16 +37,7 @@ def plan(packages):
                 continue
             (kind,) = target["kind"]
             name = target["name"]
-            if kind in ("lib", "bin"):
-                shard = "interfaces"
-            elif kind != "test":
-                raise ValueError(f"unhandled test target: {kind} {name}")
-            elif package["name"] == "prism3d":
-                shard = "prism3d"
-            elif package["name"] == "filament-service":
-                shard = "interfaces" if name in ("public_api", "spoolman", "printers") else "filament"
-            else:
-                shard = "projects"
+            shard = shard_for(package["name"], kind, name)
             # --workspace --test NAME selects *all* packages with that target name.
             if kind == "test" and owners.setdefault(name, shard) != shard:
                 raise ValueError(f"ambiguous workspace test selector: {name}")
@@ -87,15 +92,21 @@ def run_shard(name, root):
     verify(targets, built)
     subprocess.run(command, env=env, check=True)
 
-    # LLVM can read just the coverage sections. Include non-test binaries too:
-    # integration tests can spawn them through CARGO_BIN_EXE_*.
+    # Include non-test binaries too: integration tests can spawn them through CARGO_BIN_EXE_*.
     libdir = subprocess.check_output(["rustc", "--print", "target-libdir"], text=True).strip()
     cov = Path(libdir).parent / "bin/llvm-cov"
-    for index, artifact in enumerate(executables):
-        subprocess.run(
-            [cov, "convert-for-testing", artifact["executable"], "-o", directory / f"{index}.map"],
-            check=True,
-        )
+    export_maps(cov, [artifact["executable"] for artifact in executables], directory)
+
+
+def export_maps(cov, binaries, directory):
+    """LLVM accepts one binary per conversion. Limit how many large binaries it reads at once."""
+    def convert(item):
+        index, binary = item
+        subprocess.run([cov, "convert-for-testing", binary, "-o", directory / f"{index}.map"], check=True)
+
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        # Consume the results so a failed conversion fails the shard.
+        list(workers.map(convert, enumerate(binaries)))
 
 
 def coverage_inputs(root):

@@ -1,8 +1,9 @@
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.rust_shards import SHARDS, coverage_inputs, plan, selectors, verify
+from scripts.rust_shards import SHARDS, coverage_inputs, export_maps, plan, selectors, verify
 
 
 def package(name, *tests):
@@ -43,6 +44,11 @@ class RustShards(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "camera"):
             plan([*self.packages, package("other", "camera")])
 
+    def test_new_filament_targets_stay_with_inventory_and_unit_tests_run_only_on_interfaces(self):
+        groups = plan(self.packages)
+        self.assertEqual(selectors(groups["filament"]), ["--test", "inventory", "--test", "new_target"])
+        self.assertEqual(selectors(groups["interfaces"]), ["--lib", "--bins", "--test", "public_api"])
+
     def test_unexpected_target_kind_is_not_silently_skipped(self):
         self.packages[0]["targets"].append({"kind": ["example"], "name": "demo", "test": True})
         with self.assertRaisesRegex(ValueError, "demo"):
@@ -54,6 +60,16 @@ class RustShards(unittest.TestCase):
         for actual in [[], list(targets) * 2]:
             with self.assertRaises(ValueError):
                 verify(targets, actual)
+
+    def test_failed_conversion_fails_the_shard_even_if_other_maps_succeed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            converter = directory / "llvm-cov"
+            converter.write_text('#!/bin/sh\n[ "$2" != broken ] || exit 1\nprintf "%s" "$2" > "$4"\n')
+            converter.chmod(0o755)
+            with self.assertRaises(subprocess.CalledProcessError):
+                export_maps(converter, ["first", "broken", "last"], directory)
+            self.assertEqual((directory / "0.map").read_text(), "first")
 
     def test_no_partial_report_if_an_artifact_or_coverage_input_is_missing(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -264,7 +264,7 @@ async fn with_codec<T: Send + 'static>(
     .map_err(|_| ApiError::internal("process project file"))?
 }
 
-fn credential_free_http_url(value: &str) -> Option<Url> {
+pub(crate) fn credential_free_http_url(value: &str) -> Option<Url> {
     let (_, rest) = value.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
     if !has_plain_authority(authority) || value.chars().any(forbidden_url_character) {

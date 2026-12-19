@@ -110,6 +110,8 @@ fn private_addresses_are_told_from_public_ones() {
         "::1",
         "fe80::1",
         "fc00::1",
+        "::ffff:127.0.0.1",
+        "::ffff:192.168.1.10",
     ] {
         assert!(private_ip(ip(private)), "{private}");
     }
@@ -118,7 +120,19 @@ fn private_addresses_are_told_from_public_ones() {
         "100.128.0.1",
         "100.63.255.255",
         "2001:4860::8888",
+        "::ffff:8.8.8.8",
     ] {
         assert!(!private_ip(ip(public)), "{public}");
     }
+}
+
+#[test]
+fn an_ipv4_address_written_as_ipv6_is_judged_as_ipv4() {
+    let local = "http://[::ffff:127.0.0.1]:11434";
+    let saved = address(local, Some("[::ffff:7f00:1]:11434")).expect("a confirmed local host");
+    assert_eq!(saved.confirmed.as_deref(), Some("[::ffff:7f00:1]:11434"));
+    assert_eq!(
+        address("http://[::ffff:8.8.8.8]", None),
+        Err(Refusal::PlainHttp)
+    );
 }

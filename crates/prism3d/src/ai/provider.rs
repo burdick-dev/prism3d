@@ -25,7 +25,7 @@ pub enum Kind {
 
 impl Kind {
     /// Native providers have their own address and always need a key.
-    fn native(self) -> bool {
+    pub fn native(self) -> bool {
         self != Self::OpenaiCompatible
     }
 }
@@ -185,7 +185,8 @@ fn local_name(name: &str) -> bool {
 
 /// A private, loopback, link-local or shared (CGNAT, as Tailscale uses) address.
 pub fn private_ip(ip: IpAddr) -> bool {
-    match ip {
+    // An IPv4 address written as IPv6 (`::ffff:127.0.0.1`) is judged as the IPv4 address.
+    match ip.to_canonical() {
         IpAddr::V4(ip) => {
             let shared = ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]);
             ip.is_private() || ip.is_loopback() || ip.is_link_local() || shared

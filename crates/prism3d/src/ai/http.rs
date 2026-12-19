@@ -18,7 +18,6 @@ use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
 use super::provider;
-use super::provider::Address;
 use super::provider::Form;
 use super::provider::Kind;
 use super::provider::Refusal;
@@ -197,10 +196,10 @@ async fn save(
         form.confirmed_host.as_deref(),
     )
     .map_err(refused)?;
-    let saved = store::read(&state.pool, scope)
-        .await
-        .map_err(error::internal("read AI provider"))?;
-    let sealed = sealed_key(state, scope, &form, kept(saved, &form, address.as_ref()))?;
+    let sealed = match &form.key {
+        Some(new) => Some(seal(state, scope, form.kind, new)?),
+        None => None,
+    };
     let writing = Writing {
         kind: form.kind,
         model: &model,
@@ -210,35 +209,10 @@ async fn save(
             .and_then(|address| address.confirmed.as_deref()),
         sealed_key: sealed.as_deref(),
     };
-    store::save(&state.pool, scope, &writing)
+    let saved = store::save(&state.pool, scope, &writing)
         .await
-        .map_err(error::internal("save AI provider"))
-}
-
-/// The saved key, when it still applies: the same kind of provider at the same address, so a key
-/// is never sent somewhere it was not saved for.
-fn kept(saved: Option<Saved>, form: &Form, address: Option<&Address>) -> Option<Vec<u8>> {
-    let saved = saved?;
-    let address = address.map(|address| address.url.as_str());
-    let same = saved.kind == form.kind && saved.address.as_deref() == address;
-    same.then_some(saved.sealed_key).flatten()
-}
-
-/// The key to keep: a new one sealed, or the saved one. A native provider needs one.
-fn sealed_key(
-    state: &AppState,
-    scope: Scope,
-    form: &Form,
-    kept: Option<Vec<u8>>,
-) -> ApiResult<Option<Vec<u8>>> {
-    let sealed = match &form.key {
-        Some(new) => Some(seal(state, scope, form.kind, new)?),
-        None => kept,
-    };
-    if form.kind != Kind::OpenaiCompatible && sealed.is_none() {
-        return Err(refused(Refusal::KeyNeeded));
-    }
-    Ok(sealed)
+        .map_err(error::internal("save AI provider"))?;
+    saved.then_some(()).ok_or(refused(Refusal::KeyNeeded))
 }
 
 fn seal(state: &AppState, scope: Scope, kind: Kind, new: &str) -> ApiResult<Vec<u8>> {

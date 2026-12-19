@@ -67,8 +67,19 @@ macro_rules! upsert {
     };
 }
 
-/// Saves the provider for `scope`, in place of any it had.
-pub async fn save(pool: &PgPool, scope: Scope, writing: &Writing<'_>) -> Result<(), sqlx::Error> {
+/// Saves the provider for `scope`, in place of any it had. Without a new key, the key it has stays
+/// for the same kind of provider at the same address. Its row is locked from reading that key to
+/// writing, so a key another save puts in meanwhile is never undone. False, and nothing saved, when
+/// a native provider would be left without a key.
+pub async fn save(pool: &PgPool, scope: Scope, writing: &Writing<'_>) -> Result<bool, sqlx::Error> {
+    let mut change = pool.begin().await?;
+    let sealed = match writing.sealed_key {
+        Some(new) => Some(new.to_vec()),
+        None => current_key(&mut change, scope, writing).await?,
+    };
+    if writing.kind.native() && sealed.is_none() {
+        return Ok(false);
+    }
     let statement = match scope {
         Scope::Server => upsert!("((profile_id is null)) where profile_id is null"),
         Scope::Profile(_) => upsert!("(profile_id) where profile_id is not null"),
@@ -80,10 +91,29 @@ pub async fn save(pool: &PgPool, scope: Scope, writing: &Writing<'_>) -> Result<
         .bind(writing.model)
         .bind(writing.address)
         .bind(writing.confirmed_host)
-        .bind(writing.sealed_key)
-        .execute(pool)
+        .bind(sealed)
+        .execute(&mut *change)
         .await?;
-    Ok(())
+    change.commit().await?;
+    Ok(true)
+}
+
+/// The scope's row, locked, and its key if it is for the kind and address being saved.
+async fn current_key(
+    change: &mut sqlx::PgConnection,
+    scope: Scope,
+    writing: &Writing<'_>,
+) -> Result<Option<Vec<u8>>, sqlx::Error> {
+    let current: Option<(Kind, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
+        "select kind, address, sealed_key from ai_providers \
+         where profile_id is not distinct from $1 for update",
+    )
+    .bind(scope.profile())
+    .fetch_optional(change)
+    .await?;
+    Ok(current
+        .filter(|(kind, address, _)| *kind == writing.kind && address.as_deref() == writing.address)
+        .and_then(|(_, _, sealed)| sealed))
 }
 
 /// Removes the provider for `scope`; a profile then follows the server default.

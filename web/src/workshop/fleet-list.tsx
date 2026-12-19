@@ -12,6 +12,7 @@ import {
   type StatusFilter,
 } from "./data/fleet";
 import type { Printer } from "./data/printers";
+import type { FleetDisplay } from "./data/use-fleet-display";
 import { type PrinterPowerReading, usePowerReadings } from "./data/use-power-readings";
 import type { ChangeFleet } from "./fleet-controls";
 
@@ -20,12 +21,14 @@ type CardsProps = {
   readings: ReadonlyMap<string, PrinterPowerReading> | null;
   refreshPower: () => void;
   showPrintTotals: boolean;
+  display: Pick<FleetDisplay, "detailsFor" | "keepLayoutForInteraction">;
 };
 
 export function FleetList({
   printers,
   results,
   view,
+  display,
   onAdd,
   onChange,
   actionsFor,
@@ -33,6 +36,7 @@ export function FleetList({
   printers: readonly Printer[] | null;
   results: FleetResults;
   view: FleetView;
+  display: CardsProps["display"];
   onAdd: () => void;
   onChange: ChangeFleet;
   actionsFor: CardsProps["actionsFor"];
@@ -40,7 +44,7 @@ export function FleetList({
   const { readings, refresh } = usePowerReadings();
   if (printers === null) return <p className="quiet">Loading printers.</p>;
   const showPrintTotals = !results.searching && view.status === "printing" && isTotalOrder(view.printOrder);
-  const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals };
+  const cards = { actionsFor, readings, refreshPower: refresh, showPrintTotals, display };
   const emptySearch = printers.length > 0 && results.searching && results.shown.length === 0;
   return (
     <>
@@ -135,17 +139,30 @@ function totalLabel(printer: Printer) {
 }
 
 /** The cards stay in reading order, even when a group has several masonry columns. */
-function Cards({ shown, actionsFor, readings, refreshPower, showPrintTotals }: CardsProps & { shown: Printer[] }) {
+function Cards({
+  shown,
+  actionsFor,
+  readings,
+  refreshPower,
+  showPrintTotals,
+  display,
+}: CardsProps & { shown: Printer[] }) {
   const grid = useRef<HTMLElement>(null);
   useMasonry(grid, shown.map((printer) => printer.id).join(" "));
   return (
-    <section ref={grid} className="cards">
+    <section
+      ref={grid}
+      className="cards"
+      onFocusCapture={display.keepLayoutForInteraction}
+      onPointerDownCapture={display.keepLayoutForInteraction}
+    >
       {shown.map((printer) => (
         <PrinterCard
           key={printer.id}
           printer={printer}
           printTotal={showPrintTotals ? totalLabel(printer) : undefined}
           actions={actionsFor(printer)}
+          disclosure={display.detailsFor(printer.id)}
           powerReading={readings?.get(printer.id)}
           refreshPower={refreshPower}
         />
